@@ -84,13 +84,12 @@ ok('the week-ahead link offers demand pricing and lands on it', board.includes('
   ok('…nobody on the course on another day', onCourse(day, '2026-11-07', '11:15').groups === 0);
 }
 
-// Homepage on a phone (UI style overhaul, Cam 2026-11-26): the hero photo stays, sections stack, a sticky Book a demo bar.
+// Homepage (Cam 2026-11-27): the hero is the photo and the logo only; the site header slides in once the hero has scrolled away.
 {
-  const home = read('src/app/HomeContent.tsx'), bar = read('src/components/home/StickyDemoBar.tsx'), css = read('src/app/home.module.css');
-  ok('phone: the hero keeps its photo (the same Hero A as the computer)', home.includes('<Image src="/home/hero-coast.jpg"') && home.includes('id="hero-demo">Book a call</a>'));
-  ok('phone: a sticky Book a call bar goes to the Book a call block', home.includes('<StickyDemoBar />') && bar.includes('<a className={s.btn} href="#demo">Book a call</a>'));
-  ok('phone: the bar shows only once the hero button is gone and stays hidden from Book a call on, footer included (never two in view, never over the footer)', bar.includes('hidden={!heroGone || closerReached}') && bar.includes('e.isIntersecting || e.boundingClientRect.top < (e.rootBounds?.height ?? window.innerHeight)') && bar.includes("document.getElementById('hero-demo')") && bar.includes("document.getElementById('demo')") && css.includes('.stickyDemo[hidden] { display: none; }'));
-  ok('the computer never shows the bar (desktop unchanged)', css.includes('.stickyDemo { display: none; }') && /@media \(max-width: 880px\) \{\n  \.stickyDemo \{ display: flex;/.test(css));
+  const home = read('src/app/HomeContent.tsx'), css = read('src/app/home.module.css'), rev = read('src/components/home/RevealHeader.tsx');
+  ok('the hero keeps its photo and the logo, and nothing else (no tagline, subline, button or arrow)', home.includes('<Image src="/home/hero-coast.jpg"') && !home.includes('hero-demo') && !home.includes('Online tee sheet and booking') && !home.includes('s.down'));
+  ok('the header is revealed once the hero is out of view, on every width', rev.includes("getElementById('home-hero')") && rev.includes('!e.isIntersecting') && css.includes('.mhReveal[data-show="no"] { transform: translateY(-100%)'));
+  ok('the old sticky Book a demo bar is gone (the header carries Book a call)', !home.includes('StickyDemoBar') && !existsSync('src/components/home/StickyDemoBar.tsx'));
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
