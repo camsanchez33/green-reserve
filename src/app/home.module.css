@@ -303,13 +303,10 @@
 @media (max-width: 560px) { .root, .mh { --sec: 56px; } }
 .heroA { position: relative; color: #F5F2E8; background: #1E2B22; overflow: hidden; min-height: max(560px, 75vh); display: grid; align-items: center; }
 .heroAImg { object-fit: cover; object-position: 50% 60%; z-index: 0; }
-.heroA::after { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(10,20,14,.42); }
+.heroA::after { content: ""; position: absolute; inset: 0; z-index: 1; background: rgb(10 20 14 / .65); }
 .heroAIn { position: relative; z-index: 2; display: grid; justify-items: center; gap: 14px; text-align: center; padding: 96px 16px 56px; }
 .heroALogo { width: min(440px, 80vw); height: auto; display: block; }
 .heroALine { margin: 0; font-size: clamp(22px, 3vw, 28px); font-weight: 500; }
-/* A soft scrim behind the text block (the only gradient, over the photo as before): with the .42 overlay it darkens the
-   middle to about .7, which keeps the subline at 4.5:1 or better against the lightest part of the photo behind it. */
-.heroAIn::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse closest-side at 50% 50%, rgba(10,20,14,.3) 0%, rgba(10,20,14,.3) 50%, rgba(10,20,14,0) 100%); pointer-events: none; }
 .heroASub { margin: -4px 0 0; font-size: 18px; line-height: 1.5; font-weight: 500; color: rgba(243, 238, 223, .9); text-shadow: 0 1px 3px rgba(10, 20, 14, .45); }
 .heroAIn .btn { margin-top: 14px; }
 .btn.cream { background: var(--cream); color: var(--forest) !important; }
@@ -453,7 +450,6 @@
 }
 @media (max-width: 560px) {
   .heroA { min-height: max(560px, 75svh); }
-  .heroAIn::before { background: radial-gradient(ellipse closest-side at 50% 50%, rgba(10,20,14,.7) 0%, rgba(10,20,14,.7) 88%, rgba(10,20,14,0) 100%); }
   .heroAIn { padding: 88px 16px 48px; }
   .heroALogo { width: min(340px, 84vw); }
   .heroALine { font-size: 24px; max-width: 14em; }
