@@ -3,7 +3,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { isBookingMode, isCourseWorld } from '@/lib/booking-mode';
-import { SUPPORT_EMAIL } from '@/lib/contact';
+import { ADMIN_EMAIL, SUPPORT_EMAIL } from '@/lib/contact';
+import { PHONE, TEL } from '@/components/home/contact-info';
 
 /** BOOKING-LOOK-1: the golfer pages that wear the course look and carry their own footer in it (LookFooter): manage,
  *  check-in, the receipt, the shop receipt, the event and shop pay links and the statement. */
@@ -68,21 +69,29 @@ export default function Footer() {
   // presence left on the golfer's booking journey.
   if (isBookingMode(pathname)) return <BookingModeFooter />;
 
-  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): logo, Privacy, Terms, Contact and the copyright
-  // line. No Course login link (courses use their bookmark or onboarding link; /dashboard/login still
+  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): logo, Privacy, Terms, Contact, the contact phone and email
+  // (as on /contact) and the copyright line. No Course login link (courses use their bookmark or onboarding link; /dashboard/login still
   // works) and, as before, no fee line (legal/LQ-2_FEE_COPY.md §5).
   return (
     <footer className="bg-paper border-t border-line">
-      <div className="w-[min(1160px,calc(100%-32px))] mx-auto py-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 items-center text-[13.5px] text-ink-muted max-[520px]:grid-cols-1">
-        <Link href="/" className="inline-flex items-center hover:opacity-80 transition-opacity" aria-label="GreenReserve home">
-          <Image src="/brand/logo.svg" unoptimized alt="" width={118} height={22} loading="lazy" className="h-[22px] w-auto" />
-        </Link>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-[18px] gap-y-2 justify-end max-[520px]:justify-start">
-          <Link href="/privacy" className="inline-flex items-center min-h-[32px] hover:underline">Privacy</Link>
-          <Link href="/terms" className="inline-flex items-center min-h-[32px] hover:underline">Terms</Link>
-          <Link href="/contact" className="inline-flex items-center min-h-[32px] hover:underline">Contact</Link>
-        </nav>
-        <span className="col-span-full text-[12.5px] text-ink-muted">© 2026 GreenReserve. All rights reserved.</span>
+      <div className="w-[min(1160px,calc(100%-32px))] mx-auto pt-12 pb-8 text-[14.5px] text-ink-muted">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <Link href="/" className="inline-flex items-center hover:opacity-80 transition-opacity" aria-label="GreenReserve home">
+            <Image src="/brand/logo.svg" unoptimized alt="" width={150} height={28} loading="lazy" className="h-[28px] w-auto" />
+          </Link>
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1">
+            <Link href="/privacy" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Privacy</Link>
+            <Link href="/terms" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Terms</Link>
+            <Link href="/contact" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Contact</Link>
+          </nav>
+        </div>
+        <div className="mt-6 pt-6 border-t border-line flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-[13.5px]">
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <a href={`tel:${TEL}`} className="inline-flex items-center min-h-[44px] tabular-nums hover:underline underline-offset-4">{PHONE}</a>
+            <a href={`mailto:${ADMIN_EMAIL}`} className="inline-flex items-center min-h-[44px] break-all hover:underline underline-offset-4">{ADMIN_EMAIL}</a>
+          </div>
+          <span>© 2026 GreenReserve. All rights reserved.</span>
+        </div>
       </div>
     </footer>
   );

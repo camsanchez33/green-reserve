@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import Image from 'next/image';
 import { notFound } from 'next/navigation';
+import MarketingHeader from '@/components/home/MarketingHeader';
 import HomeCloser from '@/components/home/HomeCloser';
 import ProductShot from '@/components/home/ProductShot';
 import ScoreCard from '@/components/home/ScoreCard';
@@ -37,14 +36,7 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
 
   return (
     <div data-home-root="" className={s.root}>
-      <header className={s.ftop}>
-        <div className={s.wrap}>
-          <Link href="/" aria-label="GreenReserve home">
-            <Image src="/brand/logo.svg" unoptimized alt="" width={128} height={24} className={s.ftopLogo} />
-          </Link>
-          <Link className={s.back} href="/#about"><span aria-hidden="true">←</span> All features</Link>
-        </div>
-      </header>
+      <MarketingHeader variant="solid" />
       <main>
         <section className={`${s.wrap} ${s.fhero}`}>
           <h1 className={s.display}>{page.title}</h1>

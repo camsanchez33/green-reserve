@@ -67,15 +67,24 @@ export default function CalEmbed({ bookingUrl }: { bookingUrl: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const note = (
+    <p className={s.calNote} aria-live="polite">
+      {state === 'loading' ? 'Loading the calendar. ' : state === 'slow' ? 'The calendar is slow to load. ' : 'The calendar didn’t load here. '}
+      <a href={fallback}>Open the calendar</a>
+    </p>
+  );
   return (
     <div className={state === 'failed' ? `${s.calBox} ${s.calBoxFailed}` : s.calBox}>
       <div id="gr-cal-inline" ref={box} className={state === 'failed' ? s.calHidden : s.calInline} aria-busy={state === 'loading'} />
-      {state !== 'ready' && (
-        <p className={s.calNote} aria-live="polite">
-          {state === 'loading' ? 'Loading the calendar. ' : state === 'slow' ? 'The calendar is slow to load. ' : 'The calendar didn’t load here. '}
-          <a href={fallback}>Open the calendar</a>
-        </p>
+      {/* A quiet month-grid placeholder fills the box until the calendar is ready, so it never shows as an empty white box. */}
+      {(state === 'loading' || state === 'slow') && (
+        <div className={s.calSkel}>
+          <div className={s.calSkelBar} aria-hidden="true" />
+          <div className={s.calSkelGrid} aria-hidden="true">{Array.from({ length: 35 }, (_, i) => <i key={i} />)}</div>
+          {note}
+        </div>
       )}
+      {state === 'failed' && note}
     </div>
   );
 }

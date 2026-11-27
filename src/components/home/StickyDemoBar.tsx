@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react';
 import s from '@/app/home.module.css';
 
-// Homepage on a phone (Cam 2026-11-24/26, lanes/build.md "UI style overhaul — APPROVED"): a sticky "Book a demo" bar at
-// the bottom of the screen. It shows only once the hero's own Book a demo button has scrolled away, and hides again when
+// Homepage on a phone (Cam 2026-11-24/26, lanes/build.md "UI style overhaul — APPROVED"): a sticky "Book a call" bar at
+// the bottom of the screen. It shows only once the hero's own Book a call button has scrolled away, and hides again when
 // the Book a call block (#demo) is reached (on screen or scrolled past), so there is never a second copy of the button
 // in view and the bar never sits over the site footer. Hidden on a computer
 // by CSS (the desktop page is unchanged).
@@ -27,7 +27,7 @@ export default function StickyDemoBar() {
   }, []);
   return (
     <div className={s.stickyDemo} hidden={!heroGone || closerReached}>
-      <a className={s.btn} href="#demo">Book a demo</a>
+      <a className={s.btn} href="#demo">Book a call</a>
     </div>
   );
 }

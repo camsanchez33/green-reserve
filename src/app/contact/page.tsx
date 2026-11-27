@@ -3,13 +3,13 @@ import { previewFor } from '@/lib/seo';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
 import { ADMIN_EMAIL, SUPPORT_EMAIL } from '@/lib/contact';
+import MarketingHeader from '@/components/home/MarketingHeader';
+import { PHONE, TEL } from '@/components/home/contact-info';
 
 // HOMEPAGE_SPEC §11 (Cam 2026-10-19): three paths — a course thinking about
 // GreenReserve, a course already on it, a golfer with a booking (sent to their
 // course: GreenReserve doesn't run the tee sheet). One phone number and the one
 // inbox per audience (lib/contact.ts, MAIL-1): courses admin@, golfers support@.
-const PHONE = '(845) 499-3515';
-const TEL = '+18454993515';
 const DESCRIPTION = 'Talk to GreenReserve: book a demo for your course, get help with your tee sheet, or find out who to call about a booking.';
 
 export const metadata: Metadata = {
@@ -24,7 +24,9 @@ const link = 'text-pine font-medium hover:underline underline-offset-2';
 export default function ContactPage() {
   return (
     <div className="min-h-screen bg-paper">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 sm:py-20">
+      <MarketingHeader variant="solid" bookHref="/demo" />
+      <div className="w-[min(1160px,calc(100%-32px))] mx-auto py-12 sm:py-16">
+       <div className="max-w-3xl">
         <h1 className="text-[34px] sm:text-[44px] leading-tight font-serif font-semibold text-ink">Contact us</h1>
         <p className="text-[16px] text-ink-soft leading-relaxed mt-3 max-w-xl">
           A real person answers the phone and reads every email. Pick the one that sounds like you.
@@ -37,7 +39,7 @@ export default function ContactPage() {
               Book a demo and we&apos;ll walk you through the tee sheet with your own course&apos;s times and prices. Not ready for a call? Send us a note and we&apos;ll write back.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <Link href="/demo" className="inline-flex items-center px-5 py-2.5 rounded-md bg-pine hover:bg-pine-hover text-white text-[14px] font-medium transition-colors">Book a demo</Link>
+              <Link href="/demo" className="inline-flex items-center px-5 py-2.5 rounded-md bg-pine hover:bg-pine-hover text-white text-[14px] font-medium transition-colors">Book a call</Link>
               <Link href="/for-courses#ask" className={link + ' text-[14px]'}>Send us a note</Link>
             </div>
           </Card>
@@ -72,6 +74,7 @@ export default function ContactPage() {
             </p>
           </Card>
         </div>
+       </div>
       </div>
     </div>
   );

@@ -25,6 +25,9 @@ export default function MainOffset({ children }: { children: React.ReactNode }) 
     isCourseWorld(pathname) ||
     isBookingMode(pathname) ||
     pathname.startsWith('/for-courses') ||
+    // The marketing header (MarketingHeader) is in the page's own flow on the feature pages and /contact.
+    pathname.startsWith('/features/') ||
+    pathname === '/contact' ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/dashboard');
   return <main className={noNav ? '' : 'pt-16'}>{children}</main>;
