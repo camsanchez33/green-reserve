@@ -37,7 +37,7 @@ export default function HomeContent() {
           {FEATURE_GROUPS.map(g => (
             <div key={g.label}>
               <h3 className={s.groupLabel}>{g.label}</h3>
-              <div className={s.fgrid}>
+              <div className={g.items.length === 3 ? s.fgrid : `${s.fgrid} ${s.fgrid2}`}>
                 {g.items.map(f => (
                   <Link key={f.slug} href={featureHref(f.slug)} className={s.fcard}>
                     <b className={s.display}>{f.title}</b>
