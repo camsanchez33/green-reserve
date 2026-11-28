@@ -58,7 +58,7 @@ function PayForm({ paymentId, token, pay, look, onPaid, onError }: { paymentId: 
 
   useEffect(() => {
     if (!stripe) return;
-    const req = stripe.paymentRequest({ country: 'US', currency: 'usd', total: { label: `${pay.courseName} — ${pay.label}`.slice(0, 60), amount: total }, requestPayerName: true });
+    const req = stripe.paymentRequest({ country: 'US', currency: 'usd', total: { label: `${pay.courseName} — ${pay.label}`.slice(0, 60), amount: total }, requestPayerName: true, disableWallets: ['link'] }); // WALLET-1: Link off
     let live = true;
     req.canMakePayment().then(r => { if (live && r) setWallet(req); }).catch(() => {});
     req.on('paymentmethod', async ev => { onError(''); const ok = await charge(ev.paymentMethod.id); ev.complete(ok ? 'success' : 'fail'); });

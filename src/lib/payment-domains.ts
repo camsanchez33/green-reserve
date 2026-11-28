@@ -1,4 +1,3 @@
-// @brain money-movement
 // WALLET-1: Apple Pay and Google Pay on the golfer pay pages need the site's domain registered
 // with Stripe as a "payment method domain". Registration is per Stripe account, and the account
 // that counts is the one whose publishable key opens the wallet sheet in the browser.
@@ -7,9 +6,11 @@
 // and no `stripeAccount` (book, check-in, event and shop pay links, statements), so the wallet's
 // PaymentMethod is made on the platform, and the server clones it onto the course's account for
 // the direct charge (lib/stripe.ts). The clone is server to server: no domain is checked there.
-// Registering on each connected account is what Stripe's docs say for pages that load Stripe.js
-// WITH `stripeAccount`; we don't, so it is optional here (the script's --connected flag) and is
-// not wired into onboarding.
+// Stripe's Apple Pay page says plainly that direct charges need the domain on EACH connected
+// account. That line assumes the page loads Stripe.js with `stripeAccount`; ours never does. So the
+// platform-only registration is OUR INFERENCE, not a sentence in Stripe's docs. If the button does
+// not show on a real iPhone after the platform is registered, run the script with --connected and
+// wire ensurePaymentMethodDomains into onboarding. Until then it is not wired in.
 //
 // Nothing here moves money. It only creates or re-enables the domain record, and reads its status.
 import type Stripe from 'stripe';
@@ -18,12 +19,12 @@ import type Stripe from 'stripe';
 export const WALLET_DOMAINS = ['greenreserve.app'] as const;
 
 /** The slice of the Stripe client this file uses, so a test can pass a fake one. */
-export type DomainsClient = { paymentMethodDomains: Pick<Stripe.PaymentMethodDomainsResource, 'list' | 'create' | 'update'> };
+export type DomainsClient = { paymentMethodDomains: Pick<Stripe.PaymentMethodDomainsResource, 'list' | 'create' | 'update' | 'validate'> };
 
 export type DomainResult = {
   domain: string;
   account: string; // 'platform' or the acct_ id
-  action: 'created' | 'enabled' | 'already';
+  action: 'created' | 'enabled' | 'validated' | 'already';
   id: string;
   applePay: string; // 'active' | 'inactive'
   googlePay: string;
@@ -57,6 +58,11 @@ export async function ensurePaymentMethodDomains(
     } else if (!pmd.enabled) {
       pmd = await client.paymentMethodDomains.update(pmd.id, { enabled: true }, reqOpts);
       action = 'enabled';
+    }
+    // Added earlier (by hand, or a run whose check failed) but Apple Pay not verified: ask Stripe to check again.
+    if (pmd.enabled && pmd.apple_pay?.status !== 'active') {
+      pmd = await client.paymentMethodDomains.validate(pmd.id, undefined, reqOpts);
+      if (action === 'already') action = 'validated';
     }
     out.push({
       domain, account, action, id: pmd.id,

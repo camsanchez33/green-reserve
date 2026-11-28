@@ -8,11 +8,11 @@ import { ensurePaymentMethodDomains, paymentMethodDomainStatus, WALLET_DOMAINS, 
 let failed = 0;
 const ok = (l: string, c: boolean) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}`); if (!c) failed++; };
 
-type Rec = { domain_name: string; enabled: boolean; id: string; account: string };
+type Rec = { domain_name: string; enabled: boolean; id: string; account: string; apple?: 'active' | 'inactive' };
 function fakeStripe(seed: Rec[] = []) {
   const store = [...seed];
   const calls: { op: string; account?: string; idempotencyKey?: string }[] = [];
-  const view = (r: Rec) => ({ id: r.id, domain_name: r.domain_name, enabled: r.enabled, apple_pay: { status: r.enabled ? 'active' : 'inactive' }, google_pay: { status: r.enabled ? 'active' : 'inactive' } });
+  const view = (r: Rec) => ({ id: r.id, domain_name: r.domain_name, enabled: r.enabled, apple_pay: { status: r.apple ?? 'inactive' }, google_pay: { status: r.enabled ? 'active' : 'inactive' } });
   const client = {
     paymentMethodDomains: {
       list: async (p: { domain_name?: string }, o?: { stripeAccount?: string }) => {
@@ -21,7 +21,8 @@ function fakeStripe(seed: Rec[] = []) {
       },
       create: async (p: { domain_name: string; enabled?: boolean }, o?: { stripeAccount?: string; idempotencyKey?: string }) => {
         calls.push({ op: 'create', account: o?.stripeAccount, idempotencyKey: o?.idempotencyKey });
-        const r = { domain_name: p.domain_name, enabled: p.enabled ?? true, id: `pmd_${store.length + 1}`, account: o?.stripeAccount ?? 'platform' };
+        // Stripe verifies a new domain on create; the fake says it passed.
+        const r: Rec = { domain_name: p.domain_name, enabled: p.enabled ?? true, id: `pmd_${store.length + 1}`, account: o?.stripeAccount ?? 'platform', apple: 'active' };
         store.push(r);
         return view(r);
       },
@@ -29,6 +30,12 @@ function fakeStripe(seed: Rec[] = []) {
         calls.push({ op: 'update', account: o?.stripeAccount });
         const r = store.find(x => x.id === id)!;
         r.enabled = p.enabled ?? r.enabled;
+        return view(r);
+      },
+      validate: async (id: string, _p: unknown, o?: { stripeAccount?: string }) => {
+        calls.push({ op: 'validate', account: o?.stripeAccount });
+        const r = store.find(x => x.id === id)!;
+        r.apple = 'active';
         return view(r);
       },
     },
@@ -53,7 +60,7 @@ async function main() {
 
   // Connected account: the Stripe-Account header on every call.
   {
-    const f = fakeStripe([{ domain_name: 'greenreserve.app', enabled: true, id: 'pmd_platform', account: 'platform' }]);
+    const f = fakeStripe([{ domain_name: 'greenreserve.app', enabled: true, id: 'pmd_platform', account: 'platform', apple: 'active' }]);
     const r = await ensurePaymentMethodDomains(f.client, { stripeAccount: 'acct_123' });
     ok('connected: registered on that account, not satisfied by the platform record', r[0].action === 'created' && r[0].account === 'acct_123' && f.store.filter(s => s.account === 'acct_123').length === 1);
     ok('…every call carries the Stripe-Account header', f.calls.length > 0 && f.calls.every(c => c.account === 'acct_123'));
@@ -67,7 +74,17 @@ async function main() {
     const f = fakeStripe([{ domain_name: 'greenreserve.app', enabled: false, id: 'pmd_off', account: 'platform' }]);
     const r = await ensurePaymentMethodDomains(f.client);
     ok('a disabled domain is re-enabled in place', r[0].action === 'enabled' && r[0].id === 'pmd_off' && f.store.length === 1 && f.store[0].enabled);
-    ok('…and reports Apple Pay active after', r[0].applePay === 'active');
+    ok('…and is revalidated, so Apple Pay reports active after', r[0].applePay === 'active' && f.calls.some(c => c.op === 'validate'));
+  }
+
+  // Added by hand earlier, enabled, but Apple Pay never verified: revalidated, not left as is.
+  {
+    const f = fakeStripe([{ domain_name: 'greenreserve.app', enabled: true, id: 'pmd_hand', account: 'platform', apple: 'inactive' }]);
+    const r = await ensurePaymentMethodDomains(f.client);
+    ok('an enabled domain with Apple Pay inactive is revalidated', r[0].action === 'validated' && r[0].id === 'pmd_hand' && r[0].applePay === 'active' && f.store.length === 1);
+    const before = f.calls.length;
+    await ensurePaymentMethodDomains(f.client);
+    ok('…and an active one is left alone (no write)', f.calls.slice(before).every(c => c.op === 'list'));
   }
 
   // Read-only status never writes.
@@ -84,6 +101,10 @@ async function main() {
     golferPages.every(p => { const s = read(p); return s.includes('loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY') && !/stripeAccount/.test(s); }));
   const walletPages = ['src/app/book/BookClient.tsx', 'src/app/checkin/[bookingId]/page.tsx', 'src/app/pay/event/[id]/page.tsx', 'src/app/pay/shop/[id]/page.tsx'];
   ok('book, check-in, event and shop pay pages show the Apple Pay / Google Pay button', walletPages.every(p => read(p).includes('<PaymentRequestButtonElement') && read(p).includes('canMakePayment()')));
+
+  ok('Link is off on every wallet button (registering the domain would switch it on; untested on the deferred charge)', walletPages.every(p => {
+    const s = read(p); return (s.match(/stripe\.paymentRequest\(/g) ?? []).length === 1 && (s.match(/disableWallets: \['link'\]/g) ?? []).length === 1;
+  }));
 
   const book = read('src/app/book/BookClient.tsx');
   ok('book: the wallet is offered exactly where the card form is (the course policy holds a card)', book.includes('needsCard={terms.cardAtBooking}') && /if \(!needsCard \|\| !stripe\) return;\s*const req = stripe\.paymentRequest/.test(book));
