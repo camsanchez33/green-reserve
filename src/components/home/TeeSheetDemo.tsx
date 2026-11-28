@@ -14,9 +14,15 @@
 // Bundle note (perf rules): the page's only client island, plain React, no
 // libraries; the sample data is ~1 KB.
 import Image from 'next/image';
-import { useSyncExternalStore } from 'react';
-import { ACCESS_FEE_PER_PLAYER } from '@/lib/booking-fees';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import s from '@/app/home.module.css';
+import m from './TeeSheetDemo.module.css';
+
+// Cam 2026-11-27: "really interactive: move players around the tee sheet, a fake booking and a cancel".
+// Everything here is local fake state for the fictional Wrenfield Golf Club: no fetch, no API, no import from
+// src/lib (scripts/homepage-demo-test.ts pins it). GreenReserve's per-player fee is the same $1.50 as
+// src/lib/booking-fees.ts; the test compares the two.
+const ACCESS_FEE_PER_PLAYER = 1.5;
 
 type Src = 'online' | 'phone' | 'walk_in';
 type Group = { name: string; n: number; src: Src; done?: boolean; isNew?: boolean };
@@ -30,6 +36,14 @@ type State = {
   open: string | null;
   /** The group whose Edit group menu is open. */
   edit: string | null;
+  /** The group whose Move list is open (same key as `edit`). */
+  moveFor: string | null;
+  /** The group waiting on the Cancel booking confirm dialog. */
+  confirm: { t: string; gi: number } | null;
+  /** The days as they were before the last move or cancel, for the toast's Undo. */
+  undo: Day[] | null;
+  /** The group that just landed on a time (name at time), so the sheet can mark it. */
+  landed: string | null;
 };
 
 const CAP = 4;
@@ -67,11 +81,14 @@ const INITIAL_DAYS: Day[] = [
     { t: '08:45', groups: [] } ] },
 ];
 
-let state: State = { days: INITIAL_DAYS, day: 0, n: 2, sel: null, step: 'pick', acc: '#2B4A38', find: '', toast: '', open: null, edit: null };
+const fresh = (): State => ({ days: INITIAL_DAYS, day: 0, n: 2, sel: null, step: 'pick', acc: '#2B4A38', find: '', toast: '', open: null, edit: null, moveFor: null, confirm: null, undo: null, landed: null });
+let state: State = fresh();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const getState = () => state;
 function update(fn: (st: State) => State) { state = fn(state); listeners.forEach(l => l()); }
+/** Reset demo: every group back where it started (INITIAL_DAYS is never mutated; each change copies). */
+const resetDemo = () => { state = { ...fresh(), toast: 'Demo reset.' }; listeners.forEach(l => l()); };
 const useDemo = () => useSyncExternalStore(subscribe, getState, getState);
 
 const money = (v: number) => '$' + v.toFixed(2);
@@ -109,6 +126,41 @@ const cardAmount = (d: Day, g: Group) => g.done && g.src === 'online' ? roundTot
 const courseShare = (d: Day, gs: Group[]) => gs.reduce((v, g) => v + g.n * d.rate, 0);
 const hourOf = (t: string) => Number(t.slice(0, 2));
 const hourLabel = (h: number) => `${h % 12 || 12} ${h >= 12 ? 'PM' : 'AM'}`;
+/** Seats still open on a time (closed seats don't count). */
+const openSeats = (r: Row) => CAP - booked(r) - (r.closed ?? 0);
+/** A time a group of `n` can move to: not blocked, not already teed off, room for all of them. */
+const canTake = (d: Day, r: Row, from: string, n: number) => r.t !== from && !r.blocked && !(d.today && r.t <= NOW) && openSeats(r) >= n;
+/** Move group `gi` of the `from` time to the `to` time. Pure: returns the new days. */
+function moveIn(days: Day[], di: number, from: string, gi: number, to: string): Day[] {
+  const g = days[di].rows.find(r => r.t === from)?.groups[gi];
+  if (!g) return days;
+  return days.map((dd, i) => i !== di ? dd : { ...dd, rows: dd.rows.map(r => r.t === from ? { ...r, groups: r.groups.filter((_, k) => k !== gi) } : r.t === to ? { ...r, groups: [...r.groups, g] } : r) });
+}
+
+/** The centred confirm dialog (UI kit v4): glass card on a scrim, Escape keeps the booking, Tab stays inside. */
+function CancelDialog({ d, c, onKeep, onCancel }: { d: Day; c: { t: string; gi: number }; onKeep: () => void; onCancel: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  const ok = useRef<HTMLButtonElement>(null);
+  useEffect(() => { keep.current?.focus(); }, []);
+  const g = d.rows.find(r => r.t === c.t)?.groups[c.gi];
+  if (!g) return null;
+  return (
+    <div className={m.ov} onKeyDown={e => {
+      if (e.key === 'Escape') { e.stopPropagation(); onKeep(); }
+      if (e.key === 'Tab') { const to = e.shiftKey ? (document.activeElement === keep.current ? ok.current : keep.current) : (document.activeElement === ok.current ? keep.current : ok.current); e.preventDefault(); to?.focus(); }
+    }}>
+      <div className={m.scrim} onClick={onKeep} />
+      <div className={m.dlg} role="alertdialog" aria-modal="true" aria-labelledby="demo-cancel-t" aria-describedby="demo-cancel-d">
+        <h3 id="demo-cancel-t">Cancel {g.name}&apos;s booking?</h3>
+        <p id="demo-cancel-d">{fmt(c.t)} · {g.n} player{g.n === 1 ? '' : 's'} on {d.short}. The time opens up again. Nothing was charged.</p>
+        <div className={m.foot}>
+          <button ref={keep} type="button" className={m.quiet} onClick={onKeep}>Keep booking</button>
+          <button ref={ok} type="button" className={m.danger} onClick={onCancel}>Cancel booking</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function TeeSheet() {
   const st = useDemo();
@@ -117,8 +169,30 @@ function TeeSheet() {
   const q = st.find.trim().toLowerCase();
   const rows = q ? d.rows.filter(r => r.groups.some(g => g.name.toLowerCase().includes(q))) : d.rows;
   const nextUp = d.today ? d.rows.find(r => !r.blocked && r.t > NOW)?.t : undefined;
-  const step = (by: number) => update(x => ({ ...x, day: Math.max(0, Math.min(x.days.length - 1, x.day + by)), sel: null, step: 'pick', toast: '', open: null, edit: null }));
-  const toast = (msg: string) => { update(x => ({ ...x, toast: msg })); };
+  const step = (by: number) => update(x => ({ ...x, day: Math.max(0, Math.min(x.days.length - 1, x.day + by)), sel: null, step: 'pick', toast: '', open: null, edit: null, moveFor: null, confirm: null, undo: null, landed: null }));
+  const toast = (msg: string, undo: Day[] | null = null) => { update(x => ({ ...x, toast: msg, undo })); };
+  // Drag a group to another time (desktop). Phones and keyboards use Edit group → Move.
+  const [drag, setDrag] = useState<{ t: string; gi: number } | null>(null);
+  const dragging = drag ? d.rows.find(r => r.t === drag.t)?.groups[drag.gi] ?? null : null;
+  const moveTo = (from: string, gi: number, to: string) => {
+    const g = d.rows.find(r => r.t === from)?.groups[gi];
+    const target = d.rows.find(r => r.t === to);
+    if (!g || !target || g.done || !canTake(d, target, from, g.n)) return;
+    const before = st.days;
+    update(x => ({ ...x, days: moveIn(x.days, x.day, from, gi, to), open: x.open ? to : null, edit: null, moveFor: null, landed: `${g.name} at ${to}`, toast: `Moved to ${fmt(to)}`, undo: before }));
+  };
+  const cancelGroup = () => {
+    const c = st.confirm;
+    if (!c) return;
+    const before = st.days;
+    update(x => ({ ...x, days: x.days.map((dd, di) => di !== x.day ? dd : { ...dd, rows: dd.rows.map(r => r.t !== c.t ? r : { ...r, groups: r.groups.filter((_, i) => i !== c.gi) }) }), confirm: null, open: null, edit: null, moveFor: null, landed: null, toast: `Cancelled. ${fmt(c.t)} is open again.`, undo: before }));
+  };
+  // A toast clears itself; one with Undo stays a little longer.
+  useEffect(() => {
+    if (!st.toast) return;
+    const id = setTimeout(() => update(x => x.toast === st.toast ? { ...x, toast: '', undo: null } : x), st.undo ? 8000 : 4500);
+    return () => clearTimeout(id);
+  }, [st.toast, st.undo]);
   // isPast on the real sheet is time <= now.
   const nowAt = d.today ? rows.findIndex(r => r.t > NOW) : -1;
   const panel = st.open ? d.rows.find(r => r.t === st.open) ?? null : null;
@@ -180,21 +254,29 @@ function TeeSheet() {
                 <div key={r.t}>
                   {newHour && <div className={s.rwHr}>{hourLabel(hourOf(r.t))}</div>}
                   {i === nowAt && nowAt > 0 && <div className={s.rwNow} aria-hidden="true">Now</div>}
-                  <button type="button" aria-label={`${fmt(r.t)}${r.t === nextUp ? ', next up' : ''}${r.blocked ? ', blocked' : `, ${booked(r)} of ${CAP} booked${r.closed ? `, ${r.closed} closed` : ''}`}. Open`} onClick={() => update(x => ({ ...x, open: r.t, edit: null, toast: '' }))}
-                    className={[s.rw, past ? s.rwPast : '', r.t === nextUp ? s.rwNext : '', st.open === r.t ? s.rwSel : ''].join(' ')}>
+                  {/* A div, not a button: a draggable group inside a button won't drag in every browser. */}
+                  <div role="button" tabIndex={0} aria-label={`${fmt(r.t)}${r.t === nextUp ? ', next up' : ''}${r.blocked ? ', blocked' : `, ${booked(r)} of ${CAP} booked${r.closed ? `, ${r.closed} closed` : ''}`}. Open`}
+                    onClick={() => update(x => ({ ...x, open: r.t, edit: null, moveFor: null, landed: null, toast: '', undo: null }))}
+                    onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); update(x => ({ ...x, open: r.t, edit: null, moveFor: null, landed: null, toast: '', undo: null })); } }}
+                    onDragOver={e => { if (dragging && drag && canTake(d, r, drag.t, dragging.n)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+                    onDrop={e => { e.preventDefault(); if (drag) moveTo(drag.t, drag.gi, r.t); setDrag(null); }}
+                    className={[s.rw, past ? s.rwPast : '', r.t === nextUp ? s.rwNext : '', st.open === r.t ? s.rwSel : '', dragging && drag ? (canTake(d, r, drag.t, dragging.n) ? m.dropOk : r.t === drag.t ? '' : m.dropNo) : ''].join(' ')}>
                     <span className={s.rwT}>{fmt(r.t).replace(/ (AM|PM)$/, '')}</span>
                     <span className={s.rwP}>{r.blocked ? '' : `$${d.rate}`}</span>
                     {r.blocked ? <span className={s.rwBlocked}>Blocked</span> : <>
                       {r.groups.map((g, gi) => (
-                        <span key={`${g.name}-${gi}`} style={{ gridColumn: `span ${Math.min(g.n, CAP)}` }}
-                          className={[s.seat, toneOf(g) === 'ok' ? s.seatPaid : '', g.isNew ? s.seatNew : ''].join(' ')}>
+                        <span key={`${g.name}-${gi}`} style={{ gridColumn: `span ${Math.min(g.n, CAP)}`, ...(g.isNew ? { borderLeftColor: st.acc } : null) }}
+                          draggable={!g.done && !past} title={!g.done && !past ? 'Drag to another time' : undefined}
+                          onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.name); setDrag({ t: r.t, gi }); }}
+                          onDragEnd={() => setDrag(null)}
+                          className={[s.seat, toneOf(g) === 'ok' ? s.seatPaid : '', g.isNew ? s.seatNew : '', !g.done && !past ? m.grab : '', st.landed === `${g.name} at ${r.t}` ? m.landed : ''].join(' ')}>
                           <span>{g.name}</span>{g.n > 1 && <small>+{g.n - 1}</small>}{g.done && <b>In</b>}
                         </span>
                       ))}
                       {Array.from({ length: Math.max(0, CAP - booked(r) - closed) }, (_, k) => <span key={k} className={s.seatOpen} />)}
                       {Array.from({ length: closed }, (_, k) => <span key={`c${k}`} className={s.seatClosed}>Closed</span>)}
                     </>}
-                  </button>
+                  </div>
                 </div>
               );
             })}
@@ -208,7 +290,7 @@ function TeeSheet() {
         const closed = panel.closed ?? 0;
         const open = free - closed;
         return (
-        <div className={s.pnl} role="dialog" aria-label={`${fmt(panel.t)} tee time`}>
+        <div className={`${s.pnl} ${m.pnlPhone}`} role="dialog" aria-label={`${fmt(panel.t)} tee time`}>
           <div className={s.pnlHd}>
             <div>
               <b>{fmt(panel.t)}{panel.t === nextUp && <em>Next up</em>}</b>
@@ -230,15 +312,25 @@ function TeeSheet() {
                 setRow(panel.t, r => ({ ...r, groups: r.groups.map((x, i) => i === gi ? { ...x, done: true, isNew: false } : x) }));
                 toast(`${g.name} is checked in · ${money(cardAmount(d, { ...g, done: true }))} paid.`);
               }}>Check in</button>}
-              {/* The real menu also moves, resizes and no-shows a group; the demo keeps the cancel. */}
-              {!g.done && <button type="button" className={s.editLink} aria-expanded={st.edit === key} onClick={() => update(x => ({ ...x, edit: x.edit === key ? null : key }))}>Edit group</button>}
+              {/* The real menu also resizes and no-shows a group; the demo moves and cancels. */}
+              {!g.done && <button type="button" className={s.editLink} aria-expanded={st.edit === key} onClick={() => update(x => ({ ...x, edit: x.edit === key ? null : key, moveFor: null }))}>Edit group</button>}
               {!g.done && st.edit === key && (
                 <div className={s.editMenu}>
-                  <button type="button" onClick={() => {
-                    setRow(panel.t, r => ({ ...r, groups: r.groups.filter((_, i) => i !== gi) }));
-                    update(x => ({ ...x, edit: null }));
-                    toast('Cancelled — no charge was made.');
-                  }}><span>Cancel booking</span><span aria-hidden="true">›</span></button>
+                  <button type="button" className={m.menuItem} aria-expanded={st.moveFor === key} onClick={() => update(x => ({ ...x, moveFor: x.moveFor === key ? null : key }))}><span>Move</span><span aria-hidden="true">›</span></button>
+                  {st.moveFor === key && (() => {
+                    const targets = d.rows.filter(r => canTake(d, r, panel.t, g.n));
+                    return (
+                      <div className={m.moveList} role="group" aria-label={`Move ${g.name} to`}>
+                        {targets.map(r => (
+                          <button key={r.t} type="button" onClick={() => moveTo(panel.t, gi, r.t)}>
+                            <span>{fmt(r.t)}</span><small>{r.groups.length ? `${openSeats(r)} open` : 'Open'}</small>
+                          </button>
+                        ))}
+                        {!targets.length && <p className={s.dim}>No time has room for {g.n} player{g.n === 1 ? '' : 's'} on {d.short}.</p>}
+                      </div>
+                    );
+                  })()}
+                  <button type="button" className={`${m.menuItem} ${m.bad}`} onClick={() => update(x => ({ ...x, confirm: { t: panel.t, gi } }))}><span>Cancel booking</span><span aria-hidden="true">›</span></button>
                 </div>
               )}
             </div>
@@ -265,8 +357,14 @@ function TeeSheet() {
         );
       })()}
 
-      {/* A live region stays mounted; only its box hides when empty. */}
-      <div className={s.appFoot} data-empty={st.toast ? undefined : ''}><span className={s.toast} role="status">{st.toast}</span></div>
+      {st.confirm && <CancelDialog d={d} c={st.confirm} onKeep={() => update(x => ({ ...x, confirm: null }))} onCancel={cancelGroup} />}
+
+      {/* A live region stays mounted; its glass box shows only while there is a toast (UI kit v4: glass toast, Undo). */}
+      <div className={m.toasts}>
+        <div className={m.toast} data-empty={st.toast ? undefined : ''} role="status">
+          {st.toast && <><span>{st.toast}</span>{st.undo && <button type="button" onClick={() => { const back = st.undo; update(x => ({ ...x, days: back ?? x.days, toast: 'Undone.', undo: null, landed: null, open: null, edit: null, moveFor: null })); }}>Undo</button>}</>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -285,7 +383,7 @@ function GolferPhone() {
     return {
       ...x, step: 'done', find: '',
       days: x.days.map((dd, di) => di !== x.day ? dd : { ...dd, rows: dd.rows.map(r => r.t !== x.sel ? r : { ...r, groups: [...r.groups, { name: GOLFER.name, n: x.n, src: 'online' as Src, isNew: true }] }) }),
-      toast: '',
+      toast: `${GOLFER.name} booked ${fmt(x.sel)}.`, undo: null, landed: null,
     };
   });
 
@@ -368,6 +466,11 @@ export function LaptopDemo() {
   const st = useDemo();
   return (
     <>
+      <div className={m.demoBar}>
+        <span className={m.tag}>Demo: nothing here is real</span>
+        <span className={m.hint}>Drag a group to another time, or open a time and choose Edit group, then Move. Book on the phone. Cancel from Edit group.</span>
+        <button type="button" className={m.reset} onClick={resetDemo}>Reset demo</button>
+      </div>
       <div className={s.lbls} aria-hidden="true"><span>What your staff see</span><span>What golfers see</span></div>
       <div className={s.stage}>
         <div className={s.laptop} role="region" aria-label="What your staff see">
