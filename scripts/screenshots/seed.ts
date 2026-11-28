@@ -14,15 +14,15 @@ import { logAgreementAccepted } from '../../src/lib/course-timeline';
 const url = process.env.DATABASE_URL ?? '';
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) { console.error('Refusing: the screenshot seed only runs against a local database.'); process.exit(1); }
 
-const SLUG = 'hollow-creek-golf-club';
-// 2026-11-27: the screenshot course is "Hollow Creek Golf Club" (the homepage's course photo), a believable sample, not a test-looking name.
+const SLUG = 'wrenfield-golf-club';
+// 2026-11-27: the screenshot course is "Wrenfield Golf Club" — fictional (Cam 2026-11-28: a real club must never be named); no real club name, no well-known person's name.
 const OLD_SLUGS = ['hollow-brook-demo', 'greenreserve-test-course'];
 const TZ = 'America/New_York';
 // Realistic, varied, not famous (HOMEPAGE_SPEC: no Smith/Johnson/celebrities).
 const FIRST = ['Marcus', 'Priya', 'Tom', 'Dana', 'Luis', 'Grace', 'Kevin', 'Erin', 'Sam', 'Nora', 'Jamal', 'Hannah', 'Owen', 'Rosa', 'Brian', 'Mei',
   'Chris', 'Leah', 'Victor', 'Tessa', 'Andre', 'Kelly', 'Ray', 'Joan', 'Pete', 'Alicia', 'Derek', 'Maggie', 'Hector', 'Wendy'];
-const LAST = ['Bell', 'Raman', 'Kowalski', 'Whitfield', 'Ortega', 'Okafor', 'Brandt', 'Gallagher', 'Teixeira', 'Lindqvist', 'Price', 'Mercer',
-  'Fitzgerald', 'Delgado', 'Novak', 'Tanaka', 'Albright', 'Abernathy', 'Haas', 'Burke', 'Moreau', 'Danforth', 'Castellano', 'Whitaker', 'Shah', 'Doyle'];
+const LAST = ['Hendry', 'Raman', 'Kowalski', 'Whitfield', 'Ortega', 'Okafor', 'Brandt', 'Gallagher', 'Teixeira', 'Lindqvist', 'Larkin', 'Mercer',
+  'Fitzgerald', 'Delgado', 'Novak', 'Tanaka', 'Albright', 'Abernathy', 'Pruitt', 'Voss', 'Moreau', 'Danforth', 'Castellano', 'Whitaker', 'Shah', 'Marlow'];
 
 // Deterministic, so a retake looks the same.
 let seed = 7;
@@ -51,7 +51,7 @@ async function main() {
   const op = await prisma.courseOperator.upsert({ where: { email: 'shots@greenreserve.test' }, update: { emailVerified: true, onboardingStep: 4 }, create: { name: 'Dana Whitfield', email: 'shots@greenreserve.test', password: 'x', emailVerified: true, onboardingStep: 4 } });
   const today = todayIn(TZ);
   const course = await prisma.course.create({ data: {
-    name: 'Hollow Creek Golf Club', slug: SLUG, operatorId: op.id, address: '400 Creek Road', city: 'Warwick', state: 'NY', zipCode: '10990',
+    name: 'Wrenfield Golf Club', slug: SLUG, operatorId: op.id, address: '400 Fairway Lane', city: 'Suffern', state: 'NY', zipCode: '10901',
     holes: 18, liveStatus: 'live', active: true, timezone: TZ, brandColor: '#24513B', stripeAccountId: 'acct_shots', stripeAccountActive: true,
     firstWentLiveAt: new Date(`${addDays(today, -95)}T12:00:00Z`),
   } });
@@ -107,7 +107,7 @@ async function main() {
   // The inquiry it came from (the onboarding timeline, which the dashboard reads for the agreement, hangs off it).
   await prisma.courseInquiry.create({ data: {
     contactName: 'Dana Whitfield', contactTitle: 'General Manager', email: op.email, phone: '845-555-0100', courseName: course.name,
-    address: '400 Creek Road', city: 'Warwick', state: 'NY', zipCode: '10990', courseType: 'public', status: 'live', builtCourseId: course.id,
+    address: '400 Fairway Lane', city: 'Suffern', state: 'NY', zipCode: '10901', courseType: 'public', status: 'live', builtCourseId: course.id,
   } });
 
   // A finished course: its agreements signed, written as lib/agreement-sign.ts

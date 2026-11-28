@@ -448,6 +448,7 @@
 @media (prefers-reduced-motion: reduce) { .mhReveal, .mhReveal[data-show="no"] { transition: none; } }
 
 /* What's in GreenReserve. (HomeOverview): the tee sheet as a wide row, then a two-column grid. */
+.sample, .fhero .sample { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .ovWrap { margin-top: 40px; }
 .ovStack { display: grid; gap: 56px; }
 .ovBullets { align-content: start; list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }

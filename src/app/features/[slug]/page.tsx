@@ -42,6 +42,7 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
         <section className={`${s.wrap} ${s.fhero}`}>
           <h1 className={s.display}>{page.title}</h1>
           <p>{page.line}</p>
+          <p className={s.sample}>Screens show a sample course.</p>
         </section>
         <div className={`${s.wrap} ${s.fsecs}`}>
           {page.sections.map((sec, i) => (

@@ -26,7 +26,7 @@ import { runProposeTool } from '../../src/lib/birdie/proposals';
 
 const BASE = process.env.SHOTS_URL ?? 'http://localhost:3124';
 const OUT = path.join(process.cwd(), 'public/home/shots');
-const SLUG = 'hollow-creek-golf-club';
+const SLUG = 'wrenfield-golf-club';
 const TZ = 'America/New_York';
 /** The seed plays today's rounds before 10:00; the browser's clock is fixed just after. */
 const CLOCK = '10:05';

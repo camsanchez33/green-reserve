@@ -31,7 +31,7 @@ check('the card leaves the booking fee off unpaid and counter-paid groups', demo
 check('the header says closed before Full, as the real card', page.includes("`${panelSlot.seatsClosed} closed`") && demo.includes('closed > 0 ? `${closed} closed`'));
 check('closed seats cut what the golfer phone offers', demo.includes('const free = (r: Row) => CAP - booked(r) - (r.closed ?? 0);') && demo.includes('free(r) >= st.n'));
 // Cam 2026-11-11: no GreenReserve fee sentence on the homepage (the hero's "Free for your course." stays); the pro
-// shop has its own section, in the register's words; the demo and screenshot course is "GreenReserve Test Course".
+// shop has its own section, in the register's words; the demo and screenshot course is "Wrenfield Golf Club".
 const homeCopy = readFileSync('src/app/HomeContent.tsx', 'utf8');
 const seed = readFileSync('scripts/screenshots/seed.ts', 'utf8');
 // Cam 2026-11-28 reverses the above on purpose: "Free for your course." is a band (FreeBand) on Home and every feature page, with
@@ -41,7 +41,8 @@ check('Free for your course is one shared band on Home and every feature page, w
 // Homepage redo (Cam 2026-11-18): the pro shop is one of the seven features, with its own page.
 check('the pro shop is a feature with its own page', readFileSync('src/components/home/features.ts', 'utf8').includes("slug: 'pro-shop'"));
 check('the register keeps its own words', ['Take cash', 'Close out'].every(l => readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes(l)));
-check('the demo and the screenshot seed are the GreenReserve Test Course', demo.includes('GreenReserve Test Course') && seed.includes("name: 'GreenReserve Test Course'") && !demo.includes('Hollow') && !/name: 'Hollow/.test(seed));
+// Cam 2026-11-28: the sample course is the fictional "Wrenfield Golf Club" (Hollow Creek is a real club).
+check('the demo and the screenshot seed are Wrenfield Golf Club, never a real club or the test course', demo.includes('Wrenfield Golf Club') && seed.includes("name: 'Wrenfield Golf Club'") && !demo.includes('GreenReserve Test Course') && !seed.includes('GreenReserve Test Course') && !demo.includes('Hollow Creek') && !seed.includes('Hollow Creek') && !seed.includes('hollow-creek'));
 // Book a call (homepage redo): Cal.com's embed is tagged like /demo so the webhook says "from the homepage", never
 // leaves a blank box (the /demo link until it is ready), and with Cal.com off the block keeps a Book a call button.
 const calEmbed = readFileSync('src/components/home/CalEmbed.tsx', 'utf8');

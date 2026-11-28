@@ -23,7 +23,7 @@ import { runProposeTool } from '../../src/lib/birdie/proposals';
 
 const BASE = process.env.SHOTS_URL ?? 'http://localhost:3124';
 const OUT = path.join(process.cwd(), 'public/home/shots/features');
-const SLUG = 'hollow-creek-golf-club';
+const SLUG = 'wrenfield-golf-club';
 const TZ = 'America/New_York';
 /** The seed plays today's rounds before 10:00; the browser's clock is fixed just after. */
 const CLOCK = '10:05';
@@ -259,6 +259,7 @@ async function main() {
   const shopTab = async (p: any, name: string) => {
     await openPage(p, '/dashboard/shop', 'Logo cap');
     await p.getByRole('tab', { name, exact: true }).or(p.getByRole('button', { name, exact: true })).first().click();
+    await noLoading(p);
     await p.waitForTimeout(1500);
   };
   if (want('pro-shop-2')) {
@@ -292,7 +293,7 @@ async function main() {
     const ctx = await laptop(); const p = await ctx.newPage();
     await openPage(p, '/dashboard/members', 'Your memberships');
     await p.getByText('Full Member', { exact: true }).first().click();
-    await p.getByText('Marcus Bell').first().waitFor({ timeout: 60000 });
+    await p.getByText('Marcus Hendry').first().waitFor({ timeout: 60000 });
     await p.waitForTimeout(1000);
     await shot(p, 'memberships-2');
     await ctx.close();

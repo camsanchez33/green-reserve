@@ -29,6 +29,7 @@ export default function HomeContent() {
 
       <section className={`${s.wrap} ${s.what}`} id="features">
         <h2 className={`${s.display} ${s.h2}`}>What&apos;s in GreenReserve.</h2>
+        <p className={s.sample}>Screens show a sample course.</p>
         <div className={s.ovWrap}><HomeOverview /></div>
       </section>
 
