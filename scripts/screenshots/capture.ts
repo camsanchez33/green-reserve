@@ -26,7 +26,7 @@ import { runProposeTool } from '../../src/lib/birdie/proposals';
 
 const BASE = process.env.SHOTS_URL ?? 'http://localhost:3124';
 const OUT = path.join(process.cwd(), 'public/home/shots');
-const SLUG = 'greenreserve-test-course';
+const SLUG = 'hollow-creek-golf-club';
 const TZ = 'America/New_York';
 /** The seed plays today's rounds before 10:00; the browser's clock is fixed just after. */
 const CLOCK = '10:05';
@@ -152,12 +152,11 @@ async function main() {
       return route.continue({ url: u.toString() });
     });
     await p.goto(`${BASE}/dashboard/analytics`, { waitUntil: 'load', timeout: 240000 });
-    await p.getByText('Monthly review').first().waitFor({ timeout: 120000 });
+    // The Analytics page is the chart-led layout now (no Monthly review card): the top of the page.
+    await p.getByText('Projections').first().waitFor({ timeout: 120000 });
     await clean(p);
-    await p.getByRole('button', { name: 'Read' }).first().click().catch(() => {});
-    await p.waitForTimeout(600);
-    await p.getByText('What to look at').first().scrollIntoViewIfNeeded();
-    await p.evaluate(() => window.scrollBy(0, -40));
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.waitForTimeout(800);
     await shot(p, 'analytics');
     await ctx.close();
   }
@@ -188,12 +187,7 @@ async function main() {
   {
     const ctx = await phone(); const p = await ctx.newPage();
     await p.goto(`${BASE}/courses/${SLUG}`, { waitUntil: 'load', timeout: 240000 });
-    // Tomorrow: the server's own clock may already be past today's last tee time.
-    const tmr = new Date(clock.getTime() + 86_400_000);
-    const wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(tmr);
-    const dd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, day: 'numeric' }).format(tmr);
-    await p.locator('button').filter({ hasText: wd }).filter({ hasText: new RegExp(`\\b${dd}\\b`) }).first().click({ timeout: 120000 });
-    await p.getByText(/\/ player/).first().waitFor({ timeout: 120000 });
+    await p.getByText(/\/ player|prices are per player/).first().waitFor({ timeout: 120000 });
     await clean(p);
     await shot(p, 'booking-page');
     await ctx.close();

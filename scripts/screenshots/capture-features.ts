@@ -23,7 +23,7 @@ import { runProposeTool } from '../../src/lib/birdie/proposals';
 
 const BASE = process.env.SHOTS_URL ?? 'http://localhost:3124';
 const OUT = path.join(process.cwd(), 'public/home/shots/features');
-const SLUG = 'greenreserve-test-course';
+const SLUG = 'hollow-creek-golf-club';
 const TZ = 'America/New_York';
 /** The seed plays today's rounds before 10:00; the browser's clock is fixed just after. */
 const CLOCK = '10:05';
@@ -283,6 +283,7 @@ async function main() {
   if (want('memberships-1')) {
     const ctx = await laptop(); const p = await ctx.newPage();
     await openPage(p, '/dashboard/members', 'Your memberships');
+    await noLoading(p);
     await p.waitForTimeout(1000);
     await shot(p, 'memberships-1');
     await ctx.close();

@@ -14,9 +14,9 @@ import { logAgreementAccepted } from '../../src/lib/course-timeline';
 const url = process.env.DATABASE_URL ?? '';
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) { console.error('Refusing: the screenshot seed only runs against a local database.'); process.exit(1); }
 
-const SLUG = 'greenreserve-test-course';
-// Cam 2026-11-11: the screenshot course is "GreenReserve Test Course" — never a name a real club could have.
-const OLD_SLUGS = ['hollow-brook-demo'];
+const SLUG = 'hollow-creek-golf-club';
+// 2026-11-27: the screenshot course is "Hollow Creek Golf Club" (the homepage's course photo), a believable sample, not a test-looking name.
+const OLD_SLUGS = ['hollow-brook-demo', 'greenreserve-test-course'];
 const TZ = 'America/New_York';
 // Realistic, varied, not famous (HOMEPAGE_SPEC: no Smith/Johnson/celebrities).
 const FIRST = ['Marcus', 'Priya', 'Tom', 'Dana', 'Luis', 'Grace', 'Kevin', 'Erin', 'Sam', 'Nora', 'Jamal', 'Hannah', 'Owen', 'Rosa', 'Brian', 'Mei',
@@ -51,7 +51,7 @@ async function main() {
   const op = await prisma.courseOperator.upsert({ where: { email: 'shots@greenreserve.test' }, update: { emailVerified: true, onboardingStep: 4 }, create: { name: 'Dana Whitfield', email: 'shots@greenreserve.test', password: 'x', emailVerified: true, onboardingStep: 4 } });
   const today = todayIn(TZ);
   const course = await prisma.course.create({ data: {
-    name: 'GreenReserve Test Course', slug: SLUG, operatorId: op.id, address: '400 Brook Road', city: 'Warwick', state: 'NY', zipCode: '10990',
+    name: 'Hollow Creek Golf Club', slug: SLUG, operatorId: op.id, address: '400 Creek Road', city: 'Warwick', state: 'NY', zipCode: '10990',
     holes: 18, liveStatus: 'live', active: true, timezone: TZ, brandColor: '#24513B', stripeAccountId: 'acct_shots', stripeAccountActive: true,
     firstWentLiveAt: new Date(`${addDays(today, -95)}T12:00:00Z`),
   } });
@@ -65,15 +65,15 @@ async function main() {
     const weekend = dow === 0 || dow === 6;
     for (const time of times) {
       const hour = Number(time.slice(0, 2));
-      const fee = weekend ? 6500 : hour >= 14 ? 3800 : 5200;
+      const fee = weekend ? 6200 : 5200;
       // Mornings and weekends fill; afternoons less; the future is part-booked.
-      const fill = (weekend ? 0.85 : 0.6) * (hour < 11 ? 1 : hour < 14 ? 0.75 : 0.45) * (off > 0 ? 0.5 : 1);
+      const fill = (weekend ? 0.85 : 0.6) * (hour < 11 ? 1 : hour < 14 ? 0.75 : 0.45) * (off > 0 ? 0.5 : off === 0 ? (weekend ? 0.5 : 0.85) : 1);
       const players = rnd() < fill ? (rnd() < 0.55 ? 4 : rnd() < 0.6 ? 2 : 3) : 0;
       if (!players) { await prisma.teeTime.create({ data: { courseId: course.id, date, time, greenFeeCents: fee, cartFeeCents: 0, playersAvailable: 4 } }); continue; }
       const source = rnd() < 0.7 ? 'online' : rnd() < 0.6 ? 'phone' : 'walk_in';
       const past = off < 0 || (off === 0 && hour < NOW_HOUR);
       const noShow = past && source === 'online' && rnd() < 0.008;
-      const cancelled = !noShow && rnd() < 0.04;
+      const cancelled = !noShow && (rnd() < 0.04 || (off === 0 && time === '13:30'));
       // A cancelled group gives its spots back.
       const held = cancelled ? 0 : players;
       const tt = await prisma.teeTime.create({ data: { courseId: course.id, date, time, greenFeeCents: fee, cartFeeCents: 0, playersAvailable: 4, playersBooked: held, status: held >= 4 ? 'booked' : 'available' } });
@@ -107,7 +107,7 @@ async function main() {
   // The inquiry it came from (the onboarding timeline, which the dashboard reads for the agreement, hangs off it).
   await prisma.courseInquiry.create({ data: {
     contactName: 'Dana Whitfield', contactTitle: 'General Manager', email: op.email, phone: '845-555-0100', courseName: course.name,
-    address: '400 Brook Road', city: 'Warwick', state: 'NY', zipCode: '10990', courseType: 'public', status: 'live', builtCourseId: course.id,
+    address: '400 Creek Road', city: 'Warwick', state: 'NY', zipCode: '10990', courseType: 'public', status: 'live', builtCourseId: course.id,
   } });
 
   // A finished course: its agreements signed, written as lib/agreement-sign.ts
