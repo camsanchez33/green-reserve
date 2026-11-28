@@ -1,19 +1,16 @@
-import Link from 'next/link';
 import Image from 'next/image';
 import HomeCloser from '@/components/home/HomeCloser';
 import RevealHeader from '@/components/home/RevealHeader';
-import HomeOverview, { type OverviewVariant } from '@/components/home/HomeOverview';
-import ScoreCard from '@/components/home/ScoreCard';
-import { featureHref } from '@/components/home/features';
+import HomeOverview from '@/components/home/HomeOverview';
+import FreeBand from '@/components/home/FreeBand';
 import s from './home.module.css';
 
-// Homepage (Cam 2026-11-27): the hero is only the photo and the big logo; the slim site header slides in once it has
-// scrolled away; "What's in GreenReserve." shows what is in the app (HomeOverview; ?ov=a|b|c picks a layout while
-// Cam chooses); then the compact Free block and the shared Book a call block. Copy rules still hold: NO durations,
-// NO contract terms, fee sentences only from legal/LQ-2_FEE_COPY.md. The client pieces are the header's reveal,
-// the overview, the Cal.com calendar (CalEmbed) and the Contact us pop-up (ContactDialog).
+// Homepage (Cam 2026-11-27): the hero is the photo, the big logo and the slogan; the slim site header slides in once it has
+// scrolled away; "What's in GreenReserve." shows what is in the app (HomeOverview: the tee sheet row, then a grid);
+// then the Free for your course band and the shared Book a call block. Copy rules still hold: NO durations,
+// NO contract terms, fee sentences only from legal/LQ-2_FEE_COPY.md. The client pieces are the header's reveal, the Cal.com calendar (CalEmbed) and the Contact us pop-up (ContactDialog).
 
-export default function HomeContent({ overview = 'a' }: { overview?: OverviewVariant }) {
+export default function HomeContent() {
   return (
     <div data-home-root="" className={s.root}>
       <RevealHeader />
@@ -23,26 +20,19 @@ export default function HomeContent({ overview = 'a' }: { overview?: OverviewVar
           <h1 className={s.heroLogo}>
             <Image src="/brand/logo-cream.svg" unoptimized alt="GreenReserve" width={1530} height={286} priority className={s.heroALogo} />
           </h1>
+          <p className={`${s.display} ${s.heroALine}`}>The tee sheet your course deserves.</p>
         </div>
+        <a className={s.heroDown} href="#features" aria-label="See what's in GreenReserve">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+        </a>
       </section>
 
       <section className={`${s.wrap} ${s.what}`} id="features">
         <h2 className={`${s.display} ${s.h2}`}>What&apos;s in GreenReserve.</h2>
-        <div className={s.ovWrap}><HomeOverview variant={overview} /></div>
+        <div className={s.ovWrap}><HomeOverview /></div>
       </section>
 
-      <section className={`${s.wrap} ${s.freeline}`} id="free">
-        <div>
-          <h2 className={`${s.display} ${s.h2s}`}>Free for your course.</h2>
-          <p>
-            No setup fee, no monthly fee, no commission on your green fees. Stripe&apos;s standard card-processing fee
-            applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.
-          </p>
-          <p><Link className={s.quietLink} href={featureHref('payments')}>How golfers pay</Link></p>
-        </div>
-        <ScoreCard />
-      </section>
-
+      <FreeBand />
       <HomeCloser />
     </div>
   );

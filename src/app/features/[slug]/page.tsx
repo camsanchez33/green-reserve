@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import MarketingHeader from '@/components/home/MarketingHeader';
+import FreeBand from '@/components/home/FreeBand';
 import HomeCloser from '@/components/home/HomeCloser';
 import ProductShot from '@/components/home/ProductShot';
 import ScoreCard from '@/components/home/ScoreCard';
@@ -68,6 +69,7 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
           {page.tryIt && <TryIt flip={page.sections.length % 2 === 1} />}
         </div>
       </main>
+      <FreeBand />
       <HomeCloser />
     </div>
   );

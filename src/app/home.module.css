@@ -306,7 +306,6 @@
 .heroA::after { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(10,20,14,.42); }
 .heroAIn { position: relative; z-index: 2; display: grid; justify-items: center; gap: 14px; text-align: center; padding: 56px 16px; }
 .heroALogo { width: min(440px, 80vw); height: auto; display: block; }
-.heroALine { margin: 0; font-size: clamp(22px, 3vw, 28px); font-weight: 500; }
 .btn.cream { background: var(--cream); color: var(--forest) !important; }
 .btn.cream:hover { background: #fff; }
 .btn.ghost { background: var(--paper); color: var(--forest) !important; border: 1px solid var(--forest); }
@@ -318,8 +317,6 @@
 .wrap { width: min(1160px, 100% - 32px); margin-inline: auto; }
 .what { padding-block: var(--sec); }
 
-.freeline { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 40px; align-items: center; padding-block: 0 var(--sec); }
-.freeline p { margin: 14px 0 0; color: var(--muted2); font-size: 16px; max-width: 62ch; }
 .quietLink { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .scard { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--lift); overflow: hidden; width: 100%; }
 .scHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 16px; background: var(--forest); color: #F5F2E8; }
@@ -341,7 +338,7 @@
 .closer .btn { height: 44px; padding: 0 20px; font-size: 15px; }
 
 @media (max-width: 880px) {
-  .freeline, .closerIn { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .closerIn { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }
 @media (max-width: 560px) {
 }
@@ -425,9 +422,7 @@
 @media (max-width: 560px) {
   .heroA { min-height: max(560px, 78svh); }
   .heroALogo { width: min(340px, 84vw); }
-  .heroALine { font-size: 24px; max-width: 14em; }
-  .freeline { gap: 24px; }
-}
+  }
 
 /* Slim site header on every marketing page (MarketingHeader): logo left; Features, Pricing, Contact and Book a call
    right. Over the home hero it is transparent; on feature pages and /contact it is a solid bar. A phone keeps the
@@ -452,8 +447,9 @@
 .mhReveal[data-show="no"] { transform: translateY(-100%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; }
 @media (prefers-reduced-motion: reduce) { .mhReveal, .mhReveal[data-show="no"] { transition: none; } }
 
-/* What's in GreenReserve. (HomeOverview): tabs, rows or grid. */
+/* What's in GreenReserve. (HomeOverview): the tee sheet as a wide row, then a two-column grid. */
 .ovWrap { margin-top: 40px; }
+.ovStack { display: grid; gap: 56px; }
 .ovBullets { align-content: start; list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
 .ovBullets li { position: relative; padding-left: 18px; color: var(--muted2); font-size: 15.5px; line-height: 1.45; }
 .ovBullets li::before { content: ""; position: absolute; left: 0; top: .62em; width: 8px; height: 1.5px; background: var(--forest); }
@@ -461,29 +457,29 @@
 .ovTxt h3 { font-size: clamp(24px, 2.6vw, 30px); line-height: 1.12; color: var(--forest); }
 .ovShot { min-width: 0; }
 .ovShot > div { width: 100%; max-width: none; }
-.ovTabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.ovTabs::-webkit-scrollbar { display: none; }
-.ovTab { flex: none; min-height: 48px; padding: 0 18px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; font: 500 15.5px var(--font-sans); color: var(--muted2); cursor: pointer; white-space: nowrap; }
-.ovTab:hover { color: var(--ink); }
-.ovTabOn { color: var(--forest); font-weight: 600; border-bottom-color: var(--forest); }
-.ovPanel, .ovRow { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: center; }
-.ovPanel { padding-top: 40px; }
-.ovRows { display: grid; gap: var(--sec); }
-.ovRowFlip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.ovRowFlip .ovShot { order: 2; }
-.ovGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.ovCard { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 16px 16px 12px; display: grid; grid-template-rows: auto auto 1fr auto; align-content: start; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.ovRow { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: center; }
+.ovGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.ovCard { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 20px 20px 12px; display: grid; grid-template-rows: auto auto 1fr auto; align-content: start; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
 .ovCard:hover { border-color: #B9C4B4; box-shadow: 0 10px 24px -14px rgba(20,24,20,.28); }
 .ovCard:hover .ovLink { text-decoration-thickness: 2px; }
-.ovCard h3 { font-size: 22px; line-height: 1.15; color: var(--forest); margin-top: 16px; }
+.ovCard h3 { font-size: 24px; line-height: 1.15; color: var(--forest); margin-top: 18px; }
 .ovCard .ovLink { justify-self: start; margin-top: 4px; }
 .ovThumb { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; aspect-ratio: 16 / 10; background: #1E2B22; }
-.ovThumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.ovThumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 @media (prefers-reduced-motion: reduce) { .ovCard { transition: none; } }
-@media (max-width: 880px) {
-  .ovPanel, .ovRow, .ovRowFlip { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  .ovRowFlip .ovShot { order: 0; }
-  .ovPanel { padding-top: 28px; }
-  .ovGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-}
-@media (max-width: 560px) { .ovGrid { grid-template-columns: minmax(0, 1fr); } .ovTab { padding: 0 14px; } }
+@media (max-width: 880px) { .ovRow { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+@media (max-width: 720px) { .ovGrid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Hero slogan and the small down arrow to the overview. */
+.heroALine { margin: 0; text-wrap: balance; font-size: clamp(28px, 3.4vw, 36px); font-weight: 500; color: #F3EEDF; text-shadow: 0 0 22px rgba(10,20,14,.75), 0 0 10px rgba(10,20,14,.85), 0 0 3px rgba(10,20,14,.8), 0 1px 2px rgba(10,20,14,.6); }
+.heroDown { position: absolute; z-index: 2; left: 50%; bottom: 20px; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: #F3EEDF; opacity: .75; border-radius: 6px; }
+.heroDown:hover { opacity: 1; }
+
+/* Free for your course: the compact band above Book a call (FreeBand). */
+.freeBand { background: var(--forest); color: var(--cream); padding-block: 48px; }
+.freeBandIn { display: grid; grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)); gap: 32px; align-items: start; }
+.freeBand h2 { font-size: clamp(28px, 3vw, 34px); line-height: 1.1; color: var(--cream); }
+.freeBandHead { display: grid; gap: 10px; justify-items: start; }
+.freeBandHead a { color: var(--cream); font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; }
+.freeBand p { margin: 0; font-size: 15.5px; line-height: 1.5; color: rgba(243, 238, 223, .92); }
+@media (max-width: 1000px) { .freeBandIn { grid-template-columns: minmax(0, 1fr); gap: 16px; } }

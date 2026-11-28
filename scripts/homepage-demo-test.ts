@@ -34,7 +34,10 @@ check('closed seats cut what the golfer phone offers', demo.includes('const free
 // shop has its own section, in the register's words; the demo and screenshot course is "GreenReserve Test Course".
 const homeCopy = readFileSync('src/app/HomeContent.tsx', 'utf8');
 const seed = readFileSync('scripts/screenshots/seed.ts', 'utf8');
-check('the homepage carries no fee sentence', !homeCopy.includes('$1.50') && !homeCopy.includes('per player on each online booking') && homeCopy.includes('Free for your course.'));
+// Cam 2026-11-28 reverses the above on purpose: "Free for your course." is a band (FreeBand) on Home and every feature page, with
+// the LQ-2 allowed sentences word for word.
+const band = readFileSync('src/components/home/FreeBand.tsx', 'utf8');
+check('Free for your course is one shared band on Home and every feature page, with the LQ-2 sentences word for word', homeCopy.includes('<FreeBand />') && readFileSync('src/app/features/[slug]/page.tsx', 'utf8').includes('<FreeBand />') && band.includes('No setup fee, no monthly fee, no commission on your green fees.') && band.includes('Golfers pay $1.50 per player on each online booking, added to your price.') && band.includes("Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.") && band.includes('Free for your course.'));
 // Homepage redo (Cam 2026-11-18): the pro shop is one of the seven features, with its own page.
 check('the pro shop is a feature with its own page', readFileSync('src/components/home/features.ts', 'utf8').includes("slug: 'pro-shop'"));
 check('the register keeps its own words', ['Take cash', 'Close out'].every(l => readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes(l)));
