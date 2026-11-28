@@ -363,7 +363,36 @@
 .costs { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 10px; max-width: 56ch; }
 .costs li { padding-left: 18px; position: relative; color: var(--muted2); font-size: 15.5px; }
 .costs li::before { content: ""; position: absolute; left: 0; top: 11px; width: 8px; height: 1.5px; background: var(--forest); }
-.costCard { width: 100%; max-width: 440px; }
+.fsecText { grid-template-columns: minmax(0, 1fr); }
+.fsecText .fsecTxt { max-width: 760px; }
+.payStrip { border-top: 1px solid var(--line); padding-top: 28px; }
+.payStrip h2 { font-size: clamp(24px, 2.6vw, 30px); line-height: 1.1; color: var(--forest); }
+.payStrip ul { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.payStrip li { border: 1px solid var(--line); border-radius: 4px; background: var(--paper); padding: 8px 14px; font-size: 15px; font-weight: 500; color: var(--ink); }
+.payStrip p { margin: 14px 0 0; font-size: 14px; color: var(--muted2); max-width: 70ch; }
+.contact { padding-block: 40px var(--sec); display: grid; gap: 28px; }
+.contactWays { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.contactWay { border: 1px solid var(--line); border-radius: 6px; background: var(--paper); padding: 24px; display: grid; gap: 6px; align-content: start; }
+.contactWay h2 { font-size: 26px; line-height: 1.1; color: var(--forest); }
+.contactWay p { margin: 0; color: var(--muted2); font-size: 15.5px; }
+.contactMain { background: var(--forest); border-color: var(--forest); }
+.contactMain h2, .contactMain p { color: var(--cream); }
+.contactMain .btn { justify-self: start; margin-top: 14px; }
+.contactVal { margin-top: 14px; font-size: 20px; font-weight: 600; color: var(--forest); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; display: inline-flex; align-items: center; min-height: 44px; }
+.contactExpect { margin: 0; font-size: 17px; color: var(--ink); max-width: 70ch; }
+.contactMore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; padding-top: 28px; border-top: 1px solid var(--line); margin-top: 12px; }
+.contactMore h2 { font-size: 24px; line-height: 1.1; color: var(--forest); }
+.contactMore p { margin: 10px 0 0; color: var(--muted2); font-size: 15.5px; max-width: 62ch; }
+.contactLink { color: var(--forest); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+@media (max-width: 880px) { .contactWays, .contactMore { grid-template-columns: minmax(0, 1fr); } }
+.price { padding-block: var(--sec); display: grid; gap: 64px; }
+.priceRow { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
+.priceRow h2 { font-size: clamp(28px, 3.2vw, 36px); line-height: 1.1; color: var(--forest); }
+.priceRow p { margin: 14px 0 0; color: var(--muted2); font-size: 16.5px; max-width: 62ch; }
+.priceFees { list-style: none; margin: 0; padding: 0; display: grid; }
+.priceFees li { padding: 16px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 16.5px; line-height: 1.5; }
+.priceFees li:last-child { border-bottom: 1px solid var(--line); }
+@media (max-width: 880px) { .priceRow { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 .demoCtl { margin-top: 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; max-width: 440px; }
 .demoCtl b { display: block; font-size: 15px; }
 .demoCtl span { color: var(--muted2); font-size: 13.5px; }
@@ -429,18 +458,36 @@
    logo and Book a call only. Carries its own tokens so it also works outside .root (the Contact page). */
 .mh { --forest: #173B2A; --ink: #141814; --line: #E3E4DE; --paper: #FFFFFF; font-family: var(--font-sans); font-size: 15px; z-index: 40; }
 .mh *, .mh *::before { box-sizing: border-box; }
-.mhIn { width: min(1160px, 100% - 32px); margin-inline: auto; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mhIn { width: min(1160px, 100% - 32px); margin-inline: auto; height: 64px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+.mhIn > .mhLogoLink { justify-self: start; }
+.mhEnd { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .mhLogoLink { display: inline-flex; align-items: center; min-height: 44px; }
 .mhLogo { height: 24px; width: auto; display: block; }
 .mhNav { display: flex; align-items: center; gap: 4px; }
-.mhLink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 500; color: inherit; text-decoration: none; }
+.mhLink { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px; font: inherit; font-weight: 500; color: inherit; text-decoration: none; background: none; border: 0; cursor: pointer; }
 .mhLink:hover { text-decoration: underline; text-underline-offset: 4px; }
-.mh .mhBtn { height: 40px; padding: 0 18px; font-size: 15px; margin-left: 10px; }
+.mh .mhBtn { height: 40px; padding: 0 18px; font-size: 15px; margin-left: 6px; }
+.mhFeat { position: relative; }
+.mhDrop svg { transition: transform .15s ease; }
+.mhDrop[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mhMenuBtn { display: none; }
+.mhPanel[hidden], .mhSheet[hidden] { display: none; }
+.mhPanel { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(380px, 90vw); background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(20, 24, 20, .12); padding: 6px; }
+.mhList { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.mhItem { display: grid; gap: 2px; padding: 10px 12px; min-height: 44px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+.mhItem b { font-weight: 600; font-size: 15px; }
+.mhItem span { font-size: 13.5px; color: var(--muted2); line-height: 1.35; }
+.mhItem:hover, .mhItem:focus-visible { background: #F1F3EC; }
+.mhItem:focus-visible { outline: 2px solid var(--forest); outline-offset: -2px; }
+.mhSheet { position: absolute; top: 100%; left: 0; right: 0; background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); box-shadow: 0 12px 24px rgba(20, 24, 20, .1); max-height: calc(100vh - 64px); overflow-y: auto; }
+.mhSheetIn { width: min(1160px, 100% - 32px); margin-inline: auto; padding: 8px 0 16px; }
+.mhSheetLinks { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; }
 .mhSolid { position: sticky; top: 0; background: #FAFAF7; border-bottom: 1px solid var(--line); color: var(--ink); }
 .mhSolid .btn { background: var(--forest); color: #fff !important; }
 .mhOverlay { position: absolute; top: 0; left: 0; right: 0; color: #F5F2E8; }
 .mh :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-@media (max-width: 720px) { .mhLink { display: none; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 22px; } }
+@media (min-width: 721px) { .mhSheet { display: none !important; } }
+@media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 22px; } }
 
 /* Home reveals the slim header only once the hero has scrolled away. */
 .mhReveal { position: fixed; top: 0; left: 0; right: 0; z-index: 40; transition: transform .25s ease, visibility 0s linear 0s; }
@@ -448,7 +495,6 @@
 @media (prefers-reduced-motion: reduce) { .mhReveal, .mhReveal[data-show="no"] { transition: none; } }
 
 /* What's in GreenReserve. (HomeOverview): the tee sheet as a wide row, then a two-column grid. */
-.sample, .fhero .sample { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .ovWrap { margin-top: 40px; }
 .ovStack { display: grid; gap: 56px; }
 .ovBullets { align-content: start; list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -475,12 +521,3 @@
 .heroALine { margin: 0; text-wrap: balance; font-size: clamp(28px, 3.4vw, 36px); font-weight: 500; color: #F3EEDF; text-shadow: 0 0 22px rgba(10,20,14,.75), 0 0 10px rgba(10,20,14,.85), 0 0 3px rgba(10,20,14,.8), 0 1px 2px rgba(10,20,14,.6); }
 .heroDown { position: absolute; z-index: 2; left: 50%; bottom: 20px; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: #F3EEDF; opacity: .75; border-radius: 6px; }
 .heroDown:hover { opacity: 1; }
-
-/* Free for your course: the compact band above Book a call (FreeBand). */
-.freeBand { background: var(--forest); color: var(--cream); padding-block: 48px; }
-.freeBandIn { display: grid; grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)); gap: 32px; align-items: start; }
-.freeBand h2 { font-size: clamp(28px, 3vw, 34px); line-height: 1.1; color: var(--cream); }
-.freeBandHead { display: grid; gap: 10px; justify-items: start; }
-.freeBandHead a { color: var(--cream); font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; }
-.freeBand p { margin: 0; font-size: 15.5px; line-height: 1.5; color: rgba(243, 238, 223, .92); }
-@media (max-width: 1000px) { .freeBandIn { grid-template-columns: minmax(0, 1fr); gap: 16px; } }

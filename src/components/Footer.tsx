@@ -68,18 +68,20 @@ export default function Footer() {
   // presence left on the golfer's booking journey.
   if (isBookingMode(pathname)) return <BookingModeFooter />;
 
-  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): Privacy, Terms and Contact centered on one line with the copyright
+  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): Pricing, Privacy, Terms and Contact centered on one line with the copyright
   // below (Cam 2026-11-28: no logo, phone or email here). No Course login link (courses use their bookmark or onboarding link; /dashboard/login still
   // works) and, as before, no fee line (legal/LQ-2_FEE_COPY.md §5).
   return (
     <footer className="bg-paper border-t border-line">
       <div className="w-[min(1160px,calc(100%-32px))] mx-auto py-8 text-center text-[14.5px] text-ink-muted">
         <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-8 gap-y-1">
+          <Link href="/pricing" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Pricing</Link>
           <Link href="/privacy" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Privacy</Link>
           <Link href="/terms" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Terms</Link>
           <Link href="/contact" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Contact</Link>
         </nav>
-        <p className="mt-2 text-[13px]">© 2026 GreenReserve. All rights reserved.</p>
+        <p className="mt-2 text-[13px]">Product screens show a sample course; names and data are made up.</p>
+        <p className="mt-1 text-[13px]">© 2026 GreenReserve. All rights reserved.</p>
       </div>
     </footer>
   );

@@ -1,7 +1,7 @@
 // The homepage demo copies the real tee sheet label for label (HOME-2, "it needs to actually be accurate").
 // Each label below must be in the real source AND in the demo, so a change to one fails here until the other
 // follows. Source-level. Pure. Run: npx tsx scripts/homepage-demo-test.ts
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 let failed = 0;
 const check = (label: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++; };
 const page = readFileSync('src/app/dashboard/page.tsx', 'utf8');
@@ -34,10 +34,15 @@ check('closed seats cut what the golfer phone offers', demo.includes('const free
 // shop has its own section, in the register's words; the demo and screenshot course is "Wrenfield Golf Club".
 const homeCopy = readFileSync('src/app/HomeContent.tsx', 'utf8');
 const seed = readFileSync('scripts/screenshots/seed.ts', 'utf8');
-// Cam 2026-11-28 reverses the above on purpose: "Free for your course." is a band (FreeBand) on Home and every feature page, with
-// the LQ-2 allowed sentences word for word.
-const band = readFileSync('src/components/home/FreeBand.tsx', 'utf8');
-check('Free for your course is one shared band on Home and every feature page, with the LQ-2 sentences word for word', homeCopy.includes('<FreeBand />') && readFileSync('src/app/features/[slug]/page.tsx', 'utf8').includes('<FreeBand />') && band.includes('No setup fee, no monthly fee, no commission on your green fees.') && band.includes('Golfers pay $1.50 per player on each online booking, added to your price.') && band.includes("Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.") && band.includes('Free for your course.'));
+// Cam 2026-11-28 (review): the "Free for your course" band is on NO page. Fees live on /pricing, word for word from LQ-2; the footer
+// carries the one sample-course line; the header's Pricing link points at /pricing.
+const pricing = readFileSync('src/app/pricing/page.tsx', 'utf8');
+const featurePageSrc = readFileSync('src/app/features/[slug]/page.tsx', 'utf8');
+const header = readFileSync('src/components/home/MarketingHeader.tsx', 'utf8');
+check('the Free for your course band is gone from Home and the feature pages and its file is deleted', !homeCopy.includes('FreeBand') && !featurePageSrc.includes('FreeBand') && !existsSync('src/components/home/FreeBand.tsx'));
+check('Pricing carries the LQ-2 sentences word for word, with the shop line only once the agreement is live', pricing.includes('No setup fee, no monthly fee, no commission on your green fees.') && pricing.includes('Golfers pay $1.50 per player on each online booking, added to your price.') && pricing.includes('Your green fee and our fee are collected in one card payment to your own Stripe account; our $1.50 per player is then passed to GreenReserve.') && pricing.includes("Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.") && pricing.includes('{shopFee && <li>Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none.</li>}') && !/only fee|keep 100|our only/i.test(pricing));
+check('the header Pricing link goes to /pricing and the cost list is off the Payments page', header.includes('href="/pricing"') && !featurePageSrc.includes('1% of the dues') && !readFileSync('src/components/home/feature-pages.ts', 'utf8').includes('What it costs'));
+check('"Screens show a sample course." is on no page; the footer says it once', !homeCopy.includes('Screens show') && !featurePageSrc.includes('Screens show') && readFileSync('src/components/Footer.tsx', 'utf8').includes('Product screens show a sample course; names and data are made up.'));
 // Homepage redo (Cam 2026-11-18): the pro shop is one of the seven features, with its own page.
 check('the pro shop is a feature with its own page', readFileSync('src/components/home/features.ts', 'utf8').includes("slug: 'pro-shop'"));
 check('the register keeps its own words', ['Take cash', 'Close out'].every(l => readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes(l)));

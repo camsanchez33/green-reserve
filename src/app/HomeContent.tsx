@@ -2,12 +2,11 @@ import Image from 'next/image';
 import HomeCloser from '@/components/home/HomeCloser';
 import RevealHeader from '@/components/home/RevealHeader';
 import HomeOverview from '@/components/home/HomeOverview';
-import FreeBand from '@/components/home/FreeBand';
 import s from './home.module.css';
 
 // Homepage (Cam 2026-11-27): the hero is the photo, the big logo and the slogan; the slim site header slides in once it has
 // scrolled away; "What's in GreenReserve." shows what is in the app (HomeOverview: the tee sheet row, then a grid);
-// then the Free for your course band and the shared Book a call block. Copy rules still hold: NO durations,
+// then the shared Book a call block (fees live on /pricing, not here). Copy rules still hold: NO durations,
 // NO contract terms, fee sentences only from legal/LQ-2_FEE_COPY.md. The client pieces are the header's reveal, the Cal.com calendar (CalEmbed) and the Contact us pop-up (ContactDialog).
 
 export default function HomeContent() {
@@ -29,11 +28,9 @@ export default function HomeContent() {
 
       <section className={`${s.wrap} ${s.what}`} id="features">
         <h2 className={`${s.display} ${s.h2}`}>What&apos;s in GreenReserve.</h2>
-        <p className={s.sample}>Screens show a sample course.</p>
         <div className={s.ovWrap}><HomeOverview /></div>
       </section>
 
-      <FreeBand />
       <HomeCloser />
     </div>
   );
