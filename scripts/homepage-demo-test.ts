@@ -72,5 +72,22 @@ check('the pop-up state is a select over the two-letter codes the intake dedupes
 check('the pop-up honeypot is hardened as the /for-courses one', dlg.includes('name="gr_hp_q7"') && dlg.includes('autoComplete="new-password"') && dlg.includes('data-1p-ignore'));
 check('the pop-up is centred on desktop', /\.cdlg \{[^}]*margin: auto;/.test(readFileSync('src/app/home.module.css', 'utf8')));
 
+// Cam 2026-11-27: the demo is really interactive (move, book, cancel with Undo, reset), and it stays a closed toy.
+const demoCss = readFileSync('src/components/home/TeeSheetDemo.module.css', 'utf8');
+check('a group drags to another time (draggable seat, drop on a time, only a time that has room)', demo.includes('draggable={') && demo.includes('onDragStart=') && demo.includes('onDrop=') && demo.includes('canTake(d, r, drag.t, dragging.n)'));
+check('keyboard and phone: Edit group → Move lists the times that fit', demo.includes('<span>Move</span>') && demo.includes('aria-label={`Move ${g.name} to`}') && demo.includes('moveTo(panel.t, gi, r.t)'));
+check('a move says "Moved to 8:20 AM" and offers Undo', demo.includes('toast: `Moved to ${fmt(to)}`') && demo.includes('>Undo</button>'));
+check('the golfer phone books a group onto the sheet in the course colour', demo.includes('isNew: true') && demo.includes('borderLeftColor: st.acc'));
+check('Cancel booking asks first in a centred dialog, then reopens the time with Undo', demo.includes('role="alertdialog"') && demo.includes('Keep booking') && demo.includes('is open again.') && demo.includes('confirm: { t: panel.t, gi }'));
+check('"Reset demo" and the "Demo: nothing here is real" label are there', demo.includes('Reset demo') && demo.includes('Demo: nothing here is real') && demo.includes('const resetDemo'));
+check('motion respects prefers-reduced-motion (no animation outside no-preference)', demoCss.includes('@media (prefers-reduced-motion: no-preference)') && !/animation:/.test(demoCss.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/, '')));
+check('the toast and dialog are glass (blur) and Escape / focus are handled', demoCss.includes('backdrop-filter: blur(18px)') && demo.includes("e.key === 'Escape'") && demo.includes('aria-modal="true"'));
+// Closed toy: nothing leaves the page and nothing of the product is imported.
+const importLines = demo.split('\n').filter(l => /^\s*import\b/.test(l));
+check('the demo makes no network call (no fetch, XMLHttpRequest, sendBeacon, WebSocket, EventSource, server action)', !/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource)\s*\(|new\s+(WebSocket|EventSource|XMLHttpRequest)|'use server'/.test(demo));
+check('the demo imports nothing from src/lib, the API, prisma, stripe or other app code', importLines.every(l => /from '(react|next\/image|@\/app\/home\.module\.css|\.\/TeeSheetDemo\.module\.css)'/.test(l)) && !demo.includes('/api/') && !/@\/lib|@\/server|prisma|stripe/i.test(importLines.join('\n')));
+const fee = readFileSync('src/lib/booking-fees.ts', 'utf8').match(/ACCESS_FEE_PER_PLAYER\s*=\s*([0-9.]+)/)?.[1];
+check('the demo\'s own $1.50 fee equals ACCESS_FEE_PER_PLAYER in src/lib/booking-fees.ts', !!fee && demo.includes(`const ACCESS_FEE_PER_PLAYER = ${Number(fee)};`));
+
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');
