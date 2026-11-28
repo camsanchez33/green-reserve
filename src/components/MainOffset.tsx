@@ -29,6 +29,8 @@ export default function MainOffset({ children }: { children: React.ReactNode }) 
     pathname.startsWith('/features/') ||
     pathname === '/contact' ||
     pathname === '/pricing' ||
+    pathname === '/privacy' ||
+    pathname === '/terms' ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/dashboard');
   return <main className={noNav ? '' : 'pt-16'}>{children}</main>;

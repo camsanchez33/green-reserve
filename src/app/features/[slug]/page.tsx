@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import MarketingHeader from '@/components/home/MarketingHeader';
 import HomeCloser from '@/components/home/HomeCloser';
 import ProductShot from '@/components/home/ProductShot';
-import TryIt from '@/components/home/TryIt';
+import { LaptopDemo } from '@/components/home/TeeSheetDemo';
 import Link from 'next/link';
 import { FEATURE_PAGES, featurePage } from '@/components/home/feature-pages';
 import s from '@/app/home.module.css';
@@ -52,7 +52,13 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
               )}
             </div>
           ))}
-          {page.tryIt && <TryIt flip={page.sections.length % 2 === 1} />}
+          {page.tryIt && (
+            <section id="try" aria-labelledby="tryH">
+              <h2 id="tryH" className={s.display}>Try it.</h2>
+              <p>Move a group to another time, book from the golfer&apos;s phone, or cancel a booking. It is a demo; nothing here is real.</p>
+              <LaptopDemo />
+            </section>
+          )}
           {page.strip && (
             <section className={s.payStrip} aria-labelledby="stripH">
               <h2 id="stripH" className={s.display}>{page.strip.h}</h2>
