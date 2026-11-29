@@ -174,15 +174,15 @@ const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   const nb = analyticsWithoutMoney(body);
   ok('/analytics without money: no ledger, and no unsold value anywhere, compare included', lost(nb).length === 0 && lost(body).length > 0 && nb.compare?.headline.fillPct === 50, lost(nb));
   ok('…and no compare stays no compare', analyticsWithoutMoney({ ...body, compare: null }).compare === null);
-  // MONEY-VIEW-1 (Cam 2026-11-26): every money figure out, at any depth, not just the ones named above.
+  // Analytics page (Cam 2026-11-17): every money figure out, at any depth, not just the ones named above.
   const deep = { revenue: { collectedCents: 1, roundsPlayed: 3, series: [{ key: 'k', collectedCents: 2, gapPct: 10, rounds: 1 }], pipeline: { cardOnFile: { bookings: 2, cents: 400 } }, rates: { rows: [{ rate: 'Standard', players: 1, paidCents: 5, ofPostedPct: 90 }] } },
     utilization: { fillPct: 40, earnedPerSpot: { hours: [8], rows: [{ dow: 'Mon', cells: [1200] }] }, heatmap: { hours: [8], rows: [{ dow: 'Mon', cells: [40] }] } },
     customers: { topByRounds: [{ name: 'A', rounds: 2, spendCents: 9 }], topBySpend: [{ name: 'A', rounds: 2 }], residents: { rows: [{ date: 'd', resPlayers: 1, resCents: 3 }] } },
-    noShows: { count: 1, impactCents: 7, rows: [{ name: 'A', valueCents: 7 }] }, cancellations: { count: 1, lostCents: 6, lateFeesKeptCents: 1 }, when: new Date(0), list: [[{ cents: 1, n: 2 }]] };
+    noShows: { count: 1, impactCents: 7, rows: [{ name: 'A', valueCents: 7 }] }, cancellations: { count: 1, lostCents: 6, lateFeesKeptCents: 1 }, when: new Date(0), list: [[{ cents: 1, n: 2 }]], held: new Map([['k', 1]]) };
   const dn = analyticsWithoutMoney(deep);
   const money = (o: unknown): string[] => !o || typeof o !== 'object' || o instanceof Date ? [] : Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => [...(isMoneyKey(k) ? [k] : []), ...money(v)]);
-  ok('/analytics without money: no money key at any depth (cents, cents per spot, money ratios, spend ranking)', money(dn).length === 0 && money(deep).length === 15, { left: money(dn), had: money(deep).length });
-  ok('…counts, rates and the fill heatmap stay; a Date passes through', dn.revenue.roundsPlayed === 3 && dn.revenue.series[0].rounds === 1 && dn.revenue.pipeline.cardOnFile.bookings === 2 && dn.utilization.heatmap.rows[0].cells[0] === 40
+  ok('/analytics without money: no money key at any depth (cents, cents per spot, money ratios, spend ranking)', money(dn).length === 0 && money(deep).length === 16, { left: money(dn), had: money(deep).length });
+  ok('…counts, rates and the fill heatmap stay; a Date passes through', dn.revenue.roundsPlayed === 3 && dn.revenue.series[0].rounds === 1 && !('pipeline' in dn.revenue) && dn.utilization.heatmap.rows[0].cells[0] === 40
     && dn.customers.topByRounds[0].name === 'A' && dn.customers.residents.rows[0].resPlayers === 1 && dn.noShows.count === 1 && dn.when instanceof Date && dn.list[0][0].n === 2 && !('earnedPerSpot' in dn.utilization), dn);
   ok('…and the full body is left as it was', deep.revenue.collectedCents === 1 && deep.customers.topBySpend.length === 1);
   const proj = projectionsOf([], new Set(), '2031-06-11', Date.parse('2031-06-11T12:00:00Z'), 5000);

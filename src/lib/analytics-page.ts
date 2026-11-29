@@ -109,26 +109,32 @@ export function unfilledWithoutMoney<U extends { rows: { lostCents: number }[]; 
 
 /**
  * Keys that carry money without ending in "Cents": a bare amount, cents per spot offered, the share of expected money
- * not collected, the share of the posted rate paid, golfers ranked by what they spent, and the ledger block.
+ * not collected, the share of the posted rate paid, golfers ranked by what they spent, unsold hours and days ranked by
+ * their value, the ledger block — and how many groups paid, didn't, were refunded or owe a fee, card holds, shop and
+ * event payments: the same counts /api/operator/sheet-money and Home keep behind money.payments.
  */
-const MONEY_KEYS = new Set(['cents', 'earnedPerSpot', 'gapPct', 'ofPostedPct', 'topBySpend', 'ledger']);
-type MoneyKey = `${string}Cents` | 'cents' | 'earnedPerSpot' | 'gapPct' | 'ofPostedPct' | 'topBySpend' | 'ledger';
+const MONEY_LIST = ['cents', 'earnedPerSpot', 'gapPct', 'ofPostedPct', 'topBySpend', 'worstHours', 'worstDays', 'ledger',
+  'notPaidBookings', 'outstandingBookings', 'refundedBookings', 'noShowUnpaidBookings', 'noShowToChargeBookings', 'pipeline', 'walkUpSales', 'eventPayments'] as const;
+const MONEY_KEYS = new Set<string>(MONEY_LIST);
+type MoneyKey = `${string}Cents` | (typeof MONEY_LIST)[number];
 export const isMoneyKey = (k: string) => k.endsWith('Cents') || MONEY_KEYS.has(k);
 /** A value with every money key taken out, at any depth (arrays included). */
 export type WithoutMoney<T> = T extends Date ? T : T extends readonly (infer E)[] ? WithoutMoney<E>[]
   : T extends object ? { [K in keyof T as K extends MoneyKey ? never : K]: WithoutMoney<T[K]> } : T;
+// Fails closed: anything but a Date is walked as a plain object (a Map or class instance comes out as its own fields, as
+// JSON would send it), so nothing passes through unchecked.
 function stripMoney(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripMoney);
-  if (!v || typeof v !== 'object' || (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null)) return v;
+  if (!v || typeof v !== 'object' || v instanceof Date) return v;
   return Object.fromEntries(Object.entries(v).filter(([k]) => !isMoneyKey(k)).map(([k, x]) => [k, stripMoney(x)]));
 }
 
 /**
- * Pure: the /analytics body for a login without money.payments (Analytics page, Cam 2026-11-17; MONEY-VIEW-1
- * 2026-11-26: money only with money.payments, the client only hides). Every money figure out, at every depth — the
+ * Pure: the /analytics body for a login without money.payments (Analytics page, Cam 2026-11-17, through Build:
+ * money only with money.payments, the page hides; AN-1). Every money figure out, at every depth — the
  * ledger, the whole of lib/analytics.ts's revenue money (collected, expected, card, fees, the series' cents), the
  * headline and compare headline, unsold value, no-show impact, cancellation value and fees kept, golfers' spend,
- * residents' green fees — by the "…Cents" naming every money field uses plus MONEY_KEYS for the few that don't.
+ * residents' green fees, payment-state counts — by the "…Cents" naming every money field uses plus MONEY_KEYS for the few that don't.
  * Counts and rates stay, so the page reads the same numbers it shows. A new money field must end in "Cents" or go
  * in MONEY_KEYS; scripts/analytics-data-db-test.ts lists every number left and fails on one it doesn't know.
  */

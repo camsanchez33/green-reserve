@@ -208,14 +208,18 @@ function Residents({ d, money }: { d: Data; money: boolean }) {
   const rows = d.customers.residents.rows;
   const t = rows.reduce((a, r) => ({ rp: a.rp + r.resPlayers, op: a.op + r.otherPlayers }), { rp: 0, op: 0 });
   if (t.rp === 0) return null;
-  // Green fees only for a login that sees money: the route leaves them out for the others.
-  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', 'Resident green fees', 'Other green fees'], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, r.resCents / 100, r.otherCents / 100])]
-    .map(r => (money ? r : r.slice(0, 3))));
+  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, residentsCsv(d, money));
   return (
     <Block title="Residents and everyone else" action={<IconButton label="Download the residents report as a CSV" onClick={csv}>{Icon.download}</IconButton>}>
       <Figures items={[{ label: 'Resident players', value: num(t.rp) }, { label: 'Everyone else', value: num(t.op) }]} />
     </Block>
   );
+}
+
+/** The residents download. Green fees only for a login that sees money: the route leaves them out for the others. */
+export function residentsCsv(d: Data, money: boolean): (string | number | null)[][] {
+  return [['Date', 'Resident players', 'Other players', 'Resident green fees', 'Other green fees'], ...d.customers.residents.rows.map(r => [r.date, r.resPlayers, r.otherPlayers, r.resCents / 100, r.otherCents / 100])]
+    .map(r => (money ? r : r.slice(0, 3)));
 }
 
 export function golfersCsv(d: Data): (string | number | null)[][] {

@@ -1,7 +1,7 @@
 // Analytics page data (Cam 2026-11-17) against a real database: Analytics' money is the Revenue page's money
 // for the same dates (the ledger, lib/revenue-extras allSegments — never lib/analytics.ts sums); no-show and
 // late-cancel fees are ledger money for those bookings only; stock value; nothing crosses
-// courses; and a login without money.payments gets no money from /analytics at all (MONEY-VIEW-1), while the page's
+// courses; and a login without money.payments gets no money from /analytics at all (Analytics page, Cam 2026-11-17), while the page's
 // parts still render from what's left. Needs a database. Run: npx tsx scripts/analytics-data-db-test.ts
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -186,7 +186,7 @@ async function cleanup() {
   ok('…Pro shop headline: the glove and the register\'s buckets, not the round\'s', (await shopLedgerCents(rc.id, range, now)) === 1200 + 800);
   const lm = await ledgerMonth(rc.id, tz, '2031-05', now);
   ok('…monthly review: tee + cart keeps the round\'s buckets, pro shop the register\'s; range is all of them', lm.teeCartCents === 11600 && lm.proShopCents === 2000 && lm.rangeCents === 2400 && lm.grossCents === 13600, lm);
-  // ── MONEY-VIEW-1 (Cam 2026-11-26; Analytics page 2026-11-17): no money for a login without money.payments ──
+  // ── Analytics page (Cam 2026-11-17): no money for a login without money.payments ──
   // The body exactly as the route builds it (compare always asked by the page), then what a staff login gets.
   const body = { ...tee, headline: headline(tee), compare: { range: tee.range, headline: headline(tee), series: tee.revenue.series }, ledger: head };
   const bare = analyticsWithoutMoney(body);
@@ -203,12 +203,12 @@ async function cleanup() {
   // Every number left is a count or a rate. A new number must be one of these or be money ("…Cents" / MONEY_KEYS):
   // this list is the reviewer's checkpoint, so add to it only a key that is not money.
   const COUNTS = new Set(['active', 'actorUnknown', 'at_risk', 'avgGroupSize', 'avgLeadDays', 'blockedTimes', 'booked', 'bookings', 'byCustomer', 'byStaff', 'cancelPct', 'cartPct',
-    'cartRounds', 'cells', 'closure', 'count', 'customers', 'd15plus', 'd1to2', 'd1to3', 'd3to7', 'd8to14', 'daysSince', 'didntPlayPct', 'eventPayments', 'fillPct', 'golfers',
-    'graceMinutes', 'groups', 'holdsHeldBookings', 'hour', 'hours', 'identified', 'inactive', 'markedByStaff', 'missingPlayers', 'new', 'newCustomers', 'noCardRequired', 'noShowPct',
-    'noShowToChargeBookings', 'noShowUnpaidBookings', 'notPaidBookings', 'notified', 'occasional', 'ofCheckedIn', 'offered', 'onFile', 'online', 'open', 'openSpots', 'otherPlayers',
-    'outstandingBookings', 'phone', 'players', 'previousCustomers', 'ratePct', 'rebooked', 'rebookedPct', 'recentRounds', 'refundedBookings', 'regular', 'resPlayers', 'retained',
+    'cartRounds', 'cells', 'closure', 'count', 'customers', 'd15plus', 'd1to2', 'd1to3', 'd3to7', 'd8to14', 'daysSince', 'didntPlayPct', 'fillPct', 'golfers',
+    'graceMinutes', 'groups', 'hour', 'hours', 'identified', 'inactive', 'markedByStaff', 'missingPlayers', 'new', 'newCustomers', 'noShowPct',
+    'notified', 'occasional', 'ofCheckedIn', 'offered', 'onFile', 'online', 'open', 'openSpots', 'otherPlayers',
+    'phone', 'players', 'previousCustomers', 'ratePct', 'rebooked', 'rebookedPct', 'recentRounds', 'regular', 'resPlayers', 'retained',
     'returning', 'returningPct', 'rounds', 'roundsPlayed', 'sale', 'sameDay', 'sharePct', 'slots', 'soldOutTimes', 'spotsBooked', 'spotsForSale', 'standardPct', 'tiers', 'twilightPct',
-    'under24h', 'unidentifiedBookings', 'unidentifiedPlayers', 'unknown', 'upcomingBookings', 'usual', 'walkUpSales', 'walk_in', 'weather', 'weeks', 'over3d']);
+    'under24h', 'unidentifiedBookings', 'unidentifiedPlayers', 'unknown', 'usual', 'walk_in', 'weather', 'weeks', 'over3d']);
   const numKey = (l: Leaf) => l.path.replace(/(\[\])+$/, '').split('.').pop()!;
   const unknown = [...new Set(leaves(bare).filter(l => typeof l.v === 'number' || (Array.isArray(l.v) && l.v.some(x => typeof x === 'number'))).map(numKey))].filter(k => !COUNTS.has(k));
   ok('…every number left is a known count or rate', unknown.length === 0, unknown);
@@ -224,7 +224,7 @@ async function cleanup() {
   (globalThis as { React?: typeof React }).React = React;
   const { createElement } = React;
   const { Head } = await import('../src/components/dashboard/analytics/Head');
-  const { TeeSheetTab, BookingsTab, GolfersTab, NoShowsTab, teeSheetCsv, bookingsCsv, golfersCsv, noShowsCsv } = await import('../src/components/dashboard/analytics/Tabs');
+  const { TeeSheetTab, BookingsTab, GolfersTab, NoShowsTab, teeSheetCsv, bookingsCsv, golfersCsv, noShowsCsv, residentsCsv } = await import('../src/components/dashboard/analytics/Tabs');
   const page = (d: Data, money: boolean) => [
     renderToStaticMarkup(createElement(Head, { d, ledger: null, metric: 'rev', setMetric: () => {} })),
     renderToStaticMarkup(createElement(TeeSheetTab, { d, money })), renderToStaticMarkup(createElement(BookingsTab, { d, ledger: null })),
@@ -235,8 +235,14 @@ async function cleanup() {
   try { staffHtml = page(staffJson, false); ownerHtml = page(ownerJson, true); } catch (e) { err = (e as Error).message; }
   ok('the Analytics page renders from both replies', !err && staffHtml.length > 1000 && ownerHtml.length > 1000, err);
   ok('…the staff render has no dollar figure or NaN; the owner\'s still shows the value of unsold spots', !/\$\d|NaN/.test(staffHtml) && ownerHtml.includes('Value of unsold spots') && !staffHtml.includes('Value of unsold spots'), staffHtml.match(/.{0,60}(\$\d|NaN).{0,20}/)?.[0]);
-  const csvs = [teeSheetCsv(staffJson), bookingsCsv(staffJson), golfersCsv(staffJson), noShowsCsv(staffJson)].flat(2);
+  const csvs = [teeSheetCsv(staffJson), bookingsCsv(staffJson), golfersCsv(staffJson), noShowsCsv(staffJson), residentsCsv(staffJson, false)].flat(2);
   ok('…and the staff downloads hold no NaN or money', !csvs.some(v => typeof v === 'number' && Number.isNaN(v)) && !csvs.some(v => typeof v === 'string' && /\$|green fee/i.test(v)), csvs.filter(v => typeof v === 'number' && Number.isNaN(v)));
+
+  ok('…and none of the group counts /api/operator/sheet-money keeps behind money.payments', ['notPaidBookings', 'outstandingBookings', 'refundedBookings', 'noShowUnpaidBookings', 'noShowToChargeBookings', 'holdsHeldBookings', 'walkUpSales', 'eventPayments']
+    .every(k => !leaves(bare).some(l => l.key === k) && leaves(body).some(l => l.key === k)) && !('pipeline' in bare.revenue) && !('worstHours' in bare.unfilled) && bare.revenue.beyond.rounds === body.revenue.beyond.rounds);
+
+  const resStaff = residentsCsv(staffJson, false), resOwner = residentsCsv(ownerJson, true);
+  ok('…the residents download: players only for staff, green fees still for the owner', resStaff.length > 1 && resStaff.every(r => r.length === 3) && resOwner.every(r => r.length === 5) && resOwner.slice(1).some(r => (r[4] as number) > 0), { s: resStaff[0], o: resOwner[1] });
 
   // Round ($16) and register ($8) buckets differ, so a swap of the two sides fails too.
   const rp = (await projections(rc.id, now))!;
