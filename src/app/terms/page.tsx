@@ -43,7 +43,7 @@ export default async function TermsOfServicePage() {
                   'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
                 ];
   return (
-    <LegalPage current="/terms" title="Terms of Service" version={shopFee ? 'Version v2026-11-16 — last updated November 16, 2026' : 'Version v2026-11-05 — last updated November 5, 2026'} toc={TOC}
+    <LegalPage current="/terms" title="Terms of Service" version="Version v2026-11-29 — last updated November 29, 2026" toc={TOC}
       summary={<Summary lines={summary} note="A plain-English summary, for orientation only. The numbered sections below are the terms that actually apply." />}>
               <LegalSection id="service" n="1" title="The service">
                 <p>
@@ -67,7 +67,7 @@ export default async function TermsOfServicePage() {
                 <p>
                   Items the course&apos;s staff add to your round from its pro shop are priced by the course and are added to the
                   same payment as your round. Where a course collects membership dues through GreenReserve, a <strong className="text-ink">GreenReserve fee of 1% of the dues and any initiation fee</strong>
-                  is added to what the member pays.{shopFee && <> When you pay for pro-shop items by card (on a pay link, on the course&apos;s card reader, or with your round), a <strong className="text-ink">GreenReserve service fee of 1% of the items</strong>, before sales tax, is added and shown before you pay. It is never charged on the round itself, and items paid in cash, at the counter or on a member&apos;s account carry no GreenReserve fee. If a walk-up card payment for items is refunded, or the whole payment for your round is refunded, the fee is refunded in the same proportion.</>} GreenReserve charges courses no listing, subscription or commission fees. Card
+                  is added to what the member pays.{shopFee && <> When you pay for pro-shop items by card (on a pay link, on the course&apos;s card reader, or with your round), a <strong className="text-ink">GreenReserve service fee of 1% of the items</strong>, before sales tax, is added and shown before you pay. It is never charged on the round itself, and items paid in cash, at the counter or on a member&apos;s account carry no GreenReserve fee. If a walk-up card payment for items is refunded, or the whole payment for your round is refunded, the fee is refunded in the same proportion.</>} GreenReserve charges courses no setup fee, no monthly fee and no commission on their green fees. Card
                   processing fees apply under the course&apos;s own Stripe account.
                 </p>
               </LegalSection>
@@ -108,15 +108,16 @@ export default async function TermsOfServicePage() {
               </LegalSection>
               <LegalSection id="messages" n="6" title="Emails and text messages (SMS Terms)">
                 <p>
-                  By booking a tee time or creating an account, you agree to receive emails about your bookings: confirmations and
+                  By booking a tee time or signing up for an event, you agree to receive emails about your bookings: confirmations and
                   changes, pay links and check-in, and notices the course sends about your booking day (such as weather or course conditions).
                 </p>
                 <p className="mt-2">
                   <strong className="text-ink">We text you only if you agree to it</strong> — by ticking the text-message box next to your
                   number when you book or sign up for an event (it is never ticked for you, and you can book without it), or by saying
                   yes when course staff read you our text-message terms. Texts are about your own bookings: a pay link, a day-of notice
-                  from the course, a receipt, and one text confirming you signed up — up to 4 messages per booking. A sign-in code is texted only when you
-                  ask for one. These are not marketing; we never send marketing texts without your separate opt-in. Message and data
+                  from the course, a receipt, and one text confirming you signed up — up to 4 messages per booking. Texts come from your course via
+                  GreenReserve. If you ask to hear when a tee time opens and agree to alert texts, you get 1 text per date you picked.
+                  These are not marketing; we never send marketing texts without your separate opt-in. Message and data
                   rates may apply. <strong className="text-ink">Reply STOP to any text to stop texts, or HELP for help.</strong>
                 </p>
                 <p className="mt-2">
@@ -150,12 +151,18 @@ export default async function TermsOfServicePage() {
               {/* <!-- NOTE: Drafted to match the product (2026-10-19) without a lawyer's review — Cam 2026-10-19 chose to launch on this draft. Text-message consent and the card-on-file authorization most need counsel. --> */}
 
               <LegalSection id="changes" title="Changes to these terms">
+                <p className="text-sm mb-2">
+                  <strong className="text-ink">v2026-11-29 (current):</strong> booking or signing up for an event (not creating an
+                  account) is what agrees to booking emails; texts come from your course via GreenReserve, and tee-time alert texts,
+                  1 per date you picked, go only to those who agree to them; sign-in codes are no longer texted; courses pay no setup
+                  fee, no monthly fee and no commission on their green fees.
+                </p>
                 {shopFee && <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-16 (current):</strong> a GreenReserve service fee of 1% on pro-shop items paid by card;
+                  <strong className="text-ink">v2026-11-16:</strong> a GreenReserve service fee of 1% on pro-shop items paid by card;
                   none on cash, at the counter or on a member&apos;s account.
                 </p>}
                 <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-05{shopFee ? '' : ' (current)'}:</strong> the text-message section is headed SMS Terms and says we
+                  <strong className="text-ink">v2026-11-05:</strong> the text-message section is headed SMS Terms and says we
                   don’t sell or share text-message opt-in data or personal information for marketing (Twilio carrier registration).
                 </p>
                 <p className="text-sm mb-2">
