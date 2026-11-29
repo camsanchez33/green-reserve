@@ -14,8 +14,7 @@ Read this, CLAUDE.md, LANES.md, lanes/build.md. Keep this file current; it repla
 - Briefs point to files instead of pasting history. Workers report only the PR number and a one-line verdict.
 
 ## In flight (2026-11-29)
-- Merged since Nov 26: the Nov 26 list plus #558 #537 #548 #559 #557 #551 (confirm each in `gh pr list`), #566 (admin charcoal look), #567 (Apple Pay / Google Pay code), #568 (marketing site), #573 #574 #575 #576 (hero, short copy, feature films), #577 (signature moments).
-- Open and waiting: #571 (UI consistency sweep, dashboard) and #572 (same, admin): replace Phase 2 and follow UI-KIT-RULE; look only, no layout change.
+- Merged since Nov 26: the Nov 26 list plus #558 #537 #548 #559 #557 #551, #566 (admin charcoal look), #567 (Apple Pay / Google Pay code), #568 (marketing site), #569 (homepage demo colours), #571 #572 (UI consistency sweep, dashboard and admin: replace Phase 2, follow UI-KIT-RULE), #573 #574 #575 #576 (hero, short copy, feature films), #577 (signature moments).
 - Closed as superseded: #570 (Phase 2 as first built: rejected for changing layout).
 - #552 homepage bot: HELD until after outreach starts (Cam).
 - UI kit rule: UI-KIT-RULE in DECISIONS (look only, layout stays). Reference mockup `lanes/build/ui-kit-v4-mockup.html`.
