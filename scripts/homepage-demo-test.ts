@@ -25,7 +25,7 @@ for (const l of ['Today', 'Business', 'Course', 'Home', 'Tee sheet', 'Pro shop',
 // are the dark tokens in globals.css .op-look[data-theme="dark"]; the phone's neutrals are look.ts NEUTRAL.light.
 const dcss = readFileSync('src/components/home/TeeSheetDemo.module.css', 'utf8');
 const looks = readFileSync('src/components/golfer/look.ts', 'utf8');
-for (const [tok, cls] of [['--color-paid-fill: #24402F', '--paid: #24402F'], ['--color-owes-fill: #4A3A1A', '--owes: #4A3A1A'], ['--color-bad-fill: #4F2A23', '--bad: #4F2A23'], ['--color-page: #141414', '--page: #141414'], ['--color-ok: #7BD9A4', '--ok: #7BD9A4'], ['--color-warn: #F2C46B', '--warn: #F2C46B'], ['--color-line: #383838', '--line: #383838'], ['--color-ink: #EDEDED', '--ink: #EDEDED'], ['--color-rail: #1C1C1C', 'background: #1C1C1C;']] as const) {
+for (const [tok, cls] of [['--color-paid-fill: #24402F', '--paid: #24402F'], ['--color-owes-fill: #4A3A1A', '--owes: #4A3A1A'], ['--color-bad-fill: #4F2A23', '--bad: #4F2A23'], ['--color-page: #141414', '--page: #141414'], ['--color-ok: #7BD9A4', '--ok: #7BD9A4'], ['--color-warn: #F2C46B', '--warn: #F2C46B'], ['--color-line: rgb(255 255 255 / .09)', '--line: rgb(255 255 255 / .09)'], ['--color-card: #262626', '--panel: #262626'], ['--color-ink: #EDEDED', '--ink: #EDEDED'], ['--color-rail: #262626', 'background: #262626;']] as const) {
   check(`${cls} matches ${tok}`, globals.includes(tok) && dcss.includes(cls));
 }
 for (const [tok, cls] of [["bg: '#F2F2F2'", '--g-bg: #F2F2F2'], ["card: '#FFFFFF'", '--g-card: #FFFFFF'], ["ink: '#161616'", '--g-ink: #161616'], ["line: '#E4E4E4'", '--g-line: #E4E4E4']] as const) check(`the phone's ${cls} is the booking page's light token`, looks.includes(tok) && dcss.includes(cls));
