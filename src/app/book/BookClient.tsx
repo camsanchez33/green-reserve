@@ -290,6 +290,8 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
     const lateMoney = policyMoney(Math.round(confirmedData.cancellationFeeTotal * 100));
     return (
       <LookShell course={course} courseSlug={courseSlug} brand>
+        {/* UI-KIT-4 signature moment: the check draws in once on arrival (decoration only; CSS in golfer.module.css). */}
+        <svg className={g.sigCheck} width="72" height="72" viewBox="0 0 48 48" aria-hidden="true"><circle className={g.sigRing} cx="24" cy="24" r="21" pathLength="100" /><path className={g.sigTick} d="M14 25l7 7 13-15" pathLength="100" /></svg>
         <h2 ref={confRef} tabIndex={-1}>You&apos;re all set</h2>
         <p className={g.lede}>
           {confirmedData.noCard
@@ -347,7 +349,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
 
         <section className={g.card} aria-label="Your booking">
           <div className={g.li}><span className={g.lk}>Date</span><b>{displayDate(confirmedData.date)}</b></div>
-          <div className={g.li}><span className={g.lk}>Tee time</span><b>{formatTime(confirmedData.time)}</b></div>
+          <div className={`${g.li} ${g.sigTime}`}><span className={g.lk}>Tee time</span><b>{formatTime(confirmedData.time)}</b></div>
           <div className={g.li}><span className={g.lk}>Players</span><b>{confirmedData.players}</b></div>
           <div className={g.lrule}>
             <div className={`${g.li} ${g.sub}`}><span>Green fee</span><span>${confirmedData.greenFeeTotal.toFixed(2)}</span></div>

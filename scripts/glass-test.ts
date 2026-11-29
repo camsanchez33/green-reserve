@@ -186,7 +186,8 @@ ok('fields: 44px, a soft fill, a green border on focus, red on error', kit.inclu
 ok('the switch: 40 by 24, a light on-colour, the knob moves 16px', kit.includes('width: 40px; height: 24px;') && kit.includes('background-color: var(--op-on)') && kit.includes('translate: 16px 0;'));
 ok('type scale: page title Garamond 32, card heading Garamond 20, dialog title 24', kit.includes('h1.font-serif { font-size: 32px;') && kit.includes('font-family: var(--font-serif); font-size: 20px;') && kit.includes('font-size: 24px;'));
 ok('panels: solid with a 10px radius; a featured card is raised', kit.includes('.bg-white.shadow-card:not(.op-tab) { border-radius: var(--r-panel);') && kit.includes('.op-raised'));
-ok('the spring is only on dialogs and sheets (never on a tap or a panel)', !/var\(--spring\)/.test(kit.replace(/animation: op-dialog-in var\(--t-dialog\) var\(--spring\) both;/g, '')) );
+// UI-KIT-4: the spring is for dialogs, sheets and the two signature moments (the Checked in word turning), nothing else.
+ok('the spring is only on dialogs, sheets and the signature moments (never on a tap or a panel)', !/var\(--spring\)/.test(kit.replace(/animation: op-dialog-in var\(--t-dialog\) var\(--spring\) both;/g, '').replace(/animation: sig-turn 640ms var\(--spring\) 1;/g, '')) );
 const statusSrc = readFileSync('src/components/ui/StatusDot.tsx', 'utf8');
 ok('status words: the word in its colour, no dot beside it, a soft red fill for the red states', statusSrc.includes("status === 'bad' ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]'") && !statusSrc.includes('RING'));
 const toastSrc = readFileSync('src/components/dashboard/Toast.tsx', 'utf8');
