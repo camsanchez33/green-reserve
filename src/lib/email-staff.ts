@@ -94,6 +94,17 @@ export function staffResetLinkEmail(d: { to: string; personName: string; ownerNa
   });
 }
 
+// Audit 2026-11-24 L7: the admin "resend staff login" email, which was built by hand from the course-chosen
+// name (unescaped) and sent with its own Resend client. Now through letterEmail(), which escapes every string.
+export function staffLoginLinkEmail(d: { personName: string; courseName: string; to: string }): BuiltEmail {
+  return gr(`Your GreenReserve staff login${d.courseName ? ` for ${d.courseName}` : ''}`, {
+    line: 'Your staff login.',
+    paragraphs: [`Hi ${first(d.personName)}, here is the link to sign in to ${d.courseName || 'your course'}’s tee sheet. Your login email is ${d.to}.`],
+    button: { label: 'Sign in', url: `${site()}/dashboard/login` },
+    after: ['Forgot your password? Use the reset link on the sign-in page.', STAFF_QUESTIONS],
+  });
+}
+
 export function operatorPasswordResetEmail(d: { operatorEmail: string; resetLink: string }): BuiltEmail {
   return gr('Reset your GreenReserve password', {
     preheader: 'This link expires in 1 hour.',
@@ -496,6 +507,24 @@ export function ownerPasskeyChangedEmail(d: { change: 'added' | 'removed'; passk
     paragraphs: [`A passkey was ${d.change} ${d.change === 'added' ? 'to' : 'from'} the GreenReserve owner account.`],
     rows: [{ label: 'Passkey', value: d.passkey }, ...deviceRows({ device: d.device, when: d.when }, 'From')],
     after: ['Not you? Sign in, go to My profile and choose “Sign out everywhere”, remove the passkey, then change your password.'],
+  });
+}
+
+// Audit 2026-11-24 M6: the owner's authenticator app or recovery codes changed — like a passkey change,
+// it alters how the account signs in, so it is always announced. No link in it.
+export function ownerTwoFactorChangedEmail(d: { change: 'set_up' | 'replaced' | 'recovery_codes'; device: string; when: string }): BuiltEmail {
+  const what = d.change === 'set_up' ? 'An authenticator app was set up' : d.change === 'replaced' ? 'The authenticator app was moved to a new phone' : 'New recovery codes were made';
+  const after = d.change === 'set_up'
+    ? 'From now on, signing in at /cam asks for a code from the app instead of an emailed code. Not you? Sign in, go to My profile and choose “Sign out everywhere”, set up the authenticator again, then change your password.'
+    : d.change === 'replaced'
+      ? 'Your old recovery codes stopped working too. Not you? Someone is signed in as you: sign in at once with a passkey if you have one, choose “Sign out everywhere”, set up the app again and change your password. With no passkey, the account is recovered from the database (docs/RUNBOOK.md, “Owner 2FA recovery”).'
+      : 'Not you? Sign in, go to My profile and choose “Sign out everywhere”, make new codes, then change your password.';
+  const tail = d.change === 'set_up' ? '' : d.change === 'recovery_codes' ? ' The old codes no longer work.' : ' The old app’s codes no longer work.';
+  return gr(d.change === 'recovery_codes' ? 'GreenReserve recovery codes replaced' : d.change === 'set_up' ? 'GreenReserve authenticator app set up' : 'GreenReserve authenticator app changed', {
+    line: `${what}.`,
+    paragraphs: [`${what} for the GreenReserve owner account.${tail}`],
+    rows: deviceRows({ device: d.device, when: d.when }, 'From'),
+    after: [after],
   });
 }
 

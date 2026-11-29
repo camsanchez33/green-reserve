@@ -111,6 +111,8 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
       currency: 'usd',
       total: { label: courseName || 'Tee time', amount: totalAmount },
       requestPayerName: true,
+      // WALLET-1: Apple Pay and Google Pay only; Link is off.
+      disableWallets: ['link'],
     });
     let live = true;
     req.canMakePayment().then(r => { if (live && r) setWalletRequest(req); }).catch(() => {});
