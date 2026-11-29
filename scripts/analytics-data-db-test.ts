@@ -1,14 +1,18 @@
 // Analytics page data (Cam 2026-11-17) against a real database: Analytics' money is the Revenue page's money
 // for the same dates (the ledger, lib/revenue-extras allSegments — never lib/analytics.ts sums); no-show and
 // late-cancel fees are ledger money for those bookings only; stock value; nothing crosses
-// courses. Needs a database. Run: npx tsx scripts/analytics-data-db-test.ts
+// courses; and a login without money.payments gets no money from /analytics at all (MONEY-VIEW-1), while the page's
+// parts still render from what's left. Needs a database. Run: npx tsx scripts/analytics-data-db-test.ts
+import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { prisma } from '../src/lib/prisma';
 import { recordMove } from '../src/lib/money-ledger';
 import { dayStart } from '../src/lib/ledger-view';
 import { allSegments } from '../src/lib/revenue-extras';
-import { computeAnalytics, previousRange } from '../src/lib/analytics';
+import { computeAnalytics, previousRange, headline } from '../src/lib/analytics';
 import { shopReport } from '../src/lib/shop-report';
-import { ledgerHeadline, noShowReport, stockValue, shopLedgerCents, projections, ledgerMonth } from '../src/lib/analytics-page';
+import { ledgerHeadline, noShowReport, stockValue, shopLedgerCents, projections, ledgerMonth, analyticsWithoutMoney, isMoneyKey } from '../src/lib/analytics-page';
+import type { Data } from '../src/components/dashboard/analytics/data';
 
 const TAG = 'anpagedbtest';
 let failed = 0;
@@ -182,6 +186,58 @@ async function cleanup() {
   ok('…Pro shop headline: the glove and the register\'s buckets, not the round\'s', (await shopLedgerCents(rc.id, range, now)) === 1200 + 800);
   const lm = await ledgerMonth(rc.id, tz, '2031-05', now);
   ok('…monthly review: tee + cart keeps the round\'s buckets, pro shop the register\'s; range is all of them', lm.teeCartCents === 11600 && lm.proShopCents === 2000 && lm.rangeCents === 2400 && lm.grossCents === 13600, lm);
+  // ── MONEY-VIEW-1 (Cam 2026-11-26; Analytics page 2026-11-17): no money for a login without money.payments ──
+  // The body exactly as the route builds it (compare always asked by the page), then what a staff login gets.
+  const body = { ...tee, headline: headline(tee), compare: { range: tee.range, headline: headline(tee), series: tee.revenue.series }, ledger: head };
+  const bare = analyticsWithoutMoney(body);
+  type Leaf = { path: string; key: string; v: unknown };
+  const leaves = (o: unknown, path = ''): Leaf[] => Array.isArray(o) ? o.flatMap(x => leaves(x, path + '[]'))
+    : o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => [{ path: `${path}.${k}`, key: k, v }, ...leaves(v, `${path}.${k}`)]) : [];
+  const moneyIn = (o: unknown) => leaves(o).filter(l => isMoneyKey(l.key)).map(l => l.path);
+  // The fixture has money in every block the rule names, so the strip below is tested, not vacuous.
+  ok('fixture: the full body carries money where the rule says it leaks', body.revenue.collectedCents > 0 && body.revenue.expectedCents > 0 && body.revenue.cardCents > 0
+    && body.headline.collectedCents > 0 && body.noShows.impactCents > 0 && body.cancellations.lostCents > 0 && body.cancellations.lateFeesKeptCents > 0
+    && body.customers.topBySpend[0]?.spendCents > 0 && body.customers.residents.rows.some(r => r.otherCents > 0) && body.unfilled.lostCents > 0 && body.revenue.series.some(x => x.collectedCents > 0),
+    { c: body.revenue.collectedCents, ns: body.noShows.impactCents, cl: body.cancellations.lostCents });
+  ok('without money.payments: no cents field, ledger, spend ranking, cents per spot or money ratio anywhere', moneyIn(bare).length === 0 && moneyIn(body).length > 50, moneyIn(bare));
+  // Every number left is a count or a rate. A new number must be one of these or be money ("…Cents" / MONEY_KEYS):
+  // this list is the reviewer's checkpoint, so add to it only a key that is not money.
+  const COUNTS = new Set(['active', 'actorUnknown', 'at_risk', 'avgGroupSize', 'avgLeadDays', 'blockedTimes', 'booked', 'bookings', 'byCustomer', 'byStaff', 'cancelPct', 'cartPct',
+    'cartRounds', 'cells', 'closure', 'count', 'customers', 'd15plus', 'd1to2', 'd1to3', 'd3to7', 'd8to14', 'daysSince', 'didntPlayPct', 'eventPayments', 'fillPct', 'golfers',
+    'graceMinutes', 'groups', 'holdsHeldBookings', 'hour', 'hours', 'identified', 'inactive', 'markedByStaff', 'missingPlayers', 'new', 'newCustomers', 'noCardRequired', 'noShowPct',
+    'noShowToChargeBookings', 'noShowUnpaidBookings', 'notPaidBookings', 'notified', 'occasional', 'ofCheckedIn', 'offered', 'onFile', 'online', 'open', 'openSpots', 'otherPlayers',
+    'outstandingBookings', 'phone', 'players', 'previousCustomers', 'ratePct', 'rebooked', 'rebookedPct', 'recentRounds', 'refundedBookings', 'regular', 'resPlayers', 'retained',
+    'returning', 'returningPct', 'rounds', 'roundsPlayed', 'sale', 'sameDay', 'sharePct', 'slots', 'soldOutTimes', 'spotsBooked', 'spotsForSale', 'standardPct', 'tiers', 'twilightPct',
+    'under24h', 'unidentifiedBookings', 'unidentifiedPlayers', 'unknown', 'upcomingBookings', 'usual', 'walkUpSales', 'walk_in', 'weather', 'weeks', 'over3d']);
+  const numKey = (l: Leaf) => l.path.replace(/(\[\])+$/, '').split('.').pop()!;
+  const unknown = [...new Set(leaves(bare).filter(l => typeof l.v === 'number' || (Array.isArray(l.v) && l.v.some(x => typeof x === 'number'))).map(numKey))].filter(k => !COUNTS.has(k));
+  ok('…every number left is a known count or rate', unknown.length === 0, unknown);
+  // What the page reads for this login is all still there and unchanged.
+  ok('…the counts the page shows stay, the same as the full body', bare.headline.bookings === body.headline.bookings && bare.revenue.roundsPlayed === body.revenue.roundsPlayed
+    && bare.revenue.bucket === body.revenue.bucket && JSON.stringify(bare.revenue.series.map(x => [x.key, x.rounds, x.bookings, x.fillPct])) === JSON.stringify(body.revenue.series.map(x => [x.key, x.rounds, x.bookings, x.fillPct]))
+    && bare.compare.headline.fillPct === body.compare.headline.fillPct && bare.unfilled.openSpots === body.unfilled.openSpots && bare.noShows.ratePct === body.noShows.ratePct
+    && bare.revenue.beyond.cartRounds === body.revenue.beyond.cartRounds && JSON.stringify(bare.customers.topByRounds.map(r => r.name)) === JSON.stringify(body.customers.topByRounds.map(r => r.name))
+    && JSON.stringify(bare.customers.residents.rows.map(r => r.otherPlayers)) === JSON.stringify(body.customers.residents.rows.map(r => r.otherPlayers)), bare.headline);
+  // The page's own parts, from the reply a staff login gets (money off) and the owner's (money on): they render, and
+  // the staff one prints no dollar figure and its downloads hold no number that isn't a count.
+  // The app's JSX compiles to React.createElement under tsx (tsconfig jsx: preserve), so React goes on the global first.
+  (globalThis as { React?: typeof React }).React = React;
+  const { createElement } = React;
+  const { Head } = await import('../src/components/dashboard/analytics/Head');
+  const { TeeSheetTab, BookingsTab, GolfersTab, NoShowsTab, teeSheetCsv, bookingsCsv, golfersCsv, noShowsCsv } = await import('../src/components/dashboard/analytics/Tabs');
+  const page = (d: Data, money: boolean) => [
+    renderToStaticMarkup(createElement(Head, { d, ledger: null, metric: 'rev', setMetric: () => {} })),
+    renderToStaticMarkup(createElement(TeeSheetTab, { d, money })), renderToStaticMarkup(createElement(BookingsTab, { d, ledger: null })),
+    renderToStaticMarkup(createElement(GolfersTab, { d, money })), renderToStaticMarkup(createElement(NoShowsTab, { d, money, range: d.range })),
+  ].join('');
+  const staffJson = JSON.parse(JSON.stringify(bare)) as Data, ownerJson = JSON.parse(JSON.stringify(body)) as Data;
+  let staffHtml = '', ownerHtml = '', err = '';
+  try { staffHtml = page(staffJson, false); ownerHtml = page(ownerJson, true); } catch (e) { err = (e as Error).message; }
+  ok('the Analytics page renders from both replies', !err && staffHtml.length > 1000 && ownerHtml.length > 1000, err);
+  ok('…the staff render has no dollar figure or NaN; the owner\'s still shows the value of unsold spots', !/\$\d|NaN/.test(staffHtml) && ownerHtml.includes('Value of unsold spots') && !staffHtml.includes('Value of unsold spots'), staffHtml.match(/.{0,60}(\$\d|NaN).{0,20}/)?.[0]);
+  const csvs = [teeSheetCsv(staffJson), bookingsCsv(staffJson), golfersCsv(staffJson), noShowsCsv(staffJson)].flat(2);
+  ok('…and the staff downloads hold no NaN or money', !csvs.some(v => typeof v === 'number' && Number.isNaN(v)) && !csvs.some(v => typeof v === 'string' && /\$|green fee/i.test(v)), csvs.filter(v => typeof v === 'number' && Number.isNaN(v)));
+
   // Round ($16) and register ($8) buckets differ, so a swap of the two sides fails too.
   const rp = (await projections(rc.id, now))!;
   ok('…projections: the last 30 days\' tee money keeps the round\'s buckets, not the register\'s', rp.last.revenueCents === 11600, rp.last);

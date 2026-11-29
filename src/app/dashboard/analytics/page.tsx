@@ -164,7 +164,7 @@ function AnalyticsInner() {
               <div className="flex flex-col gap-7 pt-1">
                 {tab === 'sheet' && <TeeSheetTab d={d} money={seesMoney} />}
                 {tab === 'book' && <BookingsTab d={d} ledger={ledger} />}
-                {tab === 'golfers' && <GolfersTab d={d} />}
+                {tab === 'golfers' && <GolfersTab d={d} money={seesMoney} />}
                 {tab === 'noshow' && <NoShowsTab d={d} money={seesMoney} range={d.range} />}
                 {tab === 'shop' && <ShopTab range={d.range} money={seesMoney} onLoad={onShop} />}
                 {tab === 'review' && <ReviewsTab />}

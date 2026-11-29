@@ -145,7 +145,8 @@ export function bookingsCsv(d: Data): (string | number | null)[][] {
 }
 
 // ── Golfers ─────────────────────────────────────────────────────────────────
-export function GolfersTab({ d }: { d: Data }) {
+/** `money`: the login sees money (money.payments); the residents download carries green fees only then. */
+export function GolfersTab({ d, money }: { d: Data; money: boolean }) {
   const g = d.customers, M = g.byMembership;
   const top = g.topByRounds.slice(0, 10);
   const hasMember = top.some(r => r.membership), hasLast = top.some(r => r.lastPlayed);
@@ -170,7 +171,7 @@ export function GolfersTab({ d }: { d: Data }) {
       {g.unidentifiedBookings > 0 && <Note>{num(g.unidentifiedBookings)} walk-in booking{g.unidentifiedBookings === 1 ? '' : 's'} had no email or phone, so {g.unidentifiedBookings === 1 ? 'it isn’t' : 'they aren’t'} counted as a golfer.</Note>}
     </Block>
     <Groups d={d} />
-    <Residents d={d} />
+    <Residents d={d} money={money} />
     {/* AN-3 (kept): where these names come from, and what they're for. */}
     <Note>From bookings at your course, for looking after your regulars, not for marketing they didn’t ask for (<Link href="/privacy" target="_blank" className="underline underline-offset-[3px]">Privacy Policy</Link>).</Note>
   </>);
@@ -203,11 +204,13 @@ function Groups({ d }: { d: Data }) {
 }
 
 /** W2-8 (3) (kept, Cam can cut it): the table a city or county asks for, as a download. Only once residents have played. */
-function Residents({ d }: { d: Data }) {
+function Residents({ d, money }: { d: Data; money: boolean }) {
   const rows = d.customers.residents.rows;
   const t = rows.reduce((a, r) => ({ rp: a.rp + r.resPlayers, op: a.op + r.otherPlayers }), { rp: 0, op: 0 });
   if (t.rp === 0) return null;
-  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', 'Resident green fees', 'Other green fees'], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, r.resCents / 100, r.otherCents / 100])]);
+  // Green fees only for a login that sees money: the route leaves them out for the others.
+  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', 'Resident green fees', 'Other green fees'], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, r.resCents / 100, r.otherCents / 100])]
+    .map(r => (money ? r : r.slice(0, 3))));
   return (
     <Block title="Residents and everyone else" action={<IconButton label="Download the residents report as a CSV" onClick={csv}>{Icon.download}</IconButton>}>
       <Figures items={[{ label: 'Resident players', value: num(t.rp) }, { label: 'Everyone else', value: num(t.op) }]} />
