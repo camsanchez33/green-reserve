@@ -116,7 +116,7 @@ export default async function TermsOfServicePage() {
                   number when you book or sign up for an event (it is never ticked for you, and you can book without it), or by saying
                   yes when course staff read you our text-message terms. Texts are about your own bookings: a pay link, a day-of notice
                   from the course, a receipt, and one text confirming you signed up — up to 4 messages per booking. Texts come from your course via
-                  GreenReserve. If you ask to hear when a tee time opens and agree to alert texts, you get 1 text per date you picked.
+                  GreenReserve. If you ask to hear when a tee time opens and agree to alert texts, you get up to 1 text per date you picked, plus one text confirming you signed up.
                   These are not marketing; we never send marketing texts without your separate opt-in. Message and data
                   rates may apply. <strong className="text-ink">Reply STOP to any text to stop texts, or HELP for help.</strong>
                 </p>
@@ -154,7 +154,7 @@ export default async function TermsOfServicePage() {
                 <p className="text-sm mb-2">
                   <strong className="text-ink">v2026-11-29 (current):</strong> booking or signing up for an event (not creating an
                   account) is what agrees to booking emails; texts come from your course via GreenReserve, and tee-time alert texts,
-                  1 per date you picked, go only to those who agree to them; sign-in codes are no longer texted; courses pay no setup
+                  1 per date you picked, go only to those who agree to them; golfers and members are no longer texted sign-in codes; courses pay no setup
                   fee, no monthly fee and no commission on their green fees.
                 </p>
                 {shopFee && <p className="text-sm mb-2">
