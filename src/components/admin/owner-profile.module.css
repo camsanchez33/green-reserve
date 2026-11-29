@@ -66,8 +66,8 @@
 .pri:hover:not(:disabled) { background: var(--g-brand); filter: brightness(1.08); }
 .dng { border-radius: 8px; border-color: color-mix(in srgb, var(--g-down) 45%, transparent); color: var(--g-down); background: transparent; }
 .dng:hover { background: color-mix(in srgb, var(--g-down) 10%, transparent); }
-.solid { background: var(--g-down); color: var(--g-panel-solid); border-color: transparent; border-radius: 8px; }
-.solid:hover:not(:disabled) { background: var(--g-down); filter: brightness(1.08); }
+.solid { background: var(--op-danger, #B5503A); color: #FFFFFF; border-color: transparent; border-radius: 8px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 0 rgb(0 0 0 / .25); }
+.solid:hover:not(:disabled) { background: var(--op-danger, #B5503A); filter: brightness(1.08); }
 .sm { padding: 6px 12px; font-size: 12.5px; }
 .lnk:focus-visible, .plus:focus-visible, .btn:focus-visible, .fld:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 1px; }
 

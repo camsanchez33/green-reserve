@@ -72,7 +72,7 @@
 .btn.pri { background: var(--g-brand); color: var(--g-brand-ink); border-color: transparent; box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -1px 0 rgb(0 0 0 / .25), 0 1px 2px rgb(0 0 0 / .25); border-radius: 8px; font-weight: 500; }
 .btn.pri:hover:not(:disabled) { background: var(--g-brand); filter: brightness(1.08); }
 .btn.dng { border-color: color-mix(in srgb, var(--g-down) 45%, transparent); color: var(--g-down); background: transparent; }
-.btn.dng.solid { background: var(--g-down); color: #1A0B07; border-color: transparent; }
+.btn.dng.solid { background: var(--op-danger, #B5503A); color: #FFFFFF; border-color: transparent; border-radius: 8px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 0 rgb(0 0 0 / .25); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .toast { font-size: 12.5px; color: var(--g-up); margin: 0; }
 .err { font-size: 13px; color: var(--g-down); margin: 0; }
