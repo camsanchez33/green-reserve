@@ -68,21 +68,20 @@ export default function Footer() {
   // presence left on the golfer's booking journey.
   if (isBookingMode(pathname)) return <BookingModeFooter />;
 
-  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): logo, Privacy, Terms, Contact and the copyright
-  // line. No Course login link (courses use their bookmark or onboarding link; /dashboard/login still
+  // Homepage redo (Cam 2026-11-18, lanes/homepage.md): Pricing, Privacy, Terms and Contact centered on one line with the copyright
+  // below (Cam 2026-11-28: no logo, phone or email here). No Course login link (courses use their bookmark or onboarding link; /dashboard/login still
   // works) and, as before, no fee line (legal/LQ-2_FEE_COPY.md §5).
   return (
     <footer className="bg-paper border-t border-line">
-      <div className="w-[min(1160px,calc(100%-32px))] mx-auto py-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 items-center text-[13.5px] text-ink-muted max-[520px]:grid-cols-1">
-        <Link href="/" className="inline-flex items-center hover:opacity-80 transition-opacity" aria-label="GreenReserve home">
-          <Image src="/brand/logo.svg" unoptimized alt="" width={118} height={22} loading="lazy" className="h-[22px] w-auto" />
-        </Link>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-[18px] gap-y-2 justify-end max-[520px]:justify-start">
-          <Link href="/privacy" className="inline-flex items-center min-h-[32px] hover:underline">Privacy</Link>
-          <Link href="/terms" className="inline-flex items-center min-h-[32px] hover:underline">Terms</Link>
-          <Link href="/contact" className="inline-flex items-center min-h-[32px] hover:underline">Contact</Link>
+      <div className="w-[min(1160px,calc(100%-32px))] mx-auto py-8 text-center text-[14.5px] text-ink-muted">
+        <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-8 gap-y-1">
+          <Link href="/pricing" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Pricing</Link>
+          <Link href="/privacy" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Privacy</Link>
+          <Link href="/terms" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Terms</Link>
+          <Link href="/contact" className="inline-flex items-center min-h-[44px] hover:underline underline-offset-4">Contact</Link>
         </nav>
-        <span className="col-span-full text-[12.5px] text-ink-muted">© 2026 GreenReserve. All rights reserved.</span>
+        <p className="mt-2 text-[13px]">Product screens show a sample course; names and data are made up.</p>
+        <p className="mt-1 text-[13px]">© 2026 GreenReserve. All rights reserved.</p>
       </div>
     </footer>
   );

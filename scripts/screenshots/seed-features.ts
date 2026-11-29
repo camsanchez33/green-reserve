@@ -18,7 +18,7 @@ import { createRole } from '../../src/lib/team';
 const url = process.env.DATABASE_URL ?? '';
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) { console.error('Refusing: the screenshot seed only runs against a local database.'); process.exit(1); }
 
-const SLUG = 'greenreserve-test-course';
+const SLUG = 'wrenfield-golf-club';
 const addDays = (d: string, n: number) => new Date(new Date(`${d}T12:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 
 async function main() {
@@ -37,7 +37,7 @@ async function main() {
   // ── Course settings the pages show: a cancellation policy with late-cancel and no-show fees, member and
   // resident prices on, a driving range whose buckets sell online, the pro shop, and Log in on the booking page. ──
   await prisma.course.update({ where: { id: course.id }, data: {
-    lateFeeTiming: 'late_cancel_or_no_show', lateCancellationFeeCents: 1000, noShowFeeCents: 2500, cancellationHours: 24,
+    rainCheckPolicy: 'Rain check good for a replay within 30 days if you play fewer than 9 holes.', lateFeeTiming: 'late_cancel_or_no_show', lateCancellationFeeCents: 1000, noShowFeeCents: 2500, cancellationHours: 24,
     hasMemberPricing: true, hasResidentPricing: true, hasDrivingRange: true, hasProShop: true, sellRangeOnline: true, rangeBallsFree: false, memberLoginOn: true,
   } });
   // A cart is $15 a rider from today on, so the booking page offers Walk or Ride.
@@ -54,8 +54,8 @@ async function main() {
     { name: 'Senior', color: '#7a4f12', annualFeeCents: 160000, greenFeeWeekdayCents: 3500, greenFeeWeekendCents: 4500, advanceBookingDays: 10 },
     { name: 'Junior', color: '#2f6696', annualFeeCents: 45000, greenFeeWeekdayCents: 2500, greenFeeWeekendCents: 3500, advanceBookingDays: 7 },
   ];
-  const PEOPLE = ['Marcus Bell', 'Priya Raman', 'Tom Kowalski', 'Grace Okafor', 'Kevin Brandt', 'Erin Gallagher', 'Sam Teixeira', 'Nora Lindqvist',
-    'Jamal Price', 'Hannah Mercer', 'Owen Fitzgerald', 'Rosa Delgado', 'Brian Novak', 'Mei Tanaka', 'Chris Albright'];
+  const PEOPLE = ['Marcus Hendry', 'Priya Raman', 'Tom Kowalski', 'Grace Okafor', 'Kevin Brandt', 'Erin Gallagher', 'Sam Teixeira', 'Nora Lindqvist',
+    'Jamal Larkin', 'Hannah Mercer', 'Owen Fitzgerald', 'Rosa Delgado', 'Brian Novak', 'Mei Tanaka', 'Chris Albright'];
   const STATES = ['paid', 'paid', 'paid', 'paid_offline', 'unpaid', 'paid'];
   let n = 0;
   for (const [ti, t] of TIERS.entries()) {
@@ -77,12 +77,12 @@ async function main() {
       }
     }
   }
-  // The sheet's times were seeded directly, so these two schedules describe them (weekday $52, weekend $65) and carry the resident rate.
+  // The sheet's times were seeded directly, so these two schedules describe them (weekday $52, weekend $62) and carry the resident rate.
   await prisma.teeTimeSchedule.deleteMany({ where: { courseId: course.id } });
   await prisma.teeTimeSchedule.create({ data: { courseId: course.id, daysOfWeek: [1, 2, 3, 4, 5], startTime: '07:00', endTime: '16:00', intervalMinutes: 10, holes: 18,
-    cartFeeCents: 1500, greenFeeWeekdayCents: 5200, greenFeeWeekendCents: 6500, residentRateWeekdayCents: 3500, residentRateWeekendCents: 4500 } });
+    cartFeeCents: 1500, greenFeeWeekdayCents: 5200, greenFeeWeekendCents: 6200, residentRateWeekdayCents: 3500, residentRateWeekendCents: 4500 } });
   await prisma.teeTimeSchedule.create({ data: { courseId: course.id, daysOfWeek: [0, 6], startTime: '07:00', endTime: '16:00', intervalMinutes: 10, holes: 18,
-    cartFeeCents: 1500, greenFeeWeekdayCents: 5200, greenFeeWeekendCents: 6500, residentRateWeekdayCents: 3500, residentRateWeekendCents: 4500 } });
+    cartFeeCents: 1500, greenFeeWeekdayCents: 5200, greenFeeWeekendCents: 6200, residentRateWeekdayCents: 3500, residentRateWeekendCents: 4500 } });
   for (const name of ['Leah Moreau', 'Victor Danforth', 'Tessa Castellano', 'Andre Whitaker']) {
     await prisma.courseResident.create({ data: { courseId: course.id, name, email: `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`, cardNumber: `R-${name.length}0${name.charCodeAt(0)}`, addedBy: actor } });
   }
@@ -99,10 +99,10 @@ async function main() {
     players: 24, payer: 'players', pricePerPlayer: 25, includes: ['Nine holes', 'Cart'] }, actor)).event;
   const cup = (await createEvent(course.id, { name: 'Club Championship', kind: 'tournament', date: addDays(today, 18), format: 'shotgun', startTime: '08:00', holes: 18, groups: 18,
     players: 72, payer: 'players', pricePerPlayer: 85, includes: ['Eighteen holes', 'Cart', 'Lunch', 'Prizes'] }, actor)).event;
-  const outing = (await createEvent(course.id, { name: 'Warwick Rotary Outing', kind: 'outing', date: addDays(today, 25), format: 'shotgun', startTime: '09:00', holes: 18, groups: 20,
-    players: 80, payer: 'organizer', organizerName: 'Joan Haas', organizerEmail: 'joan.haas@example.com', pricePerPlayer: 95, includes: ['Eighteen holes', 'Cart', 'Dinner'], guaranteeDaysBefore: 10 }, actor)).event;
+  const outing = (await createEvent(course.id, { name: 'Community Charity Outing', kind: 'outing', date: addDays(today, 25), format: 'shotgun', startTime: '09:00', holes: 18, groups: 20,
+    players: 80, payer: 'organizer', organizerName: 'Joan Pruitt', organizerEmail: 'joan.pruitt@example.com', pricePerPlayer: 95, includes: ['Eighteen holes', 'Cart', 'Dinner'], guaranteeDaysBefore: 10 }, actor)).event;
   await prisma.courseEvent.update({ where: { id: cup.id }, data: { signupOpen: true, signupPay: 'now', status: 'planned' } });
-  const ENTRANTS = ['Pete Burke', 'Alicia Shah', 'Derek Doyle', 'Maggie Abernathy', 'Hector Haas', 'Wendy Moreau', 'Ray Price', 'Kelly Novak', 'Luis Ortega', 'Dana Ruiz', 'Victor Bell', 'Joan Mercer'];
+  const ENTRANTS = ['Pete Voss', 'Alicia Shah', 'Derek Marlow', 'Maggie Abernathy', 'Hector Pruitt', 'Wendy Moreau', 'Ray Larkin', 'Kelly Novak', 'Luis Ortega', 'Dana Ruiz', 'Victor Hendry', 'Joan Mercer'];
   for (const [ev, take] of [[league, 10], [cup, 12], [outing, 0]] as const) {
     for (let i = 0; i < take; i++) {
       const name = ENTRANTS[(i + (ev === league ? 3 : 0)) % ENTRANTS.length];

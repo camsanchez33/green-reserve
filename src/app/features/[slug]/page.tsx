@@ -1,26 +1,21 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import Image from 'next/image';
 import { notFound } from 'next/navigation';
+import MarketingHeader from '@/components/home/MarketingHeader';
 import HomeCloser from '@/components/home/HomeCloser';
 import ProductShot from '@/components/home/ProductShot';
-import ScoreCard from '@/components/home/ScoreCard';
-import TryIt from '@/components/home/TryIt';
+import { LaptopDemo } from '@/components/home/TeeSheetDemo';
+import Link from 'next/link';
 import { FEATURE_PAGES, featurePage } from '@/components/home/feature-pages';
-import { shopFeeVersionLive } from '@/lib/shop-fee';
 import s from '@/app/home.module.css';
 
 // Homepage redo (Cam 2026-11-18): the seven feature pages from one template — title, one-line summary,
 // sections with real product screenshots, then the shared bottom block. Copy and pictures come from
-// src/components/home/feature-pages.ts. No durations, no contract terms; fee sentences only from
-// legal/LQ-2_FEE_COPY.md (the Payments page's cost list below).
+// src/components/home/feature-pages.ts. No durations, no contract terms, and no fee wording: fees live on /pricing.
 
 export function generateStaticParams() {
   return FEATURE_PAGES.map(p => ({ slug: p.slug }));
 }
 export const dynamicParams = false;
-// The Payments cost list reads whether the shop-fee agreement is in effect; re-checked hourly.
-export const revalidate = 3600;
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const page = featurePage((await params).slug);
@@ -32,19 +27,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function FeaturePageView({ params }: { params: Promise<{ slug: string }> }) {
   const page = featurePage((await params).slug);
   if (!page) notFound();
-  // SHOP-FEE-1: the shop fee is listed only once the Operator Agreement version naming it is in effect.
-  const shopFee = page.slug === 'payments' ? await shopFeeVersionLive() : false;
 
   return (
     <div data-home-root="" className={s.root}>
-      <header className={s.ftop}>
-        <div className={s.wrap}>
-          <Link href="/" aria-label="GreenReserve home">
-            <Image src="/brand/logo.svg" unoptimized alt="" width={128} height={24} className={s.ftopLogo} />
-          </Link>
-          <Link className={s.back} href="/#about"><span aria-hidden="true">←</span> All features</Link>
-        </div>
-      </header>
+      <MarketingHeader variant="solid" />
       <main>
         <section className={`${s.wrap} ${s.fhero}`}>
           <h1 className={s.display}>{page.title}</h1>
@@ -52,28 +38,34 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
         </section>
         <div className={`${s.wrap} ${s.fsecs}`}>
           {page.sections.map((sec, i) => (
-            <div key={sec.h} className={i % 2 ? `${s.fsec} ${s.fsecFlip}` : s.fsec}>
+            <div key={sec.h} className={`${i % 2 ? `${s.fsec} ${s.fsecFlip}` : s.fsec}${sec.media.device === 'none' ? ` ${s.fsecText}` : ''}`}>
               <div className={s.fsecTxt}>
                 <h2 className={s.display}>{sec.h}</h2>
                 {sec.p.map(p => <p key={p}>{p}</p>)}
-                {sec.media.device === 'costs' && (
-                  <ul className={s.costs}>
-                    <li>Golfers pay $1.50 per player on each online booking, added to your price.</li>
-                    <li>Membership dues collected through GreenReserve carry 1% of the dues (and any initiation fee), added to what the member pays.</li>
-                    {shopFee && <li>Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none.</li>}
-                    <li>Your green fee and our fee are collected in one card payment to your own Stripe account; our $1.50 per player is then passed to GreenReserve.</li>
-                    <li>Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.</li>
-                  </ul>
-                )}
+                {sec.bullets && <ul className={s.costs}>{sec.bullets.map(b => <li key={b}>{b}</li>)}</ul>}
+                {sec.link && <Link className={s.ovLink} href={sec.link.href}>{sec.link.label}</Link>}
               </div>
-              <div className={s.fsecMedia}>
-                {sec.media.device === 'costs'
-                  ? <div className={s.costCard}><ScoreCard /></div>
-                  : <ProductShot shot={`features/${sec.media.shot}`} device={sec.media.device} alt={sec.media.alt} />}
-              </div>
+              {sec.media.device !== 'none' && (
+                <div className={s.fsecMedia}>
+                  <ProductShot shot={`features/${sec.media.shot}`} device={sec.media.device} alt={sec.media.alt} />
+                </div>
+              )}
             </div>
           ))}
-          {page.tryIt && <TryIt flip={page.sections.length % 2 === 1} />}
+          {page.tryIt && (
+            <section id="try" aria-labelledby="tryH">
+              <h2 id="tryH" className={s.display}>Try it.</h2>
+              <p>Move a group to another time, book from the golfer&apos;s phone, or cancel a booking. It is a demo; nothing here is real.</p>
+              <LaptopDemo />
+            </section>
+          )}
+          {page.strip && (
+            <section className={s.payStrip} aria-labelledby="stripH">
+              <h2 id="stripH" className={s.display}>{page.strip.h}</h2>
+              <ul>{page.strip.items.map(i => <li key={i}>{i}</li>)}</ul>
+              {page.strip.note && <p>{page.strip.note}</p>}
+            </section>
+          )}
         </div>
       </main>
       <HomeCloser />
