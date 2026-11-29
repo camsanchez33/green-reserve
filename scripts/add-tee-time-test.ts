@@ -36,7 +36,7 @@ ok('the clash check looks at the copied round', post.includes('where: { courseId
 ok('open online / keep for staff is this course only, behind sheet.block', patch.includes("requirePermission(session, 'sheet.block')") && patch.includes('setStaffOnly(session.courseId, String(id), staffOnly)') && read('src/lib/tee-time-close.ts').includes('where: { id: teeTimeId, courseId }')); // TT-CLOSE: through lib/tee-time-close, still course-scoped
 
 const page = read('src/app/dashboard/page.tsx');
-ok('adding a time is "+ Time" in the sheet\'s own bar (Cam 2026-11-08), "Add tee time" when the day is empty', page.includes('>+ Time</button>') && page.includes('rounded-md text-[12.5px] font-medium transition-colors">Add tee time</button>'));
+ok('adding a time is "+ Time" in the sheet\'s own bar (Cam 2026-11-08), "Add tee time" when the day is empty', page.includes('+ Time</span></button>') && page.includes('rounded-md text-[12.5px] font-medium transition-colors">Add tee time</button>'));
 ok('the form copies the nearest time and asks who can book it', page.includes('Priced like {fmtTime(like.time)}') && page.includes("[[true, 'Anyone'], [false, 'Counter only']]") && page.includes('copyFrom: like.id'));
 ok('a new time opens its card', page.includes('setPanelId(id)'));
 // SEATS-1 (Cam 2026-11-08) replaced the card's Anyone · Counter only · No one choice with the Open seats stepper

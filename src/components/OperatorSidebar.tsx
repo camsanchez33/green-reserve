@@ -235,28 +235,29 @@ export default function OperatorSidebar({ active, onAlertClick }: {
       </button>
     </header>
 
-    <nav aria-label="Dashboard" className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line flex pb-[env(safe-area-inset-bottom)]">
+    {/* UI-KIT-4 phase 2 (Cam 2026-11-26, the v4 staff phone): a bottom tab bar, a line icon over a 12px word, the current tab
+        filled and in ink (ui-kit-v4.css .op-tabbar). The same tabs, the same routes and the same More sheet as before. */}
+    <nav aria-label="Dashboard" className="op-tabbar md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line grid grid-cols-4 px-1 pt-1.5 pb-[max(10px,env(safe-area-inset-bottom))]">
       {mobileItems.map(item => {
         const isActive = active === item.key;
         return (
           <button
             key={item.key}
             onClick={() => { if (confirmLeave()) router.push(item.href); }}
-            className={'flex-1 min-h-[56px] flex flex-col items-center justify-center gap-1 text-[10.5px] transition-colors relative ' + (isActive ? 'text-ink font-semibold' : 'text-ink-muted font-medium')}
+            className={'op-tb min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[12px] transition-colors relative ' + (isActive ? 'text-ink font-medium' : 'text-ink-muted')}
             aria-current={isActive ? 'page' : undefined}
           >
-            {isActive && <span aria-hidden="true" className="absolute top-0 inset-x-[30%] h-[2px] rounded-full" style={{ backgroundColor: brandColor }} />}
             {item.icon}
-            <span className="leading-none">{item.label}</span>
+            <span className="leading-tight">{item.label}</span>
           </button>
         );
       })}
       {/* Always there on a phone: it carries the golfer search even when every tab fits the bar. */}
       {(
         <button onClick={() => setMoreOpen(o => !o)} aria-expanded={moreOpen} aria-controls="op-more"
-          className={'relative flex-1 min-h-[56px] flex flex-col items-center justify-center gap-1 text-[10.5px] ' + (moreItems.some(i => i.key === active) ? 'text-ink font-semibold' : 'text-ink-muted font-medium')}>
-          <span aria-hidden="true" className="h-4 leading-4 text-[15px] tracking-[0.1em]">•••</span>
-          <span className="leading-none">More</span>
+          className={'op-tb relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[12px] transition-colors ' + (moreItems.some(i => i.key === active) ? 'text-ink font-medium' : 'text-ink-muted')}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" className="w-4 h-4"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          <span className="leading-tight">More</span>
           {/* Support's unread count rides on More, where Support lives on a phone. */}
           {unreadMessages > 0 && moreItems.some(i => i.key === 'messages') && (
             <span className="absolute top-1.5 right-[calc(50%-18px)] w-2 h-2 rounded-full bg-ok" aria-label={`${unreadMessages} unread on Support`} />
@@ -265,7 +266,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
       )}
     </nav>
     {moreOpen && (
-      <div id="op-more" className="md:hidden fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 bg-white border-t border-line shadow-card">
+      <div id="op-more" className="md:hidden fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 bg-white border-t border-line shadow-card">
         {/* Members audit 22: golfer search on a phone or tablet too (it lived only in the desktop rail);
             here rather than in the top strip, so the tee sheet doesn't start further down. */}
         <div className="px-4 py-3 border-b border-line-soft"><OperatorSearch dropUp onPicked={() => setMoreOpen(false)} /></div>

@@ -127,3 +127,49 @@
   .op-toast { animation: op-panel-in var(--t-panel) var(--ease) both; transform-origin: top right; }
 }
 @media screen and (prefers-reduced-motion: reduce) { .op-toast { animation: none; } }
+
+/* UI-KIT-4 phase 2 (Cam 2026-11-26, v4 sections "Tee sheet" and "Staff phone"): LOOK ONLY. Tee sheet rows (the List view,
+   TeeSheetList.tsx), the loading skeleton, the staff phone's bottom tab bar and its pinned Add. Both looks read the same tokens
+   (--color-bad, --op-sel, --op-field-h, --op-brand), so Charcoal and Light get every rule (LIGHT-PARITY). */
+@keyframes op-pulse { from { opacity: .4; } to { opacity: 1; } }
+@media screen {
+  /* A row: 56px, a hairline under it. A problem row (a declined card, a no-show) has a red left edge and a faint red tint; the
+     soft red fill is on its status word (StatusDot). Hover and the open row take the selected fill. */
+  .op-look:has(.op-rail) .op-tr { border-bottom: 1px solid var(--color-line); transition: background-color var(--t-tap) var(--ease); }
+  .op-look:has(.op-rail) [role="listitem"]:last-child > .op-tr { border-bottom: 0; }
+  .op-look:has(.op-rail) .op-tr:hover, .op-look:has(.op-rail) .op-tr-sel { background-color: var(--op-sel); }
+  .op-look:has(.op-rail) .op-tr[data-tone="bad"] { box-shadow: inset 3px 0 0 var(--color-bad); background-color: color-mix(in srgb, var(--color-bad) 7%, transparent); }
+  .op-look:has(.op-rail) .op-tr[data-tone="bad"]:hover, .op-look:has(.op-rail) .op-tr-sel[data-tone="bad"] { background-color: color-mix(in srgb, var(--color-bad) 12%, transparent); }
+
+  /* Loading: skeleton rows the height of a real row (v4 .sk). */
+  .op-look:has(.op-rail) .op-skel-row { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr) 5rem; gap: 12px; align-items: center; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--color-line); }
+  .op-look:has(.op-rail) .op-skel-row:last-child { border-bottom: 0; }
+  .op-look:has(.op-rail) .op-skel-row i { display: block; height: 12px; border-radius: 6px; background-color: var(--op-field-h); animation: op-pulse 1000ms ease-in-out infinite alternate; }
+  .op-look:has(.op-rail) .op-skel-row > div { display: grid; gap: 6px; }
+  .op-look:has(.op-rail) .op-skel-row > div > i:last-child { width: 60%; height: 10px; }
+}
+@media screen and (max-width: 767px) {
+  /* The tab bar: a panel with a hairline on top; each tab a line icon over a 12px word; the current one in ink with its icon
+     filled (filled only when selected). The tabs are the same buttons as before. */
+  .op-look:has(.op-rail) .op-tabbar { background-color: var(--op-panel-solid); border-top-color: var(--color-line); }
+  .op-look:has(.op-rail) .op-tabbar .op-tb svg { width: 22px; height: 22px; stroke-width: 1.75; transition: fill-opacity var(--t-tap) var(--ease); }
+  .op-look:has(.op-rail) .op-tabbar .op-tb[aria-current="page"] svg { fill: currentColor; fill-opacity: .4; }
+  .op-look:has(.op-rail) .op-tabbar .op-tb:active { transform: scale(.96); }
+  /* The pinned Add (the page's one add action, "+ Time" on a computer): the v4 floating button, a brand-green glass pill. */
+  .op-look:has(.op-rail) .ui-fab {
+    display: inline-flex; align-items: center; gap: 8px; height: 52px; min-height: 52px; padding: 0 18px; border-radius: 10px; font-size: 15px; font-weight: 500;
+    bottom: calc(64px + env(safe-area-inset-bottom) + 16px);
+    background-color: rgb(52 107 79 / .88); color: #FFFFFF; border: 1px solid rgb(255 255 255 / .2);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 8px 20px rgb(0 0 0 / .35);
+    transition: transform var(--t-tap) var(--ease);
+  }
+  .op-look:has(.op-rail) .ui-fab:hover { background-color: rgb(52 107 79 / .88); }
+  .op-look:has(.op-rail) .ui-fab:active { transform: scale(.95); }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  .op-look:has(.op-rail) .op-skel-row i { animation: none; }
+}
+@media screen and (prefers-reduced-transparency: reduce) {
+  .op-look:has(.op-rail) .ui-fab { background-color: var(--op-brand); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

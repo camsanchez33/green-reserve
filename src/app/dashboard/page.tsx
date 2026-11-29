@@ -34,6 +34,7 @@ import GettingStartedChecklist from '@/components/dashboard/GettingStartedCheckl
 import { getBookingStatus, statusDot } from '@/lib/booking-status';
 import { INPUT_COMPACT } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
+import PlayerStepper from '@/components/ui/PlayerStepper';
 import MoveGroupModal from '@/components/dashboard/MoveGroupModal';
 import { cancelConfirmText, cancelResultText, type CancelResult } from '@/lib/cancel-confirm';
 import TeeSheetRows, { type BoardGroup } from '@/components/dashboard/TeeSheetRows';
@@ -1517,7 +1518,7 @@ function DashboardPageInner() {
                         className="w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><MessageCircle className="w-4 h-4" aria-hidden="true" /></button>
                     )}
                     {access.can('sheet.edit_times') && (
-                      <button type="button" onClick={() => setShowAddModal(true)} className="ui-fab whitespace-nowrap px-2.5 py-1.5 rounded-md text-[13px] font-semibold text-pine hover:bg-paper transition-colors">+ Time</button>
+                      <button type="button" onClick={() => setShowAddModal(true)} className="ui-fab whitespace-nowrap px-2.5 py-1.5 rounded-md text-[13px] font-semibold text-pine hover:bg-paper transition-colors" aria-label="Add a tee time"><span aria-hidden="true" className="md:hidden text-[20px] leading-none">+</span><span className="md:hidden">Add</span><span className="hidden md:inline">+ Time</span></button>
                     )}
                   </div>
                 </div>
@@ -1550,7 +1551,7 @@ function DashboardPageInner() {
                     </Link>
                   ))}
                   {/* SHEET-3 / FILL-1 (Cam 2026-11-06, "more understandable", "fully filled"): the colour of a group is the money; In, M and R say who they are. */}
-                  <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-soft">
+                  <div className={(sheetView === 'list' ? 'hidden ' : '') + 'ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-soft'}>
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-paid-fill shadow-[0_0_0_1px_var(--color-line)]" />Paid</span>
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-owes-fill shadow-[0_0_0_1px_var(--color-line)]" />Owes</span>
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-bad-fill shadow-[0_0_0_1px_var(--color-line)]" />Declined or no-show</span>
@@ -1565,8 +1566,13 @@ function DashboardPageInner() {
                   <TeeSheetCalendar selectedDate={selectedDate} today={today()} onPick={d => { setSelectedDate(d); setSheetView('grid'); }} />
                 </div>
               ) : loading ? (
-                <div className="flex items-center justify-center py-16 text-ink-muted gap-2">
-                  <Loader2 className="w-5 h-5 animate-spin"/>Loading tee times...
+                <div role="status" aria-busy="true">
+                  <span className="sr-only">Loading tee times...</span>
+                  <div aria-hidden="true" className="op-skel">
+                    {Array.from({ length: 7 }, (_, i) => (
+                      <div key={i} className="op-skel-row"><i /><div><i /><i /></div><i /></div>
+                    ))}
+                  </div>
                 </div>
               ) : sheetError ? null : teeTimes.length === 0 ? (
                 <div className="text-center py-16">
@@ -1574,7 +1580,7 @@ function DashboardPageInner() {
                   {access.can('sheet.edit_times') && <button onClick={() => setShowAddModal(true)} className="bg-pine hover:bg-pine-hover text-white px-5 py-2.5 rounded-md text-[12.5px] font-medium transition-colors">Add tee time</button>}
                 </div>
               ) : (
-                <div className="bg-paper/70 p-3 sm:p-4 rounded-b-lg">
+                <div className={sheetView === 'list' ? 'pb-3' : 'bg-paper/70 p-3 sm:p-4 rounded-b-lg'}>
                   {q && visibleTimes.length === 0 && <p className="text-center py-6 text-ink-muted text-sm">No bookings match &quot;{search}&quot; on this date.</p>}
                   {sheetView === 'list' ? (
                     <TeeSheetList
@@ -2077,7 +2083,7 @@ function WalkInForm({ slot, late, courseName, onSave, onCancel }: { slot: TeeTim
         </div>
         <div>
           <label className="block text-[13px] font-semibold text-ink mb-1">Players <span className="font-normal text-ink-muted">({spots} open)</span></label>
-          <input type="number" min={1} max={Math.max(1, spots)} value={players} onChange={e => setPlayers(Math.max(1, Math.min(Math.max(1, spots), Number(e.target.value) || 1)))} className={inp} />
+          <PlayerStepper label="Players" value={players} min={1} max={Math.max(1, spots)} onChange={n => setPlayers(Math.max(1, Math.min(Math.max(1, spots), n || 1)))} />
         </div>
       </div>
       {phone.replace(/\D/g, '').length >= 10 && <SmsConsentAsk courseName={courseName} checked={smsYes} onChange={setSmsYes} />}
@@ -2177,7 +2183,7 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
       {err && <p className="text-xs text-bad bg-bad/5 border border-bad/20 rounded-md px-3 py-2">{err}</p>}
       <div className="grid grid-cols-2 gap-3">
         <div><label htmlFor="add-time" className="block text-[13px] font-semibold text-ink mb-1.5">Time</label><input id="add-time" type="time" value={time} onChange={e=>setTime(e.target.value)} className={inp}/></div>
-        <div><label htmlFor="add-players" className="block text-[13px] font-semibold text-ink mb-1.5">Players</label><input id="add-players" type="number" value={players} min={1} max={8} onChange={e=>setPlayers(Number(e.target.value))} className={inp}/></div>
+        <div><label htmlFor="add-players" className="block text-[13px] font-semibold text-ink mb-1.5">Players</label><PlayerStepper id="add-players" label="Players" value={players} min={1} max={8} onChange={setPlayers} /></div>
       </div>
       {like && !ownPrice ? (
         <div className="rounded-md bg-paper/70 px-3 py-2.5 text-[13px]">

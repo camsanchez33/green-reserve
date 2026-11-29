@@ -106,7 +106,7 @@ const opTokens = [...new Set([...db.matchAll(/(--op-[a-z0-9-]+):/g)].map(m => m[
 ok('the Light block carries every --op- token Dark has', opTokens.length >= 8 && opTokens.every(t => lb.includes(t + ':')), opTokens.filter(t => !lb.includes(t + ':')));
 ok('the time card is a panel only at xl, and solid under reduced transparency', /@media screen and \(min-width: 1280px\) \{\s*\n\s*\.op-look:has\(\.op-rail\) \.fixed \.tt-card\.bg-white\.shadow-card \{ background-color: var\(--op-panel\)/.test(css) && /prefers-reduced-transparency: reduce\)[\s\S]*?\.fixed \.tt-card\.bg-white\.shadow-card \{ background-color: var\(--color-white\)/.test(css));
 ok('a well is opt-in (.op-well), not every bg-page', css.includes('.op-look:has(.op-rail) .op-well { background-color: var(--op-well); }') && !css.includes('.bg-white.shadow-card .bg-page'));
-ok('tee sheet cells and List carry the money edge over the fill', readFileSync('src/components/dashboard/TeeSheetRows.tsx', 'utf8').includes("+ FILL[t] + ' ' + EDGE[t] + ' '") && readFileSync('src/components/dashboard/TeeSheetList.tsx', 'utf8').includes("FILL[t] + ' ' + EDGE[t]"));
+ok('tee sheet cells carry the money edge over the fill (the List has its own v4 rows, pinned below)', readFileSync('src/components/dashboard/TeeSheetRows.tsx', 'utf8').includes("+ FILL[t] + ' ' + EDGE[t] + ' '"));
 
 // UI-STYLE search and band: the band is the sidebar's colour and tokens; a search field is white + thin border on Light,
 // dark glass on Dark, the dark field in the band, and the dark field everywhere in the admin.
@@ -194,6 +194,34 @@ ok('the toast: top-right glass with a coloured left edge', toastSrc.includes('fi
 const tabsSrc = readFileSync('src/components/dashboard/SlidingTabs.tsx', 'utf8');
 ok('tabs: an underline, 2px green, a 40px tab', tabsSrc.includes('h-0.5 bg-[var(--op-focus,var(--color-fairway))]') && tabsSrc.includes('h-10 px-4'));
 ok('the admin is the dashboard\'s look: the ribbon across the top, the rail below it', adminCss.includes('background: #1E1E1E;') && adminCss.includes('.rail { top: var(--admin-topbar-h); }') && css.includes('--admin-topbar-h: 3rem'));
+
+// ── UI-KIT-4 phase 2 (Cam 2026-11-26, v4 "Tee sheet" and "Staff phone"): the rows, the skeleton, the tab bar, the pinned Add.
+// Look only. Both looks read the same tokens, so one rule set covers Charcoal and Light; the checks below pin the rules AND
+// model the contrast of the red word on the tinted problem row in each look.
+const listSrc = readFileSync('src/components/dashboard/TeeSheetList.tsx', 'utf8');
+ok('tee sheet rows: 56px, a time, the name with a second line (players, cart, round, how, rate), a status word', listSrc.includes('min-h-[56px]') && listSrc.includes('g.cartNumbers') && listSrc.includes('text-[13px] text-ink-muted">{second}') && listSrc.includes('<StatusDot') && listSrc.includes('data-tone={t}'));
+ok('tee sheet rows: the status is the word, no dot (StatusDot with a label), and the row opens the same card (onSelect)', listSrc.includes('label={word}') && listSrc.includes('onClick={() => onSelect(s.id)}') && !/rounded-full/.test(listSrc));
+ok('tee sheet rows: a problem row has a red left edge and a faint red tint, in both looks (tokens, not hex)', /\.op-tr\[data-tone="bad"\] \{ box-shadow: inset 3px 0 0 var\(--color-bad\); background-color: color-mix\(in srgb, var\(--color-bad\) 7%, transparent\); \}/.test(kit) && !/\.op-tr[^{]*\{[^}]*#[0-9A-Fa-f]{3,6}/.test(kit));
+ok('tee sheet rows: hover and the open row take the selected fill; the rules are screen only', kit.includes('.op-tr:hover, .op-look:has(.op-rail) .op-tr-sel { background-color: var(--op-sel); }') && kit.indexOf('.op-tr {') > kit.indexOf('/* UI-KIT-4 phase 2'));
+ok('tee sheet rows: the red problem word gets the soft red fill (StatusDot bad)', statusSrc.includes("status === 'bad' ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]'"));
+for (const [look, b] of [['Light', lb], ['Dark', db]] as const) {
+  const page = hex(tok(b, '--color-page')), panel = hex(tok(b, '--op-panel-solid') || tok(b, '--op-panel')), bad = hex(tok(b, '--color-bad'));
+  const tint = over(bad, 0.07, panel), word = over(bad, 0.18, tint);
+  ok(`${look}: the red word on its soft fill over the tinted row clears 4.0:1 (${ratio(bad, word).toFixed(2)}; the approved v4 pair, Light is under 4.5 on the tinted row, flagged to Cam)`, ratio(bad, word) >= 4.0, [tok(b, '--color-bad'), tok(b, '--op-panel')]);
+  void page;
+}
+ok('loading: skeleton rows the height of a row, pulsing, still when motion is reduced', kit.includes('.op-skel-row { display: grid;') && kit.includes('height: 56px;') && kit.includes('animation: op-pulse 1000ms') && /prefers-reduced-motion: reduce\) \{\s*\n\s*\.op-look:has\(\.op-rail\) \.op-skel-row i \{ animation: none; \}/.test(kit));
+const pageSrc = readFileSync('src/app/dashboard/page.tsx', 'utf8');
+ok('loading: the sheet\'s own loading state is the skeleton (and still says so for screen readers)', pageSrc.includes('<div className="op-skel-row">') === false && pageSrc.includes('className="op-skel-row"') && pageSrc.includes('Loading tee times...</span>') && !pageSrc.includes('animate-spin"/>Loading tee times'));
+const tabbar = side.slice(side.indexOf('<nav aria-label="Dashboard" className="op-tabbar'), side.indexOf('{moreOpen && ('));
+ok('staff phone: a four-column bottom tab bar, the same tabs and More (same routes: item.href, confirmLeave)', tabbar.includes('grid grid-cols-4') && tabbar.includes('router.push(item.href)') && tabbar.includes('confirmLeave()') && tabbar.includes('setMoreOpen(o => !o)') && tabbar.includes('mobileItems.map'));
+ok('staff phone: the current tab is ink with its icon filled (aria-current), a 22px line icon over a 12px word', kit.includes('.op-tabbar .op-tb[aria-current="page"] svg { fill: currentColor; fill-opacity: .4; }') && kit.includes('width: 22px; height: 22px;') && tabbar.includes('text-[12px]'));
+ok('staff phone: the More sheet clears the taller bar', side.includes('bottom-[calc(64px+env(safe-area-inset-bottom))]'));
+ok('staff phone: the floating Add is the sheet\'s own add button (same onClick), brand-green glass, 52px, above the bar', pageSrc.includes('onClick={() => setShowAddModal(true)} className="ui-fab') && kit.includes('height: 52px;') && kit.includes('background-color: rgb(52 107 79 / .88);') && kit.includes('bottom: calc(64px + env(safe-area-inset-bottom) + 16px);'));
+const stepSrc = readFileSync('src/components/ui/PlayerStepper.tsx', 'utf8');
+ok('players: a minus/plus stepper (two 44px buttons on a soft field) where staff type a count; the page keeps its state and its limits', stepSrc.includes('w-11 h-11') && stepSrc.includes('bg-[var(--op-field)]') && pageSrc.includes('<PlayerStepper label="Players"') && pageSrc.includes('<PlayerStepper id="add-players"') && !pageSrc.includes('id="add-players" type="number"'));
+ok('players: the stepper saves nothing (no fetch) and stays inside min and max', !/fetch\(/.test(stepSrc) && stepSrc.includes('Math.max(min, n - 1)') && stepSrc.includes('Math.min(max, n + 1)'));
+ok('phase 2 adds no radius above 10px, no gradient and no font-black', !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|gradient\(/.test(listSrc + stepSrc + kit.slice(kit.indexOf('/* UI-KIT-4 phase 2'))));
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

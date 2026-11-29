@@ -4,13 +4,18 @@
 // who still owes and for phones. Same slots, same card: tapping a line opens its time's
 // card, where every action lives. Nothing here writes.
 // LIST-2 (Cam 2026-11-06, "the same information as the grid, just a different layout"): each line
-// carries what the grid shows — the group filled in its money colour with the In / M / R tags —
-// plus what it is playing (tee and round), how it was booked and the exact rate. Money is spelled
-// out only where it matters: what an unpaid group owes, a declined card, a no-show.
+// carries what the grid shows — the group, what it is playing (tee and round), how it was booked
+// and the exact rate. Money is spelled out only where it matters: what an unpaid group owes, a
+// declined card, a no-show.
+// UI-KIT-4 phase 2 (Cam 2026-11-26, the v4 tee sheet): the same lines as 56px rows. The time, the name with a
+// second line (players, cart, what it is playing, how it was booked, the rate) and the status as a coloured word
+// with no dot. A red problem state (a declined card, a no-show) also gets the soft red fill on its word, a red
+// left edge and a faint tint on the row (ui-kit-v4.css .op-tr). Same props, same tap to the time's card.
 import { formatTeeTime } from '@/lib/format';
 import { roundName } from '@/lib/tee-rounds';
 import { roundChargeCents } from '@/lib/booking-fees';
-import { EDGE, FILL, groupTags, groupTone, rateWords, type BoardSlot } from './TeeSheetRows';
+import { StatusDot } from '@/components/ui/StatusDot';
+import { groupTone, rateWords, type BoardSlot } from './TeeSheetRows';
 
 const SOURCE: Record<string, string> = { online: 'Online', walk_in: 'Walk-in', phone: 'Phone', member: 'Member link' };
 
@@ -26,48 +31,40 @@ export default function TeeSheetList({ slots, isPast, selectedId, showMoney, onS
   const open = slots.filter(s => s.status !== 'blocked' && !isPast(s)).reduce((n, s) => n + Math.max(0, s.playersAvailable - s.playersBooked), 0);
   if (!lines.length) return <p className="py-10 text-center text-[13.5px] text-ink-muted">No groups booked this day</p>;
   const manyTees = new Set(slots.map(s => s.tee ?? '')).size > 1;
-  // A phone folds players, round, how and rate under the name, so a line never scrolls sideways.
-  const cols = 'grid-cols-[3.75rem_minmax(0,1fr)_4.75rem] sm:grid-cols-[4.5rem_minmax(0,12rem)_minmax(0,1fr)_6rem_minmax(0,9rem)_3.5rem_7rem]';
   return (
     <div>
-      <div aria-hidden="true" className={'grid gap-2 sm:gap-3 px-2 sm:px-3 pb-2 text-[12px] text-ink-muted ' + cols}>
-        <span>Time</span><span className="hidden sm:block">Playing</span><span>Booked by</span>
-        <span className="hidden sm:block">How</span><span className="hidden sm:block">Rate</span>
-        <span className="hidden sm:block text-right">Players</span><span className="text-right">Owes</span>
+      <div role="list" aria-label="Groups">
+        {lines.map(({ s, g }) => {
+          const t = groupTone(g);
+          const noShow = !!g.noShowAt && g.status === 'confirmed';
+          const playing = [manyTees ? s.tee : '', roundName(s)].filter(Boolean).join(' · ');
+          const how = s.event ? s.event.name : SOURCE[g.source ?? ''] ?? 'Online';
+          const rate = rateWords(g);
+          // Only what needs doing: a problem in words, else what's still owed — what the card would charge (POS-1a:
+          // shop items ride the round), the same figure as the card; paid and checked in say nothing more.
+          const owes = noShow ? 'No-show' : t === 'bad' ? 'Card declined' : t === 'ok' ? '' : showMoney && g.totalAmount != null ? `$${(roundChargeCents({ ...g, totalAmount: g.totalAmount, shopTaxCents: g.shopTaxCents }) / 100).toFixed(2)}` : 'Not paid';
+          const state = g.status === 'completed' ? 'checked in' : t === 'ok' ? 'paid' : owes ? `owes, ${owes}` : 'owes';
+          const checkedIn = g.status === 'completed';
+          const word = checkedIn ? 'Checked in' : t === 'ok' ? 'Paid' : t === 'bad' ? owes : showMoney && g.totalAmount != null ? `Owes ${owes}` : owes;
+          const second = [`${g.players} ${g.players === 1 ? 'player' : 'players'}`, g.cartNumbers ? `Cart ${g.cartNumbers}` : '', playing, how, rate].filter(Boolean).join(' · ');
+          const [clock, half] = formatTeeTime(s.time).split(' ');
+          return (
+            <div key={g.id} role="listitem">
+              <button type="button" onClick={() => onSelect(s.id)} data-tone={t}
+                aria-label={`${[formatTeeTime(s.time), playing, g.golferName].filter(Boolean).join(', ')}, ${g.players} player${g.players === 1 ? '' : 's'}, ${how}${rate ? `, ${rate}` : ''}, ${state}. Open`}
+                className={'op-tr w-full grid grid-cols-[4.25rem_minmax(0,1fr)_auto] gap-x-3 sm:gap-x-4 items-center px-4 py-2 text-left text-[14px] min-h-[56px] ' + (selectedId === s.id ? 'op-tr-sel ' : '') + (isPast(s) && g.status !== 'confirmed' ? 'opacity-75' : '')}>
+                <span className="tabular-nums font-semibold text-ink">{clock}<span className="ml-1 text-[11px] font-normal text-ink-muted">{half}</span></span>
+                <span className="min-w-0 grid">
+                  <span className="truncate font-medium text-ink">{g.golferName}</span>
+                  <span className="truncate text-[13px] text-ink-muted">{second}</span>
+                </span>
+                <span className="justify-self-end">{word && <StatusDot status={checkedIn || t === 'ok' ? 'ok' : t} label={word} />}</span>
+              </button>
+            </div>
+          );
+        })}
       </div>
-      {lines.map(({ s, g }) => {
-        const t = groupTone(g);
-        const noShow = !!g.noShowAt && g.status === 'confirmed';
-        const playing = [manyTees ? s.tee : '', roundName(s)].filter(Boolean).join(' · ');
-        const how = s.event ? s.event.name : SOURCE[g.source ?? ''] ?? 'Online';
-        const rate = rateWords(g);
-        const tags = groupTags(g);
-        // Only what needs doing: a problem in words, else what's still owed — what the card would charge (POS-1a:
-        // shop items ride the round), the same figure as the card; paid and checked in say nothing.
-        const owes = noShow ? 'No-show' : t === 'bad' ? 'Card declined' : t === 'ok' ? '' : showMoney && g.totalAmount != null ? `$${(roundChargeCents({ ...g, totalAmount: g.totalAmount, shopTaxCents: g.shopTaxCents }) / 100).toFixed(2)}` : 'Not paid';
-        const state = g.status === 'completed' ? 'checked in' : t === 'ok' ? 'paid' : owes ? `owes, ${owes}` : 'owes';
-        return (
-          <button key={g.id} type="button" onClick={() => onSelect(s.id)}
-            aria-label={`${[formatTeeTime(s.time), playing, g.golferName].filter(Boolean).join(', ')}, ${g.players} player${g.players === 1 ? '' : 's'}, ${how}${rate ? `, ${rate}` : ''}, ${state}. Open`}
-            className={'w-full grid gap-2 sm:gap-3 items-center px-2 sm:px-3 py-2 text-left text-[13.5px] border-t border-line-soft hover:bg-paper/70 transition-colors '
-              + cols + (selectedId === s.id ? ' bg-paper/70' : '') + (isPast(s) && g.status !== 'confirmed' ? ' opacity-60' : '')}>
-            <span className="tabular-nums font-semibold text-ink">{formatTeeTime(s.time)}</span>
-            <span className="hidden sm:block min-w-0 truncate text-ink-soft">{playing}</span>
-            <span className="min-w-0">
-              <span className={'inline-flex max-w-full items-center gap-1.5 rounded-[5px] px-2 py-1 ' + FILL[t] + ' ' + EDGE[t]}>
-                <span className={'truncate ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{g.golferName}</span>
-                {tags.map(x => <span key={x} className="shrink-0 text-[11px] font-semibold text-ink">{x}</span>)}
-              </span>
-              <span className="sm:hidden block truncate pt-0.5 text-[12px] text-ink-soft">{[`${g.players} ${g.players === 1 ? 'player' : 'players'}`, playing, how, rate].filter(Boolean).join(' · ')}</span>
-            </span>
-            <span className="hidden sm:block min-w-0 truncate text-ink-soft">{how}</span>
-            <span className="hidden sm:block min-w-0 truncate text-ink-soft">{rate}</span>
-            <span className="hidden sm:block text-right tabular-nums text-ink">{g.players}</span>
-            <span className={'text-right tabular-nums ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{owes}</span>
-          </button>
-        );
-      })}
-      <div className="flex justify-end px-3 pt-2 text-[12.5px] text-ink-muted tabular-nums">{open} open spot{open === 1 ? '' : 's'} left</div>
+      <div className="flex justify-end px-4 pt-3 text-[12.5px] text-ink-muted tabular-nums">{open} open spot{open === 1 ? '' : 's'} left</div>
     </div>
   );
 }
