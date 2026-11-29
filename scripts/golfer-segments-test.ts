@@ -41,7 +41,9 @@ ok('without "See golfer email and phone": no email, phone or record key in the g
   && route.includes("rows: current.customers.segments.rows.map(r => ({ ...r, key: '', email: '', phone: '' }))") && route.includes("goneQuiet: current.customers.goneQuiet.map(r => ({ ...r, email: '', phone: '' }))"));
 ok('…the page shows a plain name then, and the download has no contact columns', page.includes("r.key ? <Link key={r.key}") && page.includes("SEG_UI.csv.filter((_, i) => i !== 1 && i !== 2)"));
 const birdie = readFileSync('src/lib/birdie/tools.ts', 'utf8'); const review = readFileSync('src/lib/monthly-review.ts', 'utf8');
-ok('the golfer list never reaches the assistant or the monthly AI review', !birdie.includes('segments') && !review.includes('segments'));
+// The golfer list is customers.segments (lib/golfer-segments). The assistant's get_money reads the Revenue page's
+// revenue segments (allSegments: tee times, carts, shop…), which carry no golfer — so the check names the list itself.
+ok('the golfer list never reaches the assistant or the monthly AI review', !/customers\.segments|golfer-segments|golferSegments/.test(birdie) && !review.includes('segments'));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

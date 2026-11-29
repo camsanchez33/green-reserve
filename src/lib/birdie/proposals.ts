@@ -318,7 +318,8 @@ async function moveGroup(input: Record<string, unknown>, ctx: ToolContext): Prom
     ctx.can('money.payments') ? `The price stays ${money(r.totals.totalAmount / 100)}.` : 'The price stays what they booked.',
     emailable ? 'They’re emailed the new time.' : 'There’s no email on file, so let them know.',
   ];
-  if (r.holdDueCents > 0) notes.push(`The new time is already inside the free-cancellation window, so their ${money(r.holdDueCents / 100)} hold is charged within the hour (refunded at check-in).`);
+  // COURSE-READY: the hold's amount is money — only with money.payments, like the price above.
+  if (r.holdDueCents > 0) notes.push(`The new time is already inside the free-cancellation window, so their ${ctx.can('money.payments') ? `${money(r.holdDueCents / 100)} ` : ''}hold is charged within the hour (refunded at check-in).`);
   return shown({
     id: cardId(),
     title: `Move ${g.golferName} (${g.players})`,

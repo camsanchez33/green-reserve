@@ -15,7 +15,7 @@ ok('model: effort low, refusal fallback on', /output_config: \{ effort: ASSISTAN
 ok('cache: persona → brief (breakpoint) → today', /systemBlocks\(OPERATOR_SYSTEM, brief\.text, facts\)/.test(route));
 const persona = route.slice(route.indexOf('const OPERATOR_SYSTEM = `'), route.indexOf('`;', route.indexOf('const OPERATOR_SYSTEM = `')));
 const interps = [...persona.matchAll(/\$\{([^}]*)\}/g)].map(m => m[1].trim());
-ok('cache: the frozen persona only interpolates constants', persona.length > 500 && interps.every(i => /^(DASHBOARD_PAGES\.map\(p => `- \[Open \$\{p\.label|p\.href|p\.does|DATA_RULE|OPERATOR_KNOWLEDGE)/.test(i)), interps);
+ok('cache: the frozen persona only interpolates constants', persona.length > 500 && interps.every(i => /^(NO_MONEY_REPLY$|DASHBOARD_PAGES\.map\(p => `- \[Open \$\{p\.label|p\.href|p\.does|DATA_RULE|OPERATOR_KNOWLEDGE)/.test(i)), interps);
 ok('cache: today\'s date is only in the volatile facts', (route.match(/todayIn\(/g) || []).length === 1 && /const facts = `Today/.test(route));
 ok('brief: the session\'s course, a staff audience', /getCourseBrief\(session\.courseId, fullBrief\(session\)/.test(route));
 ok('switch: the course\'s staff switch is checked before any call', route.indexOf('brief.settings.staffOn') > 0 && route.indexOf('brief.settings.staffOn', route.indexOf('export async function POST')) < route.indexOf('assistantClient()'));
@@ -34,6 +34,10 @@ const sys = readFileSync(new URL('../src/app/api/admin/system/route.ts', import.
 ok('system: the staff counter against the staff cap', /birdieUsageToday\('operator'\)/.test(sys) && /dailyCap: PLATFORM_PER_DAY\.operator/.test(sys));
 ok('PUT: path limited to operator routes, status clamped', /\^\\\/api\\\/operator\\\/\[a-z0-9\/_-\]\{1,60\}\$/.test(route) && /a\.status >= 100 && a\.status <= 599/.test(route));
 ok('widget: "What it knows" from the GET, with Live numbers', /What it knows/.test(widget) && /meta\.knows\.sections\.map/.test(widget) && /Live numbers/.test(widget));
+ok('widget: the header line and "What it knows" say what THIS login reads', /meta\.knows\.readsLine \|\| knowsLine/.test(widget) && /meta\.knows\.reads\?\.map/.test(widget) && /'not your access'/.test(widget));
+ok('widget: the floating panel is v4 glass with 8px corners', /role="dialog" aria-label="Assistant" className="op-glass [^"]*rounded-lg/.test(widget) && !/role="dialog" aria-label="Assistant"[^>]*shadow-card/.test(widget));
+ok('widget: a money answer\'s "From …" line is its source, muted', /SOURCE_RE = /.test(widget) && /text-ink-muted">\{renderLinks\(src\[2\]/.test(widget));
+ok('GET: greeting, chips and the reads list follow the login', /greeting: greetingFor\(c\)/.test(route) && /chips: chipsFor\(c\)/.test(route) && /readsLine: readsLine\(c, brief\.courseName\), reads: readsFor\(c\)/.test(route));
 ok('widget: it never saves on its own — cards still need Confirm', /ConfirmCard/.test(widget));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

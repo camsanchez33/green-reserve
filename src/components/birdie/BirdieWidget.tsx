@@ -14,7 +14,9 @@ import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
 
 type Turn = { role: 'user' | 'assistant'; content: string; pending?: boolean; error?: boolean; status?: string; cards?: ProposalCard[] };
 type KnowsSection = { key: string; label: string; count: string };
-type Meta = { enabled: boolean; greeting: string; chips: string[]; helpsWith: string; knows?: { courseName: string; sections: KnowsSection[]; builtAt: string } | null };
+/** COURSE-READY: what the assistant reads for THIS login (lib/birdie/access readsFor), from the server. */
+type Reads = { key: string; label: string; on: boolean };
+type Meta = { enabled: boolean; greeting: string; chips: string[]; helpsWith: string; knows?: { courseName: string; sections: KnowsSection[]; builtAt: string; readsLine?: string; reads?: Reads[] } | null };
 
 /** ASSIST-2 "What it knows": one line saying what the brief holds, and when it last changed. */
 function knowsLine(k: NonNullable<Meta['knows']>): string {
@@ -44,21 +46,34 @@ function guardLink(e: React.MouseEvent) {
 
 // Only same-origin dashboard paths become links; anything else stays text.
 const LINK_RE = /\[([^\]]+)\]\((\/dashboard[^)\s]*)\)/g;
-function renderReply(text: string) {
+// COURSE-READY (Cam's mockup review): a money answer ends "From [Revenue](/dashboard/money)" — its source, shown as a
+// small muted line with the page as a plain link.
+const SOURCE_RE = /(^|\n)(From \[[^\n]*)$/;
+function renderLinks(text: string, key: string, plain = false) {
   const parts: React.ReactNode[] = [];
   let last = 0; let m: RegExpExecArray | null; let i = 0;
   LINK_RE.lastIndex = 0;
   while ((m = LINK_RE.exec(text))) {
-    if (m.index > last) parts.push(<span key={`t${i++}`}>{text.slice(last, m.index)}</span>);
-    parts.push(
-      <Link key={`l${i++}`} href={m[2]} onClick={guardLink} className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-pine border border-pine/30 hover:bg-pine/5 rounded-md px-2.5 py-1 transition-colors">
+    if (m.index > last) parts.push(<span key={`${key}t${i++}`}>{text.slice(last, m.index)}</span>);
+    parts.push(plain ? (
+      <Link key={`${key}l${i++}`} href={m[2]} onClick={guardLink} className="font-medium text-pine hover:underline">{m[1]}</Link>
+    ) : (
+      <Link key={`${key}l${i++}`} href={m[2]} onClick={guardLink} className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-pine border border-pine/30 hover:bg-pine/5 rounded-lg px-2.5 py-1 transition-colors">
         {m[1]} <ArrowRight className="w-3 h-3" />
-      </Link>,
-    );
+      </Link>
+    ));
     last = m.index + m[0].length;
   }
-  if (last < text.length) parts.push(<span key={`t${i++}`}>{text.slice(last)}</span>);
+  if (last < text.length) parts.push(<span key={`${key}t${i++}`}>{text.slice(last)}</span>);
   return parts;
+}
+function renderReply(text: string) {
+  const src = SOURCE_RE.exec(text);
+  if (!src) return renderLinks(text, 'b');
+  return [
+    ...renderLinks(text.slice(0, src.index), 'b'),
+    <span key="src" className="block mt-1.5 text-[12px] text-ink-muted">{renderLinks(src[2], 's', true)}</span>,
+  ];
 }
 
 export default function BirdieWidget() {
@@ -204,7 +219,8 @@ export default function BirdieWidget() {
         </div>
       )}
       {open && (
-        <div role="dialog" aria-label="Assistant" className="fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg shadow-card flex flex-col" style={{ boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>
+        // UI-KIT-4: the panel floats, so it is glass (.op-glass, ui-kit-v4.css) in both looks; 8px corners.
+        <div role="dialog" aria-label="Assistant" className="op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col">
           <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
             <Image src="/brand/golfer.svg" unoptimized alt="" width={22} height={27} className="h-7 w-auto" />
             <div className="min-w-0">
@@ -217,22 +233,25 @@ export default function BirdieWidget() {
           {meta.knows && (
             <div className="px-4 py-2 border-b border-line text-[12px] text-ink-soft">
               <div className="flex items-start gap-2">
-                <span className="min-w-0 flex-1">{knowsLine(meta.knows)}</span>
+                <span className="min-w-0 flex-1">{meta.knows.readsLine || knowsLine(meta.knows)}</span>
                 <button type="button" onClick={() => setShowKnows(v => !v)} aria-expanded={showKnows} className="shrink-0 font-medium text-pine hover:underline">What it knows</button>
               </div>
               {showKnows && (
                 <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+                  {meta.knows.reads?.map(r => (
+                    <div key={`r-${r.key}`} className="contents"><dt className="text-ink">{r.label}</dt><dd className={'text-right ' + (r.on ? '' : 'text-ink-muted')}>{r.on ? 'read when asked' : r.key === 'other' ? 'never' : 'not your access'}</dd></div>
+                  ))}
                   {meta.knows.sections.map(sec => (
                     <div key={sec.key} className="contents"><dt className="text-ink">{sec.label}</dt><dd className="text-right tabular-nums">{sec.count}</dd></div>
                   ))}
-                  <div className="contents"><dt className="text-ink">Live numbers</dt><dd className="text-right">read when asked</dd></div>
+                  {!meta.knows.reads && <div className="contents"><dt className="text-ink">Live numbers</dt><dd className="text-right">read when asked</dd></div>}
                 </dl>
               )}
             </div>
           )}
           <div ref={listRef} aria-live="polite" aria-atomic="false" className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[200px]">
             <div className="text-sm text-ink">{meta.greeting}</div>
-            {turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything by itself. Try one:</div>}
+            {turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself. Try one:</div>}
             {turns.length === 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {meta.chips.map(c => (
@@ -242,7 +261,7 @@ export default function BirdieWidget() {
             )}
             {turns.map((t, i) => (
               <div key={i} className={t.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-                <div className={'max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-md px-3 py-2 ' + (t.role === 'user' ? 'bg-pine text-white' : t.error ? 'bg-bad/5 border border-bad/20 text-bad' : 'bg-paper text-ink')}>
+                <div className={'max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 ' + (t.role === 'user' ? 'bg-pine text-white' : t.error ? 'bg-bad/5 border border-bad/20 text-bad' : 'bg-paper border border-line text-ink')}>
                   {t.role === 'assistant' && !t.content && t.pending ? <span className="text-ink-muted">{t.status || 'Thinking…'}</span> : t.role === 'assistant' ? <>{renderReply(t.content)}{t.pending && t.status ? <span className="block mt-1 text-ink-muted">{t.status}</span> : null}{t.cards?.map(c => <ConfirmCard key={c.id} card={c} />)}</> : t.content}
                 </div>
               </div>
@@ -250,7 +269,7 @@ export default function BirdieWidget() {
           </div>
           <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} placeholder="Ask a question…" className={iCls} maxLength={1500} disabled={busy} aria-label="Message the assistant" />
-            <button type="submit" disabled={busy || !input.trim()} aria-label="Send" className="w-9 h-9 flex items-center justify-center rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white transition-colors"><Send className="w-4 h-4" /></button>
+            <button type="submit" disabled={busy || !input.trim()} aria-label="Send" className="w-9 h-9 flex items-center justify-center rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white transition-colors"><Send className="w-4 h-4" /></button>
           </form>
         </div>
       )}

@@ -3,6 +3,7 @@
 import { prisma } from '../prisma';
 import { rateLimit } from '../rate-limit';
 import { platformAllows, PLATFORM_PER_DAY as PERSONA_PER_DAY } from '../assistant/caps';
+import { assistantKeyPresent } from '../assistant/prompt';
 
 /** The cheap model for small one-shot drafts (lib/notice-draft). The chat assistant runs on lib/assistant/prompt's ASSISTANT_MODEL. */
 export const BIRDIE_MODEL = 'claude-haiku-4-5';
@@ -13,7 +14,8 @@ export const PER_SESSION_PER_HOUR = 20;
 export const PLATFORM_PER_DAY = PERSONA_PER_DAY.operator;
 
 export function birdieEnabled(): boolean {
-  return process.env.BIRDIE_ENABLED === 'true' && !!process.env.ANTHROPIC_API_KEY;
+  // COURSE-READY: a blank or whitespace key is no key (assistantKeyPresent), so the flag alone never turns it on.
+  return process.env.BIRDIE_ENABLED === 'true' && assistantKeyPresent();
 }
 
 export type BirdieTurn = { role: 'user' | 'assistant'; content: string };
