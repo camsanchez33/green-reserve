@@ -248,7 +248,7 @@ function MembershipsPageInner() {
                   className="w-full text-left grid grid-cols-[10px_minmax(0,1fr)_auto_16px] sm:grid-cols-[10px_minmax(0,1fr)_auto_110px_16px] gap-3.5 items-center px-3 py-[13px] border-t border-line rounded-[10px] text-ink hover:bg-ink/5">
                   <Dot color={t.color} />
                   <span className="min-w-0"><b className="block font-semibold text-[14px] truncate">{t.name}</b>
-                    {ask > 0 && <small className="block text-[12px] text-warn">{ask} not paid yet</small>}
+                    {ask > 0 && <small className="block text-[12px] font-medium text-warn">{ask} not paid yet</small>}
                     {!t.active && <small className="block text-[12px] text-ink-muted">Not offered</small>}</span>
                   <span className="hidden sm:block text-[13px] text-ink-soft whitespace-nowrap">{priceLine(t)}</span>
                   <span className="text-[12.5px] text-ink-muted text-right whitespace-nowrap"><b className="text-[15px] font-semibold text-ink tabular-nums">{count(t)}</b> members</span>

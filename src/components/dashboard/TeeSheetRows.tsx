@@ -198,7 +198,7 @@ export default function TeeSheetRows({ slots: allSlots, isPast, isGone, nextUpId
                       <span className={'truncate ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{g.golferName}</span>
                       {g.players > 1 && <span className="shrink-0 text-ink-soft tabular-nums">+{g.players - 1}</span>}
                       {g.cartNumbers && <span className="shrink-0 text-ink-soft tabular-nums">Cart {g.cartNumbers}</span>}
-                      {noShow ? <span className="shrink-0 ml-auto text-[11px] font-semibold text-bad">No-show</span>
+                      {noShow ? <span className="shrink-0 ml-auto text-[11px] font-medium text-bad px-1.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]">No-show</span>
                         : groupTags(g).length > 0 && <span className="shrink-0 ml-auto flex gap-1 text-[10.5px] font-semibold text-ink-soft">{groupTags(g).map(x => <span key={x}>{x}</span>)}</span>}
                     </button>
                   );

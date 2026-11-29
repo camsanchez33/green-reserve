@@ -167,7 +167,7 @@ export default function ShopItemsForGroup({ bookingId, lines, shopFeeCents, shop
                     <span className="block px-2 py-1.5">
                       <span className="block text-[12.5px] leading-tight text-ink line-clamp-2">{busy === `add:${i.id}` ? 'Adding…' : i.name}</span>
                       <span className="block mt-0.5 text-[12px] tabular-nums text-ink-muted">
-                        {showMoney ? usd(i.priceCents) : ''}{out && <span className="text-bad">{showMoney ? ' · ' : ''}sold out</span>}
+                        {showMoney ? usd(i.priceCents) : ''}{out && <span className="font-medium text-bad">{showMoney ? ' · ' : ''}sold out</span>}
                       </span>
                     </span>
                   </button>

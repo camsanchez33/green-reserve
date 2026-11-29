@@ -18,7 +18,11 @@
   --op-scrim: rgb(0 0 0 / .55);
   --op-glass: rgb(38 38 38 / .78); --op-glass-shadow: 0 6px 18px rgb(0 0 0 / .35);
   --op-raise: 0 8px 22px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .07);
+  --op-danger: #B5503A;
 }
+/* The solid danger button's red: deep enough for white text on the Light page, a touch brighter on Charcoal. */
+.op-look:has(.op-rail) { --op-danger: #A3452F; }
+.op-look[data-theme="dark"]:has(.op-rail) { --op-danger: #B5503A; }
 
 @keyframes op-panel-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
 @keyframes op-fade { from { opacity: 0; } }
@@ -53,6 +57,16 @@
   :is(button, a, [role="button"]):is(.bg-pine.text-white, .bg-ink.text-page):hover:not(:disabled) { background-color: var(--op-brand); filter: brightness(1.08); opacity: 1; }
   :is(button, a, [role="button"]):is(.bg-pine.text-white, .bg-ink.text-page):active:not(:disabled) { transform: scale(.97); }
   :is(button, a, [role="button"]):is(.bg-pine.text-white, .bg-ink.text-page):disabled { opacity: .45; cursor: default; }
+  /* Danger: the same shape as the primary, in the kit red (a refund, a stop, a delete). */
+  :is(button, a, [role="button"]).bg-bad.text-white {
+    background-color: var(--op-danger); color: #FFFFFF !important; /* beats the Charcoal rule that darkens text on a .bg-bad fill */
+    border: 1px solid transparent; border-radius: var(--r-ctl);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -1px 0 rgb(0 0 0 / .25), 0 1px 2px rgb(0 0 0 / .25);
+    transition: transform var(--t-tap) var(--ease), background-color var(--t-tap) var(--ease), filter var(--t-tap) var(--ease);
+  }
+  :is(button, a, [role="button"]).bg-bad.text-white:hover:not(:disabled) { background-color: var(--op-danger); filter: brightness(1.08); opacity: 1; }
+  :is(button, a, [role="button"]).bg-bad.text-white:active:not(:disabled) { transform: scale(.97); }
+  :is(button, a, [role="button"]).bg-bad.text-white:disabled { opacity: .45; cursor: default; }
   /* Secondary: a transparent button with a visible edge; hover is the selected fill. A toggle keeps its own look. */
   :is(button, a).border:is(.border-line, .border-line-strong):not([role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [aria-pressed], [aria-selected], [aria-checked], .op-tab, .bg-pine, .ui-search, .op-keep-light *, .op-band *) {
     border-color: color-mix(in srgb, var(--color-ink) 28%, transparent); border-radius: var(--r-ctl);
@@ -60,6 +74,15 @@
   }
   :is(button, a).border:is(.border-line, .border-line-strong):not([role="tab"], [role="switch"], [role="radio"], [role="checkbox"], [aria-pressed], [aria-selected], [aria-checked], .op-tab, .bg-pine, .ui-search, .op-keep-light *, .op-band *):hover:not(:disabled) { background-color: var(--op-sel); }
   button:active:not(:disabled):is(.border-line, .bg-pine) { transform: scale(.97); }
+  /* The older outline buttons (a green or red 30% edge) take the secondary look; the red one is the danger outline. */
+  :is(button, a).border:is(.border-pine\/30, .border-bad\/30):not([role="tab"], [role="switch"], [aria-pressed], [aria-selected], .op-tab, .ui-search, .op-keep-light *, .op-band *) {
+    border-radius: var(--r-ctl); border-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+    transition: transform var(--t-tap) var(--ease), background-color var(--t-tap) var(--ease), border-color var(--t-tap) var(--ease);
+  }
+  :is(button, a).border.border-pine\/30:not([role="tab"], [role="switch"], [aria-pressed], [aria-selected], .op-tab, .ui-search, .op-keep-light *, .op-band *):hover:not(:disabled) { background-color: var(--op-sel); }
+  :is(button, a).border.border-bad\/30:not([role="tab"], [role="switch"], [aria-pressed], [aria-selected], .op-tab, .ui-search, .op-keep-light *, .op-band *) { border-color: color-mix(in srgb, var(--color-bad) 55%, transparent); }
+  :is(button, a).border.border-bad\/30:not([role="tab"], [role="switch"], [aria-pressed], [aria-selected], .op-tab, .ui-search, .op-keep-light *, .op-band *):hover:not(:disabled) { background-color: color-mix(in srgb, var(--color-bad) 14%, transparent); }
+  :is(button, a).border:is(.border-pine\/30, .border-bad\/30):active:not(:disabled) { transform: scale(.97); }
   :where(a, button, summary, [tabindex], input, select, textarea):focus-visible { outline-color: var(--op-focus); }
 
   /* ── Fields: 44px, a soft fill, a green border on focus, red on error ── */
