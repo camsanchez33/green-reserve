@@ -301,7 +301,7 @@
    case (TYPE-2), not the mockup's small caps. */
 .root, .mh { --cream: #F3EEDF; --muted2: #585D57; --faint2: #6E736C; --sage2: #E4EBDF; --sec: 88px; }
 @media (max-width: 560px) { .root, .mh { --sec: 56px; } }
-.heroA { position: relative; color: #F5F2E8; background: #1E2B22; overflow: hidden; min-height: max(560px, 78vh); display: grid; align-items: center; }
+.heroA { position: relative; color: #F5F2E8; background: #1E2B22; overflow: hidden; min-height: 100vh; min-height: 100svh; display: grid; align-items: center; }
 .heroAImg { object-fit: cover; object-position: 50% 60%; z-index: 0; }
 .heroA::after { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(10,20,14,.42); }
 .heroAIn { position: relative; z-index: 2; display: grid; justify-items: center; gap: 14px; text-align: center; padding: 56px 16px; }
@@ -449,7 +449,7 @@
 }
 
 @media (max-width: 560px) {
-  .heroA { min-height: max(560px, 78svh); }
+  .heroA { min-height: 100vh; min-height: 100svh; }
   .heroALogo { width: min(340px, 84vw); }
   }
 
