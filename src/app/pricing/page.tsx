@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import MarketingHeader from '@/components/home/MarketingHeader';
 import HomeCloser from '@/components/home/HomeCloser';
-import ScoreCard from '@/components/home/ScoreCard';
 import { shopFeeVersionLive } from '@/lib/shop-fee';
 import s from '@/app/home.module.css';
 
@@ -12,7 +11,7 @@ import s from '@/app/home.module.css';
 // Agreement version that names it is in effect (SHOP-FEE-1), re-checked hourly.
 export const revalidate = 3600;
 
-const DESCRIPTION = 'GreenReserve is free for your course. Here is how that works, and how GreenReserve is paid.';
+const DESCRIPTION = 'Free for your course. A small fee is added to what golfers pay, and payments run through your own Stripe account.';
 export const metadata: Metadata = {
   title: 'Pricing',
   description: DESCRIPTION,
@@ -27,37 +26,31 @@ export default async function PricingPage() {
       <main>
         <section className={`${s.wrap} ${s.fhero}`}>
           <h1 className={s.display}>Pricing.</h1>
-          <p>GreenReserve is free for your course. Here is how that works, and how GreenReserve is paid.</p>
+          <p>Free for your course. A small fee is added to what golfers pay.</p>
         </section>
-        <div className={`${s.wrap} ${s.price}`}>
-          <div className={s.priceRow}>
-            <div>
-              <h2 className={s.display}>Free to list and to run.</h2>
-              <p>No setup fee, no monthly fee, no commission on your green fees.</p>
-            </div>
-            <ScoreCard />
-          </div>
-          <div className={s.priceRow}>
-            <div>
-              <h2 className={s.display}>How GreenReserve is paid.</h2>
-              <p>Golfers pay a per-player fee on online bookings, and memberships carry 1%. These fees, added to what golfers and members pay, are how GreenReserve is paid.</p>
-            </div>
-            <ul className={s.priceFees}>
+        <div className={`${s.wrap} ${s.pcards}`}>
+          <section className={s.pcard} aria-labelledby="pc1">
+            <h2 id="pc1" className={s.display}>Your course</h2>
+            <p className={s.pbig}>Free for your course.</p>
+            <p>No setup fee, no monthly fee, no commission on your green fees.</p>
+          </section>
+          <section className={s.pcard} aria-labelledby="pc2">
+            <h2 id="pc2" className={s.display}>Your golfers</h2>
+            <p className={s.pbig}>A small fee on top.</p>
+            <ul>
               <li>Golfers pay $1.50 per player on each online booking, added to your price.</li>
               <li>Membership dues collected through GreenReserve carry 1% of the dues (and any initiation fee), added to what the member pays.</li>
               {shopFee && <li>Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none.</li>}
             </ul>
-          </div>
-          <div className={s.priceRow}>
-            <div>
-              <h2 className={s.display}>How a payment works.</h2>
-              <p>Your course is the seller, and the money goes to your own Stripe account.</p>
-            </div>
-            <ul className={s.priceFees}>
+          </section>
+          <section className={s.pcard} aria-labelledby="pc3">
+            <h2 id="pc3" className={s.display}>Payments</h2>
+            <p className={s.pbig}>Run through Stripe.</p>
+            <ul>
               <li>Your green fee and our fee are collected in one card payment to your own Stripe account; our $1.50 per player is then passed to GreenReserve.</li>
               <li>Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.</li>
             </ul>
-          </div>
+          </section>
         </div>
       </main>
       <HomeCloser />
