@@ -61,7 +61,8 @@ const le = page.indexOf('}, [', ls);
 ok('exactly two setTeeTimes calls, both inside loadTimes', sets.length === 2 && sets.every(i => i > ls && i < le));
 ok('the second sets the server rows (r.data)', /setTeeTimes\(rows\.map\(/.test(page) && page.slice(ls, le).includes('rows'));
 ok('Rows and List only read litIds (no new handler)', !/litIds\?*\.(add|delete)/.test(read('src/components/dashboard/TeeSheetRows.tsx') + read('src/components/dashboard/TeeSheetList.tsx')));
-ok('a past row keeps the normal ink for the In tag', read('src/components/dashboard/TeeSheetList.tsx').includes("(isPast(s) ? 'text-ink' : 'sig-in')") && read('src/components/dashboard/TeeSheetRows.tsx').includes("(isPast(s) ? '' : 'sig-in')") && page.includes("(teedOff ? '' : 'sig-in')"));
+ok('a past row keeps the normal ink for the In tag', read('src/components/dashboard/TeeSheetList.tsx').includes("(isPast(s) ? 'text-ink' : 'sig-in')") && read('src/components/dashboard/TeeSheetRows.tsx').includes("(isPast(s) ? '' : 'sig-in')"));
+ok('the time card panel (not faded) always shows the completed word green', page.includes("b.status === 'completed' ? 'sig-in' + (justCheckedIn.has(b.id) ? ' sig-turn' : '') : undefined") && !page.includes("(teedOff ? '' : 'sig-in')"));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);
