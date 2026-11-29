@@ -64,7 +64,7 @@ function PayForm({ saleId, token, sale, look, onPaid, onError }: { saleId: strin
 
   useEffect(() => {
     if (!stripe) return;
-    const req = stripe.paymentRequest({ country: 'US', currency: 'usd', total: { label: sale.courseName || 'Pro shop', amount: sale.totalCents }, requestPayerName: true });
+    const req = stripe.paymentRequest({ country: 'US', currency: 'usd', total: { label: sale.courseName || 'Pro shop', amount: sale.totalCents }, requestPayerName: true, disableWallets: ['link'] }); // WALLET-1: Link off
     let live = true;
     req.canMakePayment().then(r => { if (live && r) setWallet(req); }).catch(() => {});
     req.on('paymentmethod', async ev => { onError(''); const ok = await charge(ev.paymentMethod.id); ev.complete(ok ? 'success' : 'fail'); });

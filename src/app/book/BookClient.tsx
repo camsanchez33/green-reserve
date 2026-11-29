@@ -754,6 +754,8 @@ function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuc
       total: { label: `${courseName || 'Tee time'} · ${holdNow ? `card held, ${holdNow}` : FEE_AT_BOOKING_ON ? 'card held, booking fee charged today' : 'card held, nothing charged today'}`, amount: 0, pending: true },
       requestPayerName: true,
       requestPayerEmail: true,
+      // WALLET-1: Apple Pay and Google Pay only; Link is off (untested on the deferred charge, and the copy names only the two).
+      disableWallets: ['link'],
     });
     let live = true;
     req.canMakePayment().then(r => { if (live && r) setWalletRequest(req); }).catch(() => {});
