@@ -8,8 +8,8 @@
 .gr-tee a { color: inherit; text-decoration: none; }
 .gr-tee button { font: inherit; cursor: pointer; }
 .gr-tee :focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; border-radius: 4px; }
-.gr-tee { position: absolute; inset: 0; overflow: hidden; font: 16px/1.55 var(--sans); color: var(--cream); text-align: left; -webkit-font-smoothing: antialiased; background: var(--night); touch-action: none; }
-.gr-tee.live { position: fixed; z-index: 100; touch-action: pan-y; }
+.gr-tee { position: absolute; inset: 0; overflow: hidden; overflow: clip; font: 16px/1.55 var(--sans); color: var(--cream); text-align: left; -webkit-font-smoothing: antialiased; background: var(--night); touch-action: pan-y; }
+.gr-tee.live { position: fixed; z-index: 100; }
 .gr-tee .bgl { position: absolute; inset: -12%; filter: blur(20px); opacity: .5; will-change: transform; pointer-events: none; }
 .gr-tee .bgl i { position: absolute; height: 34px; border-radius: 6px; }
 .gr-tee .cam { position: absolute; inset: 0; perspective: 1700px; perspective-origin: 50% 50%; }
@@ -78,7 +78,7 @@
 .gr-tee .tbar :focus-visible { outline-color: var(--cream); }
 .gr-tee .app { --page: #141414; --panel: #262626; --edge: rgb(255 255 255 / .10); --ink: #EDEDED; --soft: #C8C8C8; --muted: #B0B0B0; --line: rgb(255 255 255 / .09);
   --paid: #24402F; --owes: #4A3A1A; --bad: #4F2A23; --ok: #7BD9A4; --warn: #F2C46B; --red: #FF9A8A; --acc: #1E6B45; --u: 1px;
-  position: absolute; left: 0; top: 0; display: flex; overflow: hidden; background: var(--page); color: var(--ink); font: 14px/1.35 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
+  position: absolute; left: 0; top: 0; display: flex; overflow: hidden; overflow: clip; background: var(--page); color: var(--ink); font: 14px/1.35 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
 .gr-tee .app :where(button,
 .gr-tee input) { font: inherit; color: inherit; }
 .gr-tee .app :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 5px; }
@@ -114,7 +114,7 @@
 .gr-tee .strip span b { font-size: 21px; font-weight: 600; line-height: 1.25; color: var(--ink); }
 .gr-tee .strip .late b { color: var(--red); }
 .gr-tee .strip .late em { font-style: normal; color: var(--warn); }
-.gr-tee .card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); overflow: hidden; }
+.gr-tee .card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); overflow: hidden; overflow: clip; }
 .gr-tee .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; }
 .gr-tee .day { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .gr-tee .day > i { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--soft); }
@@ -321,22 +321,22 @@
 .gr-tee .dn { margin: 18px 0 6px; font: 600 30px/1.05 var(--serif); }
 .gr-tee .dnCard { padding: 12px 14px; border: 1px solid var(--g-line); border-radius: 12px; background: var(--g-card); font-size: 14px; }
 .gr-tee .dnCard b { display: block; font-size: 18px; }
-.gr-tee[data-cta] { touch-action: pan-y; }
+.gr-tee[data-cap] { touch-action: none; }
 @media (max-width: 760px) {
   .gr-tee:not([data-scene="0"]):not([data-cta]) .scrim { opacity: 1; }
-  .gr-tee .tx { left: 20px !important; right: 54px !important; width: auto; top: auto; bottom: 28px; margin: 0; translate: none; }
-  .gr-tee .tx0 { top: calc(var(--lt) + 3vh); bottom: auto; right: 46px !important; text-align: center; }
+  .gr-tee .tx { left: max(20px, env(safe-area-inset-left, 0px)) !important; right: max(20px, env(safe-area-inset-right, 0px)) !important; width: auto; top: auto; bottom: calc(54px + env(safe-area-inset-bottom, 0px)); margin: 0; translate: none; }
+  .gr-tee .tx0 { top: calc(var(--lt) + 3vh); bottom: auto; text-align: center; }
   .gr-tee .tx0 h1 { font-size: 42px; }
   .gr-tee .tx0 p { font-size: 16px; margin-top: 14px; }
   .gr-tee .tx h2 { font-size: 33px; margin-bottom: 12px; }
   .gr-tee .tx p { font-size: 16px; line-height: 1.5; }
   .gr-tee .try { margin-top: 18px; height: 44px; }
-  .gr-tee .tx.cta { left: 20px !important; right: 54px !important; top: 50%; bottom: auto; translate: 0 -50%; width: auto; }
+  .gr-tee .tx.cta { left: max(20px, env(safe-area-inset-left, 0px)) !important; right: max(20px, env(safe-area-inset-right, 0px)) !important; top: 50%; bottom: auto; translate: 0 -50%; width: auto; }
   .gr-tee .tx.cta h2 { font-size: 48px; }
-  .gr-tee .scrim { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: var(--sch); z-index: 3; background: #0B0D0C; box-shadow: 0 -1px 0 rgb(255 255 255 / .1); opacity: 0; transition: opacity .6s ease; pointer-events: none; }
-  .gr-tee .dots { right: 6px; top: 31%; }
-  .gr-tee .dots button { width: 22px; height: 22px; }
-  .gr-tee .vig { box-shadow: inset 0 0 40px 14px rgb(0 0 0 / .6); }
+  .gr-tee .scrim { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: var(--sch); z-index: 3; background: #0B0D0C; box-shadow: 0 -1px 0 rgb(255 255 255 / .1); opacity: 0; transition: opacity .6s ease, height .5s ease; pointer-events: none; }
+  .gr-tee .dots { left: 50%; right: auto; top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); translate: -50% 0; flex-direction: row; padding: 0 4px; }
+  .gr-tee .dots button { width: 44px; height: 32px; }
+  .gr-tee .vig { box-shadow: inset 0 0 18px 2px rgb(0 0 0 / .4); }
   .gr-tee .tbar { flex-wrap: wrap; align-content: center; gap: 6px 10px; padding: 0 12px; }
   .gr-tee .tb-id { flex: 1; min-width: 0; gap: 10px; }
   .gr-tee .tb-id b { font-size: 17px; }
@@ -351,3 +351,39 @@
 }
 .gr-tee.live .dots { visibility: hidden; }
 .gr-tee .bd, .gr-tee .pnl { overscroll-behavior: contain; }
+
+/* Try it yourself, on a phone (Cam 2026-11-29: it has to work, not just fit): the sheet fills the visible screen (it follows the browser's bars,
+   and a keyboard never resets it), every button and row is at least 44px, a finger can tap and scroll, and what is behind never moves.
+   A mouse keeps the compact rows. Only the full-screen demo (.live) changes; the film's own scenes keep their sizes. */
+.gr-tee.live .dev { left: env(safe-area-inset-left, 0px); width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important; height: calc(100% - var(--bar) - env(safe-area-inset-bottom, 0px)) !important; }
+.gr-tee.live .app { width: 100% !important; height: 100% !important; }
+.gr-tee.live .tbar { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+.gr-tee .rw.canMove { background: rgb(123 217 164 / .06); box-shadow: 0 0 0 1px rgb(123 217 164 / .25); }
+.gr-tee .rw.canMove .rwT { color: var(--ok); }
+.gr-tee .seat.selG { box-shadow: 0 0 0 2px var(--ink), 0 0 0 5px rgb(237 237 237 / .16); }
+.gr-tee .seat, .gr-tee .seatOpen, .gr-tee .rwT, .gr-tee .rw { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.gr-tee button, .gr-tee [role="button"], .gr-tee input { touch-action: manipulation; }
+@media (pointer: coarse), (max-width: 760px) {
+  .gr-tee.live .rwT, .gr-tee.live .seat, .gr-tee.live .seatOpen, .gr-tee.live .seatBlocked { height: 44px; }
+  .gr-tee.live .app.narrow .rw { grid-template-columns: 2.9rem 2rem repeat(4, minmax(56px, 1fr)); min-width: 340px; margin-bottom: 4px; }
+  .gr-tee.live .pnlHd button, .gr-tee.live .app.narrow .pnl.compact .pnlX { width: 44px; height: 44px; font-size: 26px; }
+  .gr-tee.live .app.narrow .pnl.compact .pnlX { top: 2px; right: 2px; }
+  .gr-tee.live .ciWide, .gr-tee.live .ci, .gr-tee.live .okb, .gr-tee.live .foot button, .gr-tee.live .toast button, .gr-tee.live .seg button, .gr-tee.live .tb-reset, .gr-tee.live .tb-exit { min-height: 44px; }
+  .gr-tee.live .linkBad { min-height: 44px; padding: 0 4px; }
+  .gr-tee.live .app.narrow .pnl.compact .linkBad { display: inline-flex; align-items: center; }
+  .gr-tee.live .toast button { min-width: 56px; }
+  .gr-tee.live .toast span { max-width: 62vw; }
+  .gr-tee.live .pop input, .gr-tee.live .find input { font-size: 16px; }
+  .gr-tee.live .pop input { height: 44px; }
+  .gr-tee.live .find { height: 44px; }
+  .gr-tee.live .app.narrow.hasSel .bd { padding-bottom: 240px; }
+  .gr-tee.live .app.narrow.hasPnl .bd { padding-bottom: 300px; }
+  .gr-tee.live .app.narrow .pop { top: 12px !important; bottom: auto; left: 8px !important; right: 8px; width: auto; max-height: calc(100% - 24px); overflow-y: auto; border-radius: 12px; padding-bottom: 16px; }
+  .gr-tee.live .app.narrow .pnl.compact .ciWide { padding: 0 24px; min-width: 140px; }
+  .gr-tee.live .tb-hint { font-size: 12.5px; }
+  /* the course name and the date are already in the toolbar and the day bar: the sheet gets their room */
+  .gr-tee.live .app.narrow .mName, .gr-tee.live .app.narrow .title { display: none; }
+  /* the toast (with Undo) sits on top of the numbers, never over the rows a finger is working on */
+  .gr-tee.live .app.narrow .toasts { top: 8px; bottom: auto; }
+  .gr-tee.live .app.narrow.hasPop .toasts { top: auto; bottom: 10px; }
+}

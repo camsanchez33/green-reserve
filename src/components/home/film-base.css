@@ -1,7 +1,7 @@
 /* Feature films (Cam 2026-11-29): the frame around a film, and the switch to the plain page.
-   .gr-box is the film's full screen (100dvh, first thing on the page; the site header sits over its top band).
+   .gr-box is the film's full screen (100svh: the screen with a phone browser's bars showing, so the film never jumps as they slide away, first thing on the page; the site header sits over its top band).
    .gr-static is the plain version (FilmStatic): shown instead of the film with reduced motion and without script. */
-.gr-box { position: relative; height: 100vh; height: 100dvh; overflow: hidden; background: #0B0D0C; }
+.gr-box { position: relative; height: 100vh; height: 100svh; overflow: hidden; background: #0B0D0C; }
 .gr-static { display: none; padding-top: 64px; }
 @media (prefers-reduced-motion: reduce) {
   .gr-box { display: none; }

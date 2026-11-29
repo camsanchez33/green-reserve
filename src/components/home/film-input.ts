@@ -86,12 +86,24 @@ export function attachFilmInput(box: HTMLElement, stage: HTMLElement, ctl: FilmC
     if (!e.repeat && !ctl.busy()) ctl.go(ctl.index() + d);
   };
 
+  // A phone's page keeps its own scroll (touch-action: pan-y) except while the film is about to take the swipe: then, and only then,
+  // the stage says so with data-cap (touch-action: none). On the last scene, away from the top, or while something else has the
+  // screen, nothing here blocks the page.
+  const updateCap = () => { const on = !ctl.locked?.() && engaged() && ctl.index() < last; if (on !== stage.hasAttribute('data-cap')) stage.toggleAttribute('data-cap', on); };
+  const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(updateCap) : null;
+  mo?.observe(stage, { attributes: true, attributeFilter: ['data-scene', 'data-cta', 'class'] });
+  window.addEventListener('scroll', updateCap, { passive: true });
+  window.addEventListener('resize', updateCap);
+  updateCap();
+
   window.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   stage.addEventListener('touchstart', onTouchStart, { passive: true });
   stage.addEventListener('touchmove', onTouchMove, { passive: false });
   stage.addEventListener('touchend', onTouchEnd, { passive: true });
   return () => {
+    mo?.disconnect(); stage.removeAttribute('data-cap');
+    window.removeEventListener('scroll', updateCap); window.removeEventListener('resize', updateCap);
     window.removeEventListener('wheel', onWheel);
     window.removeEventListener('keydown', onKey);
     stage.removeEventListener('touchstart', onTouchStart);

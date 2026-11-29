@@ -2,7 +2,7 @@
 // src/components/home/feature-pages.ts. This pins that data and the page's behaviour rules, source-level and pure.
 // Run: npx tsx scripts/feature-films-test.ts
 import { readFileSync, existsSync } from 'fs';
-import { FEATURE_PAGES, SHOTS, CALL, filmShots } from '../src/components/home/feature-pages';
+import { FEATURE_PAGES, SHOTS, CALL, filmShots, plainShots, PAYMENTS_2_FEE_BAND, type Region } from '../src/components/home/feature-pages';
 import { FEATURE_MENU } from '../src/components/home/features';
 
 let failed = 0;
@@ -68,15 +68,16 @@ const engine = read('src/components/home/film-engine.ts'), teeEngine = read('src
 const page = read('src/app/features/[slug]/page.tsx'), staticV = read('src/components/home/FilmStatic.tsx'), base = read('src/components/home/film-base.css');
 check('Book a call: its words are one place for every film', CALL.h === 'Book a call.' && film.includes('{CALL.h}') && teeFilm.includes('{CALL.h}') && film.includes('data-call') && teeFilm.includes('data-call'));
 check('the Book a call button scrolls to #demo, the shared Book a call block', input.includes("getElementById('demo')") && read('src/components/home/HomeCloser.tsx').includes('id="demo"') && engine.includes('scrollToCall()') && teeEngine.includes('scrollToCall()'));
-check('the film is the first full screen (100dvh) under a fixed site header', base.includes('height: 100dvh') && page.indexOf('<FilmHeader') < page.indexOf('<Film page') && read('src/components/home/FilmHeader.tsx').includes("variant={onFilm ? 'dark' : 'solid'}"));
+check('the film is the first full screen (100svh, so a phone browser\'s bars sliding away never move it) under a fixed site header', base.includes('height: 100vh; height: 100svh') && !/100dvh/.test(base) && page.indexOf('<FilmHeader') < page.indexOf('<Film page') && read('src/components/home/FilmHeader.tsx').includes("variant={onFilm ? 'dark' : 'solid'}"));
 check('the page renders the plain version too, for the HTML, reduced motion and no script', page.includes('<FilmStatic page={page} />') && base.includes('prefers-reduced-motion: reduce') && page.includes('<noscript>') && staticV.includes('<h2 className={s.display}>{sc.h}</h2>') && staticV.includes('<p>{sc.p}</p>') && staticV.includes('ProductShot'));
 check('a film does not run with reduced motion', film.includes("(prefers-reduced-motion: reduce)") && teeFilm.includes("(prefers-reduced-motion: reduce)"));
 check('one gesture is one scene: ~40px, 180ms idle, 46px swipe', input.includes('WHEEL_STEP = 40') && input.includes('WHEEL_IDLE = 180') && input.includes('SWIPE = 46') && engine.includes('dur + 380') && teeEngine.includes('dur + 380'));
 check('after the last scene the gesture is the page\'s: not prevented', input.includes('hasScene(dir)') && input.includes('if (mode === \'page\') return;') && input.includes('the page\'s own swipe') && input.includes('the key scrolls the page'));
 check('a film only listens at the top of the page, and never to keys typed in a field or Tab', input.includes('Math.abs(box.getBoundingClientRect().top) < 2') && /INPUT.*TEXTAREA.*SELECT/.test(input) && !input.includes("'Tab'"));
-check('a phone can scroll on after the last scene (touch-action) and the film adds no overscroll lock', read('src/components/home/film-shots.css').includes('[data-cta] { touch-action: pan-y; }') && !/overscroll-behavior: none/.test(read('src/components/home/film-shots.css') + read('src/components/home/film-tee.css')));
+check('a phone keeps the page\'s own scroll (touch-action: pan-y) except while the film is about to take a swipe (data-cap), and the film adds no overscroll lock', read('src/components/home/film-shots.css').includes('[data-cap] { touch-action: none; }') && /background: var\(--night\); touch-action: pan-y;/.test(read('src/components/home/film-shots.css') + read('src/components/home/film-tee.css')) && read('src/components/home/film-tee.css').includes('[data-cap] { touch-action: none; }') && input.includes("toggleAttribute('data-cap'") && input.includes('engaged() && ctl.index() < last') && !/overscroll-behavior: none/.test(read('src/components/home/film-shots.css') + read('src/components/home/film-tee.css')));
+check('the touch listeners are on the film stage only, and nothing blocks the page once the last scene is reached', input.includes("stage.addEventListener('touchmove', onTouchMove, { passive: false })") && !/document\.addEventListener\('touch|window\.addEventListener\('touch/.test(input) && input.includes("if (!ctl.busy() && !hasScene(dir)) return;"));
 check('no scroll-jacking elsewhere: only the films import film-input', ['src/components/home/film-engine.ts', 'src/components/home/tee-film-engine.ts'].every(f => read(f).includes("from './film-input'")) && !/film-input/.test(read('src/components/home/RevealHeader.tsx') + read('src/components/home/MarketingHeader.tsx')));
-check('the picture files are WebP the film chooses by screen (a phone gets the -m size)', engine.includes("mobQ.matches ? '-m' : ''") && engine.includes('/home/shots/features/film/'));
+check('the picture files are WebP the film chooses by screen (a phone gets the -m size)', engine.includes("mobQ.matches && !hi.has(key) ? '-m' : ''") && engine.includes('/home/shots/features/film/'));
 
 // The tee sheet film: a closed toy, Wrenfield, the dashboard's colours, the full-screen try-it with Exit and Esc.
 const teeCss = read('src/components/home/film-tee.css');
@@ -94,6 +95,74 @@ check("the film's own booking fee equals ACCESS_FEE_PER_PLAYER in src/lib/bookin
 const imports = teeEngine.split('\n').filter(l => /^\s*import\b/.test(l));
 check('the film makes no network call and imports nothing of the product (no fetch, no src/lib, no API, no prisma, no stripe)', !/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource)\s*\(|new\s+(WebSocket|EventSource|XMLHttpRequest)|'use server'/.test(teeEngine) && imports.every(l => /from '\.\/film-input'/.test(l)) && !/@\/lib|@\/server|prisma|stripe|\/api\//i.test(teeEngine));
 check('look rules: no rounded-xl/2xl/3xl, font-black or tracking-widest, no emoji, no gradients behind a page, in the films', !/rounded-(xl|2xl|3xl)|font-black|tracking-widest/.test(film + teeFilm + staticV) && !/\p{Extended_Pictographic}/u.test(film + teeFilm + engine + teeEngine) && !/background[^;]*gradient/.test(read('src/components/home/film-shots.css').replace(/mask-image[^;]*;/g, '') ) );
+
+
+// Payments, "Your no-show policy, agreed up front." (Cam 2026-11-29): the booking page's fee wording ("$10 fee", "$25 no-show fee", "$3.00 booking
+// fee ($1.50 per player)") is never in the frame, in the film (desktop and phone) or the plain version. Each step of that scene is cropped to a
+// rectangle (the rest of the screenshot is not shown) that stays out of the band the policy text is in, and so do its rings.
+{
+  const [b0, b1] = PAYMENTS_2_FEE_BAND;
+  const clear = (r: Region) => r[3] <= b0 || r[1] >= b1;
+  const steps = FEATURE_PAGES.flatMap(p => p.scenes.flatMap(sc => sc.steps)).filter(st => st.shot === 'payments-2');
+  check('payments-2 is only ever shown cropped, in two steps (the card box, then the agree box)', steps.length === 2 && steps.every(st => !!st.clip));
+  check('payments-2: every crop and ring, on a laptop and on a phone, stays clear of the fee wording', steps.every(st => clear(st.clip!) && st.regions.every(clear) && (!st.m || (st.m.regions.every(clear) && (!st.m.clip || clear(st.m.clip))))), steps.map(st => st.clip));
+  check('payments-2: each ring is inside its own crop (the card box in the first, the agree box in the second)', steps.every(st => st.regions.every(r => r[0] >= st.clip![0] && r[1] >= st.clip![1] && r[2] <= st.clip![2] && r[3] <= st.clip![3])));
+  const sc2 = FEATURE_PAGES.find(p => p.slug === 'payments')!.scenes[1];
+  check('payments-2: the plain version shows crops that exclude the band (no whole screenshot)', plainShots(sc2).length === 2 && plainShots(sc2).every(n => !!SHOTS[n]?.from && SHOTS[n].from!.shot === 'payments-2' && clear(SHOTS[n].from!.rect)), plainShots(sc2));
+  const shotsInStatic = FEATURE_PAGES.flatMap(p => p.scenes.flatMap(plainShots));
+  check('the plain version never draws payments-2, payments-1 or pro-shop-4 whole (their fee lines are cropped out of view)', !shotsInStatic.some(n => ['payments-2', 'payments-1', 'pro-shop-4'].includes(n)));
+  for (const n of ['payments-1-crop', 'payments-2-card', 'payments-2-agree', 'pro-shop-4-crop']) {
+    const info = SHOTS[n], png = `public/home/shots/features/${n}.png`;
+    check(`${n}: a crop of ${info?.from?.shot}, its PNG and WebP exist at the cropped size`, !!info?.from && existsSync(png) && existsSync(`public/home/shots/features/film/${n}.webp`) && (() => { const z = pngSize(png), r = info.from!.rect; return z.w === r[2] - r[0] && z.h === r[3] - r[1] && z.h === info.h; })(), n);
+  }
+  // the engine crops the picture itself, never only dims it: the crop is on the picture and a picture fading out keeps its own
+  check('the film crops the picture (clip-path on the image, set while it is unseen) rather than dimming it', engine.includes('cur.style.clipPath = cp') && engine.includes("cur.classList.remove('on')") && engine.includes('cropOf = (c'));
+  const pay1 = FEATURE_PAGES.find(p => p.slug === 'payments')!.scenes[0].steps[0], pro4 = FEATURE_PAGES.find(p => p.slug === 'pro-shop')!.scenes[1].steps[0];
+  check('payments-1 starts below its service-fee line, pro-shop-4 stops above its Fees line', pay1.clip![1] >= 1245 && pay1.regions[0][1] >= pay1.clip![1] && pro4.clip![3] <= 1500 && pro4.regions[0][3] <= pro4.clip![3]);
+}
+
+// A phone (Cam 2026-11-29: "it actually works and isn't just sized to a phone screen"): every step has its own tighter regions so what is highlighted
+// fills the phone's window and its words come out at about 11 CSS px or more on a 390px screen (14px page text; a laptop picture is 2160 pixels wide,
+// a phone picture 1170); the words sit under the window, never over it; and the pictures a close-up zooms into load at full size.
+{
+  const PW = 374, PHT = 300, MIN_PX = 9.4;
+  let worst = 99, worstWhere = '';
+  for (const p of FEATURE_PAGES.filter(p => p.slug !== 'tee-sheet')) for (const [i, sc] of p.scenes.entries()) for (const [j, st] of sc.steps.entries()) {
+    const info = SHOTS[st.shot], phone = info.device === 'phone', kk = phone ? 390 / 1170 : 1440 / 2160;
+    const regs = st.only === 'phone' ? st.regions : (st.m?.regions ?? st.regions);
+    const x0 = Math.min(...regs.map(r => r[0])), y0 = Math.min(...regs.map(r => r[1])), x1 = Math.max(...regs.map(r => r[2])), y1 = Math.max(...regs.map(r => r[3]));
+    const sPx = Math.min(PW * .98 / ((x1 - x0) * kk + 36), PHT * .98 / ((y1 - y0) * kk + 36), phone ? 2.6 : 2.2);
+    const textPx = (phone ? 42 : 21) * kk * sPx;
+    if (textPx < worst) { worst = textPx; worstWhere = `${p.slug} scene ${i + 1} step ${j + 1}`; }
+    check(`${p.slug} scene ${i + 1} step ${j + 1}: on a phone its 14px text is about ${textPx.toFixed(1)}px (at least ${MIN_PX})`, textPx >= MIN_PX, { regs, textPx });
+    check(`${p.slug} scene ${i + 1} step ${j + 1}: its phone regions are inside ${st.shot}`, regs.every(r => r[0] >= 0 && r[1] >= 0 && r[2] <= info.w && r[3] <= info.h && r[2] > r[0] && r[3] > r[1]) && (!st.m?.clip || st.m.clip[2] <= info.w));
+    check(`${p.slug} scene ${i + 1} step ${j + 1}: a phone-only step names a phone region of its own`, st.only !== 'phone' || (j > 0 && st.regions.length > 0));
+  }
+  console.log(`      smallest 14px text on a phone: ${worst.toFixed(1)}px (${worstWhere})`);
+  check('the phone steps: the engine takes m (regions, cursor, crop) and the close-ups only a phone makes, and rebuilds them when the screen changes', engine.includes("s.only !== 'phone'") && engine.includes('s.m.regions') && engine.includes('function buildSpots()') && engine.includes('SC = build(mob); buildSpots();'));
+  check('the phone window is as tall as each scene\'s words leave it, and the scrim follows the words (they never cover the picture)', engine.includes('txs[n].offsetHeight') && engine.includes("'--sch'") && read('src/components/home/film-shots.css').includes('height .5s ease') && teeEngine.includes('MWS = txs.map') && teeEngine.includes("'--sch'"));
+  check('a phone loads the full picture when a close-up would be soft on a 2x or 3x screen, and the small one otherwise', engine.includes('const hi = new Set<string>()') && engine.includes('devicePixelRatio') && engine.includes("mobQ.matches && !hi.has(key) ? '-m' : ''"));
+  const sh = read('src/components/home/film-shots.css'), tc = read('src/components/home/film-tee.css');
+  check('phone chrome: dots a finger can hit (44px wide) in a row under the words, out of the picture, words and dots respect the notch and home bar (safe-area insets)', [sh, tc].every(c => c.includes('width: 44px; height: 32px') && c.includes('env(safe-area-inset-bottom') && c.includes('env(safe-area-inset-left') && c.includes('env(safe-area-inset-right')));
+  check('no 300ms tap delay: touch-action: manipulation on the film\'s buttons, and the page is width=device-width', sh.includes('touch-action: manipulation') && read('src/app/layout.tsx').includes("width: 'device-width'"));
+}
+
+// Try it yourself on a phone: tap to move (a group, then a time or an open seat) as well as drag, by touch and by keyboard, and the hint says what the
+// device can do. Every action is a 44px target, the page behind never scrolls, and a keyboard or the browser's bars never reset the demo.
+{
+  const sheet = read('src/components/home/tee-film-engine.ts'), tc = read('src/components/home/film-tee.css');
+  check('tap or click a group selects it (tap it again, or Esc, clears it); then a tap on another time, its price or an open seat moves it, with the same toast and Undo as a drag',
+    sheet.includes('function selectGroup') && sheet.includes('S.sel.t === t && S.sel.gi === gi) { S.sel = null; S.open = null; }') && sheet.includes('if (!g && rw && S.sel && sg && movable(S.sel.t, sg))') && sheet.includes('moveTo(S.sel.t, S.sel.gi, to)') && sheet.includes("toast('Moved ' + g.name + ' to ' + fmt(to) + '.', () => { S.rows = before; render(); })") && sheet.includes('else if (S.open || S.sel) { S.open = null; S.sel = null; render(); }'));
+  check('a selected group says so (aria-pressed, ring) and the times it can move to are marked', sheet.includes('aria-pressed="true"') && sheet.includes("? 'canMove' : ''") && tc.includes('.gr-tee .rw.canMove') && tc.includes('.gr-tee .seat.selG'));
+  check('keyboard: a group, a time and an open seat are buttons (Enter or Space), and Esc clears the selection before it exits', sheet.includes('role="button" tabindex="0" data-g=') && sheet.includes('data-row="') && sheet.includes("(e.key === 'Enter' || e.key === ' ')") && sheet.indexOf('else if (S.open || S.sel)') < sheet.indexOf('else exitDemo()'));
+  check('a mouse still drags, a finger does not start a drag (draggable only with a mouse)', sheet.includes('mv && FINE ? \'draggable="true"') && sheet.includes("addEventListener('drop'"));
+  check('the hint is what the device can do', sheet.includes("'Tap a group, then a time to move it. Tap an open seat to book. Tap a group to check in or cancel.'") && sheet.includes('Drag a group to another time, or click a group then a time. Click an open seat to book. Click a group to check in or cancel.') && sheet.includes("#tbHint') as HTMLElement).textContent = FINE"));
+  check('44px targets in the demo on a phone: rows, groups, open seats, the panel\'s buttons, Undo, Reset, Exit, the booking form', tc.includes('@media (pointer: coarse), (max-width: 760px)') && ['.gr-tee.live .rwT, .gr-tee.live .seat, .gr-tee.live .seatOpen, .gr-tee.live .seatBlocked { height: 44px; }', '.gr-tee.live .toast button', '.gr-tee.live .tb-reset', '.gr-tee.live .tb-exit', '.gr-tee.live .seg button', 'width: 44px; height: 44px', '.gr-tee.live .pop input { height: 44px; }'].every(x => tc.includes(x)) && tc.includes('min-height: 44px'));
+  check('inputs are 16px on a phone (no zoom on focus) and the booking form is at the top (a keyboard never covers it, and it does not open one by itself)', tc.includes('.gr-tee.live .pop input, .gr-tee.live .find input { font-size: 16px; }') && tc.includes('.gr-tee.live .app.narrow .pop { top: 12px !important;') && sheet.includes("if (FINE) later(() => { (f.querySelector('input')"));
+  check('the page behind never scrolls under a finger: only the sheet and the panel scroll, inside themselves', sheet.includes('const lockTouch') && sheet.includes("closest?.('.bd, .pnl')") && sheet.includes("document.addEventListener('touchmove', lockTouch, { passive: false })") && sheet.includes("document.removeEventListener('touchmove', lockTouch)") && tc.includes('.gr-tee .bd, .gr-tee .pnl { overscroll-behavior: contain; }'));
+  check('a focused field can never scroll the demo out of place (the demo\'s frames clip, they do not scroll), and the toast and the booking form never sit on each other', (tc.match(/overflow: hidden; overflow: clip;/g) || []).length >= 3 && tc.includes('.gr-tee.live .app.narrow .toasts { top: 8px; bottom: auto; }') && tc.includes('.gr-tee.live .app.narrow.hasPop .toasts { top: auto; bottom: 10px; }'));
+  check('the full-screen demo follows the screen in CSS (the browser\'s bars sliding, a keyboard) and safe areas; a resize never resets it', tc.includes('.gr-tee.live .dev { left: env(safe-area-inset-left, 0px); width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important; height: calc(100% - var(--bar) - env(safe-area-inset-bottom, 0px)) !important; }') && sheet.includes('(liveNow || (Math.abs(host.clientHeight - vh) < 120 && mob))') && sheet.includes('if (keep) { S = keep; render(); }'));
+}
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');

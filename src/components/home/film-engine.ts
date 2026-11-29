@@ -2,14 +2,15 @@
 // holding the page's real screenshots, flies from scene to scene; the words sit beside it; a soft ring and a cursor point
 // at what the sentence is about. This is the mockup's engine (films/_build/engine.js) as a module: it works inside the
 // page's full-screen section (not a fixed stage) and gets its gestures from film-input.ts. Client only.
-import { SHOTS, filmShots, type FeaturePage, type FilmStep } from './feature-pages';
+import { SHOTS, filmShots, type FeaturePage, type FilmStep, type Region } from './feature-pages';
 import { attachFilmInput, scrollToCall } from './film-input';
 
 type Cam = { fx: number; fy: number; s: number; sx: number; sy: number; rx: number; ry: number; o: number; drift: number };
 type Mask = { ml0: number; ml1: number; mr0: number; mr1: number };
 type Dev = { t: 'L' | 'P'; el: HTMLElement; scr: HTMLElement; g: { w: number; h: number; k: number }; cam: Cam; shot: string | null; curEl: HTMLElement; cx: number; cy: number };
 type Cfg = { dev: 'L' | 'P' | null; cam?: Cam; mask: Mask; sx: number };
-type Scene = { dot: string; steps: (Omit<FilmStep, 'shot'> & { shot: string | null })[] };
+type Step = Omit<FilmStep, 'shot'> & { shot: string | null };
+type Scene = { dot: string; steps: Step[] };
 
 const GEO = { L: { w: 1440, h: 900, k: 1440 / 2160 }, P: { w: 390, h: 844, k: 390 / 1170 } };
 const NONE: Mask = { ml0: -999, ml1: -900, mr0: 99999, mr1: 99999 };
@@ -37,16 +38,20 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
   const camEl = q('.cam'), bgl = q('.bgl'), dotsEl = q('.dots'), txs = Array.from(host.querySelectorAll<HTMLElement>('.tx'));
   const mobQ = window.matchMedia('(max-width: 760px)');
 
-  const SC: Scene[] = [
+  // The scenes' steps for this screen: a phone takes its own tighter regions and crop (`m`) and the close-ups only it makes (`only: 'phone'`).
+  const sceneSteps = (sc: FeaturePage['scenes'][number], phone: boolean): Step[] =>
+    sc.steps.filter(s => phone || s.only !== 'phone').map(s => (phone && s.m ? { ...s, regions: s.m.regions, cursor: s.m.cursor, clip: s.m.clip ?? s.clip } : s));
+  const build = (phone: boolean): Scene[] => [
     { dot: 'Introduction', steps: [{ shot: page.intro, regions: [] }] },
-    ...page.scenes.map(sc => ({ dot: sc.h, steps: sc.steps.map(s => ({ shot: s.shot as string | null, regions: s.regions, cursor: s.cursor })) })),
+    ...page.scenes.map(sc => ({ dot: sc.h, steps: sceneSteps(sc, phone) })),
     { dot: 'Book a call', steps: [{ shot: null, regions: [] }] },
   ];
+  let SC: Scene[] = build(mobQ.matches);
   const NS = SC.length, CALL = NS - 1;
   const shotsUsed = filmShots(page);
   const devOf = (shot: string): 'L' | 'P' => (SHOTS[shot].device === 'phone' ? 'P' : 'L');
 
-  let vw = 0, vh = 0, mob = false, LB = 56, idx = 0, stepI = 0, busy = true, runTok = 0, CFG: Cfg[][] = [], dead = false, visible = true, raf = 0;
+  let SCH: number[] = [], vw = 0, vh = 0, mob = false, LB = 56, idx = 0, stepI = 0, busy = true, runTok = 0, CFG: Cfg[][] = [], dead = false, visible = true, raf = 0;
   let M: Mask = { ...NONE }, G = { x: 0, y: 0 }, swing = 0, swDir = 1, loadedAll = false;
   let tw: null | { t0: number; dur: number; from: Record<string, Cam>; to: Record<string, Cam>; mode: Record<string, string | null>; gf: { x: number; y: number }; gt: { x: number; y: number }; mf: Mask; mt: Mask; done?: () => void } = null;
   const timers: number[] = [];
@@ -55,7 +60,9 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
 
   /* devices: one laptop and/or one phone, each holding its real screenshots */
   const devs: Record<string, Dev> = {};
-  const src = (key: string) => `/home/shots/features/film/${key}${mobQ.matches ? '-m' : ''}.webp`;
+  // A phone loads the smaller picture, unless a step zooms so far in that it would be soft: then it gets the full one.
+  const hi = new Set<string>();
+  const src = (key: string) => `/home/shots/features/film/${key}${mobQ.matches && !hi.has(key) ? '-m' : ''}.webp`;
   const imgs: Record<string, HTMLImageElement> = {};
   shotsUsed.forEach(key => {
     const t = devOf(key);
@@ -75,36 +82,45 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
   });
   // The first picture loads at once; the rest once the opening has settled (a phone never waits on pictures it has not reached).
   const load = (key: string) => { const im = imgs[key]; if (im && !im.getAttribute('src')) im.src = src(key); };
+  const reload = () => shotsUsed.forEach(k => { const im = imgs[k], cur = im.getAttribute('src'); if (cur && cur !== src(k)) im.src = src(k); });
   const loadRest = () => { if (loadedAll) return; loadedAll = true; shotsUsed.forEach(load); };
   load(page.intro);
 
-  /* spotlights: dim and ring, one per step that has regions, drawn in the device's own units */
-  const rect = (st: Scene['steps'][number], d: Dev) => {
+  /* spotlights: dim and ring, one per step that has regions, drawn in the device's own units (rebuilt when the steps change with the screen) */
+  const rect = (st: Step, d: Dev) => {
     const k = d.g.k; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     st.regions.forEach(r => { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[2]); y1 = Math.max(y1, r[3]); });
     return { x: x0 * k, y: y0 * k, w: (x1 - x0) * k, h: (y1 - y0) * k };
   };
-  SC.forEach((sc, n) => sc.steps.forEach((st, j) => {
-    if (!st.shot || !st.regions.length) return;
-    const d = devs[devOf(st.shot)], k = d.g.k, W = d.g.w, H = d.g.h, id = `gr-mk${n}_${j}`;
-    const rs = st.regions.map(r => ({ x: r[0] * k, y: r[1] * k, w: (r[2] - r[0]) * k, h: (r[3] - r[1]) * k }));
-    const holes = rs.map(r => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="#000"/>`).join('');
-    const sp = document.createElement('div'); sp.className = 'spot'; sp.id = `gr-sp${n}_${j}`;
-    sp.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><defs><mask id="${id}"><rect width="${W}" height="${H}" fill="#fff"/>${holes}</mask></defs><rect width="${W}" height="${H}" fill="rgb(6 6 6 / ${d.t === 'P' ? .6 : .52})" mask="url(#${id})"/></svg>` +
-      rs.map(r => `<div class="ring" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`).join('');
-    d.scr.appendChild(sp);
-  }));
+  function buildSpots() {
+    host.querySelectorAll('.spot').forEach(e => e.remove());
+    SC.forEach((sc, n) => sc.steps.forEach((st, j) => {
+      if (!st.shot || !st.regions.length) return;
+      const d = devs[devOf(st.shot)], k = d.g.k, W = d.g.w, H = d.g.h, id = `gr-mk${n}_${j}`;
+      const rs = st.regions.map(r => ({ x: r[0] * k, y: r[1] * k, w: (r[2] - r[0]) * k, h: (r[3] - r[1]) * k }));
+      const holes = rs.map(r => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="10" fill="#000"/>`).join('');
+      const sp = document.createElement('div'); sp.className = 'spot'; sp.id = `gr-sp${n}_${j}`;
+      sp.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><defs><mask id="${id}"><rect width="${W}" height="${H}" fill="#fff"/>${holes}</mask></defs><rect width="${W}" height="${H}" fill="rgb(6 6 6 / ${d.t === 'P' ? .6 : .52})" mask="url(#${id})"/></svg>` +
+        rs.map(r => `<div class="ring" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`).join('');
+      d.scr.appendChild(sp);
+    }));
+  }
 
   /* layout: where the camera goes for every scene and step */
   function layout() {
     vw = host.clientWidth; vh = host.clientHeight; mob = vw <= 760;
     host.classList.toggle('mob', mob);
+    SC = build(mob); buildSpots();
+    if (stepI >= SC[idx].steps.length) stepI = 0;
     const LT = 64; LB = mob ? 52 : 56;
     host.style.setProperty('--lb', LB + 'px');
     const pad = clamp(vw * .045, 32, 80), tww = clamp(vw * .25, 300, 400), gap = clamp(vw * .035, 24, 60);
     host.style.setProperty('--pad', pad + 'px'); host.style.setProperty('--tw', tww + 'px');
-    const winTop = LT + 4, winBot = Math.round(vh * .57);
-    host.style.setProperty('--sch', (vh - winBot) + 'px');
+    // On a phone the picture's window sits above the words, and is as tall as this scene's words leave it (the words never cover it).
+    const winTop = LT + 4, rise = mob ? parseFloat(getComputedStyle(txs[1] || txs[0]).bottom) || 28 : 0;
+    const winBots = SC.map((_, n) => (!mob || n === 0 || n === CALL) ? Math.round(vh * .57) : Math.round(clamp(vh - txs[n].offsetHeight - rise - 18, vh * .36, vh * .64)));
+    SCH = winBots.map(b => vh - b);
+    host.style.setProperty('--sch', (SCH[idx] ?? vh * .43) + 'px');
     const t0 = q('.tx0'), tb = t0.offsetTop + t0.offsetHeight;
     const aA = { x0: pad, x1: vw - pad - tww - gap }, aB = { x0: pad + tww + gap, x1: vw - pad };   // aA: device left, words right
     CFG = SC.map((sc, n) => sc.steps.map((st): Cfg => {
@@ -125,7 +141,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
       let r = rect(st, d);
       r = { x: r.x - pd, y: r.y - pd, w: r.w + 2 * pd, h: r.h + 2 * pd };
       let A: { x0: number; x1: number; y0: number; y1: number };
-      if (mob) A = { x0: 10, x1: vw - 10, y0: winTop, y1: winBot };
+      if (mob) A = { x0: 8, x1: vw - 8, y0: winTop, y1: winBots[n] - 4 };
       else { const a = side === 'r' ? aA : aB; A = { x0: a.x0, x1: a.x1, y0: LT + 24, y1: vh - LB - 24 }; }
       const s = clamp(Math.min((A.x1 - A.x0) / r.w, (A.y1 - A.y0) / r.h) * (mob ? .98 : .94), .25, d.t === 'P' ? 2.6 : 2.2);
       if (!mob) { if (side === 'r') { mask.mr0 = A.x1 + gap * .3; mask.mr1 = A.x1 + gap - 8; } else { mask.ml0 = A.x0 - gap + 8; mask.ml1 = A.x0 - gap * .3; } }
@@ -133,6 +149,10 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
       return { dev: d.t, cam: { fx: r.x + r.w / 2, fy: r.y + r.h / 2, s, sx, sy: (A.y0 + A.y1) / 2, rx: 2, ry: side === 'r' ? 5 : -5, o: 1, drift: 1 }, mask, sx };
     }));
     txs.forEach((t, i) => { if (i > 0 && i < CALL) { t.classList.remove('l', 'r'); t.classList.add(i % 2 === 1 ? 'r' : 'l'); } });
+    // Which pictures a phone must load at full size (a close-up of the small one would be soft on a 2x or 3x screen).
+    hi.clear();
+    if (mob) { const dpr = Math.min(window.devicePixelRatio || 1, 3); SC.forEach((sc, n) => sc.steps.forEach((st, j) => { const c = CFG[n][j]; if (st.shot && c.cam && c.cam.s * dpr > (devOf(st.shot) === 'P' ? 2 : 1) * 1.15) hi.add(st.shot); })); }
+    reload();
   }
 
   /* the camera: one tween on its own clock, plus a slow idle drift */
@@ -193,7 +213,21 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
   function showShot(cfg: Cfg, st: Scene['steps'][number], delay: number) {
     const d = cfg.dev ? devs[cfg.dev] : null; if (!d || !st.shot) return;
     const shot = st.shot; load(shot);
-    const apply = () => { Object.keys(imgs).forEach(k => { const im = imgs[k]; if (im.parentElement !== d.scr) return; const on = k === shot; im.classList.toggle('on', on); im.setAttribute('aria-hidden', on ? 'false' : 'true'); }); d.shot = shot; };
+    // A step can show only part of its screenshot: the rest is cropped away (never merely dimmed), and the crop belongs to the picture, so a
+    // picture fading out keeps its own. Changing the crop of the picture already shown fades it out, crops it unseen, and fades it in.
+    const t0 = runTok, cropOf = (c: Region | undefined) => c ? `inset(${(c[1] * d.g.k).toFixed(1)}px ${(d.g.w - c[2] * d.g.k).toFixed(1)}px ${(d.g.h - c[3] * d.g.k).toFixed(1)}px ${(c[0] * d.g.k).toFixed(1)}px round 10px)` : 'none';
+    const apply = () => {
+      const cur = imgs[shot], cp = cropOf(st.clip), was = cur.style.clipPath || 'none';
+      const show = () => {
+        cur.style.clipPath = cp; cur.style.transition = '';
+        Object.keys(imgs).forEach(k => { const im = imgs[k]; if (im.parentElement !== d.scr) return; const on = k === shot; im.classList.toggle('on', on); im.setAttribute('aria-hidden', on ? 'false' : 'true'); });
+        d.shot = shot; d.el.classList.toggle('crop', !!st.clip);
+      };
+      if (d.shot === shot && was !== cp && cur.classList.contains('on')) {
+        cur.style.transition = 'opacity .25s ease'; cur.classList.remove('on');
+        later(() => { if (t0 === runTok && !dead) show(); }, 290);
+      } else show();
+    };
     if (delay && d.cam.o > .05 && d.shot !== shot) later(apply, delay); else apply();
   }
   function stopActing() {
@@ -232,10 +266,11 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     if (busy || n === idx || n < 0 || n >= NS) return false;
     setBusy(true); host.classList.add('seen'); loadRest();
     const from = idx, tok = ++runTok, dur = (n === CALL || from === CALL) ? 1750 : 1600, cfg = CFG[n][0];
-    idx = n; stepI = 0; host.dataset.scene = String(n);
+    idx = n; stepI = 0; host.dataset.scene = String(n); host.dataset.step = '';
     if (n === CALL) host.dataset.cta = '1'; else delete host.dataset.cta;
     Array.from(dotsEl.children).forEach((b, i) => b.setAttribute('aria-current', i === n ? 'true' : 'false'));
     hideTx(from); stopActing();
+    host.style.setProperty('--sch', (SCH[n] ?? 0) + 'px');
     if (cfg.dev) showShot(cfg, SC[n].steps[0], dur * .25);
     startMove(cfg, dur, () => settle(n, 0, tok));
     later(() => { if (tok === runTok) setBusy(false); }, dur + 380);
@@ -250,6 +285,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
   }
   function settle(n: number, j: number, tok: number) {
     if (tok !== runTok) return;
+    host.dataset.step = String(j);
     showTx(n);
     const sp = host.querySelector('#gr-sp' + n + '_' + j);
     if (sp) later(() => { if (tok === runTok) sp.classList.add('on'); }, 350);
@@ -302,7 +338,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     rz = window.setTimeout(() => {
       if (!booted || dead) return;
       layout();
-      if (!tw) { const cf = CFG[idx][stepI]; if (cf.dev) Object.assign(devs[cf.dev].cam, cf.cam); M = { ...cf.mask }; G.x = cf.sx; }
+      if (!tw) { const cf = CFG[idx][stepI]; if (cf.dev) Object.assign(devs[cf.dev].cam, cf.cam); M = { ...cf.mask }; G.x = cf.sx; host.querySelector('#gr-sp' + idx + '_' + stepI)?.classList.add('on'); const stp = SC[idx].steps[stepI]; if (cf.dev && stp.shot) showShot(cf, stp, 0); }
     }, 150);
   };
   window.addEventListener('resize', onResize);
@@ -319,7 +355,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     camEl.style.webkitMaskImage = camEl.style.maskImage = '';
     txs.forEach(t => { t.classList.remove('in', 'l', 'r'); setInert(t, false); });
     txs[0]?.classList.add('in');
-    delete host.dataset.scene; delete host.dataset.cta; delete host.dataset.busy;
+    delete host.dataset.scene; delete host.dataset.cta; delete host.dataset.busy; delete host.dataset.step;
     host.classList.remove('seen', 'mob');
   };
 }

@@ -115,12 +115,13 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   let idx = 0, busy = true, liveNow = false, runTok = 0, refocus = false, dead = false, visible = true, raf = 0, booted = false;
   const CANCEL = { cancelled: true };
   const cam: Cam = { fx: 0, fy: 0, s: 1, sx: 0, sy: 0, rx: 0, ry: 0, e: 0, pa: 0, o: 0, drift: 1, ml0: -999, ml1: -900, mr0: 99999, mr1: 99999 };
-  let MW = { top: 0, bot: 0, c: 0 }, CFG: Cam[] = [], LIVE: Cam, REG: Rc[][] = [[], [], [], []], PH = { x: 0, y: 0, s: 1 };
+  let MW = { top: 0, bot: 0, c: 0 }, MWS: { top: number; bot: number; c: number }[] = [], SCH: number[] = [], CFG: Cam[] = [], LIVE: Cam, REG: Rc[][] = [[], [], [], []], PH = { x: 0, y: 0, s: 1 };
   let phIn = 0, tw: null | { from: Cam; to: Cam; dur: number; t0: number; done?: () => void } = null, swing = 0, swDir = 1, phFade = 1, phFadeT = 1, lastMask = '';
   const timers: number[] = [];
   const later = (fn: () => void, ms: number) => { timers.push(window.setTimeout(fn, ms)); };
   const isLive = () => liveNow;
   const rowAt = (t: string) => S.rows.filter(r => r.t === t)[0];
+  const movable = (t: string, g: Grp) => !g.done && !g.bad && !past(rowAt(t));
   const nextUp = () => { const r = S.rows.filter(r => !r.blocked && r.t > NOW)[0]; return r && r.t; };
 
   /* ── render ── */
@@ -148,14 +149,14 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     shown.forEach((r, i) => {
       if (i === 0 || hourOf(shown[i - 1].t) !== hourOf(r.t)) h += '<div class="rwHr">' + (hourOf(r.t) % 12 || 12) + (hourOf(r.t) >= 12 ? ' PM' : ' AM') + '</div>';
       if (i === nowAt && i > 0) h += '<div class="rwNow" aria-hidden="true">Now</div>';
-      const cls = ['rw', past(r) ? 'rwPast' : '', r.t === nu ? 'rwNext' : '', S.open === r.t ? 'rwSel' : '', selG && S.sel && S.sel.t !== r.t && canTake(r, S.sel.t, selG.n) && !selG.done ? 'canMove' : ''].join(' ');
+      const cls = ['rw', past(r) ? 'rwPast' : '', r.t === nu ? 'rwNext' : '', S.open === r.t ? 'rwSel' : '', selG && S.sel && S.sel.t !== r.t && movable(S.sel.t, selG) && canTake(r, S.sel.t, selG.n) ? 'canMove' : ''].join(' ');
       h += '<div class="' + cls + '" data-t="' + r.t + '"><span class="rwT" role="button" tabindex="0" data-row="' + r.t + '" aria-label="' + fmt(r.t) + (r.t === nu ? ', next up' : '') + (r.blocked ? ', blocked' : ', ' + booked(r) + ' of 4 booked') + '. Open">' + fmt(r.t).replace(/ (AM|PM)$/, '') + '</span>';
       h += '<span class="rwP">' + (r.blocked ? '' : '$' + RATE) + '</span>';
       if (r.blocked) h += '<span class="seatBlocked">Blocked</span>';
       else {
         r.g.forEach((g, gi) => {
           const mv = !g.done && !g.bad && !past(r), on = S.sel && S.sel.t === r.t && S.sel.gi === gi;
-          h += '<span role="button" tabindex="0" data-g="' + r.t + '|' + gi + '" ' + (mv ? 'draggable="true" title="Drag to another time"' : '') + ' style="grid-column:span ' + g.n + '" class="seat' + (g.done ? ' seatPaid' : g.bad ? ' seatBad' : '') + (on ? ' selG' : '') + (S.landed === g.name + '@' + r.t ? ' landed' : '') + '" aria-label="' + esc(g.name) + ', ' + plural(g.n, 'player') + ', ' + (g.done ? 'paid, checked in' : g.bad ? 'no-show' : 'owes') + '">' +
+          h += '<span role="button" tabindex="0" data-g="' + r.t + '|' + gi + '" ' + (mv && FINE ? 'draggable="true" title="Drag to another time"' : '') + (on ? ' aria-pressed="true"' : ' aria-pressed="false"') + ' style="grid-column:span ' + g.n + '" class="seat' + (g.done ? ' seatPaid' : g.bad ? ' seatBad' : '') + (on ? ' selG' : '') + (S.landed === g.name + '@' + r.t ? ' landed' : '') + '" aria-label="' + esc(g.name) + ', ' + plural(g.n, 'player') + ', ' + (g.done ? 'paid, checked in' : g.bad ? 'no-show' : 'owes') + '">' +
             '<span>' + esc(g.name) + '</span>' + (g.n > 1 ? '<small>+' + (g.n - 1) + '</small>' : '') + (g.done ? '<b>In</b>' : '') + '</span>';
         });
         for (let k = 0; k < openSeats(r); k++) h += '<span class="seatOpen" data-open="' + r.t + '"' + (k === 0 && !past(r) ? ' role="button" tabindex="0" aria-label="Open seat at ' + fmt(r.t) + '. Book"' : ' aria-hidden="true"') + '></span>';
@@ -182,7 +183,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
         (g.done ? '<span class="pnlSt"><i class="dOk"></i>' + (g.src === 'online' ? 'Checked In &amp; Paid' : 'Checked In · Paid at the register') + '</span>'
           : g.bad ? '<span class="pnlSt badSt">No-show · Not paid</span>'
           : '<span class="pnlHow">' + (g.src === 'phone' ? 'Phone booking' : g.src === 'walk_in' ? 'Walk-in' : 'Booked online') + ' · no card saved</span>');
-      if (mv && on) h += '<span class="pnlHow mvHint">' + (FINE ? 'To move, drag the group or click an open seat.' : 'To move, tap an open seat.') + '</span>';
+      if (mv && on) h += '<span class="pnlHow mvHint">' + (FINE ? 'To move, drag the group, or click an open seat or a time.' : 'To move, tap an open seat or a time.') + '</span>';
       if (mv) h += '<button type="button" class="ciWide" data-act="in" data-gi="' + gi + '">Check in</button><button type="button" class="linkBad" data-act="cancel" data-gi="' + gi + '">Cancel booking</button>';
       h += '</div>';
     });
@@ -228,7 +229,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
       S.landed = nm + '@' + t; closePop(); render();
       toast(nm + ' booked ' + fmt(t) + ' · ' + plural(n, 'player') + '.', () => { S.rows = before; render(); });
     });
-    later(() => { (f.querySelector('input') as HTMLInputElement | null)?.focus({ preventScroll: true }); }, 30);
+    if (FINE) later(() => { (f.querySelector('input') as HTMLInputElement | null)?.focus({ preventScroll: true }); }, 30); // a finger taps the name itself (a keyboard that opens by itself would cover the sheet)
   }
   function openConfirm(t: string, gi: number) {
     const g = rowAt(t).g[gi];
@@ -281,6 +282,9 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     if (!isLive()) return;
     const el = e.target as HTMLElement;
     const g = el.closest('[data-g]') as HTMLElement | null, o = el.closest('[data-open]') as HTMLElement | null, rr = el.closest('[data-row]') as HTMLElement | null;
+    // A group is selected: a tap on another time (its label, price, an open seat or the row itself) moves the group there.
+    const rw = el.closest('.rw') as HTMLElement | null, sg = S.sel ? rowAt(S.sel.t).g[S.sel.gi] : null;
+    if (!g && rw && S.sel && sg && movable(S.sel.t, sg)) { const to = rw.dataset.t as string; if (to !== S.sel.t) moveTo(S.sel.t, S.sel.gi, to); return; }
     if (g) { const p = (g.dataset.g as string).split('|'); selectGroup(p[0], +p[1]); }
     else if (o) openSeat(o.dataset.open as string, o);
     else if (rr) { closePop(); S.sel = null; S.open = S.open === rr.dataset.row ? null : (rr.dataset.row as string); render(); }
@@ -404,9 +408,10 @@ export function mountTeeFilm(host: HTMLElement): () => void {
 
   /* ── layout: where the camera goes for each scene ── */
   function setHint() {
-    (tbar.querySelector('#tbHint') as HTMLElement).textContent = FINE && !mob
-      ? 'Drag a group to another time. Click an open seat to book. Click a group to check in or cancel.'
-      : (mob ? 'Demo: nothing here is real. ' : '') + 'Tap a group, then a time to move it. Tap an open seat to book. Tap a group, then Cancel.';
+    // What the hint says is what the device can do: a mouse drags (and clicks), a finger taps.
+    (tbar.querySelector('#tbHint') as HTMLElement).textContent = FINE
+      ? 'Drag a group to another time, or click a group then a time. Click an open seat to book. Click a group to check in or cancel.'
+      : 'Tap a group, then a time to move it. Tap an open seat to book. Tap a group to check in or cancel.';
   }
   const LTOP = 64;
   function layout() {
@@ -441,16 +446,20 @@ export function mountTeeFilm(host: HTMLElement): () => void {
         mk({ fx: fx4, fy: (P(st).y + P(rwEl('08:30')).y + P(rwEl('08:30')).h) / 2, s: s4, sx: aL.x1 - (W - fx4) * s4, sy: vh / 2, rx: 2, ry: -5, ml0: aL.x0 - 70, ml1: aL.x0 + 20 }),
       ];
     } else {
-      const winTop = LTOP + 4, winBot = Math.round(vh * .57), winH = winBot - winTop, winC = (winTop + winBot) / 2;
-      host.style.setProperty('--sch', (vh - winBot) + 'px'); MW = { top: winTop, bot: winBot, c: winC };
-      const mc = (fy: number, extra?: Partial<Cam>) => { const sy = clamp(winC, winBot - (H - fy), fy + winTop + 6); return mk({ fx: W / 2, fy, s: 1, sx: vw / 2, sy, ...(extra || {}) }); };
+      // The sheet's window sits above the words, and is as tall as each scene's words leave it (the words never cover it).
+      const winTop = LTOP + 4, rise = parseFloat(getComputedStyle(txs[1]).bottom) || 28;
+      MWS = txs.map((t, n) => { const bot = (n === 0 || n >= CTA) ? Math.round(vh * .57) : Math.round(clamp(vh - t.offsetHeight - rise - 18, vh * .36, vh * .64)); return { top: winTop, bot, c: (winTop + bot) / 2 }; });
+      SCH = MWS.map(m => vh - m.bot); MW = MWS[Math.min(idx, CTA)] || MWS[1];
+      host.style.setProperty('--sch', (SCH[Math.min(idx, CTA)] ?? vh * .43) + 'px');
+      const winH = MWS[4].bot - winTop;
+      const mc = (n: number, fy: number, extra?: Partial<Cam>) => { const m = MWS[n], sy = clamp(m.c, m.bot - (H - fy), fy + m.top + 6); return mk({ fx: W / 2, fy, s: 1, sx: vw / 2, sy, ...(extra || {}) }); };
       const s0m = Math.min(.74, (vh - tb - 40 - LB) / H);
       const ps = .78; PH = { x: vw / 2, y: winTop + 290 * ps, s: ps };
       c = [
         mk({ fx: W / 2, fy: H / 2, s: s0m, sx: vw / 2, sy: tb + 34 + H * s0m / 2 }),
-        mc(P(st).y + P(st).h / 2 + 50),
-        mc(r815.y + r815.h / 2, { pa: 1 }),
-        mc(H - winH / 2), mc(P(st).y + P(st).h / 2 + 90),
+        mc(1, P(st).y + P(st).h / 2 + 50),
+        mc(2, r815.y + r815.h / 2, { pa: 1 }),
+        mc(3, H - winH / 2), mc(4, P(st).y + P(st).h / 2 + 90),
       ];
     }
     // Book a call: the sheet slips away and the words stay.
@@ -529,6 +538,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     if (n >= CTA) host.dataset.cta = '1'; else delete host.dataset.cta;
     Array.from(dotsEl.children).forEach((b, i) => b.setAttribute('aria-current', i === n ? 'true' : 'false'));
     hideTx(from); stopActing();
+    if (mob && SCH[n] !== undefined && n <= CTA) { host.style.setProperty('--sch', SCH[n] + 'px'); MW = MWS[n]; }
     if (from === TRY) { refocus = true; setLive(false); }
     later(() => { if (tok === runTok) baseState(); }, dur * .3);
     tweenCam(CFG[n], dur, () => settle(n, tok));
@@ -556,9 +566,19 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
     if ([' ', 'PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp'].includes(e.key)) e.preventDefault();
   };
+  // A finger: only the sheet and the panel scroll, and only inside themselves (at their top or bottom the page behind must not move).
+  let ty0 = 0;
+  const lockTouchStart = (e: TouchEvent) => { ty0 = e.touches[0] ? e.touches[0].clientY : 0; };
+  const lockTouch = (e: TouchEvent) => {
+    if (e.touches.length > 1) { if (e.cancelable) e.preventDefault(); return; }
+    const sc = (e.target as HTMLElement).closest?.('.bd, .pnl') as HTMLElement | null, dy = (e.touches[0] ? e.touches[0].clientY : ty0) - ty0;
+    const atTop = !sc || sc.scrollTop <= 0, atEnd = !sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
+    if (!sc || (dy > 0 && atTop) || (dy < 0 && atEnd)) { if (e.cancelable) e.preventDefault(); }
+  };
   function lockPage(v: boolean) {
     inerted.forEach(el => setInert(el, false)); inerted = [];
     window.removeEventListener('wheel', lockWheel); window.removeEventListener('keydown', lockKeys);
+    document.removeEventListener('touchstart', lockTouchStart); document.removeEventListener('touchmove', lockTouch);
     if (!v) return;
     const top = host.closest('[data-home-root]');
     if (top) Array.from(top.children).forEach(el => {
@@ -566,6 +586,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
       else Array.from(el.children).forEach(c2 => { if (!c2.contains(host)) { setInert(c2, true); inerted.push(c2); } });
     });
     window.addEventListener('wheel', lockWheel, { passive: false }); window.addEventListener('keydown', lockKeys);
+    document.addEventListener('touchstart', lockTouchStart, { passive: true }); document.addEventListener('touchmove', lockTouch, { passive: false });
   }
   function setLive(v: boolean) {
     liveNow = v; tbar.classList.toggle('live', v); setInert(app, !v); setInert(tbar, !v); host.classList.toggle('live', v);
@@ -703,9 +724,16 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(boot); later(boot, 1500); } else boot();
   let rz = 0;
   const onResize = () => {
-    if (Math.abs(host.clientWidth - vw) < 2 && Math.abs(host.clientHeight - vh) < 120 && mob) return;
+    // The address bar sliding away or a keyboard opening changes the height only: never redo the layout for it (the film uses the small
+    // screen height, and the full-screen demo follows the screen in CSS), and never reset the demo a person is using.
+    if (Math.abs(host.clientWidth - vw) < 2 && (liveNow || (Math.abs(host.clientHeight - vh) < 120 && mob))) return;
     clearTimeout(rz);
-    rz = window.setTimeout(() => { if (booted && !dead) { layout(); if (!tw) Object.assign(cam, CFG[idx]); } }, 150);
+    rz = window.setTimeout(() => {
+      if (!booted || dead) return;
+      const keep = liveNow ? S : null;
+      layout(); if (!tw) Object.assign(cam, CFG[idx]);
+      if (keep) { S = keep; render(); }
+    }, 150);
   };
   window.addEventListener('resize', onResize);
 

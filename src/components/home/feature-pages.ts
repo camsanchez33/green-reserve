@@ -11,9 +11,18 @@ import type { FeatureSlug } from './features';
 
 /** Left, top, right, bottom, in the screenshot's own pixels. */
 export type Region = [number, number, number, number];
-/** One resting place of the camera: a screenshot, the regions the spotlight rings, and where the cursor taps. */
-export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number] };
-export type FilmScene = { h: string; p: string; steps: FilmStep[] };
+/**
+ * What a phone (<= 760px wide) sees instead: tighter regions, so the picture's words come out at about 11 CSS px or more on a 390px
+ * screen (a laptop picture is 2160 pixels wide; a region about 700 wide fills the phone's window), its own cursor spot and its own crop.
+ */
+export type FilmPhone = { regions: Region[]; cursor?: [number, number]; clip?: Region };
+/**
+ * One resting place of the camera: a screenshot, the regions the spotlight rings, and where the cursor taps.
+ * `clip` crops the picture to that rectangle while the step is on (the rest of the screenshot is not shown at all).
+ * `m` is the phone's own regions. `only: 'phone'` is a step only a phone makes (one more close-up of the same scene).
+ */
+export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number]; clip?: Region; m?: FilmPhone; only?: 'phone' };
+export type FilmScene = { h: string; p: string; steps: FilmStep[]; /** The plain version's pictures when they must not be the whole screenshot (cropped stills of it). */ still?: string[] };
 
 /** A small labelled strip below a page's film (the Pro shop page's payment types), plain text labels. */
 export type FeatureStrip = { h: string; items: string[]; note?: string };
@@ -30,7 +39,7 @@ export type FeaturePage = {
   strip?: FeatureStrip;
 };
 
-export type ShotInfo = { device: 'laptop' | 'phone'; alt: string; w: number; h: number };
+export type ShotInfo = { device: 'laptop' | 'phone'; alt: string; w: number; h: number; /** A crop of another screenshot made by scripts/screenshots/film-images.mjs, for the plain version only. */ from?: { shot: string; rect: Region } };
 const L = (alt: string): ShotInfo => ({ device: 'laptop', alt, w: 2160, h: 1350 });
 const P = (alt: string): ShotInfo => ({ device: 'phone', alt, w: 1170, h: 2532 });
 
@@ -65,7 +74,18 @@ export const SHOTS: Record<string, ShotInfo> = {
   'team-1': L("The Team page with the owner, a manager, front desk and a starter"),
   'team-2': L("The Roles tab listing what each role can do"),
   'team-3': L("A staff member’s permissions by area, with areas that move money marked"),
+  // Crops of a screenshot (the plain version shows these, never the whole picture): see PAYMENTS_2_FEE_BAND.
+  'payments-1-crop': { ...P("A golfer’s phone showing the check-in page with the total and a card field"), h: 1080, from: { shot: 'payments-1', rect: [0, 1250, 1170, 2330] } },
+  'payments-2-card': { ...P("The booking page’s card box: a card to hold the spot, and the card field"), h: 585, from: { shot: 'payments-2', rect: [0, 660, 1170, 1245] } },
+  'payments-2-agree': { ...P("The booking page’s agree box, ticked before a golfer books"), h: 330, from: { shot: 'payments-2', rect: [0, 1700, 1170, 2030] } },
+  'pro-shop-4-crop': { ...P("The booking page with the cart choice and range buckets"), h: 560, from: { shot: 'pro-shop-4', rect: [0, 920, 1170, 1480] } },
 };
+
+/**
+ * The booking page's policy text, in payments-2's own pixels: its "$10 fee", "$25 no-show fee" and "$3.00 booking fee ($1.50 per
+ * player)" lines. The film and the plain version never show this band (feature-films-test pins it): fees are on /pricing, word for word.
+ */
+export const PAYMENTS_2_FEE_BAND: [number, number] = [1250, 1700];
 
 /** The last scene of every film. Its button goes to the page's Book a call block. */
 export const CALL = { h: "Book a call.", p: "Pick a time and we will walk through GreenReserve with your own times, rates and members." };
@@ -87,9 +107,16 @@ export const FEATURE_PAGES: FeaturePage[] = [
     slug: 'payments', title: "Payments.", line: "Golfers pay on their phone or at the counter, and card payments go into your own Stripe account.",
     intro: 'payments-4',
     scenes: [
-      { h: "Golfers check in online or at the course.", p: "They pay by card, Apple Pay or Google Pay on their phone, or with cash at the counter if your course takes it.", steps: [st('payments-1', [[128, 1250, 1042, 2290]])] },
-      { h: "Your no-show policy, agreed up front.", p: "Golfers agree to your cancellation policy before they book, and a card is saved when your policy has fees.", steps: [st('payments-2', [[40, 700, 1130, 2020]])] },
-      { h: "Every payment, kept and organized.", p: "Take card or cash at the counter, and every payment is stored and organized by day.", steps: [st('payments-3', [[1195, 4, 2135, 580]], [1662, 396]), st('payments-4', [[455, 185, 2115, 640]])] },
+      { h: "Golfers check in online or at the course.", p: "They pay by card, Apple Pay or Google Pay on their phone, or with cash at the counter if your course takes it.", steps: [{ ...st('payments-1', [[128, 1262, 1042, 2290]]), clip: [0, 1250, 1170, 2330] }], still: ['payments-1-crop'] },
+      { h: "Your no-show policy, agreed up front.", p: "Golfers agree to your cancellation policy before they book, and a card is saved when your policy has fees.", steps: [
+        { ...st('payments-2', [[40, 700, 1130, 1225]]), clip: [0, 660, 1170, 1245] },
+        { ...st('payments-2', [[40, 1715, 1130, 2010]]), clip: [0, 1700, 1170, 2030] },
+      ], still: ['payments-2-card', 'payments-2-agree'] },
+      { h: "Every payment, kept and organized.", p: "Take card or cash at the counter, and every payment is stored and organized by day.", steps: [
+        { ...st('payments-3', [[1195, 4, 2135, 580]], [1662, 396]), m: { regions: [[1230, 250, 1940, 460]], cursor: [1662, 396] } },
+        { ...st('payments-4', [[455, 185, 2115, 640]]), m: { regions: [[480, 200, 1190, 560]] } },
+        { ...st('payments-4', [[1560, 200, 2120, 560]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
@@ -98,45 +125,73 @@ export const FEATURE_PAGES: FeaturePage[] = [
     strip: { h: "Ways to take payment", items: ['Card', 'Apple Pay', 'Google Pay', 'Pay link by text', 'Stripe card reader', 'Cash', 'Pay at the course', 'Member account'],
       note: "Apple Pay and Google Pay show on golfers’ phones that have one set up. Card payments go through your own Stripe account." },
     scenes: [
-      { h: "Sell from one register.", p: "Tap items, add a discount, and take cash, a card reader or a pay link.", steps: [st('pro-shop-1', [[1450, 196, 2108, 900]], [1778, 808])] },
-      { h: "Range balls, sold at booking.", p: "Golfers can add a bucket when they book, if you turn it on, and the same buckets sell at the register.", steps: [st('pro-shop-4', [[50, 975, 1125, 1455]])] },
-      { h: "Manage your inventory.", p: "Set prices, enter what each item cost you, and get an email when stock runs low. Count the cash drawer at close if you want to.", steps: [st('pro-shop-2', [[1490, 920, 2085, 1100]]), st('pro-shop-3', [[474, 440, 1276, 1346]])] },
+      { h: "Sell from one register.", p: "Tap items, add a discount, and take cash, a card reader or a pay link.", steps: [{ ...st('pro-shop-1', [[1450, 196, 2108, 900]], [1778, 808]), m: { regions: [[1470, 300, 2108, 870]], cursor: [1778, 808] } }] },
+      { h: "Range balls, sold at booking.", p: "Golfers can add a bucket when they book, if you turn it on, and the same buckets sell at the register.", steps: [{ ...st('pro-shop-4', [[50, 975, 1125, 1455]]), clip: [0, 920, 1170, 1480] }], still: ['pro-shop-4-crop'] },
+      { h: "Manage your inventory.", p: "Set prices, enter what each item cost you, and get an email when stock runs low. Count the cash drawer at close if you want to.", steps: [
+        { ...st('pro-shop-2', [[1490, 920, 2085, 1100]]), m: { regions: [[1515, 660, 2090, 1090]] } },
+        { ...st('pro-shop-3', [[474, 440, 1276, 1346]]), m: { regions: [[498, 450, 1250, 800]] } },
+      ] },
     ],
   },
   {
     slug: 'memberships', title: "Memberships and log-in.", line: "Your members, their dues and their perks, in one place.",
     intro: 'memberships-1',
     scenes: [
-      { h: "Each membership, its own price and rules.", p: "Name it, set its price, then its rates and how far ahead its members can book.", steps: [st('memberships-1', [[458, 400, 1558, 780]]), st('memberships-new-1', [[576, 240, 1584, 1104]]), st('memberships-new-4', [[576, 24, 1584, 1320]])] },
-      { h: "All your members in one place.", p: "Each member's membership, dues and details, in one list.", steps: [st('memberships-2', [[458, 458, 1558, 1346]])] },
-      { h: "Members get their own log-in.", p: "Members log in on your booking page to see their bookings, book further ahead and get member prices, if your course sets them.", steps: [st('memberships-3', [[40, 340, 1130, 1330]]), st('memberships-4', [[4, 4, 1166, 412], [30, 1600, 1140, 1960]])] },
+      { h: "Each membership, its own price and rules.", p: "Name it, set its price, then its rates and how far ahead its members can book.", steps: [
+        { ...st('memberships-1', [[458, 400, 1558, 780]]), m: { regions: [[520, 470, 1260, 760]] } },
+        { ...st('memberships-new-1', [[576, 240, 1584, 1104]]), m: { regions: [[640, 440, 1380, 760]] } },
+        { ...st('memberships-new-4', [[576, 24, 1584, 1320]]), m: { regions: [[630, 220, 1370, 640]] } },
+      ] },
+      { h: "All your members in one place.", p: "Each member's membership, dues and details, in one list.", steps: [{ ...st('memberships-2', [[458, 458, 1558, 1346]]), m: { regions: [[480, 560, 1180, 1130]] } }] },
+      { h: "Members get their own log-in.", p: "Members log in on your booking page to see their bookings, book further ahead and get member prices, if your course sets them.", steps: [
+        { ...st('memberships-3', [[40, 340, 1130, 1330]]), m: { regions: [[40, 340, 1130, 1040]] } },
+        { ...st('memberships-4', [[4, 4, 1166, 412], [30, 1600, 1140, 1960]]), m: { regions: [[4, 4, 1166, 412]] } },
+        { ...st('memberships-4', [[30, 1600, 1140, 1960]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
     slug: 'events', title: "Events.", line: "Leagues, tournaments and outings, set up step by step, with online sign-up.",
     intro: 'events-1',
     scenes: [
-      { h: "Every event on one page.", p: "Sign-ups, what is owed and what is still to do.", steps: [st('events-1', [[470, 470, 1565, 1000], [1598, 444, 2110, 870]])] },
-      { h: "Set up an event, step by step.", p: "Pick the tee times, set the price per player and what is included, and follow the checklist until it is ready.", steps: [st('events-new-1', [[560, 31, 1600, 1315]]), st('events-new-2', [[560, 31, 1600, 1315]]), st('events-new-4', [[560, 500, 1600, 1340]])] },
-      { h: "Golfers sign up online, or you add them.", p: "Golfers sign up from the event's own page, or you enter the players an organizer sends you.", steps: [st('events-3', [[40, 445, 1130, 1230], [40, 1285, 1130, 2180]])] },
+      { h: "Every event on one page.", p: "Sign-ups, what is owed and what is still to do.", steps: [{ ...st('events-1', [[470, 470, 1565, 1000], [1598, 444, 2110, 870]]), m: { regions: [[480, 560, 1180, 960]] } }] },
+      { h: "Set up an event, step by step.", p: "Pick the tee times, set the price per player and what is included, and follow the checklist until it is ready.", steps: [
+        { ...st('events-new-1', [[560, 31, 1600, 1315]]), m: { regions: [[600, 330, 1250, 780]] } },
+        { ...st('events-new-2', [[560, 31, 1600, 1315]]), m: { regions: [[600, 330, 1250, 850]] } },
+        { ...st('events-new-4', [[560, 500, 1600, 1340]]), m: { regions: [[600, 250, 1240, 800]] } },
+      ] },
+      { h: "Golfers sign up online, or you add them.", p: "Golfers sign up from the event's own page, or you enter the players an organizer sends you.", steps: [
+        { ...st('events-3', [[40, 445, 1130, 1230], [40, 1285, 1130, 2180]]), m: { regions: [[40, 445, 1130, 1230]] } },
+        { ...st('events-3', [[40, 1285, 1130, 2180]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
     slug: 'analytics', title: "Analytics and the AI assistant.", line: "Understand your course: what is working, what is not, and what is coming.",
     intro: 'analytics-1',
     scenes: [
-      { h: "See where you are improving, and where you are not.", p: "Revenue, bookings, rounds and how full the sheet was, each against the period before.", steps: [st('analytics-2', [[455, 100, 2125, 432]])] },
-      { h: "See how golfers book.", p: "How far ahead they book, how big their groups are, and whether they book online, by phone or walk in.", steps: [st('analytics-bookings', [[440, 400, 2130, 1340]])] },
-      { h: "See where you are headed.", p: "The next 30 days of rounds and revenue against the last 30, and which days next week are falling behind.", steps: [st('analytics-1', [[455, 740, 2125, 1346]])] },
-      { h: "A written review every month.", p: "Built only from your own numbers: what went well, what fell short and what to try next.", steps: [st('analytics-2', [[455, 560, 2125, 1346]])] },
+      { h: "See where you are improving, and where you are not.", p: "Revenue, bookings, rounds and how full the sheet was, each against the period before.", steps: [{ ...st('analytics-2', [[455, 100, 2125, 432]]), m: { regions: [[455, 110, 1200, 430]] } }] },
+      { h: "See how golfers book.", p: "How far ahead they book, how big their groups are, and whether they book online, by phone or walk in.", steps: [
+        { ...st('analytics-bookings', [[440, 400, 2130, 1340]]), m: { regions: [[455, 540, 1205, 840]] } },
+        { ...st('analytics-bookings', [[455, 1030, 1215, 1340]]), only: 'phone' as const },
+      ] },
+      { h: "See where you are headed.", p: "The next 30 days of rounds and revenue against the last 30, and which days next week are falling behind.", steps: [
+        { ...st('analytics-1', [[455, 740, 2125, 1346]]), m: { regions: [[455, 760, 1110, 1000]] } },
+        { ...st('analytics-1', [[455, 1030, 1060, 1346]]), only: 'phone' as const },
+        { ...st('analytics-1', [[1560, 1030, 2125, 1346]]), only: 'phone' as const },
+      ] },
+      { h: "A written review every month.", p: "Built only from your own numbers: what went well, what fell short and what to try next.", steps: [
+        { ...st('analytics-2', [[455, 560, 2125, 1346]]), m: { regions: [[455, 600, 1210, 975]] } },
+        { ...st('analytics-2', [[455, 1040, 1210, 1300]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
     slug: 'team', title: "Team and permissions.", line: "A log-in for every person on your staff, with only the access they need.",
     intro: 'team-1',
     scenes: [
-      { h: "A log-in for each person.", p: "Invite your staff and put each one in a role.", steps: [st('team-1', [[455, 235, 1925, 1240]])] },
-      { h: "Manage who sees what.", p: "Set each role's access area by area, from the tee sheet to the money.", steps: [st('team-2', [[455, 335, 1925, 915]])] },
+      { h: "A log-in for each person.", p: "Invite your staff and put each one in a role.", steps: [{ ...st('team-1', [[455, 235, 1925, 1240]]), m: { regions: [[455, 330, 1100, 860]] } }] },
+      { h: "Manage who sees what.", p: "Set each role's access area by area, from the tee sheet to the money.", steps: [{ ...st('team-2', [[455, 335, 1925, 915]]), m: { regions: [[455, 335, 1010, 830]] } }] },
     ],
   },
 ];
@@ -145,5 +200,7 @@ export const featurePage = (slug: string) => FEATURE_PAGES.find(p => p.slug === 
 
 /** The pictures of a scene, once each, in order (the plain version shows these; the film moves between them). */
 export const sceneShots = (sc: FilmScene) => Array.from(new Set(sc.steps.map(s => s.shot)));
+/** The pictures the plain version shows for a scene: its cropped stills when it has them, otherwise its screenshots. */
+export const plainShots = (sc: FilmScene) => sc.still ?? sceneShots(sc);
 /** Every picture a film draws: the first scene's, then each scene's. */
 export const filmShots = (p: FeaturePage) => Array.from(new Set([p.intro, ...p.scenes.flatMap(sceneShots)]));

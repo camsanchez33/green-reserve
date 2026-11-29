@@ -1,10 +1,10 @@
 import ProductShot from './ProductShot';
-import { SHOTS, sceneShots, type FeaturePage } from './feature-pages';
+import { SHOTS, plainShots, type FeaturePage } from './feature-pages';
 import s from '@/app/home.module.css';
 
 // Feature films (Cam 2026-11-29): the plain version of a film, for reduced motion, no script and search engines: the title and
 // line, then each scene as a section with its heading, sentence and screenshot(s), as the feature pages were before. It is in the
-// server's HTML always; film-base.css shows it instead of the film when the visitor asked for less motion. The page's Book a
+// server's HTML always (a scene whose screenshot shows the booking page's policy text shows cropped stills of it instead); film-base.css shows it instead of the film when the visitor asked for less motion. The page's Book a
 // call block (HomeCloser) follows it. A server component.
 export default function FilmStatic({ page }: { page: FeaturePage }) {
   return (
@@ -21,8 +21,8 @@ export default function FilmStatic({ page }: { page: FeaturePage }) {
               <p>{sc.p}</p>
             </div>
             <div className={s.fsecMedia} style={{ flexDirection: 'column', alignItems: 'center', gap: 24 }}>
-              {sceneShots(sc).map(shot => (
-                <ProductShot key={shot} shot={`features/${shot}`} device={SHOTS[shot].device} alt={SHOTS[shot].alt} />
+              {plainShots(sc).map(shot => (
+                <ProductShot key={shot} shot={`features/${shot}`} device={SHOTS[shot].device} alt={SHOTS[shot].alt} height={SHOTS[shot].from ? SHOTS[shot].h : undefined} />
               ))}
             </div>
           </div>
