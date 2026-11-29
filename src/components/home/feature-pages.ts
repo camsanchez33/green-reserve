@@ -24,18 +24,18 @@ export type FeaturePage = { slug: FeatureSlug; title: string; line: string; sect
 
 export const FEATURE_PAGES: FeaturePage[] = [
   {
-    slug: 'tee-sheet', title: "Tee sheet and online booking.", line: "One sheet for every booking, and golfers book online without calling the shop.",
+    slug: 'tee-sheet', title: "Tee sheet and online booking.", line: "One sheet for every booking, and an easy way for golfers to book online.",
     tryIt: true,
     sections: [
       { h: "Every booking on one sheet.", p: ["Online, phone and walk-ins in one place, with who has checked in and who has paid at a glance."], media: { device: 'laptop', shot: 'tee-sheet-1', alt: "The tee sheet for Tuesday with the day’s numbers along the top and groups by tee time" } },
       { h: "Golfers book online, any time.", p: ["They pick a day, players and holes, and see only the times that fit. Link it from your own website."], media: { device: 'phone', shot: 'tee-sheet-2', alt: "The golfer booking page listing morning tee times with prices" } },
-      { h: "Check groups in from the tee sheet.", p: ["Open a group, check them in, and the sheet updates for everyone at the counter."], media: { device: 'laptop', shot: 'payments-3', alt: "A group opened on the tee sheet with its players, price and Check in button" } },
+      { h: "Check groups in from the tee sheet.", p: ["Open a group and check them in, right from the sheet."], media: { device: 'laptop', shot: 'payments-3', alt: "A group opened on the tee sheet with its players, price and Check in button" } },
     ],
   },
   {
     slug: 'payments', title: "Payments.", line: "Golfers pay on their phone or at the counter, and card payments go into your own Stripe account.",
     sections: [
-      { h: "Paid before they tee off.", p: ["Text the group a pay link and each golfer pays on their own phone, by card, Apple Pay or Google Pay."], media: { device: 'phone', shot: 'payments-1', alt: "A golfer’s phone showing the check-in page with the itemized total and a card field" } },
+      { h: "Golfers pay before they tee off.", p: ["Text the group a pay link and each golfer pays on their own phone, by card, Apple Pay or Google Pay."], media: { device: 'phone', shot: 'payments-1', alt: "A golfer’s phone showing the check-in page with the itemized total and a card field" } },
       { h: "Your no-show policy, agreed up front.", p: ["Golfers agree to your cancellation policy before they book, and a card is saved when your policy has fees."], media: { device: 'phone', shot: 'payments-2', alt: "The booking page with range balls, the total, the course’s cancellation policy and the agree box" } },
       { h: "Every payment in one place.", p: ["Card reader, cash or pay link at the counter, and every payment listed by day."], link: { href: "/pricing", label: "What GreenReserve costs" }, media: { device: 'laptop', shot: 'payments-4', alt: "The Revenue page listing today’s payments" } },
     ],
@@ -45,7 +45,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     sections: [
       { h: "Sell from one register.", p: ["Tap items, add a discount, and take cash, a card reader or a pay link."], media: { device: 'laptop', shot: 'pro-shop-1', alt: "The pro shop register with item tiles and a sale of a large range bucket and a hot dog" } },
       { h: "Know when to reorder.", p: ["Set a number and get an email when an item runs low."], media: { device: 'laptop', shot: 'pro-shop-2', alt: "The Stock tab listing items with how many are in stock, and one item open to add stock" } },
-      { h: "A drawer that balances.", p: ["Count the drawer at close and see right away if it is over or short."], media: { device: 'laptop', shot: 'pro-shop-3', alt: "The Close out tab with the drawer count and what should be in the drawer" } },
+      { h: "Over or short, at a glance.", p: ["Count the drawer at close and see right away if it is over or short."], media: { device: 'laptop', shot: 'pro-shop-3', alt: "The Close out tab with the drawer count and what should be in the drawer" } },
     ],
     strip: { h: "Ways to take payment", items: ['Card', 'Apple Pay', 'Google Pay', 'Pay link by text', 'Stripe card reader', 'Cash', 'Pay at the course', 'Member account'],
       note: "Apple Pay and Google Pay show on golfers’ phones that have one set up. Card payments go through your own Stripe account." },
@@ -79,7 +79,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     sections: [
       { h: "A log-in for each person.", p: ["Invite your staff and put each one in a role."], media: { device: 'laptop', shot: 'team-1', alt: "The Team page with the owner, a manager, front desk and a starter" } },
       { h: "Set what each role can do.", p: ["Access area by area, from the tee sheet to the money."], media: { device: 'laptop', shot: 'team-2', alt: "The Roles tab listing what each role can do" } },
-      { h: "Money stays protected.", p: ["Areas that move money are marked, and giving one out asks you to confirm."], media: { device: 'laptop', shot: 'team-3', alt: "A staff member’s permissions by area, with areas that move money marked" } },
+      { h: "Money areas need your OK.", p: ["Areas that move money are marked, and giving one out asks you to confirm."], media: { device: 'laptop', shot: 'team-3', alt: "A staff member’s permissions by area, with areas that move money marked" } },
     ],
   },
 ];
