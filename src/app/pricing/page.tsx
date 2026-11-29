@@ -9,7 +9,7 @@ import s from '@/app/home.module.css';
 // page's old cost list. Every money sentence is word for word from legal/LQ-2_FEE_COPY.md's allowed lists; banned
 // phrases stay out. The page lists ALL of GreenReserve's current fees: the pro-shop line shows only once an Operator
 // Agreement version that names it is in effect (SHOP-FEE-1), re-checked hourly.
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 const DESCRIPTION = 'Free for your course. A small fee is added to what golfers pay, and payments run through your own Stripe account.';
 export const metadata: Metadata = {
