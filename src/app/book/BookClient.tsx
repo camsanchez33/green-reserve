@@ -291,7 +291,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
     return (
       <LookShell course={course} courseSlug={courseSlug} brand>
         {/* UI-KIT-4 signature moment: the check draws in once on arrival (decoration only; CSS in golfer.module.css). */}
-        <svg className={g.sigCheck} width="56" height="56" viewBox="0 0 48 48" aria-hidden="true"><circle className={g.sigRing} cx="24" cy="24" r="21" pathLength="100" /><path className={g.sigTick} d="M14 25l7 7 13-15" pathLength="100" /></svg>
+        <svg className={g.sigCheck} width="72" height="72" viewBox="0 0 48 48" aria-hidden="true"><circle className={g.sigRing} cx="24" cy="24" r="21" pathLength="100" /><path className={g.sigTick} d="M14 25l7 7 13-15" pathLength="100" /></svg>
         <h2 ref={confRef} tabIndex={-1}>You&apos;re all set</h2>
         <p className={g.lede}>
           {confirmedData.noCard

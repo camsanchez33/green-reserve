@@ -20,7 +20,7 @@ export function useJustCheckedIn(slots: { bookings?: { id: string; status: strin
     if (!flipped.length) return;
     setLit(old => new Set([...old, ...flipped]));
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setLit(new Set()), 1800);
+    timer.current = setTimeout(() => setLit(new Set()), 2200);
   }, [slots]);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   return lit;
