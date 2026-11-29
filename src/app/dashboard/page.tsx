@@ -1278,7 +1278,7 @@ function DashboardPageInner() {
                   </button>
                 )}
                 {pageApprovalStatus === 'changes_requested' ? (
-                  <span className="text-xs text-warn font-medium">Changes requested</span>
+                  <span className="text-[13px] text-warn font-medium">Changes requested</span>
                 ) : (
                   <button onClick={() => setShowChangesModal(true)}
                     className="text-xs font-medium text-ink-soft bg-white border border-line hover:border-line-strong px-3 py-1.5 rounded-md transition-colors">
@@ -1775,10 +1775,10 @@ function DashboardPageInner() {
               <button onClick={() => setFrostOpen(false)} disabled={frostBusy || wxBusy} className="text-ink-muted hover:text-ink disabled:opacity-40" aria-label="Close"><X className="w-5 h-5"/></button>
             </div>
             {!frostResult && !wxResult && wxTabs.length > 1 && (
-              <div role="tablist" aria-label="What do you need to do?" className="grid grid-cols-2 gap-1 p-1 bg-paper rounded-md mb-4">
+              <div role="tablist" aria-label="What do you need to do?" className="grid grid-cols-2 gap-1 border-b border-line mb-4">
                 {wxTabs.map(([k, l]) => (
                   <button key={k} role="tab" aria-selected={wxMode === k} disabled={frostBusy || wxBusy} onClick={() => setWxMode(k)}
-                    className={'py-1.5 rounded-md text-[13px] font-semibold transition-colors ' + (wxMode === k ? 'bg-white text-ink shadow-card' : 'text-ink-muted hover:text-ink')}>{l}</button>
+                    className={'py-2.5 -mb-px border-b-2 text-[13px] font-medium transition-colors ' + (wxMode === k ? 'text-ink border-[var(--op-focus,var(--color-pine))]' : 'text-ink-muted border-transparent hover:text-ink')}>{l}</button>
                 ))}
               </div>
             )}

@@ -88,7 +88,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
             <Kv label="Cash from the register" value={usd2(p.cashCents)} />
             <Kv total label="Paid out" value={paidOut === null ? '—' : usd2(paidOut)} />
             {gap !== null && (gap === 0
-              ? <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-semibold text-ok"><span className="w-4 h-4 inline-grid [&>svg]:w-4 [&>svg]:h-4">{Icon.check}</span>Matches net revenue after fees</div>
+              ? <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-medium text-ok"><span className="w-4 h-4 inline-grid [&>svg]:w-4 [&>svg]:h-4">{Icon.check}</span>Matches net revenue after fees</div>
               : <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-semibold text-bad"><Dot tone="bad" />{usd2(Math.abs(gap))} {gap < 0 ? 'less' : 'more'} than net revenue after fees</div>)}
           </div>
         )}

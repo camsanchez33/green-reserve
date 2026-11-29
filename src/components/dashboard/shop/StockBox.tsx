@@ -88,10 +88,10 @@ export function StockBox({ item, reorderAt, lastCostCents, canCost, onDone }: {
       </div>
       {counted && count! < 0 && <p className="text-[12.5px] text-warn mb-1">Sold {Math.abs(count!)} more than you had. Fix it under Current inventory.</p>}
 
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] bg-page mt-2 mb-1" role="tablist" aria-label="Stock">
+      <div className="grid grid-cols-2 gap-1 border-b border-line mt-2 mb-1" role="tablist" aria-label="Stock">
         {(['in', 'count'] as const).map(k => (
           <button key={k} type="button" role="tab" aria-selected={mode === k} disabled={k === 'in' && !counted} onClick={() => { setMode(k); setError(''); }}
-            className={'min-h-[34px] rounded-[8px] text-[13px] disabled:opacity-40 ' + (mode === k ? 'bg-white text-ink font-semibold' : 'text-ink-soft hover:text-ink')}>{k === 'in' ? 'New stock' : 'Current inventory'}</button>
+            className={'min-h-[42px] -mb-px border-b-2 text-[13px] font-medium disabled:opacity-40 ' + (mode === k ? 'text-ink border-[var(--op-focus,var(--color-pine))]' : 'text-ink-soft border-transparent hover:text-ink')}>{k === 'in' ? 'New stock' : 'Current inventory'}</button>
         ))}
       </div>
       {mode === 'in' ? (

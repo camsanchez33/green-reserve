@@ -558,7 +558,7 @@ export default function ShopPage() {
                             {/* POS-6 (Cam 2026-11-09): "in sale" is how many are on this ticket; the stock is its own line, never beside the price. */}
                             <span className="flex items-start justify-between gap-2 px-3 pt-3">
                               <span className="text-[14px] font-medium text-ink leading-snug">{it.name}</span>
-                              {n ? <span className="shrink-0 text-[12px] font-bold text-ok tabular-nums whitespace-nowrap">{n} in sale</span> : null}
+                              {n ? <span className="shrink-0 text-[12px] font-medium text-ok tabular-nums whitespace-nowrap">{n} in sale</span> : null}
                             </span>
                             <span className="mt-auto px-3 pt-1 pb-3 tabular-nums">
                               <b className="block text-[15px] font-semibold text-ink">{usd(it.priceCents)}</b>

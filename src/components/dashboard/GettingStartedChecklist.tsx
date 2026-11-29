@@ -123,7 +123,7 @@ export default function GettingStartedChecklist({
         className="w-full flex items-center justify-between bg-white rounded-lg shadow-card px-4 py-2.5 mb-4 text-left hover:border-line-strong transition-colors"
       >
         <span className="flex items-center gap-2 text-sm text-ink">
-          {allDone ? <StatusDot status="ok" /> : <span className="w-2 h-2 rounded-full bg-warn" aria-hidden="true"/>}
+          {allDone ? <StatusDot status="ok" /> : <StatusDot status="warn" />}
           {allDone ? `Getting started — ${doneCount} of ${steps.length} done` : `Finish setting up — ${doneCount} of ${steps.length} done`}
         </span>
         <ChevronDown className="w-4 h-4 text-ink-muted"/>
@@ -158,7 +158,7 @@ export default function GettingStartedChecklist({
                     View your page
                   </button>
                   {pageApprovalStatus === 'changes_requested' ? (
-                    <span className="text-xs text-warn font-medium">Changes requested — we’ll follow up</span>
+                    <span className="text-[13px] text-warn font-medium">Changes requested — we’ll follow up</span>
                   ) : (
                     <button onClick={onRequestChanges} className="text-xs text-ink-muted hover:text-ink transition-colors">Request changes</button>
                   )}

@@ -166,8 +166,8 @@ export default function GolferMessageModal({ date, onClose }: { date: string; on
               <div className="mb-4">
                 <div className="flex items-center gap-3 mb-1.5 text-[12.5px]">
                   <span className="text-ink-muted">What they get</span>
-                  {via !== 'text' && <button type="button" onClick={() => setShow('email')} aria-pressed={show === 'email'} className={'font-medium border-b-2 ' + (show === 'email' ? 'text-ink border-pine' : 'text-ink-muted border-transparent hover:text-ink')}>Email</button>}
-                  {via !== 'email' && <button type="button" onClick={() => setShow('text')} aria-pressed={show === 'text'} className={'font-medium border-b-2 ' + (show === 'text' ? 'text-ink border-pine' : 'text-ink-muted border-transparent hover:text-ink')}>Text</button>}
+                  {via !== 'text' && <button type="button" onClick={() => setShow('email')} aria-pressed={show === 'email'} className={'font-medium border-b-2 ' + (show === 'email' ? 'text-ink border-[var(--op-focus,var(--color-pine))]' : 'text-ink-muted border-transparent hover:text-ink')}>Email</button>}
+                  {via !== 'email' && <button type="button" onClick={() => setShow('text')} aria-pressed={show === 'text'} className={'font-medium border-b-2 ' + (show === 'text' ? 'text-ink border-[var(--op-focus,var(--color-pine))]' : 'text-ink-muted border-transparent hover:text-ink')}>Text</button>}
                 </div>
                 {show === 'email' && via !== 'text' ? (
                   <div className="rounded-md bg-paper/70 overflow-hidden op-keep-light">

@@ -19,6 +19,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { toast } from '@/components/dashboard/Toast';
 import { Card } from '@/components/ui/Card';
+import { StatusDot } from '@/components/ui/StatusDot';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { LastMinuteDeals } from '@/components/dashboard/LastMinuteDeals';
 import { BookableRounds, type NineRow, type PageRound, type Rules, type CourseRules } from '@/components/dashboard/schedule/BookableRounds';
@@ -257,7 +258,7 @@ export default function SchedulesPage() {
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (
             <div className="sticky bottom-20 md:bottom-3.5 z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink">
-              <span className="w-1.5 h-1.5 rounded-full bg-warn shrink-0" aria-hidden="true" />
+              <StatusDot status="warn" />
               <span>You have unsaved changes</span>
               <span className="flex-1" />
               <button type="button" onClick={() => setPlan(saved ? JSON.parse(saved) : plan)} disabled={!saved} className={LINK}>Undo</button>

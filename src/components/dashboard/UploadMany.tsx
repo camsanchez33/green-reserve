@@ -126,7 +126,7 @@ export function UploadMany({ onAdd, canCost = false }: { onAdd: (rows: Sent[]) =
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink">
         <span><b className="tabular-nums">{ready.length}</b> ready</span>
-        {rows.length > ready.length && <span className="text-warn">{rows.length - ready.length} need a price</span>}
+        {rows.length > ready.length && <span className="font-medium text-warn">{rows.length - ready.length} need a price</span>}
         {(flagged.length > 0 || checkKeys) && <button type="button" onClick={() => setCheckKeys(k => (k ? null : new Set(flagged.map(r => r.key))))} aria-pressed={!!checkKeys} className="text-pine font-medium hover:underline underline-offset-4">{checkKeys ? 'Show all rows' : `${flagged.length} to check`}</button>}
         <button type="button" onClick={() => { setRows(null); setProblems([]); setError(''); }} className="ml-auto text-ink-soft hover:text-ink">Start over</button>
       </div>
