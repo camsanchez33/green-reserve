@@ -945,7 +945,7 @@ function InquiryDetailInner() {
               )}
               {inq.status === 'live' && inq.builtCourseId && (
                 <button onClick={() => router.push('/admin/courses/' + inq.builtCourseId)}
-                  className="flex items-center gap-1.5 text-xs font-medium text-pine hover:text-pine-hover bg-pine/5 hover:bg-pine/10 border border-pine/20 px-3 py-2 rounded-md transition-colors">
+                  className="flex items-center gap-1.5 text-xs font-medium text-ink hover:text-ink border border-line-strong hover:bg-ink/10 px-3 py-2 rounded-md transition-colors">
                   Manage course <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -1456,7 +1456,7 @@ function InquiryDetailInner() {
             {(['lead', 'sheet', 'notes', 'activity'] as const).map(t => (
               <button key={t} onClick={() => pickTab(t)}
                 className={'px-4 py-3 text-sm font-medium border-b-2 transition-colors ' + (
-                  activeTab === t ? 'border-pine text-pine' : 'border-transparent text-ink-muted hover:text-ink'
+                  activeTab === t ? 'border-[var(--op-focus)] text-ink' : 'border-transparent text-ink-muted hover:text-ink'
                 )}>
                 {TAB_LABEL[t]}
               </button>

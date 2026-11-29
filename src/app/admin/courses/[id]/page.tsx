@@ -133,7 +133,7 @@ export default function CourseDetailPage() {
                   else if (confirm(`Set "${c.name}" live? Golfers will be able to book immediately.`)) toggleActive(true);
                 }}
                 disabled={liveToggleBusy}
-                className={'hidden min-[1200px]:flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ' + (c.active ? 'bg-bad/5 text-bad border-bad/20 hover:bg-bad/10' : 'bg-ok/5 text-ok border-ok/20 hover:bg-ok/10')}
+                className={'hidden min-[1200px]:flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ' + (c.active ? 'text-bad border-bad/30 hover:bg-bad/10' : 'text-ok border-ok/30 hover:bg-ok/10')}
               >
                 
                 {liveToggleBusy ? 'Working…' : c.active ? 'Take offline' : 'Set live'}
@@ -273,7 +273,7 @@ export default function CourseDetailPage() {
                   <button
                     key={t.key} role="tab" aria-selected={tab === t.key}
                     onClick={() => selectTab(t.key)}
-                    className={'flex items-center gap-1.5 pb-3 text-[14px] whitespace-nowrap border-b-2 transition-colors ' + (tab === t.key ? 'border-fairway text-ink font-semibold' : 'border-transparent text-ink-muted hover:text-ink')}
+                    className={'flex items-center gap-1.5 pb-3 text-[14px] whitespace-nowrap border-b-2 transition-colors ' + (tab === t.key ? 'border-[var(--op-focus)] text-ink' : 'border-transparent text-ink-muted hover:text-ink')}
                   >
                     {problems[t.key] && <StatusDot status={t.key === 'money' ? 'bad' : 'warn'} />}
                     {t.label}
@@ -298,7 +298,7 @@ export default function CourseDetailPage() {
             </div>
             <button
               onClick={restoreCourse}
-              className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-ok/10 text-ok border border-ok/20 hover:bg-ok/20 transition-colors"
+              className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-ok border border-ok/30 hover:bg-ok/10 transition-colors"
             >
               Restore
             </button>

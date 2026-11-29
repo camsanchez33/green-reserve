@@ -80,7 +80,7 @@ export function OperateTab() {
                           <button
                             onClick={() => blockSlot(slot.id, slot.status !== 'blocked')}
                             disabled={busy}
-                            className={'text-xs px-2.5 py-1 rounded-md flex items-center gap-1 border transition-colors disabled:opacity-50 ' + (slot.status === 'blocked' ? 'border-ok/20 text-ok bg-ok/5 hover:bg-ok/10' : 'border-bad/20 text-bad bg-bad/5 hover:bg-bad/10')}
+                            className={'text-xs px-2.5 py-1 rounded-md flex items-center gap-1 border transition-colors disabled:opacity-50 ' + (slot.status === 'blocked' ? 'border-ok/30 text-ok hover:bg-ok/10' : 'border-bad/30 text-bad hover:bg-bad/10')}
                           >
                             {busy ? 'Working…' : slot.status === 'blocked' ? 'Unblock' : 'Block'}
                           </button>

@@ -33,8 +33,10 @@ td.n { white-space: nowrap; }
 @media (max-width: 640px) { .hideS { display: none; } .dir th, .dir td { padding: 10px 8px; } .rows em { min-width: 0; } }
 
 .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.st i { width: 7px; height: 7px; border-radius: 50%; background: var(--g-muted); flex: none; }
-.live i { background: var(--g-up); } .onboarding i { background: var(--g-brand); } .risk i { background: var(--g-warn); } .offline i { background: var(--g-down); }
+/* UI-KIT-4: a status is the word in its colour (no dot). The <i> stays in the markup and is simply not drawn. */
+.st { color: var(--g-ink-soft); font-size: 13px; }
+.st i { display: none; }
+.live { color: var(--g-up); } .onboarding { color: var(--g-ink-soft); } .risk { color: var(--g-warn); } .offline { color: var(--g-down); }
 .test { display: inline-block; margin-left: 6px; font-size: 11.5px; font-weight: 600; color: var(--g-warn); }
 
 .prof { scroll-margin-top: calc(var(--admin-topbar-h) + 12px); padding: 20px; display: flex; flex-direction: column; gap: 16px; position: sticky; top: calc(var(--admin-topbar-h) + 12px); min-width: 0; }
@@ -47,7 +49,7 @@ td.n { white-space: nowrap; }
 .ph p { margin: 4px 0 0; font-size: 12.5px; color: var(--g-muted); }
 /* ADMIN FORMAT 6: links to elsewhere are small pills at the top of the panel. */
 .plinks { display: flex; gap: 6px; flex-wrap: wrap; }
-.plink { font: inherit; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--g-ink); background: var(--g-hover); border: 1px solid var(--g-line); border-radius: 999px; padding: 5px 11px; white-space: nowrap; text-decoration: none; }
+.plink { font: inherit; cursor: pointer; font-size: 12.5px; padding: 5px 11px; white-space: nowrap; text-decoration: none; border: 1px solid color-mix(in srgb, var(--g-ink) 28%, transparent); background: transparent; color: var(--g-ink); border-radius: 8px; font-weight: 500; transition: background-color var(--t-tap) var(--ease), border-color var(--t-tap) var(--ease); }
 .plink:hover { background: var(--g-active); }
 
 /* ADMIN FORMAT 4: no boxes inside a card — plain rows divided by hairlines. */
