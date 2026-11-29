@@ -330,7 +330,7 @@
 .scTot th { font-weight: 600; }
 .scTot td { font-size: 22px; }
 
-.closer { background: var(--sage2); padding-block: var(--sec); }
+.closer { background: var(--sage2); padding-block: var(--sec); scroll-margin-top: 64px; }
 .closerIn { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 40px; align-items: start; }
 .closer h2 { font-size: clamp(30px, 3.8vw, 40px); line-height: 1.08; color: var(--forest); }
 .closerIn > div > p { margin: 14px 0 0; color: var(--muted2); font-size: 16px; max-width: 62ch; }
@@ -484,12 +484,16 @@
 .mhSheetLinks { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; }
 .mhSolid { position: sticky; top: 0; background: #FAFAF7; border-bottom: 1px solid var(--line); color: var(--ink); }
 .mhSolid .btn { background: var(--forest); color: #fff !important; }
+.mhDark { position: sticky; top: 0; background: #050606; color: #F5F2E8; }
+.mhDark .btn { background: var(--cream); color: var(--forest) !important; }
 .mhOverlay { position: absolute; top: 0; left: 0; right: 0; color: #F5F2E8; }
 .mh :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @media (min-width: 721px) { .mhSheet { display: none !important; } }
 @media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 22px; } }
 
 /* Home reveals the slim header only once the hero has scrolled away. */
+/* A feature page's header is fixed over the top of its film, near-black while the film is on screen, the plain bar after. */
+.mhFilm { position: fixed; top: 0; left: 0; right: 0; z-index: 40; }
 .mhReveal { position: fixed; top: 0; left: 0; right: 0; z-index: 40; transition: transform .25s ease, visibility 0s linear 0s; }
 .mhReveal[data-show="no"] { transform: translateY(-100%); visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; }
 @media (prefers-reduced-motion: reduce) { .mhReveal, .mhReveal[data-show="no"] { transition: none; } }
