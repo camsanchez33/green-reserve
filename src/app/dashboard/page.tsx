@@ -997,7 +997,7 @@ function DashboardPageInner() {
               ? <><StatusDot status="bad" /><span>No-show</span></>
               : declined
                 ? <><StatusDot status="bad" /><span>Card declined<span className="text-ink-muted"> · {b.checkInFailReason}</span></span></>
-                : <><StatusDot {...statusDot(bStatus.tone)} /><span className={b.status === 'completed' ? 'sig-in' + (justCheckedIn.has(b.id) ? ' sig-turn' : '') : undefined}>{b.paymentStatus === 'on_account' && b.accountName ? `Checked In · on ${b.accountName}’s account` : bStatus.label}{partlyPlayed && <span className="text-ink-muted"> · {b.checkedInPlayers} of {b.players} played</span>}</span></>}
+                : <><StatusDot {...statusDot(bStatus.tone)} /><span className={b.status === 'completed' ? ((teedOff ? '' : 'sig-in') + (justCheckedIn.has(b.id) ? ' sig-turn' : '')).trim() || undefined : undefined}>{b.paymentStatus === 'on_account' && b.accountName ? `Checked In · on ${b.accountName}’s account` : bStatus.label}{partlyPlayed && <span className="text-ink-muted"> · {b.checkedInPlayers} of {b.players} played</span>}</span></>}
           </p>
         )}
 

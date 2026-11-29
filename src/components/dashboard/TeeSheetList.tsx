@@ -58,7 +58,7 @@ export default function TeeSheetList({ slots, litIds, isPast, selectedId, showMo
             <span className="min-w-0">
               <span className={'inline-flex max-w-full items-center gap-1.5 rounded-[5px] px-2 py-1 ' + FILL[t] + ' ' + EDGE[t]}>
                 <span className={'truncate ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{g.golferName}</span>
-                {tags.map(x => <span key={x} className={'shrink-0 text-[11px] font-semibold ' + (x === 'In' ? 'sig-in' + (litIds?.has(g.id) ? ' sig-turn' : '') : 'text-ink')}>{x}</span>)}
+                {tags.map(x => <span key={x} className={'shrink-0 text-[11px] font-semibold ' + (x === 'In' ? (isPast(s) ? 'text-ink' : 'sig-in') + (litIds?.has(g.id) ? ' sig-turn' : '') : 'text-ink')}>{x}</span>)}
               </span>
               <span className="sm:hidden block truncate pt-0.5 text-[12px] text-ink-soft">{[`${g.players} ${g.players === 1 ? 'player' : 'players'}`, playing, how, rate].filter(Boolean).join(' · ')}</span>
             </span>
