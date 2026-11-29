@@ -110,7 +110,7 @@ export function unfilledWithoutMoney<U extends { rows: { lostCents: number }[]; 
 /**
  * Keys that carry money without ending in "Cents": a bare amount, cents per spot offered, the share of expected money
  * not collected, the share of the posted rate paid, golfers ranked by what they spent, unsold hours and days ranked by
- * their value, the ledger block — and how many groups paid, didn't, were refunded or owe a fee, card holds, shop and
+ * their value, the ledger block — and how many groups didn't pay, are late, were refunded or owe a fee, card holds, shop and
  * event payments: the same counts /api/operator/sheet-money and Home keep behind money.payments.
  */
 const MONEY_LIST = ['cents', 'earnedPerSpot', 'gapPct', 'ofPostedPct', 'topBySpend', 'worstHours', 'worstDays', 'ledger',
@@ -121,8 +121,8 @@ export const isMoneyKey = (k: string) => k.endsWith('Cents') || MONEY_KEYS.has(k
 /** A value with every money key taken out, at any depth (arrays included). */
 export type WithoutMoney<T> = T extends Date ? T : T extends readonly (infer E)[] ? WithoutMoney<E>[]
   : T extends object ? { [K in keyof T as K extends MoneyKey ? never : K]: WithoutMoney<T[K]> } : T;
-// Fails closed: anything but a Date is walked as a plain object (a Map or class instance comes out as its own fields, as
-// JSON would send it), so nothing passes through unchecked.
+// Fails closed: anything but a Date is walked as a plain object (a Map or class instance comes out as its own enumerable
+// fields), so nothing passes through unchecked.
 function stripMoney(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stripMoney);
   if (!v || typeof v !== 'object' || v instanceof Date) return v;

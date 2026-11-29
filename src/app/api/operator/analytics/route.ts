@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   // Analytics page (Cam 2026-11-17, through Build): money only with money.payments (the Revenue
   // page's gate) — for a login without it, every money figure is left out at every depth (lib/analytics-page
   // analyticsWithoutMoney): the ledger, revenue's money, headline and compare, unsold value, no-show and cancellation
-  // value, golfers' spend, and the paid / not paid / refunded group counts sheet-money also keeps back. Other counts
+  // value, golfers' spend, and the not paid / late / refunded group counts sheet-money also keeps back. Other counts
   // and rates stay. The page hides; this is the control.
   const money = can(session, 'money.payments');
   const head = headline(current);
