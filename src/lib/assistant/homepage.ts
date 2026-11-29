@@ -1,14 +1,15 @@
 // ASSIST-5 (Cam 2026-11-24; mockup lanes/build/ai-assistant-mockup.html "Homepage bot"): the question bot on
 // greenreserve.app. It answers what GreenReserve is and does ONLY from the approved site copy already in code — the
 // homepage FAQ, the seven features and their pages (copied from the approved mockups word for word) — plus the
-// allowed fee sentences in legal/LQ-2_FEE_COPY.md. No tools, no account data, no course data. It can't help with a
+// /pricing fee sentences (legal/LQ-2_FEE_COPY.md), which only the server writes. No tools, no account data, no course data. It can't help with a
 // booking (that is the golfer's course) and offers "Book a call" for anything else.
 import { HOME_FAQ } from '../faq';
 import { FEATURE_GROUPS } from '../../components/home/features';
-import { FEATURE_PAGES, paymentsCostLines } from '../../components/home/feature-pages';
+import { FEATURE_PAGES, type FeaturePage } from '../../components/home/feature-pages';
+import { pricingCostLines } from '../../components/home/pricing-lines';
 
 /** legal/LQ-2_FEE_COPY.md "Allowed, true sentences" this bot can show, verbatim (the shop sentence comes from
- *  paymentsCostLines once Agreement v2026-12 is in effect). */
+ *  pricingCostLines once Agreement v2026-12 is in effect). */
 export const LQ2_FEE_SENTENCES = [
   'Golfers pay $1.50 per player on each online booking, added to your price.',
   'Your green fee and our fee are collected in one card payment to your own Stripe account; our $1.50 per player is then passed to GreenReserve.',
@@ -24,12 +25,20 @@ export const HOMEPAGE_BOOKING = "I can't help with a tee time. Please contact yo
 /** The model never writes fee or cost wording: it answers with this and the server shows homepageFees(). */
 export const FEES_MARKER = '[[FEES]]';
 
-/** Every fee GreenReserve charges, exactly as the Payments page lists them (one source: paymentsCostLines). */
+/** Every fee GreenReserve charges, exactly as /pricing lists them (one source: components/home/pricing-lines). */
 export function homepageFees(shopFee: boolean): string {
-  return ['No setup fee, no monthly fee, no commission on your green fees.', ...paymentsCostLines(shopFee)].join('\n');
+  return pricingCostLines(shopFee).join('\n');
 }
 
 const strip = (v: string) => v.replace(/[<>]/g, '');
+
+/** A feature page's text, in page order: line, then each section's heading, paragraphs and bullets, then its strip.
+ *  Feature pages carry no fee wording (that is on /pricing); links are left out (the bot never links). */
+const pageText = (p: FeaturePage): string[] => [
+  p.line,
+  ...p.sections.flatMap(sec => [sec.h, ...sec.p, ...(sec.bullets ?? [])]),
+  ...(p.strip ? [p.strip.h, `${p.strip.items.join(', ')}.`, ...(p.strip.note ? [p.strip.note] : [])] : []),
+];
 
 /** The approved copy, built once from the constants: same bytes every request, so the whole prompt caches. Fee
  *  wording is NOT in it: fee questions are answered by the server (homepageFees). */
@@ -39,8 +48,7 @@ export const SITE_COPY = [
   ...HOME_FAQ.filter(f => !/cost/i.test(f.q)).map(f => `Q: ${strip(f.q)}\nA: ${strip(f.a)}`),
   '## What GreenReserve does',
   ...FEATURE_GROUPS.flatMap(g => g.items.map(f => `- ${strip(f.title)}: ${strip(f.line)}`)),
-  // The Payments page's cost section is left out: fee wording only ever comes from the server (homepageFees).
-  ...FEATURE_PAGES.flatMap(p => [`## ${strip(p.title)}`, strip(p.line), ...p.sections.filter(s => s.media.device !== 'costs').flatMap(s => [`${strip(s.h)} ${s.p.map(strip).join(' ')}`])]),
+  ...FEATURE_PAGES.flatMap(p => [`## ${strip(p.title)}`, ...pageText(p).map(strip)]),
   '</site_copy>',
 ].join('\n');
 
@@ -71,7 +79,7 @@ const sentencesOf = (v: string) => v.split(/(?<=[.!?])\s+/).map(norm).filter(Boo
 const APPROVED_SENTENCES = new Set<string>([
   ...HOME_FAQ.filter(f => !/cost/i.test(f.q)).flatMap(f => sentencesOf(f.a)),
   ...FEATURE_GROUPS.flatMap(g => g.items.flatMap(f => sentencesOf(f.line))),
-  ...FEATURE_PAGES.flatMap(p => [...sentencesOf(p.line), ...p.sections.filter(s => s.media.device !== 'costs').flatMap(s => [...sentencesOf(s.h), ...s.p.flatMap(sentencesOf)])]),
+  ...FEATURE_PAGES.flatMap(p => pageText(p).flatMap(sentencesOf)),
 ]);
 
 /**

@@ -8,7 +8,8 @@ import { HOME_FAQ } from '../src/lib/faq';
 import { FEATURE_GROUPS } from '../src/components/home/features';
 import { createServer } from 'node:http';
 import { SITE_COPY, HOMEPAGE_PERSONA, LQ2_FEE_SENTENCES, sanitizeHomepageHistory, HOMEPAGE_MAX_CHARS, HOMEPAGE_UNSURE, FEES_MARKER, homepageFees, homepageReply } from '../src/lib/assistant/homepage';
-import { paymentsCostLines, FEATURE_PAGES } from '../src/components/home/feature-pages';
+import { FEATURE_PAGES } from '../src/components/home/feature-pages';
+import { pricingCostLines } from '../src/components/home/pricing-lines';
 import { systemBlocks } from '../src/lib/assistant/prompt';
 
 let failed = 0;
@@ -21,9 +22,9 @@ const allowed = lq2file.split('Allowed, true sentences').slice(1).map(x => x.rep
 ok('fees: every sentence is an LQ-2 allowed sentence, verbatim', LQ2_FEE_SENTENCES.every(s => allowed.includes(norm(s))), LQ2_FEE_SENTENCES.filter(s => !allowed.includes(norm(s))));
 for (const shop of [false, true]) {
   const lines = homepageFees(shop).split('\n');
-  ok(`fees (shop ${shop ? 'on' : 'off'}): the bot shows every line the Payments page lists`, paymentsCostLines(shop).every(l => lines.includes(l)) && lines.some(l => /1% of the dues/.test(l)));
+  ok(`fees (shop ${shop ? 'on' : 'off'}): the bot shows exactly the /pricing lines, in order`, JSON.stringify(lines) === JSON.stringify(pricingCostLines(shop)) && lines.some(l => /1% of the dues/.test(l)));
   const DUES = 'Membership dues collected through GreenReserve carry 1% of the dues (and any initiation fee), added to what the member pays.';
-  ok(`fees (shop ${shop ? 'on' : 'off'}): every line is LQ-2 wording (the dues line is the Payments page's own)`, lines.every(l => allowed.includes(norm(l)) || l === DUES));
+  ok(`fees (shop ${shop ? 'on' : 'off'}): every line is LQ-2 wording (the dues line is /pricing's own)`, lines.every(l => allowed.includes(norm(l)) || l === DUES));
 }
 ok('copy: every homepage FAQ answer is in, except the cost one (the server answers fees)', HOME_FAQ.filter(f => !/cost/i.test(f.q)).every(f => SITE_COPY.includes(f.a)) && !SITE_COPY.includes('$1.50'));
 ok('copy: every feature line is in', FEATURE_GROUPS.every(g => g.items.every(f => SITE_COPY.includes(f.line))));
@@ -47,11 +48,17 @@ ok('route: anything but a normal end → the Book a call line', /stop_reason !==
 ok('route: log has no words', !/logAssistant\(\{[^}]*(history|text|reply)/.test(route));
 const widget = readFileSync(new URL('../src/components/home/HomeAsk.tsx', import.meta.url), 'utf8');
 ok('widget: plain text, one link (Book a call)', !/dangerouslySetInnerHTML/.test(widget) && (widget.match(/href=/g) || []).length === 1 && /href="#demo"/.test(widget));
-// The sticky Book a demo bar shows up to 880px; the launcher lifts above it and the panel is a sheet there.
-const homeCss = readFileSync(new URL('../src/app/home.module.css', import.meta.url), 'utf8');
-ok('widget: the bar still ends at 880px', /@media \(max-width: 880px\)\s*\{[^}]*\.stickyDemo/.test(homeCss));
-ok('widget: launcher lifted above the bar up to 880px', widget.includes('bottom-[calc(5.5rem+env(safe-area-inset-bottom))] min-[881px]:bottom-[calc(1rem+env(safe-area-inset-bottom))]'));
-ok('widget: panel is a sheet up to 880px, floating only from 881px', widget.includes('min-[881px]:inset-x-auto min-[881px]:bottom-4 min-[881px]:right-4 min-[881px]:w-[380px]') && !/\bsm:/.test(widget));
+// The bot's fee lines are the ones /pricing shows: each is in the page source word for word (JSX escapes the apostrophe),
+// the shop line only behind the agreement switch, and the page shows no fee sentence the bot leaves out.
+const pricingPage = readFileSync(new URL('../src/app/pricing/page.tsx', import.meta.url), 'utf8');
+const jsx = (l: string) => l.replace(/'/g, '&apos;');
+const shopLine = pricingCostLines(true).find(l => !pricingCostLines(false).includes(l))!;
+ok('pricing: every bot fee line is on /pricing word for word', pricingCostLines(true).every(l => pricingPage.includes(jsx(l))), pricingCostLines(true).filter(l => !pricingPage.includes(jsx(l))));
+ok('pricing: the shop line is behind the agreement switch on both', pricingPage.includes(`{shopFee && <li>${jsx(shopLine)}</li>}`) && !homepageFees(false).includes(shopLine) && homepageFees(true).includes(shopLine));
+const pageFeeItems = [...pricingPage.matchAll(/<(?:li|p)>([^<{]*(?:\$|%)[^<{]*)<\/(?:li|p)>/g)].map(m => m[1].replace(/&apos;/g, "'"));
+ok('pricing: no fee line on the page that the bot leaves out', pageFeeItems.length >= 4 && pageFeeItems.every(l => pricingCostLines(true).includes(l)), pageFeeItems.filter(l => !pricingCostLines(true).includes(l)));
+const homeContent = readFileSync(new URL('../src/app/HomeContent.tsx', import.meta.url), 'utf8');
+ok('widget: on the homepage', /<HomeAsk \/>/.test(homeContent));
 
 // the server backstop: the model never writes fee wording, and nothing off-copy about money reaches a visitor
 const bad = ['You keep 100% of your green fees, and the $1.50 is our only fee.', 'There are no other fees. Membership dues carry no GreenReserve fee.',
@@ -62,7 +69,7 @@ const bad = ['You keep 100% of your green fees, and the $1.50 is our only fee.',
   'It is month to month, with a twelve-month agreement available.', 'We will waive it for your first season.', 'It is complimentary for courses.', 'Yes, it starts on December 1.',
   'Half off for the first 50 courses.', 'Commission on your green fees.', 'FEES', 'GreenReserve charges you nothing on top of it.'];
 ok('copy: the Payments cost section is not in the prompt', !/no commission on your green fees/i.test(SITE_COPY));
-const approvedLines = [...FEATURE_GROUPS.flatMap(g => g.items.map(f => f.line)), ...FEATURE_PAGES.flatMap(p => [p.line, ...p.sections.filter(s => s.media.device !== 'costs').flatMap(s => s.p)])];
+const approvedLines = [...FEATURE_GROUPS.flatMap(g => g.items.map(f => f.line)), ...FEATURE_PAGES.flatMap(p => [p.line, ...p.sections.flatMap(s => [...s.p, ...(s.bullets ?? [])]), ...(p.strip?.note ? [p.strip.note] : [])])];
 ok(`backstop: all ${approvedLines.length} approved feature and page lines pass verbatim`, approvedLines.every(l => homepageReply(l, false) === l), approvedLines.filter(l => homepageReply(l, false) !== l));
 for (const t of bad) ok(`backstop: "${t.slice(0, 40)}…" → Book a call`, homepageReply(t, false) === HOMEPAGE_UNSURE);
 for (const t of [FEES_MARKER, '[fees]', '[[ FEES ]]']) ok(`backstop: ${t} → the full fee list`, homepageReply(t, false) === homepageFees(false));

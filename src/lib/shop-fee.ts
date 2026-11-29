@@ -35,22 +35,40 @@ export async function shopFeeOn(courseId: string, db: Db = prisma, now: Date = n
   return live.some(v => signed.some(a => a.version === v.version && a.textHash === v.textHash));
 }
 
-let liveCache: { at: number; value: boolean } | null = null;
+type FeeVersionLoader = () => Promise<{ version: string; effectiveAt: Date }[]>;
+const loadOperatorVersions: FeeVersionLoader = () =>
+  prisma.agreementVersion.findMany({ where: { document: 'operator_agreement' }, select: { version: true, effectiveAt: true } });
+
+// The earliest effectiveAt of a published Operator Agreement version that names the fee (null: none yet), cached a
+// minute per process. The cache holds that instant, not a yes/no, and every call compares it with the clock, so
+// every instance flips at the same moment once the row is known (a row published to take effect at once can still
+// take up to a minute to be seen). A database hiccup is not cached.
+let liveCache: { at: number; since: Date | null } | null = null;
+
+/** Tests only: forget the cached instant. */
+export function resetShopFeeLiveCache() { liveCache = null; }
 
 /**
- * True once an Operator Agreement version that names the fee is published and in effect — the day
- * the public wording (/terms, the golfer terms version) starts naming it. Cached a minute per process;
- * never throws (a database hiccup reads as "not yet", which only leaves the older, still-true wording up).
+ * When the public wording (/terms, the golfer terms version) starts naming the fee: the earliest effectiveAt of a
+ * published Operator Agreement version that names it, or null when none is published. Throws if the database fails.
  */
-export async function shopFeeVersionLive(now: Date = new Date()): Promise<boolean> {
-  if (liveCache && now.getTime() - liveCache.at < 60_000) return liveCache.value;
-  let value = false;
+export async function shopFeeLiveSince(load: FeeVersionLoader = loadOperatorVersions): Promise<Date | null> {
+  if (liveCache && Date.now() - liveCache.at < 60_000) return liveCache.since;
+  const times = (await load()).filter(r => namesShopFee(r.version)).map(r => r.effectiveAt.getTime());
+  const since = times.length ? new Date(Math.min(...times)) : null;
+  liveCache = { at: Date.now(), since };
+  return since;
+}
+
+/**
+ * True once an Operator Agreement version that names the fee is published and in effect. Never throws: a database
+ * hiccup reads as "not yet", which only leaves the older, still-true wording up.
+ */
+export async function shopFeeVersionLive(now: Date = new Date(), load: FeeVersionLoader = loadOperatorVersions): Promise<boolean> {
   try {
-    const rows = await prisma.agreementVersion.findMany({ where: { document: 'operator_agreement', effectiveAt: { lte: now } }, select: { version: true } });
-    value = rows.some(r => namesShopFee(r.version));
-  } catch { value = false; }
-  liveCache = { at: now.getTime(), value };
-  return value;
+    const since = await shopFeeLiveSince(load);
+    return since !== null && since.getTime() <= now.getTime();
+  } catch { return false; }
 }
 
 /** The fee a card payment of `itemsCents` (shop items before tax) carries at this course: 0 when the course is not ON. */

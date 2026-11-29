@@ -60,6 +60,8 @@ export default function Nav() {
   if (isHome) return null;
   // The feature pages carry their own header (logo + All features).
   if (pathname.startsWith('/features/')) return null;
+  // /contact wears the same slim marketing header as the feature pages (MarketingHeader).
+  if (pathname === '/contact' || pathname === '/pricing' || pathname === '/privacy' || pathname === '/terms') return null;
 
   // H-2e §6: How it works / Pricing / FAQ are gone for good — on a page this
   // length they jumped one screen and made the top look templated.
