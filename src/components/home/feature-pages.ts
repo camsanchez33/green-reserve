@@ -1,87 +1,206 @@
 // Homepage redo (Cam 2026-11-18): the seven feature pages, one template (src/app/features/[slug]/page.tsx).
-// Cam 2026-11-28 review: every page's sub-line and headings are short, direct and benefit-led for a course owner, and
-// each claim was checked against the real feature (src/app/dashboard/**, the golfer pages, src/lib). Every picture is a
-// real screenshot of the seeded test course, taken by scripts/screenshots/capture.ts into
-// public/home/shots/features/<slug>-<n>.png. Cam 2026-11-29: short and direct, one line on what it does and why it
-// matters, then three one-sentence sections, so a course owner books a call; the detail is for the call. No fee wording lives here: it is on /pricing (legal/LQ-2_FEE_COPY.md).
+// Feature films (Cam 2026-11-29, the approved mockups): every page opens as a film, one full screen that moves a real
+// screenshot (or, for the tee sheet, a live tee sheet) through a few scenes, one per scroll gesture, ending in Book a call.
+// This file is the film's data and its copy, word for word as approved: a title and line, then scenes of a heading, a
+// sentence and the steps of the camera (which screenshot, which regions the spotlight rings, in screenshot pixels, and
+// where the soft cursor taps). The same data renders the plain version (reduced motion, no script, search engines).
+// Every picture is a real screenshot of the sample course, taken by scripts/screenshots/capture*.ts into
+// public/home/shots/features/<name>.png (the film draws the WebP made from it by scripts/screenshots/film-images.mjs).
+// No fee wording lives here: it is on /pricing (legal/LQ-2_FEE_COPY.md).
 import type { FeatureSlug } from './features';
 
-export type FeatureSection = {
-  h: string;
-  p: string[];
-  /** A short list under the paragraphs. */
-  bullets?: string[];
-  /** A text link under the section. */
-  link?: { href: string; label: string };
-  /** A laptop or phone screenshot, or 'none' for a text-only section. */
-  media: { device: 'laptop' | 'phone'; shot: string; alt: string } | { device: 'none' };
-};
+/** Left, top, right, bottom, in the screenshot's own pixels. */
+export type Region = [number, number, number, number];
+/**
+ * What a phone (<= 760px wide) sees instead: tighter regions, so the picture's words come out at about 11 CSS px or more on a 390px
+ * screen (a laptop picture is 2160 pixels wide; a region about 700 wide fills the phone's window), its own cursor spot and its own crop.
+ */
+export type FilmPhone = { regions: Region[]; cursor?: [number, number]; clip?: Region };
+/**
+ * One resting place of the camera: a screenshot, the regions the spotlight rings, and where the cursor taps.
+ * `clip` crops the picture to that rectangle while the step is on (the rest of the screenshot is not shown at all).
+ * `m` is the phone's own regions. `only: 'phone'` is a step only a phone makes (one more close-up of the same scene).
+ */
+export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number]; clip?: Region; m?: FilmPhone; only?: 'phone' };
+export type FilmScene = { h: string; p: string; steps: FilmStep[]; /** The plain version's pictures when they must not be the whole screenshot (cropped stills of it). */ still?: string[] };
 
-/** A small labelled strip at the bottom of a page (the Pro shop page's payment types), plain text labels. */
+/** A small labelled strip below a page's film (the Pro shop page's payment types), plain text labels. */
 export type FeatureStrip = { h: string; items: string[]; note?: string };
 
-export type FeaturePage = { slug: FeatureSlug; title: string; line: string; sections: FeatureSection[]; tryIt?: boolean; strip?: FeatureStrip };
+export type FeaturePage = {
+  slug: FeatureSlug;
+  title: string;
+  line: string;
+  /** The screenshot behind the title (the first scene). The tee sheet's film is a live page, so its first shot is for the plain version. */
+  intro: string;
+  scenes: FilmScene[];
+  /** The tee sheet's last scene opens a full-screen, working demo. */
+  tryIt?: boolean;
+  strip?: FeatureStrip;
+};
+
+export type ShotInfo = { device: 'laptop' | 'phone'; alt: string; w: number; h: number; /** A crop of another screenshot made by scripts/screenshots/film-images.mjs, for the plain version only. */ from?: { shot: string; rect: Region } };
+const L = (alt: string): ShotInfo => ({ device: 'laptop', alt, w: 2160, h: 1350 });
+const P = (alt: string): ShotInfo => ({ device: 'phone', alt, w: 1170, h: 2532 });
+
+/** Every screenshot a film or a plain page uses: its device, true size and alt text. */
+export const SHOTS: Record<string, ShotInfo> = {
+  'tee-sheet-1': L("The tee sheet for Saturday with the day’s numbers along the top and groups by tee time"),
+  'tee-sheet-2': P("The golfer booking page listing morning tee times with prices"),
+  'payments-1': P("A golfer’s phone showing the check-in page with the itemized total and a card field"),
+  'payments-2': P("The booking page with range balls, the total, the course’s cancellation policy and the agree box"),
+  'payments-3': L("A group opened on the tee sheet with its players, price and Check in button"),
+  'payments-4': L("The Revenue page listing today’s payments"),
+  'pro-shop-1': L("The pro shop register with item tiles and a sale of a large range bucket and a hot dog"),
+  'pro-shop-2': L("The Stock tab listing items with how many are in stock, and one item open to add stock"),
+  'pro-shop-3': L("The Close out tab with the drawer count and what should be in the drawer"),
+  'pro-shop-4': P("The booking page with the golfer’s details, cart choice and range buckets"),
+  'memberships-1': L("The Memberships page with Full Member, Senior and Junior, the residents list and member pricing"),
+  'memberships-2': L("The Full Member page listing members with their dues status"),
+  'memberships-3': P("The Log in page on the course’s booking page"),
+  'memberships-4': P("The booking page logged in as a Senior member, showing how far ahead members can book"),
+  'memberships-new-1': L("Step 1 of a new membership: its name, colour and notes for staff"),
+  'memberships-new-4': L("Step 4 of a new membership: how far ahead members book and their green fee and cart rates"),
+  'events-1': L("The Events page listing a league, a tournament and an outing with players and money owed"),
+  'events-2': L("A tournament page with registration, money collected and its checklist"),
+  'events-3': P("The event sign-up page with the entry price, what’s included and the sign-up form"),
+  'events-new-1': L("Step 1 of setting up an event: choosing an outing and naming it"),
+  'events-new-2': L("Step 2 of setting up an event: a shotgun start, the date and the tee sheet it holds"),
+  'events-new-4': L("The event review with its details and the checklist it starts with"),
+  'analytics-1': L("Analytics showing unsold spots, busiest and quietest hours and projections for the next 30 days"),
+  'analytics-2': L("The monthly review for October"),
+  'analytics-3': L("The assistant answering who is still to check in and drafting a pay link to confirm"),
+  'analytics-bookings': L("The Bookings tab: how far ahead golfers book, group size, and online, phone or walk-in"),
+  'team-1': L("The Team page with the owner, a manager, front desk and a starter"),
+  'team-2': L("The Roles tab listing what each role can do"),
+  'team-3': L("A staff member’s permissions by area, with areas that move money marked"),
+  // Crops of a screenshot (the plain version shows these, never the whole picture): see PAYMENTS_2_FEE_BAND.
+  'payments-1-crop': { ...P("A golfer’s phone showing the check-in page with the total and a card field"), h: 1080, from: { shot: 'payments-1', rect: [0, 1250, 1170, 2330] } },
+  'payments-2-card': { ...P("The booking page’s card box: a card to hold the spot, and the card field"), h: 585, from: { shot: 'payments-2', rect: [0, 660, 1170, 1245] } },
+  'payments-2-agree': { ...P("The booking page’s agree box, ticked before a golfer books"), h: 330, from: { shot: 'payments-2', rect: [0, 1700, 1170, 2030] } },
+  'pro-shop-4-crop': { ...P("The booking page with the cart choice and range buckets"), h: 560, from: { shot: 'pro-shop-4', rect: [0, 920, 1170, 1480] } },
+};
+
+/**
+ * The booking page's policy text, in payments-2's own pixels: its "$10 fee", "$25 no-show fee" and "$3.00 booking fee ($1.50 per
+ * player)" lines. The film and the plain version never show this band (feature-films-test pins it): fees are on /pricing, word for word.
+ */
+export const PAYMENTS_2_FEE_BAND: [number, number] = [1250, 1700];
+
+/** The last scene of every film. Its button goes to the page's Book a call block. */
+export const CALL = { h: "Book a call.", p: "Pick a time and we will walk through GreenReserve with your own times, rates and members." };
+
+const st = (shot: string, regions: Region[], cursor?: [number, number]): FilmStep => (cursor ? { shot, regions, cursor } : { shot, regions });
 
 export const FEATURE_PAGES: FeaturePage[] = [
   {
-    slug: 'tee-sheet', title: "Tee sheet and online booking.", line: "One sheet for every booking, and an easy way for golfers to book online.",
-    tryIt: true,
-    sections: [
-      { h: "Every booking on one sheet.", p: ["Online, phone and walk-ins in one place, with who has checked in and who has paid at a glance."], media: { device: 'laptop', shot: 'tee-sheet-1', alt: "The tee sheet for Tuesday with the day’s numbers along the top and groups by tee time" } },
-      { h: "Golfers book online, any time.", p: ["They pick a day, players and holes, and see only the times that fit. Link it from your own website."], media: { device: 'phone', shot: 'tee-sheet-2', alt: "The golfer booking page listing morning tee times with prices" } },
-      { h: "Check groups in from the tee sheet.", p: ["Open a group and check them in, right from the sheet."], media: { device: 'laptop', shot: 'payments-3', alt: "A group opened on the tee sheet with its players, price and Check in button" } },
+    slug: 'tee-sheet', title: "Tee sheet and online booking.", line: "Every booking on one sheet, and an easy way for golfers to book online.",
+    intro: 'tee-sheet-1', tryIt: true,
+    scenes: [
+      { h: "Every booking on one sheet.", p: "Online, phone and walk-in bookings land in one place. The top line shows players booked, groups on the course, who has checked in, and what is paid.", steps: [st('tee-sheet-1', [])] },
+      { h: "An easy booking experience for your golfers.", p: "Golfers pick a day, their players, holes and walking or riding, and see only the times that fit.", steps: [st('tee-sheet-2', [])] },
+      { h: "Check groups in from the tee sheet.", p: "Open a group and check them in, right from the sheet.", steps: [st('payments-3', [])] },
+      { h: "Know who has paid.", p: "Paid, owes and unpaid show on every group, and the numbers at the top add up as you go.", steps: [st('tee-sheet-1', [])] },
     ],
   },
   {
     slug: 'payments', title: "Payments.", line: "Golfers pay on their phone or at the counter, and card payments go into your own Stripe account.",
-    sections: [
-      { h: "Golfers pay before they tee off.", p: ["Text the group a pay link and each golfer pays on their own phone, by card, Apple Pay or Google Pay."], media: { device: 'phone', shot: 'payments-1', alt: "A golfer’s phone showing the check-in page with the itemized total and a card field" } },
-      { h: "Your no-show policy, agreed up front.", p: ["Golfers agree to your cancellation policy before they book, and a card is saved when your policy has fees."], media: { device: 'phone', shot: 'payments-2', alt: "The booking page with range balls, the total, the course’s cancellation policy and the agree box" } },
-      { h: "Every payment in one place.", p: ["Card reader, cash or pay link at the counter, and every payment listed by day."], link: { href: "/pricing", label: "What GreenReserve costs" }, media: { device: 'laptop', shot: 'payments-4', alt: "The Revenue page listing today’s payments" } },
+    intro: 'payments-4',
+    scenes: [
+      { h: "Golfers check in online or at the course.", p: "They pay by card, Apple Pay or Google Pay on their phone, or with cash at the counter if your course takes it.", steps: [{ ...st('payments-1', [[128, 1262, 1042, 2290]]), clip: [0, 1250, 1170, 2330] }], still: ['payments-1-crop'] },
+      { h: "Your no-show policy, agreed up front.", p: "Golfers agree to your cancellation policy before they book, and a card is saved when your policy has fees.", steps: [
+        { ...st('payments-2', [[40, 700, 1130, 1225]]), clip: [0, 660, 1170, 1245] },
+        { ...st('payments-2', [[40, 1715, 1130, 2010]]), clip: [0, 1700, 1170, 2030] },
+      ], still: ['payments-2-card', 'payments-2-agree'] },
+      { h: "Every payment, kept and organized.", p: "Take card or cash at the counter, and every payment is stored and organized by day.", steps: [
+        { ...st('payments-3', [[1195, 4, 2135, 580]], [1662, 396]), m: { regions: [[1230, 250, 1940, 460]], cursor: [1662, 396] } },
+        { ...st('payments-4', [[455, 185, 2115, 640]]), m: { regions: [[480, 200, 1190, 560]] } },
+        { ...st('payments-4', [[1560, 200, 2120, 560]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
-    slug: 'pro-shop', title: "Pro shop and range.", line: "One register for the shop and the range, with stock and cash kept straight.",
-    sections: [
-      { h: "Sell from one register.", p: ["Tap items, add a discount, and take cash, a card reader or a pay link."], media: { device: 'laptop', shot: 'pro-shop-1', alt: "The pro shop register with item tiles and a sale of a large range bucket and a hot dog" } },
-      { h: "Know when to reorder.", p: ["Set a number and get an email when an item runs low."], media: { device: 'laptop', shot: 'pro-shop-2', alt: "The Stock tab listing items with how many are in stock, and one item open to add stock" } },
-      { h: "Over or short, at a glance.", p: ["Count the drawer at close and see right away if it is over or short."], media: { device: 'laptop', shot: 'pro-shop-3', alt: "The Close out tab with the drawer count and what should be in the drawer" } },
-    ],
+    slug: 'pro-shop', title: "Pro shop and range.", line: "Sell, stock and price everything in one place.",
+    intro: 'pro-shop-1',
     strip: { h: "Ways to take payment", items: ['Card', 'Apple Pay', 'Google Pay', 'Pay link by text', 'Stripe card reader', 'Cash', 'Pay at the course', 'Member account'],
       note: "Apple Pay and Google Pay show on golfers’ phones that have one set up. Card payments go through your own Stripe account." },
+    scenes: [
+      { h: "Sell from one register.", p: "Tap items, add a discount, and take cash, a card reader or a pay link.", steps: [{ ...st('pro-shop-1', [[1450, 196, 2108, 900]], [1778, 808]), m: { regions: [[1470, 300, 2108, 870]], cursor: [1778, 808] } }] },
+      { h: "Range balls, sold at booking.", p: "Golfers can add a bucket when they book, if you turn it on, and the same buckets sell at the register.", steps: [{ ...st('pro-shop-4', [[50, 975, 1125, 1455]]), clip: [0, 920, 1170, 1480] }], still: ['pro-shop-4-crop'] },
+      { h: "Manage your inventory.", p: "Set prices, enter what each item cost you, and get an email when stock runs low. Count the cash drawer at close if you want to.", steps: [
+        { ...st('pro-shop-2', [[1490, 920, 2085, 1100]]), m: { regions: [[1515, 660, 2090, 1090]] } },
+        { ...st('pro-shop-3', [[474, 440, 1276, 1346]]), m: { regions: [[498, 450, 1250, 800]] } },
+      ] },
+    ],
   },
   {
-    slug: 'memberships', title: "Memberships and log-in.", line: "Every membership, member and dues payment in one place, with member prices on your booking page.",
-    sections: [
-      { h: "Each membership, its own price and rules.", p: ["Set its rates and how far ahead its members can book."], media: { device: 'laptop', shot: 'memberships-1', alt: "The Memberships page with Full Member, Senior and Junior, the residents list and member pricing" } },
-      { h: "Know who has paid their dues.", p: ["See every member’s dues and remind everyone overdue in one step."], media: { device: 'laptop', shot: 'memberships-2', alt: "The Full Member page listing members with their dues status" } },
-      { h: "Members log in. Guests just book.", p: ["Members log in to book further ahead, and everyone else books with no account."], media: { device: 'phone', shot: 'memberships-4', alt: "The booking page logged in as a Senior member, showing how far ahead members can book" } },
+    slug: 'memberships', title: "Memberships and log-in.", line: "Your members, their dues and their perks, in one place.",
+    intro: 'memberships-1',
+    scenes: [
+      { h: "Each membership, its own price and rules.", p: "Name it, set its price, then its rates and how far ahead its members can book.", steps: [
+        { ...st('memberships-1', [[458, 400, 1558, 780]]), m: { regions: [[520, 470, 1260, 760]] } },
+        { ...st('memberships-new-1', [[576, 240, 1584, 1104]]), m: { regions: [[640, 440, 1380, 760]] } },
+        { ...st('memberships-new-4', [[576, 24, 1584, 1320]]), m: { regions: [[630, 220, 1370, 640]] } },
+      ] },
+      { h: "All your members in one place.", p: "Each member's membership, dues and details, in one list.", steps: [{ ...st('memberships-2', [[458, 458, 1558, 1346]]), m: { regions: [[480, 560, 1180, 1130]] } }] },
+      { h: "Members get their own log-in.", p: "Members log in on your booking page to see their bookings, book further ahead and get member prices, if your course sets them.", steps: [
+        { ...st('memberships-3', [[40, 340, 1130, 1330]]), m: { regions: [[40, 340, 1130, 1040]] } },
+        { ...st('memberships-4', [[4, 4, 1166, 412], [30, 1600, 1140, 1960]]), m: { regions: [[4, 4, 1166, 412]] } },
+        { ...st('memberships-4', [[30, 1600, 1140, 1960]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
     slug: 'events', title: "Events.", line: "Leagues, tournaments and outings, set up step by step, with online sign-up.",
-    sections: [
-      { h: "Every event on one page.", p: ["Sign-ups, what is owed and what is still to do."], media: { device: 'laptop', shot: 'events-1', alt: "The Events page listing a league, a tournament and an outing with players and money owed" } },
-      { h: "Set up step by step.", p: ["Tee times, a price per player and what is included, with a checklist until it is ready."], media: { device: 'laptop', shot: 'events-2', alt: "A tournament page with registration, money collected and its checklist" } },
-      { h: "Golfers sign up online.", p: ["From the event’s own page, and they can pay then if you choose."], media: { device: 'phone', shot: 'events-3', alt: "The event sign-up page with the entry price, what’s included and the sign-up form" } },
+    intro: 'events-1',
+    scenes: [
+      { h: "Every event on one page.", p: "Sign-ups, what is owed and what is still to do.", steps: [{ ...st('events-1', [[470, 470, 1565, 1000], [1598, 444, 2110, 870]]), m: { regions: [[480, 560, 1180, 960]] } }] },
+      { h: "Set up an event, step by step.", p: "Pick the tee times, set the price per player and what is included, and follow the checklist until it is ready.", steps: [
+        { ...st('events-new-1', [[560, 31, 1600, 1315]]), m: { regions: [[600, 330, 1250, 780]] } },
+        { ...st('events-new-2', [[560, 31, 1600, 1315]]), m: { regions: [[600, 330, 1250, 850]] } },
+        { ...st('events-new-4', [[560, 500, 1600, 1340]]), m: { regions: [[600, 250, 1240, 800]] } },
+      ] },
+      { h: "Golfers sign up online, or you add them.", p: "Golfers sign up from the event's own page, or you enter the players an organizer sends you.", steps: [
+        { ...st('events-3', [[40, 445, 1130, 1230], [40, 1285, 1130, 2180]]), m: { regions: [[40, 445, 1130, 1230]] } },
+        { ...st('events-3', [[40, 1285, 1130, 2180]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
-    slug: 'analytics', title: "Analytics and the AI assistant.", line: "See where your empty tee times are and what they are costing you.",
-    sections: [
-      { h: "Your numbers against last period.", p: ["Revenue, bookings, rounds and how full the sheet was, day by day."], media: { device: 'laptop', shot: 'analytics-2', alt: "Analytics with revenue drawn day by day against the period before, with the average and the best and slowest days" } },
-      { h: "Find the empty times.", p: ["Unsold spots, what they were worth, and your busiest and quietest hours."], media: { device: 'laptop', shot: 'analytics-1', alt: "Analytics showing unsold spots, busiest and quietest hours and projections for the next 30 days" } },
-      { h: "Ask about your course.", p: ["The assistant answers from your own tee sheet, and nothing changes until you confirm."], media: { device: 'laptop', shot: 'analytics-3', alt: "The assistant answering who is still to check in and drafting a pay link to confirm" } },
+    slug: 'analytics', title: "Analytics and the AI assistant.", line: "Understand your course: what is working, what is not, and what is coming.",
+    intro: 'analytics-1',
+    scenes: [
+      { h: "See where you are improving, and where you are not.", p: "Revenue, bookings, rounds and how full the sheet was, each against the period before.", steps: [{ ...st('analytics-2', [[455, 100, 2125, 432]]), m: { regions: [[455, 110, 1200, 430]] } }] },
+      { h: "See how golfers book.", p: "How far ahead they book, how big their groups are, and whether they book online, by phone or walk in.", steps: [
+        { ...st('analytics-bookings', [[440, 400, 2130, 1340]]), m: { regions: [[455, 540, 1205, 840]] } },
+        { ...st('analytics-bookings', [[455, 1030, 1215, 1340]]), only: 'phone' as const },
+      ] },
+      { h: "See where you are headed.", p: "The next 30 days of rounds and revenue against the last 30, and which days next week are falling behind.", steps: [
+        { ...st('analytics-1', [[455, 740, 2125, 1346]]), m: { regions: [[455, 760, 1110, 1000]] } },
+        { ...st('analytics-1', [[455, 1030, 1060, 1346]]), only: 'phone' as const },
+        { ...st('analytics-1', [[1560, 1030, 2125, 1346]]), only: 'phone' as const },
+      ] },
+      { h: "A written review every month.", p: "Built only from your own numbers: what went well, what fell short and what to try next.", steps: [
+        { ...st('analytics-2', [[455, 560, 2125, 1346]]), m: { regions: [[455, 600, 1210, 975]] } },
+        { ...st('analytics-2', [[455, 1040, 1210, 1300]]), only: 'phone' as const },
+      ] },
     ],
   },
   {
     slug: 'team', title: "Team and permissions.", line: "A log-in for every person on your staff, with only the access they need.",
-    sections: [
-      { h: "A log-in for each person.", p: ["Invite your staff and put each one in a role."], media: { device: 'laptop', shot: 'team-1', alt: "The Team page with the owner, a manager, front desk and a starter" } },
-      { h: "Set what each role can do.", p: ["Access area by area, from the tee sheet to the money."], media: { device: 'laptop', shot: 'team-2', alt: "The Roles tab listing what each role can do" } },
-      { h: "Money areas need your OK.", p: ["Areas that move money are marked, and giving one out asks you to confirm."], media: { device: 'laptop', shot: 'team-3', alt: "A staff member’s permissions by area, with areas that move money marked" } },
+    intro: 'team-1',
+    scenes: [
+      { h: "A log-in for each person.", p: "Invite your staff and put each one in a role.", steps: [{ ...st('team-1', [[455, 235, 1925, 1240]]), m: { regions: [[455, 330, 1100, 860]] } }] },
+      { h: "Manage who sees what.", p: "Set each role's access area by area, from the tee sheet to the money.", steps: [{ ...st('team-2', [[455, 335, 1925, 915]]), m: { regions: [[455, 335, 1010, 830]] } }] },
     ],
   },
 ];
 
 export const featurePage = (slug: string) => FEATURE_PAGES.find(p => p.slug === slug);
+
+/** The pictures of a scene, once each, in order (the plain version shows these; the film moves between them). */
+export const sceneShots = (sc: FilmScene) => Array.from(new Set(sc.steps.map(s => s.shot)));
+/** The pictures the plain version shows for a scene: its cropped stills when it has them, otherwise its screenshots. */
+export const plainShots = (sc: FilmScene) => sc.still ?? sceneShots(sc);
+/** Every picture a film draws: the first scene's, then each scene's. */
+export const filmShots = (p: FeaturePage) => Array.from(new Set([p.intro, ...p.scenes.flatMap(sceneShots)]));
