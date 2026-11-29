@@ -22,7 +22,7 @@ for (const a of ["checkInBooking(b, cardDue)", "bookingLifecycle(b, 'take_cash',
 check('Undo no-show, only on a group marked a no-show, through still_coming', page.includes("{b.status === 'confirmed' && b.noShowAt && access.can('sheet.no_show') && (\n              <button onClick={() => bookingLifecycle(b, 'still_coming')}") && page.includes("'Undo no-show'") && !page.includes(">Still coming<") && !page.includes("'Still coming'"));
 check('cancel sits last in Edit group: keep or waive the fee when one could be kept, each confirming once', /canRemove && \([\s\S]{0,400}canCancel && canWaive && \([\s\S]{0,600}canCancel && \(/.test(page) && page.includes("{canWaive ? 'Cancel, keep the fee' : 'Cancel booking'}") && page.includes('<span>Cancel, waive the fee</span>'));
 check('no box inside the card: groups are rows with hairlines', card.includes('divide-y divide-line-soft') && !page.includes('bg-paper/60 rounded-md px-3 py-2'));
-const demo = readFileSync('src/components/home/TeeSheetDemo.tsx', 'utf8');
-check('the homepage demo mirrors: price line, money per group, walk-in wording', demo.includes('a player</span>') && demo.includes('money(cardAmount(d, g))') && demo.includes('>Add players</button>'));
+const demo = readFileSync('src/components/home/tee-film-engine.ts', 'utf8');
+check('the homepage demo mirrors: price line, money per group, walk-in wording', demo.includes('a player</span>') && demo.includes('money(cardAmount(g))') && demo.includes('>Add players</button>'));
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

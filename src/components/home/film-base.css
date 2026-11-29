@@ -7,3 +7,5 @@
   .gr-box { display: none; }
   .gr-static { display: block; }
 }
+/* A strip under a film (Pro shop: ways to take payment), on the page's plain look, before Book a call. */
+.gr-strip { padding-block: 64px; }

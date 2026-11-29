@@ -15,6 +15,9 @@ export type Region = [number, number, number, number];
 export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number] };
 export type FilmScene = { h: string; p: string; steps: FilmStep[] };
 
+/** A small labelled strip below a page's film (the Pro shop page's payment types), plain text labels. */
+export type FeatureStrip = { h: string; items: string[]; note?: string };
+
 export type FeaturePage = {
   slug: FeatureSlug;
   title: string;
@@ -24,6 +27,7 @@ export type FeaturePage = {
   scenes: FilmScene[];
   /** The tee sheet's last scene opens a full-screen, working demo. */
   tryIt?: boolean;
+  strip?: FeatureStrip;
 };
 
 export type ShotInfo = { device: 'laptop' | 'phone'; alt: string; w: number; h: number };
@@ -91,6 +95,8 @@ export const FEATURE_PAGES: FeaturePage[] = [
   {
     slug: 'pro-shop', title: "Pro shop and range.", line: "Sell, stock and price everything in one place.",
     intro: 'pro-shop-1',
+    strip: { h: "Ways to take payment", items: ['Card', 'Apple Pay', 'Google Pay', 'Pay link by text', 'Stripe card reader', 'Cash', 'Pay at the course', 'Member account'],
+      note: "Apple Pay and Google Pay show on golfers’ phones that have one set up. Card payments go through your own Stripe account." },
     scenes: [
       { h: "Sell from one register.", p: "Tap items, add a discount, and take cash, a card reader or a pay link.", steps: [st('pro-shop-1', [[1450, 196, 2108, 900]], [1778, 808])] },
       { h: "Range balls, sold at booking.", p: "Golfers can add a bucket when they book, if you turn it on, and the same buckets sell at the register.", steps: [st('pro-shop-4', [[50, 975, 1125, 1455]])] },

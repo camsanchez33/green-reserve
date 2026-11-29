@@ -42,7 +42,7 @@ check('today\'s gone times move to a collapsed Past tee times section (not while
 check('a gone time offers no new players on the card; the late path stays', page.includes("selectedDate === today() && !lateForAdding(panelSlot.time, nowHM)))") && !page.includes('Add a walk-in who already played') && page.includes("...(late ? { late: true } : {})"));
 check('only a staff walk-in marked late skips the cut-off', src('src/lib/counter-pay.ts').includes("{ allowLate: input.late === true && source === 'walk_in' && actor.type === 'staff' }") && claim.includes('if (!opts.allowLate && teeAt'));
 check('the sheet re-reads the clock every minute', page.includes('setInterval(() => setClockTick(t => t + 1), 60_000)'));
-const demo = src('src/components/home/TeeSheetDemo.tsx');
+const demo = src('src/components/home/tee-film-engine.ts');
 check('the homepage demo mirrors: players and checked in, no rate, key above', demo.includes('<small>Players</small>') && demo.includes('<small>Checked in</small>') && !demo.includes('{HOLES} holes'));
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

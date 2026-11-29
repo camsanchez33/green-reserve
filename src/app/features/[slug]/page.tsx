@@ -10,7 +10,7 @@ import s from '@/app/home.module.css';
 // Homepage redo (Cam 2026-11-18): the seven feature pages from one template. Feature films (Cam 2026-11-29, the approved
 // mockups): each page opens as a film, one full screen (FeatureFilm, or TeeSheetFilm for the tee sheet's live sheet) with one
 // scroll gesture per scene, ending in Book a call; after the last scene the page scrolls on to the shared Book a call block
-// (HomeCloser). The plain version of the same copy (FilmStatic) is in the HTML for search engines and shows instead of the
+// (HomeCloser). A page's strip (Pro shop: ways to take payment) sits under the film, before Book a call. The plain version of the same copy (FilmStatic) is in the HTML for search engines and shows instead of the
 // film with reduced motion or without script. Copy and pictures come from src/components/home/feature-pages.ts. No durations,
 // no contract terms, and no fee wording: fees live on /pricing.
 
@@ -41,6 +41,15 @@ export default async function FeaturePageView({ params }: { params: Promise<{ sl
       <main>
         <Film page={page} />
         <FilmStatic page={page} />
+        {page.strip && (
+          <section className={`${s.wrap} gr-strip`} aria-labelledby="stripH">
+            <div className={s.payStrip}>
+              <h2 id="stripH" className={s.display}>{page.strip.h}</h2>
+              <ul>{page.strip.items.map(i => <li key={i}>{i}</li>)}</ul>
+              {page.strip.note && <p>{page.strip.note}</p>}
+            </div>
+          </section>
+        )}
       </main>
       <HomeCloser />
     </div>

@@ -45,6 +45,15 @@ for (const p of FEATURE_PAGES) {
   check(`${where}: no dashes used as punctuation, no emojis`, ![p.title, p.line, ...p.scenes.flatMap(s => [s.h, s.p])].some(t => /[—–]|\p{Extended_Pictographic}/u.test(t)));
 }
 
+// The Pro shop strip: under the film, before Book a call, in both versions (one element after both), from the page's data.
+const proShop = FEATURE_PAGES.find(p => p.slug === 'pro-shop')!;
+check('Pro shop keeps "Ways to take payment" with its eight payment types and note', proShop.strip?.h === 'Ways to take payment' && proShop.strip.items.length === 8 && !!proShop.strip.note && !FEE.test(proShop.strip.items.join(' ') + proShop.strip.note));
+check('only the Pro shop has the strip', FEATURE_PAGES.filter(p => p.strip).length === 1);
+{
+  const pg = readFileSync('src/app/features/[slug]/page.tsx', 'utf8');
+  check('the strip renders after the film and the plain version, before HomeCloser, with the .payStrip styles', pg.indexOf('<Film page') < pg.indexOf('{page.strip &&') && pg.indexOf('<FilmStatic page') < pg.indexOf('{page.strip &&') && pg.indexOf('{page.strip &&') < pg.indexOf('<HomeCloser') && pg.includes('s.payStrip'));
+}
+
 // The tee sheet: its words are the film's, and it keeps the full-screen Try it yourself.
 const tee = FEATURE_PAGES.find(p => p.slug === 'tee-sheet')!;
 check('tee sheet keeps tryIt', tee.tryIt === true);
