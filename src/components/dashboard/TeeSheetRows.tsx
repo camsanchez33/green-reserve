@@ -82,8 +82,10 @@ const PAST = 'Past tee times';
 const hourLabel = (h: number) => `${h % 12 || 12} ${h >= 12 ? 'PM' : 'AM'}`;
 const price = (v?: number) => v == null ? '' : `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 
-export default function TeeSheetRows({ slots: allSlots, isPast, isGone, nextUpId, selectedId, canMove, canMoveCheckedIn, onMove, onSelect }: {
+export default function TeeSheetRows({ slots: allSlots, litIds, isPast, isGone, nextUpId, selectedId, canMove, canMoveCheckedIn, onMove, onSelect }: {
   slots: BoardSlot[];
+  /** UI-KIT-4: groups just checked in (useJustCheckedIn) — look only, lights the cell once. */
+  litIds?: ReadonlySet<string>;
   /** Cam 2026-10-27: today's times this long gone (claim-tee-time LATE_ADD_MINUTES) drop to a
    *  "Past tee times" section at the top (SHEET-3, Cam 2026-11-06; was the bottom) — still openable for late check-ins, out of the way. */
   isGone?: (s: BoardSlot) => boolean;
@@ -193,13 +195,13 @@ export default function TeeSheetRows({ slots: allSlots, isPast, isGone, nextUpId
                       onDragEnd={() => { setDragging(null); setOver(null); }}
                       style={{ gridColumn: `span ${span}` }}
                       className={'h-8 min-w-0 flex items-center gap-1.5 px-2 rounded-[5px] text-left text-[12.5px] shadow-[0_0_0_1px_var(--color-line)] '
-                        + FILL[t] + ' ' + EDGE[t] + ' '
+                        + FILL[t] + ' ' + EDGE[t] + ' ' + (litIds?.has(g.id) ? 'sig-lit ' : '')
                         + (can ? 'cursor-grab active:cursor-grabbing' : '')}>
                       <span className={'truncate ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{g.golferName}</span>
                       {g.players > 1 && <span className="shrink-0 text-ink-soft tabular-nums">+{g.players - 1}</span>}
                       {g.cartNumbers && <span className="shrink-0 text-ink-soft tabular-nums">Cart {g.cartNumbers}</span>}
                       {noShow ? <span className="shrink-0 ml-auto text-[11px] font-medium text-bad px-1.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]">No-show</span>
-                        : groupTags(g).length > 0 && <span className="shrink-0 ml-auto flex gap-1 text-[10.5px] font-semibold text-ink-soft">{groupTags(g).map(x => <span key={x}>{x}</span>)}</span>}
+                        : groupTags(g).length > 0 && <span className="shrink-0 ml-auto flex gap-1 text-[10.5px] font-semibold text-ink-soft">{groupTags(g).map(x => <span key={x} className={x === 'In' ? 'sig-in' + (litIds?.has(g.id) ? ' sig-turn' : '') : undefined}>{x}</span>)}</span>}
                     </button>
                   );
                 })}

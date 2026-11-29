@@ -323,3 +323,15 @@
   .barrow .bookbtn { flex: 1; min-height: 52px; font-size: 17px; }
   .chg { padding: 0 14px; border: 1px solid var(--g-line); border-radius: 10px; background: var(--g-card); text-decoration: none; }
 }
+
+/* UI-KIT-4 signature moment, Booking confirmed (Cam 2026-11-26): the check draws in, the tee time line settles. Once, on
+   arrival at the confirmation; look only. Reduced motion: the final state, no animation. */
+.sigCheck { display: block; margin: 0 0 8px; }
+.sigRing, .sigTick { fill: none; stroke: var(--color-ok); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; stroke-dashoffset: 0; }
+@keyframes sig-draw { from { stroke-dashoffset: 100; } }
+@keyframes sig-settle { from { opacity: 0; transform: translateY(-6px); } 60% { opacity: 1; transform: translateY(1px); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .sigRing { animation: sig-draw 480ms var(--ease) 120ms 1 both; }
+  .sigTick { animation: sig-draw 340ms var(--ease) 520ms 1 both; }
+  .sigTime { animation: sig-settle 520ms var(--spring) 760ms 1 both; }
+}

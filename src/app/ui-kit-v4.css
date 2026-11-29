@@ -150,3 +150,15 @@
   .op-toast { animation: op-panel-in var(--t-panel) var(--ease) both; transform-origin: top right; }
 }
 @media screen and (prefers-reduced-motion: reduce) { .op-toast { animation: none; } }
+
+/* UI-KIT-4 signature moment, "Checked in" (Cam 2026-11-26): the status word turns green and the row lights softly, once.
+   Classes are added only after a load shows the group's status change (useJustCheckedIn); look only, both looks (the
+   colour is --color-ok, which each look defines). Reduced motion: the word is green, nothing moves. */
+.sig-in { color: var(--color-ok); }
+@keyframes sig-light { 12% { opacity: .28; } 100% { opacity: 0; } }
+@keyframes sig-turn { from { transform: scale(.85); opacity: .5; } 55% { transform: scale(1.14); opacity: 1; } to { transform: scale(1); } }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .sig-lit { position: relative; }
+  .sig-lit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--color-ok); opacity: 0; pointer-events: none; animation: sig-light 1000ms ease-out 1; }
+  .sig-turn { display: inline-block; animation: sig-turn 640ms var(--spring) 1; }
+}

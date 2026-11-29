@@ -39,6 +39,7 @@ import { cancelConfirmText, cancelResultText, type CancelResult } from '@/lib/ca
 import TeeSheetRows, { type BoardGroup } from '@/components/dashboard/TeeSheetRows';
 import TeeSheetList from '@/components/dashboard/TeeSheetList';
 import TeeSheetCalendar from '@/components/dashboard/TeeSheetCalendar';
+import { useJustCheckedIn } from '@/components/dashboard/useJustCheckedIn';
 import { lateForAdding } from '@/lib/late-add';
 import GolferMessageModal from '@/components/dashboard/GolferMessageModal';
 import { CHANGE_CATEGORIES } from '@/lib/change-requests';
@@ -153,6 +154,8 @@ function DashboardPageInner() {
   const urlDateRef = useRef(urlDate);
   const [selectedDate, setSelectedDate] = useState(urlDate ?? todayFallback());
   const [teeTimes, setTeeTimes]   = useState<TeeTime[]>([]);
+  // UI-KIT-4 "Checked in" moment: which groups the last load showed turning checked in (look only).
+  const justCheckedIn = useJustCheckedIn(teeTimes);
   const [loading, setLoading]     = useState(true);
   const [courseName, setCourseName] = useState('');
   // SMS-1: the group whose pay link needs a verbal yes before it can be texted.
@@ -961,7 +964,7 @@ function DashboardPageInner() {
     const editRow = 'w-full flex items-center justify-between gap-3 py-2.5 text-left text-[14px] text-ink hover:text-ink-soft disabled:opacity-50';
     // SPLIT-1: the route re-checks all of this (lib/split-booking splitRefusal); this only hides the door.
     return (
-      <li key={b.id} className={'py-4 ' + (declined ? 'pl-3 shadow-[inset_3px_0_0_var(--color-bad)]' : '')}>
+      <li key={b.id} className={(justCheckedIn.has(b.id) ? 'sig-lit ' : '') + 'py-4 ' + (declined ? 'pl-3 shadow-[inset_3px_0_0_var(--color-bad)]' : '')}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[15px] text-ink">
@@ -994,7 +997,7 @@ function DashboardPageInner() {
               ? <><StatusDot status="bad" /><span>No-show</span></>
               : declined
                 ? <><StatusDot status="bad" /><span>Card declined<span className="text-ink-muted"> · {b.checkInFailReason}</span></span></>
-                : <><StatusDot {...statusDot(bStatus.tone)} /><span>{b.paymentStatus === 'on_account' && b.accountName ? `Checked In · on ${b.accountName}’s account` : bStatus.label}{partlyPlayed && <span className="text-ink-muted"> · {b.checkedInPlayers} of {b.players} played</span>}</span></>}
+                : <><StatusDot {...statusDot(bStatus.tone)} /><span className={b.status === 'completed' ? 'sig-in' + (justCheckedIn.has(b.id) ? ' sig-turn' : '') : undefined}>{b.paymentStatus === 'on_account' && b.accountName ? `Checked In · on ${b.accountName}’s account` : bStatus.label}{partlyPlayed && <span className="text-ink-muted"> · {b.checkedInPlayers} of {b.players} played</span>}</span></>}
           </p>
         )}
 
@@ -1579,6 +1582,7 @@ function DashboardPageInner() {
                   {sheetView === 'list' ? (
                     <TeeSheetList
                       slots={visibleTimes}
+                      litIds={justCheckedIn}
                       isPast={t => selectedDate < today() || (selectedDate === today() && t.time <= nowHM)}
                       selectedId={panelId}
                       showMoney={access.can('money.payments') || access.can('sheet.counter_payment') || access.can('sheet.checkin')}
@@ -1586,6 +1590,7 @@ function DashboardPageInner() {
                   ) : (
                   <TeeSheetRows
                     slots={visibleTimes}
+                    litIds={justCheckedIn}
                     isPast={t => selectedDate < today() || (selectedDate === today() && t.time <= nowHM)}
                     isGone={selectedDate === today() && !q ? (t => lateForAdding(t.time, nowHM)) : undefined}
                     nextUpId={nextUpId}

@@ -14,8 +14,10 @@ import { EDGE, FILL, groupTags, groupTone, rateWords, type BoardSlot } from './T
 
 const SOURCE: Record<string, string> = { online: 'Online', walk_in: 'Walk-in', phone: 'Phone', member: 'Member link' };
 
-export default function TeeSheetList({ slots, isPast, selectedId, showMoney, onSelect }: {
+export default function TeeSheetList({ slots, litIds, isPast, selectedId, showMoney, onSelect }: {
   slots: BoardSlot[];
+  /** UI-KIT-4: groups just checked in (useJustCheckedIn) — look only, lights the line once. */
+  litIds?: ReadonlySet<string>;
   isPast: (s: BoardSlot) => boolean;
   selectedId: string | null;
   /** Whoever can take the payment sees what a group owes (STRESS-1110); paid groups show no amount here. */
@@ -49,14 +51,14 @@ export default function TeeSheetList({ slots, isPast, selectedId, showMoney, onS
         return (
           <button key={g.id} type="button" onClick={() => onSelect(s.id)}
             aria-label={`${[formatTeeTime(s.time), playing, g.golferName].filter(Boolean).join(', ')}, ${g.players} player${g.players === 1 ? '' : 's'}, ${how}${rate ? `, ${rate}` : ''}, ${state}. Open`}
-            className={'w-full grid gap-2 sm:gap-3 items-center px-2 sm:px-3 py-2 text-left text-[13.5px] border-t border-line-soft hover:bg-paper/70 transition-colors '
+            className={(litIds?.has(g.id) ? 'sig-lit ' : '') + 'w-full grid gap-2 sm:gap-3 items-center px-2 sm:px-3 py-2 text-left text-[13.5px] border-t border-line-soft hover:bg-paper/70 transition-colors '
               + cols + (selectedId === s.id ? ' bg-paper/70' : '') + (isPast(s) && g.status !== 'confirmed' ? ' opacity-60' : '')}>
             <span className="tabular-nums font-semibold text-ink">{formatTeeTime(s.time)}</span>
             <span className="hidden sm:block min-w-0 truncate text-ink-soft">{playing}</span>
             <span className="min-w-0">
               <span className={'inline-flex max-w-full items-center gap-1.5 rounded-[5px] px-2 py-1 ' + FILL[t] + ' ' + EDGE[t]}>
                 <span className={'truncate ' + (t === 'bad' ? 'text-bad font-medium' : 'text-ink')}>{g.golferName}</span>
-                {tags.map(x => <span key={x} className="shrink-0 text-[11px] font-semibold text-ink">{x}</span>)}
+                {tags.map(x => <span key={x} className={'shrink-0 text-[11px] font-semibold ' + (x === 'In' ? 'sig-in' + (litIds?.has(g.id) ? ' sig-turn' : '') : 'text-ink')}>{x}</span>)}
               </span>
               <span className="sm:hidden block truncate pt-0.5 text-[12px] text-ink-soft">{[`${g.players} ${g.players === 1 ? 'player' : 'players'}`, playing, how, rate].filter(Boolean).join(' · ')}</span>
             </span>
