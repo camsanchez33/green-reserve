@@ -55,7 +55,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     sections: [
       { h: "Each membership, its own price and rules.", p: ["Set its rates and how far ahead its members can book."], media: { device: 'laptop', shot: 'memberships-1', alt: "The Memberships page with Full Member, Senior and Junior, the residents list and member pricing" } },
       { h: "Know who has paid their dues.", p: ["See every member’s dues and remind everyone overdue in one step."], media: { device: 'laptop', shot: 'memberships-2', alt: "The Full Member page listing members with their dues status" } },
-      { h: "Members log in. Guests just book.", p: ["Members see their own prices, and everyone else books with no account."], media: { device: 'phone', shot: 'memberships-4', alt: "Tee times showing member prices beside the public price" } },
+      { h: "Members log in. Guests just book.", p: ["Members log in to book further ahead, and everyone else books with no account."], media: { device: 'phone', shot: 'memberships-4', alt: "The booking page logged in as a Senior member, showing how far ahead members can book" } },
     ],
   },
   {
