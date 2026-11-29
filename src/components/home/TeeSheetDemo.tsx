@@ -3,7 +3,9 @@
 // the homepage's working demo — the operator tee sheet on a laptop and the
 // golfer's booking page on a phone, both reading ONE module-level store, so a
 // time booked on the phone lands on the sheet. Every label, status word and
-// button copies the real product: the sheet is seat rows (DENSE-4,
+// button copies the real product, and (Cam 2026-11-29, "how the course actually looks") so does the look: the laptop is
+// the dashboard's default Charcoal tee sheet, the phone is the booking page in its Light look; the CSS module carries
+// their tokens. The sheet is seat rows (DENSE-4,
 // components/dashboard/TeeSheetRows.tsx: one row per time, price, a cell per
 // seat, the fills, the now line, the legend) inside the dashboard's rail and
 // number strip (DASH-D), and the time's card (TT-CARD; groupRow() in
@@ -13,7 +15,6 @@
 // CLAUDE.md: change one, check the other.
 // Bundle note (perf rules): the page's only client island, plain React, no
 // libraries; the sample data is ~1 KB.
-import Image from 'next/image';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import s from '@/app/home.module.css';
 import m from './TeeSheetDemo.module.css';
@@ -27,7 +28,7 @@ const ACCESS_FEE_PER_PLAYER = 1.5;
 type Src = 'online' | 'phone' | 'walk_in';
 type Group = { name: string; n: number; src: Src; done?: boolean; isNew?: boolean };
 type Row = { t: string; groups: Group[]; blocked?: boolean; closed?: number };
-type Day = { chip: string; num: string; short: string; long: string; today?: boolean; rate: number; rows: Row[] };
+type Day = { wd: string; num: string; short: string; long: string; today?: boolean; rate: number; rows: Row[] };
 type Step = 'pick' | 'confirm' | 'done';
 type State = {
   days: Day[]; day: number; n: number; sel: string | null; step: Step;
@@ -52,7 +53,7 @@ const NOW = '07:05';
 const GOLFER = { name: 'Alex Rivera', email: 'alex.rivera@example.com' };
 
 const INITIAL_DAYS: Day[] = [
-  { chip: 'Today', num: '4', short: 'Sat, Oct 4', long: 'Saturday, October 4', today: true, rate: 52, rows: [
+  { wd: 'Sat', num: '28', short: 'Sat, Nov 28', long: 'Saturday, November 28', today: true, rate: 62, rows: [
     { t: '07:00', groups: [{ name: 'Marisa Conti', n: 4, src: 'online', done: true }] },
     { t: '07:15', groups: [{ name: 'Grace Okafor', n: 2, src: 'online' }] },
     { t: '07:30', groups: [], blocked: true },
@@ -61,7 +62,7 @@ const INITIAL_DAYS: Day[] = [
     { t: '08:15', groups: [{ name: 'Ken Ito', n: 2, src: 'online', done: true }, { name: 'Sam Lee', n: 2, src: 'online' }] },
     { t: '08:30', groups: [] },
     { t: '08:45', groups: [{ name: 'Nina Shah', n: 1, src: 'walk_in' }] } ] },
-  { chip: 'Sun', num: '5', short: 'Sun, Oct 5', long: 'Sunday, October 5', rate: 52, rows: [
+  { wd: 'Sun', num: '29', short: 'Sun, Nov 29', long: 'Sunday, November 29', rate: 62, rows: [
     { t: '07:00', groups: [{ name: 'Pete Kowalski', n: 4, src: 'online' }] },
     { t: '07:15', groups: [] },
     { t: '07:30', groups: [{ name: 'Rob Brennan', n: 2, src: 'phone' }] },
@@ -70,7 +71,7 @@ const INITIAL_DAYS: Day[] = [
     { t: '08:15', groups: [] },
     { t: '08:30', groups: [] },
     { t: '08:45', groups: [] } ] },
-  { chip: 'Mon', num: '6', short: 'Mon, Oct 6', long: 'Monday, October 6', rate: 44, rows: [
+  { wd: 'Mon', num: '30', short: 'Mon, Nov 30', long: 'Monday, November 30', rate: 52, rows: [
     { t: '07:00', groups: [] },
     { t: '07:15', groups: [{ name: 'Jim Pratt', n: 1, src: 'walk_in' }] },
     { t: '07:30', groups: [] },
@@ -81,7 +82,7 @@ const INITIAL_DAYS: Day[] = [
     { t: '08:45', groups: [] } ] },
 ];
 
-const fresh = (): State => ({ days: INITIAL_DAYS, day: 0, n: 2, sel: null, step: 'pick', acc: '#2B4A38', find: '', toast: '', open: null, edit: null, moveFor: null, confirm: null, undo: null, landed: null });
+const fresh = (): State => ({ days: INITIAL_DAYS, day: 0, n: 2, sel: null, step: 'pick', acc: '#1E6B45', find: '', toast: '', open: null, edit: null, moveFor: null, confirm: null, undo: null, landed: null });
 let state: State = fresh();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
@@ -96,18 +97,20 @@ const money = (v: number) => '$' + v.toFixed(2);
 const fmt = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
 const booked = (r: Row) => r.groups.reduce((a, g) => a + g.n, 0);
 const roundTotal = (d: Day, n: number) => n * d.rate + n * ACCESS_FEE_PER_PLAYER;
+/** The booking page's four colour presets (lib/booking-look BOOKING_ACCENT_COLOURS, Light): Green, Black, Blue, Yellow. */
 const ACCENTS = [
-  { c: '#2B4A38', label: 'Pine' },
-  { c: '#7A2E2E', label: 'Oxblood' },
-  { c: '#23395B', label: 'Navy' },
-  { c: '#8A5A1C', label: 'Bronze' },
+  { c: '#1E6B45', soft: '#E3F0E8', label: 'Green' },
+  { c: '#1F2328', soft: '#EBECEE', label: 'Black' },
+  { c: '#1D4ED8', soft: '#E7EDFC', label: 'Blue' },
+  { c: '#8A6200', soft: '#F7EDCF', label: 'Yellow' },
 ];
-/** The dashboard rail (OperatorSidebar.tsx, DASH-D): Today · Business · Settings · Support. */
-const RAIL: { group?: string; tabs: string[] }[] = [
-  { group: 'Today', tabs: ['Home', 'Tee sheet', 'Pro shop'] },
-  { group: 'Business', tabs: ['Revenue', 'Members', 'Events', 'Schedule', 'Analytics'] },
-  { tabs: ['Settings', 'Support'] },
+/** The dashboard rail (OperatorSidebar.tsx, DASH-D): Today · Business · Course, one line icon each. */
+const RAIL: { group: string; tabs: [string, string][] }[] = [
+  { group: 'Today', tabs: [['Home', 'M3 11l9-8 9 8M5 10v10h14V10'], ['Tee sheet', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'], ['Pro shop', 'M5 7h14l-1 13H6zM9 7a3 3 0 016 0']] },
+  { group: 'Business', tabs: [['Revenue', 'M12 3v18M16 7h-5a3 3 0 000 6h2a3 3 0 010 6H8'], ['Memberships', 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4.5a3.5 3.5 0 010 6.5M18 14c2.5.6 4 2.4 4 6'], ['Events', 'M5 21V4h12l-2.5 4L17 12H5'], ['Schedule', 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2'], ['Analytics', 'M5 20v-8M12 20V5M19 20v-11'], ['Team', 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 16l2 2 4-4']] },
+  { group: 'Course', tabs: [['Settings', 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'], ['Support', 'M4 5h16v11H9l-5 4z']] },
 ];
+const Ico = ({ d }: { d: string }) => <svg className={m.ico} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 /** $1,234 — the strip's money, as dollars. */
 const dollars = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
 
@@ -206,81 +209,88 @@ function TeeSheet() {
   // ONCOURSE-1: today, the groups checked in that have teed off; another day, the groups booked.
   const onCourse = groups.filter(g => g.done && (d.rows.find(r => r.groups.includes(g))?.t ?? '') <= NOW);
   const timesBooked = d.rows.filter(r => r.groups.length).length;
+  // SHEET-3: a group that hasn't paid and whose time has gone is "past" (red); the bar says "All on time" when none is.
+  const latePast = d.today ? d.rows.filter(r => r.t <= NOW).flatMap(r => r.groups).filter(g => !g.done).length : 0;
 
   return (
-    <div className={s.app}>
-      <div className={s.rail} aria-hidden="true">
-        <div className={s.railCourse}><i style={{ background: st.acc }}>WG</i><span><b>Wrenfield Golf Club</b><small>Public course</small></span></div>
-        {RAIL.map((g, gi) => (
-          <div key={gi} className={s.railGrp}>
-            {g.group && <small>{g.group}</small>}
-            {g.tabs.map(t => <span key={t} className={t === 'Tee sheet' ? s.on : ''}>{t === 'Tee sheet' && <i style={{ background: st.acc }} />}{t}</span>)}
+    <div className={m.app}>
+      <div className={m.rail} aria-hidden="true">
+        <div className={m.course}><i style={{ background: st.acc }}>W</i><span><b>Wrenfield Golf Club</b><small>Public course</small></span></div>
+        {RAIL.map(g => (
+          <div key={g.group} className={m.grp}>
+            <small>{g.group}</small>
+            {g.tabs.map(([t, ic]) => <span key={t} className={t === 'Tee sheet' ? m.on : ''}><Ico d={ic} />{t}</span>)}
           </div>
         ))}
       </div>
-      <div className={s.main}>
-        <div className={s.mName} aria-hidden="true"><i style={{ background: st.acc }}>WG</i>Wrenfield Golf Club</div>
-        <div className={s.sheetTitle}>{d.long}</div>
-        <div className={s.strip}>
+      <div className={m.main}>
+        <div className={m.mName} aria-hidden="true"><i style={{ background: st.acc }}>W</i>Wrenfield Golf Club</div>
+        <div className={m.search} aria-hidden="true"><Ico d="M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5" /><kbd>/</kbd></div>
+        <h2 className={m.title}>{d.long}</h2>
+        <div className={m.strip}>
           <div><small>Players</small><span><b>{players}</b> of {spots}</span><small>spots booked</small></div>
           {d.today
             ? <div><small>On the course</small><span><b>{onCourse.length}</b> {onCourse.length === 1 ? 'group' : 'groups'}</span><small>{(n => `${n} player${n === 1 ? '' : 's'}`)(onCourse.reduce((n, g) => n + g.n, 0))}</small></div>
             : <div><small>Groups booked</small><span><b>{groups.length}</b></span><small>on {timesBooked} of {d.rows.filter(r => !r.blocked).length} tee times</small></div>}
           <div><small>Checked in</small><span><b>{inPlayers}</b> of {players}</span><small>players</small></div>
           <div><small>Paid</small><span><b>{dollars(courseShare(d, paid))}</b></span><small>{paid.length} group{paid.length === 1 ? '' : 's'}</small></div>
-          <div><small>Not paid yet</small><span><b>{dollars(courseShare(d, owes))}</b></span><small>{owes.length} group{owes.length === 1 ? '' : 's'}</small></div>
+          <div className={latePast ? m.late : ''}><small>Not paid yet</small><span><b>{dollars(courseShare(d, owes))}</b></span><small>{owes.length} group{owes.length === 1 ? '' : 's'}{latePast > 0 && <> · <em>{latePast} past</em></>}</small></div>
         </div>
-        <div className={s.sheetCard}>
-          <div className={s.bar}>
-            <div className={s.day}>
-              <button type="button" aria-label="Previous day" disabled={st.day === 0} onClick={() => step(-1)}>‹</button>
-              <span>{d.short}</span>
-              <button type="button" aria-label="Next day" disabled={st.day === st.days.length - 1} onClick={() => step(1)}>›</button>
-              {!d.today && <button type="button" className={s.todayLink} onClick={() => step(-st.day)}>Today</button>}
+        <div className={m.card}>
+          <div className={m.bar}>
+            <div className={m.day}>
+              <button type="button" aria-label="Previous day" disabled={st.day === 0} onClick={() => step(-1)}><Ico d="M15 5l-7 7 7 7" /></button>
+              <span><Ico d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />{d.short}</span>
+              <button type="button" aria-label="Next day" disabled={st.day === st.days.length - 1} onClick={() => step(1)}><Ico d="M9 5l7 7-7 7" /></button>
+              {!d.today && <button type="button" className={m.todayLink} onClick={() => step(-st.day)}>Today</button>}
             </div>
-            <span className={s.views} aria-hidden="true"><b>Grid</b><span>List</span><span>Calendar</span></span>
-            <input className={s.find} value={st.find} placeholder="Find golfer" aria-label="Find golfer"
-              onChange={e => { const v = e.target.value; update(x => ({ ...x, find: v })); }} />
-            <span className={s.addTime} aria-hidden="true">+ Time</span>
+            <span className={m.views} aria-hidden="true"><b>Grid</b><span>List</span><span>Calendar</span></span>
+            <label className={m.find}><Ico d="M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5" />
+              <input value={st.find} placeholder="Find golfer" aria-label="Find golfer"
+                onChange={e => { const v = e.target.value; update(x => ({ ...x, find: v })); }} /></label>
+            <span className={m.addTime} aria-hidden="true">+ Time</span>
           </div>
-          <div className={s.bd}>
-            {/* The key sits above the sheet, as on the real one. */}
-            <div className={s.lg}>{d.today && <span>All on time</span>}<span><i className={s.kOk} />Paid</span><span><i className={s.kWarn} />Owes</span><span><i className={s.kBad} />Declined or no-show</span><i className={s.lgRule} aria-hidden="true" /><span><b>In</b>checked in</span><span><b>M</b>member</span><span><b>R</b>resident</span></div>
+          {/* The key sits above the sheet, as on the real one. */}
+          <div className={m.keyRow}>
+            {d.today && !latePast ? <span>All on time</span> : <span />}
+            <div className={m.lg}><span><i className={m.kOk} />Paid</span><span><i className={m.kWarn} />Owes</span><span><i className={m.kBad} />Declined or no-show</span><i className={m.lgRule} aria-hidden="true" /><span><b>In</b>checked in</span><span><b>M</b>member</span><span><b>R</b>resident</span></div>
+          </div>
+          <div className={m.bd}>
             {rows.map((r, i) => {
               const past = d.today && r.t <= NOW;
               const newHour = i === 0 || hourOf(rows[i - 1].t) !== hourOf(r.t);
               const closed = r.closed ?? 0;
               return (
                 <div key={r.t}>
-                  {newHour && <div className={s.rwHr}>{hourLabel(hourOf(r.t))}</div>}
-                  {i === nowAt && nowAt > 0 && <div className={s.rwNow} aria-hidden="true">Now</div>}
+                  {newHour && <div className={m.rwHr}>{hourLabel(hourOf(r.t))}</div>}
+                  {i === nowAt && nowAt > 0 && <div className={m.rwNow} aria-hidden="true">Now</div>}
                   {/* A div, not a button: a draggable group inside a button won't drag in every browser. */}
                   <div role="button" tabIndex={0} aria-label={`${fmt(r.t)}${r.t === nextUp ? ', next up' : ''}${r.blocked ? ', blocked' : `, ${booked(r)} of ${CAP} booked${r.closed ? `, ${r.closed} closed` : ''}`}. Open`}
                     onClick={() => update(x => ({ ...x, open: r.t, edit: null, moveFor: null, landed: null, toast: '', undo: null }))}
                     onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); update(x => ({ ...x, open: r.t, edit: null, moveFor: null, landed: null, toast: '', undo: null })); } }}
                     onDragOver={e => { if (dragging && drag && canTake(d, r, drag.t, dragging.n)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
                     onDrop={e => { e.preventDefault(); if (drag) moveTo(drag.t, drag.gi, r.t); setDrag(null); }}
-                    className={[s.rw, past ? s.rwPast : '', r.t === nextUp ? s.rwNext : '', st.open === r.t ? s.rwSel : '', dragging && drag ? (canTake(d, r, drag.t, dragging.n) ? m.dropOk : r.t === drag.t ? '' : m.dropNo) : ''].join(' ')}>
-                    <span className={s.rwT}>{fmt(r.t).replace(/ (AM|PM)$/, '')}</span>
-                    <span className={s.rwP}>{r.blocked ? '' : `$${d.rate}`}</span>
-                    {r.blocked ? <span className={s.rwBlocked}>Blocked</span> : <>
+                    className={[m.rw, past ? m.rwPast : '', r.t === nextUp ? m.rwNext : '', st.open === r.t ? m.rwSel : '', dragging && drag ? (canTake(d, r, drag.t, dragging.n) ? m.dropOk : r.t === drag.t ? '' : m.dropNo) : ''].join(' ')}>
+                    <span className={m.rwT}>{fmt(r.t).replace(/ (AM|PM)$/, '')}</span>
+                    <span className={m.rwP}>{r.blocked ? '' : `$${d.rate}`}</span>
+                    {r.blocked ? <span className={m.seatBlocked}>Blocked</span> : <>
                       {r.groups.map((g, gi) => (
                         <span key={`${g.name}-${gi}`} style={{ gridColumn: `span ${Math.min(g.n, CAP)}`, ...(g.isNew ? { borderLeftColor: st.acc } : null) }}
                           draggable={!g.done && !past} title={!g.done && !past ? 'Drag to another time' : undefined}
                           onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.name); setDrag({ t: r.t, gi }); }}
                           onDragEnd={() => setDrag(null)}
-                          className={[s.seat, toneOf(g) === 'ok' ? s.seatPaid : '', g.isNew ? s.seatNew : '', !g.done && !past ? m.grab : '', st.landed === `${g.name} at ${r.t}` ? m.landed : ''].join(' ')}>
+                          className={[m.seat, toneOf(g) === 'ok' ? m.seatPaid : '', g.isNew ? m.seatNew : '', !g.done && !past ? m.grab : '', st.landed === `${g.name} at ${r.t}` ? m.landed : ''].join(' ')}>
                           <span>{g.name}</span>{g.n > 1 && <small>+{g.n - 1}</small>}{g.done && <b>In</b>}
                         </span>
                       ))}
-                      {Array.from({ length: Math.max(0, CAP - booked(r) - closed) }, (_, k) => <span key={k} className={s.seatOpen} />)}
-                      {Array.from({ length: closed }, (_, k) => <span key={`c${k}`} className={s.seatClosed}>Closed</span>)}
+                      {Array.from({ length: Math.max(0, CAP - booked(r) - closed) }, (_, k) => <span key={k} className={m.seatOpen} />)}
+                      {Array.from({ length: closed }, (_, k) => <span key={`c${k}`} className={m.seatClosed}>Closed</span>)}
                     </>}
                   </div>
                 </div>
               );
             })}
-            {!rows.length && <p className={s.dim}>No golfer matches “{st.find}”.</p>}
+            {!rows.length && <p className={m.none}>No golfer matches “{st.find}”.</p>}
           </div>
         </div>
       </div>
@@ -290,32 +300,32 @@ function TeeSheet() {
         const closed = panel.closed ?? 0;
         const open = free - closed;
         return (
-        <div className={`${s.pnl} ${m.pnlPhone}`} role="dialog" aria-label={`${fmt(panel.t)} tee time`}>
-          <div className={s.pnlHd}>
+        <div className={m.pnl} role="dialog" aria-label={`${fmt(panel.t)} tee time`}>
+          <div className={m.pnlHd}>
             <div>
               <b>{fmt(panel.t)}{panel.t === nextUp && <em>Next up</em>}</b>
               <span>{d.short}</span>
-              <span className={s.pnlFacts}>{panel.blocked ? <i>Blocked</i> : <span>{booked(panel)} of {CAP} players · {open > 0 ? `${open} open` : closed > 0 ? `${closed} closed` : <span className={s.full}>Full</span>}</span>}<span className={s.dim}>18 holes · {money(d.rate)} a player</span></span>
+              <span className={m.pnlFacts}>{panel.blocked ? <i>Blocked</i> : <span>{booked(panel)} of {CAP} players · {open > 0 ? `${open} open` : closed > 0 ? `${closed} closed` : <span className={m.full}>Full</span>}</span>}<span className={m.dim}>18 holes · {money(d.rate)} a player</span></span>
             </div>
             <button type="button" aria-label="Close" onClick={() => update(x => ({ ...x, open: null, edit: null, toast: '' }))}>×</button>
           </div>
-          {!panel.groups.length && <p className={s.dim}>{panel.blocked ? 'This time is blocked — golfers can’t book it.' : 'Nobody is booked yet.'}</p>}
+          {!panel.groups.length && <p className={`${m.dim} ${m.none}`}>{panel.blocked ? 'This time is blocked — golfers can’t book it.' : 'Nobody is booked yet.'}</p>}
           {panel.groups.map((g, gi) => {
             const key = `${panel.t}-${gi}`;
             return (
-            <div key={`${g.name}-${gi}`} className={s.pnlG}>
-              <div className={s.pnlWho}><span><b>{g.name}</b><span className={s.dim}> · {g.n} player{g.n === 1 ? '' : 's'}{g.done && g.src !== 'online' ? ` · ${g.src === 'phone' ? 'Phone' : 'Walk-in'}` : ''}</span></span><b>{money(cardAmount(d, g))}</b></div>
+            <div key={`${g.name}-${gi}`} className={m.pnlG}>
+              <div className={m.pnlWho}><span><b>{g.name}</b><span className={m.dim}> · {g.n} player{g.n === 1 ? '' : 's'}{g.done && g.src !== 'online' ? ` · ${g.src === 'phone' ? 'Phone' : 'Walk-in'}` : ''}</span></span><b>{money(cardAmount(d, g))}</b></div>
               {g.done
-                ? <span className={s.pnlSt}><i className={s.dOk} />{statusOf(g)}</span>
-                : <span className={s.pnlHow}>{bookedHow(g)}</span>}
-              {!g.done && <button type="button" className={s.ciWide} onClick={() => {
+                ? <span className={m.pnlSt}><i className={m.dOk} />{statusOf(g)}</span>
+                : <span className={m.pnlHow}>{bookedHow(g)}</span>}
+              {!g.done && <button type="button" className={m.ciWide} onClick={() => {
                 setRow(panel.t, r => ({ ...r, groups: r.groups.map((x, i) => i === gi ? { ...x, done: true, isNew: false } : x) }));
                 toast(`${g.name} is checked in · ${money(cardAmount(d, { ...g, done: true }))} paid.`);
               }}>Check in</button>}
               {/* The real menu also resizes and no-shows a group; the demo moves and cancels. */}
-              {!g.done && <button type="button" className={s.editLink} aria-expanded={st.edit === key} onClick={() => update(x => ({ ...x, edit: x.edit === key ? null : key, moveFor: null }))}>Edit group</button>}
+              {!g.done && <button type="button" className={m.editLink} aria-expanded={st.edit === key} onClick={() => update(x => ({ ...x, edit: x.edit === key ? null : key, moveFor: null }))}>Edit group</button>}
               {!g.done && st.edit === key && (
-                <div className={s.editMenu}>
+                <div className={m.editMenu}>
                   <button type="button" className={m.menuItem} aria-expanded={st.moveFor === key} onClick={() => update(x => ({ ...x, moveFor: x.moveFor === key ? null : key }))}><span>Move</span><span aria-hidden="true">›</span></button>
                   {st.moveFor === key && (() => {
                     const targets = d.rows.filter(r => canTake(d, r, panel.t, g.n));
@@ -326,7 +336,7 @@ function TeeSheet() {
                             <span>{fmt(r.t)}</span><small>{r.groups.length ? `${openSeats(r)} open` : 'Open'}</small>
                           </button>
                         ))}
-                        {!targets.length && <p className={s.dim}>No time has room for {g.n} player{g.n === 1 ? '' : 's'} on {d.short}.</p>}
+                        {!targets.length && <p className={m.dim}>No time has room for {g.n} player{g.n === 1 ? '' : 's'} on {d.short}.</p>}
                       </div>
                     );
                   })()}
@@ -336,14 +346,14 @@ function TeeSheet() {
             </div>
             );
           })}
-          <div className={s.pnlSlot}>
-            {!panel.blocked && open > 0 && <button type="button" className={s.ci} onClick={() => {
+          <div className={m.pnlSlot}>
+            {!panel.blocked && open > 0 && <button type="button" className={m.ci} onClick={() => {
               setRow(panel.t, r => ({ ...r, groups: [...r.groups, { name: 'Dana Price', n: 1, src: 'walk_in' as Src }] }));
               toast('Dana Price added.');
             }}>Add players</button>}
             {!panel.blocked && (open > 0 || closed > 0) && (
-              <div className={s.seats}>
-                <span>Open seats{closed > 0 && <span className={s.dim}> · {closed} closed</span>}</span>
+              <div className={m.seats}>
+                <span>Open seats{closed > 0 && <span className={m.dim}> · {closed} closed</span>}</span>
                 <span role="group" aria-label="Open seats on this time">
                   <button type="button" aria-label="Close a seat" disabled={open <= 0} onClick={() => setRow(panel.t, r => ({ ...r, closed: closed + 1 }))}>−</button>
                   <span aria-live="polite"><b>{open}</b> of {free}</span>
@@ -351,7 +361,7 @@ function TeeSheet() {
                 </span>
               </div>
             )}
-            {panel.blocked && <button type="button" className={s.reopen} onClick={() => setRow(panel.t, r => ({ ...r, blocked: false }))}>Closed · reopen this time</button>}
+            {panel.blocked && <button type="button" className={m.reopen} onClick={() => setRow(panel.t, r => ({ ...r, blocked: false }))}>Closed · reopen this time</button>}
           </div>
         </div>
         );
@@ -369,15 +379,21 @@ function TeeSheet() {
   );
 }
 
-/* ── the golfer's booking page (CourseBookingClient → /book) ──────────────── */
+/* ── the golfer's booking page (CourseBookingClient → /book), Light look ──── */
+/** November 2026 starts on a Sunday; the booking window opens the demo's three days. */
+const NOV_DAYS = Array.from({ length: 30 }, (_, i) => i + 1);
 function GolferPhone() {
   const st = useDemo();
   const d = st.days[st.day];
+  const [filters, setFilters] = useState(false);
   const free = (r: Row) => CAP - booked(r) - (r.closed ?? 0);
   const open = d.rows.filter(r => !r.blocked && free(r) >= st.n && !(d.today && r.t < NOW));
   const sel = open.find(r => r.t === st.sel) ?? null;
+  // A time that was just booked is no longer open, so the done step keeps its own time.
+  const view = st.step === 'confirm' && !sel ? 'pick' : st.step;
   const total = roundTotal(d, st.n);
-  const pickDay = (i: number) => update(y => ({ ...y, day: i, sel: null, toast: '', open: null, edit: null }));
+  const acc = ACCENTS.find(a => a.c === st.acc) ?? ACCENTS[0];
+  const pickDay = (i: number) => update(y => ({ ...y, day: i, sel: null, step: 'pick', toast: '', open: null, edit: null }));
   const confirm = () => update(x => {
     if (!x.sel) return x;
     return {
@@ -386,77 +402,103 @@ function GolferPhone() {
       toast: `${GOLFER.name} booked ${fmt(x.sel)}.`, undo: null, landed: null,
     };
   });
+  const groupOf = (t: string) => hourOf(t) < 11 ? 'Morning' : hourOf(t) < 14 ? 'Mid day' : 'Afternoon';
+  const groups = open.reduce<{ label: string; items: Row[] }[]>((a, r) => {
+    const l = groupOf(r.t);
+    const g = a.find(x => x.label === l) ?? a[a.push({ label: l, items: [] }) - 1];
+    g.items.push(r);
+    return a;
+  }, []);
 
   return (
-    <div className={s.phone} style={{ '--acc': st.acc } as React.CSSProperties}>
-      <div className={s.phHead}>
-        <Image src="/home/course-hollow-creek.jpg" alt="" fill sizes="300px" className={s.phImg} />
-        <div><b>Wrenfield Golf Club</b><span>Suffern, NY · 18 holes</span></div>
-      </div>
+    <div className={s.phone}>
+    <div className={m.ph} style={{ '--g-acc': acc.c, '--g-soft-acc': acc.soft } as React.CSSProperties}>
+      <div className={m.phTop}><h3>Wrenfield Golf Club</h3></div>
 
-      {(st.step === 'pick' || (st.step === 'confirm' && !sel)) && <>
-        <div className={s.ctl}>
-          <div className={s.dates}>
-            {st.days.map((x, i) => (
-              <button key={x.short} type="button" className={i === st.day ? s.on : ''} aria-pressed={i === st.day} aria-label={x.short}
-                onClick={() => pickDay(i)}><small>{x.chip}</small>{x.num}</button>
-            ))}
-          </div>
-          <div className={s.step} aria-label="Players">
-            <button type="button" aria-label="Fewer players" disabled={st.n <= 1} onClick={() => update(x => ({ ...x, n: x.n - 1, sel: null }))}>−</button>
-            <b>{st.n}</b>
-            <button type="button" aria-label="More players" disabled={st.n >= CAP} onClick={() => update(x => ({ ...x, n: x.n + 1, sel: null }))}>+</button>
-          </div>
-        </div>
-        <div className={s.ttl}><b>Tee times for {d.short}</b> <span>{open.length} available</span></div>
-        <p className={s.trust}><b>Nothing charged today.</b> No card needed — cancel any time. {money(ACCESS_FEE_PER_PLAYER)}/player booking fee.</p>
-        <div className={s.slots}>
-          {!open.length && <div className={s.noSlots}>Nothing fits {st.n} on {d.short}.</div>}
-          {open.map(r => (
-            <div key={r.t} className={`${s.slot} ${st.sel === r.t ? s.sel : ''}`}>
-              <div className={s.slotRow}>
-                <span><b>{fmt(r.t)}</b><small>{free(r)} spots</small></span>
-                <span className={s.slotR}><em>${d.rate} / player</em>
-                  <button type="button" aria-pressed={st.sel === r.t} onClick={() => update(x => ({ ...x, step: 'pick', sel: x.sel === r.t ? null : r.t }))}>{st.sel === r.t ? 'Selected' : 'Select'}</button>
-                </span>
-              </div>
-              {st.sel === r.t && (
-                <div className={s.items}>
-                  <div><span>Green fee × {st.n}</span><span>{money(st.n * d.rate)}</span></div>
-                  <div><span>GR booking fee × {st.n}</span><span>{money(st.n * ACCESS_FEE_PER_PLAYER)}</span></div>
-                  <div className={s.itemsTotal}><span>Total</span><span>{money(total)}</span></div>
-                  <small>Your green fee goes to the course; the {money(ACCESS_FEE_PER_PLAYER)} per player is GreenReserve&apos;s.</small>
-                  <button type="button" className={s.reserve} onClick={() => update(x => ({ ...x, step: 'confirm' }))}>Continue to Book <span aria-hidden="true">→</span></button>
-                </div>
-              )}
+      {view === 'pick' && (
+        <div className={m.phBody}>
+          <div className={m.tabs} aria-hidden="true"><span className={m.on}>Tee times</span><span>Course information</span></div>
+          <span className={m.lab}>Date</span>
+          <div className={m.cal} role="group" aria-label="November 2026">
+            <div className={m.calh}><i aria-hidden="true">‹</i><span>November 2026</span><i aria-hidden="true">›</i></div>
+            <div className={m.calg}>
+              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, i) => <span key={i} aria-hidden="true">{w}</span>)}
+              {NOV_DAYS.map(n => {
+                const di = st.days.findIndex(x => x.num === String(n));
+                return di < 0
+                  ? <button key={n} type="button" aria-disabled="true" tabIndex={-1}>{n}</button>
+                  : <button key={n} type="button" aria-pressed={di === st.day} aria-label={st.days[di].long} onClick={() => pickDay(di)}>{n}</button>;
+              })}
             </div>
+            <p className={m.calnote}><b>How far ahead you can book</b><span>Everyone: 7 days</span></p>
+          </div>
+          <div className={m.mbar}>
+            <span><b>{d.wd} {d.num}</b> · {st.n} {st.n === 1 ? 'player' : 'players'}</span>
+            <button type="button" className={m.chipFill} aria-expanded={filters} onClick={() => setFilters(true)}>Filters</button>
+          </div>
+          <p className={m.count} aria-live="polite">{open.length} {open.length === 1 ? 'time' : 'times'} on {d.long} · prices are per player</p>
+          {!open.length && <div className={m.noSlots}>Nothing fits {st.n} on {d.short}.</div>}
+          {groups.map(gr => (
+            <section key={gr.label} aria-label={gr.label}>
+              <h4 className={m.gh}>{gr.label}<small>{gr.items.length} {gr.items.length === 1 ? 'time' : 'times'}</small></h4>
+              <div className={m.cards}>
+                {gr.items.map(r => (
+                  <button key={r.t} type="button" className={m.tc} aria-label={`${fmt(r.t)}, 18 holes, ${free(r)} spots open, $${d.rate} per player`}
+                    onClick={() => update(x => ({ ...x, step: 'confirm', sel: r.t }))}>
+                    <span className={m.t}>{fmt(r.t)}</span>
+                    <span className={m.c}>18 holes · {free(r)} open</span>
+                    <span className={m.b}><span>18 holes</span><b>${d.rate}</b></span>
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
         </div>
-      </>}
+      )}
 
-      {st.step === 'confirm' && sel && (
-        <div className={s.done}>
-          <b className={s.confirmH}>Confirm your tee time</b>
-          <p>{d.short} · {fmt(sel.t)} · {st.n} {st.n > 1 ? 'players' : 'player'}</p>
-          <div className={s.field}><small>Full name</small><span>{GOLFER.name}</span></div>
-          <div className={s.field}><small>Email</small><span>{GOLFER.email}</span></div>
-          <div className={s.items}>
-            <div><span>You&apos;ll pay at check-in</span><span>{money(total)}</span></div>
-            <div className={s.itemsTotal}><span>Charged today</span><span>$0.00</span></div>
+      {view === 'confirm' && sel && (
+        <div className={m.phBody}>
+          <button type="button" className={m.back} onClick={() => update(x => ({ ...x, step: 'pick', sel: null }))}>‹ Back to tee times</button>
+          <h3 className={m.h1}>Book your tee time</h3>
+          <div className={m.sum}><b>{fmt(sel.t)} · {d.long}</b><p>18 holes · {st.n} {st.n > 1 ? 'players' : 'player'}</p></div>
+          <h4 className={m.h2}>Your details</h4>
+          <div className={m.fld}><small>Name</small><span>{GOLFER.name}</span></div>
+          <div className={m.fld}><small>Email</small><span>{GOLFER.email}</span></div>
+          <div className={m.items} aria-label="Price">
+            <div><span>Green fees · {st.n} {st.n > 1 ? 'players' : 'player'}</span><span>{money(st.n * d.rate)}</span></div>
+            <div><span>Fees</span><span>{money(st.n * ACCESS_FEE_PER_PLAYER)}</span></div>
+            <div className={m.tot}><span>Total</span><span>{money(total)}</span></div>
+            <div><span>Pay at the course</span><span>{money(total)}</span></div>
+            <small>Your green fee goes to the course; the {money(ACCESS_FEE_PER_PLAYER)} per player is GreenReserve&apos;s.</small>
           </div>
-          <button type="button" className={s.reserve} onClick={confirm}>Confirm tee time</button>
-          <button type="button" className={s.again} onClick={() => update(x => ({ ...x, step: 'pick' }))}>Back</button>
+          <button type="button" className={m.btn} onClick={confirm}>Book</button>
         </div>
       )}
 
-      {st.step === 'done' && (
-        <div className={s.done}>
-          <span className={s.ok}>You&apos;re all set</span>
+      {view === 'done' && (
+        <div className={m.phBody}>
+          <h3 className={m.okH}>You&apos;re all set</h3>
           <p>Your spot is reserved — no card required. Pay at the course or use the check-in link in your confirmation email.</p>
-          {st.sel && <small>Check in at {fmt(st.sel)} and pay {money(total)}</small>}
-          <button type="button" className={s.again} onClick={() => update(x => ({ ...x, step: 'pick', sel: null }))}>Back to Wrenfield Golf Club</button>
+          {st.sel && <div className={m.sum}><b>{fmt(st.sel)} · {d.long}</b><p>18 holes · {st.n} {st.n > 1 ? 'players' : 'player'} · pay {money(total)} at check-in</p></div>}
+          <button type="button" className={m.again} onClick={() => update(x => ({ ...x, step: 'pick', sel: null }))}>Back to Wrenfield Golf Club</button>
         </div>
       )}
+
+      {filters && (
+        <div className={m.sheetBack} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setFilters(false); } }}>
+          <div className={m.sheet} role="dialog" aria-modal="true" aria-label="Filters">
+            <h3>Filters</h3>
+            <span className={m.lab} id="demo-pl">Players</span>
+            <div className={m.stepper} role="group" aria-labelledby="demo-pl">
+              <button type="button" aria-label="One fewer player" disabled={st.n <= 1} onClick={() => update(x => ({ ...x, n: x.n - 1, sel: null }))}>−</button>
+              <output>{st.n} {st.n === 1 ? 'player' : 'players'}</output>
+              <button type="button" aria-label="One more player" disabled={st.n >= CAP} onClick={() => update(x => ({ ...x, n: x.n + 1, sel: null }))}>+</button>
+            </div>
+            <button type="button" className={m.btn} autoFocus onClick={() => setFilters(false)}>Show {open.length} {open.length === 1 ? 'time' : 'times'}</button>
+          </div>
+        </div>
+      )}
+    </div>
     </div>
   );
 }
@@ -480,7 +522,7 @@ export function LaptopDemo() {
         <div className={s.phoneSide} role="region" aria-label="What golfers see">
           <GolferPhone />
           <div className={s.sws}>
-            <span>Course color</span>
+            <span>Booking page color</span>
             {ACCENTS.map(a => (
               <button key={a.c} type="button" aria-label={a.label} aria-pressed={st.acc === a.c} className={st.acc === a.c ? s.on : ''}
                 style={{ background: a.c }} onClick={() => update(x => ({ ...x, acc: a.c }))} />

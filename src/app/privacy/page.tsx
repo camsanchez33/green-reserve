@@ -28,21 +28,21 @@ const SUMMARY = [
                   'GreenReserve LLC, a New York company, runs GreenReserve. We collect what we need to run your bookings (section 1).',
                   'A card is saved only when the course has a late-cancellation or no-show fee, and it is stored by Stripe. We never see your full card number (section 5).',
                   'Your booking goes to the course you booked, and to the service providers listed in section 4 that run the platform. We do not sell your data.',
-                  'Booking and account messages are not marketing. Reply STOP to stop texts (section 3).',
+                  'Booking messages are not marketing. Reply STOP to stop texts (section 3).',
                   'We use only sign-in cookies, and no advertising trackers (section 6).',
                   'You can ask for a copy of your data, or ask us to delete it, by email (section 8).',
                 ];
 
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage current="/privacy" title="Privacy Policy" version="Version v2026-11-05 — last updated November 5, 2026" toc={TOC}
+    <LegalPage current="/privacy" title="Privacy Policy" version="Version v2026-11-29 — last updated November 29, 2026" toc={TOC}
       summary={<Summary lines={SUMMARY} note="A plain-English summary, for orientation only. The numbered sections below are the policy that actually applies." />}>
               <LegalSection id="collect" n="1" title="What we collect">
                 <p>
-                  GreenReserve is run by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>. When you book a tee time or
-                  create an account, we collect your name, email address and phone number, the booking itself (course, date, time,
-                  players, prices) and its history (check-in, changes, cancellations, payments). If you sign in with a code sent by
-                  text, we use your phone number for that. If the course has a late-cancellation or no-show fee, a card is saved to
+                  GreenReserve is run by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>. When you book a tee time,
+                  sign up for an event or a tee-time alert, or a course adds you as a member, we collect your name, email address and phone number, the booking itself (course, date, time,
+                  players, prices) and its history (check-in, changes, cancellations, payments). If you are a member or resident and log in on your
+                  course&apos;s booking page, we send a one-time code to your email address. If the course has a late-cancellation or no-show fee, a card is saved to
                   hold your spot; it is stored by Stripe, our payment processor, and GreenReserve never sees or stores your full card
                   number. When you pay on the course&apos;s pay page, your card or Apple Pay / Google Pay details go straight to Stripe.
                 </p>
@@ -50,8 +50,8 @@ export default function PrivacyPolicyPage() {
               <LegalSection id="use" n="2" title="How we use it">
                 <p>
                   To run your bookings: confirmations and changes, pay links and check-in, reminders, receipts, cancellations, and
-                  charging the payments described in our Terms of Service. If you create an account, to sign you in and show your
-                  bookings at every GreenReserve course. To keep the service working and secure: preventing abuse, and diagnosing errors.
+                  charging the payments described in our Terms of Service. To let you manage each booking through the link in its
+                  confirmation email, and, if you are a member or resident, to sign you in on your course&apos;s booking page. To keep the service working and secure: preventing abuse, and diagnosing errors.
                 </p>
               </LegalSection>
               <LegalSection id="messages" n="3" title="Emails and text messages">
@@ -59,7 +59,9 @@ export default function PrivacyPolicyPage() {
                   We send emails about your bookings: confirmations and changes, pay links and check-in, and notices the course sends
                   about your booking day. We text you only if you agreed — a box you ticked when you booked or signed up, or a yes you
                   gave course staff — and we keep a record of that agreement (your number, when, how, and the wording you agreed to).
-                  Texts are about your own bookings, up to 4 messages per booking; a sign-in code is texted only when you ask for one.
+                  Texts come from your course via GreenReserve. Booking texts are about your own bookings, up to 4 messages per booking.
+                  If you ask to hear when a tee time opens and agree to texts for that, you get alert texts, up to 1 per date you picked, plus one text confirming you signed up.
+                  We do not text golfers or members a sign-in code.
                   These are not marketing. <strong className="text-ink">We never send marketing texts without your separate, explicit opt-in.</strong>
                   Reply STOP to any text to stop texts, or HELP for help. Message and data rates may apply.
                 </p>
@@ -91,7 +93,7 @@ export default function PrivacyPolicyPage() {
               </LegalSection>
               <LegalSection id="cookies" n="6" title="Cookies">
                 <p>
-                  We use only the cookies the service needs: a golfer sign-in (up to 90 days), a member sign-in for a course (90 days),
+                  We use only the cookies the service needs: a member sign-in for a course (7 days),
                   staff and admin sign-ins for the dashboards, and a cookie remembering which course a staff login is viewing. When a
                   payment form loads, Stripe sets its own fraud-prevention cookies. We use no advertising or tracking cookies.
                 </p>
@@ -104,7 +106,7 @@ export default function PrivacyPolicyPage() {
               </LegalSection>
               <LegalSection id="rights" n="8" title="Your rights">
                 <p>
-                  You can ask for a copy of the data we hold on you, or ask us to delete your account and personal information, by
+                  You can ask for a copy of the data we hold on you, or ask us to delete your bookings and personal information, by
                   emailing <a href={`mailto:${SUPPORT_EMAIL}`} className="text-pine font-medium hover:underline">{SUPPORT_EMAIL}</a>.
                   We process requests within a reasonable time, except for records we must keep for accounting or legal purposes.
                 </p>
@@ -130,8 +132,7 @@ export default function PrivacyPolicyPage() {
                     <p>
                       Booking history, the contact details golfers give when booking at your course, and revenue data are held on behalf
                       of your course and belong to you. <strong className="text-ink">GreenReserve does not use your golfer data for its own
-                      marketing, share it with other courses, or sell it.</strong> A golfer who creates a GreenReserve account can see
-                      their own bookings at every course in that account, and GreenReserve uses totals across courses to run and bill the
+                      marketing, share it with other courses, or sell it.</strong> GreenReserve uses totals across courses to run and bill the
                       platform. Your booking page carries your name, logo, colors and photos. You can ask for a full export at any time.
                     </p>
 </LegalSub>
@@ -159,7 +160,12 @@ export default function PrivacyPolicyPage() {
 
               <LegalSection id="changes" title="Changes to this policy">
                 <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-02 (current):</strong> texts only with your agreement, and the record we keep of it;
+                  <strong className="text-ink">v2026-11-29 (current):</strong> no GreenReserve golfer accounts; members log in on their
+                  course&apos;s booking page with a code sent by email; the member sign-in lasts 7 days; describes tee-time alert texts
+                  and that texts come from your course via GreenReserve.
+                </p>
+                <p className="text-sm mb-2">
+                  <strong className="text-ink">v2026-11-02:</strong> texts only with your agreement, and the record we keep of it;
                   up to 4 messages per booking.
                 </p>
                 <p className="text-sm mb-2">
