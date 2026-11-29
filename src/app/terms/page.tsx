@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import { SUPPORT_EMAIL } from '@/lib/contact';
-import { termsVersionNow, termsVersionLabel, CURRENT_TERMS_VERSION, SHOP_FEE_TERMS_VERSION } from '@/lib/terms';
+import { termsNow, termsVersionLabel, CURRENT_TERMS_VERSION, SHOP_FEE_TERMS_VERSION } from '@/lib/terms';
 import { LegalPage, LegalSection, Summary, type TocItem } from '@/app/privacy/_legal/LegalPage';
 
 // SHOP-FEE-1: the 1% shop fee is named here only once the Operator Agreement version naming it is in
-// effect (published by Cam); the page re-reads that every few minutes.
-export const revalidate = 300;
+// effect. Rendered on every request, never cached, so the page shows the version bookings are stamped with now.
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
@@ -30,8 +30,9 @@ const TOC: TocItem[] = [
 ];
 
 export default async function TermsOfServicePage() {
-  // The header and the version bookings record come from one call, so they can never disagree.
-  const version = await termsVersionNow();
+  // The same termsNow() that stamps bookings (termsVersionNow), on every request: the page and the record use one
+  // rule, one cached instant and the clock, so they agree except for a request in flight at the moment it flips.
+  const { version, updated } = await termsNow();
   const shopFee = version === SHOP_FEE_TERMS_VERSION;
   // The summary line about the shop fee appears only once that fee is in effect (SHOP-FEE-1).
   const summary = [
@@ -45,7 +46,7 @@ export default async function TermsOfServicePage() {
                   'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
                 ];
   return (
-    <LegalPage current="/terms" title="Terms of Service" version={termsVersionLabel(version)} toc={TOC}
+    <LegalPage current="/terms" title="Terms of Service" version={termsVersionLabel(version, updated)} toc={TOC}
       summary={<Summary lines={summary} note="A plain-English summary, for orientation only. The numbered sections below are the terms that actually apply." />}>
               <LegalSection id="service" n="1" title="The service">
                 <p>
