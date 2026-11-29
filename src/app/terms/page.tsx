@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import { SUPPORT_EMAIL } from '@/lib/contact';
-import { shopFeeVersionLive } from '@/lib/shop-fee';
+import { termsVersionNow, termsVersionLabel, CURRENT_TERMS_VERSION, SHOP_FEE_TERMS_VERSION } from '@/lib/terms';
 import { LegalPage, LegalSection, Summary, type TocItem } from '@/app/privacy/_legal/LegalPage';
 
 // SHOP-FEE-1: the 1% shop fee is named here only once the Operator Agreement version naming it is in
@@ -30,7 +30,9 @@ const TOC: TocItem[] = [
 ];
 
 export default async function TermsOfServicePage() {
-  const shopFee = await shopFeeVersionLive();
+  // The header and the version bookings record come from one call, so they can never disagree.
+  const version = await termsVersionNow();
+  const shopFee = version === SHOP_FEE_TERMS_VERSION;
   // The summary line about the shop fee appears only once that fee is in effect (SHOP-FEE-1).
   const summary = [
                   'GreenReserve is a booking platform run by GreenReserve LLC, not a golf course. Each course sets its own prices, policies and rules (section 1).',
@@ -43,7 +45,7 @@ export default async function TermsOfServicePage() {
                   'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
                 ];
   return (
-    <LegalPage current="/terms" title="Terms of Service" version="Version v2026-11-29 — last updated November 29, 2026" toc={TOC}
+    <LegalPage current="/terms" title="Terms of Service" version={termsVersionLabel(version)} toc={TOC}
       summary={<Summary lines={summary} note="A plain-English summary, for orientation only. The numbered sections below are the terms that actually apply." />}>
               <LegalSection id="service" n="1" title="The service">
                 <p>
@@ -151,16 +153,16 @@ export default async function TermsOfServicePage() {
               {/* <!-- NOTE: Drafted to match the product (2026-10-19) without a lawyer's review — Cam 2026-10-19 chose to launch on this draft. Text-message consent and the card-on-file authorization most need counsel. --> */}
 
               <LegalSection id="changes" title="Changes to these terms">
+                {shopFee && <p className="text-sm mb-2">
+                  <strong className="text-ink">v{SHOP_FEE_TERMS_VERSION} (current):</strong> a GreenReserve service fee of 1% on pro-shop items paid by card;
+                  none on cash, at the counter or on a member&apos;s account.
+                </p>}
                 <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-29 (current):</strong> booking or signing up for an event (not creating an
+                  <strong className="text-ink">v{CURRENT_TERMS_VERSION}{shopFee ? '' : ' (current)'}:</strong> booking or signing up for an event (not creating an
                   account) is what agrees to booking emails; texts come from your course via GreenReserve, and tee-time alert texts,
                   1 per date you picked, go only to those who agree to them; golfers and members are no longer texted sign-in codes; courses pay no setup
                   fee, no monthly fee and no commission on their green fees.
                 </p>
-                {shopFee && <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-16:</strong> a GreenReserve service fee of 1% on pro-shop items paid by card;
-                  none on cash, at the counter or on a member&apos;s account.
-                </p>}
                 <p className="text-sm mb-2">
                   <strong className="text-ink">v2026-11-05:</strong> the text-message section is headed SMS Terms and says we
                   don’t sell or share text-message opt-in data or personal information for marketing (Twilio carrier registration).
