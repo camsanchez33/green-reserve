@@ -20,12 +20,15 @@ for (const l of ['All on time', 'Edit group', 'Cancel booking', 'Add players', '
 check('"Closed" seat cells on the sheet and in the demo', rows.includes('>Closed</span>') && demo.includes('>Closed</span>'));
 for (const l of ['Grid', 'List', 'Calendar']) check(`the ${l} view on the sheet and in the demo`, page.includes(`'${l}'`) || page.includes(`>${l}<`) ? demo.includes(`>${l}<`) : false);
 // The rail (DASH-D): its groups and tabs, in order.
-for (const l of ['Today', 'Business', 'Home', 'Tee sheet', 'Pro shop', 'Revenue', 'Members', 'Events', 'Schedule', 'Analytics', 'Settings', 'Support']) both(l, rail, `'${l}'`);
-// Colours: the fills and the rail are the real tokens.
-for (const [tok, cls] of [['--color-paid-fill:   #CFE8D6', '.seatPaid { background: #CFE8D6; }'], ['--color-owes-fill:   #F7E1B5', '.kWarn { background: #F7E1B5; }'], ['--color-bad-fill:    #F4CFC6', '.kBad { background: #F4CFC6; }'], ['--color-rail:        #E3E6DE', 'background: #E3E6DE;']] as const) {
-  check(`${cls} matches ${tok}`, globals.includes(tok) && css.includes(cls));
+for (const l of ['Today', 'Business', 'Course', 'Home', 'Tee sheet', 'Pro shop', 'Revenue', 'Memberships', 'Events', 'Schedule', 'Analytics', 'Team', 'Settings', 'Support']) both(l, rail, `'${l}'`);
+// Colours (Cam 2026-11-29): the demo wears the dashboard's default Charcoal look, so the fills, the page, the panels and the rail
+// are the dark tokens in globals.css .op-look[data-theme="dark"]; the phone's neutrals are look.ts NEUTRAL.light.
+const dcss = readFileSync('src/components/home/TeeSheetDemo.module.css', 'utf8');
+const looks = readFileSync('src/components/golfer/look.ts', 'utf8');
+for (const [tok, cls] of [['--color-paid-fill: #24402F', '--paid: #24402F'], ['--color-owes-fill: #4A3A1A', '--owes: #4A3A1A'], ['--color-bad-fill: #4F2A23', '--bad: #4F2A23'], ['--color-page: #141414', '--page: #141414'], ['--color-ok: #7BD9A4', '--ok: #7BD9A4'], ['--color-warn: #F2C46B', '--warn: #F2C46B'], ['--color-line: #383838', '--line: #383838'], ['--color-ink: #EDEDED', '--ink: #EDEDED'], ['--color-rail: #1C1C1C', 'background: #1C1C1C;']] as const) {
+  check(`${cls} matches ${tok}`, globals.includes(tok) && dcss.includes(cls));
 }
-// Money: the strip is the course's own (no booking fee); the card shows the fee only on a paid online group.
+for (const [tok, cls] of [["bg: '#F2F2F2'", '--g-bg: #F2F2F2'], ["card: '#FFFFFF'", '--g-card: #FFFFFF'], ["ink: '#161616'", '--g-ink: #161616'], ["line: '#E4E4E4'", '--g-line: #E4E4E4']] as const) check(`the phone's ${cls} is the booking page's light token`, looks.includes(tok) && dcss.includes(cls));
 check('the strip sums green fees only', demo.includes('courseShare(d, paid)') && demo.includes('courseShare(d, owes)') && demo.includes('v + g.n * d.rate'));
 check('the card leaves the booking fee off unpaid and counter-paid groups', demo.includes("g.done && g.src === 'online' ? roundTotal(d, g.n) : g.n * d.rate"));
 check('the header says closed before Full, as the real card', page.includes("`${panelSlot.seatsClosed} closed`") && demo.includes('closed > 0 ? `${closed} closed`'));

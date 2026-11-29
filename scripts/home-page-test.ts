@@ -64,7 +64,7 @@ ok('tee sheet: the key says what the colours and the tags mean', sheet.includes(
 ok('tee sheet: today shows who is on the course; another day, the groups booked', sheet.includes('>On the course</div>') && sheet.includes('const onCourseNow = onCourse(teeTimes, today(), nowHM)') && sheet.includes('>Groups booked</div>'));
 ok('tee sheet: past tee times come first', sheetRows.indexOf('{PAST} · {gone.length}') < sheetRows.indexOf("rows(slots, 'Tee times', true)"));
 
-ok('the homepage demo mirrors the filled cells and the key', read('src/components/home/TeeSheetDemo.tsx').includes('<span><b>In</b>checked in</span>') && read('src/app/home.module.css').includes('.seatPaid { background: #CFE8D6; }'));
+ok('the homepage demo mirrors the filled cells and the key', read('src/components/home/TeeSheetDemo.tsx').includes('<span><b>In</b>checked in</span>') && read('src/components/home/TeeSheetDemo.module.css').includes('--paid: #24402F'));
 ok('conditions choices wrap on a phone, never cut off', board.includes('whitespace-normal break-words') && !board.includes("text-[13px] truncate ' + (draft"));
 
 ok('the week-ahead link offers demand pricing and lands on it', board.includes('href="/dashboard/schedules#demand-pricing"') && read('src/components/dashboard/schedule/DemandLocked.tsx').includes('id="demand-pricing"'));
