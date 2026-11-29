@@ -12,14 +12,14 @@
 
 
 /* ── the laptop: the dashboard's tee sheet, Charcoal ───────────────────────── */
-.app { --page: #141414; --panel: #1E1E1E; --edge: rgb(255 255 255 / .10); --ink: #EDEDED; --soft: #C8C8C8; --muted: #B0B0B0; --line: #383838;
+.app { --page: #141414; --panel: #262626; --edge: rgb(255 255 255 / .10); --ink: #EDEDED; --soft: #C8C8C8; --muted: #B0B0B0; --line: rgb(255 255 255 / .09);
   --paid: #24402F; --owes: #4A3A1A; --bad: #4F2A23; --ok: #7BD9A4; --warn: #F2C46B; --red: #FF9A8A; --acc: #1E6B45;
   position: relative; display: flex; min-height: 560px; overflow: hidden; border-radius: 4px; background: var(--page); color: var(--ink); font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .app :where(button, input) { font: inherit; color: inherit; }
 .app :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-.rail { flex: 0 0 158px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 12px 10px; background: #1C1C1C; box-shadow: 1px 0 0 var(--edge); font-size: 13.5px; color: var(--soft); }
+.rail { flex: 0 0 158px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 12px 10px; background: #262626; box-shadow: 1px 0 0 var(--edge); font-size: 13.5px; color: var(--soft); }
 .course { display: flex; align-items: center; gap: 8px; padding: 0 4px 2px; min-width: 0; }
 .course i, .mName i { flex: none; width: 30px; height: 30px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 14px; font-weight: 700; color: #fff; }
 .course span { min-width: 0; display: flex; flex-direction: column; }
