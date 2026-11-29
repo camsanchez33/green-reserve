@@ -2,7 +2,8 @@
 // ASSIST-5 (Cam 2026-11-24; mockup lanes/build/ai-assistant-mockup.html "Homepage bot"): "Questions?" at the bottom
 // right of greenreserve.app — a full-width sheet on a phone, a panel from 640px. Answers about GreenReserve only, in plain text
 // (never HTML, never links), and always offers Book a call (the #demo section below). Renders nothing until
-// GET /api/assistant/homepage says it is on.
+// GET /api/assistant/homepage says it is on. The launcher is z-30, under the site header (z-40) and its phone Menu
+// sheet, so it never covers a menu row; the open panel is z-50.
 import { useEffect, useRef, useState } from 'react';
 
 type Turn = { role: 'user' | 'assistant'; content: string; pending?: boolean; error?: boolean };
@@ -50,7 +51,7 @@ export default function HomeAsk() {
     <>
       {!open && (
         <button type="button" onClick={() => setOpen(true)}
-          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 min-h-[44px] rounded-full bg-pine px-5 text-[15px] font-semibold text-white shadow-sm hover:bg-pine-hover">
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-30 min-h-[44px] rounded-full bg-pine px-5 text-[15px] font-semibold text-white shadow-sm hover:bg-pine-hover">
           Questions?
         </button>
       )}

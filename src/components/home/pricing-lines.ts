@@ -1,4 +1,4 @@
-// The fee sentences /pricing shows (legal/LQ-2_FEE_COPY.md allowed lists, word for word), as data: the homepage bot
+// The fee sentences /pricing shows (legal/LQ-2_FEE_COPY.md allowed lists word for word, plus /pricing's own dues line), as data: the homepage bot
 // answers fee questions with exactly these lines (ASSIST-5). The Pricing page keeps its own JSX copy (src/app/pricing/
 // page.tsx, which scripts/homepage-demo-test.ts pins word for word); scripts/assistant-homepage-test.ts fails if the
 // two ever differ. The pro-shop line shows only once Agreement v2026-12 is in effect (lib/shop-fee shopFeeVersionLive).

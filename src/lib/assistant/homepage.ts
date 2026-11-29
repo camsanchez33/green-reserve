@@ -71,7 +71,7 @@ ${SITE_COPY}`;
 /** LQ-2's banned phrases (every surface), plus claims the copy never makes. */
 const BANNED = /keep 100%|100%|never touches your stripe|never deducted|not part of your payout|never responsible for it|our only (fee|charge|cost|revenue)|only (fee|charge|cost)|no (other|additional|hidden|extra) (fees?|charges?|costs?)|free forever|guarantee\w*|https?:\/\/|www\.|\.(com|io|net|org|app)\b/i;
 /** A sentence about money or terms must be in the approved copy word for word. */
-const MONEY = /\$|%|\d|\b(fees?|free|costs?|pric\w*|charg\w*|commission|discount\w*|contracts?|refund\w*|trial|per (month|year)|monthly|annual\w*|yearly|percent\w*|dollars?|cents?|dues|cut|pa(y|ys|id|ying)|nothing (else|more|extra)|waiv\w*|complimentary|commit\w*|agreements?|cancel any ?time|month[- ]to[- ]month|terms?|half off|off for|season|first \w+ courses)\b/i;
+const MONEY = /\$|%|\d|\b(fees?|free|costs?|pric\w*|charg\w*|commission|discount\w*|contracts?|refund\w*|trial|per (month|year)|monthly|annual\w*|yearly|percent\w*|dollars?|cents?|dues|cut|pa(y|ys|id|ying)|nothing (else|more|extra)|waiv\w*|complimentary|bill\w*|invoic\w*|gratis|on the house|mark-?up\w*|commit\w*|agreements?|cancel any ?time|month[- ]to[- ]month|terms?|half off|off for|season|first \w+ courses)\b/i;
 const norm = (v: string) => v.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
 const sentencesOf = (v: string) => v.split(/(?<=[.!?])\s+/).map(norm).filter(Boolean);
 

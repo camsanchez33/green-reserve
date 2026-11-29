@@ -59,6 +59,13 @@ const pageFeeItems = [...pricingPage.matchAll(/<(?:li|p)>([^<{]*(?:\$|%)[^<{]*)<
 ok('pricing: no fee line on the page that the bot leaves out', pageFeeItems.length >= 4 && pageFeeItems.every(l => pricingCostLines(true).includes(l)), pageFeeItems.filter(l => !pricingCostLines(true).includes(l)));
 const homeContent = readFileSync(new URL('../src/app/HomeContent.tsx', import.meta.url), 'utf8');
 ok('widget: on the homepage', /<HomeAsk \/>/.test(homeContent));
+// The launcher must sit under the site header (z-40) and its phone Menu sheet, or it covers a menu row.
+const headerZ = /\.mhReveal\s*\{[^}]*z-index:\s*(\d+)/.exec(readFileSync(new URL('../src/app/home.module.css', import.meta.url), 'utf8'));
+const launcherZ = /className="fixed bottom-[^"]*\bz-(\d+)/.exec(widget);
+ok('widget: launcher stacks under the site header and its menu', !!headerZ && !!launcherZ && Number(launcherZ[1]) < Number(headerZ[1]), [headerZ?.[1], launcherZ?.[1]]);
+// Fee wording never reaches the prompt, even if a feature page gains some later, and the /pricing lines never pass as model text.
+ok('copy: no $ or % anywhere in the site copy', !/[$%]/.test(SITE_COPY));
+ok('backstop: every /pricing line written by the model → Book a call', pricingCostLines(true).every(l => homepageReply(l, false) === HOMEPAGE_UNSURE));
 
 // the server backstop: the model never writes fee wording, and nothing off-copy about money reaches a visitor
 const bad = ['You keep 100% of your green fees, and the $1.50 is our only fee.', 'There are no other fees. Membership dues carry no GreenReserve fee.',
@@ -67,7 +74,8 @@ const bad = ['You keep 100% of your green fees, and the $1.50 is our only fee.',
   'GreenReserve takes nothing from membership dues.', 'No, GreenReserve does not take a cut of dues.', 'There is nothing else to pay.', 'That is all anyone pays.',
   'We take 2 percent of dues.', 'We can do one dollar per player for your course.', 'Golfers pay 1.50 per player and nothing more.', 'You can cancel anytime with no commitment.',
   'It is month to month, with a twelve-month agreement available.', 'We will waive it for your first season.', 'It is complimentary for courses.', 'Yes, it starts on December 1.',
-  'Half off for the first 50 courses.', 'Commission on your green fees.', 'FEES', 'GreenReserve charges you nothing on top of it.'];
+  'Half off for the first 50 courses.', 'Commission on your green fees.', 'FEES', 'GreenReserve charges you nothing on top of it.',
+  'Golfers are billed a buck fifty a head.', 'GreenReserve does not bill courses.', 'It is on the house for courses.', 'Setup is gratis.', 'There is no markup on green fees.'];
 ok('copy: the Payments cost section is not in the prompt', !/no commission on your green fees/i.test(SITE_COPY));
 const approvedLines = [...FEATURE_GROUPS.flatMap(g => g.items.map(f => f.line)), ...FEATURE_PAGES.flatMap(p => [p.line, ...p.sections.flatMap(s => [...s.p, ...(s.bullets ?? [])]), ...(p.strip?.note ? [p.strip.note] : [])])];
 ok(`backstop: all ${approvedLines.length} approved feature and page lines pass verbatim`, approvedLines.every(l => homepageReply(l, false) === l), approvedLines.filter(l => homepageReply(l, false) !== l));
