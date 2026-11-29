@@ -427,6 +427,98 @@ async function main() {
     await ctx.close();
   }
 
+  // ── Step-by-step films (Cam 2026-11-29): memberships-new-1..4, events-new-1..4, analytics-bookings, analytics-golfers ──
+  // Nothing is saved: the pop-up / form is walked step by step and closed, so later shots and a retake see the same course.
+  if (want('memberships-new-1', 'memberships-new-2', 'memberships-new-3', 'memberships-new-4')) {
+    const ctx = await laptop(); const p = await ctx.newPage();
+    await openPage(p, '/dashboard/members', 'Your memberships');
+    await noLoading(p);
+    await p.getByRole('button', { name: 'Add a membership' }).click();
+    const dlg = p.getByRole('dialog');
+    await dlg.getByText('New membership').first().waitFor({ timeout: 30000 });
+    await p.locator('#ms-name').fill('Weekday Member');
+    await dlg.getByLabel('Notes for your staff').fill('Monday to Friday play only.');
+    await p.waitForTimeout(600);
+    await shot(p, 'memberships-new-1');
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    await p.waitForTimeout(600);
+    await shot(p, 'memberships-new-2');
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    await p.locator('#ms-fee').fill('1450');
+    await dlg.getByRole('checkbox', { name: /Initiation fee/ }).check();
+    await dlg.getByLabel('Initiation fee', { exact: true }).fill('250');
+    await p.waitForTimeout(600);
+    await shot(p, 'memberships-new-3');
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    await p.locator('#ms-days').fill('10');
+    for (const [l, v] of [['Green fee · weekday', '18'], ['Green fee · weekend', '45'], ['Cart · weekday', '0'], ['Cart · weekend', '10']]) await dlg.getByLabel(l, { exact: true }).fill(v);
+    await p.waitForTimeout(600);
+    await shot(p, 'memberships-new-4');
+    await ctx.close();   // not saved
+  }
+  if (want('events-new-1', 'events-new-2', 'events-new-3', 'events-new-4')) {
+    const ctx = await laptop(); const p = await ctx.newPage();
+    await openPage(p, '/dashboard/events', 'Club Championship');
+    await p.getByRole('button', { name: 'Set up an event' }).click();
+    await p.getByText('What kind of event?').waitFor({ timeout: 30000 });
+    const form = p.locator('[data-event-setup]');
+    const top = async () => { await form.evaluate((el: Element) => el.scrollIntoView({ block: 'start' })); await p.waitForTimeout(500); };
+    await p.getByRole('radio', { name: /Outing/ }).first().click();
+    await form.getByLabel('Name', { exact: true }).fill('Fall Charity Scramble');
+    await top();
+    await shot(p, 'events-new-1');
+    await form.getByRole('button', { name: 'Continue' }).click();
+    await p.getByText('Day and time').waitFor({ timeout: 30000 });
+    await form.getByLabel('Date').fill(day(21));
+    await form.getByLabel('Shotgun at').fill('09:00');
+    await form.getByText('Day and time').click();   // leave the field so nothing is mid-edit
+    await p.waitForTimeout(800);
+    await top();
+    await shot(p, 'events-new-2');
+    await form.getByRole('button', { name: 'Continue' }).click();
+    await p.getByText('Who pays the course').waitFor({ timeout: 30000 });
+    await form.getByLabel('Players expected').fill('72');
+    await form.getByLabel('Price per player').fill('95');
+    await form.getByLabel('Name', { exact: true }).fill('Ellen Marsh');
+    await form.getByLabel('Email').fill('ellen@example.com');
+    for (const x of ['Cart', 'Range balls', 'Food', 'Prizes']) await form.getByRole('button', { name: x, exact: true }).click();
+    await p.getByText('Who pays the course').evaluate((el: Element) => el.scrollIntoView({ block: 'start' }));
+    await p.evaluate(() => window.scrollBy(0, -140));
+    await p.waitForTimeout(600);
+    await shot(p, 'events-new-3');
+    await form.getByRole('button', { name: 'Continue' }).click();
+    await p.getByText('What saving does to the tee sheet').waitFor({ timeout: 30000 });
+    await p.getByText('The checklist it starts with').waitFor({ timeout: 60000 });
+    await p.getByText('Loading').first().waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
+    await form.getByRole('button', { name: /^Save and hold/ }).evaluate((el: Element) => el.scrollIntoView({ block: 'end' }));
+    await p.waitForTimeout(800);
+    await shot(p, 'events-new-4');
+    await ctx.close();
+  }
+
+  if (want('analytics-bookings', 'analytics-golfers')) {
+    const ctx = await laptop(); const p = await ctx.newPage();
+    await p.route('**/api/operator/analytics*', (route: { request: () => { url: () => string }; continue: (o: object) => Promise<void> }) => {
+      const u = new URL(route.request().url());
+      if (!u.searchParams.get('from')) { u.searchParams.set('from', day(-7)); u.searchParams.set('to', day(-1)); }
+      return route.continue({ url: u.toString() });
+    });
+    await p.goto(`${BASE}/dashboard/analytics`, { waitUntil: 'load', timeout: LONG });
+    await p.getByText('Unsold player spots').first().waitFor({ timeout: 120000 });
+    await clean(p);
+    for (const [name, tab] of [['analytics-bookings', 'Bookings'], ['analytics-golfers', 'Golfers']]) {
+      if (!want(name)) continue;
+      await p.getByRole('tab', { name: tab, exact: true }).or(p.getByRole('button', { name: tab, exact: true })).first().click();
+      await noLoading(p);
+      await p.waitForTimeout(1500);
+      await p.getByRole('tablist', { name: 'Analytics' }).first().evaluate((el: Element) => el.scrollIntoView({ block: 'start' })).catch(() => {});
+      await p.evaluate(() => window.scrollBy(0, -100));
+      await p.waitForTimeout(600);
+      await shot(p, name);
+    }
+    await ctx.close();
+  }
+
   await b.close();
   await prisma.$disconnect();
 }
