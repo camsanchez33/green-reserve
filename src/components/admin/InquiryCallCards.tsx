@@ -596,7 +596,7 @@ function LogCard({ call, inquiry, calls, sheet, needs, disabled, busy, setBusy, 
                   <label className="block"><span className={lbl}>Notes</span>
                   <textarea rows={3} value={notes} onChange={e => setNotesDirty(e.target.value)} placeholder="Why it isn't a fit" className={iCls + ' mb-3'} disabled={disabled} /></label>
                   <div className="flex items-center gap-2 flex-wrap pt-3 border-t border-line-soft">
-                    <button onClick={notAFit} disabled={disabled} className="bg-bad/5 hover:bg-bad/10 text-bad border border-bad/20 disabled:opacity-50 px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors">
+                    <button onClick={notAFit} disabled={disabled} className="hover:bg-bad/10 text-bad border border-bad/30 disabled:opacity-50 px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors">
                       {busy ? 'Saving…' : 'Save and close as not a fit'}
                     </button>
                   </div>

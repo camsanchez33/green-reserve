@@ -172,7 +172,7 @@ export function ContactTab() {
                     </details>
                   </div>
                   <button onClick={() => resendSetup(s.id, s.name)} disabled={resendingId === s.id} title="Email this person a fresh dashboard login"
-                    className="shrink-0 text-[11px] font-medium text-pine hover:text-pine-hover px-2 py-1 rounded-md border border-pine/20 hover:bg-pine/5 disabled:opacity-50">
+                    className="shrink-0 text-[11px] font-medium text-ink hover:text-ink px-2 py-1 rounded-md border border-line-strong hover:bg-ink/10 disabled:opacity-50">
                     {resendingId === s.id ? 'Sending…' : 'Resend login'}
                   </button>
                 </div>

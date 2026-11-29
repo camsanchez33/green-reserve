@@ -490,7 +490,7 @@ function InquiriesListInner() {
     if (items.length === 0) {
       const reviewed = inq.events.some(e => e.toStatus && e.toStatus !== 'pending');
       if (inq.status === 'pending' && !reviewed) return <span className="text-sm italic text-ink-faint">Not reviewed yet</span>;
-      if (inq.status === 'details_submitted' || inq.status === 'building') return <span className="text-sm text-ok">Nothing — ready to build</span>;
+      if (inq.status === 'details_submitted' || inq.status === 'building') return <span className="text-[13px] font-medium text-ok">Nothing — ready to build</span>;
       return <span className="text-sm text-ink-faint">Nothing outstanding</span>;
     }
     const shown = items.slice(0, 3);
@@ -733,7 +733,7 @@ function InquiriesListInner() {
               {canSendSheet && (
                 <button
                   onClick={() => setBulkPreview({ kind: 'send_sheet', ids: Array.from(selected) })}
-                  className="text-xs font-medium text-pine hover:text-pine-hover px-2.5 py-1 rounded-md border border-pine/30 hover:bg-pine/10 transition-colors"
+                  className="text-xs font-medium text-ink hover:text-ink px-2.5 py-1 rounded-md border border-line-strong hover:bg-ink/10 transition-colors"
                 >
                   Send Sheet
                 </button>
