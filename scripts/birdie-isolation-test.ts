@@ -81,7 +81,7 @@ const toolsSrc = readFileSync(new URL('../src/lib/birdie/tools.ts', import.meta.
 check('tools: no tool accepts a course', READ_TOOLS.every(t => !/course/i.test(Object.keys((t.input_schema as { properties?: object }).properties ?? {}).join(','))));
 check('tools: no tool writes', !/prisma\.\w+\.(create|update|upsert|delete)/.test(toolsSrc));
 const toolReads = [...toolsSrc.matchAll(/prisma\.(\w+)\.(findMany|findFirst|findUnique|count)\(\{[\s\S]*?where: \{([^}]*)\}/g)];
-check('tools: every direct read filters on ctx.courseId', toolReads.length > 0 && toolReads.every(m => m[3].includes('courseId: ctx.courseId')), `${toolReads.length} reads`);
+check('tools: every direct read filters on ctx.courseId', toolReads.length > 0 && toolReads.every(m => m[3].includes('courseId: ctx.courseId') || (m[1] === 'course' && m[3].trim() === 'id: ctx.courseId')), `${toolReads.length} reads`);
 check('tools: analytics and schedules go through the session course', /computeAnalytics\(ctx\.courseId/.test(toolsSrc) && /listSchedules\(ctx\.courseId\)/.test(toolsSrc));
 check('route: tool calls run with the session context', /runReadTool\(tu\.name, tu\.input, toolCtx\)/.test(routeSrc) && /courseId: session\.courseId, timezone/.test(routeSrc));
 (async () => {

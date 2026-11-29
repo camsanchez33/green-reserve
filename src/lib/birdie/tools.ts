@@ -101,7 +101,7 @@ export const READ_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'get_cancellations',
     description:
-      "Cancellations and no-shows for a date range, as Revenue → Cancellations shows them: how many, the rate, late-cancellation and no-show fees the course kept, how many cancelled spots were filled again, rounds called off for weather or a closure, and the latest cancelled groups. Dates are course-local YYYY-MM-DD, inclusive; leave both out for the last 30 days. Read only.",
+      "Cancellations for a date range, as Revenue → Cancellations shows them: how many (by golfers and by staff), late-cancellation fees the course kept, rounds called off for weather or a closure, and the latest cancelled groups. Logins that see Analytics also get the cancellation rate, how many spots were filled again and the no-shows; logins that see payments also get no-show fees kept and each booking's value. Dates are course-local YYYY-MM-DD, inclusive; leave both out for the last 30 days. Read only.",
     input_schema: {
       type: 'object',
       properties: {
@@ -263,10 +263,14 @@ async function getTeeSheet(input: Record<string, unknown>, ctx: ToolContext): Pr
     },
   });
   const groups = times.flatMap(t => t.bookings);
-  // lib/analytics' paid rule: paid by card, at the counter or on a member's account; the course's part is owed.
+  // The dashboard's ONE "Not paid yet" (lib/analytics notPaid, STRESS-1110 #15): paid by card, at the counter or on a
+  // member's account is paid; otherwise a group owes its course part only on a day today or earlier, and a marked
+  // no-show is never in it (no-shows are their own line). A later day pays at check-in.
   const paid = (b: { paymentStatus: string }) => b.paymentStatus === 'paid' || b.paymentStatus === 'paid_offline' || b.paymentStatus === 'on_account';
   const moneyOf = (b: (typeof groups)[number]) => paid(b) ? { money: 'paid' }
     : b.paymentStatus === 'refunded' ? { money: 'refunded' }
+    : b.noShowAt ? { money: 'no-show' }
+    : date > today ? { money: 'pays at check-in' }
     : { money: 'not paid yet', owes: dollars(b.greenFeeTotal + b.cartFeeTotal + b.rangeBallsTotal) };
   return ok({
     date, today, page: MONEY_PAGES.teeSheet,
@@ -320,7 +324,10 @@ async function getMoney(input: Record<string, unknown>, ctx: ToolContext): Promi
 async function getPayouts(ctx: ToolContext): Promise<ToolOutcome> {
   if (!ctx.can('money.payouts')) return err("Payouts aren't part of this login's access.");
   let p;
-  try { p = await coursePayouts(ctx.courseId); } catch { return err("Stripe couldn't be read just now — try again in a minute, or open Revenue → Payouts."); }
+  try { p = await coursePayouts(ctx.courseId); } catch (e) {
+    // As the Payouts route does; never the request or the key.
+    console.error('[assistant] Stripe payouts read failed:', e instanceof Error ? e.name : 'error');
+    return err("Stripe couldn't be read just now — try again in a minute, or open Revenue → Payouts."); }
   if (!p.connected) return ok({ page: MONEY_PAGES.payouts, connected: false, note: 'Stripe is not connected, so there are no payouts yet.' });
   const row = (x: (typeof p.payouts)[number]) => ({ amount: dollars(x.amountCents), status: x.status, lands: x.arrivalDate.slice(0, 10), made: x.createdAt.slice(0, 10) });
   return ok({
@@ -337,8 +344,11 @@ async function getCancellations(input: Record<string, unknown>, ctx: ToolContext
   const range = rangeOf(input, today, 30, MAX_DAYS);
   if (isOutcome(range)) return range;
   const tz = tzOf(ctx.timezone);
-  // A cancelled booking's price is a payment amount: only with money.payments, as on Revenue → Cancellations.
+  // A cancelled booking's price and the no-show fees are payment amounts: only with money.payments (Revenue →
+  // Payments). Rates, refills and no-shows are Analytics' numbers: only with analytics.view. A login with just
+  // money.cancellations (Front desk) gets what the Cancellations tab shows: the cancellations and the late fees kept.
   const money = ctx.can('money.payments');
+  const stats = ctx.can('analytics.view');
   const [a, fees] = await Promise.all([
     computeAnalytics(ctx.courseId, range),
     // Fees the course kept, from the money ledger (recordMove's rows, the course's own account). Read only.
@@ -351,9 +361,9 @@ async function getCancellations(input: Record<string, unknown>, ctx: ToolContext
   const c = a.cancellations;
   return ok({
     range, today, page: MONEY_PAGES.cancellations,
-    cancellations: { count: c.count, ratePct: c.ratePct, byGolfer: c.byCustomer, byStaff: c.byStaff, rebookedPct: c.rebookedPct, calledOff: c.calledOff },
-    feesKept: { lateCancellation: kept('late_fee'), noShow: kept('no_show_fee'), note: "Dollars the course kept (its part), less any given back, by the day it was taken." },
-    noShows: { count: a.noShows.count, ratePct: a.noShows.ratePct, markedByStaff: a.noShows.markedByStaff },
+    cancellations: { count: c.count, byGolfer: c.byCustomer, byStaff: c.byStaff, calledOff: c.calledOff, ...(stats ? { ratePct: c.ratePct, rebookedPct: c.rebookedPct } : {}) },
+    feesKept: { lateCancellation: kept('late_fee'), ...(money ? { noShow: kept('no_show_fee') } : {}), note: "Dollars the course kept (its part), less any given back, by the day it was taken." },
+    ...(stats ? { noShows: { count: a.noShows.count, ratePct: a.noShows.ratePct, markedByStaff: a.noShows.markedByStaff } } : {}),
     latest: [...c.rows].sort((x, y) => (y.cancelledAt ?? '').localeCompare(x.cancelledAt ?? '')).slice(0, 10)
       .map(r => ({ name: name(r.name), date: r.date, time: r.time, players: r.players, cancelledAt: r.cancelledAt, ...(money ? { value: dollars(r.valueCents) } : {}) })),
   });
@@ -368,13 +378,24 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
   if (!s.ok) return err(s.error);
   const v = s.value;
   const [opened, base, closes] = await Promise.all([registerOpenFor(ctx.courseId, v.day), drawerBase(ctx.courseId, v.day), recentCloses(ctx.courseId, 30)]);
+  // close-outs record who counted by their sign-in email; the model gets the display name of THIS course's own staff
+  // or owner, or "staff" — never an email.
+  const emails = [...new Set(closes.map(c => c.closedBy.trim().toLowerCase()).filter(e => e.includes('@')))];
+  const [staffRows, ownerRow] = emails.length ? await Promise.all([
+    prisma.courseStaff.findMany({ where: { courseId: ctx.courseId, email: { in: emails } }, select: { email: true, name: true } }),
+    prisma.course.findUnique({ where: { id: ctx.courseId }, select: { operator: { select: { email: true, name: true } } } }),
+  ]) : [[], null];
+  const who = new Map<string, string>([...staffRows.map(r => [r.email.toLowerCase(), r.name] as const), ...(ownerRow?.operator ? [[ownerRow.operator.email.toLowerCase(), ownerRow.operator.name] as const] : [])]);
+  const countedBy = (by: string) => { const n = who.get(by.trim().toLowerCase()); return n && n.trim() ? name(n) : by.includes('@') || !by.trim() ? 'staff' : name(by); };
+  const view = opened.ok ? opened.value : null;
   // What the drawer should hold now — the close-out's own sum (lib/register-close closeDay): the locked starting cash
-  // plus cash taken, less what an earlier close-out of a reopened day already counted. Null when it was never opened.
-  const shouldHold = base.opened ? dollars(base.floatCents + v.cashTakenCents - base.takenBaseCents) : null;
+  // plus cash taken, less what an earlier close-out of a reopened day already counted. Null when it was never opened,
+  // and null once the day is closed out: the deposit has left the drawer (the close-out below says what stayed).
+  const closedOut = view?.status === 'closed';
+  const shouldHold = base.opened && !closedOut ? dollars(base.floatCents + v.cashTakenCents - base.takenBaseCents) : null;
   // The latest count of each day stands (a recount adds a row); recentCloses is newest first.
   const seen = new Set<string>();
   const standing = closes.filter(c => { if (seen.has(c.day)) return false; seen.add(c.day); return true; });
-  const view = opened.ok ? opened.value : null;
   return ok({
     day: v.day, today: v.today, page: MONEY_PAGES.closeOut,
     note: 'Dollars. difference = counted − expected: above 0 is over, below 0 is short.',
@@ -392,13 +413,14 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
       refunds: { count: v.cashRefunds.count, amount: dollars(v.cashRefunds.cents) },
       taken: dollars(v.cashTakenCents),
       drawerShouldHold: shouldHold,
+      ...(closedOut ? { drawerNote: 'This day is closed out: the deposit has left the drawer. The close-out below says what was counted and what stayed in.' } : {}),
     },
     cardForReference: { proShop: dollars(v.card.shopCents), rounds: dollars(v.card.roundsCents), refunds: dollars(v.card.refundsCents), net: dollars(v.card.cents) },
     closeOuts: standing.slice(0, 14).map(c => ({
       day: c.day, startingCash: dollars(c.openingFloatCents), expected: dollars(c.expectedCashCents), counted: dollars(c.countedCashCents),
       difference: dollars(c.differenceCents), result: c.differenceCents === 0 ? 'balanced' : c.differenceCents > 0 ? 'over' : 'short',
       leftIn: c.leaveInCents == null ? null : dollars(c.leaveInCents), deposit: c.depositCents == null ? null : dollars(c.depositCents),
-      countedBy: name(c.closedBy), at: c.createdAt, note: courseText(c.note, 300),
+      countedBy: countedBy(c.closedBy), at: c.createdAt, note: courseText(c.note, 300),
     })),
   });
 }

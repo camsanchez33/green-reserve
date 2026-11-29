@@ -17,7 +17,6 @@ export const ACCESS_AREAS: AccessArea[] = [
   { key: 'payouts', label: 'Payouts', needs: 'money.payouts', money: true },
   { key: 'cancellations', label: 'Cancellations and fees', needs: 'money.cancellations', money: true },
   { key: 'drawer', label: 'Cash drawer and register', needs: 'shop.close', money: true },
-  { key: 'members', label: 'Members and dues', needs: 'members.view', money: false },
 ];
 
 /** The exact words for a money question this login can't see (Cam's mockup review 2026-11-29). */
@@ -34,7 +33,7 @@ export const seesAnyMoney = (can: Can) => ACCESS_AREAS.some(a => a.money && can(
 
 const SHORT: Record<string, string> = {
   sheet: 'the tee sheet', schedule: 'the schedule', analytics: 'analytics', payments: 'payments', payouts: 'payouts',
-  cancellations: 'cancellations', drawer: 'the cash drawer', members: 'members',
+  cancellations: 'cancellations', drawer: 'the cash drawer',
 };
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
@@ -47,7 +46,7 @@ export function readsLine(can: Can, courseName: string): string {
 
 /** The first message: what to ask about, in this login's own areas. */
 export function greetingFor(can: Can): string {
-  const parts = [can('sheet.view') && "today's sheet", can('money.payments') && 'payments', can('shop.close') && 'the cash drawer', can('members.view') && 'members'].filter((x): x is string => !!x);
+  const parts = [can('sheet.view') && "today's sheet", can('money.payments') && 'payments', can('shop.close') && 'the cash drawer'].filter((x): x is string => !!x);
   return parts.length ? `Hi. Ask about ${list(parts)}, or how to do anything on your dashboard.` : 'Hi. Ask how to do anything on your dashboard, or what your course is set to.';
 }
 

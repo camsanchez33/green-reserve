@@ -65,6 +65,7 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
   const moneyChip = /owe|drawer|revenue|money|paid|payout|\$/i;
   ok('chips: a Starter gets no money question', !chipsFor(preset('starter')).some(c => moneyChip.test(c)), chipsFor(preset('starter')));
   ok('chips: at most four, the owner gets the money ones', chipsFor(owner).length <= 4 && chipsFor(owner).some(c => /owes/.test(c)) && chipsFor(owner).some(c => /drawer/.test(c)));
+  ok('greeting and header: never promise members (no tool reads the member list)', !/member/i.test(greetingFor(owner)) && !/member/i.test(readsLine(owner, 'Pine Links')) && !readsFor(owner).some(r => /member/i.test(r.label)));
   ok('greeting: no money words for a Starter', !/payments|drawer/.test(greetingFor(preset('starter'))));
   ok('facts: say what this login does not read', /Not this login's access: .*Payments and who owes/.test(accessFacts(preset('starter'), true)) && /Money this login can see: none/.test(accessFacts(preset('starter'), true)));
 
@@ -81,7 +82,13 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
   const props = (t: { input_schema: { properties?: unknown } }) => Object.keys((t.input_schema.properties ?? {}) as Record<string, unknown>);
   ok('tools: no tool takes a course', [...READ_TOOLS, ...PROPOSE_TOOLS].every(t => !props(t).some(p => /course/i.test(p))), [...READ_TOOLS, ...PROPOSE_TOOLS].map(props));
   const prismaCalls = [...tools.matchAll(/prisma\.(\w+)\.(\w+)\(\{([\s\S]*?)\}\)/g)];
-  ok('tools: every direct query filters on ctx.courseId', prismaCalls.length >= 3 && prismaCalls.every(m => /courseId: ctx\.courseId/.test(m[3])), prismaCalls.map(m => `${m[1]}.${m[2]}`));
+  ok('tools: every direct query filters on ctx.courseId', prismaCalls.length >= 3 && prismaCalls.every(m => /courseId: ctx\.courseId|^ where: \{ id: ctx\.courseId \}/.test(m[3])), prismaCalls.map(m => `${m[1]}.${m[2]}`));
+  ok('tools: who counted the drawer is looked up only among this course\'s own staff and owner', /courseStaff\.findMany\(\{ where: \{ courseId: ctx\.courseId, email:/.test(tools) && /course\.findUnique\(\{ where: \{ id: ctx\.courseId \}, select: \{ operator:/.test(tools));
+  const proposals = src('src/lib/birdie/proposals.ts');
+  const modelText = proposals.split('\n').filter(l => /return err\(|\{ error: `/.test(l));
+  ok('drafts: every golfer name in a refusal the model reads is flattened (nm)', modelText.every(l => !/\$\{(g|h)\.golferName\}|groups\.map\(g => g\.golferName\)|hits\.map\(g => g\.golferName\)/.test(l)), modelText.filter(l => /golferName\}/.test(l)));
+  ok('drafts: the card text echoed to the model is flattened (forModel)', /content: `A confirm card is now showing the operator: "\$\{forModel\(card\.title\)\}"/.test(proposals) && /\$\{forModel\(c\.label\)\}: \$\{forModel\(c\.from\)\} → \$\{forModel\(c\.to\)\}/.test(proposals));
+  ok('drafts: the hold amount needs money.payments', /\$\{ctx\.can\('money\.payments'\) \? `\$\{money\(r\.holdDueCents \/ 100\)\} ` : ''\}hold/.test(proposals));
   ok('tools: the tee sheet\'s bookings are filtered on the course too', /bookings: \{\s*where: \{ courseId: ctx\.courseId/.test(tools));
   const LIB_READERS = ['computeAnalytics', 'allSegments', 'declinedCards', 'daySummary', 'registerOpenFor', 'drawerBase', 'recentCloses', 'coursePayouts', 'listSchedules'];
   for (const f of LIB_READERS) {
