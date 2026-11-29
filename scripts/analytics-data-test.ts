@@ -189,7 +189,8 @@ const main = read('src/app/api/operator/analytics/route.ts'), lib = read('src/li
 ok('Analytics: the ledger headline, and without money.payments the whole body goes through analyticsWithoutMoney', main.includes('ledgerHeadline(session.courseId, range)') && main.includes("const money = can(session, 'money.payments');") && main.includes('const body = { ...current, customers, headline: head, compare, ledger };') && main.includes('const out = money ? body : analyticsWithoutMoney(body);') && main.includes('return NextResponse.json(out'));
 ok('No-shows money only with money.payments', read('src/app/api/operator/analytics/no-shows/route.ts').includes("can(session, 'money.payments') ? r : noShowWithoutMoney(r)"));
 ok('projections revenue only with money.payments', read('src/app/api/operator/analytics/projections/route.ts').includes("can(session, 'money.payments') ? r : projectionsWithoutMoney(r)"));
-ok('shop ledger money only with money.payments', read('src/app/api/operator/analytics/shop/route.ts').includes("...(can(session, 'money.payments') ? { ledgerSalesCents } : {})"));
+{ const shop = read('src/app/api/operator/analytics/shop/route.ts');
+  ok('shop ledger money and stock value only with money.payments', shop.includes("const money = can(session, 'money.payments');") && shop.includes('stock: money ? stock : stockWithoutMoney(stock)') && shop.includes('...(money ? { ledgerSalesCents } : {})')); }
 ok('the ledger headline is the Revenue page\'s own function, called the same way', /allSegments\(courseId, c\.tz, range, prev, now\)/.test(lib) && /allSegments\(session\.courseId, tz, a\.range, previousRange\(a\.range\)\)/.test(sales));
 ok('lib/analytics-page never sums money from lib/analytics.ts', !/computeAnalytics/.test(lib));
 ok('shop stock cost only for the owner', /stockValue\(session\.courseId, \{ cost: !session\.isStaff \}\)/.test(read('src/app/api/operator/analytics/shop/route.ts')));
