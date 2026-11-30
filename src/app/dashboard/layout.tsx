@@ -9,7 +9,6 @@ import { STAFF_LOOK_CLASS } from '@/lib/staff-fonts';
 import { OP_THEME_COOKIE, readOpTheme } from '@/lib/op-theme';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
-import { PWA_SPLASH } from '@/lib/pwa-splash';
 // CHARCOAL-1 (Cam 2026-11-12): the dashboard wears the site's type (EB Garamond + Libre Franklin, from the root layout), as the admin does; Geist is gone.
 
 // PWA install (Cam 2026-11-24): the dashboard is an installable app (scope /dashboard); only this layout and the
@@ -25,5 +24,5 @@ export async function generateViewport(): Promise<Viewport> {
 // cookie so the first paint is already in the right look.
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const theme = readOpTheme((await cookies()).get(OP_THEME_COOKIE)?.value);
-  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}>{children}</div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} splash={PWA_SPLASH.dashboard} /></div>;
+  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}>{children}</div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} splash="dashboard" /></div>;
 }
