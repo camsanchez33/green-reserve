@@ -25,7 +25,10 @@ export type PaymentEventKind =
   // FB-3: GreenReserve's fee charged on its own (paid offline / no-show).
   | 'fee_charged' | 'fee_refunded'
   // SP-B: the COURSE's no-show charge (on its connected account) and its refund.
-  | 'no_show_fee' | 'no_show_fee_refunded';
+  | 'no_show_fee' | 'no_show_fee_refunded'
+  // A refund of the cutoff hold or late-cancellation fee (cancellationFeeChargeId), never of the round:
+  // 'refund' is money back on the round, and the round's "left to refund" nets only those.
+  | 'hold_refunded';
 
 export async function recordPaymentEvent(e: {
   bookingId: string; kind: PaymentEventKind; amountCents: number;

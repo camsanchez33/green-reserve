@@ -73,8 +73,9 @@ export async function GET(req: NextRequest) {
     // A fee the ledger can't trace to a Stripe charge is not a transaction (Cam 2026-10-28: sample data stamps the time with no charge).
     prisma.booking.findMany({ where: { cancellationFeeChargedAt: win, cancellationFeeChargeId: { not: '' } }, select: bookingSelect, orderBy: { cancellationFeeChargedAt: 'asc' } }),
     prisma.paymentEvent.findMany({
-      where: { kind: 'refund', createdAt: win },
-      select: { id: true, amountCents: true, stripeId: true, actor: true, actorName: true, detail: true, createdAt: true, booking: { select: bookingSelect } },
+      // hold_refunded: the cutoff hold or late fee given back — the course's money, no GreenReserve fee in it.
+      where: { kind: { in: ['refund', 'hold_refunded'] }, createdAt: win },
+      select: { id: true, kind: true, amountCents: true, stripeId: true, actor: true, actorName: true, detail: true, createdAt: true, booking: { select: bookingSelect } },
       orderBy: { createdAt: 'asc' },
     }),
   ]);
@@ -107,10 +108,11 @@ export async function GET(req: NextRequest) {
   }
   for (const r of refunds) {
     const b = r.booking;
-    // GreenReserve's fee reverses pro rata on a refund (refund_application_fee).
+    const hold = r.kind === 'hold_refunded';
+    // GreenReserve's fee reverses pro rata on a refund (refund_application_fee); a late fee carries none.
     const charged = roundChargedTotal(b);
-    const feeShare = charged > 0 ? Math.round(r.amountCents * (roundApplicationFeeCents(b) / charged)) : 0;
-    rows.push({ at: r.createdAt, kind: 'refund', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
+    const feeShare = !hold && charged > 0 ? Math.round(r.amountCents * (roundApplicationFeeCents(b) / charged)) : 0;
+    rows.push({ at: r.createdAt, kind: hold ? 'late_cancellation_fee_refund' : 'refund', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
       gross: -r.amountCents, green: 0, cart: 0, range: 0, grFee: -feeShare, courseNet: -(r.amountCents - feeShare), stripeRef: r.stripeId, note: `${r.actor}${r.actorName ? ' ' + r.actorName : ''}: ${r.detail}`.slice(0, 200), bookingId: b.id });
   }
   rows.sort((a, b) => a.at.getTime() - b.at.getTime());

@@ -104,7 +104,8 @@ export async function chargeCutoffHold(bookingId: string, now: Date = new Date()
     try {
       const refund = await refundOnConnectedAccount({ paymentIntentId: pi.id, connectedAccountId: account, idempotencyKey: `hold-race-${bookingId}-${pi.id}` });
       await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: 'cron', note: 'the booking changed while the hold was charged' });
-      await recordPaymentEvent({ bookingId, kind: 'refund', amountCents: refund.amount, stripeId: refund.id, actor: 'cron', detail: `Cutoff hold refunded — the booking changed while it was being charged (now ${after?.status ?? 'missing'} / ${after?.paymentStatus ?? '-'})` }).catch(() => {});
+      // The webhook may have recorded this refund id first — one row per refund.
+      if (!(await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }))) await recordPaymentEvent({ bookingId, kind: 'hold_refunded', amountCents: refund.amount, stripeId: refund.id, actor: 'cron', detail: `Cutoff hold refunded — the booking changed while it was being charged (now ${after?.status ?? 'missing'} / ${after?.paymentStatus ?? '-'})` }).catch(() => {});
       console.log(JSON.stringify({ ev: 'cron.cancelfee.refunded_race', bookingId, paymentIntentId: pi.id }));
       return 'refunded';
     } catch (err) {
