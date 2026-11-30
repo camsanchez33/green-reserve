@@ -24,6 +24,7 @@ import { todayIn } from '../course-time';
 import { moveBooking } from '../move-booking';
 import { isPlaceholderEmail } from '../email';
 import type { ToolContext, ToolOutcome } from './tools';
+import { courseText } from '../assistant/brief';
 
 import type { ProposalCard } from './proposal-types';
 export type { ProposalCard } from './proposal-types';
@@ -171,9 +172,15 @@ const fmtTime = (hhmm: string) => {
 const fmtDate = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
 const cardId = () => Math.random().toString(36).slice(2, 10);
 
+/** COURSE-READY: a golfer's name (typed by the golfer) as the model sees it — one line, no angle brackets, short. */
+const nm = (v: unknown) => courseText(v, 80);
+/** Any card text echoed back to the model (titles, golfer names, closure reasons, the course description) is data. */
+const forModel = (v: unknown) => courseText(v, 300);
+
 function shown(card: ProposalCard): ProposalOutcome {
+  // The widget's card keeps the real text; the model only ever reads the flattened form.
   return {
-    content: `A confirm card is now showing the operator: "${card.title}" (${card.changes.map(c => `${c.label}: ${c.from} → ${c.to}`).join('; ')}). Nothing has changed yet — it only happens if they click Confirm. Tell them that in one short sentence; do not say it is done.`,
+    content: `A confirm card is now showing the operator: "${forModel(card.title)}" (${card.changes.map(c => `${forModel(c.label)}: ${forModel(c.from)} → ${forModel(c.to)}`).join('; ')}). Nothing has changed yet — it only happens if they click Confirm. Tell them that in one short sentence; do not say it is done.`,
     isError: false,
     card,
   };
@@ -290,12 +297,14 @@ async function findGroup(ctx: ToolContext, date: unknown, time: unknown, golfer:
     select: { id: true, golferName: true, golferEmail: true, golferPhone: true, players: true, stripePaymentMethodId: true, checkInToken: true, accessFeeTotal: true },
   });
   const want = String(golfer).trim().toLowerCase();
+  // A name matches as stored or as get_tee_sheet showed it (flattened, nm), so the model can name it back.
+  const forms = (n: string) => [n.trim().toLowerCase(), nm(n).toLowerCase()];
   // An exact name always wins ("Alan Smith" isn't ambiguous just because "Al" is also booked).
-  const exact = groups.filter(g => g.golferName.toLowerCase() === want);
+  const exact = groups.filter(g => forms(g.golferName).includes(want));
   if (exact.length === 1) return { group: exact[0] };
-  const hits = groups.filter(g => g.golferName.toLowerCase().includes(want) || want.includes(g.golferName.toLowerCase()));
-  if (hits.length === 0) return { error: `No booked group called “${String(golfer).trim()}” at ${fmtTime(time)} on ${fmtDate(date)}.${groups.length ? ` That time has: ${groups.map(g => g.golferName).join(', ')}.` : ''}` };
-  if (hits.length > 1) return { error: `More than one group matches at ${fmtTime(time)}: ${hits.map(g => g.golferName).join(', ')}. Ask which one.` };
+  const hits = groups.filter(g => forms(g.golferName).some(f => f && (f.includes(want) || want.includes(f))));
+  if (hits.length === 0) return { error: `No booked group called “${nm(golfer)}” at ${fmtTime(time)} on ${fmtDate(date)}.${groups.length ? ` That time has: ${groups.map(g => nm(g.golferName)).join(', ')}.` : ''}` };
+  if (hits.length > 1) return { error: `More than one group matches at ${fmtTime(time)}: ${hits.map(g => nm(g.golferName)).join(', ')}. Ask which one.` };
   return { group: hits[0] };
 }
 
@@ -310,7 +319,7 @@ async function moveGroup(input: Record<string, unknown>, ctx: ToolContext): Prom
   if (!target) return err(`There’s no ${fmtTime(input.toTime)} tee time on ${fmtDate(toDate)}.`);
   // The real move's own checks and price, run as a dry run: nothing changes.
   const r = await moveBooking({ bookingId: found.group.id, newTeeTimeId: target.id, courseId: ctx.courseId, pricing: 'keep', actor: { type: 'staff' }, allowCheckedIn: true, dryRun: true });
-  if (!r.ok) return err(r.message);
+  if (!r.ok) return err(forModel(r.message));
   const g = found.group;
   const emailable = !!g.golferEmail && !isPlaceholderEmail(g.golferEmail);
   const notes = [
@@ -318,7 +327,8 @@ async function moveGroup(input: Record<string, unknown>, ctx: ToolContext): Prom
     ctx.can('money.payments') ? `The price stays ${money(r.totals.totalAmount / 100)}.` : 'The price stays what they booked.',
     emailable ? 'They’re emailed the new time.' : 'There’s no email on file, so let them know.',
   ];
-  if (r.holdDueCents > 0) notes.push(`The new time is already inside the free-cancellation window, so their ${money(r.holdDueCents / 100)} hold is charged within the hour (refunded at check-in).`);
+  // COURSE-READY: the hold's amount is money — only with money.payments, like the price above.
+  if (r.holdDueCents > 0) notes.push(`The new time is already inside the free-cancellation window, so their ${ctx.can('money.payments') ? `${money(r.holdDueCents / 100)} ` : ''}hold is charged within the hour (refunded at check-in).`);
   return shown({
     id: cardId(),
     title: `Move ${g.golferName} (${g.players})`,
@@ -407,10 +417,10 @@ async function sendPayLink(input: Record<string, unknown>, ctx: ToolContext): Pr
   const found = await findGroup(ctx, input.date, input.time, input.golfer);
   if ('error' in found) return err(found.error as string);
   const g = found.group;
-  if (g.stripePaymentMethodId) return err(`${g.golferName} already has a card on file — they’re charged when they check in, so there’s no pay link to send.`);
-  if (via === 'sms' && (g.golferPhone || '').replace(/\D/g, '').length < 10) return err(`There’s no mobile number on ${g.golferName}’s booking — try email, or take payment at the counter.`);
-  if (via === 'email' && (!g.golferEmail || isPlaceholderEmail(g.golferEmail))) return err(`There’s no email on ${g.golferName}’s booking — try a text, or take payment at the counter.`);
-  if (via === 'email' && !g.checkInToken) return err(`${g.golferName}’s booking has no pay link — send it by text instead, or check them in at the counter.`);
+  if (g.stripePaymentMethodId) return err(`${nm(g.golferName)} already has a card on file — they’re charged when they check in, so there’s no pay link to send.`);
+  if (via === 'sms' && (g.golferPhone || '').replace(/\D/g, '').length < 10) return err(`There’s no mobile number on ${nm(g.golferName)}’s booking — try email, or take payment at the counter.`);
+  if (via === 'email' && (!g.golferEmail || isPlaceholderEmail(g.golferEmail))) return err(`There’s no email on ${nm(g.golferName)}’s booking — try a text, or take payment at the counter.`);
+  if (via === 'email' && !g.checkInToken) return err(`${nm(g.golferName)}’s booking has no pay link — send it by text instead, or check them in at the counter.`);
   return shown({
     id: cardId(),
     title: `${via === 'sms' ? 'Text' : 'Email'} ${g.golferName} their pay link`,
