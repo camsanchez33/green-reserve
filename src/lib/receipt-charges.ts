@@ -89,9 +89,9 @@ export async function receiptCharges(bookingId: string): Promise<ReceiptCharge[]
   // they are one row the card total nets out.
   // The webhook also ledgers refunds the product issued itself (hold at check-in,
   // waived fee, round refunded on cancel) — those are already shown as refunded
-  // rows above, so a 'refund' with the same Stripe refund id is skipped.
+  // rows above, so a 'refund' / 'hold_refunded' with the same Stripe refund id is skipped.
   const shown = new Set(refundEvents.map(e => e.stripeId).filter(Boolean));
-  const refunds = await prisma.paymentEvent.findMany({ where: { bookingId, kind: 'refund' }, select: { amountCents: true, stripeId: true } });
+  const refunds = await prisma.paymentEvent.findMany({ where: { bookingId, kind: { in: ['refund', 'hold_refunded'] } }, select: { amountCents: true, stripeId: true } });
   const refundedCents = refunds.filter(r => !shown.has(r.stripeId)).reduce((t, r) => t + r.amountCents, 0);
   if (refundedCents > 0) out.push({ label: 'Refunded to your card', amountCents: -refundedCents, refunded: false });
 

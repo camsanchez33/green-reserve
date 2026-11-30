@@ -271,7 +271,8 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
       try {
         const refund = await refundOnConnectedAccount({ paymentIntentId: lateFee.id, connectedAccountId: booking.course.stripeAccountId as string, idempotencyKey: `late-fee-race-${bookingId}-${lateFee.id}` });
         await recordMove({ courseId: booking.courseId, what: hold ? 'hold' : 'late_fee', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: 'system', note: 'the booking changed while the fee was charged' });
-        await recordPaymentEvent({ bookingId, kind: 'refund', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Late fee refunded — the booking was cancelled or checked in from another screen while it was being charged' }).catch(() => {});
+        // The webhook may have recorded this refund id first — one row per refund. A failed lookup is not a failed refund.
+        if (!(await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }).catch(() => null))) await recordPaymentEvent({ bookingId, kind: 'hold_refunded', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Late fee refunded — the booking was cancelled or checked in from another screen while it was being charged' }).catch(() => {});
       } catch (err) {
         await recordPaymentEvent({ bookingId, kind: 'refund_failed', amountCents: Math.round(booking.cancellationFeeTotal), stripeId: lateFee.id, actor: 'system', detail: `Late fee charged on a booking that changed meanwhile — refund it in Stripe: ${err instanceof Error ? err.message : String(err)}` }).catch(() => {});
       }

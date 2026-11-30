@@ -74,7 +74,10 @@ export async function POST(req: NextRequest) {
           prisma.paymentEvent.findFirst({ where: { bookingId: booking.id, stripeId: pi, kind: 'no_show_fee' }, select: { id: true } }),
           prisma.paymentEvent.findFirst({ where: { bookingId: booking.id, stripeId: pi, kind: 'refund_failed' }, select: { id: true } }),
         ]) : [null, null];
-        const kind = isFee ? 'fee_refunded' : noShowFee && refundFailed ? 'no_show_fee_refunded' : 'refund';
+        // Only a refund of the round's own charge is a 'refund' (money back on the round); any other
+        // charge this booking holds — the cutoff hold or late fee, or a race charge named only by its
+        // refund_failed row — is a hold_refunded row, so it never lowers what's left to refund on the round.
+        const kind = isFee ? 'fee_refunded' : noShowFee && refundFailed ? 'no_show_fee_refunded' : pi && pi === booking.roundPaymentIntentId ? 'refund' : 'hold_refunded';
         for (const r of refundList) {
           const seen = await prisma.paymentEvent.findFirst({ where: { stripeId: r.id }, select: { id: true } });
           if (seen) continue;

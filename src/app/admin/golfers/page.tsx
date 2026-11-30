@@ -63,7 +63,7 @@ function statusOf(b: Booking): { tone: Tone; label: string } {
 
 const BY: Record<string, string> = { operator: 'by the course', admin: 'by GreenReserve', system: 'automatically', cron: 'automatically', stripe: 'recorded from Stripe' };
 const EVENT_WORDS: Record<string, string> = {
-  refund: 'Refunded', refund_failed: 'Refund failed', charge_failed: 'Charge failed',
+  refund: 'Refunded', hold_refunded: 'Late-cancellation charge refunded', duplicate_refunded: 'Card reader payment refunded', refund_failed: 'Refund failed', charge_failed: 'Charge failed',
   dispute_opened: 'Chargeback opened', dispute_closed: 'Chargeback closed',
 };
 
