@@ -3,7 +3,7 @@
 // the past versions, only the ones from when we first start, which will be December 1st."
 // Each public legal page has no summary block, states "Effective December 1, 2026", and lists no previous versions;
 // each agreement has one version on disk (the unpublished shop-fee draft aside). Source and render checks; with
-// TEST_URL set (a running `next dev`), the served pages are checked too. Run: npx tsx scripts/legal-plain-test.ts
+// LEGAL_PAGES_URL set (a running `next dev`), the served pages are checked too. Run: npx tsx scripts/legal-plain-test.ts
 import { readFileSync } from 'fs';
 import { listVersions, loadDocument } from '../src/lib/agreements';
 import { CURRENT_TERMS_VERSION, effectiveLabel, CURRENT_TERMS_EFFECTIVE } from '../src/lib/terms';
@@ -45,8 +45,10 @@ check('no document a course signs names an earlier version', ['operator_agreemen
 
 // ── The served pages (optional) ──
 (async () => {
-  const base = process.env.TEST_URL;
-  if (!base) { console.log('SKIP  served pages (set TEST_URL to a running next dev)'); }
+  // Its own variable, not TEST_URL: CI sets TEST_URL for every script in the pure loop before any server is up, so
+  // reading it here made this test fetch a server that isn't running yet.
+  const base = process.env.LEGAL_PAGES_URL;
+  if (!base) { console.log('SKIP  served pages (set LEGAL_PAGES_URL to a running next dev)'); }
   else {
     for (const path of ['/terms', '/privacy', '/operator-agreement']) {
       const html = await (await fetch(base + path)).text();
