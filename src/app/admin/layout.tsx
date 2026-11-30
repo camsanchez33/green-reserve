@@ -57,7 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {/* BRAIN-1a: anyone signed in may be asked why (money, access, deletes). */}
         {session && <ReasonDialog />}
       </div>
-      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} />
+      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} splash="admin" />
       </div>
     </AdminSessionProvider>
   );

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sharp = createRequire(join(root, 'package.json'))('sharp');
-const [inp, out, w, h, bg] = process.argv.slice(2);
+const [inp, out, w, h, bg, , palette] = process.argv.slice(2);
 const W = Number(w) || null;
 const H = Number(h) || null;
 const svg = readFileSync(inp);
@@ -18,4 +18,6 @@ const tw = W || Math.round((H / meta.height) * meta.width);
 const th = H || Math.round((W / meta.width) * meta.height);
 let buf = await img.resize(tw, th, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
 if (bg) buf = await sharp(buf).flatten({ background: bg }).png().toBuffer();
+// palette: flat artwork (launch screens) as a 64-colour palette PNG, a fifth of the size, visually identical.
+if (palette) buf = await sharp(buf).removeAlpha().png({ palette: true, colours: 64, compressionLevel: 9 }).toBuffer();
 writeFileSync(out, buf);

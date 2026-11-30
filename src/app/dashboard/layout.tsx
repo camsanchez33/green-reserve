@@ -24,5 +24,5 @@ export async function generateViewport(): Promise<Viewport> {
 // cookie so the first paint is already in the right look.
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const theme = readOpTheme((await cookies()).get(OP_THEME_COOKIE)?.value);
-  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}>{children}</div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} /></div>;
+  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}>{children}</div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} splash="dashboard" /></div>;
 }
