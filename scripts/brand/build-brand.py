@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""GreenReserve brand build (BRAND-2, Cam 2026-11-30). Re-runnable; nothing here runs in the app or the build.
+
+    pip install fonttools uharfbuzz
+    python3 scripts/brand/build-brand.py
+
+Reads scripts/brand/YoungSerif-Regular.ttf (OFL, scripts/brand/OFL.txt) and the two golfer outlines in
+scripts/brand/golfer-solid.path and golfer-bold.path. Writes outlines only (no font dependency at runtime):
+  public/brand/  wordmark(.cream) golfer(.cream, -bold, -bold-cream) lockup(.cream) lockup-stacked(.cream) mark mark-cream
+                 mark-1024.png mark-cream-1024.png email-wordmark-3x.png email-avatar-3x.png
+  public/        apple-touch-icon.png  pwa/icon-192 icon-512 icon-maskable-512
+  src/app/       icon.svg icon.png apple-icon.png favicon.ico
+The wordmark is "greenreserve", lowercase, one colour, letter-spacing -0.01em. Colours: forest and cream only.
+PNGs are drawn with sharp (node_modules) through scripts/brand/raster.mjs.
+"""
+import io, json, os, struct, subprocess, sys
+import uharfbuzz as hb
+from fontTools.ttLib import TTFont
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.boundsPen import BoundsPen
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+BRAND = os.path.join(ROOT, 'public', 'brand')
+FOREST, CREAM = '#173B2A', '#F3EEDF'
+TEXT = 'greenreserve'
+TRACK = -0.01  # em
+
+GOLFER_VB = (-10, -6, 765, 925)  # x y w h, shared by solid and bold
+solid = open(os.path.join(HERE, 'golfer-solid.path')).read().strip()
+bold = open(os.path.join(HERE, 'golfer-bold.path')).read().strip()
+
+# ---- wordmark outlines -------------------------------------------------------------------------------------------
+fontpath = os.path.join(HERE, 'YoungSerif-Regular.ttf')
+tt = TTFont(fontpath)
+UPM = tt['head'].unitsPerEm
+ASC, DESC = tt['hhea'].ascent, -tt['hhea'].descent
+gs = tt.getGlyphSet()
+order = tt.getGlyphOrder()
+blob = hb.Blob.from_file_path(fontpath)
+hbfont = hb.Font(hb.Face(blob))
+buf = hb.Buffer()
+buf.add_str(TEXT)
+buf.guess_segment_properties()
+hb.shape(hbfont, buf, {'kern': True, 'liga': False})
+pen_x = 0
+pieces = []
+bp = BoundsPen(gs)
+for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
+    name = order[info.codepoint]
+    sp = SVGPathPen(gs, ntos=lambda v: ('%.1f' % v).rstrip('0').rstrip('.'))
+    # flip y: font units are y-up, SVG is y-down; baseline at y=0
+    gs[name].draw(TransformPen(sp, (1, 0, 0, -1, pen_x + pos.x_offset, -pos.y_offset)))
+    gs[name].draw(TransformPen(bp, (1, 0, 0, -1, pen_x + pos.x_offset, -pos.y_offset)))
+    pieces.append(sp.getCommands())
+    pen_x += pos.x_advance + TRACK * UPM
+x0, y0, x1, y1 = bp.bounds  # ink box, y-down, baseline 0
+WM_D = ''.join(pieces)
+WM_W, WM_H = x1 - x0, y1 - y0
+
+
+def n(v):
+    return ('%.2f' % v).rstrip('0').rstrip('.')
+
+
+def svg(vb, body, label='GreenReserve'):
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s" role="img" aria-label="%s">%s</svg>\n'
+            % (' '.join(n(v) for v in vb), label, body))
+
+
+def wordmark_path(color, tx=0, ty=0, scale=1):
+    return '<path fill="%s" transform="translate(%s %s) scale(%s)" d="%s"/>' % (color, n(tx), n(ty), n(scale), WM_D)
+
+
+def golfer_path(d, color, tx, ty, height):
+    k = height / GOLFER_VB[3]
+    # map viewBox origin to (tx, ty)
+    return ('<path fill="%s" fill-rule="evenodd" transform="translate(%s %s) scale(%s) translate(%s %s)" d="%s"/>'
+            % (color, n(tx), n(ty), n(k), n(-GOLFER_VB[0]), n(-GOLFER_VB[1]), d)), GOLFER_VB[2] * k
+
+
+# ---- geometry shared with the approved reference page (index.html "Lockups with the wordmark") --------------------
+# Horizontal: golfer 1.7em tall, gap 0.35em, golfer centred on the line box (line-height 1, content area asc/desc).
+# Stacked: golfer 2.45em tall centred above the wordmark, gap 0.3em.
+EM = UPM
+box_center = (-(ASC - DESC) / 2)  # y of the line-box centre relative to baseline (y-down)
+GOLF_H = 1.7 * EM
+GAP = 0.35 * EM
+
+
+def lockup(color):
+    gh = GOLF_H
+    gcy = box_center
+    g, gw = golfer_path(solid, color, 0, gcy - gh / 2, gh)
+    wx = gw + GAP
+    top = min(gcy - gh / 2, y0)
+    bot = max(gcy + gh / 2, y1)
+    body = g + wordmark_path(color, wx - x0, 0)
+    return svg((0, top, wx + WM_W, bot - top), body)
+
+
+def stacked(color):
+    gh = 2.45 * EM
+    g, gw = golfer_path(solid, color, 0, 0, gh)
+    W = max(gw, WM_W)
+    g, gw = golfer_path(solid, color, (W - gw) / 2, 0, gh)
+    wy = gh + 0.3 * EM - y0
+    body = g + wordmark_path(color, (W - WM_W) / 2 - x0, wy)
+    return svg((0, 0, W, wy + y1), body)
+
+
+def tile(bg, fg, size=1024, glyph=0.62, d=None):
+    gh = size * glyph
+    k = gh / GOLFER_VB[3]
+    g, gw = golfer_path(d or bold, fg, (size - GOLFER_VB[2] * k) / 2, (size - gh) / 2, gh)
+    return svg((0, 0, size, size), '<rect width="%d" height="%d" fill="%s"/>%s' % (size, size, bg, g))
+
+
+def write(rel, text):
+    p = os.path.join(ROOT, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w').write(text)
+    return p
+
+
+def golfer_only(d, color):
+    return svg(GOLFER_VB, '<path fill="%s" fill-rule="evenodd" d="%s"/>' % (color, d), 'GreenReserve')
+
+
+files = {}
+for name, color in (('', FOREST), ('-cream', CREAM)):
+    files['public/brand/wordmark%s.svg' % name] = svg((x0, y0, WM_W, WM_H), wordmark_path(color))
+    files['public/brand/golfer%s.svg' % name] = golfer_only(solid, color)
+    files['public/brand/lockup%s.svg' % name] = lockup(color)
+    files['public/brand/lockup-stacked%s.svg' % name] = stacked(color)
+files['public/brand/golfer-bold.svg'] = golfer_only(bold, FOREST)
+files['public/brand/golfer-bold-cream.svg'] = golfer_only(bold, CREAM)
+files['public/brand/mark.svg'] = tile(FOREST, CREAM)
+files['public/brand/mark-cream.svg'] = tile(CREAM, FOREST)
+# Browser tab: forest, cream in a dark browser (media query, as before). Bold path, one colour.
+files['src/app/icon.svg'] = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s" role="img" aria-label="GreenReserve">'
+    '<style>path{fill:%s}@media (prefers-color-scheme:dark){path{fill:%s}}</style>'
+    '<path fill-rule="evenodd" d="%s"/></svg>\n' % (' '.join(n(v) for v in GOLFER_VB), FOREST, CREAM, bold))
+for rel, text in files.items():
+    write(rel, text)
+    print('wrote', rel)
+
+# ---- PNGs ---------------------------------------------------------------------------------------------------------
+RASTER = os.path.join(HERE, 'raster.mjs')
+
+
+def raster(svg_rel, out_rel, w, h, bg=None, pad=0, flatten=False, tmp_svg=None):
+    args = ['node', RASTER, os.path.join(ROOT, svg_rel), os.path.join(ROOT, out_rel), str(w), str(h), bg or '', str(pad)]
+    subprocess.run(args, check=True, cwd=ROOT)
+    print('wrote', out_rel)
+
+
+def square_png(out, size, bg, fg, d, glyph, tmpname):
+    rel = 'scripts/brand/.tmp-%s.svg' % tmpname
+    write(rel, tile(bg, fg, 1024, glyph, d))
+    raster(rel, out, size, size)
+    os.remove(os.path.join(ROOT, rel))
+
+
+# email: 3x of the display size, transparent. Lockup is 32px high in the header, the wordmark alone 12-14px high in footers.
+raster('public/brand/wordmark.svg', 'public/brand/email-wordmark-3x.png', 0, 96)  # 4x the 24px email header
+square_png('public/brand/email-avatar-3x.png', 144, FOREST, CREAM, bold, 0.66, 'avatar')
+square_png('public/brand/mark-1024.png', 1024, FOREST, CREAM, bold, 0.62, 'm1')
+square_png('public/brand/mark-cream-1024.png', 1024, CREAM, FOREST, bold, 0.62, 'm2')
+# Home screen: forest golfer on cream, no transparency. PWA: cream on forest; maskable keeps the mark in the safe circle.
+square_png('public/apple-touch-icon.png', 180, CREAM, FOREST, bold, 0.66, 'apple')
+square_png('src/app/apple-icon.png', 180, CREAM, FOREST, bold, 0.66, 'apple2')
+square_png('public/pwa/icon-192.png', 192, FOREST, CREAM, bold, 0.66, 'p192')
+square_png('public/pwa/icon-512.png', 512, FOREST, CREAM, bold, 0.66, 'p512')
+square_png('public/pwa/icon-maskable-512.png', 512, FOREST, CREAM, bold, 0.52, 'pmask')
+
+# Tab icons: the bold golfer alone on transparent. icon.png 32; favicon.ico holds 16, 32 and 48 as PNG entries.
+def tab_png(out, size):
+    # golfer fills the height; pad width to a square
+    rel = 'scripts/brand/.tmp-tab.svg'
+    h = GOLFER_VB[3]
+    w = GOLFER_VB[2]
+    side = h
+    ox = (side - w) / 2
+    write(rel, svg((GOLFER_VB[0] - ox, GOLFER_VB[1], side, side),
+                   '<path fill="%s" fill-rule="evenodd" d="%s"/>' % (FOREST, bold)))
+    raster(rel, out, size, size)
+    os.remove(os.path.join(ROOT, rel))
+
+tab_png('src/app/icon.png', 32)
+ico_parts = []
+for s in (16, 32, 48):
+    out = 'scripts/brand/.tmp-ico-%d.png' % s
+    tab_png(out, s)
+    ico_parts.append((s, open(os.path.join(ROOT, out), 'rb').read()))
+    os.remove(os.path.join(ROOT, out))
+head = struct.pack('<HHH', 0, 1, len(ico_parts))
+offset = 6 + 16 * len(ico_parts)
+entries, data = b'', b''
+for s, png in ico_parts:
+    entries += struct.pack('<BBBBHHII', s, s, 0, 0, 1, 32, len(png), offset + len(data))
+    data += png
+open(os.path.join(ROOT, 'src/app/favicon.ico'), 'wb').write(head + entries + data)
+print('wrote src/app/favicon.ico (16, 32, 48)')
+
+# Open Graph card art: the cream stacked lockup as a data URI, because the ImageResponse cannot read files at request time.
+import base64
+b64 = base64.b64encode(open(os.path.join(BRAND, 'lockup-stacked-cream.svg'), 'rb').read()).decode()
+write('src/app/opengraph-art.ts',
+      '// Generated by scripts/brand/build-brand.py (BRAND-2): the cream stacked lockup, for src/app/opengraph-image.tsx. Do not edit.\n'
+      'export const LOCKUP_STACKED_CREAM = \'data:image/svg+xml;base64,%s\';\n' % b64)
+print('wrote src/app/opengraph-art.ts')

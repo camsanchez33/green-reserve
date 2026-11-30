@@ -163,7 +163,7 @@ body {
   --op-blur: none; --op-shadow: none;
   --op-well: #F7F7F7;
   --color-paid-fill: rgb(34 104 63 / .12); --color-owes-fill: rgb(138 83 9 / .12); --color-bad-fill: rgb(169 58 36 / .12);
-  --op-brand-green: #346B4F;
+  --op-brand-green: #346B4F; --op-wordmark: #173B2A;
   --op-heat0: rgb(0 0 0 / .04); --op-heat-ink3: var(--color-ink); --op-heat-ink4: #FFFFFF; --op-rain: #2D6FB0;
   /* v4 kit tokens (ui-kit-v4.css reads these): the brand button, a soft field, a selected row, the switch, glass, raised. */
   --op-brand: #346B4F; --op-focus: #346B4F;
@@ -200,7 +200,7 @@ body {
   --op-panel: #262626; --op-panel-solid: #262626; --op-rail-bg: #262626; --op-edge: rgb(255 255 255 / .09);
   --op-blur: none; --op-shadow: none;
   --op-well: rgb(255 255 255 / .05);
-  --op-brand-green: #4CC183;
+  --op-brand-green: #4CC183; --op-wordmark: #F3EEDF;
   --op-heat0: rgb(255 255 255 / .05); --op-heat-ink3: #141414; --op-heat-ink4: #141414; --op-rain: #8EC5FF;
   --color-brand: #346B4F; --op-brand: #346B4F; --op-focus: #5FB88A;
   --op-field: rgb(255 255 255 / .07); --op-field-h: rgb(255 255 255 / .10); --op-sel: rgb(255 255 255 / .10);
@@ -237,7 +237,7 @@ body {
 .op-look:has(.op-rail) .op-band {
   --color-ink: #F2F2F2; --color-ink-soft: #CCCCCC; --color-ink-muted: #B0B0B0; --color-ink-faint: #B0B0B0;
   --color-line: #303030; --color-line-soft: #2A2A2A; --color-white: #2C2C2C; --color-page: #2C2C2C; --color-paper: #363636;
-  --color-pine: #F2F2F2; --color-pine-hover: #FFFFFF; --op-brand-green: #4CC183; --op-well: rgb(255 255 255 / .06);
+  --color-pine: #F2F2F2; --color-pine-hover: #FFFFFF; --op-brand-green: #4CC183; --op-wordmark: #F3EEDF; --op-well: rgb(255 255 255 / .06);
   --op-panel: #2C2C2C; --op-panel-solid: #2C2C2C; --op-edge: rgb(255 255 255 / .10); --op-rail-bg: #1E1E1E;
   color-scheme: dark; color: var(--color-ink);
 }
@@ -355,3 +355,10 @@ body {
 
 /* Cam 2026-11-05: a Finish-setting-up link outlines the field it lands on, for a moment. */
 .setup-flash { outline: 2px solid var(--color-warn); outline-offset: 4px; border-radius: 8px; transition: outline-color .6s; }
+
+/* BRAND-2 (Cam 2026-11-30): the wordmark alone ("greenreserve", Young Serif outlines) for every "Powered by" line. One colour,
+   forest on light surfaces and cream on dark ones: a golfer page sets --g-wordmark with its look, the dashboard --op-wordmark
+   with its theme. A mask so one SVG serves every surface; the span carries role="img" and the name. --wm-h is the ink height. */
+.gr-wm { display: inline-block; height: var(--wm-h, 11px); width: calc(var(--wm-h, 11px) * 8.47); vertical-align: -1px; flex: none;
+  background-color: var(--g-wordmark, var(--op-wordmark, #173B2A));
+  -webkit-mask: url(/brand/wordmark.svg) center / contain no-repeat; mask: url(/brand/wordmark.svg) center / contain no-repeat; }

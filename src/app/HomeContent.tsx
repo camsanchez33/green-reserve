@@ -17,7 +17,7 @@ export default function HomeContent() {
         <Image src="/home/hero-coast.jpg" alt="" fill priority sizes="100vw" quality={50} className={s.heroAImg} />
         <div className={s.heroAIn}>
           <h1 className={s.heroLogo}>
-            <Image src="/brand/logo-cream.svg" unoptimized alt="GreenReserve" width={1530} height={286} priority className={s.heroALogo} />
+            <Image src="/brand/lockup-stacked-cream.svg" unoptimized alt="GreenReserve" width={440} height={243} priority className={s.heroALogo} />
           </h1>
           <p className={`${s.display} ${s.heroALine}`}>The tee sheet your course deserves.</p>
         </div>

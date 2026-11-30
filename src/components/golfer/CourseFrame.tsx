@@ -146,7 +146,7 @@ export function CourseFooter({ course, accent }: { course: FrameCourse; accent: 
           <Link href="/terms" className="block text-ink-soft hover:text-ink">Terms</Link>
         </div>
       </div>
-      <div className="border-t border-line-soft py-3 text-center text-[11px] text-ink-faint">Booking powered by GreenReserve</div>
+      <div className="border-t border-line-soft py-3 text-center text-[11px] text-ink-faint">Booking powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></div>
     </footer>
   );
 }

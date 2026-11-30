@@ -8,7 +8,7 @@ const s = readFileSync('src/app/dashboard/login/page.tsx', 'utf8');
 // Cam 2026-10-20: the photo fills the screen and the card sits under the logo, on
 // every sign-in page (sign in, two-step code, forgot and reset password).
 const shell = readFileSync('src/components/AuthPhotoShell.tsx', 'utf8');
-check('the homepage photo fills the screen with the cream logo on it', shell.includes('/home/hero-coast.jpg') && shell.includes('logo-cream.svg') && s.includes('<AuthPhotoShell'));
+check('the homepage photo fills the screen with the cream logo on it', shell.includes('/home/hero-coast.jpg') && shell.includes('lockup-cream.svg') && s.includes('<AuthPhotoShell'));
 check('the code, forgot and reset pages share the same photo look', ['src/app/dashboard/2fa/page.tsx', 'src/app/dashboard/forgot-password/page.tsx', 'src/app/dashboard/reset-password/page.tsx'].every(f => readFileSync(f, 'utf8').includes('<AuthPhotoShell')));
 check('a "Need help signing in?" line', s.includes('Need help signing in?'));
 check('the form submits on Enter as a real form', s.includes('<form onSubmit='));

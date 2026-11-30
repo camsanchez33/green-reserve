@@ -47,7 +47,7 @@ function saveIdentity(i: CourseIdentity | null) {
 /** Up to two letters for a course with no logo: "Pine Hollow Golf Club" → "PH". */
 function initials(name: string): string {
   const words = name.split(/\s+/).filter(w => /^[A-Za-z0-9]/.test(w) && !/^(the|golf|club|course|country|cc|gc|of|and|&)$/i.test(w));
-  return (words.slice(0, 2).map(w => w[0]).join('') || name.slice(0, 2) || 'GR').toUpperCase();
+  return (words.slice(0, 2).map(w => w[0]).join('') || name.slice(0, 2)).toUpperCase();
 }
 
 export default function OperatorSidebar({ active, onAlertClick }: {
@@ -215,7 +215,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
       <div className="flex-1 min-w-0">
         <div className="font-serif text-[14px] text-ink leading-snug truncate">{name || 'GreenReserve'}</div>
         {name && <div className="text-[11.5px] text-ink-muted truncate">{meta}</div>}
-        <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted mt-1 whitespace-nowrap">Powered by <b className="font-semibold" style={{ color: 'var(--op-brand-green)' }}>GreenReserve</b></div>
+        <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted mt-1 whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></div>
       </div>
       {myCourses.length > 1 && (
         <select
@@ -348,7 +348,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
         <div className="px-1 pt-2"><ThemeSwitch /></div>
         {/* LOGO-2 (Cam 2026-10-20): "Powered by" and the GreenReserve lockup stay with the course's name. */}
         {/* CHARCOAL-1 (Cam 2026-11-12, the approved Home): "Powered by GreenReserve", GreenReserve in our green. */}
-        <span className="flex items-center gap-1.5 px-2.5 pt-2 text-[12px] text-ink-muted whitespace-nowrap">Powered by <b className="font-semibold" style={{ color: 'var(--op-brand-green)' }}>GreenReserve</b></span>
+        <span className="flex items-center gap-1.5 px-2.5 pt-2 text-[12px] text-ink-muted whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></span>
       </div>
     </aside>
     </>

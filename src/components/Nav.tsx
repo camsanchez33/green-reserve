@@ -50,7 +50,7 @@ export default function Nav() {
   // hero and never returns. LOGO-1 (Cam 2026-09-30): the lockup sits in the
   // top-left CORNER of the window (edge padding, not the 1180px content column —
   // Cam: "like Salesforce, all the way in that corner"), Operator login top-right. The logo is the traced
-  // vector (/brand/logo.svg), so it is sharp at every size and density.
+  // vector (/brand/lockup.svg), so it is sharp at every size and density.
   // UI-H-1 (HOMEPAGE_SPEC.md, Cam 2026-10-01) adds "Book a demo" top-right: the
   // approved design repeats it in the nav, hero, See it work and the end band.
   // On phones Operator login drops to the footer (its durable home, §4).
@@ -73,7 +73,7 @@ export default function Nav() {
     <nav className="fixed top-0 left-0 right-0 z-50 bg-paper/90 backdrop-blur-lg border-b border-line">
       <div className={`px-6 md:px-10 flex items-center justify-between transition-[height] duration-500 ${EASE} ${solid ? 'h-14' : 'h-16'}`}>
         <Link href="/" className="flex items-center shrink-0" aria-label="GreenReserve">
-          <Image src="/brand/logo.svg" unoptimized alt="GreenReserve" width={200} height={38} priority className="w-[180px] md:w-[200px] h-auto" />
+          <Image src="/brand/lockup.svg" unoptimized alt="GreenReserve" width={200} height={42} priority className="w-[180px] md:w-[200px] h-auto" />
         </Link>
 
         <div className="hidden md:flex items-center gap-1">

@@ -84,7 +84,7 @@ export default function CamSignInPage() {
     <div className="min-h-screen bg-paper flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <Image src="/brand/logo.svg" unoptimized alt="GreenReserve" width={190} height={36} priority className="w-[190px] max-w-full h-auto mx-auto" />
+          <Image src="/brand/lockup.svg" unoptimized alt="GreenReserve" width={190} height={40} priority className="w-[190px] max-w-full h-auto mx-auto" />
         </div>
         <Card className="p-8">
           <h1 className="text-[22px] font-serif font-semibold text-ink mb-1">Sign in</h1>

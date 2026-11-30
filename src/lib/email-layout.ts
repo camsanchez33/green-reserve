@@ -25,7 +25,7 @@ export const EMAIL_TOKENS = {
   sans: "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif",
   ink: '#151A16', body: '#3F463F', muted: '#6B726A', line: '#E2E5DD', paper: '#FFFFFF', soft: '#F5F6F2',
   /** GreenReserve's own green: the bar and button on GreenReserve-sent email. */
-  pine: '#1F4D34',
+  pine: '#173B2A',
 } as const;
 const T = EMAIL_TOKENS;
 
@@ -116,7 +116,7 @@ export function textOn(hex: string): string {
 
 function colours(i: LetterInput): { bar: string; btn: string; btnInk: string } {
   if (i.from === 'course') {
-    const acc = i.course?.accent && HEX.test(i.course.accent) ? i.course.accent : '#24563A';
+    const acc = i.course?.accent && HEX.test(i.course.accent) ? i.course.accent : '#173B2A';
     return { bar: acc, btn: acc, btnInk: i.course?.onAccent && HEX.test(i.course.onAccent) ? i.course.onAccent : textOn(acc) };
   }
   return { bar: T.pine, btn: T.pine, btnInk: '#FFFFFF' };
@@ -126,10 +126,10 @@ function colours(i: LetterInput): { bar: string; btn: string; btnInk: string } {
 const isMoneyRow = (label: string) => /^(Price|Paid|Total|Refund|Due|Amount|Charged)\b/i.test(label) && !/^(Paid with|Due by|Charged to)/i.test(label);
 const br = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
 
-/** The logo image (a 3x PNG: email clients don't show SVG), at `h` px high. 540×101 source. */
-export function logoImg(h: number): string {
-  const w = Math.round(h * 540 / 101);
-  return `<img src="${emailSite()}/brand/email-logo-3x.png" alt="GreenReserve" width="${w}" height="${h}" style="display:inline-block;height:${h}px;width:${w}px;border:0;outline:none;text-decoration:none;vertical-align:middle">`;
+/** The wordmark ("greenreserve", one colour, BRAND-2) as a PNG (email clients don't show SVG), at `h` px high. 813×96 source: 4x at the 24px header. Emails carry the words only, no golfer (Cam 2026-11-30). */
+export function wordmarkImg(h: number): string {
+  const w = Math.round(h * 813 / 96);
+  return `<img src="${emailSite()}/brand/email-wordmark-3x.png" alt="GreenReserve" width="${w}" height="${h}" style="display:inline-block;height:${h}px;width:${w}px;border:0;outline:none;text-decoration:none;vertical-align:middle">`;
 }
 
 export function letterEmail(i: LetterInput): RenderedEmail {
@@ -144,7 +144,7 @@ export function letterEmail(i: LetterInput): RenderedEmail {
     + (topBar ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 12px"><tr><td style="width:36px;height:3px;background:${c.bar};font-size:0;line-height:0">&nbsp;</td></tr></table>` : '')
     + (isCourse
       ? `<div style="font:600 19px/1.2 ${T.serif};color:${T.ink}">${esc(course?.name ?? '')}</div>`
-      : `<div>${logoImg(26)}</div>`)
+      : `<div>${wordmarkImg(24)}</div>`)
     + `</td></tr>`;
 
   const headline = `<h1 style="margin:6px 0 0;text-align:center;font:600 26px/1.2 ${T.serif};color:${T.ink}">${esc(i.line)}</h1>`;
@@ -182,7 +182,7 @@ export function letterEmail(i: LetterInput): RenderedEmail {
       + (course?.address ? `<br>${esc(course.address)}` : '')
       + (course?.phone ? `<br>${esc(course.phone)}` : '')
       + stop
-      + `<br>Powered by&nbsp;${logoImg(16)}</p>`
+      + `<br>Powered by&nbsp;${wordmarkImg(12)}</p>`
     : `<p style="margin:0;font:12px/1.6 ${T.sans};color:${T.muted}">greenreserve.app${stop}</p>`;
 
   const pre = i.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(i.preheader)}</div>` : '';
@@ -274,12 +274,12 @@ export function plainEmail(i: PlainInput): RenderedEmail {
     // Sentence punctuation and an escaped quote or bracket after a link are not part of it.
     const m = /^(.*?)((?:[.,;:!?)\]]|&quot;|&#39;|&gt;)*)$/.exec(raw)!;
     const u = m[1], tail = m[2];
-    return u.length > 'https://'.length ? `<a href="${u}" style="color:#1F4D34">${u}</a>${tail}` : raw;
+    return u.length > 'https://'.length ? `<a href="${u}" style="color:#173B2A">${u}</a>${tail}` : raw;
   });
   const p = (t: string) => `<p style="margin:0 0 14px;font:15px/1.6 ${T.sans};color:#1F2420">${linkify(br(t))}</p>`;
   const sig = `<p style="margin:0 0 14px;font:15px/1.6 ${T.sans};color:#1F2420">${i.signature.map(esc).join('<br>')}</p>`;
   const quote = i.quote ? `<p style="margin:22px 0 0;padding-top:14px;border-top:1px solid ${T.line};font:13px/1.55 ${T.sans};color:${T.muted}">${br(i.quote)}</p>` : '';
-  const foot = i.footerLine ? `<div style="margin:20px 0 0;text-align:center">${logoImg(20)}<p style="margin:6px 0 0;font:12px/1.5 ${T.sans};color:${T.muted}">${esc(i.footerLine)}</p></div>` : '';
+  const foot = i.footerLine ? `<div style="margin:20px 0 0;text-align:center">${wordmarkImg(14)}<p style="margin:6px 0 0;font:12px/1.5 ${T.sans};color:${T.muted}">${esc(i.footerLine)}</p></div>` : '';
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>

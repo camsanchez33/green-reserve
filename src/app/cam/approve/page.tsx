@@ -54,7 +54,7 @@ export default function ApproveDevicePage() {
     <div className="min-h-screen bg-paper flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <Image src="/brand/logo.svg" unoptimized alt="GreenReserve" width={190} height={36} priority className="w-[190px] max-w-full h-auto mx-auto" />
+          <Image src="/brand/lockup.svg" unoptimized alt="GreenReserve" width={190} height={40} priority className="w-[190px] max-w-full h-auto mx-auto" />
         </div>
         <Suspense fallback={<p className="text-sm text-ink-muted text-center">Loading…</p>}><Approve /></Suspense>
       </div>
