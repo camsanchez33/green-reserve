@@ -38,9 +38,10 @@ import { signToken } from '../src/lib/auth';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import {
   markNoShow, dueDayEndNoShows, dueNoShowCharges, chargeNoShow, dayEndChargeList, liveNoShowCharge, refundNoShowAfterPayment,
-  noShowPlan, noShowClosed, NO_SHOW_DAY_END_FROM, NO_SHOW_CLAIM_STALE_MS,
+  noShowPlan, noShowClosed, NO_SHOW_DAY_END_FROM, NO_SHOW_CLAIM_STALE_MS, NO_SHOW_READER_STALE_MS,
 } from '../src/lib/no-show-fee';
-import { CHARGE_STALE_MS, performCheckIn } from '../src/lib/checkin-booking';
+import { CHARGE_STALE_MS, READER_STALE_MS, performCheckIn } from '../src/lib/checkin-booking';
+import { liveSeparateFee } from '../src/lib/access-fee';
 import { settleAtCounter } from '../src/lib/counter-pay';
 import { onlineBookingBlock } from '../src/lib/golfer-record';
 import { sendNoShowHeadsUps, headsUpRecipients } from '../src/lib/no-show-heads-up';
@@ -51,6 +52,8 @@ import { PATCH } from '../src/app/api/operator/bookings/route';
 // Stripe stub: every charge succeeds; each is recorded per booking as 'course' (no-show fee), 'gr' (booking fee) or 'round'.
 let n = 0;
 let duringRoundCharge: (() => Promise<void>) | null = null;
+/** One-shot hooks while a charge of that kind is at Stripe (final re-review: the booking fee held open). */
+const onPi: Partial<Record<'course' | 'gr' | 'round', () => Promise<void>>> = {};
 const charges: { bookingId: string; amount: number; kind: 'course' | 'gr' | 'round' }[] = [];
 const refunds: string[] = [];
 const piAmount = new Map<string, number>();
@@ -62,6 +65,7 @@ st.paymentIntents.create = async (p: { amount: number; description?: string; met
   const bookingId = p.metadata?.bookingId ?? /booking (\S+)/.exec(d)?.[1] ?? '?';
   const kind = /^No-show fee/.test(d) ? 'course' : /GreenReserve booking fee/.test(d) ? 'gr' : 'round';
   if (kind === 'round' && duringRoundCharge) { const f = duringRoundCharge; duringRoundCharge = null; await f(); }
+  { const f = onPi[kind]; if (f) { delete onPi[kind]; await f(); } }
   charges.push({ bookingId, amount: p.amount, kind });
   const id = `pi_nsm_${++n}`;
   piAmount.set(id, p.amount);
@@ -71,6 +75,18 @@ st.refunds.create = async (p: { payment_intent: string; amount?: number }) => { 
 
 const TAG = 'nsmidnight';
 let failed = 0;
+// One-shot hooks on the two conditional writes: check-in's card claim and the counter settle (re-review harness).
+let onClaim: (() => Promise<void>) | null = null;
+let onSettle: (() => Promise<void>) | null = null;
+(prisma as unknown as { $use: (f: (p: { model?: string; action: string; args: { data?: Record<string, unknown> } }, next: (p: unknown) => Promise<unknown>) => Promise<unknown>) => void }).$use(async (params, next) => {
+  if (params.model === 'Booking' && params.action === 'updateMany') {
+    const data = params.args?.data ?? {};
+    if (onClaim && data.shopLockedAt instanceof Date && Object.keys(data).length === 1) { const f = onClaim; onClaim = null; await f(); }
+    if (onSettle && data.status === 'completed' && 'paidOffline' in data) { const f = onSettle; onSettle = null; await f(); }
+  }
+  return next(params);
+});
+const deferred = () => { let res!: () => void; const p = new Promise<void>(r => { res = r; }); return { p, res }; };
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)?.slice(0, 600)}`); if (!c) failed++; };
 
 async function cleanup() {
@@ -140,7 +156,7 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
     CURRENT_TERMS_VERSION >= NO_SHOW_DAY_END_TERMS_VERSION && agreedToDayEndNoShow(CURRENT_TERMS_VERSION) && agreedToDayEndNoShow(SHOP_FEE_TERMS_VERSION)
     && agreedToDayEndNoShow('2026-12-01') && agreedToDayEndNoShow('2026-12') && !agreedToDayEndNoShow('2026-11-29') && !agreedToDayEndNoShow('2026-08') && !agreedToDayEndNoShow(null) && !agreedToDayEndNoShow(''));
   ok('the end-of-day rule starts with tee dates on Dec 1 2026', NO_SHOW_DAY_END_FROM === '2026-12-01');
-  ok('the no-show code’s card-charge claim window equals check-in’s (CHARGE_STALE_MS)', NO_SHOW_CLAIM_STALE_MS === CHARGE_STALE_MS);
+  ok('the no-show code’s card-charge and reader claim windows equal check-in’s (CHARGE_STALE_MS, READER_STALE_MS)', NO_SHOW_CLAIM_STALE_MS === CHARGE_STALE_MS && NO_SHOW_READER_STALE_MS === READER_STALE_MS);
 
   // ── 1. Exact totals (Cam 2026-11-30): the agreed no-show fee less a hold kept, plus GreenReserve's booking fee ──
   const plain = await book(yesterday); // $25 agreed at booking; the course charges $20 today
@@ -195,12 +211,13 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
   await prisma.bookingEvent.create({ data: { bookingId: cleared.id, courseId: course.id, type: 'no_show_cleared', actorType: 'staff' } });
   const splitPaid = await book(yesterday, { splitFromId: plain.id, paymentStatus: 'paid', paidAt: new Date() });
   const onReader = await book(yesterday, { readerStartedAt: new Date(), readerId: 'tmr_x' });
+  const roundRefunded = await book(yesterday, { paymentStatus: 'refunded', roundPaymentIntentId: 'pi_round_nsm', roundChargedCents: 10300 });
   const beingCharged = await book(yesterday, { shopLockedAt: new Date() });
   await midnightRun(new Date());
   for (const [label, b] of [['a round put on a member account (its MemberCharge line)', onAccountLine], ['a round on a member account (on_account)', onAccount], ['an event entry', eventEntry],
     ['a round the course called off (cancelled)', calledOff], ['a booking on a day the course closed', closedDay], ['a checked-in group', checkedIn], ['a paid round', paid],
     ['a round paid at the counter', paidOffline], ['a booking staff cleared ("Undo no-show")', cleared], ['a split part whose own payment is settled', splitPaid],
-    ['a round on the card reader right now', onReader], ['a round whose card charge is in flight', beingCharged]] as const) {
+    ['a round on the card reader right now', onReader], ['a round whose card charge is in flight', beingCharged], ['a round that was paid and then refunded', roundRefunded]] as const) {
     const after = await fresh(b.id);
     ok(`never marked: ${label}`, !after.noShowAt && chargedFor(b.id).length === 0, { noShowAt: after.noShowAt, charges: chargedFor(b.id) });
   }
@@ -248,6 +265,44 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
   const ck = readFileSync('src/lib/checkin-booking.ts', 'utf8'), cp = readFileSync('src/lib/counter-pay.ts', 'utf8');
   ok('…and every check-in and counter settle runs it after the payment is recorded', ck.includes('await refundNoShowAfterPayment(bookingId)') && ck.indexOf('await refundNoShowAfterPayment(bookingId)') > ck.indexOf("paymentStatus: 'paid',")
     && cp.includes('await refundNoShowAfterPayment(bookingId, opts.actorName)') && cp.indexOf('await refundNoShowAfterPayment(bookingId, opts.actorName)') > cp.indexOf("type: 'checked_in'"));
+
+  // ── 6b. Final re-review: the booking fee held at Stripe across a payment, and the cron between read and claim ──
+  const allBack = async (id: string) => !(await liveNoShowCharge(id)) && !(await liveSeparateFee(id));
+  {
+    const b = await book(yesterday, { golferName: 'R7 Card' });
+    const entered = deferred(); const release = deferred(); let cp: Promise<unknown> = Promise.resolve();
+    onClaim = async () => { await markNoShow(b.id, { type: 'cron' }, { auto: true, endOfDay: true }); onPi.gr = async () => { entered.res(); await release.p; }; cp = chargeNoShow(b.id); await entered.p; };
+    const r = await performCheckIn(b.id, { type: 'golfer', id: null }); release.res(); await cp;
+    ok('booking-fee charge in flight across a whole card check-in: no live no-show fee or separate booking fee after', 'success' in r && (await fresh(b.id)).status === 'completed' && await allBack(b.id), { r, live: await liveSeparateFee(b.id), ns: await liveNoShowCharge(b.id) });
+  }
+  {
+    const b = await book(yesterday, { golferName: 'R9 Cash' });
+    const entered = deferred(); const release = deferred(); let cp: Promise<unknown> = Promise.resolve();
+    onSettle = async () => { await markNoShow(b.id, { type: 'cron' }, { auto: true, endOfDay: true }); onPi.gr = async () => { entered.res(); await release.p; }; cp = chargeNoShow(b.id); await entered.p; };
+    const r = await settleAtCounter(course.id, b.id, { actor: { type: 'staff', id: null }, actorName: 'desk' }); release.res(); await cp;
+    ok('booking-fee charge in flight across a cash settle: no live no-show fee or separate booking fee after', r.ok && (await fresh(b.id)).status === 'completed' && await allBack(b.id), { r, live: await liveSeparateFee(b.id), ns: await liveNoShowCharge(b.id) });
+  }
+  {
+    const b = await book(yesterday, { golferName: 'R2 Order B' });
+    onClaim = async () => { await midnightRun(new Date()); };
+    const r = await performCheckIn(b.id, { type: 'golfer', id: null });
+    ok('the whole midnight run between check-in’s read and its claim (real path): checked in, both no-show charges given back', 'success' in r && (await fresh(b.id)).status === 'completed' && totals(b.id).round > 0 && await allBack(b.id)
+      && (await prisma.moneyMove.count({ where: { bookingId: b.id, what: { in: ['no_show_fee', 'booking_fee'] }, direction: 'out' } })) === 2, { r, t: totals(b.id) });
+  }
+  onClaim = null; onSettle = null;
+  // Final re-review (2): staff waived the hold (the round itself never paid), then marked a no-show — still charged.
+  {
+    const b = await book(yesterday, { golferName: 'Waived Hold', lateFeeTimingAtBooking: 'hold_at_cutoff', paymentStatus: 'refunded', cancellationFeeChargeId: 'pi_hold_waived', cancellationFeeTotal: 2000 });
+    await markNoShow(b.id, { type: 'staff', id: null });
+    await midnightRun(new Date());
+    ok('a staff no-show after a waived hold is charged at midnight: 2500 + 300 (the hold was given back, so no credit)', JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), totals(b.id));
+  }
+  // Final re-review (3): a reader claim left past the stale window no longer holds the round off the run forever.
+  {
+    const b = await book(yesterday, { golferName: 'Stale Reader', readerStartedAt: new Date(Date.now() - READER_STALE_MS - 60_000), readerId: 'tmr_dead' });
+    await midnightRun(new Date());
+    ok('a stale reader claim: marked and charged 2500 + 300 (the cron doesn’t settle it, it just isn’t blocked)', !!(await fresh(b.id)).noShowAt && JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), totals(b.id));
+  }
 
   // ── 7. Staff marking through the real route ──
   const ownerToken = await signToken({ operatorId: op.id, email: op.email, sv: 0 });
@@ -327,6 +382,8 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
   ok('…under "cancel late or don’t show" it names "the course’s fee" (the late fee is the no-show charge)', lateOrNoShow.some(l => l.includes('a no-show is charged the course’s fee plus GreenReserve’s booking fee')), lateOrNoShow);
   const auto = describePolicy(policyFrom({ noShowFeeCents: 2500, autoNoShowMinutes: 30 })).lines;
   ok('…the per-course "N minutes after tee time" option still reads, beside it', auto.includes('A group not checked in 30 minutes after its tee time counts as a no-show.') && auto.includes(eodLine));
+  const paidAtBooking = describePolicy(policyFrom({ noShowFeeCents: 2500, lateCancellationFeeCents: 2000, lateFeeTiming: 'hold_at_cutoff' }), true).lines;
+  ok('…with GreenReserve’s fee taken at booking (FEE-AT-BOOKING), it never promises to charge it again', paidAtBooking.includes('A group that hasn’t checked in or paid by the end of its day counts as a no-show. At midnight (course time) a no-show is charged the course’s no-show fee, less any hold already charged. A late group checked in before then isn’t charged.'), paidAtBooking);
   const none = describePolicy(policyFrom({})).lines.join(' ');
   ok('…and says nothing of it when nothing is charged for a no-show', !/end of its day/.test(none), none);
   const words = [...withFee, ...hold].join(' ');

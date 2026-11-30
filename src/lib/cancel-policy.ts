@@ -147,10 +147,12 @@ export function noShowCourseCents(b: { noShowFeeTotal: number; paymentStatus: st
 }
 
 /** describePolicy's no-show sentence for a policy that charges a no-show: what, how much, when. */
-export function dayEndLine(p: CancelPolicy): string {
+export function dayEndLine(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_BOOKING_ON): string {
   const fee = p.noShowFeeCents > 0 ? 'no-show fee' : 'fee';
   const hold = p.lateCancellationFeeCents > 0 && p.lateFeeTiming === 'hold_at_cutoff';
-  return `A group that hasn’t checked in or paid by the end of its day counts as a no-show. At midnight (course time) a no-show is charged the course’s ${fee}${hold ? ', less any hold already charged,' : ''} plus GreenReserve’s booking fee of ${money(ACCESS_FEE_CENTS)} per player. A late group checked in before then isn’t charged.`;
+  // FEE-AT-BOOKING: with GreenReserve's fee already taken when they book, a no-show is never charged it again.
+  const ours = feeAtBooking ? '' : ` plus GreenReserve’s booking fee of ${money(ACCESS_FEE_CENTS)} per player`;
+  return `A group that hasn’t checked in or paid by the end of its day counts as a no-show. At midnight (course time) a no-show is charged the course’s ${fee}${hold ? `, less any hold already charged${ours ? ',' : ''}` : ''}${ours}. A late group checked in before then isn’t charged.`;
 }
 
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
@@ -276,7 +278,7 @@ export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_B
   // NS-MIDNIGHT (Cam 2026-11-30): the end-of-day rule, in the golfer's terms. A booking agrees to it only under
   // /terms v2026-11-30 or later (lib/terms agreedToDayEndNoShow); this is the wording every new booking is shown.
   // It says exactly what chargeNoShow() takes (noShowCourseCents + GreenReserve's booking fee).
-  if (chargesNoShow(p)) lines.push(dayEndLine(p));
+  if (chargesNoShow(p)) lines.push(dayEndLine(p, feeAtBooking));
   // FEE-AT-BOOKING (Cam 2026-10-24). Draft wording — goes live only with the
   // flag, after legal/LQ-2_FEE_COPY.md carries it.
   if (feeAtBooking) {

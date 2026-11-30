@@ -84,11 +84,18 @@ export const NO_SHOW_CLOSED_ERROR = 'This group was marked a no-show and its day
  * not already flagged. The end-of-day mark is written only while this still holds, so a check-in
  * or payment that lands after the list was built always wins.
  */
-export const SETTLED_PAYMENT_STATUSES = ['paid', 'paid_offline', 'on_account', 'refunded'];
+export const SETTLED_PAYMENT_STATUSES = ['paid', 'paid_offline', 'on_account'];
+/**
+ * 'refunded' is settled only when it is the ROUND that was refunded (it has a round charge). A refunded HOLD (staff
+ * waived the late fee on a booking still confirmed) leaves the round unpaid, so it is still open (final re-review 2).
+ */
 export const OPEN_ROUND = {
-  status: 'confirmed', checkedInAt: null, paidAt: null, paidOffline: false, readerStartedAt: null,
+  status: 'confirmed', checkedInAt: null, paidAt: null, paidOffline: false,
   paymentStatus: { notIn: SETTLED_PAYMENT_STATUSES },
+  NOT: { paymentStatus: 'refunded', roundPaymentIntentId: { not: '' } },
 } as const;
+const roundSettled = (b: { paymentStatus: string; roundPaymentIntentId: string }) =>
+  SETTLED_PAYMENT_STATUSES.includes(b.paymentStatus) || (b.paymentStatus === 'refunded' && !!b.roundPaymentIntentId);
 export const STILL_OPEN = { ...OPEN_ROUND, noShowAt: null } as const;
 
 /**
@@ -97,10 +104,20 @@ export const STILL_OPEN = { ...OPEN_ROUND, noShowAt: null } as const;
  * wins. Kept equal to CHARGE_STALE_MS (pinned by scripts/noshow-midnight-db-test.ts; importing it would be a cycle).
  */
 export const NO_SHOW_CLAIM_STALE_MS = 5 * 60 * 1000;
-/** Prisma where-clause: no live card-charge claim on the round (and, with STILL_OPEN/OPEN_ROUND, not on the reader). */
-export const noLiveRoundCharge = (now = Date.now()) => ({ OR: [{ shopLockedAt: null }, { shopLockedAt: { lt: new Date(now - NO_SHOW_CLAIM_STALE_MS) } }] });
+/**
+ * A card-reader claim (Booking.readerStartedAt) older than this is no longer live (= READER_STALE_MS in
+ * lib/checkin-booking, pinned by the test). The cron never settles it from Stripe — check-in does that when someone
+ * next touches the round — it just stops a dead reader payment from holding the round off the no-show run forever.
+ */
+export const NO_SHOW_READER_STALE_MS = 10 * 60 * 1000;
+/** Prisma where-clause: no live card-charge claim and no live reader claim on the round. */
+export const noLiveRoundCharge = (now = Date.now()) => ({ AND: [
+  { OR: [{ shopLockedAt: null }, { shopLockedAt: { lt: new Date(now - NO_SHOW_CLAIM_STALE_MS) } }] },
+  { OR: [{ readerStartedAt: null }, { readerStartedAt: { lt: new Date(now - NO_SHOW_READER_STALE_MS) } }] },
+] });
 const roundBeingPaid = (b: { readerStartedAt: Date | null; shopLockedAt: Date | null }, now = Date.now()) =>
-  !!b.readerStartedAt || (!!b.shopLockedAt && now - b.shopLockedAt.getTime() < NO_SHOW_CLAIM_STALE_MS);
+  (!!b.readerStartedAt && now - b.readerStartedAt.getTime() < NO_SHOW_READER_STALE_MS)
+  || (!!b.shopLockedAt && now - b.shopLockedAt.getTime() < NO_SHOW_CLAIM_STALE_MS);
 
 /**
  * NS-MIDNIGHT: the first tee date the end-of-day mark ever applies to (final review 2026-11-30: never
@@ -174,7 +191,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
     where: { id: bookingId },
     select: {
       id: true, courseId: true, players: true, noShowFeeTotal: true, stripeCustomerId: true, stripePaymentMethodId: true,
-      status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, readerStartedAt: true, shopLockedAt: true,
+      status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, roundPaymentIntentId: true, readerStartedAt: true, shopLockedAt: true,
       cancellationFeeChargeId: true, cancellationFeeTotal: true, termsVersion: true,
       teeTime: { select: { date: true, time: true } },
       course: { select: { name: true, timezone: true, stripeAccountId: true, stripeAccountActive: true } },
@@ -183,8 +200,9 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
   if (!booking) throw new Error('Booking not found');
   // AUDIT-1: the list was built at the start of the run — staff may have pressed "Still coming"
   // (or checked them in, or taken their payment) since. Only a booking still flagged and unpaid is charged.
-  type Live = { status: string; noShowAt: Date | null; checkedInAt: Date | null; paidAt: Date | null; paidOffline: boolean; paymentStatus: string } | null;
-  const stillNoShow = (b: Live) => !!b && b.status === 'confirmed' && !!b.noShowAt && !b.checkedInAt && !b.paidAt && !b.paidOffline && !SETTLED_PAYMENT_STATUSES.includes(b.paymentStatus);
+  type Live = { status: string; noShowAt: Date | null; checkedInAt: Date | null; paidAt: Date | null; paidOffline: boolean; paymentStatus: string; roundPaymentIntentId: string } | null;
+  const stillNoShow = (b: Live) => !!b && b.status === 'confirmed' && !!b.noShowAt && !b.checkedInAt && !b.paidAt && !b.paidOffline && !roundSettled(b);
+  const liveSelect = { status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, roundPaymentIntentId: true, readerStartedAt: true, shopLockedAt: true } as const;
   const nothing = (reason: string): NoShowResult => ({ fee: { ok: true, charged: false, reason }, courseFee: { charged: false, reason } });
   if (!stillNoShow(booking)) return nothing('no longer a no-show');
   // Final review (1): the round is being paid right now (a card charge or the reader) — its payment wins; the next run looks again.
@@ -219,7 +237,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
         await recordBookingEventSafe({ bookingId, courseId: booking.courseId, type: 'fee_charged', actor, amountCents, playerCount: booking.players, teeTimeAt, stripeId: pi.id, metadata: { reason: 'no_show_fee', ...(dayEnd ? { endOfDay: true } : {}) } });
         courseFee = { charged: true, amountCents };
         // AUDIT-1: "Still coming", a check-in or a payment while this charge was in flight found nothing to refund — give it back now.
-        const after = await prisma.booking.findUnique({ where: { id: bookingId }, select: { status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, readerStartedAt: true, shopLockedAt: true } });
+        const after = await prisma.booking.findUnique({ where: { id: bookingId }, select: liveSelect });
         if (!stillNoShow(after) || (after && roundBeingPaid(after))) {
           const back = await refundNoShowFee(bookingId, 'system');
           return { fee: { ok: true, charged: false, reason: 'no longer a no-show' }, courseFee: back.refunded ? { charged: false, reason: 'no longer a no-show — refunded' } : courseFee };
@@ -234,6 +252,16 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
   // GreenReserve's fee after the course's, so the course's charge is never the
   // one a failure here leaves untried (dueNoShowCharges). Cam 2026-11-30: kept on every no-show.
   const fee: FeeChargeResult = await chargeAccessFeeSeparately(bookingId, { why: 'no_show', actor: 'system' });
+  // Final re-review (1): a check-in or payment that completed while the booking fee was at Stripe found nothing to
+  // refund — give back what this run took (the booking fee and the no-show fee), so the golfer pays the round only.
+  if (fee.ok && fee.charged) {
+    const after = await prisma.booking.findUnique({ where: { id: bookingId }, select: liveSelect });
+    if (!stillNoShow(after) || (after && roundBeingPaid(after))) {
+      const notes = await refundNoShowAfterPayment(bookingId);
+      if (notes.length) console.error(JSON.stringify({ ev: 'noshow.fee_after_payment.refund_fail', bookingId, notes }));
+      return { fee: { ok: true, charged: false, reason: 'no longer a no-show — refunded' }, courseFee: courseFee.charged ? { charged: false, reason: 'no longer a no-show — refunded' } : courseFee };
+    }
+  }
   return { fee, courseFee };
 }
 
@@ -295,7 +323,7 @@ export function noShowMarkOutcome(teeDate: string, tz: string | null | undefined
 export async function dueNoShowCharges(now: Date): Promise<string[]> {
   const scanFrom = noShowScanFrom(now);
   const candidates = await prisma.booking.findMany({
-    where: { status: 'confirmed', noShowAt: { not: null }, checkedInAt: null, paidAt: null, paidOffline: false, paymentStatus: { notIn: SETTLED_PAYMENT_STATUSES }, teeTime: { date: { gte: scanFrom } } },
+    where: { ...OPEN_ROUND, noShowAt: { not: null }, teeTime: { date: { gte: scanFrom } } },
     select: { id: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
   });
   // FEE-AT-BOOKING: a fee paid when they booked leaves nothing of GreenReserve's to charge.
@@ -429,7 +457,7 @@ export async function dayEndChargeList(courseId: string, date: string, opts: { f
     where: {
       ...OPEN_ROUND, courseId, noShowFeeTotal: { gt: 0 }, stripeCustomerId: { not: '' }, stripePaymentMethodId: { not: '' },
       teeTime: { date, eventId: null },
-      OR: [{ noShowAt: { not: null } }, { noShowAt: null, OR: DAY_END_COVERED }],
+      AND: [{ OR: [{ noShowAt: { not: null } }, { noShowAt: null, OR: DAY_END_COVERED }] }, noLiveRoundCharge()],
     },
     select: { id: true, golferName: true, players: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, createdAt: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { time: true } } },
   });
