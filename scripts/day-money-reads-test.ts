@@ -106,5 +106,15 @@ const D = '2026-11-30';
   ok('a failed re-read is tried again with the next rows, even unchanged', onRows(s, D, 'k2') > r2);
 }
 
+// 6. The day's first answer lands after a render with changed rows but before that render's effect judged them:
+//    it settles on the rows it was judged against, so the change still sends a read.
+{
+  const s = initialMoneyReads();
+  const r1 = onDayPicked(s, D);
+  onRows(s, D, 'k1');
+  ok('the answer is shown', onAnswer(s, r1, true, 'k2') === true);
+  ok('the changed rows, judged after the answer, still read again', onRows(s, D, 'k2') > r1);
+}
+
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');

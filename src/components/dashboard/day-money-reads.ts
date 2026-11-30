@@ -43,10 +43,13 @@ export function onRows(s: MoneyReadsState, rowsDate: string, key: string): numbe
  *  state of the rows on screen when it answered, or null when the day's rows aren't in yet. */
 export function onAnswer(s: MoneyReadsState, seq: number, ok: boolean, rowsKey: string | null): boolean {
   if (seq !== s.seq) return false;                       // an older read: never shown
+  // The rows this read was judged against (onRows saw them while it was out). Settle on those, not on the rows on
+  // screen now: rows that changed after the last judgement (a render whose effect hasn't run yet) must still be judged.
+  const judged = s.seenKey;
   s.waiting = false;
   s.seenKey = null;
   if (!ok) { s.ok = false; s.baseKey = null; return true; } // shown as "no figures" (as before); the next rows read again
   s.ok = true;
-  if (s.baseKey === null && rowsKey !== null) s.baseKey = rowsKey;
+  if (s.baseKey === null) { const k = judged ?? rowsKey; if (k !== null) s.baseKey = k; }
   return true;
 }
