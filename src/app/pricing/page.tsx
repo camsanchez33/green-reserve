@@ -1,16 +1,12 @@
 import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import MarketingHeader from '@/components/home/MarketingHeader';
-import HomeCloser from '@/components/home/HomeCloser';
-import { shopFeeVersionLive } from '@/lib/shop-fee';
 import s from '@/app/home.module.css';
 
-// Pricing (Cam 2026-11-28): the "Free for your course" band is gone from every page and becomes this page, with the Payments
-// page's old cost list. Every money sentence is word for word from legal/LQ-2_FEE_COPY.md's allowed lists; banned
-// phrases stay out. The page lists ALL of GreenReserve's current fees: the pro-shop line shows only once an Operator
-// Agreement version that names it is in effect (SHOP-FEE-1), re-checked hourly.
-export const dynamic = 'force-dynamic';
-
+// Pricing (Cam 2026-11-30, PRICING-2, approved mockup "A. Four lines"): a title, four ruled rows, how the money moves, one
+// Book a call. Every money sentence is a shortened form of an allowed sentence in legal/LQ-2_FEE_COPY.md (it says strictly
+// less); the exact text is recorded in docs/DECISIONS.md. Book a call goes to /demo, which sends the course to Cal.com
+// (tagged source=homepage) or to the inquiry form when Cal.com is off.
 const DESCRIPTION = 'Free for your course. A small fee is added to what golfers pay, and payments run through your own Stripe account.';
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -18,42 +14,49 @@ export const metadata: Metadata = {
   ...previewFor('Pricing | GreenReserve', DESCRIPTION),
 };
 
-export default async function PricingPage() {
-  const shopFee = await shopFeeVersionLive();
+const ROWS: Array<{ k: string; fig: string; line: string; link?: boolean }> = [
+  { k: 'Your course', fig: 'Free', line: 'No setup fee, no monthly fee, no commission on your green fees.' },
+  { k: 'Golfers', fig: '$1.50', line: 'Per player on each online booking, added to your price.' },
+  { k: 'Members', fig: '1%', line: 'Added to dues paid through GreenReserve.' },
+  { k: 'Card payments', fig: 'Stripe', line: 'Stripe’s standard card-processing fee applies.', link: true },
+];
+
+export default function PricingPage() {
   return (
     <div data-home-root="" className={s.root}>
-      <MarketingHeader variant="solid" />
+      <MarketingHeader variant="solid" markOnly />
       <main>
-        <section className={`${s.wrap} ${s.fhero}`}>
-          <h1 className={s.display}>Pricing.</h1>
-          <p>Free for your course. A small fee is added to what golfers pay.</p>
-        </section>
-        <div className={`${s.wrap} ${s.pcards}`}>
-          <section className={s.pcard} aria-labelledby="pc1">
-            <h2 id="pc1" className={s.display}>Your course</h2>
-            <p className={s.pbig}>Free for your course.</p>
-            <p>No setup fee, no monthly fee, no commission on your green fees.</p>
-          </section>
-          <section className={s.pcard} aria-labelledby="pc2">
-            <h2 id="pc2" className={s.display}>Your golfers</h2>
-            <p className={s.pbig}>A small fee on top.</p>
-            <ul>
-              <li>Golfers pay $1.50 per player on each online booking, added to your price.</li>
-              <li>Membership dues collected through GreenReserve carry 1% of the dues (and any initiation fee), added to what the member pays.</li>
-              {shopFee && <li>Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none.</li>}
-            </ul>
-          </section>
-          <section className={s.pcard} aria-labelledby="pc3">
-            <h2 id="pc3" className={s.display}>Payments</h2>
-            <p className={s.pbig}>Run through Stripe.</p>
-            <ul>
-              <li>Your green fee and our fee are collected in one card payment to your own Stripe account; our $1.50 per player is then passed to GreenReserve.</li>
-              <li>Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.</li>
-            </ul>
+        <div className={`${s.wrap} ${s.plain}`}>
+          <h1 className={s.display}>Pricing</h1>
+          <div className={s.rules}>
+            {ROWS.map(r => (
+              <div key={r.k} className={s.rule}>
+                <span className={s.ruleK}>{r.k}</span>
+                <span className={`${s.display} ${s.fig}`}>{r.fig}</span>
+                <span className={s.ruleV}>
+                  {r.line}
+                  {r.link && <> <a href="https://stripe.com/pricing" target="_blank" rel="noopener">See Stripe&rsquo;s fees</a></>}
+                </span>
+              </div>
+            ))}
+          </div>
+          <section className={s.where} aria-labelledby="paid">
+            <h2 id="paid" className={s.display}>How you get paid</h2>
+            <ol className={s.steps}>
+              <li><b>A golfer pays you.</b> Online when they book, or at your counter.</li>
+              <li><b>It goes into your Stripe account.</b> Your own account, in your course&rsquo;s name.</li>
+              <li><b>Stripe sends it to your bank.</b> On Stripe&rsquo;s normal payout schedule.</li>
+            </ol>
+            <p className={s.stepNote}><b>Our fee is split off the moment the golfer pays.</b> Stripe divides each payment right then: our $1.50 per player to us, the rest to your Stripe account. We never hold your money and never send you a bill. Stripe&rsquo;s card fee applies to the whole payment, the same as any card you take.</p>
           </section>
         </div>
+        <section className={s.callBand} aria-label="Book a call">
+          <div className={`${s.wrap} ${s.callIn}`}>
+            <p>Learn more</p>
+            <a href="/demo" className={s.btn}>Book a call</a>
+          </div>
+        </section>
       </main>
-      <HomeCloser />
     </div>
   );
 }
