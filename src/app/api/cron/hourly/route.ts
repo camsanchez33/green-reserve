@@ -184,7 +184,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // "At midnight at the end of the day anyone who has not checked in or paid for
   // that day is marked a no show and is charged that fee." Once the course's
   // local date has passed the tee date, every booking still open from that day
-  // and covered by the rule (the golfer agreed to /terms v2026-11-30+, or the
+  // and covered by the rule (the golfer agreed to /terms v2026-12-01, the Dec 1 version, or the
   // course entered it) is marked here, then charged by 3c in this same run.
   // Which bookings: dueDayEndNoShows() in lib/no-show-fee (its exclusions are there).
   for (const id of await dueDayEndNoShows(now)) {

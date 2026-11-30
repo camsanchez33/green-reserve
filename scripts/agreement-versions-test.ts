@@ -28,11 +28,16 @@ check('v2026-12-01: GreenReserve LLC under New York law, no placeholder or New J
 check('v2026-12-01: cash at the counter carries no fee', /No GreenReserve fee is charged when a golfer pays for the round in cash/.test(cur.markdown));
 check('v2026-12-01: no fee on pro-shop items (the shop fee is not in it)', /GreenReserve charges no fee on pro-shop items your staff add to a round today/.test(cur.markdown) && !/1% of each card payment for pro-shop items/.test(cur.markdown));
 check('v2026-12-01: signed, not "connected"', /By signing it/.test(cur.markdown) && !/By connecting/.test(cur.markdown));
-// The body is exactly v2026-11's, minus its version history (the words were approved; only dates and labels change).
+// The body is exactly v2026-11's, minus its version history, with one approved change: the section 3 no-show clause
+// carries the end-of-day rule (NS-MIDNIGHT, Cam-approved 2026-11-30). Only that clause and dates/labels changed.
 // Pinned by hash so it runs in a shallow CI clone: V2026_11_BODY_SHA256 is sha256 of v2026-11's body (front matter
 // stripped) without its "### Changes to this agreement" section, computed from commit a2b84c56 on 2026-11-30.
 const V2026_11_BODY_SHA256 = '756e5ab704672f537308c35cdd46dc30e63b295ccc62617bf9145cc5513677a7';
-check('v2026-12-01 body = v2026-11 body without its version history, word for word', createHash('sha256').update(cur.markdown).digest('hex') === V2026_11_BODY_SHA256);
+const NO_SHOW_CLAUSE_V2026_11 = "- **No-show:** a booking can be marked a no-show by your staff, or automatically a set number of minutes after the tee time if you use that setting. A no-show fee is charged after the end of that day (midnight at the course), or when the booking is cancelled if that is sooner, so a golfer who checks in before then is not charged. If a no-show was marked in error, your staff can reverse it, and the no-show fee and the booking fee taken for it are refunded.";
+const NO_SHOW_CLAUSE_DEC_1 = "- **No-show:** a booking that is not checked in or paid by the end of its day (midnight at the course) counts as a no-show. A booking can also be marked a no-show earlier by your staff, or automatically a set number of minutes after the tee time if you use that setting. A no-show is charged the no-show fee in your policy, less any cutoff hold already charged, plus GreenReserve's booking fee, after the end of that day (midnight at the course), or when the booking is cancelled if that is sooner, so a golfer who checks in or pays before then is not charged. Bookings your staff enter by phone or at the counter, which carry no fee and no card, are marked a no-show but never charged. A no-show charge taken while the round is being paid is refunded. If a no-show was marked in error, your staff can reverse it, and the no-show fee and the booking fee taken for it are refunded.";
+check('v2026-12-01 carries the end-of-day no-show clause once, and not the old one', cur.markdown.split(NO_SHOW_CLAUSE_DEC_1).length === 2 && !cur.markdown.includes(NO_SHOW_CLAUSE_V2026_11));
+check('v2026-12-01 body = v2026-11 body without its version history plus exactly that clause change, word for word',
+  createHash('sha256').update(cur.markdown.replace(NO_SHOW_CLAUSE_DEC_1, NO_SHOW_CLAUSE_V2026_11)).digest('hex') === V2026_11_BODY_SHA256);
 // SHOP-FEE-1 + LEGAL-PLAIN: a YYYY-MM label at or after SHOP_FEE_FIRST_VERSION switches the 1% shop fee on for every
 // course that signs it, so any such file must actually say so; a version without the fee is labelled YYYY-MM-DD.
 for (const v of listVersions('operator_agreement').filter(namesShopFee)) {

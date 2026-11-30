@@ -23,7 +23,7 @@
 // fee"): at the course's midnight the hourly cron also MARKS every booking still
 // open from that day (dueDayEndNoShows) — then the same run charges it through
 // dueNoShowCharges/chargeNoShow above, so a booking is charged once, by one path.
-// Only bookings whose golfer agreed to /terms v2026-11-30 or later
+// Only bookings whose golfer agreed to /terms v2026-12-01 (the Dec 1 version) or later
 // (agreedToDayEndNoShow) are charged under it; counter bookings (no golfer terms,
 // no card, no fee) are marked only. A booking with no no-show fee is marked and
 // never charged — not even GreenReserve's booking fee (dayEndMarks + dayEndRefusal).
@@ -391,7 +391,7 @@ const dayEndDates = (now: Date, from: string) => {
 };
 
 /**
- * NS-MIDNIGHT: who the end-of-day rule covers. A golfer who agreed to /terms v2026-11-30 or later
+ * NS-MIDNIGHT: who the end-of-day rule covers. A golfer who agreed to /terms v2026-12-01 (the Dec 1 version) or later
  * (Booking.termsVersion, stamped at booking — the snapshot of the terms they agreed to, re-stamped
  * only when the golfer agrees again to change it); or a booking the course entered itself
  * (walk-in, phone: no golfer terms, no card, no fee), which is only ever marked. A late-arrival

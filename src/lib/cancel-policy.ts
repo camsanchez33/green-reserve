@@ -135,7 +135,7 @@ export const chargesOnLateCancel = (b: { lateFeeTimingAtBooking?: string | null 
  * agreed at booking PLUS GreenReserve's booking fee ($1.50 per player, charged on its own — chargeAccessFeeSeparately),
  * and a cutoff hold already taken and kept counts toward the no-show fee: never the hold and the full fee. So the
  * course's part is max(0, no-show fee − hold kept). Applies to every no-show charge on a booking whose golfer agreed to
- * the terms that say so (/terms v2026-11-30+, lib/terms agreedToDayEndNoShow); older bookings keep the terms they had.
+ * the terms that say so (/terms v2026-12-01, the Dec 1 version, lib/terms agreedToDayEndNoShow); older bookings keep the terms they had.
  */
 /** A cutoff hold already charged and kept on this booking (its own share), in cents; 0 when none was taken. */
 export const keptHoldCents = (b: { paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }) =>
@@ -276,7 +276,7 @@ export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_B
     lines.push(`A group not checked in ${p.autoNoShowMinutes} minutes after its tee time counts as a no-show.`);
   }
   // NS-MIDNIGHT (Cam 2026-11-30): the end-of-day rule, in the golfer's terms. A booking agrees to it only under
-  // /terms v2026-11-30 or later (lib/terms agreedToDayEndNoShow); this is the wording every new booking is shown.
+  // /terms v2026-12-01 (the Dec 1 version) or later (lib/terms agreedToDayEndNoShow); this is the wording every new booking is shown.
   // It says exactly what chargeNoShow() takes (noShowCourseCents + GreenReserve's booking fee).
   if (chargesNoShow(p)) lines.push(dayEndLine(p, feeAtBooking));
   // FEE-AT-BOOKING (Cam 2026-10-24). Draft wording — goes live only with the

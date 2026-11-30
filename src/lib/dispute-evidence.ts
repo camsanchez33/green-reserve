@@ -64,7 +64,7 @@ export function evidenceText(e: EvidenceInput): string {
   const sameFee = p.lateFeeTiming === 'late_cancel_or_no_show' && p.noShowFeeCents === p.lateFeeCents;
   if (p.noShowFeeCents > 0 && !sameFee) { out.push(`No-show fee: ${money(p.noShowFeeCents)}.`); any = true; }
   if (p.autoNoShowMinutes !== null) { out.push(`A group not checked in ${p.autoNoShowMinutes} minutes after its tee time is marked a no-show.`); any = true; }
-  // NS-MIDNIGHT: terms v2026-11-30 or later carry the end-of-day rule (lib/terms agreedToDayEndNoShow).
+  // NS-MIDNIGHT: terms v2026-12-01 (the Dec 1 version) or later carry the end-of-day rule (lib/terms agreedToDayEndNoShow).
   if (agreedToDayEndNoShow(e.termsVersion) && (p.noShowFeeCents > 0 || (p.lateFeeCents > 0 && p.lateFeeTiming === 'late_cancel_or_no_show'))) {
     out.push('A group not checked in or paid by the end of its day (midnight at the course) is a no-show and is charged then.'); any = true;
   }
