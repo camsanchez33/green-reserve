@@ -9,6 +9,7 @@ import { PayoutsPanel } from '@/components/dashboard/money/PayoutsPanel';
 import type { MoneyCourse } from '@/components/dashboard/money/types';
 import { SideCard, Dl, Dot, StripeSquare, Icon, ROW, ROW_SEL, usd2, dayLong } from './ui';
 import { PAYOUT_STATUS, type PayoutsData, type Range } from './data';
+import { MoneyTabSkeleton } from '@/components/dashboard/PageSkeletons';
 
 const arrival = (iso: string) => iso.slice(0, 10);
 const sentDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
@@ -20,7 +21,7 @@ export function PayoutsTab({ data, error, course, stripeParam, onConnected, canC
   const [sel, setSel] = useState<string | null>(null);
   if (!course.stripeAccountActive || (data && !data.connected)) return <PayoutsPanel course={course} stripeParam={stripeParam} onConnected={onConnected} canConnect={canConnect} />;
   if (error) return <p className="text-[13.5px] text-bad">Couldn&apos;t read your payouts from Stripe. {error}</p>;
-  if (!data) return <p className="py-12 text-center text-[13px] text-ink-muted">Loading your payouts from Stripe…</p>;
+  if (!data) return <MoneyTabSkeleton />;
   const ready = data.balance ? data.balance.availableCents + data.balance.pendingCents : null;
   const onWay = data.payouts.filter(p => p.status === 'in_transit' || p.status === 'pending');
   const next = data.next ?? onWay[0] ?? null;

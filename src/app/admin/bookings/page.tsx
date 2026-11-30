@@ -9,6 +9,7 @@ import s from '../courses/courses.module.css';
 import b from './bookings.module.css';
 import { SESSION_ENDED, loadFailed } from '../courses/terms';
 import { FILTER_LABEL, FILTER_TITLE, FEE_TITLE, PAID_TITLE, EVENT_WORDS, BY_WORDS, WHAT_WORDS, METHOD_WORDS, PROBLEM_WORDS, SOURCE_WORDS, DISPUTE_OUT, DISPUTE_BACK, FEE_LINES, payLine } from './terms';
+import { BookingsSkeleton, AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO page 4 — Bookings (Cam 2026-11-12, ADMIN_REDO_SPEC.md "Page 4"). A READ-ONLY record: every booking,
 // newest booked first; a booking opens a card that says first whether it's paid, then the whole booking, the money
@@ -79,7 +80,7 @@ function ProfilePanel({ id }: { id: string }) {
       </div>
     </section>
   );
-  if (!p) return <section className={`${g.glass} ${s.prof} ${s.skel}`} aria-busy="true" aria-label="Loading the booking" />;
+  if (!p) return <AdminRecordSkeleton label="Loading the booking" className={s.prof} />;
 
   const history = [
     ...p.events.map(e => ({ at: e.at, text: EVENT_WORDS[e.type] ?? e.type, detail: [BY_WORDS[e.by], e.cents ? usd(e.cents) : null].filter(Boolean).join(' · ') || null })),
@@ -240,7 +241,7 @@ function BookingsContent() {
           {q && <span className={b.qline}>“{q}”<button type="button" onClick={() => { setD(null); setPick(null); router.replace('/admin/bookings'); }}>Clear</button></span>}
         </div>
 
-        {!d && !error && <div className={`${g.glass} ${s.skel}`} aria-busy="true" aria-label="Loading bookings" />}
+        {!d && !error && <BookingsSkeleton />}
 
         {d && (
           <div className={s.split}>

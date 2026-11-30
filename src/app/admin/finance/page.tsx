@@ -13,6 +13,7 @@ import {
   type Per, type Month, type FinanceData, type Totals, type Category, PERIODS, SOURCES, CATEGORIES,
   isAnswer, centsOf, totals, windowTotals, pct, pointsChange, monthLabel, spansYears, curve, ticks, sourceLabel, toCsv,
 } from './logic';
+import { RevenueSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO Financial analytics (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Financial analytics:
 // APPROVED"). Owner only. ONE Filter (Last 12 / 6 / 3 months, This year) drives every part: four cards (Revenue ·
@@ -193,7 +194,7 @@ export default function FinancePage() {
           </div>
         )}
 
-        {!got && <div className={`${g.glass} ${r.skel}`} aria-busy="true" aria-label="Loading financial analytics" />}
+        {!got && <RevenueSkeleton label="Loading financial analytics" cards={4} />}
 
         {data && now && was && (
           <div className={loading ? s.stale : undefined} aria-busy={loading}>

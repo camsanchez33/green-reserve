@@ -18,7 +18,6 @@
 import SmsConsentAsk from '@/components/dashboard/SmsConsentAsk';
 import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { RegisterClose } from '@/components/dashboard/RegisterClose';
 import { StockTab } from '@/components/dashboard/StockTab';
@@ -36,6 +35,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { RegisterClosedNotice } from '@/components/dashboard/RegisterClosedNotice';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { shopTree, matches, bySku, skuHits, stockOf, type FlatItem, type TreeItem } from '@/lib/shop-tree';
+import { ShopTilesSkeleton, ShopBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Item = FlatItem;
 type Refund = { id: string; amountCents: number; method: string; status: string; reason: string; restocked: boolean; error: string; createdAt: string };
@@ -472,8 +472,7 @@ export default function ShopPage() {
   const quickCash = [due, ...[2000, 5000, 10000].filter(n => n > due)].filter((n, i, a) => n > 0 && a.indexOf(n) === i).slice(0, 4);
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="shop" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-8">
         {access.loaded && !canSell && access.can('shop.catalog') ? (
           // POS-6: a login that edits the catalog but doesn't sell gets Stock alone (it used to edit items in Settings).
@@ -510,12 +509,14 @@ export default function ShopPage() {
             {/* DRAWER-1 (Cam 2026-11-09: "shouldn't be able to start taking charges until the register is open"): until
                 it's open (or reopened after a close-out) the register shows only the opening — the server refuses sales too. */}
             {view === 'register' && <div className="mt-5 space-y-3"><RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey} where="register" onStatus={setRegStatus} /></div>}
+            {/* SHELL-SPEED: the register's grey outline until we know whether it is open. */}
+            {view === 'register' && regStatus === null && !loadError && <ShopBodySkeleton />}
             {view === 'register' && regStatus === 'open' && (
             // Cam 2026-11-12 (approved Register): with nothing in the sale the items take the whole width; the sale opens
             // beside them on the first tap (and stays while it is being charged).
             <div className={'mt-5 grid gap-4 lg:items-start ' + (saleOpen ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : '')}>
               <Card className="p-4 relative z-10">
-                {!items && !loadError && <p className="text-sm text-ink-muted">Loading your shop…</p>}
+                {!items && !loadError && <ShopTilesSkeleton />}
                 {items && items.length === 0 && (
                   <p className="text-sm text-ink-soft">No items yet.{(access.can('shop.sell') || access.can('shop.catalog')) && <> <button type="button" onClick={() => setView('stock')} className="text-pine font-medium underline">Add on Stock</button>.</>}</p>
                 )}

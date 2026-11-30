@@ -11,6 +11,7 @@ import { useAdminSession } from '@/lib/admin-session-context';
 import { MANAGER_PLUS } from '@/lib/admin-roles';
 import GoalCard from './GoalCard';
 import { type Per, type RevenueGoal, isGoal, KIND, fallbackQuery, isNewAnswer, isFallbackAnswer, pct, payoutState, periodDone, chartSummary } from './logic';
+import { RevenueSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO Revenue (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Revenue: APPROVED"): what
 // GreenReserve earns. One column, no tabs; ONE Filter (This month · Last month · Last 30 days · This year) drives
@@ -276,7 +277,7 @@ export default function RevenuePage() {
           </div>
         )}
 
-        {!shown && !error && <div className={`${g.glass} ${s.skel}`} aria-busy="true" aria-label="Loading revenue" />}
+        {!shown && !error && <RevenueSkeleton />}
 
         {shown && view && (
           <>

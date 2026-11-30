@@ -1,7 +1,7 @@
 'use client';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Calendar, BarChart2, Clock, Users, Settings, LogOut, XCircle,
   Flag, DollarSign, MessageSquare, ShoppingBag, Home, UserCheck, AlertTriangle, ExternalLink,
@@ -16,6 +16,9 @@ import { Toaster, toast } from '@/components/dashboard/Toast';
 import OperatorSearch from '@/components/dashboard/OperatorSearch';
 import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import InstallApp from '@/components/pwa/InstallApp';
+import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
+import { ShellContext } from '@/components/dashboard/shell-context';
+import { shellPathKey } from '@/components/dashboard/shell-paths';
 
 export type OperatorNavKey =
   | 'home' | 'teesheet' | 'analytics' | 'money' | 'events'
@@ -50,11 +53,23 @@ function initials(name: string): string {
   return (words.slice(0, 2).map(w => w[0]).join('') || name.slice(0, 2)).toUpperCase();
 }
 
-export default function OperatorSidebar({ active, onAlertClick }: {
-  active: OperatorNavKey;
+// SHELL-SPEED (Cam 2026-11-30): rendered ONCE by the dashboard layout (components/dashboard/DashboardShell), so it
+// stays mounted between pages: its reads happen once per page load, not once per tap. `active` comes from the path;
+// a page that wants "Course alert" to do something in place registers it with useCourseAlertClick (shell-context).
+export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
+  active?: OperatorNavKey;
   onAlertClick?: () => void;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const shell = useContext(ShellContext);
+  const pathActive = shellPathKey(pathname)?.nav ?? 'teesheet';
+  // The tab tapped lights at once (Cam's "it feels like you clicked it"), before the next page arrives; it hands
+  // back to the path as soon as the path changes, or after a while if the navigation never lands.
+  const [tapped, setTapped] = useState<OperatorNavKey | null>(null);
+  useEffect(() => { setTapped(null); }, [pathname]);
+  useEffect(() => { if (!tapped) return; const t = setTimeout(() => setTapped(null), 10_000); return () => clearTimeout(t); }, [tapped]);
+  const active: OperatorNavKey = tapped ?? activeProp ?? pathActive;
   const [unreadMessages, setUnreadMessages] = useState(0);
   // The module cache is empty on a full page load, so the server and the first
   // client render agree (no hydration mismatch); the layout effect then applies
@@ -70,33 +85,44 @@ export default function OperatorSidebar({ active, onAlertClick }: {
   // Every dashboard page renders this sidebar with its tab as `active` — the
   // one place we can credit a tab visit for the Getting Started checklist's
   // "look around your dashboard" step without touching every page.
-  useEffect(() => { recordTabVisit(active); }, [active]);
+  const visited = activeProp ?? pathActive;
+  useEffect(() => { recordTabVisit(visited); }, [visited]);
 
   // A login without Messages never asks for its count (it was a 403 on every page).
   const seesMessages = access.loaded && access.can('messages.use');
+  // SHELL-SPEED: the sidebar no longer remounts on every tap, so the two things a page changes are read again when
+  // you leave that page: the unread count after Support, the course's name, colour and logo after Settings.
+  const [leftSupport, setLeftSupport] = useState(0);
+  const [leftSettings, setLeftSettings] = useState(0);
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    const was = lastPath.current; lastPath.current = pathname;
+    if (was === pathname) return;
+    if (was?.startsWith('/dashboard/support')) setLeftSupport(n => n + 1);
+    if (was?.startsWith('/dashboard/settings')) setLeftSettings(n => n + 1);
+  }, [pathname]);
   useEffect(() => {
     if (!seesMessages) return;
     fetch('/api/operator/messages?unreadCount=1')
       .then(r => r.ok ? r.json() : { count: 0 })
       .then(d => setUnreadMessages(d.count ?? 0))
       .catch(() => {});
-  }, [seesMessages]);
+  }, [seesMessages, leftSupport]);
   useEffect(() => {
-    fetch('/api/operator/courses')
-      .then(r => r.ok ? r.json() : null)
-      .then(c => {
+    // Shared with the page reading the same course at the same moment (the tee sheet, Revenue).
+    sharedRead<{ id: string; name?: string; type?: string; brandColor?: string; establishedYear?: number | null; slug?: string; logoUrl?: string }>('/api/operator/courses')
+      .then(({ data: c }) => {
         if (!c) return;
         const next = { id: c.id, name: c.name || '', type: c.type || 'public', brandColor: c.brandColor || '#173B2A', establishedYear: c.establishedYear ?? null, slug: c.slug || '', logoUrl: c.logoUrl || '' };
         saveIdentity(next); setIdentity(next);
-      })
-      .catch(() => {});
+      });
+  }, [leftSettings]);
+  useEffect(() => {
     // Only ever returns >1 row for multi-course operators — staff and
     // single-course operators get back a one-item (or empty) list and the
     // switcher stays hidden, same as today.
-    fetch('/api/operator/my-courses')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d?.courses) setMyCourses(d.courses); })
-      .catch(() => {});
+    sharedRead<{ courses?: MyCourse[] }>('/api/operator/my-courses')
+      .then(({ data: d }) => { if (d?.courses) setMyCourses(d.courses); });
   }, []);
 
   async function switchCourse(courseId: string) {
@@ -110,6 +136,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
       // back on the same course with no explanation.
       if (!r.ok) { const d = await r.json().catch(() => ({})); toast(d.error || 'Could not switch course.'); setSwitchingCourse(false); return; }
       saveIdentity(null); // the next course has its own colour
+      clearSharedReads(); // nothing read for this course is shown for the next
       window.location.href = '/dashboard';
     } catch {
       toast('Network error — could not switch course.'); setSwitchingCourse(false);
@@ -121,6 +148,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
       const r = await fetch('/api/auth/logout', { method: 'POST' });
       if (!r.ok) { toast('Sign-out did not go through — try again.'); return; }
       saveIdentity(null);
+      clearSharedReads();
       window.location.assign('/dashboard/login');
     } catch { toast('Network error — you are still signed in.'); }
   }
@@ -176,6 +204,25 @@ export default function OperatorSidebar({ active, onAlertClick }: {
   const mobileItems = navItems.filter(n => mobileKeys.includes(n.key) && !n.soon);
   const moreItems = navItems.filter(n => !mobileKeys.includes(n.key) && !n.soon && visible(n.key));
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); }, [pathname]);
+
+  // A tap: ask the unsaved-changes guard first, then light the tab and go.
+  function go(key: OperatorNavKey, href: string) {
+    if (!confirmLeave()) return;
+    if (key !== (activeProp ?? pathActive)) setTapped(key);
+    router.push(href);
+  }
+  // SHELL-SPEED: the pages' code is fetched while the browser is idle after the first load, so a tap only waits for
+  // the page's own data. (Production only; Next skips prefetching in dev.)
+  const prefetchKey = navItems.filter(n => !n.soon && visible(n.key)).map(n => n.href).join(' ');
+  useEffect(() => {
+    if (!access.loaded) return;
+    const hrefs = prefetchKey.split(' ').filter(Boolean);
+    const run = () => { for (const h of hrefs) { try { router.prefetch(h); } catch { /* a hint only */ } } };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const t = setTimeout(() => { if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 3000 }); else run(); }, 1200);
+    return () => clearTimeout(t);
+  }, [access.loaded, prefetchKey, router]);
   // DASH-D (Cam 2026-11-01, "grouped"): the day's work first, then the business, then Settings.
   const railGroups: { label: string; keys: OperatorNavKey[] }[] = [
     { label: 'Today', keys: ['home', 'teesheet', 'shop'] },
@@ -241,7 +288,8 @@ export default function OperatorSidebar({ active, onAlertClick }: {
         return (
           <button
             key={item.key}
-            onClick={() => { if (confirmLeave()) router.push(item.href); }}
+            onClick={() => go(item.key, item.href)}
+            onPointerDown={() => router.prefetch(item.href)}
             className={'flex-1 min-h-[56px] flex flex-col items-center justify-center gap-1 text-[10.5px] transition-colors relative ' + (isActive ? 'text-ink font-semibold' : 'text-ink-muted font-medium')}
             aria-current={isActive ? 'page' : undefined}
           >
@@ -270,7 +318,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
             here rather than in the top strip, so the tee sheet doesn't start further down. */}
         <div className="px-4 py-3 border-b border-line-soft"><OperatorSearch dropUp onPicked={() => setMoreOpen(false)} /></div>
         {moreItems.map(item => (
-          <button key={item.key} onClick={() => { setMoreOpen(false); if (confirmLeave()) router.push(item.href); }}
+          <button key={item.key} onClick={() => { setMoreOpen(false); go(item.key, item.href); }} onPointerDown={() => router.prefetch(item.href)}
             aria-current={active === item.key ? 'page' : undefined}
             className={'w-full flex items-center justify-between gap-3 text-left px-5 py-3.5 text-[14px] border-b border-line-soft text-ink ' + (active === item.key ? 'font-semibold' : '')}>
             <span>{item.label}</span>
@@ -307,7 +355,8 @@ export default function OperatorSidebar({ active, onAlertClick }: {
                 return (
                   <button
                     key={item.key}
-                    onClick={() => { if (confirmLeave()) router.push(item.href); }}
+                    onClick={() => go(item.key, item.href)}
+                    onPointerEnter={() => router.prefetch(item.href)}
                     aria-current={isActive ? 'page' : undefined}
                     className={'op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg ' + (isActive ? 'text-ink font-semibold' : 'text-ink-soft font-medium')}
                   >
@@ -338,7 +387,7 @@ export default function OperatorSidebar({ active, onAlertClick }: {
           </select>
         )}
         {/* SD-8b: Settings passes no onAlertClick, so this navigates (guarded). */}
-        {access.can('sheet.course_alert') && <button onClick={() => { if (onAlertClick) { onAlertClick(); return; } if (confirmLeave()) router.push('/dashboard'); }}
+        {access.can('sheet.course_alert') && <button onClick={() => { const inPlace = onAlertClick ?? shell?.alert.current; if (inPlace) { inPlace(); return; } go('teesheet', '/dashboard'); }}
           className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><AlertTriangle className="w-4 h-4"/></span>Course alert</button>}
         {slug && (
           <a href={'/courses/' + slug} target="_blank" rel="noopener" className="op-tab flex items-center gap-2.5 px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><ExternalLink className="w-4 h-4"/></span>Your booking page<span className="sr-only"> (opens in a new tab)</span></a>

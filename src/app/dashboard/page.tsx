@@ -19,10 +19,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ChevronLeft, ChevronRight, X, Loader2, Search, Cloud, MessageCircle, Printer,
 } from 'lucide-react';
-import { loadStripe } from '@stripe/stripe-js';
+import { loadStripe } from '@stripe/stripe-js/pure';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { dfetch } from '@/lib/dashboard-fetch';
 import ShopItemsForGroup, { type ShopLine } from '@/components/dashboard/ShopItemsForGroup';
 import GroupTicket from '@/components/dashboard/GroupTicket';
@@ -48,8 +47,14 @@ import { formatTeeDay as fmtDate, formatTeeTime as fmtTime } from '@/lib/format'
 import { ChargeToAccount } from '@/components/dashboard/ChargeToAccount';
 import { PAYMENTS_BLOCK_LIVE } from '@/lib/setup-missing';
 import { ChangeAccount } from '@/components/dashboard/ChangeAccount';
+import { DashboardRouteSkeleton, TeeSheetRowsSkeleton, TeeSheetStatsSkeleton } from '@/components/dashboard/PageSkeletons';
+import { useCourseAlertClick } from '@/components/dashboard/shell-context';
+import { sharedRead } from '@/components/dashboard/shared-reads';
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
+// SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
+// (the /pure entry adds no script tag on import). One promise for the tab's life, as before.
+let stripePromise: ReturnType<typeof loadStripe> | null = null;
+const getStripe = () => (stripePromise ??= loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ''));
 const iCls = 'bg-paper border border-line rounded-md px-3 py-2 text-sm text-ink placeholder-ink-faint outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
 
 /* ─── Types ────────────────────────────────────────────────────────────── */
@@ -619,14 +624,31 @@ function DashboardPageInner() {
   // strip re-ran the day's analytics each time. It now asks only when a group's money changed.
   // (Plus a 5-minute tick: a group passing its time moves from "upcoming" to "late" with no booking change.)
   const moneyKey = Math.floor(Date.now() / 300_000) + '#' + teeTimes.map(t => `${t.id}:${(t.bookings ?? []).map(b => `${b.id}.${b.status}.${b.paymentStatus}.${b.totalAmount}.${b.players}.${b.noShowAt ?? ''}`).join(',')}`).join('|');
-  useEffect(() => {
-    if (!canSeeMoney || teeTimes.length === 0) { setDayMoney(null); return; }
+  // SHELL-SPEED (Cam 2026-11-30): the day's money is read by date alone (the route never needs the sheet's rows), so
+  // it goes out WITH the tee times instead of after them. It is read again only when a group's money then changes
+  // (moneyKey); the key the day's first rows bring is taken as the starting point, not as a change.
+  const moneySeen = useRef<string | null>(null);   // the moneyKey the last read stands for; null = this day's rows aren't in yet
+  const timesDate = useRef('');                     // the day the rows on screen belong to
+  const readDayMoney = useCallback((date: string) => {
     let live = true;
-    dfetch<{ date: string; paidCents: number; paidGroups: number; outstandingCents: number; outstandingGroups: number; lateGroups: number; refundedGroups?: number }>(`/api/operator/sheet-money?date=${selectedDate}`)
+    dfetch<{ date: string; paidCents: number; paidGroups: number; outstandingCents: number; outstandingGroups: number; lateGroups: number; refundedGroups?: number }>(`/api/operator/sheet-money?date=${date}`)
       .then(r => { if (live) setDayMoney(r.ok ? r.data : null); });
     return () => { live = false; };
+  }, []);
+  useEffect(() => {
+    if (!canSeeMoney) { setDayMoney(null); return; }
+    moneySeen.current = timesDate.current === selectedDate ? moneyKey : null;
+    return readDayMoney(selectedDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moneyKey is read, not watched, here
+  }, [canSeeMoney, selectedDate, readDayMoney]);
+  useEffect(() => {
+    if (!canSeeMoney) return;
+    if (moneySeen.current === null) { if (timesDate.current === selectedDate) moneySeen.current = moneyKey; return; }
+    if (moneySeen.current === moneyKey) return;
+    moneySeen.current = moneyKey;
+    return readDayMoney(selectedDate);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moneyKey stands for teeTimes' money state
-  }, [canSeeMoney, selectedDate, moneyKey]);
+  }, [moneyKey]);
 
   // quiet: the background re-read (dead end 17) — no spinner, and a failed read keeps the sheet as it was.
   const loadTimes = useCallback(async (date: string, quiet = false) => {
@@ -640,6 +662,7 @@ function DashboardPageInner() {
     else {
       type Raw = TeeTime & { greenFeeCents?: number; cartFeeCents?: number };
       const rows = (Array.isArray(r.data) ? r.data : []) as Raw[];
+      timesDate.current = date;
       setTeeTimes(rows.map(tt => ({
         ...tt,
         greenFee: typeof tt.greenFeeCents === 'number' ? tt.greenFeeCents / 100 : (tt.greenFee ?? 0),
@@ -653,7 +676,8 @@ function DashboardPageInner() {
   const loadCourseStatus = useCallback(() => {
     // An error body has no `active`, so it used to read as "draft" and put the
     // "your course isn't live" banner on a live course. Keep what we had.
-    fetch('/api/operator/courses').then(r => r.ok ? r.json() : null).then(c => {
+    // SHELL-SPEED: shared with the sidebar's read of the course when both ask at once (one request, not two).
+    sharedRead<Record<string, any>>('/api/operator/courses').then(({ data: c }) => { // eslint-disable-line @typescript-eslint/no-explicit-any -- the same untyped body as before
       // Review (admin-UX): say when the status could not be read rather than
       // silently keeping a possibly stale live/draft/Stripe state.
       if (!c) { setStatusError(true); return; }
@@ -797,7 +821,7 @@ function DashboardPageInner() {
       setAgreementAccepted(!!d?.agreement);
       setAgreementChecked(true);
     }).catch(() => setAgreementChecked(true));
-    fetch('/api/operator/sign?status=1').then(r => r.ok ? r.json() : null).then(d => {
+    sharedRead<{ status?: { signed: number; total: number } }>('/api/operator/sign?status=1').then(({ data: d }) => {
       if (d?.status) setAgreementsCount({ signed: d.status.signed, total: d.status.total });
     }).catch(() => { /* the count is a label on the setup checklist only; the checklist reads "Review & sign" without it */ });
     // Admin can flip a course live while this tab sits open in the
@@ -1257,10 +1281,11 @@ function DashboardPageInner() {
     );
   };
 
-  return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active={tab} onAlertClick={access.can('sheet.course_alert') ? () => { setAlertEmail(false); setShowConditions(true); } : undefined}/>
+  // The sidebar's "Course alert" opens the alert pop-up here, in place (it goes to the tee sheet from every other page).
+  useCourseAlertClick(access.can('sheet.course_alert') ? () => { setAlertEmail(false); setShowConditions(true); } : undefined);
 
+  return (
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       {/* Tee audit 16: on a wide screen the time's card sits beside the sheet — the sheet narrows instead of being covered. */}
       <main className={`flex-1 md:overflow-y-auto pb-24 md:pb-0 ${panelSlot ? 'xl:pr-[536px]' : ''}`}>
         {courseDraft && !courseArchived && (
@@ -1441,6 +1466,8 @@ function DashboardPageInner() {
 
               {/* DENSE-4b: the day strip — players, checked in, and (money.payments) paid / not paid yet.
                   TT-CARD (Cam 2026-11-12, the approved tee sheet): each number its own card; Not paid yet in red. */}
+              {/* SHELL-SPEED: while the day's first rows load, the strip's outline holds its place (no jump when it lands). */}
+              {loading && teeTimes.length === 0 && sheetView !== 'calendar' && <TeeSheetStatsSkeleton n={canSeeMoney ? (selectedDate <= today() ? 5 : 4) : 3} />}
               {teeTimes.length > 0 && (
                 // SHEET-3 (Cam 2026-11-06: "paid and unpaid should make more sense, like all metrics"; the groups-booked count
                 // moves up from under the sheet): every number the same shape — label, value, one line under it — spread across the row.
@@ -1568,9 +1595,8 @@ function DashboardPageInner() {
                   <TeeSheetCalendar selectedDate={selectedDate} today={today()} onPick={d => { setSelectedDate(d); setSheetView('grid'); }} />
                 </div>
               ) : loading ? (
-                <div className="flex items-center justify-center py-16 text-ink-muted gap-2">
-                  <Loader2 className="w-5 h-5 animate-spin"/>Loading tee times...
-                </div>
+                // SHELL-SPEED (Cam 2026-11-30): the rows' grey outline, not a spinner.
+                <div className="p-3 sm:p-4"><TeeSheetRowsSkeleton rows={10} /></div>
               ) : sheetError ? null : teeTimes.length === 0 ? (
                 <div className="text-center py-16">
                   <p className="font-medium text-ink mb-4">No tee times this day</p>
@@ -1949,7 +1975,7 @@ function DashboardPageInner() {
       {/* ── Card Check-In Modal ── */}
       {cardModalBooking && (
         <div className="fixed inset-0 bg-ink/20 z-50 flex items-center justify-center p-4">
-          <Elements stripe={stripePromise}>
+          <Elements stripe={getStripe()}>
             <CardCheckInModal booking={cardModalBooking} reason={cardModalReason} showed={cardModalShowed} onConfirm={(pmId) => checkInWithCard(cardModalBooking, pmId)} onCancel={() => { setCardModalBooking(null); setCardModalReason(''); setCardModalShowed(undefined); }}/>
           </Elements>
         </div>
@@ -1990,7 +2016,7 @@ function DashboardPageInner() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-paper"/>}>
+    <Suspense fallback={<DashboardRouteSkeleton />}>
       <DashboardPageInner/>
     </Suspense>
   );

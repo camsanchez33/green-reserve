@@ -11,7 +11,6 @@
 // /api/operator/stripe/payouts — each loads on its own and says when it can't.
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Card } from '@/components/ui/Card';
 import { DeclinedCardList } from '@/components/dashboard/DeclinedCardList';
@@ -28,6 +27,7 @@ import { TERMS } from '@/lib/analytics-terms';
 import type { Weather } from '@/lib/weather';
 import { weatherLine, type HourBar } from '@/lib/home-today';
 import { ShiftNotes, ConditionsCard, WeekAheadCard, GoalsCard, EventsCard, type ShiftNote, type Conditions, type WeekAhead, type Goals, type HomeEvent } from '@/components/dashboard/home/HomeBoard';
+import { HomeBodySkeleton, SkText, Slot } from '@/components/dashboard/PageSkeletons';
 
 type Group = { id: string; name: string; players: number; paymentStatus: string; checkedIn: boolean };
 type Home = {
@@ -188,14 +188,14 @@ export default function DashboardHome() {
   const wx = weather?.ok && home ? weatherLine(weather.hours, home.today) : null;
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="home" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="op-home px-4 sm:px-6 py-5 flex flex-col gap-4 max-w-[1320px]">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="mr-auto font-serif text-[26px] sm:text-[30px] leading-none text-ink">{home ? longDate(home.today) : 'Today'}</h1>
+            {/* SHELL-SPEED: the day is data, so until it is in the title is a silhouette of its size. */}
+            {home ? <h1 className="mr-auto font-serif text-[26px] sm:text-[30px] leading-none text-ink">{longDate(home.today)}</h1> : <Slot h={35} w={293} bar={28} className="mr-auto" />}
           </div>
-          <p className="-mt-2 text-[13px] text-ink-muted flex items-center gap-1.5">{home ? `As of ${fmtTime(home.clock)}` : 'Loading today…'}
+          <p className="-mt-2 text-[13px] text-ink-muted flex items-center gap-1.5">{home ? `As of ${fmtTime(home.clock)}` : <SkText w={110} h={13} />}
             <button type="button" onClick={() => { load(); loadWeather(); }} aria-label="Refresh" className="px-1 text-[15px] leading-none text-ink-muted hover:text-ink">↻</button></p>
 
           {error && <LoadError message={`Couldn't load today — ${error}`} onRetry={() => load()} />}
@@ -209,6 +209,8 @@ export default function DashboardHome() {
             <FinishSetup compact items={home.setupMissing.map(i => ({ ...i, onClick: () => router.push(i.href ?? settingsHref(i.section, i.key)) }))} />
           )}
 
+          {/* SHELL-SPEED (Cam 2026-11-30): the page's grey outline until today is in. */}
+          {!home && !error && <HomeBodySkeleton />}
           {home && <>
             {/* Cam 2026-11-12, "seperate these bubbles": next off, checked in, the weather. */}
             <div className="grid gap-3 sm:grid-cols-3">

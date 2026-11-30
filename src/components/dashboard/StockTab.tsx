@@ -19,6 +19,7 @@ import { ItemForm } from '@/components/dashboard/ItemForm';
 import { UploadMany } from '@/components/dashboard/UploadMany';
 import { ShopMenu } from '@/components/dashboard/shop/ShopMenu';
 import { StockBox } from '@/components/dashboard/shop/StockBox';
+import { MoneyTabSkeleton } from '@/components/dashboard/PageSkeletons';
 
 type StockData = { rows: StockRow[]; receipts: { id: string; name: string; quantity: number; unitCostCents?: number | null; receivedBy: string; createdAt: string; note: string }[]; canEdit: boolean; canCost: boolean };
 type Panel = { kind: 'item'; id: string; mode: 'view' | 'edit' } | { kind: 'new' } | { kind: 'many' } | null;
@@ -59,7 +60,7 @@ export function StockTab({ refreshKey = 0, onChanged }: { refreshKey?: number; o
   const canEdit = access.can('shop.catalog');
   const canCost = !!stock?.canCost;
   if (loadError && !flat) return <LoadError message={`Couldn't load your items — ${loadError}`} onRetry={load} />;
-  if (!flat || !stock) return <Card className="p-5"><p className="text-[13px] text-ink-muted">Loading your items…</p></Card>;
+  if (!flat || !stock) return <MoneyTabSkeleton />;
 
   /** The item's sellable rows: itself, or each of its active options. */
   const sellable = (i: TreeItem) => (i.options.length ? i.options.filter(o => o.active) : [i]);

@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { StatusDot } from '@/components/ui/StatusDot';
 
 import SignAgreements from '@/components/dashboard/SignAgreements';
+import { sharedRead } from '@/components/dashboard/shared-reads';
 
 type Reaccept = { version: string; effectiveAt: string; reacceptBy: string; title: string; changeSummary: string; overdue: boolean; daysLeft: number };
 
@@ -22,7 +23,8 @@ export default function AgreementNotice() {
 
   useEffect(() => {
     let alive = true;
-    fetch('/api/operator/sign?status=1').then(r => r.ok ? r.json() : null).then(d => {
+    // SHELL-SPEED: shared with the tee sheet's own read of the same status (one request, not two).
+    sharedRead<{ reaccept?: Reaccept | null }>('/api/operator/sign?status=1').then(({ data: d }) => {
       if (!alive) return;
       const r = d?.reaccept as Reaccept | null | undefined;
       setRe(r ?? null);

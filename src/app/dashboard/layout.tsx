@@ -1,14 +1,16 @@
 // Auth protection for /dashboard/* is handled by src/middleware.ts.
 // That middleware excludes public paths like /dashboard/login before checking
 // the session — a layout cannot do this because it cannot read the current path.
-// AnnouncementBanner is rendered inside OperatorSidebar so it only appears on
-// authenticated dashboard pages (login, forgot-password, etc. don't use the sidebar).
+// SHELL-SPEED (Cam 2026-11-30): the sidebar (and with it AnnouncementBanner, AgreementNotice, the assistant and the
+// toasts) is rendered once here, through DashboardShell, and only on the pages it names (components/dashboard/
+// shell-paths.ts); login, forgot-password and the other pages without it are untouched.
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { STAFF_LOOK_CLASS } from '@/lib/staff-fonts';
 import { OP_THEME_COOKIE, readOpTheme } from '@/lib/op-theme';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
+import DashboardShell from '@/components/dashboard/DashboardShell';
 // CHARCOAL-1 (Cam 2026-11-12): the dashboard wears the site's type (EB Garamond + Libre Franklin, from the root layout), as the admin does; Geist is gone.
 
 // PWA install (Cam 2026-11-24): the dashboard is an installable app (scope /dashboard); only this layout and the
@@ -24,5 +26,5 @@ export async function generateViewport(): Promise<Viewport> {
 // cookie so the first paint is already in the right look.
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const theme = readOpTheme((await cookies()).get(OP_THEME_COOKIE)?.value);
-  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}>{children}</div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} /></div>;
+  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}><DashboardShell>{children}</DashboardShell></div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} /></div>;
 }

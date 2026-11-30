@@ -24,6 +24,7 @@ import {
   GROUPS, FILTERS, RANK, CANT, services, localSt, tools, overdue, summary, worst, matches, jobName, cronSt, twilioKeys, agreementSt,
 } from './services';
 import { InquiryClear } from './InquiryClear';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 const ICON = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 const SearchIco = () => <svg width="15" height="15" viewBox="0 0 24 24" strokeWidth={1.8} {...ICON}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
@@ -736,7 +737,7 @@ function SystemContent() {
             {loadErr.kind === 'unauthorized' ? <a className={s.ol} href={LOGIN_SESSION_ENDED}>Sign in</a>
               : loadErr.kind !== 'forbidden' && <button type="button" className={s.ol} onClick={() => loadSystem()}>Try again</button>}</p>
         )}
-        {!data && !loadErr && <p className={s.empty}>Loading…</p>}
+        {!data && !loadErr && <AdminRowsSkeleton rows={8} cols={3} />}
         {data && <div className={s.sumline}><Dot st={sm.st} /><b>{sm.text}</b></div>}
         {data && !groups.length && !ownShown.length && <p className={s.empty}>Nothing matches</p>}
         {groups.map(x => <div key={x.k} className={s.sgrp}><h3 className={s.sgh}>{x.label}</h3>{x.items.map(line)}</div>)}

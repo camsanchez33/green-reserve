@@ -17,6 +17,7 @@ import g from '../admin-glass.module.css';
 import gs from './goals.module.css';
 import { GOALS_LEAD, LOAD_NETWORK, REMOVE_TITLE, REMOVE_BODY, REMOVE_NETWORK, ADD_EMPTY, ADD_NETWORK, MARK_TITLE } from './terms';
 import { type Goal, type Metric, type Tone, METRICS, metricLabel, fmt, dueDay, goalView } from './logic';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, 'aria-hidden': true };
 const toneClass = (t: Tone) => (t === 'early' ? '' : s[t]);
@@ -122,7 +123,7 @@ export default function AdminGoalsPage() {
           <div className={s.col}>
             <ProfileCard title="Goals" labelId="gl-goals" lead={GOALS_LEAD}
               top={canEdit ? <button type="button" className={s.plus} onClick={() => setAdding(true)} aria-label="Add a goal" title="Add a goal"><svg {...ICON}><path d="M12 5v14M5 12h14" /></svg></button> : undefined}>
-              {!goals && loading && <p className={gs.empty}>Loading…</p>}
+              {!goals && loading && <AdminRowsSkeleton rows={4} cols={3} />}
               {goals && running.length === 0 && <p className={gs.empty}>No goals yet.</p>}
               {goals && running.map(row)}
             </ProfileCard>

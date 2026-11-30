@@ -9,6 +9,7 @@ import AdminSidebar from '@/components/admin/AdminSidebar';
 import { Card } from '@/components/ui/Card';
 import { INPUT_COMPACT } from '@/components/ui/field';
 import { adminFetch } from '@/lib/admin-fetch';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 interface Entry {
   id: string; at: string; who: string; adminId: string; action: string; label: string;
@@ -99,7 +100,7 @@ function AuditInner() {
               <button type="button" onClick={() => load()} className="text-xs font-medium text-ink-soft hover:text-ink shrink-0">Try again</button>
             </div>
           )}
-          {!data && loading && <p className="text-ink-muted text-center py-16 text-sm">Loading…</p>}
+          {!data && loading && <AdminRowsSkeleton rows={10} cols={4} />}
 
           {data && (
             <Card className="p-5 mt-5">

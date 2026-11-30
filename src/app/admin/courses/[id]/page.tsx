@@ -15,6 +15,7 @@ import { SetupTab } from './_parts/SetupTab';
 import { ContactTab } from './_parts/ContactTab';
 import { TestCourseCard } from '@/components/admin/TestDataTools';
 import { useAdminSession } from '@/lib/admin-session-context';
+import { AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
 
 // AW-7 (Cam 2026-10-21): four tabs — Bookings · Money · Setup · Contact &
 // notes — opening on the one with a problem (lib/admin-course-tabs.ts).
@@ -28,9 +29,7 @@ export default function CourseDetailPage() {
     return (
       <div className="min-h-screen bg-paper flex">
         <AdminSidebar active="courses" />
-        <div className="admin-content flex-1 flex items-center justify-center">
-          <div className="text-ink-muted text-sm">Loading...</div>
-        </div>
+        <div className="admin-content flex-1 p-6"><AdminRecordSkeleton /></div>
       </div>
     );
   }
