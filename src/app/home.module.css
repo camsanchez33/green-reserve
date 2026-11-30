@@ -380,6 +380,7 @@
 .cfoot p { margin: 0; font-size: 14px; color: #5a6058; }
 .cfoot a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) {
+  .cfoot a { display: inline-flex; align-items: center; min-height: 44px; }
   .plain { padding-block: 28px 40px; }
   .rule, .ruleTwo { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .steps { grid-template-columns: minmax(0, 1fr); }
