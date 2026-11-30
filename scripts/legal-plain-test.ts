@@ -27,6 +27,10 @@ check('the frame is one narrow column of near-black text on white, 16-17px', fra
 check('the frame prints plainly (no header, footer or contents in print)', frame.includes('@media print') && frame.includes('body > footer') && frame.includes('.legal-noprint'));
 check('the agreement summary is gone from the loader and the signing screen', !/summary/.test(read('src/lib/agreements.ts')) && !/summary/.test(read('src/components/dashboard/SignAgreements.tsx')) && !/summary: d\.summary/.test(read('src/app/api/operator/sign/route.ts')));
 
+// /operator-agreement wears the frame's own header, so the global Nav stays off it and MainOffset adds no gap.
+check('Nav.tsx shows no global bar on /operator-agreement', read('src/components/Nav.tsx').includes("pathname === '/privacy' || pathname === '/terms' || pathname === '/operator-agreement') return null;"));
+check('MainOffset.tsx gives /operator-agreement no top offset', /pathname === '\/terms' \|\|\s*pathname === '\/operator-agreement' \|\|/.test(read('src/components/MainOffset.tsx')));
+
 // ── The dates the pages state ──
 check('/terms: the current version is 2026-12-01, effective December 1, 2026', CURRENT_TERMS_VERSION === '2026-12-01' && effectiveLabel(CURRENT_TERMS_EFFECTIVE) === 'Effective December 1, 2026');
 check('/privacy states Effective December 1, 2026', read('src/app/privacy/page.tsx').includes('effective="Effective December 1, 2026"'));

@@ -2,7 +2,8 @@
 import { loadDocument, currentVersion, signableDocuments, seedGateError, listVersions, DOCUMENT_DIR } from '../src/lib/agreements';
 import { publishDates, REACCEPT_WINDOW_DAYS, reacceptPublishError } from '../src/lib/agreement-publish';
 import { readFileSync } from 'fs';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { namesShopFee } from '../src/lib/shop-fee';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = '') {
@@ -28,15 +29,16 @@ check('v2026-12-01: cash at the counter carries no fee', /No GreenReserve fee is
 check('v2026-12-01: no fee on pro-shop items (the shop fee is not in it)', /GreenReserve charges no fee on pro-shop items your staff add to a round today/.test(cur.markdown) && !/1% of each card payment for pro-shop items/.test(cur.markdown));
 check('v2026-12-01: signed, not "connected"', /By signing it/.test(cur.markdown) && !/By connecting/.test(cur.markdown));
 // The body is exactly v2026-11's, minus its version history (the words were approved; only dates and labels change).
-{
-  let old = '';
-  try { old = execFileSync('git', ['show', 'a2b84c56:legal/documents/operator-agreement/2026-11.md'], { encoding: 'utf8' }); } catch { old = ''; }
-  if (old) {
-    const body = old.slice(old.indexOf('\n---\n', 4) + 5);
-    const kept = body.slice(0, body.indexOf('### Changes to this agreement')) + body.slice(body.indexOf('### Contact'));
-    check('v2026-12-01 body = v2026-11 body without its version history, word for word', cur.markdown === kept);
-  } else console.log('SKIP  v2026-11 not in this clone\'s history');
+// Pinned by hash so it runs in a shallow CI clone: V2026_11_BODY_SHA256 is sha256 of v2026-11's body (front matter
+// stripped) without its "### Changes to this agreement" section, computed from commit a2b84c56 on 2026-11-30.
+const V2026_11_BODY_SHA256 = '756e5ab704672f537308c35cdd46dc30e63b295ccc62617bf9145cc5513677a7';
+check('v2026-12-01 body = v2026-11 body without its version history, word for word', createHash('sha256').update(cur.markdown).digest('hex') === V2026_11_BODY_SHA256);
+// SHOP-FEE-1 + LEGAL-PLAIN: a YYYY-MM label at or after SHOP_FEE_FIRST_VERSION switches the 1% shop fee on for every
+// course that signs it, so any such file must actually say so; a version without the fee is labelled YYYY-MM-DD.
+for (const v of listVersions('operator_agreement').filter(namesShopFee)) {
+  check(`operator agreement ${v} names the shop fee, so it carries the 1% pro-shop fee sentence`, /\*\*1% of each card payment for pro-shop items\*\*/.test(loadDocument('operator_agreement', v).markdown));
 }
+check('every operator agreement without the shop fee sentence has a label namesShopFee rejects', listVersions('operator_agreement').every(v => namesShopFee(v) || !/1% of each card payment for pro-shop items/.test(loadDocument('operator_agreement', v).markdown)));
 const bl = loadDocument('brand_license');
 check('the Brand License the agreement points to is signable alongside it, one version, effective 2026-12-01', currentVersion('brand_license') === '2026-12-01' && listVersions('brand_license').join() === '2026-12-01' && bl.effectiveAt === '2026-12-01' && !bl.draft && signableDocuments().some(d => d.document === 'brand_license'));
 check('the Brand License names GreenReserve LLC and offers no settings opt-out that does not exist', /GreenReserve LLC/.test(bl.markdown) && !/dashboard settings/.test(bl.markdown));
