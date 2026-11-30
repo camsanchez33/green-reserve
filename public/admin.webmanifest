@@ -1,7 +1,7 @@
 {
   "id": "/admin",
   "name": "GreenReserve Admin",
-  "short_name": "GR Admin",
+  "short_name": "Admin",
   "description": "GreenReserve admin.",
   "start_url": "/admin",
   "scope": "/admin",

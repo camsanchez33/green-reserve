@@ -44,7 +44,7 @@ check('the site footer skips the three pages (not the shop receipt)', footer.inc
   check('…by path: /manage/<id>, /checkin/<id>, /receipt/<id> yes; /receipt/shop/<id>, /receipt/shop, /manage no', wears('/manage/abc') && wears('/checkin/abc/') && wears('/receipt/abc') && !wears('/receipt/shop/abc') && !wears('/receipt/shop') && !wears('/manage') && !wears('/manage/a/b'));
 }
 const lookFooter = readFileSync('src/components/golfer/LookFooter.tsx', 'utf8');
-check('no look picked: the footer is the booking-mode lockup exactly as before (review 2026-11-19)', lookFooter.includes('if (!vars) return <BookingModeFooter />;') && footer.includes('if (isBookingMode(pathname)) return <BookingModeFooter />;') && footer.includes('<Image src="/brand/logo.svg"'));
+check('no look picked: the footer is the booking-mode lockup exactly as before (review 2026-11-19)', lookFooter.includes('if (!vars) return <BookingModeFooter />;') && footer.includes('if (isBookingMode(pathname)) return <BookingModeFooter />;') && footer.includes('<Image src="/brand/wordmark.svg"'));
 for (const [name, src] of Object.entries(pages)) check(`${name}: the footer gets the look only when one is picked`, src.includes('onLook(lc && lookPicked(lc) ? lookSiteVars(lc) : undefined);'));
 check('no look picked: the selected slot keeps its 5% brand tint', pages.manage.includes("backgroundColor: lookPicked(lookCourse) ? 'var(--g-acc-soft)' : `${band}0d`"));
 check('a Dark receipt still prints on white (the card itself, not only its children)', pages.receipt.includes('.receipt-card { background: #fff !important;'));

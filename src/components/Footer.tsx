@@ -20,7 +20,7 @@ export function BookingModeFooter() {
         <span className="flex items-center gap-1.5">
           Powered by
           <Link href="/" className="inline-flex items-center hover:opacity-80 transition-opacity">
-            <Image src="/brand/logo.svg" unoptimized alt="GreenReserve" width={120} height={22} loading="lazy" className="w-[120px] h-auto" />
+            <Image src="/brand/wordmark.svg" unoptimized alt="GreenReserve" width={96} height={11} loading="lazy" className="w-[96px] h-auto" />
           </Link>
         </span>
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
@@ -52,7 +52,7 @@ export default function Footer() {
     return (
       <footer className="bg-paper border-t border-line">
         <div className="max-w-6xl mx-auto px-6 py-4 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-ink-faint">
-          <span>Powered by <Link href="/" className="text-pine hover:text-pine-hover transition-colors font-medium">GreenReserve</Link></span>
+          <span>Powered by <Link href="/" className="inline-flex items-center hover:opacity-80 transition-opacity"><span role="img" aria-label="GreenReserve" className="gr-wm" /></Link></span>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:text-ink-soft transition-colors">{SUPPORT_EMAIL}</a>
             <Link href="/privacy" className="hover:text-ink-soft transition-colors">Privacy</Link>

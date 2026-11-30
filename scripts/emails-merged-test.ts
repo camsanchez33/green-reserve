@@ -39,7 +39,7 @@ const recap = S.callRecapEmail({ contactName: 'Sam Lee', courseName: 'Maple Run'
 check('recap after a logged call: what we wrote down, no setup link', has(recap, 'Hi Sam,', 'Here’s what we wrote down:', '- Green fee: $52 &lt;weekday&gt;', 'What we captured on our call – Maple Run') && !has(recap, 'setup sheet, built'));
 const follow = S.callRecapEmail({ contactName: 'Sam', courseName: 'Maple Run', recap: ['18 holes, walking allowed'], detailsLink: 'https://greenreserve.app/details/x', liveTarget: 'early december' });
 check('recap with the setup sheet: the link (clickable), next steps, LQ-2 fee words', has(follow, 'href="https://greenreserve.app/details/x"', 'aiming for early december', S.FEE_SENTENCES, 'Maple Run: recap of our call and your setup sheet', '- 18 holes, walking allowed'));
-check('…plain, no layout', !/<h1|width="139"/.test(follow.html + recap.html));
+check('…plain, no layout', !/<h1|width="152"/.test(follow.html + recap.html));
 check('…both kinds stay in the send log', src.includes("kind: data.detailsLink ? 'call_followup_email' : 'call_recap_email'"));
 
 // The count: 78 in the mockup's inventory, less 3 removed and 3 merged (the 4th pair, "added as member", was already one email).

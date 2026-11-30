@@ -1,9 +1,10 @@
 import { ImageResponse } from 'next/og';
+import { LOCKUP_STACKED_CREAM } from './opengraph-art';
 
-// SD-7: the site had no social card at all — a shared link rendered as a bare
-// URL. Generated at request time, so there is no PNG to keep in sync with copy.
-// Public look: paper ground, pine, serif-feeling wordmark (system serif — font
-// files cannot be loaded here without shipping them).
+// SD-7: the site had no social card at all — a shared link rendered as a bare URL. Generated at request time, so there
+// is no PNG to keep in sync with copy. BRAND-2 (Cam 2026-11-30): forest ground, the cream stacked lockup (the golfer over
+// "greenreserve", outlines in ./opengraph-art, made by scripts/brand/build-brand.py), one line under it. Cream only; the
+// line is set in the card renderer's own font (font files cannot be loaded here without shipping them).
 export const alt = 'GreenReserve — the online tee sheet for golf courses';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
@@ -13,25 +14,17 @@ export default function OpenGraphImage() {
     (
       <div
         style={{
-          width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-          background: '#FAFAF7', padding: '72px 80px', fontFamily: 'Georgia, "Times New Roman", serif', color: '#141814',
+          width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          background: '#173B2A', padding: '48px 80px', color: '#F3EEDF',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-          <div style={{ width: 22, height: 22, borderRadius: 999, background: '#173B2A' }} />
-          <div style={{ fontSize: 30, letterSpacing: 1, color: '#173B2A' }}>GreenReserve</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={LOCKUP_STACKED_CREAM} alt="" width={520} height={288} />
+        <div style={{ display: 'flex', marginTop: 44, fontSize: 40, lineHeight: 1.25, textAlign: 'center' }}>
+          The tee sheet your course deserves.
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <div style={{ fontSize: 76, lineHeight: 1.05, letterSpacing: -2, maxWidth: 980 }}>
-            The tee sheet your course deserves.
-          </div>
-          <div style={{ fontSize: 30, color: '#57574F', fontFamily: 'Helvetica, Arial, sans-serif', maxWidth: 900, lineHeight: 1.3 }}>
-            Golfers book online. Free for courses — no monthly fee, no commission.
-          </div>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'Helvetica, Arial, sans-serif', fontSize: 24, color: '#87867C' }}>
-          <div>greenreserve.app</div>
-          <div>$1.50 per player · no monthly fee</div>
+        <div style={{ display: 'flex', marginTop: 14, fontSize: 26, opacity: 0.75, textAlign: 'center' }}>
+          Free for courses. No monthly fee, no commission. greenreserve.app
         </div>
       </div>
     ),

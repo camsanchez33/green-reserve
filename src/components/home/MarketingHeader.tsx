@@ -74,7 +74,7 @@ export default function MarketingHeader({ variant, bookHref = '#demo' }: { varia
     <header ref={root} className={overlay ? `${s.mh} ${s.mhOverlay}` : variant === 'dark' ? `${s.mh} ${s.mhDark}` : `${s.mh} ${s.mhSolid}`} onBlur={onBlur}>
       <div className={s.mhIn}>
         <Link href="/" aria-label="GreenReserve home" className={s.mhLogoLink}>
-          <Image src={light ? '/brand/logo-cream.svg' : '/brand/logo.svg'} unoptimized alt="" width={128} height={24} priority className={s.mhLogo} />
+          <Image src={light ? '/brand/lockup-cream.svg' : '/brand/lockup.svg'} unoptimized alt="" width={190} height={40} priority className={s.mhLogo} />
         </Link>
         <nav aria-label="Site" className={s.mhNav}>
           <div className={s.mhFeat}>

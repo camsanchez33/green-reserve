@@ -13,7 +13,7 @@ export function LookFooter({ vars }: { vars?: CSSProperties }) {
   if (!vars) return <BookingModeFooter />;
   return (
     <footer className={g.bookfoot} style={vars}>
-      <span>Powered by <Link href="/">GreenReserve</Link></span>
+      <span>Powered by <Link href="/"><span role="img" aria-label="GreenReserve" className="gr-wm" /></Link></span>
       <span className={g.bookfootLinks}>
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
         <Link href="/privacy">Privacy</Link>

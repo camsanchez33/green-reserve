@@ -83,7 +83,7 @@ export function golferLookVars(course: { booking_look?: Partial<CourseLook> | nu
     acc = hex; hover = hex; soft = `color-mix(in srgb, ${hex} 10%, #FFFFFF)`; onAcc = '#FFFFFF'; band = hex;
   }
   const vars: Record<string, string> = Object.fromEntries(Object.entries(n).map(([k, v]) => [`--g-${k}`, v]));
-  Object.assign(vars, { '--g-acc': acc, '--g-acc-h': hover, '--g-acc-soft': soft, '--g-on-acc': onAcc, '--g-band': band, '--g-on-band': '#FFFFFF', colorScheme: mode });
+  Object.assign(vars, { '--g-acc': acc, '--g-acc-h': hover, '--g-acc-soft': soft, '--g-on-acc': onAcc, '--g-band': band, '--g-on-band': '#FFFFFF', '--g-wordmark': mode === 'dark' ? '#F3EEDF' : '#173B2A', colorScheme: mode });
   // <StatusDot> draws from the site's --color-ok/warn/bad, which are light-page colours: on Dark they nearly vanish,
   // so the look lifts them (red is the look's own).
   if (mode === 'dark') Object.assign(vars, DARK_STATUS);

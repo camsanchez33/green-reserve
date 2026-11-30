@@ -145,7 +145,7 @@
 .heroAImg { object-fit: cover; object-position: 50% 60%; z-index: 0; }
 .heroA::after { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(10,20,14,.42); }
 .heroAIn { position: relative; z-index: 2; display: grid; justify-items: center; gap: 14px; text-align: center; padding: 56px 16px; }
-.heroALogo { width: min(440px, 80vw); height: auto; display: block; }
+.heroALogo { width: min(400px, 80vw); height: auto; display: block; }
 .btn.cream { background: var(--cream); color: var(--forest) !important; }
 .btn.cream:hover { background: #fff; }
 .btn.ghost { background: var(--paper); color: var(--forest) !important; border: 1px solid var(--forest); }
@@ -290,7 +290,7 @@
 
 @media (max-width: 560px) {
   .heroA { min-height: 100vh; min-height: 100svh; }
-  .heroALogo { width: min(340px, 84vw); }
+  .heroALogo { width: min(300px, 84vw); }
   }
 
 /* Slim site header on every marketing page (MarketingHeader): logo left; Features, Pricing, Contact and Book a call
@@ -302,7 +302,7 @@
 .mhIn > .mhLogoLink { justify-self: start; }
 .mhEnd { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .mhLogoLink { display: inline-flex; align-items: center; min-height: 44px; }
-.mhLogo { height: 24px; width: auto; display: block; }
+.mhLogo { height: 40px; width: auto; display: block; }
 .mhNav { display: flex; align-items: center; gap: 4px; }
 .mhLink { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px; font: inherit; font-weight: 500; color: inherit; text-decoration: none; background: none; border: 0; cursor: pointer; }
 .mhLink:hover { text-decoration: underline; text-underline-offset: 4px; }
@@ -329,7 +329,7 @@
 .mhOverlay { position: absolute; top: 0; left: 0; right: 0; color: #F5F2E8; }
 .mh :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @media (min-width: 721px) { .mhSheet { display: none !important; } }
-@media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 22px; } }
+@media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 32px; } }
 
 /* Home reveals the slim header only once the hero has scrolled away. */
 /* A feature page's header is fixed over the top of its film, near-black while the film is on screen, the plain bar after. */

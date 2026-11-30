@@ -213,7 +213,7 @@ export default function BirdieWidget() {
           <button type="button" onClick={show} aria-label="Ask the assistant"
             className="w-14 h-14 rounded-full bg-white border border-pine/30 hover:border-pine/60 transition-colors flex flex-col items-center justify-center gap-0.5"
             style={{ boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>
-            <Image src="/brand/golfer.svg" unoptimized alt="" width={18} height={22} className="h-[22px] w-auto" />
+            <Image src="/brand/golfer-bold.svg" unoptimized alt="" width={18} height={22} className="h-[22px] w-auto" />
             <span className="text-[11px] font-semibold text-pine leading-none">Ask</span>
           </button>
         </div>
@@ -222,7 +222,7 @@ export default function BirdieWidget() {
         // UI-KIT-4: the panel floats, so it is glass (.op-glass, ui-kit-v4.css) in both looks; 8px corners.
         <div role="dialog" aria-label="Assistant" className="op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col">
           <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
-            <Image src="/brand/golfer.svg" unoptimized alt="" width={22} height={27} className="h-7 w-auto" />
+            <Image src="/brand/golfer-bold.svg" unoptimized alt="" width={22} height={27} className="h-7 w-auto" />
             <div className="min-w-0">
               <div className="text-[15px] font-semibold text-ink leading-tight">Assistant</div>
               <div className="text-[12px] text-ink-soft truncate">Your course&apos;s assistant. Ask in plain words.</div>
