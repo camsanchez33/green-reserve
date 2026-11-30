@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const ROWS: Array<{ k: string; fig: string; line: string; link?: boolean }> = [
   { k: 'Your course', fig: 'Free', line: 'No setup fee, no monthly fee, no commission on your green fees.' },
   { k: 'Golfers', fig: '$1.50', line: 'Per player on each online booking, added to your price.' },
-  { k: 'Members', fig: '1%', line: 'Added to dues paid through GreenReserve.' },
+  { k: 'Members', fig: '1%', line: 'Added to dues and initiation fees paid through GreenReserve.' },
   { k: 'Card payments', fig: 'Stripe', line: 'Stripe’s standard card-processing fee applies.', link: true },
 ];
 
@@ -43,7 +43,7 @@ export default function PricingPage() {
           <section className={s.where} aria-labelledby="paid">
             <h2 id="paid" className={s.display}>How you get paid</h2>
             <ol className={s.steps}>
-              <li><b>A golfer pays you.</b> Online when they book, or at your counter.</li>
+              <li><b>A golfer pays by card.</b> Online when they check in, or at your counter.</li>
               <li><b>It goes into your Stripe account.</b> Your own account, in your course&rsquo;s name.</li>
               <li><b>Stripe sends it to your bank.</b> On Stripe&rsquo;s normal payout schedule.</li>
             </ol>

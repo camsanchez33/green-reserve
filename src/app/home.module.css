@@ -363,9 +363,9 @@
 .ruleTwo { grid-template-columns: 170px minmax(0, 1fr); }
 .ruleK { font-weight: 600; color: #3f453e; }
 .ruleV { color: #3f453e; font-size: 16px; }
-.ruleV a { color: var(--forest); font-weight: 600; }
+.ruleV a { color: var(--forest); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .fig { font-size: 40px; line-height: 1; color: var(--forest); white-space: nowrap; }
-.big { font-size: 28px; line-height: 1.15; color: var(--forest); overflow-wrap: anywhere; text-decoration: none; }
+.root a.big { font-size: 28px; line-height: 1.15; color: var(--forest); overflow-wrap: anywhere; text-decoration: none; }
 .where { margin: 28px 0 0; padding: 22px 24px; background: #EEF2EC; border-radius: 8px; }
 .where h2 { font-size: 30px; line-height: 1.1; color: var(--forest); }
 .steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; counter-reset: step; }
@@ -378,11 +378,14 @@
 .callIn p { margin: 0; font-size: 17px; color: #3f453e; }
 .cfoot { display: grid; gap: 6px; margin-top: 26px; }
 .cfoot p { margin: 0; font-size: 14px; color: #5a6058; }
-.cfoot a { color: inherit; text-underline-offset: 3px; }
+.cfoot a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) {
   .plain { padding-block: 28px 40px; }
   .rule, .ruleTwo { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .steps { grid-template-columns: minmax(0, 1fr); }
-  .big { font-size: 24px; }
+  .root a.big { font-size: 24px; }
+  .cfoot { gap: 0; }
+  .cfoot p { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; column-gap: .3em; }
+  .callIn { flex-direction: column; align-items: flex-start; gap: 14px; }
   .mhMark { height: 32px; }
 }
