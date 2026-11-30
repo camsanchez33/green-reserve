@@ -10,6 +10,7 @@ import { ADMIN_THEME } from '@/components/admin/admin-theme';
 import glass from './admin-glass.module.css';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
+import { PWA_SPLASH } from '@/lib/pwa-splash';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
 // its .admin-look mapping are gone). UI-STYLE (Cam 2026-11-26): neutral Apple-style glass on a flat page, no ribbons.
@@ -57,7 +58,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {/* BRAIN-1a: anyone signed in may be asked why (money, access, deletes). */}
         {session && <ReasonDialog />}
       </div>
-      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} />
+      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} splash={PWA_SPLASH.admin} />
       </div>
     </AdminSessionProvider>
   );

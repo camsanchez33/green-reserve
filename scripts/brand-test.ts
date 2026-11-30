@@ -72,6 +72,14 @@ check('PWA, apple-touch and tab icons are the sizes they say', pngSize('public/p
 
 // 5. Emails use the PNG lockup and wordmark, which exist; the email PNG names are the ones the layout writes.
 const layout = readFileSync('src/lib/email-layout.ts', 'utf8');
+// PWA-SPLASH: every launch screen listed exists at the pixel size its media query names, and both layouts pass theirs.
+{
+  const sp = readFileSync('src/lib/pwa-splash.ts', 'utf8');
+  const rows = [...sp.matchAll(/href: "([^"]+)", media: "\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: (\w+)\)"/g)];
+  const bad = rows.filter(r => { const f = 'public' + r[1]; if (!existsSync(f)) return true; const [w, h] = pngSize(f); const [cw, ch, d] = [+r[2], +r[3], +r[4]]; const [ew, eh] = r[5] === 'portrait' ? [cw * d, ch * d] : [ch * d, cw * d]; return w !== ew || h !== eh; }).map(r => r[1]);
+  check('launch screens: 54 listed, each the size its media query names', rows.length === 54 && bad.length === 0, { count: rows.length, bad });
+  check('launch screens: the dashboard and admin layouts both pass theirs', readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('splash={PWA_SPLASH.dashboard}') && readFileSync('src/app/admin/layout.tsx', 'utf8').includes('splash={PWA_SPLASH.admin}') && readFileSync('src/components/pwa/PwaRegister.tsx', 'utf8').includes('rel="apple-touch-startup-image"'));
+}
 // Consumers of the generated shapes follow the files (a rebuilt wordmark changes its proportions).
 const vb = (f: string) => (readFileSync(f, 'utf8').match(/viewBox="([^"]+)"/) as RegExpMatchArray)[1].split(/\s+/).map(Number);
 const [, , wmW, wmH] = vb('public/brand/wordmark.svg');
