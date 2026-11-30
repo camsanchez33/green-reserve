@@ -30,9 +30,7 @@ check('every /brand and /pwa asset a source file names exists', missing.length =
 check('the lockup, the stacked lockup and the wordmark are all used somewhere', ['brand/lockup.svg', 'brand/lockup-cream.svg', 'brand/wordmark.svg', 'brand/golfer.svg', 'brand/golfer-bold.svg', 'brand/mark.svg'].every(r => refs.has(r)), [...refs]);
 
 // 2. Nothing names a file that BRAND-2 deleted.
-// LEGACY (BRAND-2 review, 2026-11-30): old files kept at their URLs only because mail already sent (email-logo-3x,
-// email-golfer-3x) and possible outside links (signatures, Stripe/Resend branding) point at them. Nothing in the
-// app may reference them, and they are exempt from the colour rule.
+// Old brand files, deleted (Cam 2026-11-30: no real courses or golfers yet, so no sent mail needs them).
 const DELETED = ['email-logo-3x.png', 'logo.svg', 'logo-cream.svg', 'golfer.png', 'golfer-coin.png', 'email-golfer-3x.png', 'email-mark-2x.png', 'logo-lockup.png', 'logo-lockup-cream.png', 'logo-lockup-900.png', 'logo-lockup-cream-900.png'];
 const stale: string[] = [];
 for (const f of srcFiles.concat(walk('scripts').filter(f => /\.(ts|tsx|mjs|js)$/.test(f) && !f.endsWith('brand-test.ts')))) {
@@ -40,7 +38,7 @@ for (const f of srcFiles.concat(walk('scripts').filter(f => /\.(ts|tsx|mjs|js)$/
   for (const d of DELETED) if (new RegExp(`/brand/${d.replace('.', '\\.')}`).test(text)) stale.push(`${f}: ${d}`);
 }
 check('no source or script names a deleted brand file', stale.length === 0, stale);
-check('legacy files stay at their old URLs (sent mail and outside links point at them)', DELETED.every(d => existsSync(join('public/brand', d))));
+check('the deleted files are gone', DELETED.every(d => !existsSync(join('public/brand', d))));
 
 // 3. The brand SVGs hold only forest and cream, and the one-colour marks hold exactly one.
 const brandSvgs = readdirSync('public/brand').filter(n => n.endsWith('.svg') && !n.startsWith('birdie') && !DELETED.includes(n)).map(n => join('public/brand', n)).concat(['src/app/icon.svg']);
