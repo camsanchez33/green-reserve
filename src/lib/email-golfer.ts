@@ -13,9 +13,8 @@
 // Pure: each builder takes the data and the course (looked up by the sender in lib/email.ts)
 // and returns { subject, html, text }. scripts/emails-golfer-test.ts renders every one.
 import { letterEmail, emailSite, emailDate, emailTime, usd, usdDollars, plural, longDate, subjectLine, type EmailCourse, type EmailRow, type EmailNote } from './email-layout';
-import { serviceFeeLabel, SHOP_FEE_LABEL, EVENT_FEE_LABEL } from './booking-fees';
+import { serviceFeeLabel, SHOP_FEE_LABEL, EVENT_FEE_LABEL, membershipFeeCents } from './booking-fees';
 import { afterCutoffLine, policyMoney } from './cancel-policy';
-import { membershipFeeCents } from './stripe';
 import { confirmationLines, confirmationPartsOf, type ConfirmationParts } from './confirmation-parts';
 import { saleRef } from './sale-ref';
 

@@ -12,7 +12,6 @@
 // GreenReserve's own account (its separate booking fee), never reach the course's
 // Stripe balance, so they are left out of it.
 import { prisma } from './prisma';
-import { stripe } from './stripe';
 import { teeTimeInstant } from './booking-events';
 import { addDaysStr, todayIn } from './course-time';
 // The labels live in a pure file so the browser can import them without this file's
@@ -94,6 +93,8 @@ async function stripeByDay(accountId: string | null, tz: string, from: Date, to:
   if (!accountId) return null;
   const by = new Map<string, { net: number; fee: number }>();
   try {
+    // Perf (cold start): the Stripe SDK loads only when Stripe is read, not with every route that imports the ledger.
+    const { stripe } = await import('./stripe');
     const list = stripe.balanceTransactions.list(
       { created: { gte: Math.floor(from.getTime() / 1000), lt: Math.floor(to.getTime() / 1000) }, limit: 100 },
       { stripeAccount: accountId },
@@ -146,6 +147,7 @@ async function stripePaidOut(accountId: string | null, tz: string, from: string,
     // A payout's arrival_date is a calendar day, sent as midnight UTC of that day — read it as a date, never through
     // the course's timezone (west of UTC that would land it on the day before).
     const gte = Date.parse(`${from}T00:00:00Z`) / 1000, lt = Date.parse(`${addDaysStr(to, 1)}T00:00:00Z`) / 1000;
+    const { stripe } = await import('./stripe'); // perf: loaded on use (see stripeByDay)
     let cents = 0, count = 0, n = 0;
     for await (const p of stripe.payouts.list({ arrival_date: { gte, lt }, limit: 100 }, opts)) {
       if (++n > 2_000) return { payoutsCents: null, payoutCount: 0, inStripeCents: null };

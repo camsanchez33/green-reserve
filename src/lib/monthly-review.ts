@@ -239,12 +239,18 @@ export async function runMonthlyReview(courseId: string, now: Date = new Date(),
     // the next month that is written becomes the starting line instead.
     where: { courseId, isBaseline: true, month: { lt: month }, status: { in: ['written', 'thin'] } }, select: { month: true, metrics: true },
   });
-  const a = await computeAnalytics(courseId, monthRange(month), now);
   const prevMonth = previousMonth(`${month}-01`);
   // The ledger is append-only, so a past month's money read now is what it was (the baseline's included) — for a
   // month it covers in full. A month before it is unknown money, never $0 (LEDGER_FIRST_FULL_MONTH).
   const ledgerOf = (m: string) => (ledgerCovers(m) ? ledgerMonth(courseId, tz, m, now) : Promise.resolve(null));
-  const prev = isFullMonth(course.firstWentLiveAt, prevMonth, tz) ? { month: prevMonth, a: await computeAnalytics(courseId, monthRange(prevMonth), now), ledger: await ledgerOf(prevMonth) } : null;
+  // Perf: this month and the month before are independent reads, so they go out together.
+  const prevFull = isFullMonth(course.firstWentLiveAt, prevMonth, tz);
+  const [a, prevA, prevLedger] = await Promise.all([
+    computeAnalytics(courseId, monthRange(month), now),
+    prevFull ? computeAnalytics(courseId, monthRange(prevMonth), now) : Promise.resolve(null),
+    prevFull ? ledgerOf(prevMonth) : Promise.resolve(null),
+  ]);
+  const prev = prevFull && prevA ? { month: prevMonth, a: prevA, ledger: prevLedger } : null;
   const baseline = baselineRow ? { month: baselineRow.month, headline: (baselineRow.metrics as { headline: Headline }).headline, ledger: await ledgerOf(baselineRow.month) } : null;
   const [ledger, ns] = await Promise.all([ledgerOf(month), noShowReport(courseId, monthRange(month), now)]);
   const nsFacts = ns ?? { totals: { bookings: 0, noShows: 0, ratePct: null, lostValueCents: 0, recoveredCents: 0, lateCancelLostValueCents: 0, lateCancelRecoveredCents: 0, lateCancelNetCents: 0, netCents: 0 }, lateCancels: { spots: 0, lostValueCents: 0, refilledSpots: 0, refilledCents: 0, feesCents: 0, netCents: 0 } };

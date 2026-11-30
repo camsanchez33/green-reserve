@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
-import { computeAnalytics } from '@/lib/analytics';
+import { computeDayMoney } from '@/lib/analytics';
 
 // DENSE-4b (Cam 2026-10-27, "yes to all four numbers"): the money half of the
-// tee sheet's day strip — Paid and Not paid yet for one day, from computeAnalytics
-// (collected course share). Not paid yet is lib/analytics' notPaid (STRESS-1110 #15) —
+// tee sheet's day strip — Paid and Not paid yet for one day, from computeAnalytics'
+// definitions (collected course share; computeDayMoney counts only these, from the same code). Not paid yet is lib/analytics' notPaid (STRESS-1110 #15) —
 // today or earlier, not paid, marked no-shows and refunded rounds aside — because on a sheet staff
 // read it as "still to collect" (Cam 2026-10-27: "if 0 of 3 have checked in then how
 // have none of them not paid"); lateGroups is the outstanding part. Players and
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   { const denied = requirePermission(session, 'money.payments'); if (denied) return denied; }
   const date = req.nextUrl.searchParams.get('date') ?? '';
   if (!DATE.test(date)) return NextResponse.json({ error: 'Pick a date.' }, { status: 400 });
-  const a = await computeAnalytics(session.courseId, { from: date, to: date });
+  const a = await computeDayMoney(session.courseId, { from: date, to: date });
   return NextResponse.json({
     date,
     paidCents: a.revenue.collectedCents, paidGroups: a.revenue.beyond.rounds,

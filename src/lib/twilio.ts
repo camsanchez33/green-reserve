@@ -1,5 +1,7 @@
 import { staffCodeText } from './sms-copy';
-import twilio from 'twilio';
+// Perf (cold start): the Twilio SDK (~3.5 MB bundled) loads on the first text sent, not with every route that
+// can send one (operator bookings and others). sendSms() and sendSmsOtp() stay the only senders.
+import type twilio from 'twilio';
 import { logSent, type SendMeta } from './sent-messages';
 import { hasSmsConsent, recordSmsConsent, type SmsScope } from './sms-consent';
 import { SMS_NO_CONSENT } from './sms-consent-copy';
@@ -11,8 +13,9 @@ export class SmsNoConsentError extends Error {
 }
 
 let _client: ReturnType<typeof twilio> | null = null;
-function getClient() {
+async function getClient() {
   if (!_client) {
+    const { default: twilio } = await import('twilio');
     const sid = process.env.TWILIO_ACCOUNT_SID;
     const token = process.env.TWILIO_AUTH_TOKEN;
     const from = process.env.TWILIO_FROM_NUMBER;
@@ -28,7 +31,7 @@ export async function sendSmsOtp(to: string, code: string) {
   const toMasked = to.slice(0, 3) + '…' + to.slice(-4);
   console.log('[twilio] sendSmsOtp — to:', toMasked, '| from:', from || 'MISSING');
   try {
-    const msg = await getClient().messages.create({
+    const msg = await (await getClient()).messages.create({
       to,
       from,
       body: staffCodeText(code),
@@ -95,7 +98,7 @@ export async function sendSms(to: string, body: string, meta: SendMeta & { conse
   // BRAIN-1b: every text lands in the send log (kind and ids, never the body).
   let msg;
   try {
-    msg = await getClient().messages.create({ to, from, body });
+    msg = await (await getClient()).messages.create({ to, from, body });
   } catch (err) {
     await logSent({ ...meta, channel: 'sms', to, status: 'failed', error: err instanceof Error ? err.message : String(err) });
     // 21610: the number replied STOP (Twilio blocks it) — record the opt-out so we stop asking.

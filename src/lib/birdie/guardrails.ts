@@ -3,7 +3,7 @@
 import { prisma } from '../prisma';
 import { rateLimit } from '../rate-limit';
 import { platformAllows, PLATFORM_PER_DAY as PERSONA_PER_DAY } from '../assistant/caps';
-import { assistantKeyPresent } from '../assistant/prompt';
+import { assistantKeyPresent } from '../assistant/switches';
 
 /** The cheap model for small one-shot drafts (lib/notice-draft). The chat assistant runs on lib/assistant/prompt's ASSISTANT_MODEL. */
 export const BIRDIE_MODEL = 'claude-haiku-4-5';

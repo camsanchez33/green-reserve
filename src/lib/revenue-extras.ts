@@ -13,7 +13,6 @@
 //    makes the difference and why (a refund made in Stripe directly, one side missing it,
 //    a different amount, or the same payment recorded on the next or previous day).
 import { prisma } from './prisma';
-import { stripe } from './stripe';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
 import { dayStart, dayOf, sumDay, describeMoves, type LedgerRow } from './ledger-view';
@@ -390,6 +389,9 @@ export async function stripeDayDetail(courseId: string, day: string): Promise<Da
 
   const theirs: Side[] = [];
   try {
+    // Perf (cold start): the Stripe SDK loads only when a day is checked against Stripe, not with every route
+    // that reads revenue (Analytics, Money, Birdie). Read-only; a failed load is a Stripe that couldn't be read.
+    const { stripe } = await import('./stripe');
     let n = 0;
     for await (const t of stripe.balanceTransactions.list(
       { created: { gte: Math.floor(from.getTime() / 1000), lt: Math.floor(to.getTime() / 1000) }, limit: 100, expand: ['data.source'] },

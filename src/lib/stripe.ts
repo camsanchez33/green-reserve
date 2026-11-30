@@ -10,17 +10,10 @@ export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_place
   apiVersion: '2024-06-20',
 });
 
-export const ACCESS_FEE_CENTS = 150; // $1.50 per player in cents
-/**
- * GreenReserve's fee on a membership-dues payment (Cam 2026-10-08: "1 percent fee
- * on membership, paid by golfers whatever that price may be"): 1% of the dues,
- * rounded to the cent, ADDED to what the member pays — never taken from the
- * course's dues. Replaces the flat 50¢ that used to come out of the course's side.
- */
-export const MEMBERSHIP_FEE_RATE = 0.01;
-export function membershipFeeCents(duesCents: number): number {
-  return duesCents > 0 ? Math.round(duesCents * MEMBERSHIP_FEE_RATE) : 0;
-}
+// Perf (cold start): the fee constants live in the client-safe lib/booking-fees, so a module that needs
+// only a number (every email, through email-golfer) no longer loads the Stripe SDK. Re-exported here so
+// every existing import keeps working; ACCESS_FEE_CENTS was the same 150 in both files and is now one.
+export { ACCESS_FEE_CENTS, MEMBERSHIP_FEE_RATE, membershipFeeCents } from './booking-fees';
 
 /**
  * Charges a card the platform saved (via SetupIntent on a platform Customer)

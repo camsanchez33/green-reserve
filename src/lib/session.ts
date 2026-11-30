@@ -45,7 +45,10 @@ const SEEN_EVERY_MS = 15 * 60 * 1000;
  * Awaited (a route's un-awaited write dies with the function) and never fatal:
  * a failed write must not sign anyone out.
  */
-export async function touchStaffSeen(courseId: string, now = new Date()) {
+export async function touchStaffSeen(courseId: string, now = new Date(), last?: Date | null) {
+  // Perf: the session read already has the stored time, so a request inside the 15 minutes sends
+  // no write at all (the conditional UPDATE below would have changed nothing). `undefined` = not read.
+  if (last && now.getTime() - last.getTime() < SEEN_EVERY_MS) return;
   try {
     // Raw SQL on purpose: Prisma's update would also bump Course.updatedAt,
     // which the sitemap and Admin → System read as "the course changed".
@@ -95,6 +98,50 @@ export async function liveOperatorSession(): Promise<DashboardSession | null> {
 }
 
 /**
+ * Perf (one round trip per request): the staff row, its role and its course's "staff seen" time in
+ * ONE query. The same fields Prisma's findUnique + courseRole include read (that was two queries), so
+ * every check below is unchanged; `courseRole` is null exactly when the row has no role (the FK
+ * restricts a deleted role). Exported for scripts/session-auth-db-test.ts, which pins it to Prisma's read.
+ */
+export async function staffAuthRow(staffId: string) {
+  const rows = await prisma.$queryRaw<{
+    active: boolean; removedAt: Date | null; sessionVersion: number; courseId: string; permissions: string[]; permissionsSetAt: Date | null;
+    lastActiveAt: Date | null; roleId: string | null; grantKeys: string[]; revokeKeys: string[];
+    roleRowId: string | null; roleCourseId: string | null; rolePermissions: string[] | null; staffLastSeenAt: Date | null;
+  }[]>`SELECT s."active", s."removedAt", s."sessionVersion", s."courseId", s."permissions", s."permissionsSetAt", s."lastActiveAt",
+      s."roleId", s."grantKeys", s."revokeKeys", r."id" AS "roleRowId", r."courseId" AS "roleCourseId", r."permissions" AS "rolePermissions",
+      c."staffLastSeenAt"
+    FROM "CourseStaff" s
+    LEFT JOIN "CourseRole" r ON r."id" = s."roleId"
+    LEFT JOIN "Course" c ON c."id" = s."courseId"
+    WHERE s."id" = ${staffId}
+    LIMIT 1`;
+  const r = rows[0];
+  if (!r) return null;
+  const { roleRowId, roleCourseId, rolePermissions, ...row } = r;
+  return { ...row, courseRole: roleRowId ? { courseId: roleCourseId as string, permissions: rolePermissions ?? [] } : null };
+}
+
+/**
+ * Perf: the operator's session version and their courses (oldest first, as the findUnique with
+ * `course: { orderBy: { createdAt: 'asc' } }` read them in two queries), with each course's
+ * "staff seen" time, in ONE query. `course` is empty for an operator with none. Pinned like staffAuthRow.
+ */
+export async function operatorAuthRow(operatorId: string) {
+  const rows = await prisma.$queryRaw<{ sessionVersion: number; id: string | null; staffLastSeenAt: Date | null }[]>`
+    SELECT o."sessionVersion", c."id", c."staffLastSeenAt"
+    FROM "CourseOperator" o
+    LEFT JOIN "Course" c ON c."operatorId" = o."id"
+    WHERE o."id" = ${operatorId}
+    ORDER BY c."createdAt" ASC`;
+  if (!rows.length) return null;
+  return {
+    sessionVersion: rows[0].sessionVersion,
+    course: rows.filter((r): r is typeof r & { id: string } => r.id !== null).map(r => ({ id: r.id, staffLastSeenAt: r.staffLastSeenAt })),
+  };
+}
+
+/**
  * Resolves the courseId for both operator and staff sessions.
  * Use this in all dashboard API routes instead of getOperatorSession() directly.
  *
@@ -116,17 +163,11 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
     // the admin session does.
     // Team (Cam 2026-11-17): the person's role is read with the row, so a role
     // or override change applies on their next request, like disable does.
-    const row = await prisma.courseStaff.findUnique({
-      where: { id: session.staffId },
-      select: {
-        active: true, removedAt: true, sessionVersion: true, courseId: true, permissions: true, permissionsSetAt: true, lastActiveAt: true,
-        roleId: true, grantKeys: true, revokeKeys: true, courseRole: { select: { courseId: true, permissions: true } },
-      },
-    });
+    const row = await staffAuthRow(session.staffId);
     if (!row || !row.active || row.removedAt) return null;
     // Team: disable, remove and a password reset bump the version, so older tokens die (pre-Team tokens count as 0).
     if ((session.sv ?? 0) !== row.sessionVersion) return null;
-    await touchStaffSeen(row.courseId);
+    await touchStaffSeen(row.courseId, new Date(), row.staffLastSeenAt);
     await touchPersonActive(session.staffId, row.lastActiveAt);
     return {
       courseId: row.courseId,
@@ -141,10 +182,7 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
   // SD-5 session versioning: a token minted before the last password change
   // or reset is dead, whatever its expiry. Tokens from before this shipped
   // carry no version and count as 0.
-  const operator = await prisma.courseOperator.findUnique({
-    where: { id: session.operatorId },
-    select: { sessionVersion: true, course: { select: { id: true }, orderBy: { createdAt: 'asc' } } },
-  });
+  const operator = await operatorAuthRow(session.operatorId);
   if (!operator) return null;
   if ((session.sv ?? 0) !== operator.sessionVersion) return null;
   const courses = operator.course;
@@ -157,7 +195,7 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
     if (active && courses.some(c => c.id === active)) courseId = active;
   }
 
-  await touchStaffSeen(courseId);
+  await touchStaffSeen(courseId, new Date(), courses.find(c => c.id === courseId)!.staffLastSeenAt);
   return {
     courseId,
     email: session.email,
