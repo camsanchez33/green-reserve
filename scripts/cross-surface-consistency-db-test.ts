@@ -122,6 +122,9 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
   const directory = await import('../src/app/api/admin/courses/directory/route');
   const adminBookings = await import('../src/app/api/admin/bookings/route');
   const adminGolfers = await import('../src/app/api/admin/golfers/route');
+  const txExport = await import('../src/app/api/admin/transactions/export/route');
+  const { runAskTool } = await import('../src/lib/admin-ask');
+  const { startOfDayKey } = await import('../src/lib/admin-day');
 
   const tz = 'America/New_York';
   const today = todayIn(tz);
@@ -141,7 +144,7 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
     } as any });
     const tt: Record<string, string> = {};
     const slots: [string, string, string][] = [
-      ['y-0700', yesterday, '07:00'], ['y-0710', yesterday, '07:10'], ['y-0720', yesterday, '07:20'],
+      ['y-0700', yesterday, '07:00'], ['y-0710', yesterday, '07:10'], ['y-0720', yesterday, '07:20'], ['y-0730', yesterday, '07:30'],
       // 00:01 today has always gone off (bar the first minute of the day); 23:58 never has.
       ['t-0001', today, '00:01'], ['t-2358', today, '23:58'],
       ['m-0800', tomorrow, '08:00'], ['m-0900', tomorrow, '09:00'], ['m-1000', tomorrow, '10:00'], ['m-1100', tomorrow, '11:00'], ['m-1200', tomorrow, '12:00'],
@@ -196,6 +199,10 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
     // Today: one time gone off (never checked in), one still ahead — the same golfer.
     ids[key].early = (await past('t-0001', 'tess', 'Tess Today', 1)).id;
     ids[key].late = (await past('t-2358', 'tess', 'Tess Today', 1)).id;
+    // Marked a no-show, then taken off the sheet (a waived cancel): a cancellation, never a no-show.
+    const cnx = await past('y-0730', 'cora', 'Cora Cancelled', 2);
+    await prisma.booking.update({ where: { id: cnx.id }, data: { noShowAt: new Date(Date.now() - 86400000), status: 'cancelled', cancelledAt: new Date() } });
+    ids[key].cora = cnx.id;
   }
   // Dues paid by card on R: GreenReserve's 1%.
   {
@@ -285,6 +292,34 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
   check('NS-DEF: admin Bookings\' No-shows is Nora alone', nsList.counts?.noshows === 1 && nsList.rows?.[0]?.id === ids.R.nora, nsList.counts);
   const missed = rv.problems?.missedCheckIn?.filter((m: any) => m.courseId === R.c.id).map((m: any) => m.bookingId) ?? [];
   check('NS-DEF: Revenue\'s missed check-ins are Una and Sid, never the marked no-show', missed.includes(ids.R.una) && missed.includes(ids.R.sid) && !missed.includes(ids.R.nora), missed);
+  const aCora = await ag('cora');
+  const cora = await rec('cora');
+  check('NS-DEF: a marked booking later cancelled is not a no-show anywhere (admin strip, course record, admin Bookings, Analytics)',
+    aCora?.trust?.noShows === 0 && aCora.bookings?.[0]?.noShow === false && cora.counts?.noShows === 0 && cora.bookings?.[0]?.state !== 'no_show'
+    && !nsList.rows?.some((r: any) => r.id === ids.R.cora) && anWeek.noShows?.count === 1, { aCora: aCora?.trust, cora: cora.counts });
+
+  // ── The transactions export: a paid-ahead round refunded on cancel nets to zero; a checked-in round once ──
+  {
+    const csv = (await (await txExport.GET(new NextRequest('http://localhost:3000/api/admin/transactions/export?period=month'))).text()).split('\n').slice(2);
+    const cells = (line: string) => { const out: string[] = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const ch = line[i]; if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+    const rowsFor = (id: string) => csv.map(cells).filter(c => c[16] === id);
+    const pat = rowsFor(ids.R.pat), olive = rowsFor(ids.R.olive);
+    const sum = (rs: string[][], col: number) => Math.round(rs.reduce((t, c) => t + Number(c[col]) * 100, 0));
+    check('export: Pat (paid ahead, refunded on cancel) has the charge and the refund, netting to zero, GreenReserve\'s part too',
+      pat.filter(c => c[1] === 'round_charge').length === 1 && pat.filter(c => c[1] === 'refund').length === 1 && sum(pat, 8) === 0 && sum(pat, 12) === 0, pat.map(c => [c[1], c[8], c[12]]));
+    check('export: a checked-in card round appears once, never twice', olive.filter(c => c[1] === 'round_charge').length === 1, olive.map(c => [c[1], c[8]]));
+  }
+
+  // ── Admin Ask's fees agree with Home (the ledger) ──
+  {
+    const ask = JSON.parse((await runAskTool('bookings_by_course', { from: yesterday, to: today }, 'manager')).content);
+    const askR = ask.courses?.find((c: any) => c.course === R.c.name);
+    const win = await prisma.moneyMove.findMany({ where: { courseId: R.c.id, platformFeeCents: { gt: 0 }, at: { gte: startOfDayKey(yesterday)!, lt: startOfDayKey(addDaysStr(today, 1))! } }, select: { direction: true, platformFeeCents: true } });
+    const cents = win.reduce((t, m) => t + (m.direction === 'out' ? -1 : 1) * m.platformFeeCents, 0);
+    check('Ask: a course\'s fees collected are the ledger\'s for those days (Home\'s definition)', Math.round(askR?.feesCollected * 100) === cents && cents > 0, { ask: askR?.feesCollected, cents });
+  }
+  check('day keys: month 00/13, day 00 and impossible days are refused; real ones, leap days included, are not',
+    ['2026-13-01', '2026-00-10', '2026-02-30', '2026-04-31', '2026-11-00', 'x'].every(k => startOfDayKey(k) === null) && !!startOfDayKey('2028-02-29') && !!startOfDayKey(today));
   check('NS-DEF: one shared helper (lib/no-show-def) behind every surface (source)',
     ['src/lib/analytics.ts', 'src/lib/analytics-page.ts', 'src/lib/golfer-record.ts', 'src/lib/money-problems.ts', 'src/app/api/admin/golfers/route.ts', 'src/app/api/admin/golfers/list.ts'].every(f => /from '(\.\/|@\/lib\/)no-show-def'/.test(read(f))));
 }

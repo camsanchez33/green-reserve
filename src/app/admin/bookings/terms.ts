@@ -47,6 +47,7 @@ export function payLine(p: PayInput): string {
     case 'hold': return `${usd(net)} hold taken; it is given back at check-in`;
     case 'declined': return `${usd(owed)} owed${p.declineReason ? ` · ${p.declineReason}` : ''}`;
     case 'cancelled_kept': return `${usd(net)} kept under the course's policy${back}`;
+    case 'cancelled_fee_ours': return `${usd(net)} GreenReserve booking fee kept; the course kept nothing${back}`;
     case 'cancelled': return p.paid.inCents > 0 ? `${usd(p.paid.inCents)} charged and given back` : 'Nothing charged';
     case 'no_show_paid': return `${usd(net)} charged to the card on file${back}`;
     case 'no_show': return 'Nothing charged';

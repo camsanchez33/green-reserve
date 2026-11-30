@@ -73,7 +73,7 @@ async function recentCounts(courseId: string, keys: string[], tz: string, months
   const all = history ?? [...new Map((await Promise.all(keys.map(k => historyOf(courseId, k)))).flat().map(b => [b.id, b])).values()];
   const rows = all.filter(b => b.createdAt.getTime() >= since || (b.cancelledAt?.getTime() ?? 0) >= since);
   const off = await calledOff(rows.filter(b => b.status === 'cancelled').map(b => b.id));
-  const noShows = rows.filter(b => b.noShowAt && b.noShowAt.getTime() >= since).length;
+  const noShows = rows.filter(b => isNoShow(b) && b.noShowAt!.getTime() >= since).length;
   const lateCancels = rows.filter(b => isLateCancel(b, teeTimeInstant(tz, b.teeTime.date, b.teeTime.time), off.has(b.id))).length;
   return { noShows, lateCancels };
 }

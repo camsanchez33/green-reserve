@@ -47,7 +47,7 @@ export type BookingFacts = {
 };
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
-export type PayKey = 'disputed' | 'declined' | 'cancelled_kept' | 'cancelled' | 'no_show_paid' | 'no_show' | 'paid_counter' | 'on_account'
+export type PayKey = 'disputed' | 'declined' | 'cancelled_kept' | 'cancelled_fee_ours' | 'cancelled' | 'no_show_paid' | 'no_show' | 'paid_counter' | 'on_account'
   | 'paid' | 'returned' | 'unrecorded' | 'nothing_due' | 'hold' | 'card_on_file' | 'pays_later';
 export type PayState = { key: PayKey; short: string; headline: string; tone: Tone };
 
@@ -58,9 +58,12 @@ export function payState(b: BookingFacts): PayState {
   if (b.failed) return { key: 'declined', short: 'Declined', headline: 'Not paid — the card was declined', tone: 'bad' };
   // "Fee kept" is the course's fee (the late fee or hold it kept); GreenReserve's booking fee charged with it is
   // the card's "Our service fee" line, and the card's Paid is everything that moved (ledger in less out).
-  if (b.status === 'cancelled') return net > 0
-    ? { key: 'cancelled_kept', short: 'Fee kept', headline: 'Cancelled — the course kept a fee', tone: 'warn' }
-    : { key: 'cancelled', short: 'Cancelled', headline: 'Cancelled — nothing kept', tone: 'neutral' };
+  // Only GreenReserve's booking fee kept (the course kept nothing): its own state, never "the course kept a fee".
+  if (b.status === 'cancelled') return net <= 0
+    ? { key: 'cancelled', short: 'Cancelled', headline: 'Cancelled — nothing kept', tone: 'neutral' }
+    : l.courseKeptCents > 0
+      ? { key: 'cancelled_kept', short: 'Fee kept', headline: 'Cancelled — the course kept a fee', tone: 'warn' }
+      : { key: 'cancelled_fee_ours', short: 'Booking fee kept', headline: "Cancelled — GreenReserve's booking fee kept", tone: 'neutral' };
   // A group that paid ahead (Collect payment) and was then marked a no-show: the money is the round, not a no-show fee.
   if (b.noShow && !b.checkedIn && !b.paidByCard) return net > 0
     ? { key: 'no_show_paid', short: 'No-show fee', headline: "Didn't play — no-show fee paid", tone: 'warn' }
@@ -89,7 +92,8 @@ export function payState(b: BookingFacts): PayState {
 export function rowAmount(b: BookingFacts, owedCents: number | null): number | null {
   if (b.disputed) return paidBeforeDispute(b.ledger);
   // A cancellation that kept a fee: the course's fee, as the course pages and Revenue's late fees show it.
-  if (b.status === 'cancelled' && b.ledger.inCents > 0 && netCents(b.ledger) > 0) return Math.max(0, b.ledger.courseKeptCents);
+  // Only our booking fee kept: that amount (what the golfer paid), never a $0.00 course fee.
+  if (b.status === 'cancelled' && b.ledger.inCents > 0 && netCents(b.ledger) > 0) return b.ledger.courseKeptCents > 0 ? b.ledger.courseKeptCents : netCents(b.ledger);
   if (b.ledger.inCents > 0) return netCents(b.ledger);
   // Nothing moved and it never played (cancelled, or a no-show not charged): no price, as on the card.
   return b.status === 'cancelled' || (b.noShow && !b.checkedIn) ? null : owedCents;

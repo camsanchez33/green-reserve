@@ -20,12 +20,17 @@ const declined = { ...base, failed: true };
 check('a declined card is not paid (bad), never checked in', payState(declined).key === 'declined' && payState(declined).tone === 'bad');
 check('a dispute outranks paid', payState({ ...base, status: 'completed', checkedIn: true, disputed: true, ledger: paidRound }).key === 'disputed');
 check('cancelled with nothing charged', payState({ ...base, status: 'cancelled' }).key === 'cancelled');
-check('cancelled with a fee kept', payState({ ...base, status: 'cancelled', ledger: sumLedger([{ direction: 'in', amountCents: 2650, platformFeeCents: 150 }]) }).key === 'cancelled_kept');
+check('cancelled with a fee kept (on the course\'s account)', payState({ ...base, status: 'cancelled', ledger: sumLedger([{ direction: 'in', amountCents: 2650, platformFeeCents: 150, account: 'course' }]) }).key === 'cancelled_kept');
 {
   // A late cancel: the course's $20 late fee on its account, GreenReserve's $3 booking fee charged with it on ours.
   const late = { ...base, status: 'cancelled', ledger: sumLedger([{ direction: 'in', amountCents: 2000, platformFeeCents: 0, what: 'late_fee', account: 'course' }, { direction: 'in', amountCents: 300, platformFeeCents: 300, what: 'booking_fee', account: 'platform' }]) };
   check('a late cancel\'s "Fee kept" is the course\'s fee ($20, as the course pages and Revenue show it), not $23', payState(late).key === 'cancelled_kept' && rowAmount(late, 10300) === 2000, rowAmount(late, 10300));
   check('…and our $3 booking fee is its own line (collected)', feeState({ ...late, accessFeeTotal: 300 }).key === 'collected' && feeState({ ...late, accessFeeTotal: 300 }).cents === 300);
+  // Only GreenReserve's booking fee kept (a refunded late fee, or a course with no late fee): its own state and amount.
+  const ours = { ...base, status: 'cancelled', ledger: sumLedger([{ direction: 'in', amountCents: 300, platformFeeCents: 300, what: 'booking_fee', account: 'platform' }]) };
+  check('only our booking fee kept: "Booking fee kept" at $3, never "the course kept a fee" at $0', payState(ours).key === 'cancelled_fee_ours' && !/course kept/.test(payState(ours).headline) && rowAmount(ours, 10300) === 300, { s: payState(ours), a: rowAmount(ours, 10300) });
+  const backed = { ...base, status: 'cancelled', ledger: sumLedger([{ direction: 'in', amountCents: 2000, platformFeeCents: 0, what: 'late_fee', account: 'course' }, { direction: 'out', amountCents: 2000, platformFeeCents: 0, what: 'late_fee', account: 'course' }, { direction: 'in', amountCents: 300, platformFeeCents: 300, what: 'booking_fee', account: 'platform' }]) };
+  check('…a late fee given back while our fee stands reads the same', payState(backed).key === 'cancelled_fee_ours' && rowAmount(backed, 10300) === 300, { s: payState(backed), a: rowAmount(backed, 10300) });
 }
 check('a no-show charged', payState({ ...base, noShow: true, ledger: sumLedger([{ direction: 'in', amountCents: 7950, platformFeeCents: 450 }]) }).key === 'no_show_paid');
 const charged = { direction: 'in', amountCents: 15700, platformFeeCents: 300, stripeId: 'pi_1' };

@@ -15,14 +15,15 @@ import { VIEWER_PLUS, SUPPORT_PLUS } from './admin-roles';
 import { FAILED_CHARGE_WHERE, openDisputes } from './money-problems';
 // TEST-2: Ask answers about real courses, as the pages it reads from do.
 import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
-import { dayKey } from './admin-day';
+import { dayKey, startOfDayKey } from './admin-day';
+import { platformFeesByCourse } from './platform-fees';
+import { addDaysStr } from './course-time';
 import { isNoShow } from './no-show-def';
 
 export type AskOutcome = { content: string; isError: boolean };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 400;
-const PAID = { paymentStatus: 'paid', roundPaymentIntentId: { not: '' } } as const;
 const dollars = (cents: number) => Math.round(cents) / 100;
 
 // Deterministic order and wording: the tool list is the front of the cached prefix.
@@ -34,7 +35,7 @@ export const ASK_TOOLS: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: 'bookings_by_course',
-    description: "Bookings per course for a date range of TEE TIMES (YYYY-MM-DD, inclusive): bookings, players, cancelled, no-shows, checked in, and GreenReserve fees collected on rounds paid in that range. Courses with no bookings in the range are listed with zeros, so 'which courses had no bookings' is answerable. Leave both dates out for the last 7 days. The fees are left out for a login without the Money area.",
+    description: "Bookings per course for a date range of TEE TIMES (YYYY-MM-DD, inclusive): bookings, players, cancelled, no-shows, checked in, and GreenReserve fees collected on those days (the money ledger, as Home and Revenue count them: every fee in, less refunds). Courses with no bookings in the range are listed with zeros, so 'which courses had no bookings' is answerable. Leave both dates out for the last 7 days. The fees are left out for a login without the Money area.",
     input_schema: {
       type: 'object',
       properties: {
@@ -101,13 +102,16 @@ export async function runAskTool(name: string, input: unknown, role: string, are
     if (!DATE.test(from) || !DATE.test(to) || from > to) return err('Dates must be YYYY-MM-DD with from on or before to.');
     if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > MAX_DAYS) return err(`Ask for ${MAX_DAYS} days or fewer.`);
     const inRange = { teeTime: { date: { gte: from, lte: to } } };
+    // GreenReserve's fees: Home's and Revenue's definition (lib/platform-fees, the ledger), over those platform days.
+    const feeFrom = startOfDayKey(from), feeTo = startOfDayKey(addDaysStr(to, 1));
     const [courses, rows] = await Promise.all([
       prisma.course.findMany({ where: { archivedAt: null, ...REAL_COURSE }, select: { id: true, name: true } }),
       prisma.booking.findMany({
         where: { ...inRange, ...ON_REAL_COURSE },
-        select: { courseId: true, players: true, status: true, noShowAt: true, checkedInAt: true, paymentStatus: true, roundPaymentIntentId: true, accessFeeTotal: true },
+        select: { courseId: true, players: true, status: true, noShowAt: true, checkedInAt: true },
       }),
     ]);
+    const fees = feeFrom && feeTo && inArea('money') ? await platformFeesByCourse(courses.map(c => c.id), feeFrom, feeTo) : new Map<string, number>();
     const by = new Map(courses.map(c => [c.id, { course: c.name, link: `/admin/courses/${c.id}`, bookings: 0, players: 0, cancelled: 0, noShows: 0, checkedIn: 0, feesCollected: 0 }]));
     for (const b of rows) {
       const r = by.get(b.courseId);
@@ -116,8 +120,8 @@ export async function runAskTool(name: string, input: unknown, role: string, are
       if (b.status === 'cancelled') r.cancelled++;
       if (isNoShow(b)) r.noShows++;
       if (b.checkedInAt) r.checkedIn++;
-      if (b.paymentStatus === PAID.paymentStatus && b.roundPaymentIntentId) r.feesCollected += b.accessFeeTotal;
     }
+    for (const [id, cents] of fees) { const r = by.get(id); if (r) r.feesCollected = cents; }
     // M10 / MONEY-VIEW-1 (Cam 2026-11-26): GreenReserve's fees only with the Money area; without it the field is left out.
     const seesFees = inArea('money');
     return ok({ from, to, courses: [...by.values()].map(({ feesCollected, ...r }) => (seesFees ? { ...r, feesCollected: dollars(feesCollected) } : r)).sort((a, b) => b.bookings - a.bookings) });

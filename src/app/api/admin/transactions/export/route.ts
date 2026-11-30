@@ -6,7 +6,7 @@ import { REVENUE_PERIODS, resolveRevenuePeriod, type RevenuePeriodKind } from '@
 
 // MP-6c: a transaction-level export for an accountant. One row per money
 // event across every course in the period: round charges (placed by
-// check-in), late-cancellation fees charged by the cron, and refunds (from
+// check-in, or by the ledger when paid ahead and never checked in), late-cancellation fees charged by the cron, and refunds (from
 // the PaymentEvent ledger). The per-course table's CSV is a summary; this is
 // the ledger. Manager+ — it carries golfer names.
 //
@@ -56,8 +56,17 @@ export async function GET(req: NextRequest) {
     course: { select: { name: true } }, teeTime: { select: { date: true, time: true } },
   } as const;
 
-  const [charges, lateFees, refunds] = await Promise.all([
+  const [charges, roundMoves, lateFees, refunds] = await Promise.all([
     prisma.booking.findMany({ where: { paymentStatus: { in: ['paid', 'refunded'] }, roundPaymentIntentId: { not: '' }, checkedInAt: win }, select: bookingSelect, orderBy: { checkedInAt: 'asc' } }),
+    // A round charged by card but never checked in (paid ahead — Collect payment, a pay link — then cancelled and
+    // refunded, or still to play): no check-in places it, so the ledger does (LEDGER-1, by when it moved). A round
+    // later checked in is the row above, never both. Without this a paid-ahead round refunded on cancel showed its
+    // refund and not its charge.
+    prisma.moneyMove.findMany({
+      where: { what: 'round', direction: 'in', method: { in: ['card', 'card_present'] }, stripeId: { not: null }, bookingId: { not: null }, at: win },
+      select: { at: true, amountCents: true, platformFeeCents: true, stripeId: true, bookingId: true },
+      orderBy: { at: 'asc' },
+    }),
     // A fee the ledger can't trace to a Stripe charge is not a transaction (Cam 2026-10-28: sample data stamps the time with no charge).
     prisma.booking.findMany({ where: { cancellationFeeChargedAt: win, cancellationFeeChargeId: { not: '' } }, select: bookingSelect, orderBy: { cancellationFeeChargedAt: 'asc' } }),
     prisma.paymentEvent.findMany({
@@ -67,12 +76,21 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
+  const aheadIds = [...new Set(roundMoves.map(m => m.bookingId as string))];
+  const ahead = new Map((aheadIds.length ? await prisma.booking.findMany({ where: { id: { in: aheadIds }, checkedInAt: null }, select: bookingSelect }) : []).map(b => [b.id, b]));
+  const chargedAhead = roundMoves.flatMap(m => { const b = ahead.get(m.bookingId as string); return b ? [{ ...m, booking: b }] : []; });
+
   type Row = { at: Date; kind: string; course: string; golfer: string; email: string; teeDate: string; teeTime: string; players: number; gross: number; green: number; cart: number; range: number; grFee: number; courseNet: number; stripeRef: string; note: string; bookingId: string };
   const rows: Row[] = [];
   for (const b of charges) {
     rows.push({ at: b.checkedInAt as Date, kind: 'round_charge', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
       // POS-1a: the round's charge also carried any pro-shop items (and their fee).
       gross: roundChargedTotal(b), green: b.greenFeeTotal, cart: b.cartFeeTotal, range: b.rangeBallsTotal, grFee: roundApplicationFeeCents(b), courseNet: roundChargedTotal(b) - roundApplicationFeeCents(b), stripeRef: b.roundPaymentIntentId, note: b.shopTotalCents > 0 ? `includes pro-shop items $${(b.shopTotalCents / 100).toFixed(2)}` : '', bookingId: b.id });
+  }
+  for (const m of chargedAhead) {
+    const b = m.booking;
+    rows.push({ at: m.at, kind: 'round_charge', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
+      gross: m.amountCents, green: b.greenFeeTotal, cart: b.cartFeeTotal, range: b.rangeBallsTotal, grFee: m.platformFeeCents, courseNet: m.amountCents - m.platformFeeCents, stripeRef: m.stripeId ?? '', note: 'paid before check-in', bookingId: b.id });
   }
   for (const b of lateFees) {
     rows.push({ at: b.cancellationFeeChargedAt as Date, kind: 'late_cancellation_fee', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
