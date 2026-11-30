@@ -94,7 +94,7 @@ async function main() {
   check('the round\'s charge adds the items\' fee once, the $1.50 per player apart', roundChargeCents({ totalAmount: 5300, shopTotalCents: 6600, shopFeeCents: 66, shopTaxCents: 0 }) === 5300 + 6600 + 66 && roundApplicationFeeCents({ accessFeeTotal: 300, shopFeeCents: 66 }) === 366);
   check('golfers see it named "GreenReserve service fee", never "processing fee"', SHOP_FEE_LABEL.startsWith('GreenReserve service fee') && !/processing/i.test(SHOP_FEE_LABEL));
   check(`a version names the fee from ${SHOP_FEE_FIRST_VERSION} on`, namesShopFee(SHOP_FEE_FIRST_VERSION) && namesShopFee('2027-03') && !namesShopFee('2026-11') && !namesShopFee('2026-10'));
-  check('a version that is not YYYY-MM never names it (text that sorts late, like "x-old")', !namesShopFee('x-old') && !namesShopFee('2026-12-bis') && !namesShopFee(''));
+  check('a version that is not YYYY-MM never names it (text that sorts late, like "x-old"; the Dec 1 agreement 2026-12-01)', !namesShopFee('x-old') && !namesShopFee('2026-12-bis') && !namesShopFee('') && !namesShopFee('2026-12-01'));
 
   // ── The new agreement version on disk ─────────────────────────────────────
   const v = SHOP_FEE_FIRST_VERSION;
@@ -103,7 +103,7 @@ async function main() {
   check(`${v} names the 1% shop fee in its fees section`, /1% of each card payment for pro-shop items/.test(doc.markdown), doc.markdown.slice(0, 200));
   check(`${v} asks courses that signed before to re-accept`, doc.reacceptRequired);
   check(`${v} is a draft until counsel reads it (legal/LEGAL_QUEUE.md) — never presented for signature`, doc.draft && !signableDocuments().some(d => d.document === 'operator_agreement' && d.version === v));
-  check('while it is a draft, the current (signable) version stays 2026-11', currentVersion('operator_agreement') === '2026-11' && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2026-11'));
+  check('while it is a draft, the current (signable) version stays 2026-12-01, which does not name the fee (LEGAL-PLAIN)', currentVersion('operator_agreement') === '2026-12-01' && !namesShopFee(currentVersion('operator_agreement')) && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2026-12-01'));
 
   // ── Against the database ──────────────────────────────────────────────────
   await cleanup();
@@ -112,8 +112,8 @@ async function main() {
   const oldCourse = await mk('old');
   const newCourse = await mk('new');
   const sign = (courseId: string, version: string, textHash: string) => prisma.agreementAcceptance.create({ data: { courseId, document: 'operator_agreement', version, textHash, signerName: 'Pat', signerTitle: 'GM', signerEmail: `${TAG}@test.local`, authorityAttested: true } });
-  // The old course signed v2026-11 (the version before the fee); the new one signed the version naming it.
-  await sign(oldCourse.id, '2026-11', loadDocument('operator_agreement', '2026-11').hash);
+  // The old course signed v2026-12-01 (the Dec 1 version, without the fee); the new one signed the version naming it.
+  await sign(oldCourse.id, '2026-12-01', loadDocument('operator_agreement', '2026-12-01').hash);
   await sign(newCourse.id, v, doc.hash);
 
   // This test publishes the fee version itself; it never touches a row it didn't make.

@@ -23,7 +23,9 @@ async function cleanup() {
 
 async function main() {
   const current = currentVersion('operator_agreement');
-  const older = '2026-08';
+  // LEGAL-PLAIN (Cam 2026-11-30): only 2026-12-01 is on disk. A course holding a row for a retired version (a test
+  // course the launch wipe missed, or any future bump) is the case this pins; its file need not exist.
+  const older = '2026-11';
   if (current === older) { console.log('no newer operator agreement on disk — nothing to test'); return; }
   await cleanup();
   // The window for the current version, as Admin → System → Publish leaves it.
@@ -38,8 +40,7 @@ async function main() {
     const op = await prisma.courseOperator.create({ data: { name: 'Resign', email: `${TAG}@test.local`, password: 'x' } });
     const course = await prisma.course.create({ data: { name: 'Resign Course', slug: `${TAG}-c`, operatorId: op.id, address: '1', city: 'X', state: 'CA', zipCode: '9', holes: 18, timezone: 'UTC' } });
     // Signed everything at the time: the older OA, the other documents at their current versions.
-    const old = loadDocument('operator_agreement', older);
-    await prisma.agreementAcceptance.create({ data: { courseId: course.id, document: 'operator_agreement', version: older, textHash: old.hash, signerName: 'A', signerTitle: 'O', signerEmail: 'a@x', authorityAttested: true } });
+    await prisma.agreementAcceptance.create({ data: { courseId: course.id, document: 'operator_agreement', version: older, textHash: 'retired-version-hash', signerName: 'A', signerTitle: 'O', signerEmail: 'a@x', authorityAttested: true } });
     for (const d of signableDocuments().filter(d => d.document !== 'operator_agreement')) {
       await prisma.agreementAcceptance.create({ data: { courseId: course.id, document: d.document, version: d.version, textHash: d.hash, signerName: 'A', signerTitle: 'O', signerEmail: 'a@x' } });
     }

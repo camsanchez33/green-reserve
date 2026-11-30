@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import { SUPPORT_EMAIL } from '@/lib/contact';
-import { termsNow, termsVersionLabel, CURRENT_TERMS_VERSION, SHOP_FEE_TERMS_VERSION } from '@/lib/terms';
-import { LegalPage, LegalSection, Summary, type TocItem } from '@/app/privacy/_legal/LegalPage';
+import { termsNow, effectiveLabel } from '@/lib/terms';
+import { LegalPage, LegalSection, type TocItem } from '@/app/privacy/_legal/LegalPage';
 
 // SHOP-FEE-1: the 1% shop fee is named here only once the Operator Agreement version naming it is in
 // effect. Rendered on every request, never cached, so the page shows the version bookings are stamped with now.
+// LEGAL-PLAIN (Cam 2026-11-30): one version, effective December 1, 2026; no summary and no list of past versions.
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
@@ -25,33 +26,19 @@ const TOC: TocItem[] = [
   { id: 'liability', n: '7', title: 'Limitation of liability' },
   { id: 'operators', n: '8', title: 'For course operators' },
   { id: 'law', n: '9', title: 'Governing law and disputes' },
-  { id: 'changes', title: 'Changes to these terms' },
   { id: 'contact', title: 'Contact' },
 ];
 
 export default async function TermsOfServicePage() {
   // The same termsNow() that stamps bookings (termsVersionNow), on every request: the page and the record use one
   // rule, one cached instant and the clock, so they agree except for a request in flight at the moment it flips.
-  const { version, updated } = await termsNow();
-  const shopFee = version === SHOP_FEE_TERMS_VERSION;
-  // The summary line about the shop fee appears only once that fee is in effect (SHOP-FEE-1).
-  const summary = [
-                  'GreenReserve is a booking platform run by GreenReserve LLC, not a golf course. Each course sets its own prices, policies and rules (section 1).',
-                  'Online bookings carry a $1.50 per-player GreenReserve booking fee, charged when you pay for your round. Nothing is charged when you book (section 2).',
-                  ...(shopFee ? ['Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none (section 2).'] : []),
-                  'A card is saved only when the course has a late-cancellation or no-show fee. Saving it authorizes the charges in section 3.',
-                  'A booking not checked in or paid by the end of its day is a no-show, charged at midnight the course’s no-show fee plus GreenReserve’s $1.50 per-player booking fee, and refunded if marked in error (section 4).',
-                  'You can reply STOP to any text from us (section 6).',
-                  'Our liability is capped at the fees you have paid us in the twelve months before a claim (section 7).',
-                  'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
-                ];
+  const { effective, shopFee } = await termsNow();
   return (
-    <LegalPage current="/terms" title="Terms of Service" version={termsVersionLabel(version, updated)} toc={TOC}
-      summary={<Summary lines={summary} note="A plain-English summary, for orientation only. The numbered sections below are the terms that actually apply." />}>
+    <LegalPage title="Terms of Service" effective={effectiveLabel(effective)} toc={TOC}>
               <LegalSection id="service" n="1" title="The service">
                 <p>
-                  GreenReserve is an online tee sheet and booking platform operated by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>
-                  (&ldquo;GreenReserve&rdquo;, &ldquo;we&rdquo;). It lets golfers book tee times at participating golf courses.
+                  GreenReserve is an online tee sheet and booking platform operated by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>{' '}
+                  (&ldquo;GreenReserve&rdquo;, &ldquo;we&rdquo;). It lets golfers book tee times at participating golf courses.{' '}
                   <strong className="text-ink">GreenReserve is a platform, not a golf course operator</strong>: each course is run by its own staff, who set
                   its prices, policies and rules, which you agree to follow when you book. Your payments for green fees, carts and
                   anything else the course sells go to the course.
@@ -69,7 +56,7 @@ export default async function TermsOfServicePage() {
                 </p>
                 <p>
                   Items the course&apos;s staff add to your round from its pro shop are priced by the course and are added to the
-                  same payment as your round. Where a course collects membership dues through GreenReserve, a <strong className="text-ink">GreenReserve fee of 1% of the dues and any initiation fee</strong>
+                  same payment as your round. Where a course collects membership dues through GreenReserve, a <strong className="text-ink">GreenReserve fee of 1% of the dues and any initiation fee</strong>{' '}
                   is added to what the member pays.{shopFee && <> When you pay for pro-shop items by card (on a pay link, on the course&apos;s card reader, or with your round), a <strong className="text-ink">GreenReserve service fee of 1% of the items</strong>, before sales tax, is added and shown before you pay. It is never charged on the round itself, and items paid in cash, at the counter or on a member&apos;s account carry no GreenReserve fee. If a walk-up card payment for items is refunded, or the whole payment for your round is refunded, the fee is refunded in the same proportion.</>} GreenReserve charges courses no setup fee, no monthly fee and no commission on their green fees. Card
                   processing fees apply under the course&apos;s own Stripe account.
                 </p>
@@ -156,49 +143,6 @@ export default async function TermsOfServicePage() {
                 </p>
               </LegalSection>
               {/* <!-- NOTE: Drafted to match the product (2026-10-19) without a lawyer's review — Cam 2026-10-19 chose to launch on this draft. Text-message consent and the card-on-file authorization most need counsel. --> */}
-
-              <LegalSection id="changes" title="Changes to these terms">
-                {shopFee && <p className="text-sm mb-2">
-                  <strong className="text-ink">v{SHOP_FEE_TERMS_VERSION} (current):</strong> a GreenReserve service fee of 1% on pro-shop items paid by card;
-                  none on cash, at the counter or on a member&apos;s account.
-                </p>}
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v{CURRENT_TERMS_VERSION}{shopFee ? '' : ' (current)'}:</strong> a booking not cancelled, checked in or paid by the end of its
-                  day (midnight at the course) counts as a no-show and, if the course charges for no-shows, is charged at midnight the no-show fee shown
-                  when you booked (less a cutoff hold already charged) plus GreenReserve&apos;s booking fee of $1.50 per player; rounds the course calls off,
-                  days it closes and rounds on a member&apos;s account are never marked a no-show at the end of the day.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-29:</strong> booking or signing up for an event (not creating an
-                  account) is what agrees to booking emails; texts come from your course via GreenReserve, and tee-time alert texts,
-                  1 per date you picked, go only to those who agree to them; golfers and members are no longer texted sign-in codes; courses pay no setup
-                  fee, no monthly fee and no commission on their green fees.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-05:</strong> the text-message section is headed SMS Terms and says we
-                  don’t sell or share text-message opt-in data or personal information for marketing (Twilio carrier registration).
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-02:</strong> texts are sent only to numbers that agreed — an unticked box
-                  when you book or sign up, or a spoken yes to course staff — at up to 4 messages per booking.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-10-19:</strong> names GreenReserve LLC and moves governing law to New York;
-                  describes when fees are charged (nothing at booking; a card only when a course has a late or no-show fee); authorizes
-                  the cutoff hold, late-cancellation and no-show charges and the separate booking fee; no fee on cash paid at the counter;
-                  pro-shop items; the 1% membership fee covers initiation fees; text-message terms with STOP and HELP.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-10-08:</strong> the fee on membership-dues payments became 1% of the dues, added to what the member pays.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-09-29:</strong> the booking fee charged on its own on a no-show or a counter payment.
-                </p>
-                <p className="text-sm">
-                  <strong className="text-ink">v2026-08:</strong> card-authorization language for late-cancellation fees, communications
-                  consent, governing law and arbitration; course-operator terms moved to the Operator Agreement.
-                </p>
-              </LegalSection>
 
               <LegalSection id="contact" title="Contact">
                 <p>

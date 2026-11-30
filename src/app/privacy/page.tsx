@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { previewFor } from '@/lib/seo';
 import { SUPPORT_EMAIL } from '@/lib/contact';
-import { LegalPage, LegalSection, LegalSub, Summary, type TocItem } from './_legal/LegalPage';
+import { LegalPage, LegalSection, LegalSub, type TocItem } from './_legal/LegalPage';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
@@ -20,23 +20,13 @@ const TOC: TocItem[] = [
   { id: 'keeping', n: '7', title: 'Keeping your data' },
   { id: 'rights', n: '8', title: 'Your rights' },
   { id: 'operators', n: '9', title: 'For course operators' },
-  { id: 'changes', title: 'Changes to this policy' },
   { id: 'contact', title: 'Contact' },
 ];
 
-const SUMMARY = [
-                  'GreenReserve LLC, a New York company, runs GreenReserve. We collect what we need to run your bookings (section 1).',
-                  'A card is saved only when the course has a late-cancellation or no-show fee, and it is stored by Stripe. We never see your full card number (section 5).',
-                  'Your booking goes to the course you booked, and to the service providers listed in section 4 that run the platform. We do not sell your data.',
-                  'Booking messages are not marketing. Reply STOP to stop texts (section 3).',
-                  'We use only sign-in cookies, and no advertising trackers (section 6).',
-                  'You can ask for a copy of your data, or ask us to delete it, by email (section 8).',
-                ];
-
+// LEGAL-PLAIN (Cam 2026-11-30): one version, effective December 1, 2026; no summary and no list of past versions.
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage current="/privacy" title="Privacy Policy" version="Version v2026-11-29 — last updated November 29, 2026" toc={TOC}
-      summary={<Summary lines={SUMMARY} note="A plain-English summary, for orientation only. The numbered sections below are the policy that actually applies." />}>
+    <LegalPage title="Privacy Policy" effective="Effective December 1, 2026" toc={TOC}>
               <LegalSection id="collect" n="1" title="What we collect">
                 <p>
                   GreenReserve is run by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>. When you book a tee time,
@@ -62,7 +52,7 @@ export default function PrivacyPolicyPage() {
                   Texts come from your course via GreenReserve. Booking texts are about your own bookings, up to 4 messages per booking.
                   If you ask to hear when a tee time opens and agree to texts for that, you get alert texts, up to 1 per date you picked, plus one text confirming you signed up.
                   We do not text golfers or members a sign-in code.
-                  These are not marketing. <strong className="text-ink">We never send marketing texts without your separate, explicit opt-in.</strong>
+                  These are not marketing. <strong className="text-ink">We never send marketing texts without your separate, explicit opt-in.</strong>{' '}
                   Reply STOP to any text to stop texts, or HELP for help. Message and data rates may apply.
                 </p>
                 <p className="mt-2">
@@ -157,27 +147,6 @@ export default function PrivacyPolicyPage() {
                 </div>
               </LegalSection>
               {/* <!-- NOTE: Drafted to match the product (2026-10-19) without a lawyer's review — Cam 2026-10-19 chose to launch on this draft. State privacy laws (CCPA/CPRA, NY SHIELD, NJ) and the AI-processing disclosure need counsel. --> */}
-
-              <LegalSection id="changes" title="Changes to this policy">
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-29 (current):</strong> no GreenReserve golfer accounts; members log in on their
-                  course&apos;s booking page with a code sent by email; the member sign-in lasts 7 days; describes tee-time alert texts
-                  and that texts come from your course via GreenReserve.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-11-02:</strong> texts only with your agreement, and the record we keep of it;
-                  up to 4 messages per booking.
-                </p>
-                <p className="text-sm mb-2">
-                  <strong className="text-ink">v2026-10-19:</strong> names GreenReserve LLC (New York); lists the service providers
-                  that process data, including the AI assistant; adds phone sign-in, pay pages, pro-shop items, cookies, keeping data and
-                  the text-message STOP and HELP terms; says what signing the Operator Agreement records.
-                </p>
-                <p className="text-sm">
-                  <strong className="text-ink">v2026-08:</strong> added a communications-consent section, the
-                  white-label promise in writing, and a cross-reference to the Operator Agreement.
-                </p>
-              </LegalSection>
 
               <LegalSection id="contact" title="Contact">
                 <p>

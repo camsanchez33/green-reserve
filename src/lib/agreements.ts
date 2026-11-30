@@ -25,7 +25,6 @@ export type DocumentMeta = {
   effectiveAt: string;
   reacceptRequired: boolean;
   title: string;
-  summary: string[];
   /** AG-2: a draft is never presented for signature. Front matter `draft: true`,
    *  or the COUNSEL "not reviewed" marker in the body (AG-1's drafts carry that
    *  comment rather than a front-matter flag, and their hashes are seeded). */
@@ -74,7 +73,8 @@ function filePath(document: AgreementDocument, version: string) {
   return path.join(ROOT, DOCUMENT_DIR[document], `${version}.md`);
 }
 
-/** All versions on disk for a document, newest first (versions sort lexically: YYYY-MM). */
+/** All versions on disk for a document, newest first. Versions sort lexically: LEGAL-PLAIN (Cam 2026-11-30) made
+ *  each document one version, 2026-12-01 (YYYY-MM-DD); older files were YYYY-MM. 2026-12-01 sorts after 2026-12. */
 export function listVersions(document: AgreementDocument): string[] {
   const dir = path.join(ROOT, DOCUMENT_DIR[document]);
   if (!fs.existsSync(dir)) return [];
@@ -112,7 +112,6 @@ export function loadDocument(document: AgreementDocument, version: string = curr
     effectiveAt: String(meta.effectiveAt ?? ''),
     reacceptRequired: meta.reacceptRequired === true,
     title: String(meta.title ?? document),
-    summary: Array.isArray(meta.summary) ? (meta.summary as string[]) : [],
     draft: meta.draft === true || /<!--[^>]*COUNSEL:[^>]*not reviewed/i.test(body),
     counselReviewed: typeof meta.counselReviewed === 'string' ? meta.counselReviewed : '',
     counselWaived: typeof meta.counselWaived === 'string' ? meta.counselWaived : '',

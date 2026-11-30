@@ -2,7 +2,12 @@
 // honest record of which version the golfer actually agreed to.
 // LEGAL PAGES V2 (RUN_QUEUE) — /terms rewritten with card-authorization
 // language, communications consent, and governing law/arbitration.
-export const CURRENT_TERMS_VERSION = '2026-11-30'; // NS-MIDNIGHT (Cam 2026-11-30): a group not checked in or paid by the end of its day is a no-show
+// LEGAL-PLAIN (Cam 2026-11-30): one version of /terms, effective December 1, 2026, the day GreenReserve starts
+// (no live course and no real golfer before it; every earlier booking is test data cleared by the launch wipe).
+// The page lists no earlier versions. The text is the v2026-11-30 text unchanged; only the label and date moved.
+export const CURRENT_TERMS_VERSION = '2026-12-01';
+/** The day CURRENT_TERMS_VERSION took effect (noon UTC, so it is December 1 in every US time zone). */
+export const CURRENT_TERMS_EFFECTIVE = new Date('2026-12-01T12:00:00Z');
 
 /**
  * NS-MIDNIGHT (Cam 2026-11-30: "at midnight at the end of the day anyone who has not checked in or paid for that day
@@ -12,7 +17,7 @@ export const CURRENT_TERMS_VERSION = '2026-11-30'; // NS-MIDNIGHT (Cam 2026-11-3
  * no new column is needed, and a booking made under an older version keeps its old terms exactly.
  * Versions are YYYY-MM-DD (older ones YYYY-MM), so a string comparison orders them.
  */
-export const NO_SHOW_DAY_END_TERMS_VERSION = '2026-11-30';
+export const NO_SHOW_DAY_END_TERMS_VERSION = '2026-11-30'; // LEGAL-PLAIN: the single Dec 1 version (2026-12-01) sorts after it, so it is covered
 /** Whether a booking's recorded terms carry the end-of-day no-show rule. Client-safe, pure. */
 export const agreedToDayEndNoShow = (termsVersion: string | null | undefined): boolean =>
   !!termsVersion && termsVersion >= NO_SHOW_DAY_END_TERMS_VERSION;
@@ -21,21 +26,24 @@ export const agreedToDayEndNoShow = (termsVersion: string | null | undefined): b
  * SHOP-FEE-1 (Cam 2026-11-16): /terms names the 1% service fee on card pro-shop items only once the
  * Operator Agreement version naming it is in effect (lib/shop-fee.ts shopFeeVersionLive). From then on a
  * golfer agrees to this version; until then to CURRENT_TERMS_VERSION. Stamp bookings with termsVersionNow().
- * It is CURRENT_TERMS_VERSION plus the fee, so it sorts after it: 2026-12-01, the first day the Operator Agreement
- * version naming the fee (SHOP_FEE_FIRST_VERSION '2026-12') can be in effect. Was '2026-11-16', never live.
+ * It is CURRENT_TERMS_VERSION plus the fee, so it sorts after it (and after NO_SHOW_DAY_END_TERMS_VERSION).
+ * LEGAL-PLAIN (2026-11-30): it was '2026-12-01', which is now the single current version, so it became
+ * '2026-12-01-shop-fee'. Never live: the fee needs the Operator Agreement draft relabelled and published first
+ * (docs/DECISIONS.md LEGAL-PLAIN). Give it the real date when that happens.
  */
-export const SHOP_FEE_TERMS_VERSION = '2026-12-01';
+export const SHOP_FEE_TERMS_VERSION = '2026-12-01-shop-fee';
 
 /**
- * The /terms version a golfer is shown right now, and the day it took effect (for the page's "last updated").
- * The shop-fee version's day is when the Operator Agreement version naming the fee took effect. Never throws.
+ * The /terms version a golfer is shown right now, the day it took effect (the page's "Effective" line), and
+ * whether it names the shop fee. The shop-fee version's day is when the Operator Agreement version naming the
+ * fee took effect. Never throws.
  */
-export async function termsNow(now: Date = new Date()): Promise<{ version: string; updated: Date }> {
+export async function termsNow(now: Date = new Date()): Promise<{ version: string; effective: Date; shopFee: boolean }> {
   const { shopFeeLiveSince } = await import('./shop-fee');
   let since: Date | null = null;
   try { since = await shopFeeLiveSince(); } catch { since = null; }
-  if (since && since.getTime() <= now.getTime()) return { version: SHOP_FEE_TERMS_VERSION, updated: since };
-  return { version: CURRENT_TERMS_VERSION, updated: new Date(`${CURRENT_TERMS_VERSION}T12:00:00Z`) };
+  if (since && since.getTime() <= now.getTime()) return { version: SHOP_FEE_TERMS_VERSION, effective: since, shopFee: true };
+  return { version: CURRENT_TERMS_VERSION, effective: CURRENT_TERMS_EFFECTIVE, shopFee: false };
 }
 
 /** The /terms version a golfer agrees to right now; stamp bookings and consents with it. Never throws. */
@@ -43,11 +51,12 @@ export async function termsVersionNow(): Promise<string> {
   return (await termsNow()).version;
 }
 
-/** The /terms header: 'Version v2026-11-29 — last updated November 29, 2026' (the day in New York). */
-export function termsVersionLabel(version: string, updated: Date): string {
-  const day = updated.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });
-  return `Version v${version} — last updated ${day}`;
+/** A legal page's date line: 'Effective December 1, 2026' (the day in New York). LEGAL-PLAIN: the only version line. */
+export function effectiveLabel(effective: Date): string {
+  const day = effective.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });
+  return `Effective ${day}`;
 }
+// prior: '2026-11-30'; // NS-MIDNIGHT (Cam 2026-11-30): a group not checked in or paid by the end of its day is a no-show
 // prior: '2026-11-29'; // Privacy and Terms v2026-11-29: no golfer accounts, member codes by email, alert texts (Cam 2026-11-29)
 // prior: '2026-11-05'; // A2P: an 'SMS Terms' heading + no selling/sharing opt-in data (Twilio carrier review)
 // prior: '2026-11-02'; // SMS-1: texts only with a separate opt-in, up to 4 per booking
