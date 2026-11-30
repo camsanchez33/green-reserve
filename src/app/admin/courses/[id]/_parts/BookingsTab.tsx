@@ -6,7 +6,9 @@
 
 import { formatDate as fmtDate, formatMoney as fmtMoney, formatTeeTime as fmtTime } from '@/lib/format';
 import { lastBookingLabel, periodDelta } from '@/lib/course-metrics';
+import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
+import { StatusDot } from '@/components/ui/StatusDot';
 import { useCourse } from './context';
 
 const share = (online: number, counter: number) => online + counter === 0 ? null : Math.round((online / (online + counter)) * 100);
@@ -14,6 +16,8 @@ const fmtWeek = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en
 
 export function BookingsTab() {
   const { detail } = useCourse();
+  // Admin Bookings needs the Money area; the route sends money as null without it.
+  const seesBookings = detail.money !== null && detail.money !== undefined;
   const weeks = detail.weeks;
   const online = weeks.reduce((n, w) => n + w.online, 0);
   const counter = weeks.reduce((n, w) => n + w.counter, 0);
@@ -64,21 +68,28 @@ export function BookingsTab() {
         <h2 className="text-[15px] font-semibold text-ink mb-2">Recent bookings</h2>
         {detail.recentBookings.length === 0 ? (
           <Card className="px-5 py-8 text-center text-sm text-ink-muted">
-            {detail.totalBookings === 0 ? 'No bookings yet for this course.' : 'No bookings in the last 30 days.'}
+            {detail.totalBookings === 0 ? 'No bookings yet for this course.' : 'None in the last 30 days.'}
           </Card>
         ) : (
           <Card className="divide-y divide-line-soft">
-            {detail.recentBookings.map(b => (
-              <div key={b.id} className="flex items-center gap-4 px-5 py-3">
-                <div className="flex-1 min-w-0">
-                  <div className="font-medium text-ink text-sm">{b.golferName}</div>
-                  <div className="text-xs text-ink-muted">
-                    {fmtDate(b.teeTime.date)} at {fmtTime(b.teeTime.time)} · {b.players} player{b.players !== 1 ? 's' : ''}
+            {detail.recentBookings.map(b => {
+              const row = (
+                <>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-ink text-sm">{b.golferName}</div>
+                    <div className="text-xs text-ink-muted">
+                      {fmtDate(b.teeTime.date)} at {fmtTime(b.teeTime.time)} · {b.players} player{b.players !== 1 ? 's' : ''}
+                    </div>
                   </div>
-                </div>
-                <div className="text-sm text-ink tabular-nums">{fmtMoney(b.totalAmount / 100)}</div>
-              </div>
-            ))}
+                  {b.status === 'cancelled' && <StatusDot status="neutral" label="Cancelled" />}
+                  <div className={'text-sm tabular-nums ' + (b.status === 'cancelled' ? 'text-ink-muted line-through' : 'text-ink')}>{fmtMoney(b.totalAmount / 100)}</div>
+                </>
+              );
+              // Admin Bookings (Money area) opens the booking at ?id= — its own record of what moved.
+              return seesBookings
+                ? <Link key={b.id} href={`/admin/bookings?id=${encodeURIComponent(b.id)}`} className="flex items-center gap-4 px-5 py-3 hover:bg-paper">{row}</Link>
+                : <div key={b.id} className="flex items-center gap-4 px-5 py-3">{row}</div>;
+            })}
           </Card>
         )}
         <p className="mt-2 text-[12px] text-ink-muted">{detail.totalBookings} booking{detail.totalBookings === 1 ? '' : 's'} all time.</p>

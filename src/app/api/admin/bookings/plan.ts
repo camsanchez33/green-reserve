@@ -8,9 +8,11 @@
 
 /** The ledger rows of one booking, summed. A dispute's money (the webhook mirrors it with a stripeId ending
  *  ":withdrawn" / ":reinstated") is kept apart from refunds, so a disputed charge still reads as what was paid. */
-export type LedgerSum = { inCents: number; outCents: number; feeInCents: number; feeOutCents: number; disputeOutCents: number; disputeInCents: number; holdCents: number };
-export const EMPTY_LEDGER: LedgerSum = { inCents: 0, outCents: 0, feeInCents: 0, feeOutCents: 0, disputeOutCents: 0, disputeInCents: 0, holdCents: 0 };
-export type LedgerRow = { direction: string; amountCents: number; platformFeeCents: number; stripeId?: string | null; what?: string };
+/** courseKeptCents: the course's own part of what moved (rows on the course's account, less GreenReserve's fee on
+ *  them) — what a cancelled booking's "Fee kept" shows, the course's fee, as the course pages and Revenue show it. */
+export type LedgerSum = { inCents: number; outCents: number; feeInCents: number; feeOutCents: number; disputeOutCents: number; disputeInCents: number; holdCents: number; courseKeptCents: number };
+export const EMPTY_LEDGER: LedgerSum = { inCents: 0, outCents: 0, feeInCents: 0, feeOutCents: 0, disputeOutCents: 0, disputeInCents: 0, holdCents: 0, courseKeptCents: 0 };
+export type LedgerRow = { direction: string; amountCents: number; platformFeeCents: number; stripeId?: string | null; what?: string; account?: string };
 export const isDisputeRow = (m: { stripeId?: string | null }) => !!m.stripeId && /:(withdrawn|reinstated)$/.test(m.stripeId);
 export function sumLedger(moves: LedgerRow[]): LedgerSum {
   const s = { ...EMPTY_LEDGER };
@@ -18,6 +20,7 @@ export function sumLedger(moves: LedgerRow[]): LedgerSum {
     const dispute = isDisputeRow(m);
     const sign = m.direction === 'out' ? -1 : 1;
     if (m.what === 'hold' && !dispute) s.holdCents += sign * m.amountCents;
+    if (m.account === 'course') s.courseKeptCents += sign * (m.amountCents - m.platformFeeCents);
     if (m.direction === 'out') { s.outCents += m.amountCents; s.feeOutCents += m.platformFeeCents; if (dispute) s.disputeOutCents += m.amountCents; }
     else { s.inCents += m.amountCents; s.feeInCents += m.platformFeeCents; if (dispute) s.disputeInCents += m.amountCents; }
   }
@@ -44,7 +47,7 @@ export type BookingFacts = {
 };
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
-export type PayKey = 'disputed' | 'declined' | 'cancelled_kept' | 'cancelled' | 'no_show_paid' | 'no_show' | 'paid_counter' | 'on_account'
+export type PayKey = 'disputed' | 'declined' | 'cancelled_kept' | 'cancelled_fee_ours' | 'cancelled' | 'no_show_paid' | 'no_show' | 'paid_counter' | 'on_account'
   | 'paid' | 'returned' | 'unrecorded' | 'nothing_due' | 'hold' | 'card_on_file' | 'pays_later';
 export type PayState = { key: PayKey; short: string; headline: string; tone: Tone };
 
@@ -53,9 +56,14 @@ export function payState(b: BookingFacts): PayState {
   const l = b.ledger, net = netCents(l);
   if (b.disputed) return { key: 'disputed', short: 'Disputed', headline: 'Paid, now disputed', tone: 'bad' };
   if (b.failed) return { key: 'declined', short: 'Declined', headline: 'Not paid — the card was declined', tone: 'bad' };
-  if (b.status === 'cancelled') return net > 0
-    ? { key: 'cancelled_kept', short: 'Fee kept', headline: 'Cancelled — a fee was kept', tone: 'warn' }
-    : { key: 'cancelled', short: 'Cancelled', headline: 'Cancelled — nothing kept', tone: 'neutral' };
+  // "Fee kept" is the course's fee (the late fee or hold it kept); GreenReserve's booking fee charged with it is
+  // the card's "Our service fee" line, and the card's Paid is everything that moved (ledger in less out).
+  // Only GreenReserve's booking fee kept (the course kept nothing): its own state, never "the course kept a fee".
+  if (b.status === 'cancelled') return net <= 0
+    ? { key: 'cancelled', short: 'Cancelled', headline: 'Cancelled — nothing kept', tone: 'neutral' }
+    : l.courseKeptCents > 0
+      ? { key: 'cancelled_kept', short: 'Fee kept', headline: 'Cancelled — the course kept a fee', tone: 'warn' }
+      : { key: 'cancelled_fee_ours', short: 'Booking fee kept', headline: "Cancelled — GreenReserve's booking fee kept", tone: 'neutral' };
   // A group that paid ahead (Collect payment) and was then marked a no-show: the money is the round, not a no-show fee.
   if (b.noShow && !b.checkedIn && !b.paidByCard) return net > 0
     ? { key: 'no_show_paid', short: 'No-show fee', headline: "Didn't play — no-show fee paid", tone: 'warn' }
@@ -83,6 +91,9 @@ export function payState(b: BookingFacts): PayState {
 /** The amount a row shows: what moved once anything moved (a dispute: what was paid before it), else what's owed. */
 export function rowAmount(b: BookingFacts, owedCents: number | null): number | null {
   if (b.disputed) return paidBeforeDispute(b.ledger);
+  // A cancellation that kept a fee: the course's fee, as the course pages and Revenue's late fees show it.
+  // Only our booking fee kept: that amount (what the golfer paid), never a $0.00 course fee.
+  if (b.status === 'cancelled' && b.ledger.inCents > 0 && netCents(b.ledger) > 0) return b.ledger.courseKeptCents > 0 ? b.ledger.courseKeptCents : netCents(b.ledger);
   if (b.ledger.inCents > 0) return netCents(b.ledger);
   // Nothing moved and it never played (cancelled, or a no-show not charged): no price, as on the card.
   return b.status === 'cancelled' || (b.noShow && !b.checkedIn) ? null : owedCents;

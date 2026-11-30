@@ -5,6 +5,8 @@ import { centsToDollarsOr0 } from '@/lib/money';
 import { resolveAdminSession, requireRole, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
 import { roundChargedTotal, roundApplicationFeeCents } from '@/lib/shop';
 import { ciContains } from '@/lib/like-exact';
+import { startOfDayKey } from '@/lib/admin-day';
+import { addDaysStr, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 
 const PAGE_SIZE = 50;
 // MP-10: two sources merged by date, each
@@ -37,11 +39,15 @@ export async function GET(req: NextRequest) {
   const toStr = searchParams.get('to') || '';
   const search = (searchParams.get('search') || '').trim();
 
-  const fromDate = fromStr ? new Date(fromStr + 'T00:00:00.000Z') : undefined;
-  const toDate = toStr ? new Date(toStr + 'T23:59:59.999Z') : undefined;
+  // The days picked are the course's own days (its timezone), as its tee sheet and the admin Bookings page read
+  // them — not UTC days, which ended at 7pm Eastern. `to` runs to the course's midnight after it.
+  const course = fromStr || toStr ? await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } }) : null;
+  const tz = course?.timezone && isValidTimezone(course.timezone) ? course.timezone : DEFAULT_TZ;
+  const fromDate = fromStr ? startOfDayKey(fromStr, tz) ?? undefined : undefined;
+  const toDate = toStr && startOfDayKey(toStr, tz) ? startOfDayKey(addDaysStr(toStr, 1), tz) ?? undefined : undefined;
   const dateFilter = {
     ...(fromDate ? { gte: fromDate } : {}),
-    ...(toDate ? { lte: toDate } : {}),
+    ...(toDate ? { lt: toDate } : {}),
   };
   const take = page * PAGE_SIZE;
 

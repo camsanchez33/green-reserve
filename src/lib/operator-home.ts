@@ -12,6 +12,7 @@ import { computeAnalytics, bookingPace, NO_SHOW_GRACE_MIN } from './analytics';
 import { roundChargeCents } from './shop';
 import { isPlaceholderEmail } from './email';
 import { todayByHour, checkedInOf, sameWeekdayAverage } from './home-today';
+import { isNoShow } from './no-show-def';
 
 const LIVE = { status: { in: ['confirmed', 'completed'] } };
 
@@ -121,7 +122,7 @@ export async function operatorHome(courseId: string, opts: { money: boolean; mes
     : []);
 
   // Groups marked no-show today (Home's Needs you count).
-  const noShows = slots.reduce((n, s) => n + s.bookings.filter(b => b.noShowAt).length, 0);
+  const noShows = slots.reduce((n, s) => n + s.bookings.filter(isNoShow).length, 0);
 
   const comingUp: HomeSlot[] = slots.filter(s => s.time.slice(0, 5) >= clock.slice(0, 5)).slice(0, 6).map(s => ({
     id: s.id,

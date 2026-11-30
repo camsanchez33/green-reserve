@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
     prisma.$queryRaw<BookingMonthRow[]>`
       SELECT to_char((b."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${PLATFORM_TZ}, 'YYYY-MM') AS month, b."courseId", COUNT(*)::bigint AS n
       FROM "Booking" b JOIN "Course" c ON c."id" = b."courseId"
-      WHERE c."isTest" = false AND b."status" IN ('confirmed', 'completed') AND b."createdAt" >= (${p.current.start}::timestamptz AT TIME ZONE 'UTC') AND b."createdAt" < (${now}::timestamptz AT TIME ZONE 'UTC')
+      WHERE c."isTest" = false AND b."status" IN ('confirmed', 'completed') AND b."splitFromId" IS NULL AND b."createdAt" >= (${p.current.start}::timestamptz AT TIME ZONE 'UTC') AND b."createdAt" < (${now}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY 1, 2`,
     prisma.expense.findMany(),
     prisma.course.findMany({ where: REAL_COURSE, select: { id: true, name: true, firstWentLiveAt: true } }),
@@ -112,7 +112,8 @@ export async function GET(req: NextRequest) {
       SELECT SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
       WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."at" >= (${p.prior.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${p.prior.end}::timestamptz AT TIME ZONE 'UTC')`,
-    prisma.booking.count({ where: { status: { in: ['confirmed', 'completed'] }, createdAt: { gte: p.prior.start, lt: p.prior.end }, ...ON_REAL_COURSE } }),
+    // A part split off a group is not another booking made (analytics.ts's and Golf Courses' rule), as above.
+    prisma.booking.count({ where: { status: { in: ['confirmed', 'completed'] }, splitFromId: null, createdAt: { gte: p.prior.start, lt: p.prior.end }, ...ON_REAL_COURSE } }),
   ]);
   const before = revByMonth.get(p.monthBefore.month);
 

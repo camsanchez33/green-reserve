@@ -70,20 +70,21 @@ async function cleanup() {
   // A platform-account row (GreenReserve's fee) is never the course's money.
   await recordMove({ courseId: c.id, what: 'booking_fee', direction: 'in', method: 'card', account: 'platform', amountCents: 300, stripeId: `pi_${TAG}_plat`, at: at('2031-05-14', '10:00') });
 
-  // No-shows: an online booking with a card and a no-show fee (charged), and a phone booking with no card.
+  // No-shows (NS-DEF, Cam 2026-11-30: marked ones only): an online booking with a card and a no-show fee (charged),
+  // and a phone booking with no card.
   const t15 = await tt(c.id, '2031-05-15');
-  const ns1 = await bk(c.id, t15.id, { stripePaymentMethodId: 'pm_x', stripeCustomerId: 'cus_x', noShowFeeTotal: 2500 });
+  const ns1 = await bk(c.id, t15.id, { stripePaymentMethodId: 'pm_x', stripeCustomerId: 'cus_x', noShowFeeTotal: 2500, noShowAt: at('2031-05-15', '10:00') });
   await recordMove({ courseId: c.id, what: 'no_show_fee', direction: 'in', method: 'card', account: 'course', amountCents: 2500, stripeId: `pi_${TAG}_ns`, bookingId: ns1.id, at: at('2031-05-16', '00:05') });
   // A hold-policy booking as bookings/route.ts and cutoff-hold.ts leave it: late fee stamped, no no-show fee, the hold
   // charged at the cutoff and kept (cancellationFeeApplies stays false on a live booking).
   const t14 = await tt(c.id, '2031-05-14');
-  const hold = await bk(c.id, t14.id, { stripePaymentMethodId: 'pm_h', stripeCustomerId: 'cus_h', lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 2000, noShowFeeTotal: 0 });
+  const hold = await bk(c.id, t14.id, { stripePaymentMethodId: 'pm_h', stripeCustomerId: 'cus_h', lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 2000, noShowFeeTotal: 0, noShowAt: at('2031-05-14', '10:00') });
   await recordMove({ courseId: c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 2000, stripeId: `pi_${TAG}_hold`, bookingId: hold.id, at: at('2031-05-13', '08:00') });
   // A twilight time, a Gold member's round on it (2 of 4 spots sold), played May 21.
   const tw = await prisma.teeTime.create({ data: { courseId: c.id, date: '2031-05-21', time: '17:00', holes: 18, greenFeeCents: 3000, cartFeeCents: 0, playersAvailable: 4, tierName: 'Twilight' } });
   await prisma.booking.create({ data: { teeTimeId: tw.id, courseId: c.id, golferName: 'Gold G', golferEmail: `${TAG}+gold@test.local`, players: 2, greenFeeTotal: 4000, cartFeeTotal: 0, accessFeeTotal: 0, totalAmount: 4000, status: 'completed', paymentStatus: 'paid_offline', checkedInAt: at('2031-05-21', '17:00'), appliedRate: 'Gold' } });
   const t16 = await tt(c.id, '2031-05-16');
-  await bk(c.id, t16.id, { source: 'phone', greenFeeTotal: 6000 });
+  await bk(c.id, t16.id, { source: 'phone', greenFeeTotal: 6000, noShowAt: at('2031-05-16', '10:00') });
   // A late cancel (10 h out) with a late fee, filled again by a 1-player booking that paid $50.
   const t18 = await tt(c.id, '2031-05-18', '10:00');
   const late = await bk(c.id, t18.id, { status: 'cancelled', cancelledAt: at('2031-05-18', '00:00'), createdAt: at('2031-05-01', '09:00'), cancellationFeeTotal: 1000, paymentStatus: 'cancellation_fee_charged' });

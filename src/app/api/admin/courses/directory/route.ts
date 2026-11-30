@@ -5,6 +5,7 @@ import { hasArea } from '@/lib/admin-areas';
 import { COMPLETED_BOOKING_STATUSES } from '@/lib/course-metrics';
 import { FAILED_CHARGE_WHERE } from '@/lib/money-problems';
 import { courseMoney } from '@/lib/admin-course-page';
+import { platformFeesByCourse } from '@/lib/platform-fees';
 import { setupProgress } from '@/lib/course-setup';
 import { getApprovalState } from '@/lib/approval-state';
 import { agreementDueByCourse } from '@/lib/agreement-required';
@@ -23,28 +24,13 @@ import { courseStatus, onGolfCourses, RISK_DAYS } from './status';
 // Status: courseStatus() in ./status.ts (pinned by scripts/admin-courses-status-test.ts). Bookings are booking rows made
 // (confirmed or completed) this platform month, against last month to the same point.
 
-// paidWindow's rule (admin-today.ts): a round's fee counts when the round is paid by card.
-// The isolation test checks these per-course sums against paidWindow(…, courseId).
-const PAID = { paymentStatus: 'paid', roundPaymentIntentId: { not: '' } } as const;
 // A part split off a group (SPLIT-1 / PARTIAL-1, splitFromId set) is not a booking made — analytics.ts's
 // rule — so it never counts as another booking, channel or "last booking".
 const MADE = { status: { in: COMPLETED_BOOKING_STATUSES }, splitFromId: null };
 
-/** Our service fees per course in a window — paidWindow's rule, grouped. */
-async function feesByCourse(ids: string[], from: Date, to: Date): Promise<Map<string, number>> {
-  const range = { gte: from, lt: to };
-  const [rounds, events] = await Promise.all([
-    prisma.booking.groupBy({ by: ['courseId'], where: { ...PAID, courseId: { in: ids }, paidAt: range }, _sum: { accessFeeTotal: true } }),
-    prisma.paymentEvent.findMany({ where: { kind: { in: ['fee_charged', 'fee_refunded'] }, createdAt: range, booking: { courseId: { in: ids } } }, select: { kind: true, amountCents: true, booking: { select: { courseId: true } } } }),
-  ]);
-  const out = new Map<string, number>();
-  for (const r of rounds) out.set(r.courseId, r._sum.accessFeeTotal ?? 0);
-  for (const e of events) {
-    const id = e.booking?.courseId;
-    if (id) out.set(id, (out.get(id) ?? 0) + (e.kind === 'fee_charged' ? e.amountCents : -e.amountCents));
-  }
-  return out;
-}
+/** Our service fees per course in a window — paidWindow's rule (the ledger's GreenReserve part), grouped.
+ *  The isolation test checks these per-course sums against paidWindow(…, courseId). */
+const feesByCourse = (ids: string[], from: Date, to: Date) => platformFeesByCourse(ids, from, to);
 
 export async function GET(req: NextRequest) {
   const session = await resolveAdminSession();

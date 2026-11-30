@@ -79,6 +79,16 @@ export function startOfPlatformDay(d: Date, tz: string = PLATFORM_TZ): Date {
   return new Date(guess - tzOffsetMs(firstPass, tz));
 }
 
+/** Midnight in `tz` starting the calendar day `key` (YYYY-MM-DD); null for anything that isn't a real day. */
+export function startOfDayKey(key: string, tz: string = PLATFORM_TZ): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
+  const [y, m, day] = key.split('-').map(Number);
+  const noon = new Date(Date.UTC(y, m - 1, day, 12, 0, 0));
+  // Month 00 or 13, day 00, Feb 30, Apr 31…: Date.UTC rolls them over, so the parts must read back unchanged.
+  if (Number.isNaN(noon.getTime()) || noon.getUTCFullYear() !== y || noon.getUTCMonth() !== m - 1 || noon.getUTCDate() !== day) return null;
+  return startOfPlatformDay(noon, tz);
+}
+
 /** Midnight (platform time) `n` days before the day containing `d`. */
 export function startOfPlatformDaysAgo(d: Date, n: number, tz: string = PLATFORM_TZ): Date {
   const [y, m, day] = dayKey(d, tz).split('-').map(Number);

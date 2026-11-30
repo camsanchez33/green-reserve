@@ -7,6 +7,7 @@ import { FAILED_CHARGE_WHERE, openDisputes } from '@/lib/money-problems';
 import { ON_REAL_COURSE } from '@/lib/real-courses';
 import { roundChargeCents } from '@/lib/booking-fees';
 import { dayKey } from '@/lib/admin-day';
+import { NO_SHOW_WHERE } from '@/lib/no-show-def';
 import { bookingRefLabel, parseRef } from '@/lib/booking-ref';
 import { FILTERS, isFilter, type BookingFilter, numberQuery, sumLedger, EMPTY_LEDGER, payState, feeState, policyLine, rowAmount, isDisputeRow, paidBeforeDispute, type BookingFacts } from './plan';
 import { ciContains, ciEquals } from '@/lib/like-exact';
@@ -33,14 +34,14 @@ function filterWhere(f: BookingFilter, today: string, disputedIds: string[]): Pr
     case 'problems': return { OR: [FAILED_CHARGE_WHERE, { id: { in: disputedIds } }] };
     case 'today': return { teeTime: { date: today } };
     case 'upcoming': return { status: 'confirmed', teeTime: { date: { gt: today } } };
-    case 'noshows': return { noShowAt: { not: null } };
+    case 'noshows': return NO_SHOW_WHERE;
     case 'cancelled': return { status: 'cancelled' };
     default: return {};
   }
 }
 
 async function ledgerFor(ids: string[]) {
-  const moves = ids.length ? await prisma.moneyMove.findMany({ where: { bookingId: { in: ids } }, select: { bookingId: true, direction: true, amountCents: true, platformFeeCents: true, stripeId: true, what: true } }) : [];
+  const moves = ids.length ? await prisma.moneyMove.findMany({ where: { bookingId: { in: ids } }, select: { bookingId: true, direction: true, amountCents: true, platformFeeCents: true, stripeId: true, what: true, account: true } }) : [];
   const by = new Map<string, typeof moves>();
   for (const m of moves) { const k = m.bookingId!; by.set(k, [...(by.get(k) ?? []), m]); }
   return (id: string) => (by.has(id) ? sumLedger(by.get(id)!) : EMPTY_LEDGER);
@@ -133,8 +134,10 @@ export async function GET(req: NextRequest) {
 const stripeTest = () => /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY ?? '');
 
 async function profile(id: string, disputed: Set<string>, seesContact: boolean, seesCourses: boolean) {
+  // One record opened by its id is not a platform number (TEST-2 keeps test courses out of the list and its counts,
+  // above): the admin course page links a test course's bookings here, so the card opens for any course.
   const b = await prisma.booking.findFirst({
-    where: { id, ...ON_REAL_COURSE },
+    where: { id },
     select: {
       ...SELECT, golferEmail: true, golferPhone: true, golferAccountId: true, greenFeeTotal: true, cartFeeTotal: true, cartSelected: true,
       rangeBallsTotal: true, noShowFeeTotal: true, cancellationFeeTotal: true, cancellationHoursAtBooking: true, cancelledAt: true,

@@ -28,7 +28,7 @@ interface PaymentEvent { id: string; kind: string; amount: number; actor: string
 interface Booking {
   id: string; status: string; paymentStatus: string; players: number; totalAmount: number; accessFeeTotal: number;
   refundedTotal: number; checkedInAt: string | null; cancelledAt: string | null; cancellationFeeChargedAt: string | null;
-  checkInFailReason: string; hasCard: boolean; isGuest: boolean; noShow: boolean; createdAt: string; number: string;
+  checkInFailReason: string; hasCard: boolean; isGuest: boolean; noShow: boolean; notCheckedIn?: boolean; upcoming?: boolean; createdAt: string; number: string;
   termsAcceptedAt: string | null; termsVersion: string | null;
   courseId: string; courseName: string; teeDate: string; teeTime: string; holes: number; events: PaymentEvent[];
 }
@@ -56,6 +56,8 @@ function statusOf(b: Booking): { tone: Tone; label: string } {
   if (b.noShow) return { tone: 'warn', label: 'No-show' };
   if (b.paymentStatus === 'cancellation_fee_charged') return { tone: 'warn', label: 'Late fee charged · not checked in' };
   if (b.paymentStatus === 'paid') return { tone: 'ok', label: 'Paid · not checked in yet' };
+  // NS-DEF: a tee time gone off, never checked in and not marked — not a no-show, and no longer just "confirmed".
+  if (b.notCheckedIn) return { tone: 'warn', label: 'Not checked in' };
   return { tone: 'neutral', label: b.hasCard ? 'Confirmed · card on file' : 'Confirmed · no card' };
 }
 

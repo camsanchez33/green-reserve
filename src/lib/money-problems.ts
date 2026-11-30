@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { ON_REAL_BOOKING, ON_REAL_COURSE } from './real-courses';
+import { NOT_MARKED_NO_SHOW } from './no-show-def';
 
 // MP-8a. The two "money that should exist and does not" predicates, shared by
 // /api/admin/revenue (the Problems block and its badge count) and
@@ -20,7 +21,8 @@ export const MONEY_ONLY_PAYMENT_KINDS: string[] = ['charge_failed', 'fee_charged
  */
 export function missedCheckInWhere(todayStr: string) {
   return {
-    status: 'confirmed', checkedInAt: null, checkInFailReason: '',
+    // NS-DEF (Cam 2026-11-30): a group already marked a no-show is a no-show, not a missed check-in.
+    status: 'confirmed', checkedInAt: null, checkInFailReason: '', ...NOT_MARKED_NO_SHOW,
     paymentStatus: { not: 'paid' },
     teeTime: { date: { lt: todayStr } },
   } as const;

@@ -560,7 +560,12 @@ async function main() {
       try {
         const r2 = (await api('/api/admin/bookings', { cookie: c })).body as L;
         check('…a test course\'s booking is not listed', !!r2?.rows && !r2.rows.some(r => r.id === data.bookingB.id), JSON.stringify(r2?.rows?.map(r => r.id)));
-        checkStatus('…nor opens', (await api(`/api/admin/bookings?id=${data.bookingB.id}`, { cookie: c })).status, 404);
+        // One record opened by its id is not a platform number (cross-surface consistency, 2026-11-30): the admin
+        // course page links a test course's bookings here, so the card opens — the list and its counts never show it.
+        checkStatus('…but its card opens by id (one record, not a platform number)', (await api(`/api/admin/bookings?id=${data.bookingB.id}`, { cookie: c })).status, 200);
+        const cnt = (await api('/api/admin/bookings', { cookie: c })).body as { counts?: { all: number } };
+        const realCount = await prisma.booking.count({ where: { course: { isTest: false } } });
+        check('…and the counts still leave it out', cnt?.counts?.all === realCount, JSON.stringify({ counts: cnt?.counts, realCount }));
         await prisma.adminUser.update({ where: { id: bm.id }, data: { areas: ['money'] } });
         // The whole id: the 8-character number is shared by bookings made within ~36ms (Build is adding Booking.ref).
         const st = (await api(`/api/admin/search?q=${data.bookingB.id}`, { cookie: c })).body as { results?: { type: string; id: string; href: string }[] };
@@ -696,6 +701,8 @@ async function main() {
           const { paidWindow } = await import('../src/lib/admin-today');
           const { startOfPlatformMonth } = await import('../src/lib/admin-day');
           await prisma.booking.update({ where: { id: bookingA.id }, data: { paymentStatus: 'paid', roundPaymentIntentId: 'pi_isol_dir', paidAt: new Date(), accessFeeTotal: 150 } });
+          // Fees are the ledger's GreenReserve part (lib/platform-fees): the paid round's charge, as recordMove writes it.
+          const dirMove = await prisma.moneyMove.create({ data: { courseId: data.courseA.id, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 5150, platformFeeCents: 150, stripeId: `pi_isol_dir_${Date.now()}`, bookingId: bookingA.id, at: new Date(Date.now() - 1_000) } });
           try {
             const pw = await paidWindow(startOfPlatformMonth(new Date()), new Date(Date.now() + 60_000), data.courseA.id);
             const dc3 = (await api('/api/admin/courses/directory', { cookie: c })).body as { rows?: { id: string; feesCents: number | null }[] };
@@ -703,6 +710,7 @@ async function main() {
             check('…and its fees equal paidWindow for the course (not vacuous: a $1.50 fee is paid)', pw.feesCents === 150 && rowA?.feesCents === pw.feesCents, JSON.stringify({ pw: pw.feesCents, row: rowA }));
           } finally {
             await prisma.booking.update({ where: { id: bookingA.id }, data: { paymentStatus: bookingA.paymentStatus, roundPaymentIntentId: bookingA.roundPaymentIntentId, paidAt: bookingA.paidAt, accessFeeTotal: bookingA.accessFeeTotal } });
+            await prisma.moneyMove.delete({ where: { id: dirMove.id } });
           }
         }
         const pc2 = (await api(`/api/admin/courses/directory?id=${data.courseA.id}`, { cookie: c })).body as { money?: { failed?: { id: string }[] } | null };

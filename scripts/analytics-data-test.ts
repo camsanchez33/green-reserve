@@ -33,7 +33,7 @@ const T0 = Date.parse('2031-06-10T12:00:00Z');
 const at = (h: number) => new Date(T0 + h * H);
 const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   teeTimeId: 'tt1', teeAt: T0, status: 'confirmed', players: 2, source: 'online', checkedInAt: null, createdAt: at(-500), cancelledAt: null,
-  splitFromId: null, cardSaved: true, feeOnNoShow: true, valueCents: 10000, calledOff: false, paid: false, windowHours: 24, ...o,
+  splitFromId: null, noShowAt: null, cardSaved: true, feeOnNoShow: true, valueCents: 10000, calledOff: false, paid: false, windowHours: 24, ...o,
 });
 {
   const cA = bk({ id: 'cA', status: 'cancelled', players: 2, cancelledAt: at(-200) });   // 7d+ out
@@ -58,8 +58,9 @@ const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   const now = T0 + 48 * H;
   const all: NsBooking[] = [
     bk({ id: 'played', checkedInAt: at(0), status: 'completed', valueCents: 8000 }),
-    bk({ id: 'ns1', valueCents: 9000 }),                                                     // online, card, fee: no-show
-    bk({ id: 'ns2', source: 'phone', cardSaved: false, feeOnNoShow: false, valueCents: 5000 }), // counter no card: no-show
+    bk({ id: 'ns1', valueCents: 9000, noShowAt: at(1) }),                                    // online, card, fee: marked no-show
+    bk({ id: 'ns2', source: 'phone', cardSaved: false, feeOnNoShow: false, valueCents: 5000, noShowAt: at(1) }), // counter no card: marked no-show
+    bk({ id: 'unmarked', source: 'phone', cardSaved: false, feeOnNoShow: false, valueCents: 4000 }), // NS-DEF: past, not checked in, not marked — not a no-show
     bk({ id: 'future', teeAt: now + 10 * H }),                                               // not played yet: not in the rate
     bk({ id: 'late', status: 'cancelled', players: 2, cancelledAt: at(-5), valueCents: 6000 }),
     bk({ id: 'refill', players: 1, createdAt: at(-3), checkedInAt: at(0), status: 'completed', valueCents: 3000 }),
@@ -68,11 +69,11 @@ const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   const fees = new Map([['ns1', 2500], ['late', 1000]]);
   const rounds = new Map([['refill', 3000], ['played', 8000]]);
   const r = noShowOf({ from: '2031-06-10', to: '2031-06-10' }, all, now, 24, fees, rounds);
-  ok('rate: 2 no-shows of 4 played-or-missed bookings (a cancel, a future time left out)', r.totals.noShows === 2 && r.totals.bookings === 4 && r.totals.ratePct === 50, r.totals);
+  ok('rate: 2 no-shows (marked) of 5 bookings whose time has passed (a cancel, a future time left out; NS-DEF: the unmarked one is not a no-show)', r.totals.noShows === 2 && r.totals.bookings === 5 && r.totals.ratePct === 40, r.totals);
   ok('lost value is the bookings\' price; recovered is ledger fee money', r.totals.lostValueCents === 14000 && r.totals.recoveredCents === 2500, r.totals);
   const row = (k: string) => r.byHow.find(x => x.key === k);
   ok('by how they booked: the online card+fee row nets the fee against the loss', row('online_card_fee')?.noShows === 1 && row('online_card_fee')?.netCents === 2500 - 9000, r.byHow);
-  ok('by how they booked: the counter no-card row', row('counter_no_card')?.noShows === 1 && row('counter_no_card')?.recoveredCents === 0, r.byHow);
+  ok('by how they booked: the counter no-card row (the unmarked booking is in its bookings, not its no-shows)', row('counter_no_card')?.noShows === 1 && row('counter_no_card')?.bookings === 2 && row('counter_no_card')?.recoveredCents === 0, r.byHow);
   ok('empty rows are left out', !row('online_no_card'), r.byHow);
   const u24 = r.refill.buckets.find(b => b.key === 'under_24h')!;
   ok('the late cancel: 2 spots, 1 filled again; the called-off round is not counted', u24.cancelledSpots === 2 && u24.refilledSpots === 1 && u24.pct === 50, r.refill);
@@ -160,7 +161,7 @@ const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   ok('a staff login with analytics.view alone can\'t see money; the owner can', !can(staff, 'money.payments') && can(owner, 'money.payments'));
   const cents = (o: unknown): string[] => !o || typeof o !== 'object' ? [] : Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => [...(/Cents$/.test(k) ? [k] : []), ...cents(v)]);
   const now = T0 + 48 * H;
-  const full = noShowOf({ from: '2031-06-10', to: '2031-06-10' }, [bk({ id: 'x' }), bk({ id: 'y', status: 'cancelled', cancelledAt: at(-3) })], now, 24, new Map([['x', 500]]), new Map());
+  const full = noShowOf({ from: '2031-06-10', to: '2031-06-10' }, [bk({ id: 'x', noShowAt: at(1) }), bk({ id: 'y', status: 'cancelled', cancelledAt: at(-3) })], now, 24, new Map([['x', 500]]), new Map());
   const bare = noShowWithoutMoney(full);
   ok('No-shows without money: no cents field anywhere', cents(bare).length === 0 && cents(full).length > 0, cents(bare));
   ok('…the counts and rates stay', bare.totals.noShows === 1 && bare.totals.ratePct === 100 && bare.refill.buckets.length === 4 && bare.lateCancels.spots === 2, bare);

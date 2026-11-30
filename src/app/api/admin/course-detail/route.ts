@@ -16,6 +16,11 @@ import { buildRelationshipFeed } from '@/lib/course-feed';
 import { courseWeeks, courseMoney } from '@/lib/admin-course-page';
 import { needReason, reasonOf, auditAdmin, changedFields } from '@/lib/admin-audit';
 import { hasArea } from '@/lib/admin-areas';
+import { platformFeesCents } from '@/lib/platform-fees';
+
+// A part split off a group (SPLIT-1 / PARTIAL-1, splitFromId set) is not a booking made — analytics.ts's and
+// Golf Courses' rule — so a group that paid separately counts once.
+const MADE = { status: { in: COMPLETED_BOOKING_STATUSES }, splitFromId: null };
 
 export async function GET(req: NextRequest) {
   const session = await resolveAdminSession();
@@ -38,13 +43,15 @@ export async function GET(req: NextRequest) {
 
   const [course, recentBookings, totalBookings, revenue, staff, lastBookingAgg, priorBookingsCount, approval, unreadMessages, linkedInquiry, timeline] = await Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, include: { operator: { select: { id: true, name: true, email: true, emailVerified: true, onboardingStep: true, phone: true, lastLoginAt: true } }, schedules: true } }),
-    prisma.booking.findMany({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES }, createdAt: { gte: thirtyDaysAgo } }, select: { id: true, golferName: true, golferEmail: true, players: true, totalAmount: true, createdAt: true, teeTime: { select: { date: true, time: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }),
-    prisma.booking.count({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES } } }),
-    prisma.booking.aggregate({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES }, createdAt: { gte: thirtyDaysAgo } }, _sum: { greenFeeTotal: true, accessFeeTotal: true, totalAmount: true }, _count: { id: true } }),
+    // The last 30 days' bookings made, cancelled ones too (labelled on the tab); each opens on admin Bookings.
+    prisma.booking.findMany({ where: { courseId, splitFromId: null, createdAt: { gte: thirtyDaysAgo } }, select: { id: true, golferName: true, golferEmail: true, players: true, totalAmount: true, createdAt: true, status: true, noShowAt: true, teeTime: { select: { date: true, time: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }),
+    prisma.booking.count({ where: { courseId, ...MADE } }),
+    // Money sums every part of a group (a split-off part carries its own share); the count below counts groups once.
+    prisma.booking.aggregate({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES }, createdAt: { gte: thirtyDaysAgo } }, _sum: { greenFeeTotal: true, accessFeeTotal: true, totalAmount: true } }),
     prisma.courseStaff.findMany({ where: { courseId, removedAt: null }, select: { id: true, courseId: true, name: true, email: true, role: true, active: true, permissions: true, preset: true, permissionsSetAt: true, roleId: true, grantKeys: true, revokeKeys: true, courseRole: { select: { courseId: true, permissions: true, name: true } } } }),
     // MP-5a: unfiltered, so a cancelled booking read as "Last booking: today".
-    prisma.booking.aggregate({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES } }, _max: { createdAt: true } }),
-    prisma.booking.count({ where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES }, createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } } }),
+    prisma.booking.aggregate({ where: { courseId, ...MADE }, _max: { createdAt: true } }),
+    prisma.booking.count({ where: { courseId, ...MADE, createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo } } }),
     getApprovalState(courseId),
     prisma.message.count({ where: { thread: { courseId }, senderType: 'operator', readAt: null, isBroadcast: false } }),
     // MP-5e: the intake side of the sheet-vs-live comparison. detailsJson can
@@ -66,7 +73,7 @@ export async function GET(req: NextRequest) {
 
   // CS-3: every call about this course — its own check-ins and the linked
   // inquiry's discovery calls (which count as contact). Few rows.
-  const [calls, agreements, earnedAgg, recentMessages] = await Promise.all([
+  const [calls, agreements, earnedAgg, earnedCents, bookings30d, recentMessages] = await Promise.all([
     prisma.call.findMany({
       where: { OR: [{ courseId }, { inquiry: { builtCourseId: courseId } }] },
       orderBy: { scheduledAt: 'desc' },
@@ -74,9 +81,11 @@ export async function GET(req: NextRequest) {
     // AG-2 §3: the Setup checklist counts signed documents.
     agreementStatus(courseId),
     // MP-5e part 3: what this course has earned GreenReserve, all time — the
-    // service fee on rounds actually paid through us (same PAID rule as
-    // /admin/revenue, so the two never disagree).
-    seesMoney ? prisma.booking.aggregate({ where: { courseId, paymentStatus: 'paid', roundPaymentIntentId: { not: '' } }, _sum: { accessFeeTotal: true }, _count: { id: true } }) : null,
+    // ledger's GreenReserve part (lib/platform-fees), the definition Revenue and the
+    // Money tab's "this month" use, so all time is never less than this month.
+    seesMoney ? prisma.booking.count({ where: { courseId, paymentStatus: 'paid', roundPaymentIntentId: { not: '' } } }) : null,
+    seesMoney ? platformFeesCents(new Date(0), new Date(), courseId) : null,
+    prisma.booking.count({ where: { courseId, ...MADE, createdAt: { gte: thirtyDaysAgo } } }),
     prisma.message.findMany({
       where: { thread: { courseId } },
       orderBy: { createdAt: 'desc' }, take: 25,
@@ -90,7 +99,6 @@ export async function GET(req: NextRequest) {
   const ownerLogin = course.operator?.lastLoginAt ?? null;
   const staffSeenAt = course.staffLastSeenAt && (!ownerLogin || course.staffLastSeenAt > ownerLogin) ? course.staffLastSeenAt : ownerLogin;
 
-  const bookings30d = revenue._count.id;
   const health = computeCourseHealth({
     archivedAt: course.archivedAt,
     active: course.active,
@@ -191,8 +199,8 @@ export async function GET(req: NextRequest) {
     relationship: {
       feed: buildRelationshipFeed({ timeline, messages: recentMessages, statusEvents: linkedInquiry?.events ?? [], calls }),
       operatorLastLoginAt: course.operator?.lastLoginAt?.toISOString() ?? null,
-      earnedCents: earnedAgg ? earnedAgg._sum.accessFeeTotal ?? 0 : null,
-      paidRounds: earnedAgg ? earnedAgg._count.id : null,
+      earnedCents,
+      paidRounds: earnedAgg,
       firstWentLiveAt: course.firstWentLiveAt?.toISOString() ?? null,
     },
     // A-05 items 4/5: course-timeline events (settings edits, reminders,

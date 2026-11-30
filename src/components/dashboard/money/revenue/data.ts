@@ -37,7 +37,7 @@ export type Sales = {
   todayVsAverage?: { days: number; nowMinute: number; todayNowCents: number; avgNowCents: number; points: { minute: number; todayCents: number | null; avgCents: number }[] };
 };
 
-export type Overview = { week: { from: string; to: string }; today: string; clock: string; paidCents: number; notPaidCents: number; notPaidGroups: number; noShowToChargeCents?: number; noShowToChargeGroups?: number; declined: DeclinedCard[]; declinedTotal: number; stripeConnected: boolean };
+export type Overview = { week: { from: string; to: string }; today: string; clock: string; /** Money in on these days (the ledger, as Analytics' Revenue tile); refunds given back on them apart. */ paidCents: number; refundsCents?: number; notPaidCents: number; notPaidGroups: number; noShowToChargeCents?: number; noShowToChargeGroups?: number; declined: DeclinedCard[]; declinedTotal: number; stripeConnected: boolean };
 
 export type Payout = { id: string; amountCents: number; currency: string; status: string; createdAt: string; arrivalDate: string; failureMessage: string | null };
 export type PayoutsData = { connected: boolean; payouts: Payout[]; next?: Payout | null; balance: { availableCents: number; pendingCents: number } | null };
