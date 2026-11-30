@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, areaGate } from '@/lib/admin-session';
 import { roundChargedTotal, roundApplicationFeeCents } from '@/lib/shop';
+import { isDisputeRow } from '@/app/api/admin/bookings/plan';
 import { REVENUE_PERIODS, resolveRevenuePeriod, type RevenuePeriodKind } from '@/lib/revenue-period';
 
 // MP-6c: a transaction-level export for an accountant. One row per money
 // event across every course in the period: round charges (placed by
-// check-in, or by the ledger when paid ahead and never checked in), late-cancellation fees charged by the cron, and refunds (from
+// when charged — the money ledger, one row per charge; a charge with no ledger row by its check-in), late-cancellation fees charged by the cron, and refunds (from
 // the PaymentEvent ledger). The per-course table's CSV is a summary; this is
 // the ledger. Manager+ — it carries golfer names.
 //
@@ -57,13 +58,15 @@ export async function GET(req: NextRequest) {
   } as const;
 
   const [charges, roundMoves, lateFees, refunds] = await Promise.all([
+    // Older rows only: a round charge with NO ledger row (before LEDGER-1, Oct 30 2026, or a ledger write that
+    // failed), placed by its check-in as before. Filtered below against the ledger.
     prisma.booking.findMany({ where: { paymentStatus: { in: ['paid', 'refunded'] }, roundPaymentIntentId: { not: '' }, checkedInAt: win }, select: bookingSelect, orderBy: { checkedInAt: 'asc' } }),
-    // A round charged by card but never checked in (paid ahead — Collect payment, a pay link — then cancelled and
-    // refunded, or still to play): no check-in places it, so the ledger does (LEDGER-1, by when it moved). A round
-    // later checked in is the row above, never both. Without this a paid-ahead round refunded on cancel showed its
-    // refund and not its charge.
+    // Every round charge the ledger holds (LEDGER-1), one row each, placed by when it was charged — never by check-in,
+    // so a round paid ahead lands in one period's export and stays there, whatever happens to the booking after.
+    // A dispute's bank movements (mirrorMove's ":withdrawn" / ":reinstated" rows) are not charges.
     prisma.moneyMove.findMany({
-      where: { what: 'round', direction: 'in', method: { in: ['card', 'card_present'] }, stripeId: { not: null }, bookingId: { not: null }, at: win },
+      where: { what: 'round', direction: 'in', method: { in: ['card', 'card_present'] }, stripeId: { not: null }, bookingId: { not: null }, at: win,
+        NOT: [{ stripeId: { endsWith: ':withdrawn' } }, { stripeId: { endsWith: ':reinstated' } }] },
       select: { at: true, amountCents: true, platformFeeCents: true, stripeId: true, bookingId: true },
       orderBy: { at: 'asc' },
     }),
@@ -76,21 +79,27 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  const aheadIds = [...new Set(roundMoves.map(m => m.bookingId as string))];
-  const ahead = new Map((aheadIds.length ? await prisma.booking.findMany({ where: { id: { in: aheadIds }, checkedInAt: null }, select: bookingSelect }) : []).map(b => [b.id, b]));
-  const chargedAhead = roundMoves.flatMap(m => { const b = ahead.get(m.bookingId as string); return b ? [{ ...m, booking: b }] : []; });
+  const ledgerCharges = roundMoves.filter(m => !isDisputeRow(m));
+  const ids = [...new Set(ledgerCharges.map(m => m.bookingId as string))];
+  const byId = new Map((ids.length ? await prisma.booking.findMany({ where: { id: { in: ids } }, select: bookingSelect }) : []).map(b => [b.id, b]));
+  const chargedLedger = ledgerCharges.flatMap(m => { const b = byId.get(m.bookingId as string); return b ? [{ ...m, booking: b }] : []; });
+  // A check-in charge the ledger already holds (in any period) is its ledger row, never a second one.
+  const pis = [...new Set(charges.map(b => b.roundPaymentIntentId))];
+  const inLedger = new Set((pis.length ? await prisma.moneyMove.findMany({ where: { stripeId: { in: pis } }, select: { stripeId: true } }) : []).map(m => m.stripeId));
+  const unledgered = charges.filter(b => !inLedger.has(b.roundPaymentIntentId));
 
   type Row = { at: Date; kind: string; course: string; golfer: string; email: string; teeDate: string; teeTime: string; players: number; gross: number; green: number; cart: number; range: number; grFee: number; courseNet: number; stripeRef: string; note: string; bookingId: string };
   const rows: Row[] = [];
-  for (const b of charges) {
+  for (const b of unledgered) {
     rows.push({ at: b.checkedInAt as Date, kind: 'round_charge', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
       // POS-1a: the round's charge also carried any pro-shop items (and their fee).
       gross: roundChargedTotal(b), green: b.greenFeeTotal, cart: b.cartFeeTotal, range: b.rangeBallsTotal, grFee: roundApplicationFeeCents(b), courseNet: roundChargedTotal(b) - roundApplicationFeeCents(b), stripeRef: b.roundPaymentIntentId, note: b.shopTotalCents > 0 ? `includes pro-shop items $${(b.shopTotalCents / 100).toFixed(2)}` : '', bookingId: b.id });
   }
-  for (const m of chargedAhead) {
+  for (const m of chargedLedger) {
     const b = m.booking;
     rows.push({ at: m.at, kind: 'round_charge', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
-      gross: m.amountCents, green: b.greenFeeTotal, cart: b.cartFeeTotal, range: b.rangeBallsTotal, grFee: m.platformFeeCents, courseNet: m.amountCents - m.platformFeeCents, stripeRef: m.stripeId ?? '', note: 'paid before check-in', bookingId: b.id });
+      gross: m.amountCents, green: b.greenFeeTotal, cart: b.cartFeeTotal, range: b.rangeBallsTotal, grFee: m.platformFeeCents, courseNet: m.amountCents - m.platformFeeCents, stripeRef: m.stripeId ?? '',
+      note: b.shopTotalCents > 0 ? `includes pro-shop items $${(b.shopTotalCents / 100).toFixed(2)}` : '', bookingId: b.id });
   }
   for (const b of lateFees) {
     rows.push({ at: b.cancellationFeeChargedAt as Date, kind: 'late_cancellation_fee', course: b.course.name, golfer: b.golferName, email: b.golferEmail, teeDate: b.teeTime.date, teeTime: b.teeTime.time, players: b.players,
@@ -108,7 +117,7 @@ export async function GET(req: NextRequest) {
 
   const header = ['Date (UTC)', 'Type', 'Course', 'Golfer', 'Email', 'Tee date', 'Tee time', 'Players', 'Gross', 'Green fee', 'Cart fee', 'Range balls', 'GreenReserve fee', 'Course net', 'Stripe ref', 'Note', 'Booking ID'];
   const lines = [
-    `# GreenReserve transactions ${from} to ${to} · ${rows.length} rows · amounts in USD · round charges placed by check-in time · refunds reduce GreenReserve's fee pro rata · exported by ${session.name} ${new Date().toISOString()}`,
+    `# GreenReserve transactions ${from} to ${to} · ${rows.length} rows · amounts in USD · round charges placed by when they were charged (the money ledger; a charge from before it, by check-in) · refunds reduce GreenReserve's fee pro rata · exported by ${session.name} ${new Date().toISOString()}`,
     header.map(esc).join(','),
     ...rows.map(r => [r.at.toISOString(), r.kind, r.course, r.golfer, r.email, r.teeDate, r.teeTime, r.players, money(r.gross), money(r.green), money(r.cart), money(r.range), money(r.grFee), money(r.courseNet), r.stripeRef, r.note, r.bookingId].map(esc).join(',')),
   ];

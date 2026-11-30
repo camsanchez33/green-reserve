@@ -308,6 +308,29 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
     check('export: Pat (paid ahead, refunded on cancel) has the charge and the refund, netting to zero, GreenReserve\'s part too',
       pat.filter(c => c[1] === 'round_charge').length === 1 && pat.filter(c => c[1] === 'refund').length === 1 && sum(pat, 8) === 0 && sum(pat, 12) === 0, pat.map(c => [c[1], c[8], c[12]]));
     check('export: a checked-in card round appears once, never twice', olive.filter(c => c[1] === 'round_charge').length === 1, olive.map(c => [c[1], c[8]]));
+
+    // A round paid ahead ten days ago and checked in today: one charge, in the export of the day it was charged —
+    // before and after the check-in. A dispute's bank movements on it never add a charge row.
+    const exportRows = async (from: string, to: string, id: string) =>
+      (await (await txExport.GET(new NextRequest(`http://localhost:3000/api/admin/transactions/export?from=${from}&to=${to}`))).text()).split('\n').slice(2).map(cells).filter(c => c[16] === id && c[1] === 'round_charge');
+    const paidOn = new Date(Date.now() - 10 * 86400000);
+    const dayA = paidOn.toISOString().slice(0, 10), dayB = new Date().toISOString().slice(0, 10);
+    const pi = `pi_${TAG}_${RUN}_ahead`;
+    const early = await prisma.booking.create({ data: {
+      teeTimeId: R.tt['m-1200'], courseId: R.c.id, golferName: 'Abe Ahead', golferEmail: email('abe', 'R'), players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300,
+      totalAmount: 10300, status: 'confirmed', paymentStatus: 'paid', roundPaymentIntentId: pi, paidAt: paidOn, source: 'online', createdAt: new Date(paidOn.getTime() - 86400000),
+    } as any });
+    await prisma.moneyMove.create({ data: { courseId: R.c.id, at: paidOn, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 10300, platformFeeCents: 300, stripeId: pi, bookingId: early.id } });
+    const before = [(await exportRows(dayA, dayA, early.id)).length, (await exportRows(dayB, dayB, early.id)).length];
+    await prisma.booking.update({ where: { id: early.id }, data: { status: 'completed', checkedInAt: new Date() } });
+    const after = [(await exportRows(dayA, dayA, early.id)).length, (await exportRows(dayB, dayB, early.id)).length];
+    check('export: a paid-ahead round stays in the period it was charged, before and after check-in (one $103 charge, never two)', before.join() === '1,0' && after.join() === '1,0', { before, after });
+    await prisma.moneyMove.createMany({ data: [
+      { courseId: R.c.id, at: new Date(), what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: 10300, platformFeeCents: 0, stripeId: `dp_${TAG}_${RUN}:withdrawn`, bookingId: early.id },
+      { courseId: R.c.id, at: new Date(), what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 10300, platformFeeCents: 0, stripeId: `dp_${TAG}_${RUN}:reinstated`, bookingId: early.id },
+    ] });
+    const disputed = [(await exportRows(dayA, dayA, early.id)).length, (await exportRows(dayB, dayB, early.id)).length];
+    check('export: a dispute withdrawn and won adds no charge row', disputed.join() === '1,0', disputed);
   }
 
   // ── Admin Ask's fees agree with Home (the ledger) ──
