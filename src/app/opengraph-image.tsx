@@ -23,7 +23,7 @@ export default function OpenGraphImage() {
         <div style={{ display: 'flex', marginTop: 44, fontSize: 40, lineHeight: 1.25, textAlign: 'center' }}>
           The tee sheet your course deserves.
         </div>
-        <div style={{ display: 'flex', marginTop: 14, fontSize: 26, opacity: 0.75, textAlign: 'center' }}>
+        <div style={{ display: 'flex', marginTop: 14, fontSize: 24, opacity: 0.75, textAlign: 'center' }}>
           Golfers book online. No setup fee, no monthly fee, no commission on your green fees.
         </div>
         <div style={{ display: 'flex', marginTop: 10, fontSize: 24, opacity: 0.75, textAlign: 'center' }}>
