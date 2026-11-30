@@ -185,7 +185,7 @@ const BOOKING_TITLES: Record<string, string> = {
 const PAYMENT_TITLES: Record<string, [string, FeedItem['tone']]> = {
   round_charge: ['Round charged', 'ok'], charge: ['Charged', 'ok'], fee_charged: ['GreenReserve fee charged', 'ok'],
   access_fee: ['GreenReserve fee charged', 'ok'], no_show_fee: ['No-show fee charged', 'warn'],
-  charge_failed: ['Charge declined', 'bad'], refund: ['Refunded', undefined], hold_refunded: ['Late-cancellation charge refunded', undefined], fee_refunded: ['GreenReserve fee refunded', undefined],
+  charge_failed: ['Charge declined', 'bad'], refund: ['Refunded', undefined], hold_refunded: ['Late-cancellation charge refunded', undefined], duplicate_refunded: ['Second card payment refunded', undefined], fee_refunded: ['GreenReserve fee refunded', undefined],
   no_show_fee_refunded: ['No-show fee refunded', undefined], refund_failed: ['Refund failed', 'bad'],
   // Chargebacks are payment events, so they land here (their alert key names the dispute, not the course).
   dispute_opened: ['Chargeback opened', 'bad'], dispute_closed: ['Chargeback closed', undefined],

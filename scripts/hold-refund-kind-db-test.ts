@@ -4,7 +4,10 @@
 //  1. The webhook copy of a hold refund doesn't lower the round's refundable amount (refund-booking, staff-refund).
 //  2. The admin golfer record's "collected" is unchanged by it.
 //  3. A refund of the round's own charge still records 'refund'.
-//  4. Webhook replays don't add rows.
+//  4. Webhook replays don't add rows, and a round refund the webhook ledgered first is recorded once.
+//  5. The transactions export shows a hold refund as its own row with no GreenReserve fee; the receipt shows
+//     a late fee refunded from the Stripe dashboard as "Refunded to your card"; a refunded duplicate reader
+//     payment doesn't count as a round refund either.
 // Real database; Stripe is stubbed. Run: npx tsx scripts/hold-refund-kind-db-test.ts
 import { NextRequest } from 'next/server';
 
@@ -28,15 +31,19 @@ import { stripe } from '../src/lib/stripe';
 import { refundBooking } from '../src/lib/refund-booking';
 import { refundRound } from '../src/lib/staff-refund';
 import { signAdminToken } from '../src/lib/admin-session';
+import { receiptCharges } from '../src/lib/receipt-charges';
 
 const TAG = 'holdrefkind';
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 
 const calls: { pi: string; amount?: number }[] = [];
+let beforeReturn: null | ((refundId: string) => Promise<void>) = null; // runs once, just before Stripe "answers"
 (stripe.refunds as unknown as { create: unknown }).create = async (p: { payment_intent: string; amount?: number }) => {
   calls.push({ pi: p.payment_intent, amount: p.amount });
-  return { id: `re_${TAG}_${calls.length}`, amount: p.amount ?? 0 };
+  const id = `re_${TAG}_${calls.length}`;
+  if (beforeReturn) { const f = beforeReturn; beforeReturn = null; await f(id); }
+  return { id, amount: p.amount ?? 0 };
 };
 
 async function cleanup() {
@@ -100,6 +107,8 @@ async function cleanup() {
   // The admin golfer record: the hold refund doesn't lower what was collected on the round.
   const d = await book('d');
   await deliver('evt_hold_d', d.cancellationFeeChargeId, `re_${TAG}_hold_d`, 2000, 2000);
+  // …and a second card-reader payment on it, given back in full (reader-rounds), isn't a round refund either.
+  await prisma.paymentEvent.create({ data: { bookingId: d.id, kind: 'duplicate_refunded', amountCents: 10300, stripeId: `re_${TAG}_dup_d`, actor: 'system', detail: 'Card reader payment refunded' } });
   const admin = await prisma.adminUser.create({ data: { name: 'Hold Mgr', email: `${TAG}+admin@t.local`, passwordHash: 'x', role: 'manager', active: true } });
   jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };
   const g = await golfers(new NextRequest(`http://localhost/api/admin/golfers?guest=${encodeURIComponent(email)}`));
@@ -108,6 +117,30 @@ async function cleanup() {
   ok('admin golfers: a hold refund leaves the round\'s refunded total at $0', g.status === 200 && dRow?.refundedTotal === 0, { status: g.status, dRow });
   // a: $103 refunded in full; b: $100 refunded; d: nothing refunded → collected = 0 + 3 + 103.
   ok('admin golfers: "collected" counts only round refunds ($106), not the hold refund', gj?.trust.lifetimeCollected === 106 && gj?.trust.refunded === 203, gj?.trust);
+
+  // The transactions export: the hold refund is its own row, the course's money, no GreenReserve fee in it.
+  const { GET: exportTx } = await import('../src/app/api/admin/transactions/export/route');
+  const today = new Date().toISOString().slice(0, 10);
+  const csv = await (await exportTx(new NextRequest(`http://localhost/api/admin/transactions/export?from=${today}&to=${today}`))).text();
+  const dLines = csv.split('\n').filter(l => l.endsWith(`,${d.id}`)).map(l => l.split(','));
+  const holdLines = dLines.filter(l => l[1] === 'late_cancellation_fee_refund');
+  ok('export: one late_cancellation_fee_refund row at -20.00 with GreenReserve fee 0.00 and course net -20.00', holdLines.length === 1 && holdLines[0][8] === '-20.00' && holdLines[0][12] === '0.00' && holdLines[0][13] === '-20.00', dLines);
+  ok('export: no round refund row for the hold or the duplicate payment', !dLines.some(l => l[1] === 'refund'), dLines);
+
+  // The receipt: a late fee kept on a cancel, refunded from the Stripe dashboard, is money back on the card.
+  const f = await book('f');
+  await prisma.booking.update({ where: { id: f.id }, data: { status: 'cancelled', paymentStatus: 'cancellation_fee_charged', roundPaymentIntentId: '', checkedInAt: null, cancelledAt: new Date(), lateFeeTimingAtBooking: 'late_cancel' } });
+  await deliver('evt_late_f', f.cancellationFeeChargeId, `re_${TAG}_late_f`, 2000, 2000);
+  const fr = await receiptCharges(f.id);
+  ok('receipt: a late fee refunded from the Stripe dashboard shows "Refunded to your card" at -$20', fr.some(x => x.label === 'Refunded to your card' && x.amountCents === -2000), fr);
+
+  // A round refund the webhook ledgered before refundBooking got Stripe's answer: one row, and the round reads refunded.
+  const gb = await book('g');
+  beforeReturn = async (id) => { await deliver('evt_round_g', gb.roundPaymentIntentId, id, 10300, 10300); };
+  const gr = await refundBooking(gb.id, { reason: 'Rained off', actor: 'admin', actorName: 'tester' });
+  const gRows = await prisma.paymentEvent.findMany({ where: { bookingId: gb.id } });
+  ok('a round refund the webhook recorded first is recorded once', gr.ok && gRows.length === 1 && gRows[0].kind === 'refund' && gRows[0].stripeId === gr.refundId, gRows);
+  ok('…and the round still reads refunded', (await prisma.booking.findUniqueOrThrow({ where: { id: gb.id } })).paymentStatus === 'refunded');
 
   // A refund of the round's own charge from the Stripe dashboard is still a 'refund', once.
   const e = await book('e');

@@ -10,6 +10,7 @@ import { prisma } from '../src/lib/prisma';
 import { chargeCutoffHold } from '../src/lib/cutoff-hold';
 import { chargeNoShow } from '../src/lib/no-show-fee';
 import { holdChargeKey } from '../src/lib/hold-key';
+import { stripe } from '../src/lib/stripe';
 
 const TAG = 'mnyrace';
 let failed = 0;
@@ -58,6 +59,20 @@ async function cleanup() {
   ok('the hold key changes once a hold was given back (a refunded hold is never replayed)', k0 === `cancelfee-${open.id}-pm_test_race` && k1 === `cancelfee-${open.id}-pm_test_race-r1`, { k0, k1 });
   ok('…and the crons and a late cancel use that same key (still one charge between them)', readFileSync('src/lib/cutoff-hold.ts', 'utf8').includes('idempotencyKey: await holdChargeKey(booking.id, booking.stripePaymentMethodId)') && readFileSync('src/lib/cancel-booking.ts', 'utf8').includes('await holdChargeKey(booking.id, booking.stripePaymentMethodId as string)'));
   ok('cash at the counter decides the hold refund from the booking after it settled (a hold taken meanwhile comes back)', readFileSync('src/lib/counter-pay.ts', 'utf8').includes('const settledHold = await prisma.booking.findUniqueOrThrow') && readFileSync('src/lib/counter-pay.ts', 'utf8').includes('(hadHoldFee || !!settledHold.cancellationFeeChargeId)'));
+
+  // A hold charged while the booking was cancelled from another screen is refunded — as a hold refund
+  // (hold_refunded), never a 'refund', which every reader takes as money back on the round.
+  const raced = await prisma.booking.create({ data: { ...base, paymentStatus: 'card_on_file', cancellationFeeTotal: 2000, cancellationFeeApplies: true } });
+  const st = stripe as unknown as Record<string, Record<string, unknown>>;
+  st.paymentMethods.create = async () => ({ id: 'pm_clone_race' });
+  st.paymentIntents.create = async (p: { amount: number }) => {
+    await prisma.booking.update({ where: { id: raced.id }, data: { status: 'cancelled' } }); // cancelled meanwhile
+    return { id: `pi_${TAG}_hold_race`, amount: p.amount, status: 'succeeded' };
+  };
+  st.refunds.create = async () => ({ id: `re_${TAG}_hold_race`, amount: 2000 });
+  const rr = await chargeCutoffHold(raced.id);
+  const raceRows = await prisma.paymentEvent.findMany({ where: { bookingId: raced.id } });
+  ok('a hold charged on a booking that changed meanwhile is refunded, recorded as hold_refunded', rr === 'refunded' && raceRows.length === 1 && raceRows[0].kind === 'hold_refunded' && raceRows[0].amountCents === 2000 && raceRows[0].stripeId === `re_${TAG}_hold_race`, { rr, raceRows });
 
   const src = (f: string) => readFileSync(f, 'utf8');
   const keyed = ['src/lib/checkin-booking.ts', 'src/lib/counter-pay.ts', 'src/lib/cancel-booking.ts', 'src/lib/split-booking-db.ts', 'src/lib/cutoff-hold.ts'];

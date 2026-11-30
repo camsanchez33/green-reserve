@@ -165,7 +165,7 @@ async function finalize(courseId: string, bookingId: string, pi: Stripe.PaymentI
       { stripeAccount: account, idempotencyKey: `reader-dup-refund-${pi.id}` },
     );
     await recordMove({ courseId: b.courseId, what: 'round', direction: 'out', method: 'card_present', account: 'course', amountCents: refund.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: refund.id, bookingId, actor: 'system', note: 'card reader, a second payment given back' });
-    await recordPaymentEvent({ bookingId, kind: 'refund', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Card reader payment refunded — the round was already paid or cancelled' }).catch(() => {});
+    await recordPaymentEvent({ bookingId, kind: 'duplicate_refunded', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Card reader payment refunded — the round was already paid or cancelled' }).catch(() => {});
     await release(bookingId, stamp);
     return { status: 'refunded', message: 'This round was already paid or cancelled, so the card payment was refunded in full.' };
   } catch (err) {

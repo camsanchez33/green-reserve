@@ -28,7 +28,10 @@ export type PaymentEventKind =
   | 'no_show_fee' | 'no_show_fee_refunded'
   // A refund of the cutoff hold or late-cancellation fee (cancellationFeeChargeId), never of the round:
   // 'refund' is money back on the round, and the round's "left to refund" nets only those.
-  | 'hold_refunded';
+  | 'hold_refunded'
+  // A second card-reader payment on a round that was already paid or cancelled, given back in full (reader-rounds).
+  // Not money back on the round: the round's own charge is untouched.
+  | 'duplicate_refunded';
 
 export async function recordPaymentEvent(e: {
   bookingId: string; kind: PaymentEventKind; amountCents: number;
@@ -116,10 +119,12 @@ export async function refundBooking(bookingId: string, opts: {
   const full = alreadyRefunded + amountCents >= charged;
   // LEDGER-1: GreenReserve's application fee comes back pro rata (refund_application_fee: true).
   await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: feeBackCents(refund.amount, charged, roundApplicationFeeCents(booking)), stripeId: refund.id, bookingId, actor: opts.actor === 'operator' ? 'staff' : 'admin', note: reason });
+  // The webhook may have recorded this refund id first — one row per refund (the status flip still happens).
+  const seen = await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }).catch(() => null);
   await prisma.$transaction([
-    prisma.paymentEvent.create({
+    ...(seen ? [] : [prisma.paymentEvent.create({
       data: { bookingId, kind: 'refund', amountCents, stripeId: refund.id, actor: opts.actor, actorName: opts.actorName, detail: reason },
-    }),
+    })]),
     // paymentStatus only flips on a FULL refund; a partial one is still a paid round with money returned.
     ...(full ? [prisma.booking.update({ where: { id: bookingId }, data: { paymentStatus: 'refunded', shopLockedAt: null } }) /* AUDIT-1: the round is open again — its old charge claim mustn't block collecting it again */] : []),
   ]);
