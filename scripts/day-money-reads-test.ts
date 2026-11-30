@@ -116,5 +116,27 @@ const D = '2026-11-30';
   ok('the changed rows, judged after the answer, still read again', onRows(s, D, 'k2') > r1);
 }
 
+// 7. A retry after a failed read is sent for the rows on screen: a money change while it is out reads again.
+{
+  const s = initialMoneyReads();
+  const r1 = onDayPicked(s, D);
+  onAnswer(s, r1, false, null);
+  const r2 = onRows(s, D, 'k1');
+  ok('the failed read is retried with the rows', r2 > r1);
+  const r3 = onRows(s, D, 'k2');
+  ok('money changed while the retry is out: read again', r3 > r2, r3);
+  ok('the retry\'s answer is not shown', onAnswer(s, r2, true, 'k2') === false);
+  ok('the newer answer is', onAnswer(s, r3, true, 'k2') === true);
+  ok('then unchanged rows send nothing', onRows(s, D, 'k2') === 0);
+}
+
+// 8. The day's rows already on screen when its read starts (access resolved after the rows): a change during it reads again.
+{
+  const s = initialMoneyReads();
+  const r1 = onDayPicked(s, D, 'k1');
+  const r2 = onRows(s, D, 'k2');
+  ok('a change during the first read, rows already shown: read again', r2 > r1, r2);
+}
+
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');

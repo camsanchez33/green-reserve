@@ -17,9 +17,10 @@ export type MoneyReadsState = {
 
 export const initialMoneyReads = (): MoneyReadsState => ({ date: '', seq: 0, waiting: false, ok: false, baseKey: null, seenKey: null });
 
-/** The day was picked (or the login can now see money): start a read. Returns the read's number. */
-export function onDayPicked(s: MoneyReadsState, date: string): number {
-  s.date = date; s.ok = false; s.baseKey = null; s.seenKey = null;
+/** The day was picked (or the login can now see money): start a read. Returns the read's number. `rowsKey` is the
+ *  money state of that day's rows if they are already on screen, so a change during the read is still caught. */
+export function onDayPicked(s: MoneyReadsState, date: string, rowsKey: string | null = null): number {
+  s.date = date; s.ok = false; s.baseKey = null; s.seenKey = rowsKey;
   s.seq += 1; s.waiting = true;
   return s.seq;
 }
@@ -32,7 +33,7 @@ export function onRows(s: MoneyReadsState, rowsDate: string, key: string): numbe
       if (s.seenKey === null || s.seenKey === key) { s.seenKey = key; return 0; } // the rows it was sent with
       s.seenKey = key; s.seq += 1; return s.seq;        // money changed meanwhile: its answer may be from before, read again
     }
-    s.seq += 1; s.waiting = true; return s.seq;         // it failed: try again now
+    s.seenKey = key; s.seq += 1; s.waiting = true; return s.seq; // it failed: try again now, sent for these rows
   }
   if (s.baseKey === null) { s.baseKey = key; return 0; } // the read answered for these rows: they are the starting point
   if (s.baseKey === key) return 0;                       // no group's money changed

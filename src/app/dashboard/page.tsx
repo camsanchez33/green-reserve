@@ -651,7 +651,7 @@ function DashboardPageInner() {
   }, []);
   useEffect(() => {
     if (!canSeeMoney) { moneyReads.current.seq += 1; moneyReads.current.waiting = false; setDayMoney(null); return; }
-    sendMoneyRead(onDayPicked(moneyReads.current, selectedDate), selectedDate);
+    sendMoneyRead(onDayPicked(moneyReads.current, selectedDate, timesDate.current === selectedDate ? moneyKey : null), selectedDate);
   }, [canSeeMoney, selectedDate, sendMoneyRead]);
   useEffect(() => {
     if (!canSeeMoney) return;
