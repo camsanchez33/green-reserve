@@ -10,11 +10,11 @@ import s from '@/app/home.module.css';
 // On a phone the centre nav becomes a Menu button that opens the same list as a sheet under the header.
 // Keyboard: the button opens on click or Enter/Space and puts focus on the first link; Arrow keys move between links,
 // Escape closes and returns focus to the button, and Tab out of the panel closes it. `overlay` sits transparent over a
-// hero; `solid` is the plain bar; `dark` is the near-black bar over a feature film (FilmHeader). `bookHref` is where the button goes: #demo on pages that carry the Book a call block,
+// hero; `markOnly` (Pricing and Contact only, Cam 2026-11-30) shows just the golfer mark and no Book a call, since those pages carry their own; `solid` is the plain bar; `dark` is the near-black bar over a feature film (FilmHeader). `bookHref` is where the button goes: #demo on pages that carry the Book a call block,
 // /demo elsewhere (it redirects to Cal.com, tagged source=homepage).
 type Which = 'features' | 'menu' | null;
 
-export default function MarketingHeader({ variant, bookHref = '#demo' }: { variant: 'overlay' | 'solid' | 'dark'; bookHref?: string }) {
+export default function MarketingHeader({ variant, bookHref = '#demo', markOnly = false }: { variant: 'overlay' | 'solid' | 'dark'; bookHref?: string; markOnly?: boolean }) {
   const overlay = variant === 'overlay';
   const light = overlay || variant === 'dark'; // cream logo and button, for a dark background
   const [open, setOpen] = useState<Which>(null);
@@ -73,7 +73,9 @@ export default function MarketingHeader({ variant, bookHref = '#demo' }: { varia
     <header ref={root} className={overlay ? `${s.mh} ${s.mhOverlay}` : variant === 'dark' ? `${s.mh} ${s.mhDark}` : `${s.mh} ${s.mhSolid}`} onBlur={onBlur}>
       <div className={s.mhIn}>
         <Link href="/" aria-label="GreenReserve home" className={s.mhLogoLink}>
-          <Image src={light ? '/brand/lockup-cream.svg' : '/brand/lockup.svg'} unoptimized alt="" width={190} height={40} priority className={s.mhLogo} />
+          {markOnly
+            ? <Image src={light ? '/brand/golfer-cream.svg' : '/brand/golfer.svg'} unoptimized alt="GreenReserve" width={31} height={38} priority className={s.mhMark} />
+            : <Image src={light ? '/brand/lockup-cream.svg' : '/brand/lockup.svg'} unoptimized alt="" width={190} height={40} priority className={s.mhLogo} />}
         </Link>
         <nav aria-label="Site" className={s.mhNav}>
           <div className={s.mhFeat}>
@@ -88,7 +90,7 @@ export default function MarketingHeader({ variant, bookHref = '#demo' }: { varia
         </nav>
         <div className={s.mhEnd}>
           <button ref={menuBtn} type="button" className={`${s.mhLink} ${s.mhMenuBtn}`} aria-expanded={open === 'menu'} aria-controls="mh-menu" onClick={() => toggle('menu')}>Menu</button>
-          <a href={bookHref} className={`${s.btn} ${s.mhBtn} ${light ? s.cream : ''}`}>Book a call</a>
+          {!markOnly && <a href={bookHref} className={`${s.btn} ${s.mhBtn} ${light ? s.cream : ''}`}>Book a call</a>}
         </div>
       </div>
       <div ref={menuPanel} id="mh-menu" className={s.mhSheet} hidden={open !== 'menu'} onKeyDown={arrows} aria-label="Menu" role="region">
