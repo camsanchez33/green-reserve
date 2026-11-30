@@ -40,7 +40,7 @@ export default async function TermsOfServicePage() {
                   'Online bookings carry a $1.50 per-player GreenReserve booking fee, charged when you pay for your round. Nothing is charged when you book (section 2).',
                   ...(shopFee ? ['Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none (section 2).'] : []),
                   'A card is saved only when the course has a late-cancellation or no-show fee. Saving it authorizes the charges in section 3.',
-                  'A no-show is charged after the end of the day unless you check in first, and refunded if marked in error (section 4).',
+                  'A booking not checked in or paid by the end of its day is a no-show, charged the course’s no-show fee at midnight, and refunded if marked in error (section 4).',
                   'You can reply STOP to any text from us (section 6).',
                   'Our liability is capped at the fees you have paid us in the twelve months before a claim (section 7).',
                   'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
@@ -93,10 +93,12 @@ export default async function TermsOfServicePage() {
               </LegalSection>
               <LegalSection id="no-shows" n="4" title="No-shows">
                 <p>
-                  A booking that is not cancelled and not checked in may be marked a no-show by the course&apos;s staff, or
-                  automatically a set number of minutes after the tee time if the course uses that setting. If the course charges for
-                  no-shows, the charge is made <strong className="text-ink">after the end of that day (midnight at the course)</strong>, or when the booking is cancelled if that is sooner: if you arrive and check in
-                  before then, you are not charged. If a no-show is marked in error, the course can reverse it and any no-show charge
+                  <strong className="text-ink">A booking that is not cancelled, not checked in and not paid by the end of its day (midnight at the course) counts as a no-show</strong> and
+                  is marked one then. Once the tee time has passed, the course&apos;s staff may also mark it a no-show earlier, or it is marked
+                  automatically a set number of minutes after the tee time if the course uses that setting. A round the course calls off or
+                  closes, or one put on a member&apos;s account, is never a no-show. If the course charges for no-shows, the no-show fee shown
+                  when you booked is charged <strong className="text-ink">after the end of that day (midnight at the course)</strong>, once, or when the booking is cancelled if that is sooner: if you arrive and check in
+                  or pay before then, you are not charged. If a no-show is marked in error, the course can reverse it and any no-show charge
                   and booking fee taken for it are refunded.
                 </p>
               </LegalSection>
@@ -159,7 +161,12 @@ export default async function TermsOfServicePage() {
                   none on cash, at the counter or on a member&apos;s account.
                 </p>}
                 <p className="text-sm mb-2">
-                  <strong className="text-ink">v{CURRENT_TERMS_VERSION}{shopFee ? '' : ' (current)'}:</strong> booking or signing up for an event (not creating an
+                  <strong className="text-ink">v{CURRENT_TERMS_VERSION}{shopFee ? '' : ' (current)'}:</strong> a booking not cancelled, checked in or paid by the end of its
+                  day (midnight at the course) counts as a no-show and, if the course charges for no-shows, is charged the no-show fee shown when you booked;
+                  rounds the course calls off or closes, and rounds on a member&apos;s account, are never no-shows.
+                </p>
+                <p className="text-sm mb-2">
+                  <strong className="text-ink">v2026-11-29:</strong> booking or signing up for an event (not creating an
                   account) is what agrees to booking emails; texts come from your course via GreenReserve, and tee-time alert texts,
                   1 per date you picked, go only to those who agree to them; golfers and members are no longer texted sign-in codes; courses pay no setup
                   fee, no monthly fee and no commission on their green fees.

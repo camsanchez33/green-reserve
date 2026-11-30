@@ -250,8 +250,10 @@ export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_B
   if (p.autoNoShowMinutes && chargesNoShow(p)) {
     lines.push(`A group not checked in ${p.autoNoShowMinutes} minutes after its tee time counts as a no-show.`);
   }
+  // NS-MIDNIGHT (Cam 2026-11-30): the end-of-day rule, in the golfer's terms. A booking agrees to it only under
+  // /terms v2026-11-30 or later (lib/terms agreedToDayEndNoShow); this is the wording every new booking is shown.
   if (chargesNoShow(p)) {
-    lines.push('No-show charges are taken at the end of the day, so a late group checked in before then isn’t charged for a no-show.');
+    lines.push(`A group that hasn’t checked in or paid by the end of its day counts as a no-show and is charged the ${p.noShowFeeCents > 0 ? 'no-show ' : ''}fee at midnight (course time). A late group checked in before then isn’t charged.`);
   }
   // FEE-AT-BOOKING (Cam 2026-10-24). Draft wording — goes live only with the
   // flag, after legal/LQ-2_FEE_COPY.md carries it.

@@ -46,7 +46,7 @@ check('…both kinds stay in the send log', src.includes("kind: data.detailsLink
 const senders = (src.match(/^export async function send\w+\(/gm) ?? []).length;
   // +1: sendStaffLoginLinkEmail (audit 2026-11-24 L7: Admin's resend staff login, moved into lib/email from its own Resend client).
   // +1: sendOwnerTwoFactorChanged (audit 2026-11-24 M6, the owner's authenticator or recovery codes changed).
-  check(`email.ts has 76 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert)`, senders === 76, senders);
+  check(`email.ts has 77 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert, +1 no-show heads-up NS-HEADSUP)`, senders === 77, senders);
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 if (failed) process.exit(1);

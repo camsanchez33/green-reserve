@@ -7,7 +7,8 @@ import { chargeCutoffHold } from '@/lib/cutoff-hold';
 import { sendCheckInLinkOnce } from '@/lib/check-in-email';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { holdsAtCutoff, bookingWindowHours } from '@/lib/cancel-policy';
-import { markNoShow, dueAutoNoShows, chargeNoShow, dueNoShowCharges } from '@/lib/no-show-fee';
+import { markNoShow, dueAutoNoShows, chargeNoShow, dueNoShowCharges, dueDayEndNoShows } from '@/lib/no-show-fee';
+import { sendNoShowHeadsUps } from '@/lib/no-show-heads-up';
 import { cutoffWarningDue, checkInEmailDue, teeDateWindow, FEE_DATES, CHECKIN_DATES } from '@/lib/cron-windows';
 import { sendCancellationWarningEmail } from '@/lib/email';
 import { retryMissingAgreementPdfs } from '@/lib/agreement-sign';
@@ -35,6 +36,11 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  *    course's checkInWindowHours, with the golfer's check-in link
  *    (checkInEmailDue). Sets paymentStatus = 'awaiting_checkin' as dedup.
  *
+ * 3b/3b2/3c. NO-SHOWS — the optional mark N minutes after the tee time, the
+ *    end-of-day mark at the course's midnight (NS-MIDNIGHT), then the charges.
+ * 3d. NO-SHOW HEADS-UP — about 9pm course time, one email to the course listing
+ *    the groups midnight will charge (NS-HEADSUP).
+ *
  * 4. AGREEMENT PDFS — AG-2: signed agreements whose courtesy PDF failed to
  *    render or store get another go (the row is the record either way).
  *
@@ -55,7 +61,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   if (denied) return denied;
 
   const now = new Date();
-  const results = { warnings: 0, charged: 0, checkIns: 0, autoNoShows: 0, noShowCharges: 0, failed: 0 };
+  const results = { warnings: 0, charged: 0, checkIns: 0, autoNoShows: 0, dayEndNoShows: 0, noShowCharges: 0, failed: 0 };
 
   // ─── 1 & 2: Fee-policy bookings (card on file, fee > 0) ─────────────────────
   const feeBookings = await prisma.booking.findMany({
@@ -168,6 +174,22 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
     }
   }
 
+  // ─── 3b2: End-of-day no-show (NS-MIDNIGHT, Cam 2026-11-30) ────────────────────
+  // "At midnight at the end of the day anyone who has not checked in or paid for
+  // that day is marked a no show and is charged that fee." Once the course's
+  // local date has passed the tee date, every booking still open from that day
+  // and covered by the rule (the golfer agreed to /terms v2026-11-30+, or the
+  // course entered it) is marked here, then charged by 3c in this same run.
+  // Which bookings: dueDayEndNoShows() in lib/no-show-fee (its exclusions are there).
+  for (const id of await dueDayEndNoShows(now)) {
+    try {
+      if (await markNoShow(id, { type: 'cron' }, { auto: true, endOfDay: true })) results.dayEndNoShows++;
+    } catch (err) {
+      console.error(`End-of-day no-show failed for booking ${id}:`, err);
+      results.failed++;
+    }
+  }
+
   // ─── 3c: No-show charges at the course's midnight (NS-EOD, Cam 2026-10-06) ───
   // A mark only flags the booking. Once the course's local date has passed the
   // tee date, every booking still flagged and never checked in is charged —
@@ -181,6 +203,10 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
       results.failed++;
     }
   }
+
+  // ─── 3d: NS-HEADSUP — about 9pm course time, tell the course which groups midnight will charge ──
+  // Once per course per day, only when there is at least one (lib/no-show-heads-up). Never throws.
+  const noShowHeadsUps = await sendNoShowHeadsUps(now);
 
   // ─── 4: Agreement PDFs that never made it to storage ─────────────────────────
   let agreementPdfs = { tried: 0, stored: 0 };
@@ -214,5 +240,5 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // nothing above waits on it (never throws; sends capped per course).
   const teeTimeAlerts = await sweepTeeTimeAlerts(now);
 
-  return NextResponse.json({ success: true, ...results, agreementPdfs, agreementNotices, callReminders, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
+  return NextResponse.json({ success: true, ...results, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
 });

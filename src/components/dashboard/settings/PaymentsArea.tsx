@@ -200,7 +200,7 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
         <Row id="cancel-card" label="Card at booking" note="Golfers save a card online so a fee can be taken if they cancel late or don’t show." value={t.cardNeeded ? 'Asked for, nothing charged until check-in' : 'Not asked for'} onOpen={ownerEdit('card')} />
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
         {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
-        {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight when a group marked a no-show never checked in." value={noShow ? `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}` : 'Off'} onOpen={ownerEdit('noshow')} />}
+        {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight to a group not checked in or paid." value={noShow ? `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}` : 'Off'} onOpen={ownerEdit('noshow')} />}
         <Row id="cancel-auto" label="Mark no-shows automatically" note="When nobody in the group checks in." value={f.autoNoShowMinutes ? `${f.autoNoShowMinutes} minutes after the time` : 'Off'} onOpen={ownerEdit('auto')} />
         <Row id="cancel-repeat" label="Repeat no-shows" note="Those golfers can no longer book online." value={repeatOn
           ? `Phone only after ${[f.onlineBlockNoShows && plural(Number(f.onlineBlockNoShows), 'no-show'), f.onlineBlockLateCancels && plural(Number(f.onlineBlockLateCancels), 'late cancel')].filter(Boolean).join(' or ')} in ${plural(Number(f.onlineBlockMonths ?? 12), 'month')}`
@@ -238,7 +238,7 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
       {pop === 'card' && <CardPopup ctx={ctx} cardNeeded={t.cardNeeded} onClose={close} />}
       {pop === 'free' && <TextEdit ctx={ctx} field="cancellationHours" title="Free cancellation" type="number" hint="Hours before the tee time that golfers can still cancel for free." onClose={close} />}
       {pop === 'late' && <FeePopup ctx={ctx} title="Late cancellation" fee="lateCancellationFee" basis="lateFeeBasis" dflt={10} hint="Taken from the saved card when a golfer cancels after free cancellation ends." onClose={close} />}
-      {pop === 'noshow' && <FeePopup ctx={ctx} title="No-show" fee="noShowFee" basis="noShowFeeBasis" dflt={20} hint="Charged at midnight when a group marked a no-show never checked in. Under “cancel late or don’t show” this replaces the late fee for a no-show." onClose={close} />}
+      {pop === 'noshow' && <FeePopup ctx={ctx} title="No-show" fee="noShowFee" basis="noShowFeeBasis" dflt={20} hint="Charged at midnight to a group not checked in or paid. Under “cancel late or don’t show” this replaces the late fee for a no-show." onClose={close} />}
       {pop === 'auto' && <AutoNoShowPopup ctx={ctx} onClose={close} />}
       {pop === 'repeat' && <RepeatPopup ctx={ctx} onClose={close} />}
       {pop === 'checkin' && <TextEdit ctx={ctx} field="checkInWindowHours" title={t.cardNeeded ? 'Check-in reminder' : 'Pay link'} type="number" hint="Hours before the round." onClose={close} />}

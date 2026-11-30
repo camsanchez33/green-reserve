@@ -17,6 +17,22 @@
 // Charges are best effort and never undo the mark; failures are recorded on
 // the PaymentEvent ledger. refundNoShowFee() still returns a charge taken in
 // error after midnight.
+//
+// NS-MIDNIGHT (Cam 2026-11-30: "at midnight at the end of the day anyone who has
+// not checked in or paid for that day is marked a no show and is charged that
+// fee"): at the course's midnight the hourly cron also MARKS every booking still
+// open from that day (dueDayEndNoShows) — then the same run charges it through
+// dueNoShowCharges/chargeNoShow above, so a booking is charged once, by one path.
+// Only bookings whose golfer agreed to /terms v2026-11-30 or later
+// (agreedToDayEndNoShow) are charged under it; counter bookings (no golfer terms,
+// no card, no fee) are marked only. A booking with no no-show fee is marked and
+// never charged — not even GreenReserve's booking fee (dayEndMarkOnly).
+// Never marked: event times, a day the course closed (Blackout), rounds on a
+// member account, cancelled (incl. called off for weather or a closure), paid or
+// checked-in bookings, and any booking staff cleared with "Undo no-show".
+//
+// NS-HEADSUP (Build 2026-11-30, for Cam's approval): lib/no-show-heads-up emails
+// the course at about 9pm with the groups dayEndChargeList() says midnight will charge.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
 import { stripe, chargeOnConnectedAccount } from './stripe';
@@ -26,6 +42,7 @@ import { chargeAccessFeeSeparately, type FeeChargeResult } from './access-fee';
 import { teeToUtcMs } from './tee-time-utils';
 import { todayIn } from './course-time';
 import { recordMove } from './money-ledger';
+import { NO_SHOW_DAY_END_TERMS_VERSION } from './terms';
 
 export type NoShowResult = {
   /** GreenReserve's booking fee. */
@@ -58,18 +75,59 @@ export const noShowClosed = (b: { noShowAt: Date | null; teeTime: { date: string
   !!b.noShowAt && todayIn(b.course.timezone, now) > b.teeTime.date;
 export const NO_SHOW_CLOSED_ERROR = 'This group was marked a no-show and its day has ended, so the round can’t be checked in or paid. If they did play, the course can clear the no-show with “Undo no-show” first.';
 
-/** Flag a booking as a no-show. Charges nothing — see chargeNoShow(), run at the course's midnight. */
-export async function markNoShow(bookingId: string, actor: EventActor, opts: { actorName?: string; auto?: boolean } = {}): Promise<void> {
+/**
+ * NS-MIDNIGHT: still open — not cancelled, not checked in, not paid in any way (card, cash, a
+ * member's account, a refund that settled it), not being paid on the card reader right now, and
+ * not already flagged. The end-of-day mark is written only while this still holds, so a check-in
+ * or payment that lands after the list was built always wins.
+ */
+export const SETTLED_PAYMENT_STATUSES = ['paid', 'paid_offline', 'on_account', 'refunded'];
+export const OPEN_ROUND = {
+  status: 'confirmed', checkedInAt: null, paidAt: null, paidOffline: false, readerStartedAt: null,
+  paymentStatus: { notIn: SETTLED_PAYMENT_STATUSES },
+} as const;
+export const STILL_OPEN = { ...OPEN_ROUND, noShowAt: null } as const;
+
+/**
+ * Flag a booking as a no-show. Charges nothing — see chargeNoShow(), run at the course's midnight.
+ * `endOfDay` (NS-MIDNIGHT, the cron only): flag it only if it is still open (STILL_OPEN); returns
+ * whether it was flagged. Every other caller always flags (true).
+ */
+export async function markNoShow(bookingId: string, actor: EventActor, opts: { actorName?: string; auto?: boolean; endOfDay?: boolean } = {}): Promise<boolean> {
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
     select: { id: true, courseId: true, players: true, teeTime: { select: { date: true, time: true } }, course: { select: { timezone: true } } },
   });
   if (!booking) throw new Error('Booking not found');
   const teeTimeAt = teeTimeInstant(booking.course.timezone, booking.teeTime.date, booking.teeTime.time);
-  await prisma.$transaction(async (tx) => {
-    await tx.booking.update({ where: { id: bookingId }, data: { noShowAt: new Date() } });
-    await recordBookingEvent(tx, { bookingId, courseId: booking.courseId, actor, teeTimeAt, type: 'no_show_marked', playerCount: booking.players, ...(opts.auto ? { metadata: { auto: true } } : {}) });
+  const metadata = opts.endOfDay ? { auto: true, endOfDay: true } : opts.auto ? { auto: true } : null;
+  return prisma.$transaction(async (tx) => {
+    if (opts.endOfDay) {
+      const r = await tx.booking.updateMany({ where: { id: bookingId, ...STILL_OPEN }, data: { noShowAt: new Date() } });
+      if (r.count === 0) return false;
+    } else {
+      await tx.booking.update({ where: { id: bookingId }, data: { noShowAt: new Date() } });
+    }
+    await recordBookingEvent(tx, { bookingId, courseId: booking.courseId, actor, teeTimeAt, type: 'no_show_marked', playerCount: booking.players, ...(metadata ? { metadata } : {}) });
+    return true;
   });
+}
+
+/**
+ * NS-MIDNIGHT: of these bookings, the ones whose current no-show flag is the end-of-day mark (the
+ * latest no_show_marked event says endOfDay). With no no-show fee on the booking such a mark is
+ * a record only: nothing is charged for it, GreenReserve's booking fee included.
+ */
+export async function dayEndMarkOnly(bookingIds: string[]): Promise<Set<string>> {
+  if (!bookingIds.length) return new Set();
+  const marks = await prisma.bookingEvent.findMany({
+    where: { bookingId: { in: bookingIds }, type: 'no_show_marked' },
+    orderBy: { occurredAt: 'desc' },
+    select: { bookingId: true, metadata: true },
+  });
+  const latest = new Map<string, unknown>();
+  for (const m of marks) if (!latest.has(m.bookingId)) latest.set(m.bookingId, m.metadata);
+  return new Set([...latest].filter(([, meta]) => !!meta && typeof meta === 'object' && (meta as { endOfDay?: unknown }).endOfDay === true).map(([id]) => id));
 }
 
 /** The end-of-day charges for a booking still flagged a no-show (hourly cron, after the course's midnight). */
@@ -88,6 +146,10 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
   // (or checked them in) since. Only a booking still flagged is charged.
   const stillNoShow = (b: { status: string; noShowAt: Date | null; checkedInAt: Date | null } | null) => !!b && b.status === 'confirmed' && !!b.noShowAt && !b.checkedInAt;
   if (!stillNoShow(booking)) return { fee: { ok: true, charged: false, reason: 'no longer a no-show' }, courseFee: { charged: false, reason: 'no longer a no-show' } };
+  // NS-MIDNIGHT: an end-of-day mark on a booking with no no-show fee is marked only, never charged.
+  if (Math.round(booking.noShowFeeTotal) <= 0 && (await dayEndMarkOnly([bookingId])).has(bookingId)) {
+    return { fee: { ok: true, charged: false, reason: 'no no-show fee on this booking' }, courseFee: { charged: false, reason: 'no no-show fee on this booking' } };
+  }
   const teeTimeAt = teeTimeInstant(booking.course.timezone, booking.teeTime.date, booking.teeTime.time);
   const actor: EventActor = { type: 'cron' };
 
@@ -164,7 +226,10 @@ export async function dueNoShowCharges(now: Date): Promise<string[]> {
     select: { id: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
   });
   // FEE-AT-BOOKING: a fee paid when they booked leaves nothing of GreenReserve's to charge.
-  const pastMidnight = candidates.filter(b => todayIn(b.course.timezone, now) > b.teeTime.date && (b.noShowFeeTotal > 0 || b.accessFeeTotal - b.feePaidCents > 0));
+  const overnight = candidates.filter(b => todayIn(b.course.timezone, now) > b.teeTime.date && (b.noShowFeeTotal > 0 || b.accessFeeTotal - b.feePaidCents > 0));
+  // NS-MIDNIGHT: an end-of-day mark with no no-show fee charges nothing (chargeNoShow refuses it too).
+  const markOnly = await dayEndMarkOnly(overnight.filter(b => b.noShowFeeTotal <= 0).map(b => b.id));
+  const pastMidnight = overnight.filter(b => !markOnly.has(b.id));
   if (!pastMidnight.length) return [];
   const attempted = await prisma.paymentEvent.findMany({
     where: {
@@ -219,6 +284,88 @@ export async function dueAutoNoShows(now: Date): Promise<string[]> {
     const dueMs = teeToUtcMs(b.teeTime.date, b.teeTime.time, b.course.timezone) + (b.autoNoShowMinutesAtBooking ?? 0) * 60_000;
     return Number.isFinite(dueMs) && dueMs <= now.getTime();
   }).map(b => b.id);
+}
+
+/** The tee dates the end-of-day mark looks at: the no-show charge's own scan, up to tomorrow in UTC. */
+const dayEndDates = (now: Date) => ({ gte: noShowScanFrom(now), lte: new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10) });
+
+/**
+ * NS-MIDNIGHT: who the end-of-day rule covers. A golfer who agreed to /terms v2026-11-30 or later
+ * (Booking.termsVersion, stamped at booking — the snapshot of the terms they agreed to, re-stamped
+ * only when the golfer agrees again to change it); or a booking the course entered itself
+ * (walk-in, phone: no golfer terms, no card, no fee), which is only ever marked. A late-arrival
+ * split part keeps its group's termsVersion (lib/split-booking-db); a pay-separately part is a
+ * counter booking.
+ */
+const DAY_END_COVERED = [
+  { termsVersion: { gte: NO_SHOW_DAY_END_TERMS_VERSION } },
+  { termsVersion: null, source: { in: ['walk_in', 'phone'] } },
+];
+
+/**
+ * NS-MIDNIGHT: drop what the rule never marks — a booking staff cleared with "Undo no-show"
+ * (they said the group came), a round on a member account (MemberCharge line), and any booking on
+ * a day the course closed (Blackout keeps bookings in place until Weather cancels them).
+ */
+async function dayEndExclusions<T extends { id: string; courseId: string; date: string }>(rows: T[]): Promise<T[]> {
+  if (!rows.length) return [];
+  const ids = rows.map(r => r.id);
+  const [cleared, onAccount, closed] = await Promise.all([
+    prisma.bookingEvent.findMany({ where: { bookingId: { in: ids }, type: 'no_show_cleared' }, select: { bookingId: true } }),
+    prisma.memberCharge.findMany({ where: { bookingId: { in: ids } }, select: { bookingId: true } }),
+    prisma.blackout.findMany({ where: { OR: rows.map(r => ({ courseId: r.courseId, date: r.date })) }, select: { courseId: true, date: true } }),
+  ]);
+  const skip = new Set([...cleared.map(e => e.bookingId), ...onAccount.map(m => m.bookingId ?? '')]);
+  const closedDays = new Set(closed.map(c => `${c.courseId}|${c.date}`));
+  return rows.filter(r => !skip.has(r.id) && !closedDays.has(`${r.courseId}|${r.date}`));
+}
+
+/**
+ * NS-MIDNIGHT: bookings the hourly cron marks a no-show now — covered by the rule (DAY_END_COVERED),
+ * still open (STILL_OPEN), not on an event's time, not excluded (dayEndExclusions), and the
+ * course's local date is past the tee date (its midnight has gone by). The same run then charges
+ * them through dueNoShowCharges(), which scans the same tee dates.
+ */
+export async function dueDayEndNoShows(now: Date): Promise<string[]> {
+  const candidates = await prisma.booking.findMany({
+    where: { ...STILL_OPEN, OR: DAY_END_COVERED, teeTime: { date: dayEndDates(now), eventId: null } },
+    select: { id: true, courseId: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
+  });
+  const overnight = candidates.filter(b => todayIn(b.course.timezone, now) > b.teeTime.date).map(b => ({ id: b.id, courseId: b.courseId, date: b.teeTime.date }));
+  return (await dayEndExclusions(overnight)).map(b => b.id);
+}
+
+export type DayEndCharge = { bookingId: string; golferName: string; players: number; time: string; feeCents: number; marked: boolean };
+
+/**
+ * NS-HEADSUP: the groups on one course's tee date that its coming midnight will charge a no-show
+ * fee — still open, with a no-show fee and a card, on a connected Stripe account, and either
+ * already flagged (staff, or N minutes after the tee time) with no charge tried since, or covered
+ * by the end-of-day rule and not excluded. What dueDayEndNoShows + dueNoShowCharges + chargeNoShow
+ * would charge if nothing changed before midnight.
+ */
+export async function dayEndChargeList(courseId: string, date: string): Promise<DayEndCharge[]> {
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true } });
+  if (!course?.stripeAccountId || !course.stripeAccountActive) return [];
+  const rows = await prisma.booking.findMany({
+    where: {
+      ...OPEN_ROUND, courseId, noShowFeeTotal: { gt: 0 }, stripeCustomerId: { not: '' }, stripePaymentMethodId: { not: '' },
+      teeTime: { date, eventId: null },
+      OR: [{ noShowAt: { not: null } }, { noShowAt: null, OR: DAY_END_COVERED }],
+    },
+    select: { id: true, golferName: true, players: true, noShowAt: true, noShowFeeTotal: true, createdAt: true, teeTime: { select: { time: true } } },
+  });
+  const flagged = rows.filter(r => r.noShowAt);
+  const tried = flagged.length ? await prisma.paymentEvent.findMany({
+    where: { bookingId: { in: flagged.map(r => r.id) }, OR: [{ kind: 'no_show_fee' }, { kind: 'charge_failed', detail: { startsWith: 'No-show fee' } }] },
+    select: { bookingId: true, createdAt: true },
+  }) : [];
+  const flaggedDue = flagged.filter(r => !tried.some(t => t.bookingId === r.id && r.noShowAt && t.createdAt >= r.noShowAt));
+  const unflagged = await dayEndExclusions(rows.filter(r => !r.noShowAt).map(r => ({ id: r.id, courseId, date })));
+  const due = new Set([...flaggedDue.map(r => r.id), ...unflagged.map(r => r.id)]);
+  return rows.filter(r => due.has(r.id))
+    .sort((a, b) => a.teeTime.time.localeCompare(b.teeTime.time) || a.createdAt.getTime() - b.createdAt.getTime())
+    .map(r => ({ bookingId: r.id, golferName: r.golferName, players: r.players, time: r.teeTime.time, feeCents: r.noShowFeeTotal, marked: !!r.noShowAt }));
 }
 
 /** "Still coming": refund the course's no-show charge, if one is live. Never throws. */
