@@ -75,7 +75,7 @@ export default function MarketingHeader({ variant, bookHref = '#demo', markOnly 
         <Link href="/" aria-label="GreenReserve home" className={s.mhLogoLink}>
           {markOnly
             ? <Image src={light ? '/brand/golfer-cream.svg' : '/brand/golfer.svg'} unoptimized alt="GreenReserve" width={31} height={38} priority className={s.mhMark} />
-            : <Image src={light ? '/brand/lockup-cream.svg' : '/brand/lockup.svg'} unoptimized alt="" width={190} height={40} priority className={s.mhLogo} />}
+            : <Image src={light ? '/brand/lockup-cream.svg' : '/brand/lockup.svg'} unoptimized alt="" width={201} height={40} priority className={s.mhLogo} />}
         </Link>
         <nav aria-label="Site" className={s.mhNav}>
           <div className={s.mhFeat}>

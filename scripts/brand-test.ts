@@ -72,6 +72,16 @@ check('PWA, apple-touch and tab icons are the sizes they say', pngSize('public/p
 
 // 5. Emails use the PNG lockup and wordmark, which exist; the email PNG names are the ones the layout writes.
 const layout = readFileSync('src/lib/email-layout.ts', 'utf8');
+// Consumers of the generated shapes follow the files (a rebuilt wordmark changes its proportions).
+const vb = (f: string) => (readFileSync(f, 'utf8').match(/viewBox="([^"]+)"/) as RegExpMatchArray)[1].split(/\s+/).map(Number);
+const [, , wmW, wmH] = vb('public/brand/wordmark.svg');
+const wmRatio = Number((readFileSync('src/app/globals.css', 'utf8').match(/\.gr-wm \{[^}]*width: calc\(var\(--wm-h, 11px\) \* ([\d.]+)\)/) || [])[1]);
+check('.gr-wm width ratio matches wordmark.svg', Math.abs(wmRatio - wmW / wmH) < 0.01, { wmRatio, file: wmW / wmH });
+const [pw, ph] = pngSize('public/brand/email-wordmark-3x.png');
+check('email-layout width maths matches email-wordmark-3x.png', layout.includes(`h * ${pw} / ${ph}`), [pw, ph]);
+const [, , stW, stH] = vb('public/brand/lockup-stacked-cream.svg');
+const og = readFileSync('src/app/opengraph-image.tsx', 'utf8').match(/LOCKUP_STACKED_CREAM\} alt="" width=\{(\d+)\} height=\{(\d+)\}/);
+check('Open Graph lockup box keeps the stacked lockup shape', !!og && Math.abs(Number(og[2]) - Number(og[1]) * stH / stW) <= 1, og && [og[1], og[2], Number(og[1]) * stH / stW]);
 check('emails: the layout uses the wordmark PNG only (no golfer in emails) and it exists', layout.includes('/brand/email-wordmark-3x.png') && !layout.includes('email-logo-3x') && !/logoImg\(/.test(layout) && existsSync('public/brand/email-wordmark-3x.png') && existsSync('public/brand/email-avatar-3x.png'));
 check('the Open Graph card carries the cream stacked lockup on forest', readFileSync('src/app/opengraph-image.tsx', 'utf8').includes('LOCKUP_STACKED_CREAM') && readFileSync('src/app/opengraph-image.tsx', 'utf8').includes(FOREST) && readFileSync('src/app/opengraph-art.ts', 'utf8').includes(Buffer.from(readFileSync('public/brand/lockup-stacked-cream.svg')).toString('base64')));
 

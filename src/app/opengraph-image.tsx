@@ -3,7 +3,7 @@ import { LOCKUP_STACKED_CREAM } from './opengraph-art';
 
 // SD-7: the site had no social card at all — a shared link rendered as a bare URL. Generated at request time, so there
 // is no PNG to keep in sync with copy. BRAND-2 (Cam 2026-11-30): forest ground, the cream stacked lockup (the golfer over
-// "greenreserve", outlines in ./opengraph-art, made by scripts/brand/build-brand.py), one line under it. Cream only; the
+// "GreenReserve", outlines in ./opengraph-art, made by scripts/brand/build-brand.py), one line under it. Cream only; the
 // line is set in the card renderer's own font (font files cannot be loaded here without shipping them).
 export const alt = 'GreenReserve — the online tee sheet for golf courses';
 export const size = { width: 1200, height: 630 };
@@ -19,7 +19,7 @@ export default function OpenGraphImage() {
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOCKUP_STACKED_CREAM} alt="" width={520} height={288} />
+        <img src={LOCKUP_STACKED_CREAM} alt="" width={520} height={271} />
         <div style={{ display: 'flex', marginTop: 44, fontSize: 40, lineHeight: 1.25, textAlign: 'center' }}>
           The tee sheet your course deserves.
         </div>

@@ -73,7 +73,7 @@ export default function Nav() {
     <nav className="fixed top-0 left-0 right-0 z-50 bg-paper/90 backdrop-blur-lg border-b border-line">
       <div className={`px-6 md:px-10 flex items-center justify-between transition-[height] duration-500 ${EASE} ${solid ? 'h-14' : 'h-16'}`}>
         <Link href="/" className="flex items-center shrink-0" aria-label="GreenReserve">
-          <Image src="/brand/lockup.svg" unoptimized alt="GreenReserve" width={200} height={42} priority className="w-[180px] md:w-[200px] h-auto" />
+          <Image src="/brand/lockup.svg" unoptimized alt="GreenReserve" width={200} height={40} priority className="w-[180px] md:w-[200px] h-auto" />
         </Link>
 
         <div className="hidden md:flex items-center gap-1">
