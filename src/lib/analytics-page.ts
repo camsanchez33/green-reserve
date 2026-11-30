@@ -108,14 +108,39 @@ export function unfilledWithoutMoney<U extends { rows: { lostCents: number }[]; 
 }
 
 /**
- * Pure: the /analytics body for a login without money.payments. No ledger block, and the value of unsold spots
- * out everywhere it appears: unfilled, headline, and the compare period's headline (or the range one length on,
- * asked as "compare", would hand it back).
+ * What is money in the /analytics body: every `…Cents` key and these. `cents` is the pipeline's card-on-file and
+ * awaiting-check-in totals; gapPct and ofPostedPct are money against money (paid vs expected, paid vs posted);
+ * earnedPerSpot is cents per spot in unnamed cells; topBySpend is golfers ranked by what they spent; ledger is the
+ * Revenue page's own block.
  */
-export function analyticsWithoutMoney<A extends { unfilled: Parameters<typeof unfilledWithoutMoney>[0] }, H extends { lostCents: number }, C extends { headline: H } | null>(body: A & { headline: H; compare: C; ledger?: unknown }) {
-  const { ledger: _l, ...rest } = body;
-  const dropLost = ({ lostCents: _x, ...h }: H) => h;
-  return { ...rest, unfilled: unfilledWithoutMoney(body.unfilled), headline: dropLost(body.headline), compare: body.compare && { ...body.compare, headline: dropLost(body.compare.headline) } };
+export const ANALYTICS_MONEY_KEYS = ['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend'] as const;
+type MoneyKey = `${string}Cents` | (typeof ANALYTICS_MONEY_KEYS)[number];
+const MONEY_KEY_SET = new Set<string>(ANALYTICS_MONEY_KEYS);
+export const isAnalyticsMoneyKey = (k: string) => k.endsWith('Cents') || MONEY_KEY_SET.has(k);
+/** T with every money key gone, at every depth. */
+export type WithoutMoney<T> = T extends (infer U)[] ? WithoutMoney<U>[]
+  : T extends object ? { [K in keyof T as K extends MoneyKey ? never : K]: WithoutMoney<T[K]> } : T;
+function stripMoney(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripMoney);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([k]) => !isAnalyticsMoneyKey(k)).map(([k, x]) => [k, stripMoney(x)]));
+}
+
+/**
+ * Pure: the /analytics body for a login without money.payments (the Revenue page's gate). Every money field is left
+ * out at every depth — revenue (collected, expected, not paid, GreenReserve fees, card/counter/account, pipeline,
+ * rates, by day/hour, the series' money), the headline and the compare period's headline and series, the value of
+ * unsold spots, no-show impact and value, cancellation dollars and late fees kept, golfers' spend (and the by-spend
+ * list), residents' green fees, earned per spot, and the ledger block. Counts, rates of players and fill stay. The
+ * page hides these too; this is the control (CLAUDE.md: the client only hides).
+ */
+export function analyticsWithoutMoney<B extends object>(body: B): WithoutMoney<B> {
+  return stripMoney(body) as WithoutMoney<B>;
+}
+
+/** Pure: the Pro shop's stock for a login without money.payments — units and items, never their value. */
+export function stockWithoutMoney<S extends object>(s: S): WithoutMoney<S> {
+  return stripMoney(s) as WithoutMoney<S>;
 }
 
 // ─── No-shows, refills, late cancels ────────────────────────────────────────

@@ -205,9 +205,11 @@ function Groups({ d }: { d: Data }) {
 /** W2-8 (3) (kept, Cam can cut it): the table a city or county asks for, as a download. Only once residents have played. */
 function Residents({ d }: { d: Data }) {
   const rows = d.customers.residents.rows;
+  // Green fees only with money.payments (the route leaves them out otherwise; this keeps the download's columns honest).
+  const money = useDashboardAccess().can('money.payments');
   const t = rows.reduce((a, r) => ({ rp: a.rp + r.resPlayers, op: a.op + r.otherPlayers }), { rp: 0, op: 0 });
   if (t.rp === 0) return null;
-  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', 'Resident green fees', 'Other green fees'], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, r.resCents / 100, r.otherCents / 100])]);
+  const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', ...(money ? ['Resident green fees', 'Other green fees'] : [])], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, ...(money ? [r.resCents / 100, r.otherCents / 100] : [])])]);
   return (
     <Block title="Residents and everyone else" action={<IconButton label="Download the residents report as a CSV" onClick={csv}>{Icon.download}</IconButton>}>
       <Figures items={[{ label: 'Resident players', value: num(t.rp) }, { label: 'Everyone else', value: num(t.op) }]} />

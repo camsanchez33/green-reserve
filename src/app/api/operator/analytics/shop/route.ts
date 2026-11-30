@@ -4,7 +4,7 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { shopReport } from '@/lib/shop-report';
 import { previousRange } from '@/lib/analytics';
-import { stockValue, shopLedgerCents } from '@/lib/analytics-page';
+import { stockValue, shopLedgerCents, stockWithoutMoney } from '@/lib/analytics-page';
 
 // SHOP-4 (Cam 2026-10-30): Analytics → Pro shop. What sold, by item and category,
 // gated like the rest of Analytics; cost and margin for the owner only. This course only.
@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
   // "On the month before": each category's sales over the same length of time just before.
   const was = new Map((before?.categories ?? []).map(c => [c.category, c.salesCents]));
   const categories = r.categories.map(c => ({ ...c, beforeSalesCents: was.get(c.category) ?? 0 }));
-  // The ledger's shop money only with money.payments (the Revenue page's gate); the line-based report stays as it was.
-  return NextResponse.json({ ...r, categories, stock, ...(can(session, 'money.payments') ? { ledgerSalesCents } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
+  // The ledger's shop money and the value of the stock (at shelf price, and at cost) only with money.payments (the
+  // Revenue page's gate; the tab hides both too); the line-based report stays as it was.
+  const money = can(session, 'money.payments');
+  return NextResponse.json({ ...r, categories, stock: money ? stock : stockWithoutMoney(stock), ...(money ? { ledgerSalesCents } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
 }

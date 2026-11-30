@@ -1,0 +1,121 @@
+// Audit 2026-11-29 against a real database, through the real route handlers: a login with analytics.view but not
+// money.payments gets no money field from GET /api/operator/analytics (nor /shop, /no-shows, /projections), and
+// what it does get is exactly the money login's reply with the money taken out. A login with money.payments gets the
+// same reply as the owner. Run: npx tsx scripts/analytics-money-permission-db-test.ts
+// (needs DATABASE_URL — a local Postgres, never prod)
+import { NextRequest } from 'next/server';
+
+let jar: Record<string, string> = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.cookies = async () => ({ get: (n: string) => (jar[n] ? { name: n, value: jar[n] } : undefined), getAll: () => [], has: (n: string) => n in jar, set: () => {} });
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextServer = require('next/server');
+nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
+
+import { prisma } from '../src/lib/prisma';
+import { signStaffToken, signToken } from '../src/lib/auth';
+import { recordMove } from '../src/lib/money-ledger';
+import { todayIn, addDaysStr } from '../src/lib/course-time';
+import { teeTimeInstant } from '../src/lib/booking-events';
+import { analyticsWithoutMoney, stockWithoutMoney, isAnalyticsMoneyKey } from '../src/lib/analytics-page';
+import { GET as analyticsGet } from '../src/app/api/operator/analytics/route';
+import { GET as shopGet } from '../src/app/api/operator/analytics/shop/route';
+import { GET as noShowsGet } from '../src/app/api/operator/analytics/no-shows/route';
+import { GET as projectionsGet } from '../src/app/api/operator/analytics/projections/route';
+
+const TAG = 'anmoneypermdbtest';
+let failed = 0;
+const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)?.slice(0, 600)}`); if (!c) failed++; };
+const moneyPaths = (o: unknown, at = ''): string[] => Array.isArray(o) ? o.flatMap((x, i) => moneyPaths(x, `${at}[${i}]`))
+  : !o || typeof o !== 'object' ? [] : Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => [...(isAnalyticsMoneyKey(k) ? [`${at}.${k}`] : []), ...moneyPaths(v, `${at}.${k}`)]);
+const tz = 'UTC';
+
+async function cleanup() {
+  const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
+  await prisma.moneyMove.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+(async () => {
+  if (/neon\.tech|greenreserve\.app/.test(process.env.DATABASE_URL ?? '')) { console.error('Refusing: DATABASE_URL looks like prod.'); process.exit(1); }
+  process.env.RESEND_API_KEY = '';
+  await cleanup();
+  const today = todayIn(tz);
+  const d = (n: number) => addDaysStr(today, -n);
+  const op = await prisma.courseOperator.create({ data: { name: 'Owner', email: `${TAG}+op@t.local`, password: 'x', emailVerified: true } });
+  const course = await prisma.course.create({ data: { name: 'Money Perm GC', slug: `${TAG}-c`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '9', holes: 18, timezone: tz, cancellationHours: 24 } });
+  const tt = (date: string, time = '08:00') => prisma.teeTime.create({ data: { courseId: course.id, date, time, holes: 18, greenFeeCents: 5000, cartFeeCents: 2000, playersAvailable: 4 } });
+  const bk = (teeTimeId: string, o: Record<string, unknown>) => prisma.booking.create({ data: {
+    teeTimeId, courseId: course.id, golferName: 'Pat Golfer', golferEmail: `${TAG}+pat@t.local`, golferPhone: '+12025550101', players: 2,
+    greenFeeTotal: 10000, cartFeeTotal: 4000, accessFeeTotal: 300, totalAmount: 14300, status: 'confirmed', ...o,
+  } });
+  // A paid round, a counter round not yet paid, a no-show, a golfer's late cancel, an open tee time; ledger money.
+  const t1 = await tt(d(5)), t2 = await tt(d(4)), t3 = await tt(d(3)), t4 = await tt(d(2)); await tt(d(1));
+  const paid = await bk(t1.id, { status: 'completed', paymentStatus: 'paid', checkedInAt: teeTimeInstant(tz, d(5), '08:00')! });
+  await recordMove({ courseId: course.id, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 14300, platformFeeCents: 300, stripeId: `pi_${TAG}_1`, bookingId: paid.id, at: teeTimeInstant(tz, d(5), '07:50')! });
+  await bk(t2.id, { status: 'completed', paymentStatus: 'pending', source: 'walk_in', checkedInAt: teeTimeInstant(tz, d(4), '08:00')!, golferEmail: `${TAG}+lee@t.local`, golferName: 'Lee' });
+  await bk(t3.id, { paymentStatus: 'pending', noShowAt: teeTimeInstant(tz, d(3), '09:00')!, golferEmail: `${TAG}+sam@t.local`, golferName: 'Sam' });
+  await bk(t4.id, { status: 'cancelled', paymentStatus: 'pending', cancelledAt: teeTimeInstant(tz, d(2), '06:00')!, golferEmail: `${TAG}+kim@t.local`, golferName: 'Kim' });
+  await prisma.shopItem.create({ data: { courseId: course.id, name: 'Rain jacket', category: 'Apparel', priceCents: 8000, costCents: 4000, stockCount: 3, createdAt: new Date(Date.now() - 200 * 86400000) } });
+
+  const staff = async (n: string, permissions: string[]) => {
+    const s = await prisma.courseStaff.create({ data: { courseId: course.id, name: n, email: `${TAG}+${n}@t.local`, password: 'x', active: true, permissions, permissionsSetAt: new Date() } });
+    return signStaffToken({ staffId: s.id, courseId: course.id, email: s.email, sv: 0 });
+  };
+  // Contact for both, so the only difference between them is money.
+  const noMoney = await staff('nomoney', ['analytics.view', 'sheet.golfer_contact']);
+  const withMoney = await staff('withmoney', ['analytics.view', 'sheet.golfer_contact', 'money.payments']);
+  const owner = await signToken({ operatorId: op.id, email: op.email, sv: 0 });
+
+  const q = `from=${d(10)}&to=${today}&compare=1`;
+  const call = async (token: string, h: (r: NextRequest) => Promise<Response>, path: string) => {
+    jar = { gr_operator: token };
+    const r = await h(new NextRequest(`http://localhost${path}`));
+    return { status: r.status, body: await r.json() };
+  };
+  const get = (token: string) => call(token, analyticsGet, `/api/operator/analytics?${q}`);
+  const [o, m, n] = [await get(owner), await get(withMoney), await get(noMoney)];
+  ok('all three are allowed (analytics.view)', o.status === 200 && m.status === 200 && n.status === 200, [o.status, m.status, n.status, n.body]);
+  ok('the owner\'s reply carries money (collected, not paid, GreenReserve fees, ledger, no-show and cancel dollars, spend)',
+    o.body.revenue.collectedCents > 0 && o.body.revenue.notPaidCents > 0 && o.body.revenue.greenReserveFeesCents > 0 && o.body.ledger?.grossCents > 0
+    && o.body.noShows.impactCents > 0 && o.body.cancellations.lostCents > 0 && o.body.customers.topByRounds.some((r: { spendCents: number }) => r.spendCents > 0), o.body.revenue);
+  ok('with money.payments: the same reply as the owner, byte for byte', JSON.stringify(m.body) === JSON.stringify(o.body));
+  ok('without money.payments: no money field at any depth', moneyPaths(n.body).length === 0, moneyPaths(n.body).slice(0, 20));
+  ok('…and exactly the money login\'s reply with the money taken out (nothing else changed)', JSON.stringify(n.body) === JSON.stringify(analyticsWithoutMoney(m.body)));
+  ok('…the counts the page shows stay (bookings, rounds played, fill, no-shows, cancellations, golfers)',
+    n.body.headline.bookings === o.body.headline.bookings && n.body.revenue.roundsPlayed === o.body.revenue.roundsPlayed && n.body.utilization.fillPct === o.body.utilization.fillPct
+    && n.body.noShows.count === 1 && n.body.cancellations.count === 1 && n.body.customers.topByRounds.length === o.body.customers.topByRounds.length && n.body.unfilled.openSpots === o.body.unfilled.openSpots, n.body.headline);
+  ok('…and the compare period has no money either', n.body.compare && moneyPaths(n.body.compare).length === 0 && n.body.compare.headline.bookings === o.body.compare.headline.bookings);
+
+  // Pro shop: stock value only with money.payments; the rest as before.
+  const shopQ = `/api/operator/analytics/shop?from=${d(10)}&to=${today}`;
+  const [sm, sn] = [await call(withMoney, shopGet, shopQ), await call(noMoney, shopGet, shopQ)];
+  ok('shop: the money login sees stock value and ledger shop money', sm.status === 200 && sm.body.stock.retailValueCents === 24000 && sm.body.stock.notSelling[0]?.retailValueCents === 24000 && 'ledgerSalesCents' in sm.body, sm.body.stock);
+  ok('shop without money: no stock value, no ledger shop money', sn.status === 200 && moneyPaths(sn.body.stock).length === 0 && !('ledgerSalesCents' in sn.body) && sn.body.stock.units === 3 && sn.body.stock.notSelling[0]?.name === 'Rain jacket', sn.body.stock);
+  const { stock: _a, ledgerSalesCents: _b, ...smRest } = sm.body; const { stock: _c, ...snRest } = sn.body;
+  ok('…everything else in the shop reply is the same', JSON.stringify(snRest) === JSON.stringify(smRest) && JSON.stringify(sn.body.stock) === JSON.stringify(stockWithoutMoney(sm.body.stock)));
+
+  // No-shows and projections: already redacted; held here so they stay that way.
+  const nsQ = `/api/operator/analytics/no-shows?from=${d(10)}&to=${today}`;
+  const [nm, nn] = [await call(withMoney, noShowsGet, nsQ), await call(noMoney, noShowsGet, nsQ)];
+  ok('no-shows: money for the money login, none without', moneyPaths(nm.body).length > 0 && moneyPaths(nn.body).length === 0 && nn.body.totals.noShows === nm.body.totals.noShows, moneyPaths(nn.body));
+  const [pm, pn] = [await call(withMoney, () => projectionsGet(), '/api/operator/analytics/projections'), await call(noMoney, () => projectionsGet(), '/api/operator/analytics/projections')];
+  ok('projections: no revenue estimate without money', pm.status === 200 && pn.status === 200 && moneyPaths(pn.body).length === 0 && 'revenueCents' in pm.body.next, moneyPaths(pn.body));
+
+  // A login without analytics.view is still refused.
+  const none = await staff('none', ['sheet.view']);
+  ok('a login without analytics.view gets 403', (await get(none)).status === 403);
+
+  await cleanup();
+  await prisma.$disconnect();
+  console.log(failed ? `\n${failed} failed` : '\nALL PASS');
+  process.exit(failed ? 1 : 0);
+})().catch(async e => { console.error(e); await cleanup().catch(() => {}); process.exit(1); });
