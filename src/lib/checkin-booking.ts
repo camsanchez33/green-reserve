@@ -148,11 +148,10 @@ async function chargeBooking(
   if (!booking) return { error: 'Booking not found', status: 404 } as const;
   if (booking.status === 'cancelled') return { error: 'This booking was cancelled', status: 409 } as const;
   if (booking.status === 'completed') return { error: 'Already checked in', status: 409 } as const;
-  if (noShowClosed(booking)) return { error: NO_SHOW_CLOSED_ERROR, status: 409 } as const;
-
   // POS-3 R3b: the group is on the card reader. Nothing else charges it until
   // that is finished — two card payments for one round could both go through.
   // A claim left 10 minutes is settled from Stripe first (lib/reader-rounds).
+  // Re-review (a): ahead of the no-show check, so a reader payment that went through is recorded first.
   if (!opts?.cardPresent && booking.readerStartedAt) {
     if (!readerSettled && Date.now() - booking.readerStartedAt.getTime() > READER_STALE_MS) {
       const { settleRoundReader } = await import('./reader-rounds');
@@ -161,6 +160,9 @@ async function chargeBooking(
     }
     return { error: 'This group is on the card reader — finish or cancel that payment first.', status: 409 } as const;
   }
+  // A reader payment (cardPresent) has already taken the money: it is recorded even on a no-show whose day has ended
+  // (the check-in then clears the flag and gives back any no-show charge), never refused and refunded as a duplicate.
+  if (!opts?.cardPresent && noShowClosed(booking)) return { error: NO_SHOW_CLOSED_ERROR, status: 409 } as const;
 
   // Already paid (e.g. an earlier charge-only collect). Never charge twice.
   const alreadyPaid = booking.paymentStatus === 'paid' && !!booking.roundPaymentIntentId;

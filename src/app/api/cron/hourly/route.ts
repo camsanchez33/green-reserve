@@ -9,6 +9,7 @@ import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { holdsAtCutoff, bookingWindowHours } from '@/lib/cancel-policy';
 import { markNoShow, dueAutoNoShows, chargeNoShow, dueNoShowCharges, dueDayEndNoShows } from '@/lib/no-show-fee';
 import { sendNoShowHeadsUps } from '@/lib/no-show-heads-up';
+import { settleStaleRoundReaders } from '@/lib/reader-rounds';
 import { cutoffWarningDue, checkInEmailDue, teeDateWindow, FEE_DATES, CHECKIN_DATES } from '@/lib/cron-windows';
 import { sendCancellationWarningEmail } from '@/lib/email';
 import { retryMissingAgreementPdfs } from '@/lib/agreement-sign';
@@ -174,6 +175,11 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
     }
   }
 
+  // ─── 3a2: Round reader claims left 10 minutes are settled from Stripe first (re-review 2026-11-30) ──
+  // A reader payment that went through is recorded (the round is paid, so never a no-show); an unpaid one is
+  // cancelled and released. Any claim still left after this is treated as a payment in progress by 3b2 and 3c.
+  const readerClaimsSettled = await settleStaleRoundReaders(now);
+
   // ─── 3b2: End-of-day no-show (NS-MIDNIGHT, Cam 2026-11-30) ────────────────────
   // "At midnight at the end of the day anyone who has not checked in or paid for
   // that day is marked a no show and is charged that fee." Once the course's
@@ -240,5 +246,5 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // nothing above waits on it (never throws; sends capped per course).
   const teeTimeAlerts = await sweepTeeTimeAlerts(now);
 
-  return NextResponse.json({ success: true, ...results, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
+  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
 });

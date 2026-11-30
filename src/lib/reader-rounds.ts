@@ -235,6 +235,27 @@ async function evaluate(courseId: string, bookingId: string, actor: EventActor, 
 export const roundReaderStatus = (courseId: string, bookingId: string, actor: EventActor) => evaluate(courseId, bookingId, actor, false);
 /** Staff cancel: stop the reader, then decide from Stripe. */
 export const cancelRoundOnReader = (courseId: string, bookingId: string, actor: EventActor) => evaluate(courseId, bookingId, actor, true);
+/**
+ * Re-review 2026-11-30 (NS-MIDNIGHT): the hourly cron settles every round reader claim left longer than
+ * READER_STALE_MS from Stripe BEFORE it marks or charges no-shows — a payment that went through is recorded (the round
+ * ends paid, never marked) and an unpaid one is cancelled and its claim released (then the no-show run treats the
+ * round as open). Tee dates from the no-show charge's scan on. Never throws; returns how many it looked at.
+ */
+export async function settleStaleRoundReaders(now: Date = new Date()): Promise<number> {
+  try {
+    const { noShowScanFrom } = await import('./no-show-fee');
+    const stale = await prisma.booking.findMany({
+      where: { status: 'confirmed', readerStartedAt: { lt: new Date(now.getTime() - READER_STALE) }, teeTime: { date: { gte: noShowScanFrom(now) } } },
+      select: { id: true, courseId: true },
+    });
+    for (const b of stale) await settleRoundReader(b.courseId, b.id, { type: 'cron' });
+    return stale.length;
+  } catch (err) {
+    console.error(JSON.stringify({ ev: 'reader_round.settle_stale.fail', error: err instanceof Error ? err.message : String(err) }));
+    return 0;
+  }
+}
+
 /** A claim left 10 minutes: stop the reader and settle it (called before anything else charges the round). */
 export async function settleRoundReader(courseId: string, bookingId: string, actor: EventActor): Promise<void> {
   const r = await evaluate(courseId, bookingId, actor, true);

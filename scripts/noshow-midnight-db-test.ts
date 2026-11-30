@@ -38,10 +38,11 @@ import { signToken } from '../src/lib/auth';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import {
   markNoShow, dueDayEndNoShows, dueNoShowCharges, chargeNoShow, dayEndChargeList, liveNoShowCharge, refundNoShowAfterPayment,
-  noShowPlan, noShowClosed, NO_SHOW_DAY_END_FROM, NO_SHOW_CLAIM_STALE_MS, NO_SHOW_READER_STALE_MS,
+  noShowPlan, noShowClosed, NO_SHOW_DAY_END_FROM, NO_SHOW_CLAIM_STALE_MS,
 } from '../src/lib/no-show-fee';
 import { CHARGE_STALE_MS, READER_STALE_MS, performCheckIn } from '../src/lib/checkin-booking';
 import { liveSeparateFee } from '../src/lib/access-fee';
+import { settleStaleRoundReaders, settleRoundReader } from '../src/lib/reader-rounds';
 import { settleAtCounter } from '../src/lib/counter-pay';
 import { onlineBookingBlock } from '../src/lib/golfer-record';
 import { sendNoShowHeadsUps, headsUpRecipients } from '../src/lib/no-show-heads-up';
@@ -71,6 +72,15 @@ st.paymentIntents.create = async (p: { amount: number; description?: string; met
   piAmount.set(id, p.amount);
   return { id, amount: p.amount, status: 'succeeded', created: Math.floor(Date.now() / 1000), latest_charge: `ch_${n}` };
 };
+// Reader intents: the tests set what Stripe says each one is.
+const readerIntents = new Map<string, { status: string; amount: number }>();
+const readerCancels: string[] = [];
+st.paymentIntents.retrieve = async (id: string) => { const r = readerIntents.get(id); return { id, status: r?.status ?? 'canceled', amount: r?.amount ?? 0, application_fee_amount: 300, created: Math.floor(Date.now() / 1000) - 3600 }; };
+st.paymentIntents.capture = async (id: string) => { const r = readerIntents.get(id); if (r) r.status = 'succeeded'; return { id, status: 'succeeded', amount: r?.amount ?? 0, application_fee_amount: 300 }; };
+st.paymentIntents.cancel = async (id: string) => { readerCancels.push(id); const r = readerIntents.get(id); if (r) r.status = 'canceled'; return { id, status: 'canceled' }; };
+{ const term = (stripe as unknown as { terminal: { readers: Record<string, unknown> } }).terminal;
+  term.readers.retrieve = async () => ({ id: 'tmr_x', action: null });
+  term.readers.cancelAction = async () => ({}); }
 st.refunds.create = async (p: { payment_intent: string; amount?: number }) => { refunds.push(p.payment_intent); return { id: `re_nsm_${++n}`, amount: p.amount ?? piAmount.get(p.payment_intent) ?? 0, status: 'succeeded' }; };
 
 const TAG = 'nsmidnight';
@@ -109,8 +119,9 @@ async function cleanup() {
 // Today is before the rule's first day (NO_SHOW_DAY_END_FROM), so these runs move the floor back with `from`;
 // section 3 checks the real floor.
 const FROM = '2026-01-01';
-/** The cron's no-show steps, in its order (3b2 then 3c), at `now`. */
+/** The cron's no-show steps, in its order (3a2 reader claims, 3b2 then 3c), at `now`. */
 async function midnightRun(now: Date, from: string = FROM) {
+  await settleStaleRoundReaders(now);
   for (const id of await dueDayEndNoShows(now, { from })) await markNoShow(id, { type: 'cron' }, { auto: true, endOfDay: true });
   for (const id of await dueNoShowCharges(now)) await chargeNoShow(id);
 }
@@ -156,7 +167,7 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
     CURRENT_TERMS_VERSION >= NO_SHOW_DAY_END_TERMS_VERSION && agreedToDayEndNoShow(CURRENT_TERMS_VERSION) && agreedToDayEndNoShow(SHOP_FEE_TERMS_VERSION)
     && agreedToDayEndNoShow('2026-12-01') && agreedToDayEndNoShow('2026-12') && !agreedToDayEndNoShow('2026-11-29') && !agreedToDayEndNoShow('2026-08') && !agreedToDayEndNoShow(null) && !agreedToDayEndNoShow(''));
   ok('the end-of-day rule starts with tee dates on Dec 1 2026', NO_SHOW_DAY_END_FROM === '2026-12-01');
-  ok('the no-show code’s card-charge and reader claim windows equal check-in’s (CHARGE_STALE_MS, READER_STALE_MS)', NO_SHOW_CLAIM_STALE_MS === CHARGE_STALE_MS && NO_SHOW_READER_STALE_MS === READER_STALE_MS);
+  ok('the no-show code’s card-charge claim window equals check-in’s (CHARGE_STALE_MS)', NO_SHOW_CLAIM_STALE_MS === CHARGE_STALE_MS);
 
   // ── 1. Exact totals (Cam 2026-11-30): the agreed no-show fee less a hold kept, plus GreenReserve's booking fee ──
   const plain = await book(yesterday); // $25 agreed at booking; the course charges $20 today
@@ -290,18 +301,43 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
       && (await prisma.moneyMove.count({ where: { bookingId: b.id, what: { in: ['no_show_fee', 'booking_fee'] }, direction: 'out' } })) === 2, { r, t: totals(b.id) });
   }
   onClaim = null; onSettle = null;
-  // Final re-review (2): staff waived the hold (the round itself never paid), then marked a no-show — still charged.
+  // Final re-review (2): a refunded hold with no round charge is still an open round (no writer makes this on a
+  // confirmed booking today — waiveLateFee only acts on cancelled ones — the rule just guards it).
   {
     const b = await book(yesterday, { golferName: 'Waived Hold', lateFeeTimingAtBooking: 'hold_at_cutoff', paymentStatus: 'refunded', cancellationFeeChargeId: 'pi_hold_waived', cancellationFeeTotal: 2000 });
     await markNoShow(b.id, { type: 'staff', id: null });
     await midnightRun(new Date());
     ok('a staff no-show after a waived hold is charged at midnight: 2500 + 300 (the hold was given back, so no credit)', JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), totals(b.id));
   }
-  // Final re-review (3): a reader claim left past the stale window no longer holds the round off the run forever.
+  // Re-review: round reader claims left 10 minutes are settled from Stripe before the no-show run.
+  const staleAt = () => new Date(Date.now() - READER_STALE_MS - 60_000);
   {
-    const b = await book(yesterday, { golferName: 'Stale Reader', readerStartedAt: new Date(Date.now() - READER_STALE_MS - 60_000), readerId: 'tmr_dead' });
+    readerIntents.set('pi_reader_paid', { status: 'succeeded', amount: 10300 });
+    const b = await book(yesterday, { golferName: 'Reader Paid', readerStartedAt: staleAt(), readerId: 'tmr_x', readerIntentId: 'pi_reader_paid' });
+    const before = refunds.length;
     await midnightRun(new Date());
-    ok('a stale reader claim: marked and charged 2500 + 300 (the cron doesn’t settle it, it just isn’t blocked)', !!(await fresh(b.id)).noShowAt && JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), totals(b.id));
+    const a = await fresh(b.id);
+    ok('a stale reader claim whose payment went through at Stripe: recorded paid, never marked, no no-show charges, nothing refunded',
+      a.paymentStatus === 'paid' && a.status === 'completed' && a.roundPaymentIntentId === 'pi_reader_paid' && !a.noShowAt && !a.readerStartedAt && chargedFor(b.id).length === 0 && refunds.length === before && !(await liveNoShowCharge(b.id)),
+      { ps: a.paymentStatus, st: a.status, ns: a.noShowAt, r: a.readerStartedAt, c: chargedFor(b.id) });
+  }
+  {
+    readerIntents.set('pi_reader_abandoned', { status: 'requires_payment_method', amount: 10300 });
+    const b = await book(yesterday, { golferName: 'Reader Abandoned', readerStartedAt: staleAt(), readerId: 'tmr_x', readerIntentId: 'pi_reader_abandoned' });
+    await midnightRun(new Date());
+    const a = await fresh(b.id);
+    ok('a stale reader claim with an unpaid intent: cancelled at Stripe and released, then marked and charged 2500 + 300',
+      readerCancels.includes('pi_reader_abandoned') && !a.readerStartedAt && !!a.noShowAt && JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), { r: a.readerStartedAt, ns: a.noShowAt, t: totals(b.id) });
+  }
+  {
+    // Re-review (a): staff flagged it and its day ended, but the group did pay on the reader.
+    readerIntents.set('pi_reader_flagged', { status: 'succeeded', amount: 10300 });
+    const b = await book(yesterday, { golferName: 'Reader Flagged', readerStartedAt: new Date(), readerId: 'tmr_x', readerIntentId: 'pi_reader_flagged', noShowAt: new Date(Date.now() - 3600_000) });
+    const before = refunds.length;
+    await settleRoundReader(course.id, b.id, { type: 'staff', id: null });
+    const a = await fresh(b.id);
+    ok('a staff-flagged, day-ended group that paid on the reader: the payment is recorded (paid, checked in, flag cleared), not refused and refunded',
+      a.paymentStatus === 'paid' && a.status === 'completed' && a.roundPaymentIntentId === 'pi_reader_flagged' && !a.noShowAt && refunds.length === before, { ps: a.paymentStatus, st: a.status, ns: a.noShowAt, refunds: refunds.slice(before) });
   }
 
   // ── 7. Staff marking through the real route ──

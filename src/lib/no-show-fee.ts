@@ -105,19 +105,16 @@ export const STILL_OPEN = { ...OPEN_ROUND, noShowAt: null } as const;
  */
 export const NO_SHOW_CLAIM_STALE_MS = 5 * 60 * 1000;
 /**
- * A card-reader claim (Booking.readerStartedAt) older than this is no longer live (= READER_STALE_MS in
- * lib/checkin-booking, pinned by the test). The cron never settles it from Stripe — check-in does that when someone
- * next touches the round — it just stops a dead reader payment from holding the round off the no-show run forever.
+ * Prisma where-clause: no live card-charge claim and no reader claim on the round. A reader claim is live until it is
+ * settled from Stripe (lib/reader-rounds settleStaleRoundReaders runs first in the hourly cron): a reader payment
+ * may have gone through without being recorded, so the cron never guesses from the clock (re-review 2026-11-30).
  */
-export const NO_SHOW_READER_STALE_MS = 10 * 60 * 1000;
-/** Prisma where-clause: no live card-charge claim and no live reader claim on the round. */
-export const noLiveRoundCharge = (now = Date.now()) => ({ AND: [
-  { OR: [{ shopLockedAt: null }, { shopLockedAt: { lt: new Date(now - NO_SHOW_CLAIM_STALE_MS) } }] },
-  { OR: [{ readerStartedAt: null }, { readerStartedAt: { lt: new Date(now - NO_SHOW_READER_STALE_MS) } }] },
-] });
+export const noLiveRoundCharge = (now = Date.now()) => ({
+  readerStartedAt: null,
+  OR: [{ shopLockedAt: null }, { shopLockedAt: { lt: new Date(now - NO_SHOW_CLAIM_STALE_MS) } }],
+});
 const roundBeingPaid = (b: { readerStartedAt: Date | null; shopLockedAt: Date | null }, now = Date.now()) =>
-  (!!b.readerStartedAt && now - b.readerStartedAt.getTime() < NO_SHOW_READER_STALE_MS)
-  || (!!b.shopLockedAt && now - b.shopLockedAt.getTime() < NO_SHOW_CLAIM_STALE_MS);
+  !!b.readerStartedAt || (!!b.shopLockedAt && now - b.shopLockedAt.getTime() < NO_SHOW_CLAIM_STALE_MS);
 
 /**
  * NS-MIDNIGHT: the first tee date the end-of-day mark ever applies to (final review 2026-11-30: never
