@@ -1,7 +1,8 @@
 // AUDIT-1 (database audit 2026-11-05): what keeps the database steady as the platform grows.
 //  1. The hourly and daily crons read only tee dates that can still be due — not every booking ever made.
 //  2. Stripe-id lookups (webhook, refunds, hold shares) and the rate-limit sweep have indexes.
-//  3. The tee sheet's money strip re-asks only when a group's money changed (or every 5 minutes), not on every 30s re-read.
+//  3. The tee sheet's money strip re-asks only when a group's money changed (or every 5 minutes), not on every 30s re-read
+//     (the decision is src/components/dashboard/day-money-reads.ts, pinned by scripts/day-money-reads-test.ts).
 // Run: npx tsx scripts/db-load-test.ts
 import { readFileSync } from 'fs';
 import { teeDateWindow, FEE_DATES, CHECKIN_DATES } from '../src/lib/cron-windows';
@@ -26,6 +27,6 @@ ok('bookings are indexed by every Stripe id the webhook and refunds look up', ['
 ok('payment events by Stripe id; rate limits by window age', model('PaymentEvent').includes('@@index([stripeId])') && model('RateLimit').includes('@@index([windowStart])'));
 ok('the hourly sweep clears rate-limit rows past the longest window', readFileSync('src/lib/security-events.ts', 'utf8').includes('{ windowStart: { lt: new Date(now.getTime() - 31 * 24 * HOUR) } }'));
 const page = readFileSync('src/app/dashboard/page.tsx', 'utf8');
-ok('the sheet’s money strip re-asks on a money change (a no-show too) or every 5 minutes, not every re-read', page.includes('}, [canSeeMoney, selectedDate, moneyKey]);') && page.includes('Math.floor(Date.now() / 300_000)') && page.includes("${b.noShowAt ?? ''}"));
+ok('the sheet’s money strip re-asks on a money change (a no-show too) or every 5 minutes, not every re-read', page.includes('}, [moneyKey, rowsVersion]);') && page.includes('onRows(moneyReads.current, timesDate.current, moneyKey)') && page.includes('Math.floor(Date.now() / 300_000)') && page.includes("${b.noShowAt ?? ''}"));
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);
