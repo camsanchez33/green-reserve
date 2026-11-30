@@ -7,6 +7,8 @@ import { prisma } from './prisma';
 import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
 import { startOfPlatformDay, startOfPlatformDaysAgo, platformHour, dayKey } from './admin-day';
 import { paidWindow } from './admin-today';
+import { platformFeesByCourse } from './platform-fees';
+import { NO_SHOW_WHERE } from './no-show-def';
 import { counterFeesUncollected } from './access-fee';
 import { addDaysStr } from './course-time';
 
@@ -57,7 +59,7 @@ async function week(from: Date, to: Date, firstDay: string, lastDay: string) {
     prisma.booking.count({ where: { ...LIVE, createdAt: { gte: from, lt: to } } }),
     paidWindow(from, to),
     prisma.booking.count({ where: { ...LIVE, teeTime: { date: { gte: firstDay, lte: lastDay } } } }),
-    prisma.booking.count({ where: { ...LIVE, noShowAt: { not: null }, teeTime: { date: { gte: firstDay, lte: lastDay } } } }),
+    prisma.booking.count({ where: { ...LIVE, ...NO_SHOW_WHERE, teeTime: { date: { gte: firstDay, lte: lastDay } } } }),
     counterFeesUncollected({ gte: from, lt: to }),
   ]);
   return {
@@ -97,25 +99,16 @@ export async function homeCourseStats(now: Date, ids: string[]): Promise<Map<str
   const prevStart = new Date(now.getTime() - 14 * DAY);
   const today = dayKey(now);
   const course = { courseId: { in: ids } };
-  const [cur, curOnline, prev, fees, feeEvents, sheet] = await Promise.all([
+  const [cur, curOnline, prev, feeCents, sheet] = await Promise.all([
     prisma.booking.groupBy({ by: ['courseId'], where: { ...LIVE, ...course, createdAt: { gte: mid, lt: now } }, _count: { id: true } }),
     prisma.booking.groupBy({ by: ['courseId'], where: { ...LIVE, ...course, source: 'online', createdAt: { gte: mid, lt: now } }, _count: { id: true } }),
     prisma.booking.groupBy({ by: ['courseId'], where: { ...LIVE, ...course, createdAt: { gte: prevStart, lt: mid } }, _count: { id: true } }),
-    prisma.booking.groupBy({ by: ['courseId'], where: { ...course, paymentStatus: 'paid', roundPaymentIntentId: { not: '' }, paidAt: { gte: mid, lt: now } }, _sum: { accessFeeTotal: true } }),
-    prisma.paymentEvent.findMany({
-      where: { kind: { in: ['fee_charged', 'fee_refunded'] }, createdAt: { gte: mid, lt: now }, booking: course },
-      select: { kind: true, amountCents: true, booking: { select: { courseId: true } } },
-    }),
+    // paidWindow's rule per course: the ledger's GreenReserve part (lib/platform-fees).
+    platformFeesByCourse(ids, mid, now),
     prisma.teeTime.groupBy({ by: ['courseId'], where: { ...course, date: { gte: addDaysStr(today, -7), lte: addDaysStr(today, 14) }, status: { not: 'blocked' } } }),
   ]);
   const n = (rows: { courseId: string; _count: { id: number } }[]) => new Map(rows.map(r => [r.courseId, r._count.id]));
   const curN = n(cur), onlineN = n(curOnline), prevN = n(prev);
-  // Same rule as paidWindow: round fees plus booking fees charged on their own, less refunds.
-  const feeCents = new Map(fees.map(f => [f.courseId, f._sum.accessFeeTotal ?? 0]));
-  for (const e of feeEvents) {
-    const id = e.booking.courseId;
-    feeCents.set(id, (feeCents.get(id) ?? 0) + (e.kind === 'fee_charged' ? e.amountCents : -e.amountCents));
-  }
   const open = new Set(sheet.map(s => s.courseId));
   for (const id of ids) {
     const b = curN.get(id) ?? 0;

@@ -1,10 +1,9 @@
 // AW-7 (Cam 2026-10-21): the numbers behind an admin course page's Bookings
-// and Money tabs. Fees use paidWindow() and the counter rule
+// and Money tabs. Fees use paidWindow() (the ledger's GreenReserve part) and the counter rule
 // counterFeesUncollected() — the same definitions as Today, Goals and
 // Revenue — so the course page never disagrees with them. The route gates it
 // (support+); nothing here checks who is asking.
 import { prisma } from './prisma';
-import { COMPLETED_BOOKING_STATUSES } from './course-metrics';
 import { todayIn, addDaysStr } from './course-time';
 import { startOfPlatformMonth, startOfPlatformMonthsAgo } from './admin-day';
 import { paidWindow } from './admin-today';
@@ -17,11 +16,13 @@ import { friendlyStripeError } from './stripe-errors';
 export async function courseWeeks(courseId: string, timezone: string | null, now = new Date()): Promise<WeekRow[]> {
   const today = todayIn(timezone, now);
   const from = addDaysStr(weekStart(today), -7 * (COURSE_WEEKS - 1));
+  // Players who played: Analytics' roundsPlayed rule (lib/analytics) — checked-in rounds, the players who checked
+  // in — so a cancelled group, a no-show or a group still to play never counts.
   const rows = await prisma.booking.findMany({
-    where: { courseId, status: { in: COMPLETED_BOOKING_STATUSES }, teeTime: { date: { gte: from, lte: today } } },
-    select: { source: true, players: true, teeTime: { select: { date: true } } },
+    where: { courseId, status: 'completed', teeTime: { date: { gte: from, lte: today } } },
+    select: { source: true, players: true, checkedInPlayers: true, teeTime: { select: { date: true } } },
   });
-  return bucketWeeks(rows.map(r => ({ date: r.teeTime.date, source: r.source, players: r.players })), today);
+  return bucketWeeks(rows.map(r => ({ date: r.teeTime.date, source: r.source, players: r.checkedInPlayers ?? r.players })), today);
 }
 
 export type FailedChargeRow = { bookingId: string; golferName: string; golferEmail: string; amount: number; teeDate: string; teeTime: string; reason: string };

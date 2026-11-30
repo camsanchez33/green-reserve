@@ -16,6 +16,7 @@ import { FAILED_CHARGE_WHERE, openDisputes } from './money-problems';
 // TEST-2: Ask answers about real courses, as the pages it reads from do.
 import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
 import { dayKey } from './admin-day';
+import { isNoShow } from './no-show-def';
 
 export type AskOutcome = { content: string; isError: boolean };
 
@@ -113,7 +114,7 @@ export async function runAskTool(name: string, input: unknown, role: string, are
       if (!r) continue;
       r.bookings++; r.players += b.players;
       if (b.status === 'cancelled') r.cancelled++;
-      if (b.noShowAt) r.noShows++;
+      if (isNoShow(b)) r.noShows++;
       if (b.checkedInAt) r.checkedIn++;
       if (b.paymentStatus === PAID.paymentStatus && b.roundPaymentIntentId) r.feesCollected += b.accessFeeTotal;
     }

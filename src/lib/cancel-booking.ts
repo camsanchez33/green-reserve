@@ -84,6 +84,18 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
       roundRefunded = true;
       // LEDGER-1: the whole round back, GreenReserve's application fee with it (refund_application_fee).
       await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: feeBackCents(refund.amount, booking.roundChargedCents ?? refund.amount, roundApplicationFeeCents(booking)), stripeId: refund.id, bookingId, actor: actor.type, note: 'paid round cancelled' });
+      // The round's refund is a PaymentEvent 'refund', as every other round refund writes it (refundBooking,
+      // refundRound, the card reader): the admin golfer record, the refund dialog's "left to refund" and the
+      // receipt net it out. The cancel clears roundPaymentIntentId, so the webhook can't find the booking to write
+      // it later. Once per Stripe refund: two cancels at once share the idempotency key, and the webhook skips a seen id.
+      // Never undoes the cancel: the money already went back (a failed write is logged, the ledger row stands).
+      try {
+        if (!(await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }))) {
+          await recordPaymentEvent({ bookingId, kind: 'refund', amountCents: refund.amount, stripeId: refund.id, actor: actor.type === 'staff' ? 'operator' : actor.type, detail: opts.reason ? `Round refunded on cancel: ${opts.reason}` : 'Round refunded on cancel' });
+        }
+      } catch (err) {
+        console.error(JSON.stringify({ ev: 'cancel.round_refund.event_fail', bookingId, refundId: refund.id, error: err instanceof Error ? err.message : String(err) }));
+      }
       await recordBookingEventSafe({
         bookingId, courseId: booking.courseId, type: 'fee_refunded', actor,
         amountCents: refund.amount, playerCount: booking.checkedInPlayers ?? booking.players,

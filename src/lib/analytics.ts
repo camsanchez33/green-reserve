@@ -28,7 +28,8 @@
 //                    no-show. No-shows to charge: today's marked no-shows with a
 //                    card and a no-show fee (the fee, charged at midnight).
 //   spots for sale   playersAvailable of every non-blocked tee time.
-//   no-show          non-cancelled, never checked in, tee time + grace passed.
+//   no-show          NS-DEF (Cam 2026-11-30): marked one (noShowAt — staff or the automatic
+//                    rule), lib/no-show-def. Past, unmarked and unchecked is "not checked in".
 //   unfilled slot    non-blocked tee time that passed with open spots; lost
 //                    revenue = open spots × that slot's green fee.
 //   customer         matched on real email, else phone, else account id. A
@@ -65,6 +66,7 @@ import { PLACEHOLDER_EMAIL_DOMAIN } from './email';
 import { golferKey } from './golfer-key';
 import { golferSegments } from './golfer-segments';
 import { feeOnNoShow } from './cancel-policy';
+import { isNoShow } from './no-show-def';
 
 /** EV-1's event log went live on this day; metrics that need it start here. */
 export const EVENT_LOG_START = '2026-10-01';
@@ -157,7 +159,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   const bookings: B[] = [];
   for (const t of L.teeTimes) {
     const at = teeMs(t.date, t.time);
-    for (const b of t.bookings) bookings.push({ ...b, date: t.date, time: t.time, teeTimeId: t.id, teeAt: at, passed: at + NO_SHOW_GRACE_MIN * 60000 < nowMs });
+    for (const b of t.bookings) bookings.push({ ...b, date: t.date, time: t.time, teeTimeId: t.id, teeAt: at, passed: at + NO_SHOW_GRACE_MIN * 60000 < nowMs || isNoShow(b) });
   }
   const live = bookings.filter(b => b.status !== 'cancelled');
   // PARTIAL-1: a part split off a group (late arrivals, paying separately) is not a booking made — it counts for
@@ -294,7 +296,9 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   const lostByDow = lostBy(u => dowOf(u.date));
 
   // ── 4. No-shows ──────────────────────────────────────────────────────────
-  const noShows = pastLive.filter(b => !b.checkedInAt && b.status !== 'completed');
+  // NS-DEF (Cam 2026-11-30): a no-show is a booking marked one (staff or the automatic rule) — nothing else. A group
+  // past its time with no check-in and no mark is "not checked in", not a no-show. (A marked one is always `passed`.)
+  const noShows = pastLive.filter(isNoShow);
   const repeatNs = new Map<string, { name: string; count: number }>();
   for (const b of noShows) {
     const k = customerKey(b); if (!k) continue;

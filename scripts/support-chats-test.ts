@@ -44,7 +44,8 @@ const lib = readFileSync('src/lib/support-chats.ts', 'utf8');
 const cr = readFileSync('src/lib/submit-change-request.ts', 'utf8');
 ok('a Settings change request starts its own chat, emailing only after every row is written', /createCourseChat\(courseId,/.test(cr) && !/prisma\.message\.create/.test(cr)
   && cr.indexOf('await made.notify()') > cr.indexOf('inquiryStatusEvent.create') && cr.indexOf('await made.notify()') > cr.indexOf('recordCoursePageDecision(courseId'));
-for (const f of ['src/app/api/admin/finance/route.ts', 'src/app/api/admin/revenue/route.ts', 'src/lib/session.ts']) {
+// The Revenue page's per-day sums moved to lib/platform-fees (one definition for every admin fee figure).
+for (const f of ['src/app/api/admin/finance/route.ts', 'src/lib/platform-fees.ts', 'src/lib/session.ts']) {
   const src = readFileSync(f, 'utf8');
   ok(`${f}: raw timestamp bounds are cast to UTC`, /::timestamptz AT TIME ZONE 'UTC'\)/.test(src) && !/"(at|createdAt|staffLastSeenAt)" (>=|<|=) \$\{/.test(src));
 }

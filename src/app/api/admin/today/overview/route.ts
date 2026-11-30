@@ -7,7 +7,8 @@ import { counterFeesUncollected } from '@/lib/access-fee';
 import { sumExpensesForPeriodCents } from '@/lib/expenses';
 import { buildActionQueue } from '@/lib/admin-action-queue';
 import { listProblems } from '@/lib/problems';
-import { REAL_COURSE, ON_REAL_COURSE, ON_REAL_BOOKING } from '@/lib/real-courses';
+import { REAL_COURSE } from '@/lib/real-courses';
+import { platformFeesPerDay } from '@/lib/platform-fees';
 import { startOfPlatformMonth, startOfPlatformMonthsAgo, dayKey } from '@/lib/admin-day';
 import { addDaysStr } from '@/lib/course-time';
 
@@ -29,7 +30,6 @@ import { addDaysStr } from '@/lib/course-time';
 // up to the same point (todayMoney's rule), never with a finished month.
 
 const DAY = 86_400_000;
-const PAID = { paymentStatus: 'paid', roundPaymentIntentId: { not: '' }, ...ON_REAL_COURSE } as const;
 
 type Grouping = 'day' | 'week' | 'month' | 'quarter' | 'year';
 const SERIES: Record<Grouping, { n: number; sub: string }> = {
@@ -74,17 +74,9 @@ function labelOf(g: Grouping, key: string): string {
   return key;
 }
 
-/** Fees collected per platform day — paidWindow's rule: round fees by paidAt, plus booking fees charged on their own, less refunds. */
-async function feesPerDay(from: Date): Promise<Map<string, number>> {
-  const [rounds, events] = await Promise.all([
-    prisma.booking.findMany({ where: { ...PAID, paidAt: { gte: from } }, select: { paidAt: true, accessFeeTotal: true } }),
-    prisma.paymentEvent.findMany({ where: { kind: { in: ['fee_charged', 'fee_refunded'] }, createdAt: { gte: from }, ...ON_REAL_BOOKING }, select: { kind: true, amountCents: true, createdAt: true } }),
-  ]);
-  const out = new Map<string, number>();
-  const add = (at: Date, c: number) => { const k = dayKey(at); out.set(k, (out.get(k) ?? 0) + c); };
-  for (const r of rounds) if (r.paidAt) add(r.paidAt, r.accessFeeTotal ?? 0);
-  for (const e of events) add(e.createdAt, e.kind === 'fee_charged' ? e.amountCents : -e.amountCents);
-  return out;
+/** Fees collected per platform day — paidWindow's and Revenue's rule: the ledger's GreenReserve part (lib/platform-fees). */
+async function feesPerDay(from: Date, to: Date): Promise<Map<string, number>> {
+  return new Map((await platformFeesPerDay(from, to)).map(d => [d.day, d.cents]));
 }
 
 function buildChart(perDay: Map<string, number>, today: string) {
@@ -121,7 +113,7 @@ export async function GET() {
 
   const [money, perDay, liveCount, wentLive, wentLivePrior, missed, missedPrior, expenseRows, health, onboarding, queue, problems, newInquiries, liveEvents, agreements] = await Promise.all([
     can('money') || owner ? todayMoney(now, owner) : null,
-    can('money') ? feesPerDay(chartFrom) : null,
+    can('money') ? feesPerDay(chartFrom, now) : null,
     can('courses') ? prisma.course.count({ where: { active: true, archivedAt: null, ...REAL_COURSE } }) : null,
     can('courses') ? prisma.course.count({ where: { firstWentLiveAt: { gte: start, lt: now }, ...REAL_COURSE } }) : null,
     can('courses') ? prisma.course.count({ where: { firstWentLiveAt: { gte: priorStart, lt: priorEnd }, ...REAL_COURSE } }) : null,

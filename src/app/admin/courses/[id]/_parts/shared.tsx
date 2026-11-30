@@ -49,6 +49,8 @@ export interface CourseDetail {
   recentBookings: {
     id: string; golferName: string; golferEmail: string; players: number;
     totalAmount: number; createdAt: string;
+    /** confirmed | completed | cancelled — a cancelled booking is listed, labelled. */
+    status: string; noShowAt: string | null;
     teeTime: { date: string; time: string };
   }[];
   totalBookings: number;

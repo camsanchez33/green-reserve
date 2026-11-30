@@ -31,7 +31,9 @@ async function seed(n: string, isTest: boolean) {
   } });
   const tt = await prisma.teeTime.create({ data: { courseId: course.id, date: '2031-04-10', time: '08:00', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 4, status: 'full' } });
   const base = { teeTimeId: tt.id, courseId: course.id, golferName: 'T', golferEmail: `${TAG}-${n}@test.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300 };
-  await prisma.booking.create({ data: { ...base, status: 'completed', paymentStatus: 'paid', roundPaymentIntentId: 'pi_x', paidAt: PAID_AT, source: 'online', createdAt: PAID_AT } });
+  const paid = await prisma.booking.create({ data: { ...base, status: 'completed', paymentStatus: 'paid', roundPaymentIntentId: 'pi_x', paidAt: PAID_AT, source: 'online', createdAt: PAID_AT } });
+  // Fees are the ledger's GreenReserve part (lib/platform-fees): the paid round's charge, as recordMove writes it.
+  await prisma.moneyMove.create({ data: { courseId: course.id, at: PAID_AT, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 10300, platformFeeCents: 300, stripeId: `pi_${TAG}_${n}`, bookingId: paid.id } });
   await prisma.booking.create({ data: { ...base, status: 'completed', paymentStatus: 'paid_offline', paidAt: PAID_AT } });
   await prisma.booking.create({ data: { ...base, status: 'confirmed', paymentStatus: 'card_on_file', checkInFailReason: 'card_declined' } });
   return course;
@@ -49,9 +51,12 @@ async function main() {
   // Source check: the platform queries still use the shared filter.
   const mustUse: [string, RegExp][] = [
     ['src/lib/admin-home.ts', /ON_REAL_COURSE[\s\S]*REAL_COURSE/],
-    ['src/lib/admin-today.ts', /ON_REAL_BOOKING/],
+    ['src/lib/admin-today.ts', /courseId \? \{ courseId \} : ON_REAL_COURSE[\s\S]*platformFeesCents\(from, to, courseId\)/],
+    // GreenReserve's fees everywhere (Home, Today, Golf Courses, the course page): the ledger, real courses only.
+    ['src/lib/platform-fees.ts', /export const OURS = \{ platformFeeCents: \{ gt: 0 \}, course: \{ isTest: false \} \}[\s\S]*WHERE c\."isTest" = false/],
     // ADMIN-REDO Bookings: the list, every filter count and the card.
-    ['src/app/api/admin/bookings/route.ts', /const base: Prisma\.BookingWhereInput = \{ \.\.\.ON_REAL_COURSE[\s\S]*where: \{ id, \.\.\.ON_REAL_COURSE \}/],
+    // The card opened by id is one record, not a platform number: any course's opens (the course page links it).
+    ['src/app/api/admin/bookings/route.ts', /const base: Prisma\.BookingWhereInput = \{ \.\.\.ON_REAL_COURSE[\s\S]*prisma\.booking\.count\(\{ where: \{ AND: \[base,/],
     // Admin Golfers: the list of every golfer (bookings) leaves test courses out.
     ['src/app/api/admin/golfers/route.ts', /prisma\.booking\.findMany\(\{\s*where: ON_REAL_COURSE/],
     ['src/lib/access-fee.ts', /courseId \? \{ courseId \} : ON_REAL_COURSE/],

@@ -18,7 +18,10 @@ import { feesByDay } from '@/lib/fees-by-day';
 import { stripe } from '@/lib/stripe';
 import { terminalTestMode } from '@/lib/card-reader';
 import { csvCell } from '@/lib/ledger-view';
-import { dayKey, PLATFORM_TZ } from '@/lib/admin-day';
+import { dayKey } from '@/lib/admin-day';
+import { addDaysStr, isPastIn } from '@/lib/course-time';
+import { OURS, platformFeesPerDay } from '@/lib/platform-fees';
+import { NOT_MARKED_NO_SHOW } from '@/lib/no-show-def';
 import {
   REVENUE_PERIODS, resolveRevenuePeriod, daysBetween, platformMoveLabel, platformSigned,
   stripePaymentUrl, stripePayoutUrl, payoutArrivalRange, summarisePayouts, daySeries, monthPace, type RevenuePeriodKind, type RevenuePeriod,
@@ -96,7 +99,8 @@ export async function GET(req: NextRequest) {
   if (noArea) return noArea;
 
   const sp = req.nextUrl.searchParams;
-  const todayStr = dayStr(new Date());
+  // The platform (Eastern) day, as admin Bookings (dayKey): upcoming and missed check-ins don't flip at 7pm ET.
+  const todayStr = dayKey(new Date());
 
   // Owner sections need a 2FA-backed session, same as every other owner-only
   // surface. This one hides rather than 403s, so flag the mfa-less owner case
@@ -130,8 +134,8 @@ export async function GET(req: NextRequest) {
   const label = rp.label;
 
   // ---- GreenReserve's money, from the ledger (LEDGER-1): Σ platform fee, in − out ----
-  // TEST-2: real courses only. A row with no GreenReserve part is not ours.
-  const OURS = { platformFeeCents: { gt: 0 }, course: { isTest: false } } as const;
+  // TEST-2: real courses only. A row with no GreenReserve part is not ours. ONE definition (lib/platform-fees):
+  // Home, Today, Golf Courses and the course page's Money tab read the same rows.
   if (sp.get('format') === 'csv') {
     const rows = await prisma.moneyMove.findMany({
       where: { ...OURS, at: { gte: current.start, lt: current.end } },
@@ -158,7 +162,7 @@ export async function GET(req: NextRequest) {
 
   const inCurrent = { gte: current.start, lt: current.end };
   const inPrior = { gte: prior.start, lt: prior.end };
-  const tomorrowStr = dayStr(new Date(Date.now() + 86400000));
+  const tomorrowStr = addDaysStr(todayStr, 1);
 
   const [
     collectedCurrentAgg, collectedPriorAgg,
@@ -178,7 +182,8 @@ export async function GET(req: NextRequest) {
       _sum: { accessFeeTotal: true }, _count: { id: true },
     }),
     prisma.booking.groupBy({ by: ['courseId'], where: { ...PAID, paidAt: inCurrent }, _count: { id: true }, _sum: { accessFeeTotal: true, greenFeeTotal: true, cartFeeTotal: true } }),
-    prisma.booking.groupBy({ by: ['courseId'], where: { status: { in: ['confirmed', 'completed'] }, createdAt: inCurrent, ...ON_REAL_COURSE }, _count: { id: true } }),
+    // A part split off a group (SPLIT-1 / PARTIAL-1) is not another booking made — analytics.ts's and Golf Courses' rule.
+    prisma.booking.groupBy({ by: ['courseId'], where: { status: { in: ['confirmed', 'completed'] }, splitFromId: null, createdAt: inCurrent, ...ON_REAL_COURSE }, _count: { id: true } }),
     prisma.course.findMany({ where: REAL_COURSE, select: { id: true, name: true, active: true, archivedAt: true, stripeAccountActive: true }, orderBy: { name: 'asc' } }),
     // ALL-TIME, to agree with the problems list. It was period-filtered while
     // the list below it was not, so the two disagreed on the same screen.
@@ -195,8 +200,9 @@ export async function GET(req: NextRequest) {
     }),
     prisma.booking.aggregate({ where: missedCheckInWhere(todayStr), _sum: { accessFeeTotal: true }, _count: { id: true } }),
     prisma.booking.findMany({
-      where: { status: 'confirmed', checkedInAt: null, teeTime: { date: { in: [todayStr, tomorrowStr] } }, ...ON_REAL_COURSE },
-      select: { id: true, golferName: true, players: true, accessFeeTotal: true, totalAmount: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, roundChargedCents: true, course: { select: { id: true, name: true } }, teeTime: { select: { date: true, time: true } } },
+      // NS-DEF: a group marked a no-show isn't a check-in to come.
+      where: { status: 'confirmed', checkedInAt: null, ...NOT_MARKED_NO_SHOW, teeTime: { date: { in: [todayStr, tomorrowStr] } }, ...ON_REAL_COURSE },
+      select: { id: true, golferName: true, players: true, accessFeeTotal: true, totalAmount: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, roundChargedCents: true, course: { select: { id: true, name: true, timezone: true } }, teeTime: { select: { date: true, time: true } } },
       orderBy: { teeTime: { time: 'asc' } }, take: 200,
     }),
     // Charged fees only. The old list also showed "pending" for any cancelled
@@ -217,12 +223,7 @@ export async function GET(req: NextRequest) {
   // GreenReserve's part per platform day, summed in the database (a year and the year
   // before is too many rows to read). TEST-2: real courses only — the same rule as OURS.
   // m."at" is zone-less UTC, so the bounds are cast to UTC, not left to the session's TimeZone.
-  const perDay = (from: Date, to: Date) => prisma.$queryRaw<{ day: string; cents: bigint }[]>`
-    SELECT to_char((m."at" AT TIME ZONE 'UTC') AT TIME ZONE ${PLATFORM_TZ}, 'YYYY-MM-DD') AS day,
-           SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
-    FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-    WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${to}::timestamptz AT TIME ZONE 'UTC')
-    GROUP BY 1`;
+  const perDay = (from: Date, to: Date) => platformFeesPerDay(from, to);
   const [curDays, priorDays, ledgerPriorAgg, ledgerByCourseCur, ledgerByCoursePrior, ledgerRows, liveNow] = await Promise.all([
     perDay(current.start, current.end),
     perDay(rp.priorWhole.start, rp.priorWhole.end),
@@ -241,10 +242,10 @@ export async function GET(req: NextRequest) {
   const signedSum = (rows: { direction: string; _sum: { platformFeeCents: number | null } }[]) =>
     rows.reduce((t, r) => t + (r.direction === 'out' ? -1 : 1) * (r._sum.platformFeeCents ?? 0), 0);
   const revenueSeries = {
-    current: daySeries(curDays.map(d => ({ day: d.day, cents: Number(d.cents) })), rp.from, rp.elapsedDays),
-    prior: daySeries(priorDays.map(d => ({ day: d.day, cents: Number(d.cents) })), rp.priorFrom, rp.priorDays),
+    current: daySeries(curDays, rp.from, rp.elapsedDays),
+    prior: daySeries(priorDays, rp.priorFrom, rp.priorDays),
   };
-  const revenueCents = curDays.reduce((t, d) => t + Number(d.cents), 0);
+  const revenueCents = curDays.reduce((t, d) => t + d.cents, 0);
   const revenuePriorCents = signedSum(ledgerPriorAgg);
   const byCourseLedger = (rows: { courseId: string; direction: string; _sum: { platformFeeCents: number | null } }[]) => {
     const m = new Map<string, number>();
@@ -359,6 +360,8 @@ export async function GET(req: NextRequest) {
     bookingId: b.id, courseId: b.course.id, courseName: b.course.name,
     golferName: b.golferName, players: b.players,
     teeDate: b.teeTime.date, teeTime: b.teeTime.time,
+    // NS-DEF: today's time already gone off by the course's clock — "not checked in" (until midnight), never upcoming.
+    notCheckedIn: isPastIn(b.course.timezone, b.teeTime.date, b.teeTime.time, now),
     ourTake: roundApplicationFeeCents(b) / 100, total: roundChargeCents(b) / 100,
   }));
   // Late-cancellation fees are 100% COURSE revenue — the cron charges them

@@ -114,7 +114,7 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
   ok('brief: every query filters on the courseId', briefQs.length >= 6 && briefQs.every(m => /courseId|id: courseId/.test(m[3])), briefQs.map(m => m[1]));
 
   // ── 3. No money-moving path ─────────────────────────────────────────────────
-  const assistantFiles = ['src/lib/birdie/tools.ts', 'src/lib/birdie/proposals.ts', 'src/lib/birdie/access.ts', 'src/lib/payouts-read.ts', 'src/app/api/birdie/chat/route.ts'];
+  const assistantFiles = ['src/lib/birdie/tools.ts', 'src/lib/birdie/proposals.ts', 'src/lib/birdie/access.ts', 'src/lib/payouts-read.ts', 'src/lib/no-show-def.ts', 'src/app/api/birdie/chat/route.ts'];
   const MOVERS = /\b(recordMove|mirrorMove|closeDay|openRegister|ringUpCash|settleAtCounter|createCounterBooking|performCheckIn|performCancellation|refundRound|waiveLateFee|refundNoShowFee|markNoShow|refundSeparateAccessFee|chargeSaved\w*|stripe\.(charges|paymentIntents|refunds|transfers|setupIntents)|payouts\.create|\.update\(|\.create\(|\.upsert\(|\.delete(Many)?\(|\$executeRaw)/;
   for (const f of assistantFiles) {
     const code = src(f).split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
@@ -122,7 +122,9 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
     ok(`${f}: no money-moving call or write`, !hit, hit?.[0]);
   }
   ok('payouts reader: only lists payouts and reads the balance', /stripe\.payouts\.list\(/.test(src('src/lib/payouts-read.ts')) && /stripe\.balance\.retrieve\(/.test(src('src/lib/payouts-read.ts')));
-  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-open', '../ledger-view', '../payouts-read', '../assistant/brief', '../staff-permissions'].includes(m)));
+  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-open', '../ledger-view', '../payouts-read', '../assistant/brief', '../no-show-def', '../staff-permissions'].includes(m)));
+  // NS-DEF: the no-show helper is pure predicates — no database, no money.
+  ok('no-show-def: imports nothing', !/^import /m.test(src('src/lib/no-show-def.ts')));
   ok('proposals: no money-moving tool by name', !PROPOSE_TOOLS.some(t => /refund|charge|pay(?!_link)|cash|register|payout|drawer|cancel_booking|check_?in/i.test(t.name)), PROPOSE_TOOLS.map(t => t.name));
   ok('confirm cards: the same five routes, none of them money', Object.keys(PROPOSAL_ROUTES).sort().join() === ['/api/operator/blackouts', '/api/operator/bookings', '/api/operator/schedule', '/api/operator/settings', '/api/operator/tee-times'].join());
   const card = (path: string, method: string, body: Record<string, unknown>) => ({ id: 'x', title: 't', note: 'n', changes: [], call: { path, method, body } });

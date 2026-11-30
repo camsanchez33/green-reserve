@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
-import { REAL_COURSE, ON_REAL_COURSE, ON_REAL_BOOKING } from './real-courses';
+import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
+import { platformFeesCents, platformFeesByCourse } from './platform-fees';
 import { startOfPlatformMonth, startOfPlatformMonthsAgo, dayKey } from './admin-day';
 import { cronHealth, lastStripeWebhook } from './cron-log';
 import { sumExpensesForPeriodCents } from './expenses';
@@ -21,27 +22,25 @@ const PAID = { paymentStatus: 'paid', roundPaymentIntentId: { not: '' } } as con
 const WEBHOOK_QUIET_DAYS = 7;
 
 /**
- * Paid rounds between two instants: count, volume through courses and
- * GreenReserve's fees (round fees plus FB-3 fees charged on their own, minus
- * those refunded), all in cents. ONE definition — Today, Goals and the tests
- * read it.
+ * Paid rounds between two instants: count and volume through courses (rounds
+ * paid by card, by paidAt), and GreenReserve's fees — the ledger's GreenReserve
+ * part (lib/platform-fees, Revenue's own definition: every fee in, less what was
+ * given back). All in cents. ONE definition — Today, Goals, Golf Courses, the
+ * course page and the tests read it.
  */
 export async function paidWindow(from: Date, to: Date, courseId?: string) {
   const range = { gte: from, lt: to };
   // AW-7: one course's share, by the same rule (its course page's Money tab).
   // TEST-2: platform-wide (no course), a test course is left out.
   const course = courseId ? { courseId } : ON_REAL_COURSE;
-  const eventCourse = courseId ? { booking: { courseId } } : ON_REAL_BOOKING;
-  const [rounds, sepCharged, sepRefunded] = await Promise.all([
-    prisma.booking.aggregate({ where: { ...PAID, ...course, paidAt: range }, _sum: { greenFeeTotal: true, cartFeeTotal: true, accessFeeTotal: true }, _count: { id: true } }),
-    // FB-3: booking fees charged on their own count toward what we earned (as on Revenue).
-    prisma.paymentEvent.aggregate({ where: { kind: 'fee_charged', ...eventCourse, createdAt: range }, _sum: { amountCents: true } }),
-    prisma.paymentEvent.aggregate({ where: { kind: 'fee_refunded', ...eventCourse, createdAt: range }, _sum: { amountCents: true } }),
+  const [rounds, feesCents] = await Promise.all([
+    prisma.booking.aggregate({ where: { ...PAID, ...course, paidAt: range }, _sum: { greenFeeTotal: true, cartFeeTotal: true }, _count: { id: true } }),
+    platformFeesCents(from, to, courseId),
   ]);
   return {
     rounds: rounds._count.id,
     volumeCents: (rounds._sum.greenFeeTotal ?? 0) + (rounds._sum.cartFeeTotal ?? 0),
-    feesCents: (rounds._sum.accessFeeTotal ?? 0) + (sepCharged._sum.amountCents ?? 0) - (sepRefunded._sum.amountCents ?? 0),
+    feesCents,
   };
 }
 
@@ -152,20 +151,11 @@ export async function todayCourses(now: Date, rows: ActionRow[]): Promise<TodayC
   const start = startOfPlatformMonth(now);
   // Widest window any course's "last 3 days" can cover; each course is then checked in its own timezone.
   const from = addDaysStr(dayKey(now), -(STAFF_QUIET_DAYS + 1));
-  const [fees, feeEvents, teeTimes] = await Promise.all([
-    prisma.booking.groupBy({ by: ['courseId'], where: { ...PAID, courseId: { in: ids }, paidAt: { gte: start, lt: now } }, _sum: { accessFeeTotal: true } }),
-    prisma.paymentEvent.findMany({
-      where: { kind: { in: ['fee_charged', 'fee_refunded'] }, createdAt: { gte: start, lt: now }, booking: { courseId: { in: ids } } },
-      select: { kind: true, amountCents: true, booking: { select: { courseId: true } } },
-    }),
+  const [feeCents, teeTimes] = await Promise.all([
+    // paidWindow's rule per course: the ledger's GreenReserve part (lib/platform-fees).
+    platformFeesByCourse(ids, start, now),
     prisma.teeTime.groupBy({ by: ['courseId', 'date'], where: { courseId: { in: ids }, date: { gte: from }, status: { not: 'blocked' } } }),
   ]);
-  const feeCents = new Map<string, number>();
-  for (const f of fees) feeCents.set(f.courseId, f._sum.accessFeeTotal ?? 0);
-  for (const e of feeEvents) {
-    const id = e.booking.courseId;
-    feeCents.set(id, (feeCents.get(id) ?? 0) + (e.kind === 'fee_charged' ? e.amountCents : -e.amountCents));
-  }
   const datesByCourse = new Map<string, string[]>();
   for (const t of teeTimes) datesByCourse.set(t.courseId, [...(datesByCourse.get(t.courseId) ?? []), t.date]);
   const rowsByCourse = new Map<string, ActionRow[]>();

@@ -2,18 +2,20 @@
 // GreenReserve on one line — name, home course, rounds, last played and a status dot — sorted by last played.
 // Pure, so scripts/admin-golfers-list-test.ts pins it. One golfer is an account, plus the guest bookings made with
 // the same email (as the record view joins them); a guest is everyone else, by email.
-// The counts use the record's own rules (route.ts "trust"): rounds are completed bookings, a no-show is a confirmed
-// past booking never checked in or paid with no decline, a late cancel kept its fee (a waived one reads 'refunded'), a failed charge is a decline
+// The counts use the record's own rules (route.ts "trust"): rounds are completed bookings, a no-show is a booking
+// marked one (NS-DEF, lib/no-show-def), a late cancel kept its fee (a waived one reads 'refunded'), a failed charge is a decline
 // that never checked in.
 
 /** A receipt exists only for a round that was charged. A cancelled booking reads 'refunded' when its late fee or hold
  *  was given back, and there was no round, so no receipt. One rule for the page's button and the route's POST. */
+import { isNoShow } from '@/lib/no-show-def';
+
 export const canResendReceipt = (b: { status: string; paymentStatus: string }) =>
   b.status !== 'cancelled' && (b.paymentStatus === 'paid' || b.paymentStatus === 'refunded');
 
 export type ListBooking = {
   golferAccountId: string | null; golferEmail: string; golferName: string; golferPhone: string;
-  status: string; paymentStatus: string; checkedInAt: Date | null; checkInFailReason: string; cancellationFeeChargedAt: Date | null;
+  status: string; paymentStatus: string; checkedInAt: Date | null; noShowAt: Date | null; checkInFailReason: string; cancellationFeeChargedAt: Date | null;
   createdAt: Date; courseId: string; courseName: string; teeDate: string;
 };
 export type ListAccount = { id: string; email: string; firstName: string; lastName: string; phone: string | null; createdAt: Date };
@@ -29,7 +31,7 @@ export type GolferLine = {
   tone: 'ok' | 'warn' | 'bad' | 'neutral'; latest: string;
 };
 
-export function golferLines(accounts: ListAccount[], bookings: ListBooking[], today: string): GolferLine[] {
+export function golferLines(accounts: ListAccount[], bookings: ListBooking[]): GolferLine[] {
   const byEmail = new Map(accounts.map(a => [a.email.toLowerCase(), a.id]));
   const groups = new Map<string, { account: ListAccount | null; rows: ListBooking[] }>();
   for (const a of accounts) groups.set('a:' + a.id, { account: a, rows: [] });
@@ -46,7 +48,7 @@ export function golferLines(accounts: ListAccount[], bookings: ListBooking[], to
   const lines: GolferLine[] = [];
   for (const [key, { account, rows }] of groups) {
     const played = rows.filter(r => r.status === 'completed');
-    const noShows = rows.filter(r => r.status === 'confirmed' && r.teeDate < today && !r.checkedInAt && r.paymentStatus !== 'paid' && !r.checkInFailReason).length;
+    const noShows = rows.filter(isNoShow).length;
     const lateCancels = rows.filter(r => r.status === 'cancelled' && r.cancellationFeeChargedAt && r.paymentStatus === 'cancellation_fee_charged').length;
     const failedCharges = rows.filter(r => r.checkInFailReason && !r.checkedInAt).length;
     // Home course: where they've played most; a tie goes to the more recent. No rounds yet: their latest booking's.

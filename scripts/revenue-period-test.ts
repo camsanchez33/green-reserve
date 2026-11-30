@@ -131,11 +131,13 @@ check('daySeries: per-day sums placed by day', JSON.stringify(daySeries([{ day: 
 
 // Source guards: the route reads GreenReserve's money from the ledger, real courses only.
 const route = readFileSync('src/app/api/admin/revenue/route.ts', 'utf8');
-check('route: ledger rows are GreenReserve\'s part on real courses', /const OURS = \{ platformFeeCents: \{ gt: 0 \}, course: \{ isTest: false \} \}/.test(route));
+const fees = readFileSync('src/lib/platform-fees.ts', 'utf8');
+check('route: ledger rows are GreenReserve\'s part on real courses (the one definition, lib/platform-fees)', /const OURS = \{ platformFeeCents: \{ gt: 0 \}, course: \{ isTest: false \} \}/.test(fees) && /import \{ OURS, platformFeesPerDay \} from '@\/lib\/platform-fees'/.test(route));
 check('route: payouts and payout problems only on the owner branch', route.indexOf('coursePayoutProblems') > route.indexOf('if (!isOwner) return NextResponse.json(base);'));
 check('route: the problemsCount badge mode is retired', !route.includes('problemsCount'));
 check('route: the older periods keep their UTC days in period.from/to (the old page\'s exports read them)', /shownFrom = dayStr\(w\.current\.start\); shownTo = dayStr\(w\.current\.end\)/.test(route));
-check('route: per-day sums leave test courses out', /JOIN "Course" c ON c\."id" = m\."courseId"\s+WHERE c\."isTest" = false/.test(route));
+check('route: per-day sums leave test courses out', /JOIN "Course" c ON c\."id" = m\."courseId"\s+WHERE c\."isTest" = false/.test(fees) && /const perDay = \(from: Date, to: Date\) => platformFeesPerDay\(from, to\)/.test(route));
+check('route: "today" is the platform day (as admin Bookings), never the UTC day', /const todayStr = dayKey\(new Date\(\)\)/.test(route) && /const tomorrowStr = addDaysStr\(todayStr, 1\)/.test(route));
 check('route: a past window\'s live-course count is not reconstructed', /priorCount: null/.test(route));
 check('route: payout problems say how many courses were checked (0 = nothing checked, never "all paid")', /coursePayoutProblems: \{ rows: payoutRows, unavailable: payoutsUnavailable, checkedCourses \}/.test(route) && /checkedCourses\+\+/.test(route) && route.indexOf('checkedCourses++') > route.indexOf('if (list.length > PAYOUT_READ_CAP)'));
 

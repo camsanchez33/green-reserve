@@ -34,6 +34,7 @@ import { registerOpenFor } from '../register-open';
 import { dayStart } from '../ledger-view';
 import { coursePayouts } from '../payouts-read';
 import { courseText } from '../assistant/brief';
+import { isNoShow } from '../no-show-def';
 import type { PermissionKey } from '../staff-permissions';
 
 export type ToolContext = {
@@ -269,7 +270,7 @@ async function getTeeSheet(input: Record<string, unknown>, ctx: ToolContext): Pr
   const paid = (b: { paymentStatus: string }) => b.paymentStatus === 'paid' || b.paymentStatus === 'paid_offline' || b.paymentStatus === 'on_account';
   const moneyOf = (b: (typeof groups)[number]) => paid(b) ? { money: 'paid' }
     : b.paymentStatus === 'refunded' ? { money: 'refunded' }
-    : b.noShowAt ? { money: 'no-show' }
+    : isNoShow(b) ? { money: 'no-show' }
     : date > today ? { money: 'pays at check-in' }
     : { money: 'not paid yet', owes: dollars(b.greenFeeTotal + b.cartFeeTotal + b.rangeBallsTotal) };
   return ok({
@@ -280,13 +281,13 @@ async function getTeeSheet(input: Record<string, unknown>, ctx: ToolContext): Pr
       groupsBooked: groups.length,
       playersBooked: groups.reduce((s, b) => s + b.players, 0),
       checkedIn: groups.filter(b => b.checkedInAt || b.status === 'completed').length,
-      noShows: groups.filter(b => b.noShowAt).length,
+      noShows: groups.filter(isNoShow).length,
       // playersAvailable is the slot's capacity; what is left is capacity − booked.
       openSpots: times.filter(t => t.status !== 'blocked').reduce((s, t) => s + Math.max(0, t.playersAvailable - t.playersBooked), 0),
     },
     times: times.map(t => ({
       time: t.time, status: t.status, holes: t.holes, booked: t.playersBooked, open: t.status === 'blocked' ? 0 : Math.max(0, t.playersAvailable - t.playersBooked), greenFee: centsToDollarsOr0(t.greenFeeCents),
-      groups: t.bookings.map(b => ({ name: name(b.golferName), players: b.players, state: b.noShowAt ? 'no-show' : (b.checkedInAt || b.status === 'completed') ? 'checked in' : 'booked', ...(money ? moneyOf(b) : {}) })),
+      groups: t.bookings.map(b => ({ name: name(b.golferName), players: b.players, state: isNoShow(b) ? 'no-show' : (b.checkedInAt || b.status === 'completed') ? 'checked in' : 'booked', ...(money ? moneyOf(b) : {}) })),
     })),
   });
 }

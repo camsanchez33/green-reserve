@@ -17,6 +17,7 @@ import { addDaysStr, todayIn, DEFAULT_TZ, isValidTimezone } from './course-time'
 import { teeToUtcMs } from './tee-time-utils';
 import { feeOnNoShow, bookingWindowHours } from './cancel-policy';
 import { NO_SHOW_GRACE_MIN, previousRange, type Range } from './analytics';
+import { isNoShow } from './no-show-def';
 import { allSegments, type AllSegments } from './revenue-extras';
 import { Prisma, type BookingEventType } from '@prisma/client';
 
@@ -163,6 +164,8 @@ export function leadOf(hoursAhead: number): LeadKey {
 export type NsBooking = {
   id: string; teeTimeId: string; teeAt: number; status: string; players: number; source: string;
   checkedInAt: Date | null; createdAt: Date; cancelledAt: Date | null; splitFromId: string | null;
+  /** NS-DEF: set when marked a no-show (staff or the automatic rule). */
+  noShowAt: Date | null;
   cardSaved: boolean; feeOnNoShow: boolean; valueCents: number; calledOff: boolean;
   /** The round is paid (card, counter or account): never money lost, even if no one checked in. */
   paid: boolean;
@@ -218,8 +221,8 @@ export type NoShowReport = {
  */
 export function noShowOf(range: Range, all: NsBooking[], nowMs: number, lateCancelHours: number, fees: Map<string, number>, rounds: Map<string, number>): NoShowReport {
   const live = all.filter(b => b.status !== 'cancelled');
-  const pastLive = live.filter(b => b.teeAt + NO_SHOW_GRACE_MIN * 60000 < nowMs);
-  const isNoShow = (b: NsBooking) => !b.checkedInAt && b.status !== 'completed';
+  // NS-DEF (Cam 2026-11-30): a no-show is a booking marked one — lib/analytics' own set, so the rates agree.
+  const pastLive = live.filter(b => b.teeAt + NO_SHOW_GRACE_MIN * 60000 < nowMs || isNoShow(b));
   // In the rate as lib/analytics.ts counts it, but a round already paid ("Collect payment") lost nothing.
   const lostOf = (b: NsBooking) => (b.paid ? 0 : b.valueCents);
   const rows = new Map<HowKey, HowRow>();
@@ -284,7 +287,7 @@ export async function noShowReport(courseId: string, range: Range, now: Date = n
     select: {
       id: true, date: true, time: true,
       bookings: { select: {
-        id: true, status: true, players: true, source: true, checkedInAt: true, createdAt: true, cancelledAt: true, splitFromId: true,
+        id: true, status: true, players: true, source: true, checkedInAt: true, noShowAt: true, createdAt: true, cancelledAt: true, splitFromId: true,
         greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, stripePaymentMethodId: true, stripeCustomerId: true,
         noShowFeeTotal: true, cancellationFeeTotal: true, lateFeeTimingAtBooking: true, cancellationHoursAtBooking: true, paymentStatus: true,
       } },
@@ -300,7 +303,7 @@ export async function noShowReport(courseId: string, range: Range, now: Date = n
     const teeAt = teeToUtcMs(t.date, t.time, c.tz);
     return t.bookings.map(b => ({
       id: b.id, teeTimeId: t.id, teeAt, status: b.status, players: b.players, source: b.source,
-      checkedInAt: b.checkedInAt, createdAt: b.createdAt, cancelledAt: b.cancelledAt, splitFromId: b.splitFromId,
+      checkedInAt: b.checkedInAt, noShowAt: b.noShowAt, createdAt: b.createdAt, cancelledAt: b.cancelledAt, splitFromId: b.splitFromId,
       cardSaved: !!b.stripePaymentMethodId && !!b.stripeCustomerId,
       feeOnNoShow: feeOnNoShow(b),
       valueCents: share(b), calledOff: calledOff.has(b.id),
@@ -309,7 +312,7 @@ export async function noShowReport(courseId: string, range: Range, now: Date = n
     }));
   });
   // Ask the ledger only for what the report reads: fees on possible no-shows and on cancels, round money on refills.
-  const feeIds = all.filter(b => b.status === 'cancelled' ? !b.calledOff : !b.checkedInAt && b.status !== 'completed').map(b => b.id);
+  const feeIds = all.filter(b => b.status === 'cancelled' ? !b.calledOff : isNoShow(b)).map(b => b.id);
   const refillIds = [...new Set(refillsOf(all, all.filter(b => b.status === 'cancelled' && !b.calledOff)).map(p => p.newId))];
   const [fees, rounds] = await Promise.all([ledgerByBooking(courseId, feeIds, FEE_WHATS), ledgerByBooking(courseId, refillIds, ['round'])]);
   return noShowOf(range, all, now.getTime(), c.cancellationHours, fees, rounds);

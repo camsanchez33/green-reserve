@@ -12,6 +12,9 @@ import { ciContains, ciEquals } from '@/lib/like-exact';
 import { golferLines, isListFilter, matchesFilter, matchesQuery, canResendReceipt, withoutFailedCharges } from './list';
 import { hasArea } from '@/lib/admin-areas';
 import { MONEY_ONLY_PAYMENT_KINDS } from '@/lib/money-problems';
+import { isNoShow, isUpcoming, isNotCheckedIn } from '@/lib/no-show-def';
+import { todayIn } from '@/lib/course-time';
+import { teeTimeInstant } from '@/lib/booking-events';
 
 // MP-6d: the Golfers record page. Search finds accounts AND guest bookings by
 // name / email / phone; the record is identity + a trust strip (rounds,
@@ -28,11 +31,11 @@ const BOOKING_SELECT = {
   players: true, totalAmount: true, accessFeeTotal: true,
   shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, roundChargedCents: true,
   greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, cancellationFeeTotal: true,
-  checkedInAt: true, cancelledAt: true, checkInFailReason: true, cancellationFeeChargedAt: true,
+  checkedInAt: true, noShowAt: true, cancelledAt: true, checkInFailReason: true, cancellationFeeChargedAt: true,
   roundPaymentIntentId: true, stripePaymentMethodId: true, golferAccountId: true,
   golferName: true, golferEmail: true, golferPhone: true,
   createdAt: true, ref: true, termsAcceptedAt: true, termsVersion: true,
-  course: { select: { id: true, name: true, slug: true, number: true } },
+  course: { select: { id: true, name: true, slug: true, number: true, timezone: true } },
   teeTime: { select: { date: true, time: true, holes: true } },
   paymentEvents: {
     orderBy: { createdAt: 'asc' as const },
@@ -43,20 +46,27 @@ const BOOKING_SELECT = {
 type BookingRow = {
   id: string; status: string; paymentStatus: string; players: number; totalAmount: number; accessFeeTotal: number; shopTotalCents: number; shopFeeCents: number; shopTaxCents: number; roundChargedCents: number | null;
   greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; cancellationFeeTotal: number;
-  checkedInAt: Date | null; cancelledAt: Date | null; checkInFailReason: string; cancellationFeeChargedAt: Date | null;
+  checkedInAt: Date | null; noShowAt: Date | null; cancelledAt: Date | null; checkInFailReason: string; cancellationFeeChargedAt: Date | null;
   roundPaymentIntentId: string; stripePaymentMethodId: string; golferAccountId: string | null;
   golferName: string; golferEmail: string; golferPhone: string; createdAt: Date;
   ref: number | null; termsAcceptedAt: Date | null; termsVersion: string | null;
-  course: { id: string; name: string; slug: string; number: number | null }; teeTime: { date: string; time: string; holes: number };
+  course: { id: string; name: string; slug: string; number: number | null; timezone: string | null }; teeTime: { date: string; time: string; holes: number };
   paymentEvents: { id: string; kind: string; amountCents: number; actor: string; actorName: string | null; detail: string; stripeId: string; createdAt: Date }[];
 };
 
-function todayStr() { return new Date().toISOString().split('T')[0]; }
+/** Whether a booking's tee time has gone off, by its course's clock (not the UTC day: that flipped at 7pm ET). */
+function teePassed(b: Pick<BookingRow, 'course' | 'teeTime'>, now: Date): boolean {
+  const today = todayIn(b.course.timezone, now);
+  if (b.teeTime.date !== today) return b.teeTime.date < today;
+  const at = teeTimeInstant(b.course.timezone, b.teeTime.date, b.teeTime.time);
+  return !!at && at.getTime() <= now.getTime();
+}
 
-function shapeBooking(b: BookingRow, today: string, seesMoney: boolean) {
+function shapeBooking(b: BookingRow, now: Date, seesMoney: boolean) {
   const refunded = b.paymentEvents.filter(e => e.kind === 'refund').reduce((s, e) => s + e.amountCents, 0);
-  const isPast = b.teeTime.date < today;
-  const noShow = b.status === 'confirmed' && isPast && !b.checkedInAt && b.paymentStatus !== 'paid' && !b.checkInFailReason;
+  // NS-DEF (Cam 2026-11-30): a no-show is a booking marked one — nothing else (lib/no-show-def).
+  const noShow = isNoShow(b);
+  const passed = teePassed(b, now);
   return {
     id: b.id, status: b.status, paymentStatus: b.paymentStatus,
     players: b.players,
@@ -74,6 +84,8 @@ function shapeBooking(b: BookingRow, today: string, seesMoney: boolean) {
     hasCard: !!b.stripePaymentMethodId,
     isGuest: !b.golferAccountId,
     noShow,
+    upcoming: isUpcoming(b, passed),
+    notCheckedIn: isNotCheckedIn(b, passed),
     createdAt: b.createdAt.toISOString(),
     number: bookingRefLabel(b),
     termsAcceptedAt: b.termsAcceptedAt?.toISOString() ?? null, termsVersion: b.termsVersion,
@@ -99,7 +111,7 @@ export async function GET(req: NextRequest) {
   const golferId = searchParams.get('id');
   const guestEmail = (searchParams.get('guest') ?? '').trim().toLowerCase();
   const q = (searchParams.get('q') ?? '').trim();
-  const today = todayStr();
+  const now = new Date();
 
   // Record view: an account, or a guest identified by email.
   if (golferId || guestEmail) {
@@ -124,7 +136,7 @@ export async function GET(req: NextRequest) {
       rows = guests as unknown as BookingRow[];
     }
     rows.sort((a, b) => (b.teeTime.date + b.teeTime.time).localeCompare(a.teeTime.date + a.teeTime.time));
-    const bookings = rows.map(b => shapeBooking(b, today, seesMoney));
+    const bookings = rows.map(b => shapeBooking(b, now, seesMoney));
 
     // Trust strip — the difference between waiving a fee gladly and spotting a serial no-show.
     const trust = {
@@ -133,7 +145,7 @@ export async function GET(req: NextRequest) {
       // A late cancel KEPT its fee: a waived fee leaves the timestamp but the booking reads 'refunded' (analytics.ts's rule).
       lateCancels: bookings.filter(b => b.status === 'cancelled' && b.cancellationFeeChargedAt && b.paymentStatus === 'cancellation_fee_charged').length,
       failedCharges: seesMoney ? bookings.filter(b => b.checkInFailReason && !b.checkedInAt).length : null,
-      upcoming: bookings.filter(b => b.status === 'confirmed' && b.teeDate >= today).length,
+      upcoming: bookings.filter(b => b.upcoming).length,
       lifetimeCollected: bookings.filter(b => b.paymentStatus === 'paid' || b.paymentStatus === 'refunded').reduce((s, b) => s + b.totalAmount - b.refundedTotal, 0),
       refunded: bookings.reduce((s, b) => s + b.refundedTotal, 0),
     };
@@ -173,12 +185,12 @@ export async function GET(req: NextRequest) {
         where: ON_REAL_COURSE,
         select: {
           golferAccountId: true, golferEmail: true, golferName: true, golferPhone: true, status: true, paymentStatus: true,
-          checkedInAt: true, checkInFailReason: true, cancellationFeeChargedAt: true, createdAt: true,
+          checkedInAt: true, noShowAt: true, checkInFailReason: true, cancellationFeeChargedAt: true, createdAt: true,
           course: { select: { id: true, name: true } }, teeTime: { select: { date: true } },
         },
       }),
     ]);
-    const lines = golferLines(accounts, rows.map(r => ({ ...r, courseId: r.course.id, courseName: r.course.name, teeDate: r.teeTime.date })), today)
+    const lines = golferLines(accounts, rows.map(r => ({ ...r, courseId: r.course.id, courseName: r.course.name, teeDate: r.teeTime.date })))
       .map(l => (seesMoney ? l : withoutFailedCharges(l)))
       .filter(l => matchesFilter(l, filter) && matchesQuery(l, lq));
     const page = lines.slice(offset, offset + LIST_PAGE);

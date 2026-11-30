@@ -18,6 +18,7 @@ import { teeTimeInstant } from './booking-events';
 import { courseShareCents } from './analytics';
 import { membershipLive } from './member-rates';
 import { todayIn } from './course-time';
+import { isNoShow, isUpcoming } from './no-show-def';
 import { groupCourseIds } from './course-group';
 import { ciEquals } from '@/lib/like-exact';
 
@@ -139,12 +140,21 @@ export async function golferRecord(courseId: string, key: string, opts: { money:
   ]);
 
   const played = history.filter(b => b.status === 'completed');
+  const nowMs = Date.now();
+  // A tee time "has gone off" by the course's clock: an earlier date, or today at a time already past.
+  const teePassed = (b: { teeTime: { date: string; time: string } }) => {
+    if (b.teeTime.date !== today) return b.teeTime.date < today;
+    const at = teeTimeInstant(course.timezone, b.teeTime.date, b.teeTime.time);
+    return !!at && at.getTime() <= nowMs;
+  };
   const bookings = history.slice(0, 100).map(b => {
     const teeAt = teeTimeInstant(course.timezone, b.teeTime.date, b.teeTime.time);
     const late = isLateCancel(b, teeAt, offIds.has(b.id));
     return {
       id: b.id, date: b.teeTime.date, time: b.teeTime.time.slice(0, 5), players: b.players,
-      state: b.status === 'cancelled' ? (offIds.has(b.id) ? 'called_off' : late ? 'late_cancel' : 'cancelled') : b.noShowAt ? 'no_show' : b.status === 'completed' ? 'played' : b.teeTime.date >= today ? 'upcoming' : 'not_checked_in',
+      // NS-DEF (Cam 2026-11-30): a no-show is marked; a tee time that has gone off unmarked and unchecked is
+      // "not checked in" — never "upcoming", even later the same day.
+      state: b.status === 'cancelled' ? (offIds.has(b.id) ? 'called_off' : late ? 'late_cancel' : 'cancelled') : isNoShow(b) ? 'no_show' : b.status === 'completed' ? 'played' : isUpcoming(b, teePassed(b)) ? 'upcoming' : 'not_checked_in',
       ...(opts.money ? { courseShareCents: courseShareCents(b), paymentStatus: b.paymentStatus } : {}),
     };
   });
@@ -155,8 +165,8 @@ export async function golferRecord(courseId: string, key: string, opts: { money:
     counts: {
       rounds: played.length,
       playersRounds: played.reduce((n, b) => n + (b.checkedInPlayers ?? b.players), 0),
-      upcoming: history.filter(b => b.status === 'confirmed' && !b.noShowAt && b.teeTime.date >= today).length,
-      noShows: history.filter(b => b.noShowAt).length,
+      upcoming: history.filter(b => isUpcoming(b, teePassed(b))).length,
+      noShows: history.filter(isNoShow).length,
       lateCancels: history.filter(b => isLateCancel(b, teeTimeInstant(course.timezone, b.teeTime.date, b.teeTime.time), offIds.has(b.id))).length,
       cancels: history.filter(b => b.status === 'cancelled').length,
       lastPlayed: played[0]?.teeTime.date ?? null,

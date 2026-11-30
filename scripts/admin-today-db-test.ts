@@ -34,11 +34,17 @@ async function main() {
     liveStatus: 'live', active: true, timezone: 'UTC', cancellationHours: 24,
   } });
   const tt = await prisma.teeTime.create({ data: { courseId: course.id, date: '2030-06-10', time: '08:00', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 0, status: 'available' } });
-  const booking = (paidAt: Date | null, o: { green: number; cart: number; fee: number; paid?: boolean }) => prisma.booking.create({ data: {
-    teeTimeId: tt.id, courseId: course.id, golferName: 'T', golferEmail: `${TAG}@test.local`, players: 2,
-    greenFeeTotal: o.green, cartFeeTotal: o.cart, accessFeeTotal: o.fee, totalAmount: o.green + o.cart + o.fee,
-    status: 'completed', paymentStatus: o.paid === false ? 'card_on_file' : 'paid', roundPaymentIntentId: o.paid === false ? '' : 'pi_test', paidAt,
-  } });
+  // Fees are the ledger's GreenReserve part (lib/platform-fees): a paid round's charge is a MoneyMove at the moment it was paid.
+  let n = 0;
+  const booking = async (paidAt: Date | null, o: { green: number; cart: number; fee: number; paid?: boolean }) => {
+    const b = await prisma.booking.create({ data: {
+      teeTimeId: tt.id, courseId: course.id, golferName: 'T', golferEmail: `${TAG}@test.local`, players: 2,
+      greenFeeTotal: o.green, cartFeeTotal: o.cart, accessFeeTotal: o.fee, totalAmount: o.green + o.cart + o.fee,
+      status: 'completed', paymentStatus: o.paid === false ? 'card_on_file' : 'paid', roundPaymentIntentId: o.paid === false ? '' : 'pi_test', paidAt,
+    } });
+    if (o.paid !== false && paidAt) await prisma.moneyMove.create({ data: { courseId: course.id, at: paidAt, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: b.totalAmount, platformFeeCents: o.fee, bookingId: b.id, stripeId: `${TAG}-${++n}` } });
+    return b;
+  };
   await booking(new Date('2030-06-03T15:00:00Z'), { green: 10000, cart: 2000, fee: 300 });          // this month
   await booking(new Date('2030-06-15T18:00:00Z'), { green: 5000, cart: 0, fee: 150 });               // this month, an hour ago
   await booking(new Date('2030-06-03T15:00:00Z'), { green: 9999, cart: 0, fee: 999, paid: false });  // never paid
@@ -47,7 +53,7 @@ async function main() {
 
   const m = await todayMoney(now, false);
   check('this month: volume is green fees + carts of paid rounds', Math.abs(m.current.volume - base.current.volume - 170) < 0.001, `${m.current.volume}`);
-  check('this month: GreenReserve fees from paid rounds only', Math.abs(m.current.fees - base.current.fees - 4.5) < 0.001, `${m.current.fees}`);
+  check('this month: GreenReserve fees from the ledger (paid rounds; nothing for the unpaid one)', Math.abs(m.current.fees - base.current.fees - 4.5) < 0.001, `${m.current.fees}`);
   check('this month: rounds counted', m.current.rounds - base.current.rounds === 2);
   check('last month: only up to the same point', Math.abs(m.prior.volume - base.prior.volume - 40) < 0.001 && Math.abs(m.prior.fees - base.prior.fees - 1.5) < 0.001, `${m.prior.volume}/${m.prior.fees}`);
   check('days into the month', m.daysIn === 15 && m.from === '2030-06-01');

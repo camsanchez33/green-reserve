@@ -54,11 +54,17 @@ async function main() {
   await tee(closed.id, '2031-07-14', 'blocked');       // closed: every time blocked
   await tee(closed.id, '2031-07-01');                  // an open time, but weeks ago
   await tee(seen.id, '2031-07-15');
-  const booking = (courseId: string, teeTimeId: string, paidAt: Date, fee: number, source = 'online') => prisma.booking.create({ data: {
-    teeTimeId, courseId, golferName: 'T', golferEmail: `${TAG}@test.local`, players: 2, source,
-    greenFeeTotal: 5000, cartFeeTotal: 0, accessFeeTotal: fee, totalAmount: 5000 + fee, createdAt: paidAt,
-    status: 'completed', paymentStatus: 'paid', roundPaymentIntentId: 'pi_test', paidAt,
-  } });
+  // Fees are the ledger's GreenReserve part (lib/platform-fees): each paid round is a MoneyMove when it was paid.
+  let n = 0;
+  const booking = async (courseId: string, teeTimeId: string, paidAt: Date, fee: number, source = 'online') => {
+    const b = await prisma.booking.create({ data: {
+      teeTimeId, courseId, golferName: 'T', golferEmail: `${TAG}@test.local`, players: 2, source,
+      greenFeeTotal: 5000, cartFeeTotal: 0, accessFeeTotal: fee, totalAmount: 5000 + fee, createdAt: paidAt,
+      status: 'completed', paymentStatus: 'paid', roundPaymentIntentId: 'pi_test', paidAt,
+    } });
+    if (fee > 0) await prisma.moneyMove.create({ data: { courseId, at: paidAt, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: b.totalAmount, platformFeeCents: fee, bookingId: b.id, stripeId: `${TAG}-${++n}` } });
+    return b;
+  };
   await booking(open.id, tt.id, new Date('2031-07-10T15:00:00Z'), 300);      // this month
   await booking(open.id, tt.id, new Date('2031-06-28T15:00:00Z'), 150);      // last month: not counted
   await booking(open.id, tt.id, new Date('2031-07-12T15:00:00Z'), 0, 'walk_in');
