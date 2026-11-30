@@ -190,7 +190,8 @@ async function getAnalytics(input: Record<string, unknown>, ctx: ToolContext): P
   // sits behind (Cam 2026-11-17). Without it the dollar figures are left out here, not just hidden by the prompt.
   const money = ctx.can('money.payments');
 
-  const a = await computeAnalytics(ctx.courseId, range);
+  // Perf: the comparison period is read-only and independent of this one, so both go out together.
+  const [a, prevA] = await Promise.all([computeAnalytics(ctx.courseId, range), input.compare === true ? computeAnalytics(ctx.courseId, previousRange(range)) : Promise.resolve(null)]);
   // Dollars only: handing the model both cents and dollars invites it to quote the wrong one.
   const inDollars = (h: ReturnType<typeof headline>) => {
     const { collectedCents, expectedCents, lostCents: _unsold, perRoundCents, ...rest } = h; // AN-3: no unsold-spot dollar figure
@@ -198,7 +199,7 @@ async function getAnalytics(input: Record<string, unknown>, ctx: ToolContext): P
       ? { collected: dollars(collectedCents), expected: dollars(expectedCents), revenuePerRound: perRoundCents == null ? null : dollars(perRoundCents), ...rest }
       : { money: NO_MONEY, ...rest };
   };
-  const compare = input.compare === true ? { range: previousRange(range), headline: inDollars(headline(await computeAnalytics(ctx.courseId, previousRange(range)))) } : null;
+  const compare = input.compare === true ? { range: previousRange(range), headline: inDollars(headline(prevA!)) } : null;
   // A compact summary: the same numbers as the Analytics tab, minus the per-row lists.
   return ok({
     range, today, page: MONEY_PAGES.analytics,

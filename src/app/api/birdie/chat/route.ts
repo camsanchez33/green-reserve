@@ -23,25 +23,20 @@
 // tool, and each tool refuses again when it runs; the facts line says what this login reads. Only the session's
 // course is ever read. The ASSISTANT_OFF kill switch ("operator") turns it off without touching the key.
 import { NextRequest, NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
+// Perf (cold start): GET reads status only and is called by every dashboard page, so the SDK, the read tools and
+// the drafts (and everything they import) load inside POST, on the first question — never for GET or PUT.
+import type Anthropic from '@anthropic-ai/sdk';
 import { resolveDashboardSession, can } from '@/lib/session';
 import { todayIn } from '@/lib/course-time';
-import { readToolsFor, runReadTool, type ToolContext } from '@/lib/birdie/tools';
-import { PROPOSE_TOOLS, runProposeTool, isProposeTool } from '@/lib/birdie/proposals';
+import type { ToolContext } from '@/lib/birdie/tools';
 import type { ProposalCard } from '@/lib/birdie/proposal-types';
 import { readsFor, readsLine, greetingFor, chipsFor, accessFacts, NO_MONEY_REPLY } from '@/lib/birdie/access';
 
-// B4b: the read tools this login may use (fixed order, so logins with the same access share the cached prefix), then
-// the drafts. Each tool re-checks the login's permission when it runs.
-const toolsFor = (can: ToolContext['can']) => [...readToolsFor(can), ...PROPOSE_TOOLS];
 const MAX_CARDS_PER_TURN = 2;
 import { OPERATOR_KNOWLEDGE, DASHBOARD_PAGES } from '@/lib/birdie/knowledge-operator';
 import { birdieEnabled, sanitizeHistory, checkCaps } from '@/lib/birdie/guardrails';
 import { getCourseBrief } from '@/lib/assistant/brief';
-import {
-  assistantClient, assistantKeyPresent, systemBlocks, logAssistant, stopFallback, personaOff, DATA_RULE,
-  ASSISTANT_MODEL, ASSISTANT_EFFORT, ASSISTANT_MAX_TOKENS, FALLBACK_BETA,
-} from '@/lib/assistant/prompt';
+import { assistantKeyPresent, personaOff, DATA_RULE } from '@/lib/assistant/switches';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,6 +116,13 @@ export async function POST(req: NextRequest) {
   const brief = await getCourseBrief(session.courseId, fullBrief(session) ? 'staff' : 'staff-limited');
   if (!brief) return NextResponse.json({ error: 'Course not found.' }, { status: 404 });
   if (!brief.settings.staffOn) return NextResponse.json({ error: 'Your course has the assistant switched off (Settings → Assistant).' }, { status: 503 });
+  // Perf (cold start): loaded here, on a question, not when the route loads (see the imports).
+  const [{ default: Sdk }, { readToolsFor, runReadTool }, { PROPOSE_TOOLS, runProposeTool, isProposeTool }, {
+    assistantClient, systemBlocks, logAssistant, stopFallback, ASSISTANT_MODEL, ASSISTANT_EFFORT, ASSISTANT_MAX_TOKENS, FALLBACK_BETA,
+  }] = await Promise.all([import('@anthropic-ai/sdk'), import('@/lib/birdie/tools'), import('@/lib/birdie/proposals'), import('@/lib/assistant/prompt')]);
+  // B4b: the read tools this login may use (fixed order, so logins with the same access share the cached prefix), then
+  // the drafts. Each tool re-checks the login's permission when it runs.
+  const toolsFor = (can: ToolContext['can']) => [...readToolsFor(can), ...PROPOSE_TOOLS];
   const toolCtx: ToolContext = { courseId: session.courseId, timezone: brief.timezone ?? null, can: key => can(session, key) };
   // Volatile facts go AFTER the cached brief: today's date and what this login may see.
   const facts = `Today (course-local): ${todayIn(toolCtx.timezone)}
@@ -146,7 +148,7 @@ ${accessFacts(toolCtx.can, session.isStaff)}`;
   // real HTTP error instead of a line inside a 200.
   let messages: Anthropic.Beta.BetaMessageParam[] = history;
   let first: ReturnType<typeof request>;
-  try { first = request(messages); } catch (err) { return apiError(err); }
+  try { first = request(messages); } catch (err) { return apiError(err, Sdk); }
 
   const encoder = new TextEncoder();
   let reply = '';
@@ -213,8 +215,8 @@ ${accessFacts(toolCtx.can, session.isStaff)}`;
         // Mid-stream failure: the headers are already sent, so the only honest
         // channel left is the stream itself. A bad key surfaces HERE, not at
         // construction, so it gets its own line.
-        console.error('[assistant] stream failed:', err instanceof Anthropic.APIError ? `${err.status} ${err.name}` : err instanceof Error ? err.name : 'error');
-        const authFailed = err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError;
+        console.error('[assistant] stream failed:', err instanceof Sdk.APIError ? `${err.status} ${err.name}` : err instanceof Error ? err.name : 'error');
+        const authFailed = err instanceof Sdk.AuthenticationError || err instanceof Sdk.PermissionDeniedError;
         say(authFailed
           ? 'The assistant is not configured correctly (its API key was rejected) — tell GreenReserve and we will fix it.'
           : reply ? '\n\n(Lost the connection there — ask again.)' : 'The assistant could not answer just now — try again in a moment.');
@@ -247,7 +249,7 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-function apiError(err: unknown) {
+function apiError(err: unknown, Anthropic: typeof import('@anthropic-ai/sdk').default) {
   if (err instanceof Anthropic.AuthenticationError) return NextResponse.json({ error: 'The assistant is not configured yet (API key).' }, { status: 503 });
   if (err instanceof Anthropic.RateLimitError) return NextResponse.json({ error: 'The assistant is busy — try again in a minute.' }, { status: 429 });
   if (err instanceof Anthropic.APIError) { console.error('[assistant] API error', err.status, err.name); return NextResponse.json({ error: 'The assistant could not answer just now — try again in a moment.' }, { status: 502 }); }

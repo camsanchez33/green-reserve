@@ -24,7 +24,7 @@ import { generateTeeTimes } from './tee-sheet-engine';
 import { policyFrom, lateFeeTotalCents, noShowTotalCents } from './cancel-policy';
 import { groupGreenFee } from './residents';
 import { splitTotal } from './member-rates';
-import { ACCESS_FEE_CENTS, membershipFeeCents } from './stripe';
+import { ACCESS_FEE_CENTS, membershipFeeCents } from './booking-fees';
 import { CURRENT_TERMS_VERSION } from './terms';
 import { createEvent } from './course-events';
 import { PLACEHOLDER_EMAIL_DOMAIN } from './email';

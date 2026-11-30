@@ -43,7 +43,7 @@ import { teeToUtcMs } from './tee-time-utils';
 import { todayIn } from './course-time';
 import { recordMove } from './money-ledger';
 import { NO_SHOW_DAY_END_TERMS_VERSION, agreedToDayEndNoShow } from './terms';
-import { noShowCourseCents } from './cancel-policy';
+import { noShowPlan } from './no-show-plan';
 
 export type NoShowResult = {
   /** GreenReserve's booking fee. */
@@ -164,15 +164,9 @@ export async function dayEndMarks(bookingIds: string[]): Promise<Set<string>> {
   return new Set([...latest].filter(([, meta]) => !!meta && typeof meta === 'object' && (meta as { endOfDay?: unknown }).endOfDay === true).map(([id]) => id));
 }
 
-/**
- * NS-MIDNIGHT (Cam's ruling 2026-11-30): the course's part of a no-show charge. Under the terms that say so
- * (agreedToDayEndNoShow) a cutoff hold already kept counts toward the no-show fee (noShowCourseCents); a booking
- * made under older terms is charged as those terms said (the full no-show fee). GreenReserve's booking fee is
- * charged with it either way (chargeAccessFeeSeparately).
- */
-export function noShowPlan(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): { courseCents: number } {
-  return { courseCents: agreedToDayEndNoShow(b.termsVersion) ? noShowCourseCents(b) : Math.max(0, Math.round(b.noShowFeeTotal)) };
-}
+// NS-MIDNIGHT: noShowPlan (the course's part of a no-show charge) lives in lib/no-show-plan — pure, so Analytics
+// reads it without the payment code — and is re-exported here for everything that charges by it.
+export { noShowPlan };
 
 /** Why chargeNoShow takes nothing for an end-of-day mark, or null when it charges (noShowPlan). */
 function dayEndRefusal(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): string | null {

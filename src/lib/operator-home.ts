@@ -8,7 +8,7 @@ import { paymentsMissing, missingSetup } from './setup-missing';
 import { timeSpots } from './day-fill';
 import { prisma } from './prisma';
 import { todayIn, clockIn, addDaysStr } from './course-time';
-import { computeAnalytics, bookingPace, NO_SHOW_GRACE_MIN } from './analytics';
+import { computeDayMoney, bookingPace, NO_SHOW_GRACE_MIN } from './analytics';
 import { roundChargeCents } from './shop';
 import { isPlaceholderEmail } from './email';
 import { todayByHour, checkedInOf, sameWeekdayAverage } from './home-today';
@@ -136,7 +136,8 @@ export async function operatorHome(courseId: string, opts: { money: boolean; mes
   // is the part past their time (Cam 2026-10-27, "how have none of them not paid").
   let money: null | { paidCents: number; paidGroups: number; outstandingCents: number; outstandingGroups: number; lateGroups: number } = null;
   if (opts.money) {
-    const day = await computeAnalytics(courseId, { from: today, to: today }, now);
+    // Perf: computeDayMoney is computeAnalytics' revenue core alone (same rows, same code, same figures).
+    const day = await computeDayMoney(courseId, { from: today, to: today }, now);
     money = {
       // Paid bookings (groups), as Analytics' collected set; Analytics' "rounds" are players.
       paidCents: day.revenue.collectedCents, paidGroups: day.revenue.beyond.rounds,
