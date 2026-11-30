@@ -14,7 +14,7 @@ export function AuthPhotoShell({ children, width = 'sm' }: { children: React.Rea
       {/* A scrim, darker toward the bottom where the card sits, so the logo and the help links read. */}
       <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(10,14,11,.25)_0%,rgba(10,14,11,.35)_45%,rgba(10,14,11,.6)_100%)]" />
       <div className="relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-10">
-        <Image src="/brand/lockup-cream.svg" unoptimized alt="GreenReserve" width={300} height={63} priority className="w-[min(300px,72vw)] h-auto [filter:drop-shadow(0_1px_2px_rgba(0,0,0,.35))]" />
+        <Image src="/brand/lockup-cream.svg" unoptimized alt="GreenReserve" width={300} height={60} priority className="w-[min(300px,72vw)] h-auto [filter:drop-shadow(0_1px_2px_rgba(0,0,0,.35))]" />
         <div className={(width === 'md' ? 'max-w-md' : 'max-w-sm') + ' w-full mt-9'}>{children}</div>
       </div>
     </div>

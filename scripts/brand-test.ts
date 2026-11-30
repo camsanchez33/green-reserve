@@ -1,4 +1,4 @@
-// Brand assets (BRAND-2, Cam 2026-11-30): the one-colour lowercase "greenreserve" wordmark in Young Serif and the Solid golfer.
+// Brand assets (BRAND-2, Cam 2026-11-30): the one-colour "GreenReserve" wordmark (capital G and R, Cam 2026-11-30) in Young Serif and the Solid golfer.
 // Source guards on files. Pure. Run: npx tsx scripts/brand-test.ts
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
@@ -52,7 +52,7 @@ check('wordmark, golfer and lockup files are one colour each (the tab icon adds 
 check('cream files are cream and the others forest', oneColour.filter(f => /cream/.test(f)).every(f => hexOf(readFileSync(f, 'utf8'))[0] === CREAM) && oneColour.filter(f => !/cream/.test(f) && !f.endsWith('icon.svg')).every(f => hexOf(readFileSync(f, 'utf8'))[0] === FOREST));
 check('brand SVGs are outlines: no <text>, no font-family, no gradients', brandSvgs.every(f => !/<text|font-family|Gradient/i.test(readFileSync(f, 'utf8'))));
 check('the tab icon is the bold golfer, cream in a dark browser', /prefers-color-scheme:\s*dark/.test(readFileSync('src/app/icon.svg', 'utf8')) && readFileSync('src/app/icon.svg', 'utf8').includes(readFileSync('scripts/brand/golfer-bold.path', 'utf8').trim()));
-check('the wordmark is Young Serif and its licence ships with the font', existsSync('scripts/brand/YoungSerif-Regular.ttf') && /SIL OPEN FONT LICENSE/i.test(readFileSync('scripts/brand/OFL.txt', 'utf8')) && readFileSync('scripts/brand/build-brand.py', 'utf8').includes("TEXT = 'greenreserve'"));
+check('the wordmark is Young Serif and its licence ships with the font', existsSync('scripts/brand/YoungSerif-Regular.ttf') && /SIL OPEN FONT LICENSE/i.test(readFileSync('scripts/brand/OFL.txt', 'utf8')) && readFileSync('scripts/brand/build-brand.py', 'utf8').includes("TEXT = 'GreenReserve'"));
 
 // 4. Manifests point at icons that exist, with the sizes they claim.
 for (const m of ['public/dashboard.webmanifest', 'public/admin.webmanifest']) {
@@ -72,6 +72,16 @@ check('PWA, apple-touch and tab icons are the sizes they say', pngSize('public/p
 
 // 5. Emails use the PNG lockup and wordmark, which exist; the email PNG names are the ones the layout writes.
 const layout = readFileSync('src/lib/email-layout.ts', 'utf8');
+// Consumers of the generated shapes follow the files (a rebuilt wordmark changes its proportions).
+const vb = (f: string) => (readFileSync(f, 'utf8').match(/viewBox="([^"]+)"/) as RegExpMatchArray)[1].split(/\s+/).map(Number);
+const [, , wmW, wmH] = vb('public/brand/wordmark.svg');
+const wmRatio = Number((readFileSync('src/app/globals.css', 'utf8').match(/\.gr-wm \{[^}]*width: calc\(var\(--wm-h, 11px\) \* ([\d.]+)\)/) || [])[1]);
+check('.gr-wm width ratio matches wordmark.svg', Math.abs(wmRatio - wmW / wmH) < 0.01, { wmRatio, file: wmW / wmH });
+const [pw, ph] = pngSize('public/brand/email-wordmark-3x.png');
+check('email-layout width maths matches email-wordmark-3x.png', layout.includes(`h * ${pw} / ${ph}`), [pw, ph]);
+const [, , stW, stH] = vb('public/brand/lockup-stacked-cream.svg');
+const og = readFileSync('src/app/opengraph-image.tsx', 'utf8').match(/LOCKUP_STACKED_CREAM\} alt="" width=\{(\d+)\} height=\{(\d+)\}/);
+check('Open Graph lockup box keeps the stacked lockup shape', !!og && Math.abs(Number(og[2]) - Number(og[1]) * stH / stW) <= 1, og && [og[1], og[2], Number(og[1]) * stH / stW]);
 check('emails: the layout uses the wordmark PNG only (no golfer in emails) and it exists', layout.includes('/brand/email-wordmark-3x.png') && !layout.includes('email-logo-3x') && !/logoImg\(/.test(layout) && existsSync('public/brand/email-wordmark-3x.png') && existsSync('public/brand/email-avatar-3x.png'));
 check('the Open Graph card carries the cream stacked lockup on forest', readFileSync('src/app/opengraph-image.tsx', 'utf8').includes('LOCKUP_STACKED_CREAM') && readFileSync('src/app/opengraph-image.tsx', 'utf8').includes(FOREST) && readFileSync('src/app/opengraph-art.ts', 'utf8').includes(Buffer.from(readFileSync('public/brand/lockup-stacked-cream.svg')).toString('base64')));
 

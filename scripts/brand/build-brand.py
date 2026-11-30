@@ -10,7 +10,7 @@ scripts/brand/golfer-solid.path and golfer-bold.path. Writes outlines only (no f
                  mark-1024.png mark-cream-1024.png email-wordmark-3x.png email-avatar-3x.png
   public/        apple-touch-icon.png  pwa/icon-192 icon-512 icon-maskable-512
   src/app/       icon.svg icon.png apple-icon.png favicon.ico
-The wordmark is "greenreserve", lowercase, one colour, letter-spacing -0.01em. Colours: forest and cream only.
+The wordmark is "GreenReserve" (capital G and R, Cam 2026-11-30), one colour, letter-spacing -0.01em. Colours: forest and cream only.
 PNGs are drawn with sharp (node_modules) through scripts/brand/raster.mjs.
 """
 import io, json, os, struct, subprocess, sys
@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 BRAND = os.path.join(ROOT, 'public', 'brand')
 FOREST, CREAM = '#173B2A', '#F3EEDF'
-TEXT = 'greenreserve'
+TEXT = 'GreenReserve'
 TRACK = -0.01  # em
 
 GOLFER_VB = (-10, -6, 765, 925)  # x y w h, shared by solid and bold

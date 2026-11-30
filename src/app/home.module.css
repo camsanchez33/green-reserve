@@ -315,7 +315,7 @@
 .mhOverlay { position: absolute; top: 0; left: 0; right: 0; color: #F5F2E8; }
 .mh :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @media (min-width: 721px) { .mhSheet { display: none !important; } }
-@media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 32px; } }
+@media (max-width: 720px) { .mhNav { display: none; } .mhMenuBtn { display: inline-flex; } .mhIn { grid-template-columns: auto 1fr; } .mh .mhBtn { margin-left: 0; } .mhLogo { height: 30px; } }
 
 /* Home reveals the slim header only once the hero has scrolled away. */
 /* A feature page's header is fixed over the top of its film, near-black while the film is on screen, the plain bar after. */
