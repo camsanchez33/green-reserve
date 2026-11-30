@@ -72,6 +72,22 @@ check('PWA, apple-touch and tab icons are the sizes they say', pngSize('public/p
 
 // 5. Emails use the PNG lockup and wordmark, which exist; the email PNG names are the ones the layout writes.
 const layout = readFileSync('src/lib/email-layout.ts', 'utf8');
+// PWA-SPLASH: every launch screen listed exists at the pixel size its media query names, and both layouts pass theirs.
+{
+  const sp = readFileSync('src/lib/pwa-splash.ts', 'utf8');
+  const rows = [...sp.matchAll(/href: "([^"]+)", media: "\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: (\w+)\)"/g)];
+  const bad = rows.filter(r => { const f = 'public' + r[1]; if (!existsSync(f)) return true; const [w, h] = pngSize(f); const [cw, ch, d] = [+r[2], +r[3], +r[4]]; const [ew, eh] = r[5] === 'portrait' ? [cw * d, ch * d] : [ch * d, cw * d]; return w !== ew || h !== eh; }).map(r => r[1]);
+  check('launch screens: each listed file is the size its media query names', bad.length === 0, bad);
+  // Every iPhone/iPad Safari reports (CSS width x height @ ratio). A screen missing here opens to a blank screen.
+  const PHONES = ['440x956@3', '430x932@3', '420x912@3', '402x874@3', '393x852@3', '428x926@3', '390x844@3', '375x812@3', '414x896@3', '414x896@2', '414x736@3', '375x667@2'];
+  const IPADS = ['1032x1376@2', '1024x1366@2', '834x1210@2', '834x1194@2', '834x1112@2', '820x1180@2', '810x1080@2', '768x1024@2', '756x1158@2', '744x1133@2'];
+  const want = [...PHONES.map(d => d + ' portrait'), ...IPADS.flatMap(d => [d + ' portrait', d + ' landscape'])].sort();
+  for (const app of ['dashboard', 'admin']) {
+    const got = rows.filter(r => r[1].startsWith(`/pwa/splash/${app}-`)).map(r => `${r[2]}x${r[3]}@${r[4]} ${r[5]}`).sort();
+    check(`launch screens (${app}): exactly the expected devices`, JSON.stringify(got) === JSON.stringify(want), { missing: want.filter(w => !got.includes(w)), extra: got.filter(g => !want.includes(g)) });
+  }
+  check('launch screens: the dashboard and admin layouts both pass theirs', readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('splash="dashboard"') && readFileSync('src/app/admin/layout.tsx', 'utf8').includes('splash="admin"') && readFileSync('src/components/pwa/PwaRegister.tsx', 'utf8').includes('rel="apple-touch-startup-image"'));
+}
 // Consumers of the generated shapes follow the files (a rebuilt wordmark changes its proportions).
 const vb = (f: string) => (readFileSync(f, 'utf8').match(/viewBox="([^"]+)"/) as RegExpMatchArray)[1].split(/\s+/).map(Number);
 const [, , wmW, wmH] = vb('public/brand/wordmark.svg');

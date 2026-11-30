@@ -9,6 +9,7 @@
 import { useEffect } from 'react';
 import { PWA_CACHE_PREFIX, type PwaScope } from '@/lib/pwa-shared';
 import { captureInstallPrompt } from './install-store';
+import { PWA_SPLASH } from '@/lib/pwa-splash';
 
 // Runs during HTML parsing, before hydration. Keeps the event for the button instead of Chrome's own mini-bar.
 const EARLY_LISTENER = `window.__grInstall=window.__grInstall||null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__grInstall=e;window.dispatchEvent(new Event('gr-install-change'))});window.addEventListener('appinstalled',function(){window.__grInstall=null;window.dispatchEvent(new Event('gr-install-change'))});`;
@@ -18,7 +19,7 @@ const EARLY_LISTENER = `window.__grInstall=window.__grInstall||null;window.addEv
  * ordinary browsers, and Chrome (and Safari's home-screen tags) only read them from <head>; React hoists these into
  * <head>. Found by the Lighthouse 11 install check (scripts/pwa-install-test.ts).
  */
-export default function PwaRegister({ scope, killed, manifest, appTitle }: { scope: PwaScope; killed: boolean; manifest: string; appTitle: string }) {
+export default function PwaRegister({ scope, killed, manifest, appTitle, splash }: { scope: PwaScope; killed: boolean; manifest: string; appTitle: string; splash: keyof typeof PWA_SPLASH }) {
   useEffect(() => {
     captureInstallPrompt();
     if (!('serviceWorker' in navigator)) return;
@@ -47,6 +48,8 @@ export default function PwaRegister({ scope, killed, manifest, appTitle }: { sco
       <meta name="apple-mobile-web-app-capable" content="yes" />
       <meta name="apple-mobile-web-app-title" content={appTitle} />
       <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+      {/* PWA-SPLASH (Cam 2026-11-30): iPhone/iPad launch screen while the home-screen app opens; Safari picks by media. */}
+      {PWA_SPLASH[splash].map(s => <link key={s.href} rel="apple-touch-startup-image" href={s.href} media={s.media} />)}
       <script dangerouslySetInnerHTML={{ __html: EARLY_LISTENER }} />
     </>
   );

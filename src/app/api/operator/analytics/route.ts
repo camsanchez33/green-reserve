@@ -31,9 +31,13 @@ export async function GET(req: NextRequest) {
 
   // Analytics page (Cam 2026-11-17): the Revenue tile and chart read `ledger` — the Revenue page's own figure
   // (lib/revenue-extras allSegments), so the two pages can't disagree. revenue.* (tee-date) stays for older readers.
-  const [current, ledger] = await Promise.all([computeAnalytics(session.courseId, range), ledgerHeadline(session.courseId, range)]);
-  // DENSE-1: the previous period's series too, for the dashed line under the chart.
-  const before = sp.get('compare') === '1' ? await computeAnalytics(session.courseId, previousRange(range)) : null;
+  // DENSE-1: the previous period's series too, for the dashed line under the chart. Read-only and independent of the
+  // current period, so all three go out together (perf: it waited for the current period before).
+  const [current, ledger, before] = await Promise.all([
+    computeAnalytics(session.courseId, range),
+    ledgerHeadline(session.courseId, range),
+    sp.get('compare') === '1' ? computeAnalytics(session.courseId, previousRange(range)) : Promise.resolve(null),
+  ]);
   const compare = before ? { range: before.range, headline: headline(before), series: before.revenue.series } : null;
   // SEG-1 review: golfers' email and phone (and the record link, whose key IS one) only with
   // "See golfer email and phone" — the same rule as the sheet, bookings and search.

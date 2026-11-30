@@ -67,7 +67,7 @@ import { golferKey } from './golfer-key';
 import { golferSegments } from './golfer-segments';
 import { feeOnNoShow } from './cancel-policy';
 import { isNoShow } from './no-show-def';
-import { noShowPlan } from './no-show-fee';
+import { noShowPlan } from './no-show-plan';
 
 /** EV-1's event log went live on this day; metrics that need it start here. */
 export const EVENT_LOG_START = '2026-10-01';
@@ -107,9 +107,8 @@ export function previousRange(r: Range): Range {
 type Loaded = Awaited<ReturnType<typeof load>>;
 
 async function load(courseId: string, range: Range) {
-  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true, name: true } });
-  const tz = course?.timezone && isValidTimezone(course.timezone) ? course.timezone : DEFAULT_TZ;
-  const teeTimes = await prisma.teeTime.findMany({
+  // Perf: the course and its tee times are independent reads — one wait, not two.
+  const [course, teeTimes] = await Promise.all([prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true, name: true } }), prisma.teeTime.findMany({
     where: { courseId, date: { gte: range.from, lte: range.to } },
     select: {
       id: true, date: true, time: true, status: true, playersAvailable: true, playersBooked: true, greenFeeCents: true, cartFeeCents: true, tierName: true,
@@ -129,7 +128,8 @@ async function load(courseId: string, range: Range) {
         },
       },
     },
-  });
+  })]);
+  const tz = course?.timezone && isValidTimezone(course.timezone) ? course.timezone : DEFAULT_TZ;
   // Money audit 9 (2026-11-01): a round refunded in part stays 'paid', so its course share
   // was counted whole. The course's part of every round refund given back (the ledger's
   // amount less GreenReserve's fee returned with it) comes off what the round brought in.
@@ -149,16 +149,21 @@ async function load(courseId: string, range: Range) {
   return { tz, courseName: course?.name ?? '', teeTimes, refundBack };
 }
 
-/** Compute every section for one range. `now` is injectable for tests. */
-export async function computeAnalytics(courseId: string, range: Range, now: Date = new Date()) {
-  const L = await load(courseId, range);
+/** A booking with its tee time's date, time and instant (and whether it has passed). */
+type B = Loaded['teeTimes'][number]['bookings'][number] & { date: string; time: string; teeTimeId: string; teeAt: number; passed: boolean };
+
+/**
+ * Perf: the rows every money figure is counted from, and the figures the tee sheet's day strip and
+ * Home read (collected, outstanding, not paid yet, refunded). ONE definition: computeAnalytics and
+ * computeDayMoney both count from this, so the strip, Home, Money and Analytics cannot disagree.
+ */
+function revenueBasis(L: Loaded, now: Date) {
   const { tz } = L;
   const nowMs = now.getTime();
   const today = todayIn(tz, now);
   const teeMs = (date: string, time: string) => teeToUtcMs(date, time, tz);
 
   // ── Flatten ───────────────────────────────────────────────────────────────
-  type B = Loaded['teeTimes'][number]['bookings'][number] & { date: string; time: string; teeTimeId: string; teeAt: number; passed: boolean };
   const bookings: B[] = [];
   for (const t of L.teeTimes) {
     const at = teeMs(t.date, t.time);
@@ -192,21 +197,98 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   };
   const kept = (b: B) => Math.max(0, share(b) - refundSplit(b).round);
 
-  // ── 1. Revenue ────────────────────────────────────────────────────────────
-  const expected = pastMoney.reduce((s, b) => s + share(b), 0);
+  // ── 1. Revenue (the part the tee sheet strip and Home read too) ──────────
   const collected = collectedB.reduce((s, b) => s + kept(b), 0);
-  const card = collectedB.filter(b => b.paymentStatus === 'paid').reduce((s, b) => s + kept(b), 0);
-  const counter = collectedB.filter(b => b.paymentStatus === 'paid_offline').reduce((s, b) => s + share(b), 0);
-  const onAccount = collectedB.filter(b => b.paymentStatus === 'on_account').reduce((s, b) => s + share(b), 0);
   const outstandingB = pastMoney.filter(b => !collectedSet.has(b) && !b.noShowAt);
-  const outstanding = outstandingB.reduce((s, b) => s + share(b), 0);
-  const noShowUnpaidB = pastMoney.filter(b => !collectedSet.has(b) && b.noShowAt);
-  const upcomingB = live.filter(b => !b.passed && !collectedSet.has(b) && !refunded(b));
   // STRESS-1110 #15 (Cam 2026-11-10): ONE "Not paid yet" for Money's strip, its paid list, Payments' filter, Home and
   // the tee sheet — groups that played or are playing today (tee date on or before the course's today) and still owe.
   // A marked no-show is never in it: no-shows are their own line, owed only when there's a card and a no-show fee
   // still to charge (charged at the course's midnight, so only today's).
   const notPaidB = live.filter(b => b.date <= today && !collectedSet.has(b) && !refunded(b) && !b.noShowAt);
+  return { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB };
+}
+
+/**
+ * Perf (the tee sheet's day strip, Home's money): only what revenueBasis counts — the course, its tee
+ * times with their bookings and the round refunds (three waits) instead of computeAnalytics' ~20.
+ * Every figure here is computeAnalytics' own `revenue.*` field of the same name, from the same rows
+ * and the same code; scripts/day-money-db-test.ts pins that they are equal.
+ */
+export async function computeDayMoney(courseId: string, range: Range, now: Date = new Date()) {
+  const L = await load(courseId, range);
+  const { live, collectedB, refunded, collected, outstandingB, notPaidB } = revenueBasis(L, now);
+  return {
+    range,
+    revenue: {
+      collectedCents: collected,
+      outstandingBookings: outstandingB.length,
+      notPaidCents: notPaidB.reduce((s, b) => s + share(b), 0), notPaidBookings: notPaidB.length,
+      refundedBookings: live.filter(refunded).length,
+      beyond: { rounds: collectedB.length },
+    },
+  };
+}
+
+/** Compute every section for one range. `now` is injectable for tests. */
+export async function computeAnalytics(courseId: string, range: Range, now: Date = new Date()) {
+  const L = await load(courseId, range);
+  const { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB } = revenueBasis(L, now);
+
+  // Perf: every other read this needs depends only on the range, the course's today and the cancelled
+  // bookings — never on another read — so they go out together: one wait instead of ten in a row.
+  // Read-only; each section below counts exactly as it did when it read its own rows in turn.
+  // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).
+  const cancelIds = cancelled.map(b => b.id);
+  const asOf = range.to < today ? range.to : today;
+  const paidFrom = new Date(teeMs(range.from, '00:00')), paidBefore = new Date(teeMs(addDaysStr(range.to, 1), '00:00'));
+  const [cancelChunks, alerts, closedDays, pace, walkUps, eventPaid, history, booked, membersActive, membersOnFile, tiers] = await Promise.all([
+    Promise.all(Array.from({ length: Math.ceil(cancelIds.length / 10_000) }, (_, i) => prisma.bookingEvent.findMany({
+      where: { courseId, type: 'booking_cancelled' satisfies BookingEventType, bookingId: { in: cancelIds.slice(i * 10_000, i * 10_000 + 10_000) } },
+      select: { bookingId: true, actorType: true, metadata: true },
+    }))),
+    // W2-8 (6): golfers who asked to hear of an opening.
+    prisma.teeTimeAlert.findMany({
+      where: { courseId, date: { gte: range.from, lte: range.to } },
+      select: { date: true, windowStart: true, players: true, notifiedAt: true, teeTime: { select: { time: true } } },
+    }),
+    // W2-8 (8): days and times the course closed.
+    prisma.blackout.findMany({ where: { courseId, date: { gte: range.from, lte: range.to } }, select: { date: true, reason: true } }),
+    // W2-8 (5): booking pace — the next 14 days against the same weekday, same days out, over the last four weeks.
+    bookingPace(courseId, today, nowMs),
+    // W2-8 (4): walk-up shop sales paid in the range.
+    prisma.shopSale.findMany({
+      where: { courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { gte: paidFrom, lt: paidBefore } },
+      select: { totalCents: true, taxCents: true, refundedCents: true, roundsCents: true },
+    }),
+    // Events audit 1: event money paid in the range.
+    prisma.courseEventPayment.findMany({
+      where: { courseId, status: 'paid', paidAt: { gte: paidFrom, lt: paidBefore } },
+      select: { amountCents: true, refundedCents: true },
+    }),
+    // 6. Customers: history is all-time up to the range end, so "returning" knows the past.
+    prisma.booking.findMany({
+      where: { courseId, status: { not: 'cancelled' }, teeTime: { date: { lte: range.to } } },
+      select: { golferEmail: true, golferPhone: true, golferAccountId: true, golferName: true, teeTime: { select: { date: true } } },
+    }),
+    // W2-8 (9): golfers already booked after asOf (not gone quiet).
+    prisma.booking.findMany({
+      where: { courseId, status: { not: 'cancelled' }, teeTime: { date: { gt: asOf } } },
+      select: { golferEmail: true, golferPhone: true, golferAccountId: true },
+    }),
+    prisma.courseMembership.count({ where: { courseId, status: 'active' } }),
+    prisma.courseMembership.count({ where: { courseId } }),
+    prisma.membershipTier.count({ where: { courseId } }),
+  ]);
+  const cancelEvents = cancelChunks.flat();
+
+  // ── 1. Revenue ────────────────────────────────────────────────────────────
+  const expected = pastMoney.reduce((s, b) => s + share(b), 0);
+  const card = collectedB.filter(b => b.paymentStatus === 'paid').reduce((s, b) => s + kept(b), 0);
+  const counter = collectedB.filter(b => b.paymentStatus === 'paid_offline').reduce((s, b) => s + share(b), 0);
+  const onAccount = collectedB.filter(b => b.paymentStatus === 'on_account').reduce((s, b) => s + share(b), 0);
+  const outstanding = outstandingB.reduce((s, b) => s + share(b), 0);
+  const noShowUnpaidB = pastMoney.filter(b => !collectedSet.has(b) && b.noShowAt);
+  const upcomingB = live.filter(b => !b.passed && !collectedSet.has(b) && !refunded(b));
   // NS-MIDNIGHT: the course's part midnight takes for each marked group (noShowPlan: less a hold kept, under the current
   // terms). Open groups the end-of-day rule will mark are still "Not paid yet" here until midnight marks them; the
   // 9pm heads-up (lib/no-show-heads-up) is where they are listed as tonight's charges.
@@ -312,12 +394,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   }
 
   // ── 5. Cancellations ─────────────────────────────────────────────────────
-  // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).
-  const cancelIds = cancelled.map(b => b.id);
-  const cancelEvents = (await Promise.all(Array.from({ length: Math.ceil(cancelIds.length / 10_000) }, (_, i) => prisma.bookingEvent.findMany({
-    where: { courseId, type: 'booking_cancelled' satisfies BookingEventType, bookingId: { in: cancelIds.slice(i * 10_000, i * 10_000 + 10_000) } },
-    select: { bookingId: true, actorType: true, metadata: true },
-  })))).flat();
+  // (cancelEvents: read with the others at the top.)
   const cancelActor = new Map(cancelEvents.map(e => [e.bookingId, e.actorType]));
   // W2-8 (8): rounds the COURSE called off (weather, a closure) are not golfers
   // cancelling — counted on their own and left out of the cancellation rate.
@@ -357,17 +434,8 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
 
   // ── W2-8 (6): demand turned away — full times, and golfers who asked to hear of an opening ──
   const soldOut = forSale.filter(t => t.playersBooked >= t.playersAvailable && t.playersAvailable > 0);
-  const alerts = await prisma.teeTimeAlert.findMany({
-    where: { courseId, date: { gte: range.from, lte: range.to } },
-    select: { date: true, windowStart: true, players: true, notifiedAt: true, teeTime: { select: { time: true } } },
-  });
   const soldOutBy = new Map<string, number>();
   for (const t of soldOut) { const k = `${dowOf(t.date)}-${Number(t.time.slice(0, 2))}`; soldOutBy.set(k, (soldOutBy.get(k) ?? 0) + 1); }
-
-  // ── W2-8 (8): days and times the course closed ──
-  const [closedDays] = await Promise.all([
-    prisma.blackout.findMany({ where: { courseId, date: { gte: range.from, lte: range.to } }, select: { date: true, reason: true } }),
-  ]);
 
   // ── W2-8 (3): residents vs everyone else (RES-1, recorded from Oct 19 2026) ──
   const resRows = new Map<string, { resPlayers: number; otherPlayers: number; resCents: number; otherCents: number }>();
@@ -408,32 +476,16 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
     .sort((a, b) => b.players - a.players);
   const ratePaid = rateList.reduce((n, r) => n + r.paidCents, 0), ratePosted = rateList.reduce((n, r) => n + r.postedCents, 0);
 
-  // ── W2-8 (5): booking pace — the next 14 days against the same weekday, same days out, over the last four weeks ──
-  const pace = await bookingPace(courseId, today, nowMs);
-
   // ── W2-8 (4): spend beyond the green fee — carts, shop items on rounds, walk-up shop sales ──
   // Pro-shop money is its own line (Cam 2026-10-22): never part of "revenue".
   const cartRounds = collectedB.filter(b => b.cartFeeTotal > 0).length;
   const shopOnRounds = collectedB.reduce((n, b) => n + Math.max(0, b.shopTotalCents - refundSplit(b).shop), 0);
-  const walkUps = await prisma.shopSale.findMany({
-    where: { courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { gte: new Date(teeMs(range.from, '00:00')), lt: new Date(teeMs(addDaysStr(range.to, 1), '00:00')) } },
-    select: { totalCents: true, taxCents: true, refundedCents: true, roundsCents: true },
-  });
   const walkUp = walkUpNet(walkUps);
   // Events audit 1 (2026-11-01): event money (deposits, balances, players' own payments) had no
   // line on Money or Analytics. Its own line, like register sales — never part of round revenue.
-  const eventPaid = await prisma.courseEventPayment.findMany({
-    where: { courseId, status: 'paid', paidAt: { gte: new Date(teeMs(range.from, '00:00')), lt: new Date(teeMs(addDaysStr(range.to, 1), '00:00')) } },
-    select: { amountCents: true, refundedCents: true },
-  });
   const eventMoney = { payments: eventPaid.length, cents: eventPaid.reduce((s, p) => s + Math.max(0, p.amountCents - p.refundedCents), 0) };
 
   // ── 6. Customers ─────────────────────────────────────────────────────────
-  // History is all-time up to the range end, so "returning" knows the past.
-  const history = await prisma.booking.findMany({
-    where: { courseId, status: { not: 'cancelled' }, teeTime: { date: { lte: range.to } } },
-    select: { golferEmail: true, golferPhone: true, golferAccountId: true, golferName: true, teeTime: { select: { date: true } } },
-  });
   const visits = new Map<string, { name: string; dates: string[] }>();
   for (const h of history) {
     const k = customerKey(h); if (!k) continue;
@@ -483,18 +535,13 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   // W2-8 (9): regulars who've gone quiet — 3+ rounds on different days, and the
   // time since their last round is more than twice their usual gap (and at
   // least two weeks), measured to the end of the range (or today).
-  const asOf = range.to < today ? range.to : today;
   const contactOf = new Map<string, { email: string; phone: string }>();
   for (const h of history) {
     const k = customerKey(h); if (!k || contactOf.has(k)) continue;
     const email = h.golferEmail.trim().toLowerCase();
     contactOf.set(k, { email: email && !email.endsWith(PLACEHOLDER_EMAIL_DOMAIN) ? email : '', phone: h.golferPhone.trim() });
   }
-  // A golfer who has already booked their next round isn't quiet — leave them off.
-  const booked = await prisma.booking.findMany({
-    where: { courseId, status: { not: 'cancelled' }, teeTime: { date: { gt: asOf } } },
-    select: { golferEmail: true, golferPhone: true, golferAccountId: true },
-  });
+  // A golfer who has already booked their next round isn't quiet — leave them off (`booked`, read at the top).
   const bookedAhead = new Set(booked.map(customerKey).filter((k): k is string => !!k));
   const goneQuiet: { name: string; email: string; phone: string; rounds: number; lastPlayed: string; usualGapDays: number; daysSince: number }[] = [];
   for (const [k, v] of visits) {
@@ -519,13 +566,8 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   // Their most-used membership in the range (null = public), and the last day they played.
   const top = [...inRange.values()].map(({ rates, ...r }) => ({ ...r, membership: [...rates.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null }));
 
-  // Members (moved off the Members tab's header, AN-1): current counts, not
+  // Members (moved off the Members tab's header, AN-1): current counts (read at the top), not
   // range-bound — a membership is a standing state, not a dated event.
-  const [membersActive, membersOnFile, tiers] = await Promise.all([
-    prisma.courseMembership.count({ where: { courseId, status: 'active' } }),
-    prisma.courseMembership.count({ where: { courseId } }),
-    prisma.membershipTier.count({ where: { courseId } }),
-  ]);
 
   // ── 7. Booking behaviour ─────────────────────────────────────────────────
   const leadDays = made.map(b => Math.max(0, (b.teeAt - b.createdAt.getTime()) / 86400000));

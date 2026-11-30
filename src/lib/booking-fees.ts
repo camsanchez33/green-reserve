@@ -1,6 +1,18 @@
 export const ACCESS_FEE_CENTS = 150; // $1.50 per player
 export const ACCESS_FEE_PER_PLAYER = 1.5; // dollars
 
+/**
+ * GreenReserve's fee on a membership-dues payment (Cam 2026-10-08: "1 percent fee
+ * on membership, paid by golfers whatever that price may be"): 1% of the dues,
+ * rounded to the cent, ADDED to what the member pays — never taken from the
+ * course's dues. Replaces the flat 50¢ that used to come out of the course's side.
+ * (Moved here from lib/stripe.ts, which re-exports it, so reading it never loads the Stripe SDK.)
+ */
+export const MEMBERSHIP_FEE_RATE = 0.01;
+export function membershipFeeCents(duesCents: number): number {
+  return duesCents > 0 ? Math.round(duesCents * MEMBERSHIP_FEE_RATE) : 0;
+}
+
 export function serviceFeeLabel(players: number): string {
   return `GreenReserve service fee ($1.50 × ${players})`;
 }

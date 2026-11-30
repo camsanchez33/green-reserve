@@ -1,7 +1,6 @@
 // Money rework (Cam 2026-10-19): the course's own Stripe payouts and balance, READ ONLY. One reader for Money →
 // Payouts (GET /api/operator/stripe/payouts) and the dashboard assistant's get_payouts tool (lib/birdie/tools), so
 // the two can never disagree. The caller checks money.payouts; the course is always the session's.
-import { stripe } from './stripe';
 import { prisma } from './prisma';
 
 export type PayoutRow = { id: string; amountCents: number; currency: string; status: string; createdAt: string; arrivalDate: string; failureMessage: string | null };
@@ -14,6 +13,8 @@ export async function coursePayouts(courseId: string): Promise<CoursePayouts> {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true } });
   if (!course?.stripeAccountId || !course.stripeAccountActive) return { connected: false, payouts: [], balance: null };
   const opts = { stripeAccount: course.stripeAccountId };
+  // Perf (cold start): the Stripe SDK loads only when payouts are read (Birdie's route imports this for one tool).
+  const { stripe } = await import('./stripe');
   const [list, balance] = await Promise.all([
     stripe.payouts.list({ limit: 24 }, opts),
     stripe.balance.retrieve({}, opts),

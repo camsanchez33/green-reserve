@@ -3,7 +3,8 @@
 // the session — a layout cannot do this because it cannot read the current path.
 // SHELL-SPEED (Cam 2026-11-30): the sidebar (and with it AnnouncementBanner, AgreementNotice, the assistant and the
 // toasts) is rendered once here, through DashboardShell, and only on the pages it names (components/dashboard/
-// shell-paths.ts); login, forgot-password and the other pages without it are untouched.
+// shell-paths.ts); login, forgot-password and the other pages without it get no sidebar, but they still render
+// inside this layout and under app/dashboard/loading.tsx (whose outline draws nothing on them).
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { STAFF_LOOK_CLASS } from '@/lib/staff-fonts';
@@ -26,5 +27,5 @@ export async function generateViewport(): Promise<Viewport> {
 // cookie so the first paint is already in the right look.
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const theme = readOpTheme((await cookies()).get(OP_THEME_COOKIE)?.value);
-  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}><DashboardShell>{children}</DashboardShell></div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} /></div>;
+  return <div className={STAFF_LOOK_CLASS}><div className="op-look" data-theme={theme}><DashboardShell>{children}</DashboardShell></div><PwaRegister scope={PWA_SCOPES.dashboard} killed={pwaKilled()} manifest={PWA_APPS.dashboard.manifest} appTitle={PWA_APPS.dashboard.title} splash="dashboard" /></div>;
 }
