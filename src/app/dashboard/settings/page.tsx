@@ -11,7 +11,6 @@
 // assistant's description card, saves that send only that row's fields, and owner-only rows.
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense, type RefObject } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { Card } from '@/components/ui/Card';
@@ -25,6 +24,7 @@ import { BookingArea } from '@/components/dashboard/settings/BookingArea';
 import { PaymentsArea } from '@/components/dashboard/settings/PaymentsArea';
 import { AccountArea } from '@/components/dashboard/settings/AccountArea';
 import { AssistantArea } from '@/components/dashboard/settings/AssistantArea';
+import { DashboardRouteSkeleton, SettingsAreaSkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Area = 'course' | 'booking' | 'payments' | 'assistant' | 'account';
 type View = 'home' | Area | 'staff';
@@ -238,8 +238,7 @@ function SettingsInner() {
   const sections = useMemo(() => (area ? area.sections.filter(([id]) => owner || id !== 'tax') : []), [area, owner]);
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="settings" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main ref={mainRef} className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <StaffNotice what="these settings" edit="settings.edit" />
         <div className="px-4 sm:px-6 py-5 flex flex-col gap-4 min-w-0">
@@ -266,7 +265,7 @@ function SettingsInner() {
           {area && (
             <>
               <p className="-mt-1.5 max-w-[640px] text-[13.5px] leading-normal text-ink-soft">{area.intro}</p>
-              {!loaded ? (!loadError && <p className="py-16 text-center text-[13px] text-ink-muted">Loading…</p>) : (
+              {!loaded ? (!loadError && <SettingsAreaSkeleton />) : (
                 <div className="grid gap-4 md:gap-7 md:grid-cols-[190px_minmax(0,780px)] items-start">
                   <Sections key={view} items={sections} main={mainRef} />
                   <div className="flex flex-col gap-4 min-w-0">
@@ -287,5 +286,5 @@ function SettingsInner() {
 }
 
 export default function SettingsPage() {
-  return <Suspense fallback={<div className="min-h-screen bg-page" />}><SettingsInner /></Suspense>;
+  return <Suspense fallback={<DashboardRouteSkeleton />}><SettingsInner /></Suspense>;
 }

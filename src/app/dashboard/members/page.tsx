@@ -9,7 +9,6 @@
 import { UnpaidMembers } from '@/components/dashboard/MemberJoin';
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { dfetch } from '@/lib/dashboard-fetch';
@@ -26,6 +25,7 @@ import {
   type Tier, type Member, type Dues, type DuesThisYear, CardHead, Tile, KV, SubHead, ChevronIcon, Dot, LINK,
   priceLine, notPaidYet, monthYear, shortDate, sinceYear, usd0, dollars, DuesText,
 } from '@/components/dashboard/members/shared';
+import { DashboardRouteSkeleton, MembersBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 // The setup's colours on the tee sheet (the mockup's eight; they read on both looks).
 const COLORS = ['#2E8F5E', '#C9A24A', '#4F7FB8', '#B85C4F', '#7A6BB8', '#8A8F87', '#3F9C9C', '#B87A3F'];
@@ -51,8 +51,7 @@ const overdue = (d: Dues) => d.kind === 'unpaid' || d.kind === 'expired';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="members" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <StaffNotice what="memberships" view="members.view" edit="members.edit" />
         <div className="px-4 sm:px-6 py-5 flex flex-col gap-4 max-w-[1320px]">{children}</div>
@@ -130,12 +129,11 @@ function MembershipsPageInner() {
 
   // SP-A: a login without "members.view" sees only why — never a working page whose every action is refused.
   if (access.loaded && !access.can('members.view')) return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="members" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto"><StaffNotice what="memberships" view="members.view" /></main>
     </div>
   );
-  if (loading) return <Shell><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Memberships</h1><p className="text-[13px] text-ink-muted">Loading…</p></Shell>;
+  if (loading) return <Shell><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Memberships</h1><MembersBodySkeleton /></Shell>;
 
   const now = new Date();
   const listed = members.filter(m => !notPaidYet(m));
@@ -278,5 +276,5 @@ function MembershipsPageInner() {
 
 // useSearchParams needs a Suspense boundary (DASH-C search opens Memberships at ?q=; a membership opens at ?m=).
 export default function MembershipsPage() {
-  return <Suspense fallback={<div className="min-h-screen bg-page" />}><MembershipsPageInner /></Suspense>;
+  return <Suspense fallback={<DashboardRouteSkeleton />}><MembershipsPageInner /></Suspense>;
 }

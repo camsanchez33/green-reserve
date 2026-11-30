@@ -8,13 +8,13 @@
 // Data: /api/operator/support (the Build worker's routes; the shapes are below). The open chat is ?c=<id>, so Back works.
 import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { Card } from '@/components/ui/Card';
 import { formatStamp as fmtFull } from '@/lib/format';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
+import { DashboardRouteSkeleton, SupportListSkeleton, SupportChatSkeleton } from '@/components/dashboard/PageSkeletons';
 
 type ChatState = 'waiting' | 'reply' | 'answered';
 type Chat = {
@@ -112,8 +112,7 @@ function SupportContent() {
 
   if (access.loaded && !access.can('messages.use')) {
     return (
-      <div className="flex flex-col min-h-screen bg-page">
-        <OperatorSidebar active="messages" />
+      <div className="flex flex-col flex-1 min-h-0 md:overflow-y-auto">
         <main className="flex-1 px-4 sm:px-8 py-6"><StaffNotice what="Support" view="messages.use" /></main>
       </div>
     );
@@ -121,8 +120,7 @@ function SupportContent() {
 
   const st = chat ? STATE[chat.state] : null;
   return (
-    <div className="flex flex-col min-h-screen bg-page">
-      <OperatorSidebar active="messages" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-y-auto">
       <main className="flex-1 px-4 sm:px-8 py-6 pb-24 md:pb-8">
         <h1 className="font-serif text-[30px] sm:text-[34px] font-semibold leading-none text-ink">Support</h1>
 
@@ -136,7 +134,7 @@ function SupportContent() {
               </button>
             </div>
             {listError && <LoadError message={`Couldn't load your chats — ${listError}`} onRetry={loadList} />}
-            {!chats && !listError && <p className="py-3 text-[13.5px] text-ink-muted">Loading…</p>}
+            {!chats && !listError && <SupportListSkeleton />}
             {chats && chats.length === 0 && <p className="py-3 text-[13.5px] text-ink-soft">No chats yet. Tap + to ask us anything.</p>}
             {chats && chats.length > 0 && (
               <ul>
@@ -175,7 +173,7 @@ function SupportContent() {
               </>
             ) : null}
             {chatError && <LoadError message={`Couldn't load this chat — ${chatError}`} onRetry={() => open && loadChat(open)} />}
-            {!messages && !chatError && <p className="py-3 text-[13.5px] text-ink-muted">Loading…</p>}
+            {!messages && !chatError && <SupportChatSkeleton />}
             <div className="flex-1 flex flex-col gap-3.5 py-1">
               {(messages ?? []).map(m => (
                 <div key={m.id} className={'max-w-[78%] ' + (m.fromUs ? 'self-end' : 'self-start')}>
@@ -209,7 +207,7 @@ function SupportContent() {
 
 export default function SupportPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<DashboardRouteSkeleton />}>
       <SupportContent />
     </Suspense>
   );

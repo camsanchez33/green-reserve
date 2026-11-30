@@ -16,6 +16,7 @@ import g from '../admin-glass.module.css';
 import s from './team.module.css';
 import { type Admin, type Tone, roleLabel, initials, areasText, statusOf } from './logic';
 import { useConfirm, CopyLink, TempPassword, RoleTiles, AreaTiles, AddDialog } from './TeamDialogs';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, 'aria-hidden': true };
 const dotClass = (t: Tone) => `${s.dot} ${t === 'ok' ? s.ok : t === 'warn' ? s.warn : ''}`;
@@ -186,7 +187,7 @@ export default function TeamPage() {
                 <div><h2 id="tm-team">Team</h2><p>Everyone with an admin login. The role says how much they can do; areas say where.</p></div>
                 {isOwner && <button type="button" className={s.plus} onClick={() => setAdding(true)} aria-label="Add someone" title="Add someone"><svg {...ICON}><path d="M12 5v14M5 12h14" /></svg></button>}
               </div>
-              {loading && admins.length === 0 && <p className={s.empty}>Loading…</p>}
+              {loading && admins.length === 0 && <AdminRowsSkeleton rows={5} cols={3} />}
               {admins.map(a => {
                 const st = statusOf(a);
                 return (

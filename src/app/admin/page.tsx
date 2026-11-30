@@ -8,6 +8,7 @@ import ProblemRow, { type ProblemInfo } from './ProblemRow';
 import { useAdminSession } from '@/lib/admin-session-context';
 import g from './admin-glass.module.css';
 import OwnerAssistant from '@/components/admin/OwnerAssistant';
+import { OverviewSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO Overview (Cam 2026-11-11, the "green glass" mockup,
 // ADMIN_REDO_SPEC.md): six numbers against last month, the fees chart with
@@ -139,7 +140,7 @@ export default function AdminOverview() {
             {error.startsWith('Your session') ? <Link href="/admin/login">Sign in</Link> : <button type="button" onClick={load} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</button>}
           </div>
         )}
-        {!d && !error && <div className={`${g.glass} ${g.skel}`} aria-busy="true" aria-label="Loading the overview" />}
+        {!d && !error && <OverviewSkeleton />}
         {seesNothing && (
           <div className={`${g.glass} ${g.note}`}>
             Your login ({role}) doesn&apos;t include the areas this page draws from. The owner sets areas on Team.

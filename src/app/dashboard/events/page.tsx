@@ -7,7 +7,6 @@
 // return today; what needs Build's new fields stays hidden (see the PR for the agreed shape).
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { LoadError } from '@/components/dashboard/LoadError';
 import EventSetup, { blankForm, toForm, type Product, type NineOpt } from '@/components/dashboard/events/EventSetup';
@@ -15,6 +14,7 @@ import EventDetail, { type EventData } from '@/components/dashboard/events/Event
 import EventsList, { type ListRow } from '@/components/dashboard/events/EventsList';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
+import { DashboardRouteSkeleton, EventDetailSkeleton, EventsBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type List = { today: string; courseHoles: number; products: Product[]; nines: NineOpt[]; events: ListRow[] };
 
@@ -65,9 +65,8 @@ function EventsInner() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden print:h-auto print:overflow-visible">
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden print:h-auto print:overflow-visible">
       <style>{PRINT_CSS}</style>
-      <OperatorSidebar active="events" />
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-8 print:overflow-visible">
         {!canRun ? <StaffNotice what="events" view="events.manage" /> : (
           <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-[1320px] flex flex-col gap-4">
@@ -88,12 +87,12 @@ function EventsInner() {
                 onBack={() => { setNote(''); router.push('/dashboard/events'); }}
                 canRefund={!access.loaded || access.can('money.refund')} reload={refreshDetail} />
             )}
-            {id && !detail && !loadError && <p className="text-sm text-ink-muted">Loading the event…</p>}
+            {id && !detail && !loadError && <EventDetailSkeleton />}
 
             {!id && (list
               ? <EventsList events={list.events} today={list.today} canNew onNew={() => { setNote(''); setMode('new'); }}
                   onOpen={eventId => { setNote(''); router.push(`/dashboard/events?id=${eventId}`); }} />
-              : !loadError && <p className="text-sm text-ink-muted">Loading your events…</p>)}
+              : !loadError && <EventsBodySkeleton />)}
           </div>
         )}
       </main>
@@ -102,5 +101,5 @@ function EventsInner() {
 }
 
 export default function EventsPage() {
-  return <Suspense fallback={null}><EventsInner /></Suspense>;
+  return <Suspense fallback={<DashboardRouteSkeleton />}><EventsInner /></Suspense>;
 }

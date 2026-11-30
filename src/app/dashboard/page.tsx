@@ -19,10 +19,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ChevronLeft, ChevronRight, X, Loader2, Search, Cloud, MessageCircle, Printer,
 } from 'lucide-react';
-import { loadStripe } from '@stripe/stripe-js';
+import { loadStripe } from '@stripe/stripe-js/pure';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { dfetch } from '@/lib/dashboard-fetch';
 import ShopItemsForGroup, { type ShopLine } from '@/components/dashboard/ShopItemsForGroup';
 import GroupTicket from '@/components/dashboard/GroupTicket';
@@ -48,8 +47,23 @@ import { formatTeeDay as fmtDate, formatTeeTime as fmtTime } from '@/lib/format'
 import { ChargeToAccount } from '@/components/dashboard/ChargeToAccount';
 import { PAYMENTS_BLOCK_LIVE } from '@/lib/setup-missing';
 import { ChangeAccount } from '@/components/dashboard/ChangeAccount';
+import { DashboardRouteSkeleton, TeeSheetRowsSkeleton, TeeSheetStatsSkeleton } from '@/components/dashboard/PageSkeletons';
+import { useCourseAlertClick } from '@/components/dashboard/shell-context';
+import { sharedRead } from '@/components/dashboard/shared-reads';
+import { initialMoneyReads, onDayPicked, onRows, onAnswer } from '@/components/dashboard/day-money-reads';
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
+// SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
+// (the /pure entry adds no script tag on import). One promise for the tab's life, as before, except that a load that
+// failed is forgotten, so the next try (the pop-up's Retry) loads it again.
+let stripePromise: ReturnType<typeof loadStripe> | null = null;
+function getStripe(): ReturnType<typeof loadStripe> {
+  if (!stripePromise) {
+    const p = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
+    stripePromise = p;
+    p.then(st => { if (!st && stripePromise === p) stripePromise = null; }, () => { if (stripePromise === p) stripePromise = null; });
+  }
+  return stripePromise;
+}
 const iCls = 'bg-paper border border-line rounded-md px-3 py-2 text-sm text-ink placeholder-ink-faint outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
 
 /* ─── Types ────────────────────────────────────────────────────────────── */
@@ -619,14 +633,32 @@ function DashboardPageInner() {
   // strip re-ran the day's analytics each time. It now asks only when a group's money changed.
   // (Plus a 5-minute tick: a group passing its time moves from "upcoming" to "late" with no booking change.)
   const moneyKey = Math.floor(Date.now() / 300_000) + '#' + teeTimes.map(t => `${t.id}:${(t.bookings ?? []).map(b => `${b.id}.${b.status}.${b.paymentStatus}.${b.totalAmount}.${b.players}.${b.noShowAt ?? ''}`).join(',')}`).join('|');
+  // SHELL-SPEED (Cam 2026-11-30): the day's money is read by date alone (the route never needs the sheet's rows), so
+  // it goes out WITH the tee times instead of after them, and again only when a group's money then changes. When to
+  // read, and which answer to show (the newest only), is decided in components/dashboard/day-money-reads (tested).
+  const moneyReads = useRef(initialMoneyReads());
+  const timesDate = useRef('');                     // the day the rows on screen belong to
+  const keyNow = useRef(moneyKey); keyNow.current = moneyKey;
+  const [rowsVersion, setRowsVersion] = useState(0); // every time rows land (first load, 30-second re-read, Retry)
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const sendMoneyRead = useCallback((seq: number, date: string) => {
+    dfetch<{ date: string; paidCents: number; paidGroups: number; outstandingCents: number; outstandingGroups: number; lateGroups: number; refundedGroups?: number }>(`/api/operator/sheet-money?date=${date}`)
+      .then(r => {
+        if (!mounted.current) return;
+        if (onAnswer(moneyReads.current, seq, r.ok, timesDate.current === date ? keyNow.current : null)) setDayMoney(r.ok ? r.data : null);
+      });
+  }, []);
   useEffect(() => {
-    if (!canSeeMoney || teeTimes.length === 0) { setDayMoney(null); return; }
-    let live = true;
-    dfetch<{ date: string; paidCents: number; paidGroups: number; outstandingCents: number; outstandingGroups: number; lateGroups: number; refundedGroups?: number }>(`/api/operator/sheet-money?date=${selectedDate}`)
-      .then(r => { if (live) setDayMoney(r.ok ? r.data : null); });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- moneyKey stands for teeTimes' money state
-  }, [canSeeMoney, selectedDate, moneyKey]);
+    if (!canSeeMoney) { moneyReads.current.seq += 1; moneyReads.current.waiting = false; setDayMoney(null); return; }
+    sendMoneyRead(onDayPicked(moneyReads.current, selectedDate, timesDate.current === selectedDate ? moneyKey : null), selectedDate);
+  }, [canSeeMoney, selectedDate, sendMoneyRead]);
+  useEffect(() => {
+    if (!canSeeMoney) return;
+    const seq = onRows(moneyReads.current, timesDate.current, moneyKey);
+    if (seq) sendMoneyRead(seq, moneyReads.current.date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moneyKey stands for teeTimes' money state; rowsVersion for each landing
+  }, [moneyKey, rowsVersion]);
 
   // quiet: the background re-read (dead end 17) — no spinner, and a failed read keeps the sheet as it was.
   const loadTimes = useCallback(async (date: string, quiet = false) => {
@@ -640,20 +672,25 @@ function DashboardPageInner() {
     else {
       type Raw = TeeTime & { greenFeeCents?: number; cartFeeCents?: number };
       const rows = (Array.isArray(r.data) ? r.data : []) as Raw[];
+      timesDate.current = date;
       setTeeTimes(rows.map(tt => ({
         ...tt,
         greenFee: typeof tt.greenFeeCents === 'number' ? tt.greenFeeCents / 100 : (tt.greenFee ?? 0),
         cartFee: typeof tt.cartFeeCents === 'number' ? tt.cartFeeCents / 100 : (tt.cartFee ?? 0),
       })));
+      setRowsVersion(v => v + 1);
       setSheetError('');
     }
     setLoading(false);
   }, [router]);
 
-  const loadCourseStatus = useCallback(() => {
+  // Fresh unless it is the page's first read (shared with the sidebar's): after Connect Stripe, on focus and on Retry
+  // the answer must be from after the change.
+  const loadCourseStatus = useCallback((fresh: boolean = true) => {
     // An error body has no `active`, so it used to read as "draft" and put the
     // "your course isn't live" banner on a live course. Keep what we had.
-    fetch('/api/operator/courses').then(r => r.ok ? r.json() : null).then(c => {
+    // SHELL-SPEED: shared with the sidebar's read of the course when both ask at once (one request, not two).
+    sharedRead<Record<string, any>>('/api/operator/courses', { fresh }).then(({ data: c }) => { // eslint-disable-line @typescript-eslint/no-explicit-any -- the same untyped body as before
       // Review (admin-UX): say when the status could not be read rather than
       // silently keeping a possibly stale live/draft/Stripe state.
       if (!c) { setStatusError(true); return; }
@@ -678,7 +715,7 @@ function DashboardPageInner() {
       const r = await dfetch<{ url?: string; connected?: boolean }>('/api/operator/stripe/connect?from=dashboard');
       if (!r.ok) { toast(r.error); return; }
       if (r.data?.url) { window.location.href = r.data.url; return; }
-      if (r.data?.connected) { toast('Stripe is already connected.', 'ok'); loadCourseStatus(); return; }
+      if (r.data?.connected) { toast('Stripe is already connected.', 'ok'); loadCourseStatus(true); return; }
       toast('Stripe did not return a setup link — try again in a minute.');
     } finally {
       setConnectingStripe(false);
@@ -792,18 +829,18 @@ function DashboardPageInner() {
       setEmailVerified(!!p.emailVerified);
       setOnboardingStepNum(p.onboardingStep);
     }).catch(() => setStatusError(true));
-    loadCourseStatus();
+    loadCourseStatus(false);
     fetch('/api/operator/agreement').then(r => r.ok ? r.json() : null).then(d => {
       setAgreementAccepted(!!d?.agreement);
       setAgreementChecked(true);
     }).catch(() => setAgreementChecked(true));
-    fetch('/api/operator/sign?status=1').then(r => r.ok ? r.json() : null).then(d => {
+    sharedRead<{ status?: { signed: number; total: number } }>('/api/operator/sign?status=1').then(({ data: d }) => {
       if (d?.status) setAgreementsCount({ signed: d.status.signed, total: d.status.total });
     }).catch(() => { /* the count is a label on the setup checklist only; the checklist reads "Review & sign" without it */ });
     // Admin can flip a course live while this tab sits open in the
     // background — refresh live/draft status when the operator tabs back in
     // instead of showing whatever was true at page load.
-    const onFocus = () => loadCourseStatus();
+    const onFocus = () => loadCourseStatus(true);
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [router, loadCourseStatus]);
@@ -1257,10 +1294,11 @@ function DashboardPageInner() {
     );
   };
 
-  return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active={tab} onAlertClick={access.can('sheet.course_alert') ? () => { setAlertEmail(false); setShowConditions(true); } : undefined}/>
+  // The sidebar's "Course alert" opens the alert pop-up here, in place (it goes to the tee sheet from every other page).
+  useCourseAlertClick(access.can('sheet.course_alert') ? () => { setAlertEmail(false); setShowConditions(true); } : undefined);
 
+  return (
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       {/* Tee audit 16: on a wide screen the time's card sits beside the sheet — the sheet narrows instead of being covered. */}
       <main className={`flex-1 md:overflow-y-auto pb-24 md:pb-0 ${panelSlot ? 'xl:pr-[536px]' : ''}`}>
         {courseDraft && !courseArchived && (
@@ -1343,7 +1381,7 @@ function DashboardPageInner() {
         {statusError && (
           <div className="bg-warn/5 border-b border-warn/20 px-6 py-2.5 flex items-center gap-2 text-[13px] text-warn">
             <span>We couldn&apos;t load your course&apos;s status (live, Stripe, setup). The tee sheet still works.</span>
-            <button onClick={() => { setStatusError(false); loadCourseStatus(); }} className="ml-auto underline font-medium">Retry</button>
+            <button onClick={() => { setStatusError(false); loadCourseStatus(true); }} className="ml-auto underline font-medium">Retry</button>
           </div>
         )}
         {courseArchived && (
@@ -1441,6 +1479,8 @@ function DashboardPageInner() {
 
               {/* DENSE-4b: the day strip — players, checked in, and (money.payments) paid / not paid yet.
                   TT-CARD (Cam 2026-11-12, the approved tee sheet): each number its own card; Not paid yet in red. */}
+              {/* SHELL-SPEED: while the day's first rows load, the strip's outline holds its place (no jump when it lands). */}
+              {loading && teeTimes.length === 0 && sheetView !== 'calendar' && <TeeSheetStatsSkeleton n={canSeeMoney ? (selectedDate <= today() ? 5 : 4) : 3} />}
               {teeTimes.length > 0 && (
                 // SHEET-3 (Cam 2026-11-06: "paid and unpaid should make more sense, like all metrics"; the groups-booked count
                 // moves up from under the sheet): every number the same shape — label, value, one line under it — spread across the row.
@@ -1568,9 +1608,8 @@ function DashboardPageInner() {
                   <TeeSheetCalendar selectedDate={selectedDate} today={today()} onPick={d => { setSelectedDate(d); setSheetView('grid'); }} />
                 </div>
               ) : loading ? (
-                <div className="flex items-center justify-center py-16 text-ink-muted gap-2">
-                  <Loader2 className="w-5 h-5 animate-spin"/>Loading tee times...
-                </div>
+                // SHELL-SPEED (Cam 2026-11-30): the rows' grey outline, not a spinner.
+                <div className="p-3 sm:p-4"><TeeSheetRowsSkeleton rows={10} /></div>
               ) : sheetError ? null : teeTimes.length === 0 ? (
                 <div className="text-center py-16">
                   <p className="font-medium text-ink mb-4">No tee times this day</p>
@@ -1949,9 +1988,9 @@ function DashboardPageInner() {
       {/* ── Card Check-In Modal ── */}
       {cardModalBooking && (
         <div className="fixed inset-0 bg-ink/20 z-50 flex items-center justify-center p-4">
-          <Elements stripe={stripePromise}>
+          <CardStripe onCancel={() => { setCardModalBooking(null); setCardModalReason(''); setCardModalShowed(undefined); }}>
             <CardCheckInModal booking={cardModalBooking} reason={cardModalReason} showed={cardModalShowed} onConfirm={(pmId) => checkInWithCard(cardModalBooking, pmId)} onCancel={() => { setCardModalBooking(null); setCardModalReason(''); setCardModalShowed(undefined); }}/>
-          </Elements>
+          </CardStripe>
         </div>
       )}
 
@@ -1990,7 +2029,7 @@ function DashboardPageInner() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-paper"/>}>
+    <Suspense fallback={<DashboardRouteSkeleton />}>
       <DashboardPageInner/>
     </Suspense>
   );
@@ -2228,6 +2267,32 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
 }
 
 /* ─── Card Check-In Modal ───────────────────────────────────────────────── */
+/** Stripe's card field for the check-in pop-up. When Stripe.js can't be loaded, the pop-up says so and offers Retry
+ *  (it used to sit there with Charge greyed out and no word why). */
+function CardStripe({ children, onCancel }: { children: React.ReactNode; onCancel: () => void }) {
+  const [attempt, setAttempt] = useState(0);
+  const [promise, setPromise] = useState(() => getStripe());
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    promise.then(st => { if (live && !st) setFailed(true); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [promise]);
+  if (failed) return (
+    <div role="alert" className="bg-white border border-line w-full max-w-sm rounded-lg p-6">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-serif font-semibold text-ink text-[17px]">Check in</h3>
+        <button onClick={onCancel} aria-label="Close" className="text-ink-muted hover:text-ink"><X className="w-5 h-5"/></button>
+      </div>
+      <p className="text-[13.5px] text-ink mb-4">Couldn&apos;t load card payments.</p>
+      <button type="button" onClick={() => { setFailed(false); setAttempt(a => a + 1); setPromise(getStripe()); }}
+        className="w-full bg-pine hover:bg-pine-hover text-white py-3 rounded-md text-[12.5px] font-medium transition-colors">Retry</button>
+    </div>
+  );
+  // Elements can't take a new Stripe promise, so a retry mounts a fresh one.
+  return <Elements key={attempt} stripe={promise}>{children}</Elements>;
+}
+
 function CardCheckInModal({ booking, reason, showed, onConfirm, onCancel }: {
   booking: Booking;
   /** Part of the group that showed — charged for them only (dead end 19). */

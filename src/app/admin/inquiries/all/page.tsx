@@ -25,6 +25,7 @@ import InquiryBoard from '@/components/admin/InquiryBoard';
 import { useAdminSession } from '@/lib/admin-session-context';
 import { MANAGER_PLUS, SUPPORT_PLUS } from '@/lib/admin-roles';
 import { stepUpFetch, askReason } from '@/lib/step-up-client';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 interface InquiryStatusEvent {
   id: string; fromStatus: string; toStatus: string;
@@ -768,7 +769,7 @@ function InquiriesListInner() {
             </div>
           )}
 
-          {loading && <div className="py-20 text-center text-ink-muted text-sm">Loading...</div>}
+          {loading && <AdminRowsSkeleton rows={10} cols={5} />}
           {!loading && loadError && (
             <div className="rounded-lg border border-bad/20 bg-bad/5 px-5 py-6 text-center">
               <p className="text-sm text-bad mb-3">{loadError}</p>

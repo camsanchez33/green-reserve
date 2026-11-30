@@ -12,7 +12,6 @@
 // Booking rules: no tab. The course's own rules are in Settings; a round's own rules (fewest and most players, days
 // ahead) are in that round's edit pop-up on Bookable rounds (Cam 2026-11-16, "when editing it it all is together").
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { dfetch } from '@/lib/dashboard-fetch';
@@ -29,6 +28,7 @@ import { DemandLocked } from '@/components/dashboard/schedule/DemandLocked';
 import { ClosedDays, type Blackout } from '@/components/dashboard/schedule/ClosedDays';
 import { Popup, PopupFoot, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
 import { readPlan, checkPlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
+import { ScheduleBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Row = {
   id: string; tierName: string; daysOfWeek: number[]; startTime: string; endTime: string; productId: string | null;
@@ -208,8 +208,7 @@ export default function SchedulesPage() {
   }
 
   if (pageAccess.loaded && !pageAccess.can('schedule.view')) return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="schedule" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto"><StaffNotice what="the schedule" view="schedule.view" /></main>
     </div>
   );
@@ -221,8 +220,7 @@ export default function SchedulesPage() {
   const planTab = tab === 'rounds' || tab === 'hours';
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="schedule" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <StaffNotice what="the schedule" view="schedule.view" edit="schedule.edit" />
         <div className="px-4 sm:px-10 py-7 flex flex-col gap-4 min-w-0">
@@ -233,7 +231,7 @@ export default function SchedulesPage() {
           {planTab && loadError && <LoadError message={loadError} onRetry={loadSchedules} />}
           {planTab && productsError && <LoadError message={`Couldn't load your rounds — ${productsError}`} onRetry={loadProducts} />}
           {planTab && settingsError && <LoadError message={`Couldn't load your settings — ${settingsError}`} onRetry={loadSettings} />}
-          {planTab && !plan && !loadError && <Card className="p-5 text-[14px] text-ink-muted">Loading your schedule…</Card>}
+          {planTab && !plan && !loadError && <ScheduleBodySkeleton />}
           {planTab && plan && !loading && rows.length === 0 && !loadError && (
             <p className="bg-warn/5 border border-warn/20 rounded-md px-4 py-3 text-[13.5px] text-ink">No tee times yet. Review and save to put these on your tee sheet.</p>
           )}

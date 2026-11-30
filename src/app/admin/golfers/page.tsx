@@ -17,6 +17,7 @@ import { Dialog } from '../security/Dialog';
 import { canResendReceipt } from '@/app/api/admin/golfers/list';
 import g from '../admin-glass.module.css';
 import gs from './golfers.module.css';
+import { AdminRowsSkeleton, AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
 
 type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 type Filter = 'all' | 'account' | 'guest' | 'noshow' | 'failed';
@@ -160,7 +161,7 @@ function Everyone({ onOpen }: { onOpen: (l: Line) => void }) {
           </div>
         </div>
         <div className={s.cb}>
-          {!d && !err && <div className={gs.skel} aria-busy="true" aria-label="Loading golfers" />}
+          {!d && !err && <AdminRowsSkeleton rows={10} cols={5} />}
           {d && (
             <>
               <div className={gs.hd} aria-hidden="true"><span /><span>Name</span><span>Home course</span><span>Rounds</span><span>Last played</span><span /></div>
@@ -224,7 +225,7 @@ function Record({ id, guest, onBack }: { id: string; guest: string; onBack: () =
 
   const back = <button type="button" className={`${s.lnk} ${gs.back}`} onClick={onBack}>‹ Golfers</button>;
   if (err) return <>{back}<LoadError msg={err.msg} kind={err.kind} retry={load} busy={loading} /></>;
-  if (!p) return <>{back}<div className={`${g.glass} ${gs.skel}`} aria-busy="true" aria-label="Loading the golfer" /></>;
+  if (!p) return <>{back}<AdminRecordSkeleton label="Loading the golfer" /></>;
 
   const t = p.trust;
   const name = `${p.firstName} ${p.lastName}`.trim() || p.email;

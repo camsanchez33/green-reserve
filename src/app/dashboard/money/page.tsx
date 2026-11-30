@@ -10,7 +10,6 @@
 import { useEffect, useState, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CARD } from '@/components/ui/Card';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
@@ -24,6 +23,8 @@ import { LedgerTab } from '@/components/dashboard/money/revenue/LedgerTab';
 import { PayoutsTab } from '@/components/dashboard/money/revenue/PayoutsTab';
 import { CancellationsTab } from '@/components/dashboard/money/revenue/CancellationsTab';
 import type { Sales, Overview, PayoutsData, Range, RangeKey } from '@/components/dashboard/money/revenue/data';
+import { sharedRead } from '@/components/dashboard/shared-reads';
+import { DashboardRouteSkeleton, MoneyBodySkeleton, MoneyTabSkeleton, MoneyChartSkeleton, MoneyTodayLines, MoneySoldPaidSkeleton } from '@/components/dashboard/PageSkeletons';
 
 const TABS = [
   { key: 'payments', label: 'Payments' },
@@ -118,9 +119,13 @@ function RevenuePageInner() {
   const [course, setCourse] = useState<MoneyCourse>(EMPTY_COURSE);
   const [courseLoaded, setCourseLoaded] = useState(false);
   const [courseError, setCourseError] = useState('');
-  const loadCourse = useCallback(async () => {
+  // Fresh unless it is the page's first read (shared with the sidebar's): Retry and Stripe connected read anew.
+  const loadCourse = useCallback(async (fresh: boolean = true) => {
     setCourseError('');
-    const r = await dfetch<Record<string, unknown>>('/api/operator/courses');
+    // SHELL-SPEED: shares the sidebar's read of the course when both ask on the same page load; a failed shared read
+    // is asked again through dfetch, so the error wording is the same as before.
+    const shared = await sharedRead<Record<string, unknown>>('/api/operator/courses', { fresh });
+    const r = shared.ok ? { ok: true as const, data: shared.data } : await dfetch<Record<string, unknown>>('/api/operator/courses');
     if (!r.ok) { setCourseError(r.error); setCourseLoaded(false); return; }
     const c = r.data ?? {};
     setCourse({
@@ -131,7 +136,7 @@ function RevenuePageInner() {
     });
     setCourseLoaded(true);
   }, []);
-  useEffect(() => { loadCourse(); }, [loadCourse]);
+  useEffect(() => { loadCourse(false); }, [loadCourse]);
 
   const [openingStripe, setOpeningStripe] = useState(false);
   const [stripeError, setStripeError] = useState('');
@@ -146,8 +151,7 @@ function RevenuePageInner() {
   const refreshMoney = () => { loadBookings(); loadSales(); loadOverview(); };
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="money" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="px-4 sm:px-6 py-5 flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -155,20 +159,23 @@ function RevenuePageInner() {
             {canOpenStripe && <StripeSquare label="Open your Stripe dashboard (new tab)" onClick={openStripe} busy={openingStripe} />}
           </div>
           {stripeError && <LoadError message={stripeError} onRetry={openStripe} />}
-          {courseError && <LoadError message={`Couldn't load your course — ${courseError}`} onRetry={loadCourse} />}
+          {courseError && <LoadError message={`Couldn't load your course — ${courseError}`} onRetry={() => loadCourse(true)} />}
           {salesError && <LoadError message={`Couldn't load your revenue — ${salesError}`} onRetry={loadSales} />}
           {overviewError && <LoadError message={`Couldn't load what's owed — ${overviewError}`} onRetry={loadOverview} />}
           {payoutError && <LoadError message={`Couldn't load your payouts from Stripe — ${payoutError}`} onRetry={loadOverview} />}
 
+          {/* SHELL-SPEED (Cam 2026-11-30): until this login's access is known, the whole page's grey outline. */}
+          {!access.loaded && !access.failed && <MoneyBodySkeleton />}
           {(seesPayments || seesPayouts) && (
             <div className={'grid gap-4 items-stretch ' + (seesPayments && seesPayouts ? 'lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]' : seesPayouts ? 'max-w-sm' : '')}>
-              {seesPayments && (sales ? <TodayCard s={sales} /> : <section className={`${CARD} !rounded-[16px] px-5 py-[18px] text-[13px] text-ink-muted`} aria-label="Today">{salesError ? 'Today couldn’t be read.' : 'Loading…'}</section>)}
+              {seesPayments && (sales ? <TodayCard s={sales} /> : <section className={`${CARD} !rounded-[16px] px-5 py-[18px] text-[13px] text-ink-muted`} aria-label="Today">{salesError ? 'Today couldn’t be read.' : <MoneyTodayLines />}</section>)}
               {seesPayouts && <NextPayoutCard data={payouts} connected={connected} error={payoutError} onAll={tabs.some(t => t.key === 'payouts') ? () => setTab('payouts') : undefined} />}
             </div>
           )}
 
-          {!dateFilter && <RangeBar value={range} rangeKey={rangeKey} today={today} onChange={(k, r) => { setRangeKey(k); if (r) setCustom(r); }} />}
+          {!dateFilter && (access.loaded || access.failed) && <RangeBar value={range} rangeKey={rangeKey} today={today} onChange={(k, r) => { setRangeKey(k); if (r) setCustom(r); }} />}
 
+          {seesPayments && !sales && !salesError && <><MoneyChartSkeleton /><MoneySoldPaidSkeleton /></>}
           {seesPayments && sales && (<>
             <RevenueChart s={sales} range={range} total={soldTotal(sales)} />
             <SoldPaid s={sales} onDrawer />
@@ -188,7 +195,7 @@ function RevenuePageInner() {
             {loadError && <LoadError message={loadError} onRetry={loadBookings} />}
             {playedError && active === 'payments' && !dateFilter && <LoadError message={playedError} onRetry={loadBookings} />}
             {datedError && active === 'payments' && <LoadError message={`Couldn't load that day's bookings — ${datedError}`} onRetry={loadBookings} />}
-            {loading && active !== 'ledger' && active !== 'payouts' ? <p className="py-12 text-center text-[13px] text-ink-muted">Loading…</p>
+            {loading && active !== 'ledger' && active !== 'payouts' ? <MoneyTabSkeleton />
               : active === 'payments' ? (
                 <PaymentsTab key={showParam ?? 'all'} bookings={dateFilter ? (dated ?? []) : (played ?? [])} range={range} rangeLabel={rangeLabel}
                   today={overview?.today ?? today} clock={overview?.clock ?? '99:99'} dateFilter={datedError ? '' : dateFilter}
@@ -196,7 +203,7 @@ function RevenuePageInner() {
                   capped={!dateFilter && (played?.length ?? 0) >= 1000} canRefund={access.can('money.refund_rounds')} onRefunded={refreshMoney} />
               ) : active === 'ledger' ? <LedgerTab range={range} rangeLabel={rangeLabel} />
               : active === 'payouts' ? (
-                <PayoutsTab data={payouts} error={payoutError} course={course} stripeParam={stripeParam} onConnected={() => { loadCourse(); loadOverview(); }} canConnect={!access.isStaff}
+                <PayoutsTab data={payouts} error={payoutError} course={course} stripeParam={stripeParam} onConnected={() => { loadCourse(true); loadOverview(); }} canConnect={!access.isStaff}
                   range={range} rangeLabel={rangeLabel} onOpenStripe={canOpenStripe ? openStripe : undefined} openingStripe={openingStripe} />
               ) : (
                 <CancellationsTab key={sp.get('q') ?? ''} bookings={cancelled} course={course} range={range} rangeLabel={rangeLabel} initialQuery={sp.get('q') ?? ''}
@@ -211,7 +218,7 @@ function RevenuePageInner() {
 
 export default function RevenuePage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-paper" />}>
+    <Suspense fallback={<DashboardRouteSkeleton />}>
       <RevenuePageInner />
     </Suspense>
   );

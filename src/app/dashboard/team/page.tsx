@@ -12,7 +12,6 @@
 // here. Data: /api/operator/team and lib/team-access (Build, PR #464, which merges first).
 import { useCallback, useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { Card } from '@/components/ui/Card';
@@ -22,6 +21,7 @@ import { type Team, type Role, type Person, type Suggested, PlusButton, PlusIcon
 import { PersonPopup, OwnerPopup } from '@/components/dashboard/team/PersonPopup';
 import { RolePopup } from '@/components/dashboard/team/RolePopup';
 import { InvitePopup } from '@/components/dashboard/team/InvitePopup';
+import { DashboardRouteSkeleton, TeamBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Tab = 'team' | 'roles';
 type Open =
@@ -33,8 +33,7 @@ const ROW = 'w-full grid items-center gap-2.5 px-3.5 py-2 min-h-[44px] border-t 
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="team" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="px-4 sm:px-6 py-5 flex flex-col gap-4 max-w-[860px] w-full min-w-0">{children}</div>
       </main>
@@ -99,7 +98,7 @@ function TeamInner() {
   const setTab = (t: Tab) => router.replace(t === 'roles' ? '/dashboard/team?tab=roles' : '/dashboard/team', { scroll: false });
 
   if (!access.loaded && access.failed) return <Shell><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Team</h1><LoadError message="Couldn’t check what your login can do. Refresh the page to try again." onRetry={() => window.location.reload()} /></Shell>;
-  if (!access.loaded) return <Shell><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Team</h1><p className="text-[13px] text-ink-muted">Loading…</p></Shell>;
+  if (!access.loaded) return <Shell><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Team</h1><TeamBodySkeleton tabs /></Shell>;
   if (!owner) {
     return (
       <Shell>
@@ -133,7 +132,7 @@ function TeamInner() {
       </div>
 
       {error && <LoadError message={`${error} Nothing here is your team until this loads.`} onRetry={load} />}
-      {!team && !error && <p className="py-16 text-center text-[13px] text-ink-muted">Loading…</p>}
+      {!team && !error && <TeamBodySkeleton />}
 
       {team && tab === 'team' && (
         <>
@@ -213,5 +212,5 @@ function TeamInner() {
 }
 
 export default function TeamPage() {
-  return <Suspense fallback={<div className="min-h-screen bg-page" />}><TeamInner /></Suspense>;
+  return <Suspense fallback={<DashboardRouteSkeleton />}><TeamInner /></Suspense>;
 }

@@ -90,6 +90,19 @@ const nextConfig: NextConfig = {
       // GolferAccount system stays; it powers those portals. Revisit if
       // marketplace mode ships — this becomes the cross-course home then.
       { source: '/account/:path*', destination: '/', permanent: true },
+      // SHELL-SPEED (Cam 2026-11-30): the dashboard and admin have a loading state (app/dashboard/loading.tsx,
+      // app/admin/loading.tsx), and a page's redirect() under one is streamed as a 200 with a meta refresh. These old
+      // addresses stay real HTTP redirects (307), answered before any page or the session check runs; the query string is
+      // carried over. The page stubs stay as the fallback.
+      { source: '/dashboard/payments', destination: '/dashboard/money?tab=payments', permanent: false },
+      { source: '/dashboard/cancellations', destination: '/dashboard/money?tab=cancellations', permanent: false },
+      { source: '/dashboard/messages', destination: '/dashboard/support', permanent: false },
+      { source: '/dashboard/outings', destination: '/dashboard/events', permanent: false },
+      { source: '/dashboard/tournaments', destination: '/dashboard/events', permanent: false },
+      { source: '/admin/messages', has: [{ type: 'query', key: 'view', value: 'announcements' }], destination: '/admin/announcements', permanent: false },
+      { source: '/admin/messages', destination: '/admin/support', permanent: false },
+      { source: '/admin/activity', destination: '/admin/audit', permanent: false },
+      { source: '/admin/problems', destination: '/admin', permanent: false },
     ];
   },
 };

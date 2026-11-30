@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
+import { useShellRefresh } from '@/components/dashboard/shell-context';
 
 interface Announcement { id: string; title: string; body: string; createdAt: string; }
 
@@ -10,12 +11,18 @@ export default function AnnouncementBanner() {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const [visible, setVisible] = useState(false);
 
+  // SHELL-SPEED review fix: the bar lives in the dashboard's persistent shell, so it reads again when the shell says
+  // (window back, or a minute of moving between pages) and after a dismiss, so the next announcement shows.
+  const [tick, setTick] = useState(0);
+  useShellRefresh(({ all }) => { if (all) setTick(n => n + 1); });
   useEffect(() => {
-    fetch('/api/operator/announcements')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d?.id) { setAnnouncement(d); setVisible(true); } })
+    let live = true;
+    fetch('/api/operator/announcements', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : undefined) // undefined: the read failed, so keep what is shown
+      .then(d => { if (!live) return; if (d?.id) { setAnnouncement(d); setVisible(true); } else if (d === null) setAnnouncement(null); })
       .catch(() => {});
-  }, []);
+    return () => { live = false; };
+  }, [tick]);
 
   // Review 2026-10-04: a failed dismiss used to vanish silently and the banner
   // came back on the next page. It now comes back right away and says why.
@@ -23,7 +30,8 @@ export default function AnnouncementBanner() {
     if (!announcement) return;
     setVisible(false);
     const r = await dfetch('/api/operator/announcements/dismiss', { method: 'POST', body: JSON.stringify({ announcementId: announcement.id }) });
-    if (!r.ok) { setVisible(true); toast(`Couldn’t dismiss that announcement — ${r.error}`); }
+    if (!r.ok) { setVisible(true); toast(`Couldn’t dismiss that announcement — ${r.error}`); return; }
+    setTick(n => n + 1);
   }
 
   if (!announcement || !visible) return null;

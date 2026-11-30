@@ -1,0 +1,23 @@
+/* SHELL-SPEED (Cam 2026-11-30, "it shows like a grey outline of how it would look"): the grey outline a page shows
+   while its data loads. Bars are the ink colour at a low alpha, so one rule fits the dashboard's Charcoal and Light
+   looks and the admin's dark glass (each defines --color-ink). The soft sweep lives INSIDE the bar (never behind a
+   page) and stops under reduced motion. */
+.bar {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--color-ink, #161616) 9%, transparent);
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-ink, #161616) 7%, transparent), transparent);
+  animation: sweep 1.5s ease-in-out infinite;
+}
+.round { border-radius: 999px; }
+@keyframes sweep { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .bar::after { animation: none; display: none; } }
+@media print { .bar { display: none; } }

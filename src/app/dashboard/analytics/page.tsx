@@ -10,7 +10,6 @@
 // stock value, written reports, the Filter) shows when the routes send it — see components/dashboard/analytics/data.ts.
 import { useCallback, useEffect, useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { toast } from '@/components/dashboard/Toast';
@@ -22,6 +21,7 @@ import { Head, type Metric } from '@/components/dashboard/analytics/Head';
 import { TeeSheetTab, BookingsTab, GolfersTab, NoShowsTab, ReviewsTab, teeSheetCsv, bookingsCsv, golfersCsv, noShowsCsv } from '@/components/dashboard/analytics/Tabs';
 import { ShopTab, shopCsv } from '@/components/dashboard/analytics/ShopTab';
 import { type Data, type Ledger, type Range, type SalesReply, type Shop, downloadCsv, lastMonth, ledgerOf, ledgerOfSales, pastMonths, periodText } from '@/components/dashboard/analytics/data';
+import { DashboardRouteSkeleton, AnalyticsBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Tab = 'sheet' | 'book' | 'golfers' | 'noshow' | 'shop' | 'review';
 const TABS: [Tab, string][] = [['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']];
@@ -122,8 +122,7 @@ function AnalyticsInner() {
   };
 
   if (denied || signedOut) return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="analytics" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="max-w-xl mx-auto px-6 py-16">
           <Card className="p-6">
@@ -140,8 +139,7 @@ function AnalyticsInner() {
 
   const d = data;
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="analytics" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="px-4 sm:px-6 py-5 flex flex-col gap-4 min-w-0">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
@@ -155,7 +153,7 @@ function AnalyticsInner() {
 
           {error && <LoadError message={d ? `${error} Still showing ${periodText(d.range)}.` : error} onRetry={() => load(range)} />}
           {ledgerError && d && <LoadError message={`Couldn’t load ${d.ledger ? 'how golfers paid' : 'your revenue'} — ${ledgerError}`} onRetry={() => loadLedger(d.range)} />}
-          {loading && !d && <p className="py-24 text-center text-[13px] text-ink-muted">Loading…</p>}
+          {loading && !d && <AnalyticsBodySkeleton />}
 
           {d && (
             <div className={'flex flex-col gap-4 ' + (loading ? 'opacity-60 pointer-events-none' : '')}>
@@ -178,5 +176,5 @@ function AnalyticsInner() {
 }
 
 export default function AnalyticsPage() {
-  return <Suspense fallback={<div className="min-h-screen bg-paper" />}><AnalyticsInner /></Suspense>;
+  return <Suspense fallback={<DashboardRouteSkeleton />}><AnalyticsInner /></Suspense>;
 }

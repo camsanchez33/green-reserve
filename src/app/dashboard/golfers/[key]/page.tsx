@@ -5,13 +5,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import OperatorSidebar from '@/components/OperatorSidebar';
 import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { formatTeeDate, formatTeeTime } from '@/lib/format';
+import { GolferBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Note = { id: string; body: string; bookingId: string | null; createdBy: string; createdAt: string };
 type Rec = {
@@ -62,12 +62,11 @@ export default function GolferRecordPage() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen bg-page md:overflow-hidden">
-      <OperatorSidebar active="teesheet" />
+    <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
         <div className="px-4 sm:px-10 py-7 flex flex-col gap-6 max-w-4xl">
           {error && <LoadError message={error} onRetry={load} />}
-          {!rec && !error && <p className="text-sm text-ink-muted">Loading…</p>}
+          {!rec && !error && <GolferBodySkeleton />}
           {rec && <>
             <div>
               <h1 className="font-serif text-[32px] leading-none text-ink">{rec.name || 'Golfer'}</h1>

@@ -21,7 +21,9 @@ const toCents = (s: string) => { const t = s.trim(); if (!t) return null; const 
 const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /** Today's register: open it (Home, Register), or see and change its locked starting cash (Close out). */
-export function OpenRegister({ where, onOpened, onStatus }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void }) {
+// onLoadFailed (SHELL-SPEED review fix): told when the register's state couldn't be read ('' once it reads), so a page
+// waiting on onStatus (the Pro shop's outline) can stop waiting.
+export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void }) {
   const access = useDashboardAccess();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -35,16 +37,17 @@ export function OpenRegister({ where, onOpened, onStatus }: { where: 'home' | 'r
   const [expanded, setExpanded] = useState(false);
   const opened = useRef(onOpened); opened.current = onOpened;
   const statusCb = useRef(onStatus); statusCb.current = onStatus;
+  const failedCb = useRef(onLoadFailed); failedCb.current = onLoadFailed;
   // Prefill the count with what was left, once.
   const prefilled = useRef(false);
 
   const load = useCallback(async () => {
     const r = await dfetch<Data>('/api/operator/register-open');
     if (r.ok) {
-      setData(r.data); setLoadError(''); statusCb.current?.(r.data.status);
+      setData(r.data); setLoadError(''); failedCb.current?.(''); statusCb.current?.(r.data.status);
       if (r.data.current && r.data.status !== 'not_open') opened.current?.(r.data.current.startingCashCents);
       if (!prefilled.current && r.data.status !== 'open' && r.data.handoff) { prefilled.current = true; setAmount((r.data.handoff.leaveInCents / 100).toFixed(2)); }
-    } else setLoadError(r.error);
+    } else { setLoadError(r.error); failedCb.current?.(r.error); }
   }, []);
   const canSell = access.can('shop.sell');
   useEffect(() => { if (access.loaded && canSell) load(); }, [access.loaded, canSell, load]);

@@ -14,6 +14,7 @@ import { FilterMenu, SideCard, Dl, Dot, Kv, IconButton, Icon, ROW, ROW_SEL, usd2
 import type { LedgerDays, RevenueLedgerDay, RevenueLedgerRow, Range, Mismatch } from './data';
 
 import { ledgerTotals, dayCard as card, dayRefunds as refundsOf, dayNet as net } from './totals';
+import { MoneyTabSkeleton } from '@/components/dashboard/PageSkeletons';
 const diffOf = (d: RevenueLedgerDay) => d.stripeNetCents === null ? 0 : d.courseCardNetCents - d.stripeNetCents;
 const tz = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
 
@@ -44,7 +45,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (day && (day < range.from || day > range.to)) setDay(null); }, [day, range.from, range.to]);
 
-  if (!data) return error ? <LoadError message={`Couldn't load the ledger — ${error}`} onRetry={load} /> : <p className="py-12 text-center text-[13px] text-ink-muted">Loading…</p>;
+  if (!data) return error ? <LoadError message={`Couldn't load the ledger — ${error}`} onRetry={load} /> : <MoneyTabSkeleton />;
   const d0 = data.days.find(x => x.day === day);
   if (d0) return <LedgerDay d={d0} zone={data.tz} onBack={() => setDay(null)} />;
 

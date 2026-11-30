@@ -7,6 +7,7 @@ import AdminSidebar from '@/components/admin/AdminSidebar';
 import g from '../admin-glass.module.css';
 import s from './courses.module.css';
 import { TERMS, SESSION_ENDED, loadFailed, STRIPE_STATE, NO_CONTACT, NO_NOTES } from './terms';
+import { CoursesSkeleton, AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO page 2 — Golf Courses (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md).
 // One home per course: courses that have been live; onboarding ones (built by hand or not) are on Onboarding.
@@ -91,7 +92,7 @@ function ProfilePanel({ id, riskDays, support }: { id: string; riskDays: number;
       </div>
     </section>
   );
-  if (!p) return <section id="course-profile" className={`${g.glass} ${s.prof} ${s.skel}`} aria-busy="true" aria-label="Loading the course" />;
+  if (!p) return <AdminRecordSkeleton id="course-profile" label="Loading the course" className={s.prof} />;
 
   const failedCents = p.money ? p.money.failed.reduce((a, f) => a + f.cents, 0) : 0;
   const live = p.status === 'live' || p.status === 'risk';
@@ -275,7 +276,7 @@ function CoursesContent() {
           </div>
         )}
 
-        {!shown && !error && <div className={`${g.glass} ${s.skel}`} aria-busy="true" aria-label="Loading courses" />}
+        {!shown && !error && <CoursesSkeleton />}
 
         {shown && (
           <div className={s.split}>

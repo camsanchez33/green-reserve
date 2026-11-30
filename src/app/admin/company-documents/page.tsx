@@ -20,6 +20,7 @@ import g from '../admin-glass.module.css';
 import c from './company.module.css';
 import { type Doc, type Label, type Listing, labelsOf, hasLabels, groupDocs, day, emptyLine } from './logic';
 import { AddBox, UploadBox, DocBox, LabelBox, FilterBox, LOCK } from './Dialogs';
+import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 
@@ -93,7 +94,7 @@ export default function CompanyDocumentsPage() {
               {onlyName && (
                 <div className={c.aon}>Showing {onlyName}<button type="button" className={s.lnk} onClick={() => setOnly('')}>Clear</button></div>
               )}
-              {!data && loading && <p className={c.muted}>Loading documents…</p>}
+              {!data && loading && <AdminRowsSkeleton rows={5} cols={3} />}
               {data && shown.map(l => {
                 const docs = groups.get(l.key) ?? [];
                 return (

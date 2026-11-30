@@ -23,12 +23,36 @@ const ICONS: Record<AdminNavKey, React.ReactNode> = {
   problems: <Activity className={IC}/>, groups: <MapPin className={IC}/>, messages: <MessageSquare className={IC}/>,
 };
 
+// SHELL-SPEED (Cam 2026-11-30): a page change used to mount a fresh rail that asked for the badges again, and with the
+// route's loading outline (app/admin/loading.tsx) it mounts twice per tap. One read is shared for a short while; the
+// badges are hints, and every page still loads its own data.
+const BADGES_KEEP_MS = 20_000;
+type Badges = { pendingInquiries?: number; unansweredChats?: number; openProblems?: number } | null;
+let badgesRead: { at: number; p: Promise<Badges> } | null = null;
+function readBadges(): Promise<Badges> {
+  if (badgesRead && (badgesRead.at === 0 || Date.now() - badgesRead.at < BADGES_KEEP_MS)) return badgesRead.p;
+  const entry = { at: 0, p: Promise.resolve<Badges>(null) };
+  entry.p = fetch('/api/admin/nav-badges')
+    .then(r => (r.ok ? r.json() as Promise<Badges> : null))
+    .catch(() => null)
+    .then(d => { if (d) entry.at = Date.now(); else if (badgesRead === entry) badgesRead = null; return d; });
+  badgesRead = entry;
+  return entry.p;
+}
+
 export type AdminNavKey = 'overview' | 'bookings' | 'problems' | 'goals' | 'inquiries' | 'outreach' | 'courses' | 'groups' | 'employees' | 'announcements' | 'messages' | 'profile' | 'revenue' | 'expenses' | 'finance' | 'support' | 'business' | 'golfers' | 'system' | 'company' | 'audit' | 'security';
 
-export default function AdminSidebar({ active, pendingInquiries = 0 }: {
+export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 }: {
   active: AdminNavKey;
   pendingInquiries?: number;
 }) {
+  // SHELL-SPEED: the item tapped lights at once, before the next page arrives (cleared when the path changes).
+  const [tapped, setTapped] = useState<AdminNavKey | null>(null);
+  const active = tapped ?? activeProp;
+  const tap = (key: AdminNavKey) => (e: React.MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab stays here
+    if (key !== activeProp) setTapped(key);
+  };
   // Course support: chats not answered (the course wrote last), not unread messages — a chat read but not answered
   // is still owed a reply.
   const [unanswered, setUnanswered] = useState(0);
@@ -52,8 +76,7 @@ export default function AdminSidebar({ active, pendingInquiries = 0 }: {
   useEffect(() => {
     if (!SUPPORT_PLUS.includes(role)) return; // would be zeros anyway
     let cancelled = false;
-    fetch('/api/admin/nav-badges')
-      .then(r => r.ok ? r.json() : null)
+    readBadges()
       .then(d => {
         if (cancelled || !d) return;
         if (pendingInquiries === 0) setPending(Number(d.pendingInquiries) || 0);
@@ -150,7 +173,8 @@ export default function AdminSidebar({ active, pendingInquiries = 0 }: {
   // Phone: the rail slides in from the Menu button and closes on navigation.
   const [railOpen, setRailOpen] = useState(false);
   const pathname = usePathname();
-  useEffect(() => { setRailOpen(false); }, [pathname]);
+  useEffect(() => { setRailOpen(false); setTapped(null); }, [pathname]);
+  useEffect(() => { if (!tapped) return; const t = setTimeout(() => setTapped(null), 10_000); return () => clearTimeout(t); }, [tapped]);
 
 
   // Cam 2026-11-11: no Quick actions button and no systems line — broken systems are rows in the Overview's Needs attention.
@@ -173,7 +197,7 @@ export default function AdminSidebar({ active, pendingInquiries = 0 }: {
             <div className={g.grpLabel}>{grp.label}</div>
             {grp.items.map(item => item.href && item.key ? (
               // MP-8a: a real link — middle-click opens a tab and the nav works before hydration.
-              <Link key={item.key} href={item.href} aria-current={active === item.key ? 'page' : undefined}
+              <Link key={item.key} href={item.href} aria-current={active === item.key ? 'page' : undefined} onClick={tap(item.key)}
                 className={`${g.item} ${item.sub ? g.sub : ''} ${active === item.key ? g.on : ''}`}>
                 <span aria-hidden="true" className={g.ic}>{ICONS[item.key]}</span><span className={g.lbl}>{item.label}</span>{badges[item.key]}
               </Link>
@@ -205,7 +229,7 @@ export default function AdminSidebar({ active, pendingInquiries = 0 }: {
         const item = groups.flatMap(grp => grp.items).find(i => i.key === k && i.href);
         if (!item?.href) return null;
         return (
-          <Link key={k} href={item.href} aria-current={active === k ? 'page' : undefined} className={g.tab}>
+          <Link key={k} href={item.href} aria-current={active === k ? 'page' : undefined} className={g.tab} onClick={tap(k)}>
             <span aria-hidden="true" className={g.ic}>{ICONS[k]}</span>{k === 'courses' ? 'Courses' : item.label}
           </Link>
         );
