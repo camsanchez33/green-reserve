@@ -7,7 +7,7 @@
 Reads scripts/brand/YoungSerif-Regular.ttf (OFL, scripts/brand/OFL.txt) and the two golfer outlines in
 scripts/brand/golfer-solid.path and golfer-bold.path. Writes outlines only (no font dependency at runtime):
   public/brand/  wordmark(.cream) golfer(.cream, -bold, -bold-cream) lockup(.cream) lockup-stacked(.cream) mark mark-cream
-                 mark-1024.png mark-cream-1024.png email-logo-3x.png email-wordmark-3x.png email-avatar-3x.png
+                 mark-1024.png mark-cream-1024.png email-wordmark-3x.png email-avatar-3x.png
   public/        apple-touch-icon.png  pwa/icon-192 icon-512 icon-maskable-512
   src/app/       icon.svg icon.png apple-icon.png favicon.ico
 The wordmark is "greenreserve", lowercase, one colour, letter-spacing -0.01em. Colours: forest and cream only.
@@ -165,8 +165,7 @@ def square_png(out, size, bg, fg, d, glyph, tmpname):
 
 
 # email: 3x of the display size, transparent. Lockup is 32px high in the header, the wordmark alone 12-14px high in footers.
-raster('public/brand/lockup.svg', 'public/brand/email-logo-3x.png', 0, 96)
-raster('public/brand/wordmark.svg', 'public/brand/email-wordmark-3x.png', 0, 42)
+raster('public/brand/wordmark.svg', 'public/brand/email-wordmark-3x.png', 0, 96)  # 4x the 24px email header
 square_png('public/brand/email-avatar-3x.png', 144, FOREST, CREAM, bold, 0.66, 'avatar')
 square_png('public/brand/mark-1024.png', 1024, FOREST, CREAM, bold, 0.62, 'm1')
 square_png('public/brand/mark-cream-1024.png', 1024, CREAM, FOREST, bold, 0.62, 'm2')

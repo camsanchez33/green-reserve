@@ -71,7 +71,7 @@ check('PWA, apple-touch and tab icons are the sizes they say', pngSize('public/p
 
 // 5. Emails use the PNG lockup and wordmark, which exist; the email PNG names are the ones the layout writes.
 const layout = readFileSync('src/lib/email-layout.ts', 'utf8');
-check('emails: the layout names the 3x lockup and wordmark PNGs and both exist', layout.includes('/brand/email-logo-3x.png') && layout.includes('/brand/email-wordmark-3x.png') && existsSync('public/brand/email-logo-3x.png') && existsSync('public/brand/email-wordmark-3x.png') && existsSync('public/brand/email-avatar-3x.png'));
+check('emails: the layout uses the wordmark PNG only (no golfer in emails) and it exists', layout.includes('/brand/email-wordmark-3x.png') && !layout.includes('email-logo-3x') && !/logoImg\(/.test(layout) && existsSync('public/brand/email-wordmark-3x.png') && existsSync('public/brand/email-avatar-3x.png'));
 check('the Open Graph card carries the cream stacked lockup on forest', readFileSync('src/app/opengraph-image.tsx', 'utf8').includes('LOCKUP_STACKED_CREAM') && readFileSync('src/app/opengraph-image.tsx', 'utf8').includes(FOREST) && readFileSync('src/app/opengraph-art.ts', 'utf8').includes(Buffer.from(readFileSync('public/brand/lockup-stacked-cream.svg')).toString('base64')));
 
 // 6. No GR monogram: no such asset, no "GR" tile in the brand files.

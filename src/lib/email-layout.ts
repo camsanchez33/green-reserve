@@ -126,16 +126,10 @@ function colours(i: LetterInput): { bar: string; btn: string; btnInk: string } {
 const isMoneyRow = (label: string) => /^(Price|Paid|Total|Refund|Due|Amount|Charged)\b/i.test(label) && !/^(Paid with|Due by|Charged to)/i.test(label);
 const br = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
 
-/** The wordmark alone ("greenreserve", one colour, BRAND-2) for small spots like "Powered by", at `h` px high. 356×42 source. */
+/** The wordmark ("greenreserve", one colour, BRAND-2) as a PNG (email clients don't show SVG), at `h` px high. 813×96 source: 4x at the 24px header. Emails carry the words only, no golfer (Cam 2026-11-30). */
 export function wordmarkImg(h: number): string {
-  const w = Math.round(h * 356 / 42);
+  const w = Math.round(h * 813 / 96);
   return `<img src="${emailSite()}/brand/email-wordmark-3x.png" alt="GreenReserve" width="${w}" height="${h}" style="display:inline-block;height:${h}px;width:${w}px;border:0;outline:none;text-decoration:none;vertical-align:middle">`;
-}
-
-/** The lockup (golfer + "greenreserve", BRAND-2) as a 3x PNG: email clients don't show SVG. At `h` px high. 456×96 source. */
-export function logoImg(h: number): string {
-  const w = Math.round(h * 456 / 96);
-  return `<img src="${emailSite()}/brand/email-logo-3x.png" alt="GreenReserve" width="${w}" height="${h}" style="display:inline-block;height:${h}px;width:${w}px;border:0;outline:none;text-decoration:none;vertical-align:middle">`;
 }
 
 export function letterEmail(i: LetterInput): RenderedEmail {
@@ -150,7 +144,7 @@ export function letterEmail(i: LetterInput): RenderedEmail {
     + (topBar ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 12px"><tr><td style="width:36px;height:3px;background:${c.bar};font-size:0;line-height:0">&nbsp;</td></tr></table>` : '')
     + (isCourse
       ? `<div style="font:600 19px/1.2 ${T.serif};color:${T.ink}">${esc(course?.name ?? '')}</div>`
-      : `<div>${logoImg(32)}</div>`)
+      : `<div>${wordmarkImg(24)}</div>`)
     + `</td></tr>`;
 
   const headline = `<h1 style="margin:6px 0 0;text-align:center;font:600 26px/1.2 ${T.serif};color:${T.ink}">${esc(i.line)}</h1>`;
