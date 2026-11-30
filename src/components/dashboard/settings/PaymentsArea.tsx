@@ -77,9 +77,9 @@ function AutoNoShowPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   const [on, setOn] = useState(!!ctx.form.autoNoShowMinutes);
   const [m, setM] = useState(s(ctx.form.autoNoShowMinutes || 30));
   return (
-    <EditPopup title="Mark no-shows automatically" hint="Checked hourly. Nothing is charged until midnight; “Undo no-show” or a check-in clears it." onClose={onClose}
+    <EditPopup title="Mark no-shows earlier" hint="Checked hourly. Nothing is charged until midnight; “Undo no-show” or a check-in clears it." onClose={onClose}
       onSave={() => ctx.save({ autoNoShowMinutes: on ? num(m) : null })}>
-      <SwitchLine label="Mark no-shows automatically" on={on} onChange={setOn} />
+      <SwitchLine label="Mark no-shows earlier" on={on} onChange={setOn} />
       {on && <Field label="Minutes after the tee time with nobody checked in"><input inputMode="numeric" value={m} onChange={e => setM(e.target.value)} className={FIELD} /></Field>}
     </EditPopup>
   );
@@ -201,7 +201,7 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
         {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
         {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight to a group not checked in or paid." value={noShow ? `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}` : 'Off'} onOpen={ownerEdit('noshow')} />}
-        <Row id="cancel-auto" label="Mark no-shows automatically" note="When nobody in the group checks in." value={f.autoNoShowMinutes ? `${f.autoNoShowMinutes} minutes after the time` : 'Off'} onOpen={ownerEdit('auto')} />
+        <Row id="cancel-auto" label="Mark no-shows earlier" note="Open groups are marked at midnight regardless." value={f.autoNoShowMinutes ? `${f.autoNoShowMinutes} minutes after the time` : 'Off'} onOpen={ownerEdit('auto')} />
         <Row id="cancel-repeat" label="Repeat no-shows" note="Those golfers can no longer book online." value={repeatOn
           ? `Phone only after ${[f.onlineBlockNoShows && plural(Number(f.onlineBlockNoShows), 'no-show'), f.onlineBlockLateCancels && plural(Number(f.onlineBlockLateCancels), 'late cancel')].filter(Boolean).join(' or ')} in ${plural(Number(f.onlineBlockMonths ?? 12), 'month')}`
           : 'Off'} onOpen={ownerEdit('repeat')} />

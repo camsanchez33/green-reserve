@@ -65,7 +65,7 @@ const INDEX: [string, Area | 'staff', string, string?][] = [
   ['Walking and carts note', 'booking', 'r-carts-walk'], ['How carts are charged', 'booking', 'r-carts-charge', 'per cart rider'], ['Cart numbers', 'booking', 'r-carts-num'],
   ['Starter’s sheet', 'booking', 'r-carts-starter', 'starter columns'], ['Confirmation email', 'booking', 'g-email', 'note arrival'],
   ['Card at booking', 'payments', 'r-cancel-card'], ['Free cancellation', 'payments', 'g-cancel', 'cancel policy'], ['Late cancellation', 'payments', 'g-cancel', 'fee'],
-  ['No-show', 'payments', 'g-cancel', 'fee'], ['Mark no-shows automatically', 'payments', 'r-cancel-auto'], ['Repeat no-shows', 'payments', 'r-cancel-repeat', 'phone only block'],
+  ['No-show', 'payments', 'g-cancel', 'fee'], ['Mark no-shows earlier', 'payments', 'r-cancel-auto'], ['Repeat no-shows', 'payments', 'r-cancel-repeat', 'phone only block'],
   ['Check-in reminder', 'payments', 'r-cancel-checkin', 'pay link'], ['Rain checks', 'payments', 'r-cancel-rain', 'weather'], ['Sales tax', 'payments', 'g-tax'],
   ['Takes cash', 'payments', 'r-register-cash', 'register drawer'], ['Card readers', 'payments', 'r-register-readers', 'terminal'],
   ['Assistant for your staff', 'assistant', 'r-assistant-staff', 'ai chat birdie'], ['Golfer questions', 'assistant', 'r-assistant-golfer', 'ai chat bot booking page'],

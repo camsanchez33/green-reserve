@@ -40,7 +40,7 @@ export default async function TermsOfServicePage() {
                   'Online bookings carry a $1.50 per-player GreenReserve booking fee, charged when you pay for your round. Nothing is charged when you book (section 2).',
                   ...(shopFee ? ['Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none (section 2).'] : []),
                   'A card is saved only when the course has a late-cancellation or no-show fee. Saving it authorizes the charges in section 3.',
-                  'A booking not checked in or paid by the end of its day is a no-show, charged the course’s no-show fee at midnight, and refunded if marked in error (section 4).',
+                  'A booking not checked in or paid by the end of its day is a no-show, charged at midnight the course’s no-show fee plus GreenReserve’s $1.50 per-player booking fee, and refunded if marked in error (section 4).',
                   'You can reply STOP to any text from us (section 6).',
                   'Our liability is capped at the fees you have paid us in the twelve months before a claim (section 7).',
                   'New York law. Disputes go to individual arbitration, or to small-claims court instead (section 9).',
@@ -95,11 +95,13 @@ export default async function TermsOfServicePage() {
                 <p>
                   <strong className="text-ink">A booking that is not cancelled, not checked in and not paid by the end of its day (midnight at the course) counts as a no-show</strong> and
                   is marked one then. Once the tee time has passed, the course&apos;s staff may also mark it a no-show earlier, or it is marked
-                  automatically a set number of minutes after the tee time if the course uses that setting. A round the course calls off or
-                  closes, or one put on a member&apos;s account, is never a no-show. If the course charges for no-shows, the no-show fee shown
-                  when you booked is charged <strong className="text-ink">after the end of that day (midnight at the course)</strong>, once, or when the booking is cancelled if that is sooner: if you arrive and check in
-                  or pay before then, you are not charged. If a no-show is marked in error, the course can reverse it and any no-show charge
-                  and booking fee taken for it are refunded.
+                  automatically a set number of minutes after the tee time if the course uses that setting. A round the course calls off, a day
+                  the course closes, and a round put on a member&apos;s account are never marked a no-show at the end of the day. If the course
+                  charges for no-shows, <strong className="text-ink">a no-show is charged the course&apos;s no-show fee shown when you booked, plus GreenReserve&apos;s booking fee of $1.50 per player, at midnight (course time)</strong>,
+                  once, or when the booking is cancelled if that is sooner. A cutoff hold already charged counts toward the no-show fee, so you
+                  are never charged the hold and the full no-show fee. If you arrive and check in or pay before then, you are not charged; if a
+                  no-show charge is taken while your round is being paid, it is refunded. If a no-show is marked in error, the course can reverse
+                  it and any no-show charge and booking fee taken for it are refunded.
                 </p>
               </LegalSection>
               <LegalSection id="cancellations" n="5" title="Cancellations, changes and refunds">
@@ -162,8 +164,9 @@ export default async function TermsOfServicePage() {
                 </p>}
                 <p className="text-sm mb-2">
                   <strong className="text-ink">v{CURRENT_TERMS_VERSION}{shopFee ? '' : ' (current)'}:</strong> a booking not cancelled, checked in or paid by the end of its
-                  day (midnight at the course) counts as a no-show and, if the course charges for no-shows, is charged the no-show fee shown when you booked;
-                  rounds the course calls off or closes, and rounds on a member&apos;s account, are never no-shows.
+                  day (midnight at the course) counts as a no-show and, if the course charges for no-shows, is charged at midnight the no-show fee shown
+                  when you booked (less a cutoff hold already charged) plus GreenReserve&apos;s booking fee of $1.50 per player; rounds the course calls off,
+                  days it closes and rounds on a member&apos;s account are never marked a no-show at the end of the day.
                 </p>
                 <p className="text-sm mb-2">
                   <strong className="text-ink">v2026-11-29:</strong> booking or signing up for an event (not creating an

@@ -52,11 +52,11 @@ async function release(bookingId: string, stamp: Date) {
 export async function startRoundOnReader(courseId: string, bookingId: string, readerId: string, actor: EventActor, opts: { here?: number } = {}): Promise<Result<RoundReaderStatus>> {
   const c = await courseStripe(courseId);
   if (!c.ok) return c;
-  let b = await prisma.booking.findFirst({ where: { id: bookingId, courseId }, select: { status: true, paymentStatus: true, readerStartedAt: true, noShowAt: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } } });
+  let b = await prisma.booking.findFirst({ where: { id: bookingId, courseId }, select: { status: true, paymentStatus: true, readerStartedAt: true, noShowAt: true, noShowFeeTotal: true, stripePaymentMethodId: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } } });
   if (!b) return fail(404, 'That group isn’t on your tee sheet — refresh and try again.');
   if (b.readerStartedAt && Date.now() - b.readerStartedAt.getTime() > READER_STALE) {
     await settleRoundReader(courseId, bookingId, actor);
-    b = await prisma.booking.findFirst({ where: { id: bookingId, courseId }, select: { status: true, paymentStatus: true, readerStartedAt: true, noShowAt: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } } });
+    b = await prisma.booking.findFirst({ where: { id: bookingId, courseId }, select: { status: true, paymentStatus: true, readerStartedAt: true, noShowAt: true, noShowFeeTotal: true, stripePaymentMethodId: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } } });
     if (!b) return fail(404, 'That group isn’t on your tee sheet — refresh and try again.');
   }
   if (b.readerStartedAt) return fail(409, 'This group is already on the card reader — wait for it, or cancel it.');

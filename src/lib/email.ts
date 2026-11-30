@@ -879,7 +879,7 @@ export async function sendLowStockEmail(data: { courseId: string; courseName: st
 }
 
 // NS-HEADSUP: tonight's no-show charges, to the course's owner and the staff who mark no-shows (lib/no-show-heads-up).
-export async function sendNoShowHeadsUpEmail(data: NoShowHeadsUpData & { courseId: string; to: string[] }) {
+export async function sendNoShowHeadsUpEmail(data: NoShowHeadsUpData & { courseId: string; to: string }) {
   await getResend().emails.send({ meta: { kind: 'noshow_heads_up', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(noShowHeadsUpEmail(data)) });
 }
 

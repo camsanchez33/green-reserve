@@ -82,7 +82,8 @@ async function cleanup() {
 ok('policy: describePolicy() lines verbatim, alone, in order, in <policy_lines>', JSON.stringify(policyBlock(ga.text)) === JSON.stringify(lines), policyBlock(ga.text));
 ok('policy: existing bookings point to the booking details page', ga.text.includes('These terms are for new bookings. A booking already made keeps the terms it was booked under, shown on its booking details page (the link in the confirmation email).'));
   ok('policy: the block sits after </course_data>', ga.text.indexOf('<policy_lines>') > ga.text.indexOf('</course_data>'));
-ok('policy: the fee sentence is LQ-2 sentence 1, outside the policy lines', ga.text.includes("GreenReserve fee: Golfers pay $1.50 per player on each online booking, added to the course's price.") && !policyBlock(ga.text)!.some(l => /GreenReserve/.test(l)));
+// NS-MIDNIGHT (Cam 2026-11-30): the policy's no-show line names GreenReserve's booking fee charged with a no-show; no other policy line names GreenReserve.
+ok('policy: the fee sentence is LQ-2 sentence 1, outside the policy lines', ga.text.includes("GreenReserve fee: Golfers pay $1.50 per player on each online booking, added to the course's price.") && !policyBlock(ga.text)!.some(l => /GreenReserve/.test(l) && !/^A group that hasn’t checked in or paid by the end of its day counts as a no-show\. At midnight \(course time\) a no-show is charged the course’s .*plus GreenReserve’s booking fee of \$1\.50 per player\./.test(l)));
 
   // injection
   ok('injection: exactly one closing wrapper tag', (ga.text.match(/<\/course_data>/g) || []).length === 1 && (sa.text.match(/<\/course_data>/g) || []).length === 1);

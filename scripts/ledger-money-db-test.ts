@@ -152,9 +152,9 @@ const hhmm = (d: Date) => d.toISOString().slice(11, 16);
   ok('…and never a round already paid', !auto.includes(autoPaid.id));
 
   // ── Late arrival: a no-show past its midnight is closed ───────────────────
-  ok('a no-show flagged today is still open (still coming / check in work)', !noShowClosed({ noShowAt: new Date(), teeTime: { date: today }, course: { timezone: 'UTC' } }));
-  ok('…one whose day has ended is closed', noShowClosed({ noShowAt: new Date(), teeTime: { date: yesterday }, course: { timezone: 'UTC' } }));
-  ok('…and an unflagged booking never is', !noShowClosed({ noShowAt: null, teeTime: { date: yesterday }, course: { timezone: 'UTC' } }));
+  ok('a no-show flagged today is still open (still coming / check in work)', !noShowClosed({ noShowFeeTotal: 2500, stripePaymentMethodId: 'pm_x', noShowAt: new Date(), teeTime: { date: today }, course: { timezone: 'UTC' } }));
+  ok('…one whose day has ended is closed', noShowClosed({ noShowFeeTotal: 2500, stripePaymentMethodId: 'pm_x', noShowAt: new Date(), teeTime: { date: yesterday }, course: { timezone: 'UTC' } }));
+  ok('…and an unflagged booking never is', !noShowClosed({ noShowFeeTotal: 2500, stripePaymentMethodId: 'pm_x', noShowAt: null, teeTime: { date: yesterday }, course: { timezone: 'UTC' } }));
   const closedCard = await booking(ty.id, { noShowAt: new Date(Date.now() - 3600_000) });
   const nc = charges.length;
   const ci = await performCheckIn(closedCard.id, STAFF);

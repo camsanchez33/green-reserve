@@ -130,6 +130,29 @@ export const bookingWindowHours = (
 export const chargesOnLateCancel = (b: { lateFeeTimingAtBooking?: string | null }) =>
   b.lateFeeTimingAtBooking === 'late_cancel' || b.lateFeeTimingAtBooking === 'late_cancel_or_no_show';
 
+/**
+ * NS-MIDNIGHT fee total (Cam's ruling 2026-11-30, final review item 2): a no-show is charged the course's no-show fee
+ * agreed at booking PLUS GreenReserve's booking fee ($1.50 per player, charged on its own — chargeAccessFeeSeparately),
+ * and a cutoff hold already taken and kept counts toward the no-show fee: never the hold and the full fee. So the
+ * course's part is max(0, no-show fee − hold kept). Applies to every no-show charge on a booking whose golfer agreed to
+ * the terms that say so (/terms v2026-11-30+, lib/terms agreedToDayEndNoShow); older bookings keep the terms they had.
+ */
+/** A cutoff hold already charged and kept on this booking (its own share), in cents; 0 when none was taken. */
+export const keptHoldCents = (b: { paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }) =>
+  b.paymentStatus === 'cancellation_fee_charged' && !!b.cancellationFeeChargeId ? Math.max(0, Math.round(b.cancellationFeeTotal)) : 0;
+
+/** NS-MIDNIGHT: the course's part of a no-show charge under the current terms — the no-show fee less a hold already kept. */
+export function noShowCourseCents(b: { noShowFeeTotal: number; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): number {
+  return Math.max(0, Math.max(0, Math.round(b.noShowFeeTotal)) - keptHoldCents(b));
+}
+
+/** describePolicy's no-show sentence for a policy that charges a no-show: what, how much, when. */
+export function dayEndLine(p: CancelPolicy): string {
+  const fee = p.noShowFeeCents > 0 ? 'no-show fee' : 'fee';
+  const hold = p.lateCancellationFeeCents > 0 && p.lateFeeTiming === 'hold_at_cutoff';
+  return `A group that hasn’t checked in or paid by the end of its day counts as a no-show. At midnight (course time) a no-show is charged the course’s ${fee}${hold ? ', less any hold already charged,' : ''} plus GreenReserve’s booking fee of ${money(ACCESS_FEE_CENTS)} per player. A late group checked in before then isn’t charged.`;
+}
+
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 const basis = (b: FeeBasis) => (b === 'player' ? ' per player' : '');
 const hours = (h: number) => (h === 1 ? '1 hour' : `${h} hours`);
@@ -252,9 +275,8 @@ export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_B
   }
   // NS-MIDNIGHT (Cam 2026-11-30): the end-of-day rule, in the golfer's terms. A booking agrees to it only under
   // /terms v2026-11-30 or later (lib/terms agreedToDayEndNoShow); this is the wording every new booking is shown.
-  if (chargesNoShow(p)) {
-    lines.push(`A group that hasn’t checked in or paid by the end of its day counts as a no-show and is charged the ${p.noShowFeeCents > 0 ? 'no-show ' : ''}fee at midnight (course time). A late group checked in before then isn’t charged.`);
-  }
+  // It says exactly what chargeNoShow() takes (noShowCourseCents + GreenReserve's booking fee).
+  if (chargesNoShow(p)) lines.push(dayEndLine(p));
   // FEE-AT-BOOKING (Cam 2026-10-24). Draft wording — goes live only with the
   // flag, after legal/LQ-2_FEE_COPY.md carries it.
   if (feeAtBooking) {
