@@ -23,7 +23,7 @@ import {
   inquiryReplyEmail, inquiryDeclinedEmail, callInviteEmail, inquiryNotificationEmail, lockedOutAlertEmail, detailsSubmittedEmail,
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminDigestEmail, adminTwoFactorEmail, adminPasswordResetEmail,
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
-  dashboardAccessEmail, goLiveEmail, callRecapEmail,
+  dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -876,6 +876,11 @@ export async function sendEventSignupEmail(data: {
 // lib/low-stock.ts once per drop to an item's "Remind me when it's down to" number.
 export async function sendLowStockEmail(data: { courseId: string; courseName: string; ownerName: string | null; ownerEmail: string; items: { name: string; stockCount: number; reorderAt: number }[] }) {
   await getResend().emails.send({ meta: { kind: 'shop_low_stock', courseId: data.courseId }, from: FROM_ADMIN, to: data.ownerEmail, ...mail(lowStockEmail(data)) });
+}
+
+// NS-HEADSUP: tonight's no-show charges, to the course's owner and the staff who mark no-shows (lib/no-show-heads-up).
+export async function sendNoShowHeadsUpEmail(data: NoShowHeadsUpData & { courseId: string; to: string }) {
+  await getResend().emails.send({ meta: { kind: 'noshow_heads_up', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(noShowHeadsUpEmail(data)) });
 }
 
 // MEM-ACCT part 2: member account statements. Built in lib/email-golfer; sent as the course.

@@ -18,7 +18,7 @@ import { claimTeeTime, TeeTimeClaimError, LATE_ADD_MESSAGE } from './claim-tee-t
 import { todayIn } from './course-time';
 import { randomUUID } from 'crypto';
 import { READER_STALE_MS, CHARGE_STALE_MS, notBeingCharged, BEING_CHARGED } from './checkin-booking';
-import { noShowClosed, NO_SHOW_CLOSED_ERROR } from './no-show-fee';
+import { noShowClosed, NO_SHOW_CLOSED_ERROR, refundNoShowAfterPayment } from './no-show-fee';
 import { recordMove } from './money-ledger';
 import { applyTierRates } from './tier-rates';
 import { applyPromo, reserveUse, releaseUse, seatAfter, NOTHING_OFF, PROMO_USED, type PromoRow } from './promo-codes';
@@ -77,7 +77,7 @@ export function roundNote(golferName: string, teeTime: { date: string; time: str
 export async function settleAtCounter(courseId: string, bookingId: string, opts: { actor: EventActor; actorName: string; checkedInPlayers?: number; onAccount?: { membershipId: string } }): Promise<CounterResult> {
   const booking = await prisma.booking.findFirst({
     where: { id: bookingId, courseId },
-    select: { readerStartedAt: true, shopLockedAt: true, noShowAt: true, courseId: true, golferName: true, status: true, paymentStatus: true, players: true, totalAmount: true, accessFeeTotal: true, shopTotalCents: true, shopTaxCents: true,
+    select: { readerStartedAt: true, shopLockedAt: true, noShowAt: true, noShowFeeTotal: true, stripePaymentMethodId: true, courseId: true, golferName: true, status: true, paymentStatus: true, players: true, totalAmount: true, accessFeeTotal: true, shopTotalCents: true, shopTaxCents: true,
       greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true,
       cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { date: true, time: true } }, course: { select: { timezone: true, stripeAccountId: true } } },
   });
@@ -176,6 +176,10 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
   // charge, then the group turned up and paid cash) goes back.
   // On account, the fee is collected with the statement instead — a separate one taken earlier goes back the same way.
   let refundNote: string | null = null;
+  // Final review (1): the midnight run may have flagged and charged this round while it was being settled here.
+  // The golfer pays the round only — the no-show fee goes back (the booking fee goes back just below).
+  const noShowBack = await refundNoShowAfterPayment(bookingId, opts.actorName);
+  if (noShowBack.length) holdNote = [holdNote, ...noShowBack].filter(Boolean).join(' ');
   if (await liveSeparateFee(bookingId)) {
     const r = await refundSeparateAccessFee(bookingId, 'paid at the counter — no GreenReserve fee on cash', 'operator', opts.actorName);
     if (!r.ok) refundNote = `GreenReserve's booking fee could not be refunded to the golfer's card (${r.error}) — GreenReserve will follow up.`;

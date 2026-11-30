@@ -67,6 +67,7 @@ import { golferKey } from './golfer-key';
 import { golferSegments } from './golfer-segments';
 import { feeOnNoShow } from './cancel-policy';
 import { isNoShow } from './no-show-def';
+import { noShowPlan } from './no-show-fee';
 
 /** EV-1's event log went live on this day; metrics that need it start here. */
 export const EVENT_LOG_START = '2026-10-01';
@@ -123,6 +124,8 @@ async function load(courseId: string, range: Range) {
           shopTotalCents: true, shopTaxCents: true,
           // STRESS-1110 #15: a no-show is owed only when there's a card and a no-show fee to charge.
           noShowFeeTotal: true, stripePaymentMethodId: true, stripeCustomerId: true,
+          // NS-MIDNIGHT: what the midnight charge takes for the course (the no-show fee less a hold kept, by the booking's terms).
+          termsVersion: true, cancellationFeeChargeId: true,
         },
       },
     },
@@ -204,7 +207,10 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   // A marked no-show is never in it: no-shows are their own line, owed only when there's a card and a no-show fee
   // still to charge (charged at the course's midnight, so only today's).
   const notPaidB = live.filter(b => b.date <= today && !collectedSet.has(b) && !refunded(b) && !b.noShowAt);
-  const noShowToChargeB = live.filter(b => b.date === today && b.noShowAt && !collectedSet.has(b) && !refunded(b) && !!b.stripePaymentMethodId && !!b.stripeCustomerId && b.noShowFeeTotal > 0);
+  // NS-MIDNIGHT: the course's part midnight takes for each marked group (noShowPlan: less a hold kept, under the current
+  // terms). Open groups the end-of-day rule will mark are still "Not paid yet" here until midnight marks them; the
+  // 9pm heads-up (lib/no-show-heads-up) is where they are listed as tonight's charges.
+  const noShowToChargeB = live.filter(b => b.date === today && b.noShowAt && !collectedSet.has(b) && !refunded(b) && !!b.stripePaymentMethodId && !!b.stripeCustomerId && noShowPlan(b).courseCents > 0);
   const upcoming = upcomingB.reduce((s, b) => s + share(b), 0);
   // Review (spec): the Money tab's Pending tiles, now here — upcoming rounds
   // with a card saved (charged at check-in), and upcoming rounds paid at the
@@ -539,7 +545,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       cardCents: card, counterCents: counter, accountCents: onAccount, outstandingCents: outstanding, outstandingBookings: outstandingB.length, upcomingCents: upcoming,
       noShowUnpaidCents: noShowUnpaidB.reduce((s, b) => s + share(b), 0), noShowUnpaidBookings: noShowUnpaidB.length,
       notPaidCents: notPaidB.reduce((s, b) => s + share(b), 0), notPaidBookings: notPaidB.length,
-      noShowToChargeCents: noShowToChargeB.reduce((s, b) => s + b.noShowFeeTotal, 0), noShowToChargeBookings: noShowToChargeB.length,
+      noShowToChargeCents: noShowToChargeB.reduce((s, b) => s + noShowPlan(b).courseCents, 0), noShowToChargeBookings: noShowToChargeB.length,
       // ACC-1: a round refunded in full is neither paid nor owed — counted here so the sheet can say so ("· 1 refunded")
       // instead of a checked-in group silently dropping out of both.
       refundedBookings: live.filter(refunded).length,

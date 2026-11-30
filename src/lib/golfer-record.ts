@@ -28,6 +28,7 @@ type Hist = {
   id: string; status: string; paymentStatus: string; players: number; checkedInPlayers: number | null; noShowAt: Date | null;
   cancelledAt: Date | null; cancellationHoursAtBooking: number | null; greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number;
   golferName: string; golferEmail: string; golferPhone: string; golferAccountId: string | null; createdAt: Date;
+  noShowFeeTotal: number; stripePaymentMethodId: string;
   teeTime: { date: string; time: string };
 };
 
@@ -39,6 +40,7 @@ async function historyOf(courseId: string, key: string, take = 400): Promise<His
     select: {
       id: true, status: true, paymentStatus: true, players: true, checkedInPlayers: true, noShowAt: true, cancelledAt: true, cancellationHoursAtBooking: true,
       greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, golferName: true, golferEmail: true, golferPhone: true, golferAccountId: true, createdAt: true,
+      noShowFeeTotal: true, stripePaymentMethodId: true,
       teeTime: { select: { date: true, time: true } },
     },
   });
@@ -73,7 +75,13 @@ async function recentCounts(courseId: string, keys: string[], tz: string, months
   const all = history ?? [...new Map((await Promise.all(keys.map(k => historyOf(courseId, k)))).flat().map(b => [b.id, b])).values()];
   const rows = all.filter(b => b.createdAt.getTime() >= since || (b.cancelledAt?.getTime() ?? 0) >= since);
   const off = await calledOff(rows.filter(b => b.status === 'cancelled').map(b => b.id));
-  const noShows = rows.filter(b => isNoShow(b) && b.noShowAt!.getTime() >= since).length;
+  // NS-DEF: a no-show is isNoShow (marked, not cancelled). Final review (5a): a midnight mark on a booking with no fee
+  // and no card (a counter booking, a no-fee course) is a record, not a missed round the golfer agreed to pay for — it
+  // never counts toward the repeat-no-show block.
+  const flagged = rows.filter(b => isNoShow(b) && b.noShowAt!.getTime() >= since);
+  const { dayEndMarks, markOnlyBooking } = await import('./no-show-fee');
+  const recordOnly = await dayEndMarks(flagged.filter(markOnlyBooking).map(b => b.id));
+  const noShows = flagged.filter(b => !recordOnly.has(b.id)).length;
   const lateCancels = rows.filter(b => isLateCancel(b, teeTimeInstant(tz, b.teeTime.date, b.teeTime.time), off.has(b.id))).length;
   return { noShows, lateCancels };
 }

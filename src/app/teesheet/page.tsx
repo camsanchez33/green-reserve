@@ -64,8 +64,8 @@ const FEATURES: { h: string; p: string; items: string[]; shot?: Shot }[] = [
     items: [
       'Set a free-cancellation window, a late-cancellation fee and a no-show fee, or none of them',
       'Golfers see your policy before they book, in plain words',
-      'Optionally count a group as a no-show a set number of minutes after its tee time',
-      'No-show charges are taken at the end of the day, so a late group checked in before then isn’t charged',
+      'A group that hasn’t checked in or paid by the end of its day is marked a no-show at midnight, or earlier if you choose',
+      'No-show fees are charged at midnight, so a late group checked in before then isn’t charged',
     ],
   },
   {

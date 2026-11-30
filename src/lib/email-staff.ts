@@ -187,6 +187,25 @@ export function lowStockEmail(d: { courseName: string; items: { name: string; st
   });
 }
 
+/**
+ * NS-HEADSUP (Build 2026-11-30, for Cam's approval): about 9pm course time, the groups on today's tee sheet that
+ * midnight will charge a no-show fee (lib/no-show-fee dayEndChargeList). From admin@, as other course alerts are.
+ */
+export type NoShowHeadsUpData = { courseName: string; date: string; groups: { golferName: string; players: number; time: string; feeCents: number; bookingFeeCents: number; marked: boolean }[] };
+export function noShowHeadsUpEmail(d: NoShowHeadsUpData): BuiltEmail {
+  const one = d.groups.length === 1;
+  return gr(one ? `1 group will be charged a no-show fee at midnight` : `${d.groups.length} groups will be charged a no-show fee at midnight`, {
+    preheader: `${d.courseName}, ${emailDate(d.date)}.`,
+    line: one ? 'This group hasn’t checked in or paid today.' : 'These groups haven’t checked in or paid today.',
+    paragraphs: [
+      `At midnight ${one ? 'it is' : 'each is'} marked a no-show and charged the no-show fee the golfer agreed to when they booked (less any hold already taken), plus GreenReserve’s booking fee. The amount below is what the card is charged. If a group played, check them in or take their payment before midnight and nothing is charged. If one was marked a no-show by mistake, use “Undo no-show” on its card.`,
+    ],
+    rows: d.groups.map(g => ({ label: `${emailTime(g.time)} · ${g.golferName}`, value: `${plural(g.players, 'player')} · ${usd(g.feeCents + g.bookingFeeCents)}${g.marked ? ' · marked a no-show' : ''}` })),
+    button: { label: 'Open the tee sheet', url: `${site()}/dashboard?date=${d.date}` },
+    after: [STAFF_QUESTIONS],
+  });
+}
+
 export type SignedAgreementsData = { courseName: string; legalName: string; signerName: string; signerEmail: string; acceptedAt: Date; documents: { title: string; version: string }[]; pending: string[]; attached: boolean };
 export function signedAgreementsEmail(d: SignedAgreementsData): BuiltEmail {
   const when = d.acceptedAt.toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';

@@ -2,7 +2,20 @@
 // honest record of which version the golfer actually agreed to.
 // LEGAL PAGES V2 (RUN_QUEUE) — /terms rewritten with card-authorization
 // language, communications consent, and governing law/arbitration.
-export const CURRENT_TERMS_VERSION = '2026-11-29'; // Privacy and Terms v2026-11-29: no golfer accounts, member codes by email, alert texts (Cam 2026-11-29)
+export const CURRENT_TERMS_VERSION = '2026-11-30'; // NS-MIDNIGHT (Cam 2026-11-30): a group not checked in or paid by the end of its day is a no-show
+
+/**
+ * NS-MIDNIGHT (Cam 2026-11-30: "at midnight at the end of the day anyone who has not checked in or paid for that day
+ * is marked a no show and is charged that fee ... to match the terms the golfer agreed to"). The first /terms version
+ * that carries the end-of-day no-show rule. A booking is subject to it only when the golfer agreed to this version or
+ * a later one (Booking.termsVersion, stamped at booking): the terms version IS the record of what they agreed to, so
+ * no new column is needed, and a booking made under an older version keeps its old terms exactly.
+ * Versions are YYYY-MM-DD (older ones YYYY-MM), so a string comparison orders them.
+ */
+export const NO_SHOW_DAY_END_TERMS_VERSION = '2026-11-30';
+/** Whether a booking's recorded terms carry the end-of-day no-show rule. Client-safe, pure. */
+export const agreedToDayEndNoShow = (termsVersion: string | null | undefined): boolean =>
+  !!termsVersion && termsVersion >= NO_SHOW_DAY_END_TERMS_VERSION;
 
 /**
  * SHOP-FEE-1 (Cam 2026-11-16): /terms names the 1% service fee on card pro-shop items only once the
@@ -35,6 +48,7 @@ export function termsVersionLabel(version: string, updated: Date): string {
   const day = updated.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });
   return `Version v${version} — last updated ${day}`;
 }
+// prior: '2026-11-29'; // Privacy and Terms v2026-11-29: no golfer accounts, member codes by email, alert texts (Cam 2026-11-29)
 // prior: '2026-11-05'; // A2P: an 'SMS Terms' heading + no selling/sharing opt-in data (Twilio carrier review)
 // prior: '2026-11-02'; // SMS-1: texts only with a separate opt-in, up to 4 per booking
 // prior: '2026-10-19'; // legal rewrite: GreenReserve LLC (NY), fee timing, card authorizations, SMS terms

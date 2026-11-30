@@ -106,7 +106,7 @@ async function main() {
 
   // 8. The golfer is told when.
   const lines = describePolicy(policyFrom({ noShowFeeCents: 2500 })).lines.join(' ');
-  check('the policy says no-show fees are charged at the end of the day', /end of the day/.test(lines), lines);
+  check('the policy says no-show fees are charged at the end of the day', /by the end of its day counts as a no-show\. At midnight \(course time\) a no-show is charged the course’s no-show fee plus GreenReserve’s booking fee/.test(lines) && /late group checked in before then isn’t charged/.test(lines), lines);
 
   await cleanup();
   console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);

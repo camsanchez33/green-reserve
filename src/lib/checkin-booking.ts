@@ -9,7 +9,7 @@ import { feeCoveredCents } from './booking-fees';
 import { refundSeparateAccessFee } from './access-fee';
 import { roundChargeCents, roundApplicationFeeCents, shopLinesFor } from './shop';
 import { ensureShopTax, recordRoundShopTax } from './round-shop-tax';
-import { noShowClosed, NO_SHOW_CLOSED_ERROR } from './no-show-fee';
+import { noShowClosed, NO_SHOW_CLOSED_ERROR, refundNoShowAfterPayment, markOnlyBooking } from './no-show-fee';
 import { recordMove } from './money-ledger';
 import { holdRefundCents, hasShareToRefund, splitOffLateArrivals } from './split-booking-db';
 import { cartCharge, cartRuleOf } from './cart-pricing';
@@ -148,11 +148,10 @@ async function chargeBooking(
   if (!booking) return { error: 'Booking not found', status: 404 } as const;
   if (booking.status === 'cancelled') return { error: 'This booking was cancelled', status: 409 } as const;
   if (booking.status === 'completed') return { error: 'Already checked in', status: 409 } as const;
-  if (noShowClosed(booking)) return { error: NO_SHOW_CLOSED_ERROR, status: 409 } as const;
-
   // POS-3 R3b: the group is on the card reader. Nothing else charges it until
   // that is finished — two card payments for one round could both go through.
   // A claim left 10 minutes is settled from Stripe first (lib/reader-rounds).
+  // Re-review (a): ahead of the no-show check, so a reader payment that went through is recorded first.
   if (!opts?.cardPresent && booking.readerStartedAt) {
     if (!readerSettled && Date.now() - booking.readerStartedAt.getTime() > READER_STALE_MS) {
       const { settleRoundReader } = await import('./reader-rounds');
@@ -161,6 +160,9 @@ async function chargeBooking(
     }
     return { error: 'This group is on the card reader — finish or cancel that payment first.', status: 409 } as const;
   }
+  // A reader payment (cardPresent) has already taken the money: it is recorded even on a no-show whose day has ended
+  // (the check-in then clears the flag and gives back any no-show charge), never refused and refunded as a duplicate.
+  if (!opts?.cardPresent && noShowClosed(booking)) return { error: NO_SHOW_CLOSED_ERROR, status: 409 } as const;
 
   // Already paid (e.g. an earlier charge-only collect). Never charge twice.
   const alreadyPaid = booking.paymentStatus === 'paid' && !!booking.roundPaymentIntentId;
@@ -498,11 +500,20 @@ async function chargeBooking(
         // Only a real check-in completes the booking and stamps the arrival.
         // NS-EOD: a group that arrives after being flagged a no-show is no longer one.
         ...(mode.recordCheckIn ? { status: 'completed', checkedInAt: new Date(), noShowAt: null, ...(partialApplied ? { checkedInPlayers: showed } : {}) } : {}),
+        // Final review (5b): a no-show with no fee and no card is cleared by paying, as by checking in.
+        ...(!mode.recordCheckIn && markOnlyBooking(booking) ? { noShowAt: null } : {}),
       },
     });
     // LEDGER-1: the round's charge (card or reader), with GreenReserve's application fee.
     if (paymentIntentId && chargedCents != null && !alreadyPaid) {
       await recordMove({ courseId: booking.courseId, what: 'round', direction: 'in', method: opts?.cardPresent ? 'card_present' : 'card', account: 'course', amountCents: chargedCents, platformFeeCents: roundApplicationFeeCents(booking), stripeId: paymentIntentId, bookingId, actor: actor.type });
+    }
+    // Final review (1): the midnight run may have flagged and charged this round while its payment was under way.
+    // The golfer pays the round only — give back any no-show fee, and a booking fee taken on its own for it.
+    // A failed refund is on the ledger (refund_failed) and logged; the check-in itself stands.
+    if (!alreadyPaid) {
+      const back = await refundNoShowAfterPayment(bookingId);
+      if (back.length) console.error(JSON.stringify({ ev: "checkin.noshow_refund.fail", bookingId, notes: back }));
     }
     if (mode.recordCheckIn) {
       await recordBookingEventSafe({
