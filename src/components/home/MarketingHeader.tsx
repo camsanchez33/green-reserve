@@ -6,7 +6,7 @@ import { FEATURE_MENU, featureHref } from './features';
 import s from '@/app/home.module.css';
 
 // One slim header for every marketing page (home, the seven feature pages, Pricing, Contact). Logo left; centre nav:
-// Features (a dropdown listing the seven feature pages with a line each), Pricing and Contact; Book a call right.
+// Features (a dropdown listing the seven feature pages by name only — Cam 2026-11-30: cleaner; click in for more), Pricing and Contact; Book a call right.
 // On a phone the centre nav becomes a Menu button that opens the same list as a sheet under the header.
 // Keyboard: the button opens on click or Enter/Space and puts focus on the first link; Arrow keys move between links,
 // Escape closes and returns focus to the button, and Tab out of the panel closes it. `overlay` sits transparent over a
@@ -63,7 +63,6 @@ export default function MarketingHeader({ variant, bookHref = '#demo' }: { varia
         <li key={f.slug}>
           <Link href={featureHref(f.slug)} className={s.mhItem} onClick={() => close(false)}>
             <b>{f.title}</b>
-            <span>{f.menu}</span>
           </Link>
         </li>
       ))}

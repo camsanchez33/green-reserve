@@ -314,9 +314,8 @@
 .mhPanel[hidden], .mhSheet[hidden] { display: none; }
 .mhPanel { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(380px, 90vw); background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(20, 24, 20, .12); padding: 6px; }
 .mhList { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.mhItem { display: grid; gap: 2px; padding: 10px 12px; min-height: 44px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+.mhItem { display: flex; align-items: center; padding: 10px 12px; min-height: 44px; border-radius: 4px; color: var(--ink); text-decoration: none; }
 .mhItem b { font-weight: 600; font-size: 15px; }
-.mhItem span { font-size: 13.5px; color: var(--muted2); line-height: 1.35; }
 .mhItem:hover, .mhItem:focus-visible { background: #F1F3EC; }
 .mhItem:focus-visible { outline: 2px solid var(--forest); outline-offset: -2px; }
 .mhSheet { position: absolute; top: 100%; left: 0; right: 0; background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); box-shadow: 0 12px 24px rgba(20, 24, 20, .1); max-height: calc(100vh - 64px); overflow-y: auto; }
