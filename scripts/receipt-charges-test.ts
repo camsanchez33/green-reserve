@@ -118,7 +118,7 @@ async function main() {
     // The webhook echoes a refund the product issued (hold refunded at check-in): counted once.
     const b = await seed({ lateFeeTimingAtBooking: 'hold_at_cutoff', status: 'completed', paymentStatus: 'paid', roundPaymentIntentId: 'pi_round', cancellationFeeChargeId: 'pi_hold' });
     await prisma.bookingEvent.create({ data: { bookingId: b.id, courseId: b.courseId, type: 'fee_refunded', actorType: 'system', amountCents: 2000, stripeId: 're_hold_echo', metadata: { reason: 'hold_refunded_at_checkin' } } });
-    await prisma.paymentEvent.create({ data: { bookingId: b.id, kind: 'refund', amountCents: 2000, stripeId: 're_hold_echo', detail: 'Refund recorded from Stripe' } });
+    await prisma.paymentEvent.create({ data: { bookingId: b.id, kind: 'hold_refunded', amountCents: 2000, stripeId: 're_hold_echo', detail: 'Refund recorded from Stripe' } });
     const c = await receiptCharges(b.id);
     check('a webhook echo of the check-in hold refund is not subtracted twice', chargedNowCents(c) === 10300 && !c.some(x => x.label === 'Refunded to your card'), JSON.stringify(c));
   }

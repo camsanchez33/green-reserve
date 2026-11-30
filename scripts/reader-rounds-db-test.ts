@@ -159,6 +159,8 @@ async function cleanup() {
   tap('tmr_a');
   const dup = await roundReaderStatus(c.id, x.id, STAFF);
   ok('a card that goes through on a round cancelled meanwhile is refunded in full, GreenReserve’s fee with it', dup.ok && dup.value.status === 'refunded' && refunds.some(r => r.pi === xpi.id && r.appFee && r.amount === undefined && r.account === 'acct_a') && !(await get(x.id)).readerStartedAt, { dup, refunds });
+  const dupRows = await prisma.paymentEvent.findMany({ where: { bookingId: x.id } });
+  ok('…recorded as a duplicate_refunded row, never a round refund', dupRows.length === 1 && dupRows[0].kind === 'duplicate_refunded', dupRows);
   readers.get('tmr_a')!.action = null;
 
   // ── Already paid by card: never a second ──

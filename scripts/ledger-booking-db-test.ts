@@ -74,7 +74,8 @@ async function cleanup() {
   const before = refunds.length;
   const lost = await performCancellation(late.id, { type: 'golfer', id: null }, { notifySlotAlerts: false });
   const lb = await prisma.booking.findUniqueOrThrow({ where: { id: late.id } });
-  const ledger = await prisma.paymentEvent.findMany({ where: { bookingId: late.id, kind: 'refund' } });
+  // A late fee given back is a hold_refunded row, never a round refund.
+  const ledger = await prisma.paymentEvent.findMany({ where: { bookingId: late.id, kind: 'hold_refunded' } });
   ok('a late cancel beaten by a waived cancel mid-charge: refused', 'error' in lost && lost.status === 409, lost);
   ok('…its late fee is refunded, and the refund is on the ledger', refunds.length === before + 1 && ledger.length === 1, { refunds: refunds.length - before, ledger: ledger.length });
   ok('…and the booking says no fee kept', lb.status === 'cancelled' && !lb.cancellationFeeChargeId && lb.cancellationFeeTotal === 0, lb);

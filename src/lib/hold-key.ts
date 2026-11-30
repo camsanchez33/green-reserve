@@ -12,7 +12,7 @@ import { prisma } from './prisma';
 export async function holdChargeKey(bookingId: string, paymentMethodId: string): Promise<string> {
   const [moves, events] = await Promise.all([
     prisma.moneyMove.count({ where: { bookingId, what: 'hold', direction: 'out' } }),
-    prisma.paymentEvent.count({ where: { bookingId, kind: 'refund', detail: { startsWith: 'Cutoff hold refunded' } } }),
+    prisma.paymentEvent.count({ where: { bookingId, kind: { in: ['refund', 'hold_refunded'] }, detail: { startsWith: 'Cutoff hold refunded' } } }),
   ]);
   const back = moves + events;
   return `cancelfee-${bookingId}-${paymentMethodId}${back ? `-r${back}` : ''}`;

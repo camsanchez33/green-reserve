@@ -132,7 +132,7 @@ async function main() {
   const { NextRequest } = await import('next/server');
   const res = await POST(new NextRequest('http://localhost/api/stripe/webhook', { method: 'POST', body: evt, headers: { 'stripe-signature': sig } }));
   const recorded = await prisma.paymentEvent.findFirst({ where: { stripeId: 're_race_old' } });
-  check('a dashboard refund of a charge only its failed refund names is recorded on that booking', res.status === 200 && recorded?.bookingId === held.id && recorded?.kind === 'refund', JSON.stringify({ status: res.status, recorded }));
+  check('a dashboard refund of a charge only its failed refund names is recorded on that booking', res.status === 200 && recorded?.bookingId === held.id && recorded?.kind === 'hold_refunded', JSON.stringify({ status: res.status, recorded }));
   keys = (await urgentFindings()).map(f => f.key);
   check('…and clears its Problem', !keys.includes(`refundfail:${oldRf.id}`));
 
