@@ -2,8 +2,8 @@
 // AGREEMENT_SPEC AG-2 §1 — the "Sign" step. Used by onboarding (as its own
 // step) and by /dashboard/sign (legacy courses, and AG-3 re-acceptance).
 //
-// Each document sits in its own scrollable panel with the short version
-// above the full text; its checkbox is disabled until the panel has been
+// Each document sits in its own scrollable panel with its full text (LEGAL-PLAIN, Cam 2026-11-30: no
+// short version); its checkbox is disabled until the panel has been
 // scrolled to the bottom once (sent as `scrolledToEnd` — cheap evidence of
 // presentation). One button posts everything in one request.
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +13,7 @@ import { ADMIN_EMAIL } from '@/lib/contact';
 
 type DocDto = {
   document: 'operator_agreement' | 'brand_license' | 'accuracy_attestation';
-  version: string; title: string; effectiveAt: string; summary: string[]; html: string; hash: string;
+  version: string; title: string; effectiveAt: string; html: string; hash: string;
   signed: boolean; acceptedAt: string | null; acceptedVersion: string | null;
 };
 type SignDto = {
@@ -57,14 +57,6 @@ function DocPanel({ doc, legalName, checked, onCheck, scrolled, onScrolled, extr
       </div>
       {!doc.signed && (
         <>
-          {doc.summary.length > 0 && (
-            <div className="px-4 py-3 border-b border-line-soft">
-              <div className="text-[13px] font-semibold text-ink mb-1.5">The short version</div>
-              <ul className="space-y-1 text-[13px] text-ink-soft leading-relaxed">
-                {doc.summary.map((s, i) => <li key={i} className="flex gap-2"><span className="text-ink-faint" aria-hidden="true">—</span><span>{s}</span></li>)}
-              </ul>
-            </div>
-          )}
           <div
             ref={ref}
             onScroll={onScroll}

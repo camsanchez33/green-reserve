@@ -10,8 +10,8 @@ import { evidentiaryIp } from '@/lib/rate-limit';
 
 // AGREEMENT_SPEC AG-2 §1 — the signing step.
 //
-//   GET  → what to present: every signable document (title, version, short
-//          version, full HTML, hash), which are already on file, the legal
+//   GET  → what to present: every signable document (title, version, full
+//          HTML, hash), which are already on file, the legal
 //          name and signer prefills.
 //   POST → one request signs everything that is not yet current: validates
 //          name/title/legal name/scroll evidence/ticks, writes the rows in one
@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
       const st = status.documents.find(x => x.document === d.document);
       return {
         document: d.document, version: d.version, title: d.title, effectiveAt: d.effectiveAt,
-        summary: d.summary, html: d.html, hash: d.hash,
+        html: d.html, hash: d.hash,
         // The signing screen asks for every version that needs signing now —
         // a re-acceptance bump included, even while the older row still counts.
         signed: st ? !st.needsSigning : false, acceptedAt: st?.acceptedAt?.toISOString() ?? null, acceptedVersion: st?.acceptedVersion ?? null,
