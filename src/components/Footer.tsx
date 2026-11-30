@@ -46,8 +46,8 @@ export default function Footer() {
   if (wearsCourseLook(pathname)) return null;
 
   // Course-world pages (course page, member portal, golfer portal) get the
-  // minimal text-only "Powered by GreenReserve" footer — no marketing links,
-  // no logo image (white-label rule: this is the course's own page).
+  // minimal "Powered by" footer with the small one-colour wordmark (BRAND-2) — no
+  // marketing links and no golfer mark (white-label rule: this is the course's own page).
   if (isCourseWorld(pathname)) {
     return (
       <footer className="bg-paper border-t border-line">
