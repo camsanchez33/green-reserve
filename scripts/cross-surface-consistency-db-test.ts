@@ -138,7 +138,9 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
     const op = await prisma.courseOperator.create({ data: { name: `Op ${key}`, email: `${TAG}-op-${key}@test.local`, password: 'x' } });
     const c = await prisma.course.create({ data: {
       name: `${TAG} ${key === 'R' ? 'Real' : 'Test'}`, slug: `${TAG}-${key.toLowerCase()}`, operatorId: op.id, address: '1 Test Dr', city: 'T', state: 'NJ', zipCode: '07000', holes: 18,
-      liveStatus: 'live', active: true, timezone: tz, cancellationHours: 24, isTest: key === 'T',
+      // 72h, not 24h: tomorrow's tee times (up to ~48h away just after midnight) must always be inside the window, so
+      // the late cancel below is late at every hour of the day (24h made it fail from course midnight until 9am).
+      liveStatus: 'live', active: true, timezone: tz, cancellationHours: 72, isTest: key === 'T',
       stripeAccountId: `acct_${TAG}_${key}`, stripeAccountActive: true, firstWentLiveAt: new Date(Date.now() - 40 * 86400000),
       lateCancellationFeeCents: 2000, lateFeeTiming: 'late_cancel', publicAdvanceDays: 14,
     } as any });
