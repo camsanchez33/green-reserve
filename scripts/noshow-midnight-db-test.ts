@@ -330,6 +330,24 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
       readerCancels.includes('pi_reader_abandoned') && !a.readerStartedAt && !!a.noShowAt && JSON.stringify(totals(b.id)) === JSON.stringify({ course: 2500, gr: 300, round: 0 }), { r: a.readerStartedAt, ns: a.noShowAt, t: totals(b.id) });
   }
   {
+    // Follow-up (1): today's claim at a counter, 15 minutes old, is left alone — its day hasn't ended.
+    readerIntents.set('pi_reader_today', { status: 'requires_payment_method', amount: 10300 });
+    const b = await book(today, { golferName: 'Reader Today', readerStartedAt: new Date(Date.now() - 15 * 60_000), readerId: 'tmr_x', readerIntentId: 'pi_reader_today' }, { time: '00:04' });
+    await settleStaleRoundReaders(new Date());
+    const a = await fresh(b.id);
+    ok('a today-tee-date reader claim 15 minutes old is untouched (not cancelled, still claimed)', !readerCancels.includes('pi_reader_today') && !!a.readerStartedAt, { r: a.readerStartedAt });
+    await prisma.booking.update({ where: { id: b.id }, data: { readerStartedAt: null, readerIntentId: '', status: 'cancelled', cancelledAt: new Date() } });
+  }
+  {
+    // Follow-up (2): one claim failing never stops the rest.
+    const x = await book(yesterday, { golferName: 'Reader Err A', readerStartedAt: staleAt(), readerId: 'tmr_x', readerIntentId: 'pi_err_a' });
+    const y = await book(yesterday, { golferName: 'Reader Err B', readerStartedAt: staleAt(), readerId: 'tmr_x', readerIntentId: 'pi_err_b' });
+    const seen: string[] = [];
+    const settled = await settleStaleRoundReaders(new Date(), async (_c, id) => { seen.push(id); if (seen.length === 1) throw new Error('database went away'); });
+    ok('one claim’s error doesn’t stop the others: both tried, the rest settled', seen.includes(x.id) && seen.includes(y.id) && settled === seen.length - 1, { seen, settled });
+    await prisma.booking.updateMany({ where: { id: { in: [x.id, y.id] } }, data: { readerStartedAt: null, readerIntentId: '', status: 'cancelled', cancelledAt: new Date() } });
+  }
+  {
     // Re-review (a): staff flagged it and its day ended, but the group did pay on the reader.
     readerIntents.set('pi_reader_flagged', { status: 'succeeded', amount: 10300 });
     const b = await book(yesterday, { golferName: 'Reader Flagged', readerStartedAt: new Date(), readerId: 'tmr_x', readerIntentId: 'pi_reader_flagged', noShowAt: new Date(Date.now() - 3600_000) });

@@ -28,6 +28,7 @@ import { recordPaymentEvent } from './refund-booking';
 import type { EventActor } from './booking-events';
 import { noShowClosed, NO_SHOW_CLOSED_ERROR } from './no-show-fee';
 import { recordMove } from './money-ledger';
+import { todayIn } from './course-time';
 import { splitOffLateArrivals } from './split-booking-db';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
@@ -239,21 +240,32 @@ export const cancelRoundOnReader = (courseId: string, bookingId: string, actor: 
  * Re-review 2026-11-30 (NS-MIDNIGHT): the hourly cron settles every round reader claim left longer than
  * READER_STALE_MS from Stripe BEFORE it marks or charges no-shows — a payment that went through is recorded (the round
  * ends paid, never marked) and an unpaid one is cancelled and its claim released (then the no-show run treats the
- * round as open). Tee dates from the no-show charge's scan on. Never throws; returns how many it looked at.
+ * round as open). Only tee dates whose day has ENDED on the course's clock (a group at the counter today may still be
+ * tapping), from the no-show charge's scan on. One claim failing never stops the rest. Never throws; returns how many
+ * it settled. `settle` is for tests only.
  */
-export async function settleStaleRoundReaders(now: Date = new Date()): Promise<number> {
+export async function settleStaleRoundReaders(now: Date = new Date(), settle: typeof settleRoundReader = settleRoundReader): Promise<number> {
+  let stale: { id: string; courseId: string; teeTime: { date: string }; course: { timezone: string } }[] = [];
   try {
     const { noShowScanFrom } = await import('./no-show-fee');
-    const stale = await prisma.booking.findMany({
+    stale = await prisma.booking.findMany({
       where: { status: 'confirmed', readerStartedAt: { lt: new Date(now.getTime() - READER_STALE) }, teeTime: { date: { gte: noShowScanFrom(now) } } },
-      select: { id: true, courseId: true },
+      select: { id: true, courseId: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
     });
-    for (const b of stale) await settleRoundReader(b.courseId, b.id, { type: 'cron' });
-    return stale.length;
   } catch (err) {
     console.error(JSON.stringify({ ev: 'reader_round.settle_stale.fail', error: err instanceof Error ? err.message : String(err) }));
     return 0;
   }
+  let settled = 0;
+  for (const b of stale.filter(x => todayIn(x.course.timezone, now) > x.teeTime.date)) {
+    try {
+      await settle(b.courseId, b.id, { type: 'cron' });
+      settled++;
+    } catch (err) {
+      console.error(JSON.stringify({ ev: 'reader_round.settle_stale.fail', bookingId: b.id, error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+  return settled;
 }
 
 /** A claim left 10 minutes: stop the reader and settle it (called before anything else charges the round). */
