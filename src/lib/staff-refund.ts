@@ -87,11 +87,14 @@ export async function refundRound(courseId: string, bookingId: string, opts: { a
   // LEDGER-1: the course's share back; GreenReserve keeps its fee (refund_application_fee: false).
   await recordMove({ courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: 'staff', note: reason });
   // Two taps at once send the same idempotency key, so Stripe returns one refund twice: record it once.
-  if (await prisma.paymentEvent.findFirst({ where: { bookingId, kind: 'refund', stripeId: refund.id }, select: { id: true } })) {
-    return { ok: true, refundId: refund.id, amountCents, full, emailSent: false };
-  }
+  const seen = await prisma.paymentEvent.findFirst({ where: { bookingId, kind: 'refund', stripeId: refund.id }, select: { id: true, actor: true } });
+  const done = { ok: true as const, refundId: refund.id, amountCents, full, emailSent: false };
+  if (seen && seen.actor !== 'stripe') return done;
+  // The webhook recorded it first: this tap takes the row over (who and why; one tap only) and goes on to the
+  // status, the Timeline event and the email — none of which the webhook does.
+  if (seen && !(await prisma.paymentEvent.updateMany({ where: { id: seen.id, actor: 'stripe' }, data: { actor: 'operator', actorName: opts.actorName, detail: reason } })).count) return done;
   await prisma.$transaction([
-    prisma.paymentEvent.create({ data: { bookingId, kind: 'refund', amountCents, stripeId: refund.id, actor: 'operator', actorName: opts.actorName, detail: reason } }),
+    ...(seen ? [] : [prisma.paymentEvent.create({ data: { bookingId, kind: 'refund', amountCents, stripeId: refund.id, actor: 'operator', actorName: opts.actorName, detail: reason } })]),
     // The course's whole share back: the round is refunded (Money stops counting it as paid or owed).
     ...(full ? [prisma.booking.update({ where: { id: bookingId }, data: { paymentStatus: 'refunded' } })] : []),
   ]);

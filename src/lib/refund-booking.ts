@@ -119,10 +119,11 @@ export async function refundBooking(bookingId: string, opts: {
   const full = alreadyRefunded + amountCents >= charged;
   // LEDGER-1: GreenReserve's application fee comes back pro rata (refund_application_fee: true).
   await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: feeBackCents(refund.amount, charged, roundApplicationFeeCents(booking)), stripeId: refund.id, bookingId, actor: opts.actor === 'operator' ? 'staff' : 'admin', note: reason });
-  // The webhook may have recorded this refund id first — one row per refund (the status flip still happens).
+  // The webhook may have recorded this refund id first — one row per refund: it takes this refund's
+  // who and why (the webhook only knows "stripe"), and the status flip still happens.
   const seen = await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }).catch(() => null);
   await prisma.$transaction([
-    ...(seen ? [] : [prisma.paymentEvent.create({
+    ...(seen ? [prisma.paymentEvent.update({ where: { id: seen.id }, data: { actor: opts.actor, actorName: opts.actorName, detail: reason } })] : [prisma.paymentEvent.create({
       data: { bookingId, kind: 'refund', amountCents, stripeId: refund.id, actor: opts.actor, actorName: opts.actorName, detail: reason },
     })]),
     // paymentStatus only flips on a FULL refund; a partial one is still a paid round with money returned.

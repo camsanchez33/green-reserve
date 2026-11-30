@@ -32,6 +32,8 @@ import { refundBooking } from '../src/lib/refund-booking';
 import { refundRound } from '../src/lib/staff-refund';
 import { signAdminToken } from '../src/lib/admin-session';
 import { receiptCharges } from '../src/lib/receipt-charges';
+import { recordMove } from '../src/lib/money-ledger';
+import { recordPaymentEvent } from '../src/lib/refund-booking';
 
 const TAG = 'holdrefkind';
 let failed = 0;
@@ -118,6 +120,15 @@ async function cleanup() {
   // a: $103 refunded in full; b: $100 refunded; d: nothing refunded → collected = 0 + 3 + 103.
   ok('admin golfers: "collected" counts only round refunds ($106), not the hold refund', gj?.trust.lifetimeCollected === 106 && gj?.trust.refunded === 203, gj?.trust);
 
+  // A card-reader payment that went through on a round cancelled meanwhile, given back in full — written exactly as
+  // reader-rounds writes it: the charge in, the refund out (its GreenReserve fee back), and a duplicate_refunded row.
+  // Its fee ($4.50) is not the booking's own ($3), so only the ledger's figure nets it.
+  const x = await book('x');
+  await prisma.booking.update({ where: { id: x.id }, data: { status: 'cancelled', paymentStatus: 'card_on_file', roundPaymentIntentId: '', checkedInAt: null, cancelledAt: new Date(), cancellationFeeTotal: 0, cancellationFeeChargeId: '', cancellationFeeChargedAt: null } });
+  await recordMove({ courseId: c.id, what: 'round', direction: 'in', method: 'card_present', account: 'course', amountCents: 10300, platformFeeCents: 450, stripeId: `pi_${TAG}_dup_x`, bookingId: x.id, actor: 'staff', note: 'card reader, a second payment' });
+  await recordMove({ courseId: c.id, what: 'round', direction: 'out', method: 'card_present', account: 'course', amountCents: 10300, platformFeeCents: 450, stripeId: `re_${TAG}_dup_x`, bookingId: x.id, actor: 'system', note: 'card reader, a second payment given back' });
+  await recordPaymentEvent({ bookingId: x.id, kind: 'duplicate_refunded', amountCents: 10300, stripeId: `re_${TAG}_dup_x`, actor: 'system', detail: 'Card reader payment refunded — the round was already paid or cancelled' });
+
   // The transactions export: the hold refund is its own row, the course's money, no GreenReserve fee in it.
   const { GET: exportTx } = await import('../src/app/api/admin/transactions/export/route');
   const today = new Date().toISOString().slice(0, 10);
@@ -125,7 +136,12 @@ async function cleanup() {
   const dLines = csv.split('\n').filter(l => l.endsWith(`,${d.id}`)).map(l => l.split(','));
   const holdLines = dLines.filter(l => l[1] === 'late_cancellation_fee_refund');
   ok('export: one late_cancellation_fee_refund row at -20.00 with GreenReserve fee 0.00 and course net -20.00', holdLines.length === 1 && holdLines[0][8] === '-20.00' && holdLines[0][12] === '0.00' && holdLines[0][13] === '-20.00', dLines);
-  ok('export: no round refund row for the hold or the duplicate payment', !dLines.some(l => l[1] === 'refund'), dLines);
+  ok('export: no round refund row for the hold', !dLines.some(l => l[1] === 'refund'), dLines);
+  // …and the duplicate reader payment nets to nothing: its ledger charge row and its own refund row, fee from the ledger.
+  const xLines = csv.split('\n').filter(l => l.endsWith(`,${x.id}`)).map(l => l.split(','));
+  const sum = (i: number) => xLines.reduce((t, l) => t + Math.round(Number(l[i]) * 100), 0);
+  ok('export: a refunded duplicate reader payment is a charge row and a duplicate_payment_refund row that sum to 0.00 gross and 0.00 fee',
+    xLines.length === 2 && xLines.some(l => l[1] === 'round_charge' && l[8] === '103.00' && l[12] === '4.50') && xLines.some(l => l[1] === 'duplicate_payment_refund' && l[8] === '-103.00' && l[12] === '-4.50') && sum(8) === 0 && sum(12) === 0 && sum(13) === 0, xLines);
 
   // The receipt: a late fee kept on a cancel, refunded from the Stripe dashboard, is money back on the card.
   const f = await book('f');
@@ -136,11 +152,29 @@ async function cleanup() {
 
   // A round refund the webhook ledgered before refundBooking got Stripe's answer: one row, and the round reads refunded.
   const gb = await book('g');
+  await prisma.booking.update({ where: { id: gb.id }, data: { shopLockedAt: new Date() } });
   beforeReturn = async (id) => { await deliver('evt_round_g', gb.roundPaymentIntentId, id, 10300, 10300); };
   const gr = await refundBooking(gb.id, { reason: 'Rained off', actor: 'admin', actorName: 'tester' });
   const gRows = await prisma.paymentEvent.findMany({ where: { bookingId: gb.id } });
   ok('a round refund the webhook recorded first is recorded once', gr.ok && gRows.length === 1 && gRows[0].kind === 'refund' && gRows[0].stripeId === gr.refundId, gRows);
-  ok('…and the round still reads refunded', (await prisma.booking.findUniqueOrThrow({ where: { id: gb.id } })).paymentStatus === 'refunded');
+  const gAfter = await prisma.booking.findUniqueOrThrow({ where: { id: gb.id } });
+  ok('…and the round still reads refunded, its charge claim cleared', gAfter.paymentStatus === 'refunded' && gAfter.shopLockedAt === null, gAfter);
+  ok('…and the row says who refunded it and why, not just "stripe"', gRows[0]?.actor === 'admin' && gRows[0]?.actorName === 'tester' && gRows[0]?.detail === 'Rained off', gRows[0]);
+
+  // Staff refund the course's whole share while the webhook ledgers it first: still one row, taken over by staff,
+  // and the round still reads refunded, gets its Timeline event and its email.
+  const hb = await book('h');
+  beforeReturn = async (id) => { await deliver('evt_round_h', hb.roundPaymentIntentId, id, 10000, 10300); };
+  const errs: string[] = [];
+  const origErr = console.error;
+  console.error = (...a: unknown[]) => { errs.push(a.map(String).join(' ')); };
+  const hr = await refundRound(c.id, hb.id, { reason: 'Closed course', actorName: 'desk', actor: { type: 'staff', id: null } });
+  console.error = origErr;
+  const hRows = await prisma.paymentEvent.findMany({ where: { bookingId: hb.id } });
+  const hAfter = await prisma.booking.findUniqueOrThrow({ where: { id: hb.id } });
+  ok('staff refund the webhook recorded first: one refund row, now the desk\'s with its reason', hr.ok && hRows.length === 1 && hRows[0].kind === 'refund' && hRows[0].actor === 'operator' && hRows[0].actorName === 'desk' && hRows[0].detail === 'Closed course', { hr, hRows });
+  ok('…the round reads refunded and is on the Timeline', hAfter.paymentStatus === 'refunded' && !!(await prisma.bookingEvent.findFirst({ where: { bookingId: hb.id, type: 'round_refunded' } })), hAfter.paymentStatus);
+  ok('…and the golfer\'s email is sent (here it fails without a mail key, which shows it was tried)', errs.some(e => e.includes('staff_refund.email.fail') && e.includes(hb.id)), errs);
 
   // A refund of the round's own charge from the Stripe dashboard is still a 'refund', once.
   const e = await book('e');
