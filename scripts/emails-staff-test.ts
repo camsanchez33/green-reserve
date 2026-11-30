@@ -87,7 +87,7 @@ for (const c of cases) {
   for (const m of c.mustNot ?? []) if (all.includes(m)) problems.push(`should not say: ${m}`);
   if (/undefined|NaN|\[object/.test(all)) problems.push('undefined/NaN');
   if (EMOJI.test(all)) problems.push('emoji');
-  if (!c.plain && (!html.includes('alt="GreenReserve" width="203" height="24"') || !html.includes('/brand/email-wordmark-3x.png') || html.includes('email-logo-3x') || !html.includes('>greenreserve.app'))) problems.push('GreenReserve header wordmark (no golfer) / footer');
+  if (!c.plain && (!html.includes('alt="GreenReserve" width="210" height="24"') || !html.includes('/brand/email-wordmark-3x.png') || html.includes('email-logo-3x') || !html.includes('>greenreserve.app'))) problems.push('GreenReserve header wordmark (no golfer) / footer');
   if (!c.plain && /Powered by/.test(html)) problems.push('Powered by is for course emails only');
   if (c.plain && /<h1|alt="GreenReserve"/.test(html)) problems.push('plain email has no layout');
   if (/[\r\n]/.test(subject)) problems.push('subject');
@@ -101,7 +101,7 @@ let threw = '';
 try { S.outreachEmail({ subject: 'A free tee sheet for Maple Run', paragraphs: ['Hi Sam,'] }, ''); } catch (e) { threw = String((e as Error).message); }
 check('an outreach email with no postal address is refused before it is built', /postal address/.test(threw), threw);
 const o = S.outreachEmail({ subject: 'A free tee sheet for Maple Run', paragraphs: ['Hi Sam,', 'I’m Cam, the founder of GreenReserve.', 'Golfers pay $1.50 per player on each online booking, added to your price.'] }, '1 Main St, Albany, NY 12207');
-check('outreach: plain, signed by Cam, then the logo and "<address> · Reply “no thanks” to stop."', o.html.includes('Cam Sanchez<br>GreenReserve · admin@greenreserve.app') && o.html.includes('alt="GreenReserve" width="119" height="14"') && o.html.includes('1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.') && o.text.endsWith('--\n1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.\n'), o.text);
+check('outreach: plain, signed by Cam, then the logo and "<address> · Reply “no thanks” to stop."', o.html.includes('Cam Sanchez<br>GreenReserve · admin@greenreserve.app') && o.html.includes('alt="GreenReserve" width="122" height="14"') && o.html.includes('1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.') && o.text.endsWith('--\n1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.\n'), o.text);
 const src = readFileSync('src/lib/email.ts', 'utf8');
 const fn = (n: string) => { const i = src.indexOf(`export async function ${n}(`); const j = src.indexOf('\nexport ', i + 1); return src.slice(i, j < 0 ? undefined : j); };
 check('sendOutreachEmail builds with the configured address (so it throws while empty) and sends through getResend from admin@', fn('sendOutreachEmail').includes('outreachEmail(data, OUTREACH_POSTAL_ADDRESS)') && fn('sendOutreachEmail').includes('getResend().emails.send({ meta: { kind: \'outreach_email\'') && fn('sendOutreachEmail').includes("from: courseFrom(data.senderName || 'Cam Sanchez', ADMIN_EMAIL)"));

@@ -1,4 +1,4 @@
-// Brand assets (BRAND-2, Cam 2026-11-30): the one-colour lowercase "greenreserve" wordmark in Young Serif and the Solid golfer.
+// Brand assets (BRAND-2, Cam 2026-11-30): the one-colour "GreenReserve" wordmark (capital G and R, Cam 2026-11-30) in Young Serif and the Solid golfer.
 // Source guards on files. Pure. Run: npx tsx scripts/brand-test.ts
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
@@ -52,7 +52,7 @@ check('wordmark, golfer and lockup files are one colour each (the tab icon adds 
 check('cream files are cream and the others forest', oneColour.filter(f => /cream/.test(f)).every(f => hexOf(readFileSync(f, 'utf8'))[0] === CREAM) && oneColour.filter(f => !/cream/.test(f) && !f.endsWith('icon.svg')).every(f => hexOf(readFileSync(f, 'utf8'))[0] === FOREST));
 check('brand SVGs are outlines: no <text>, no font-family, no gradients', brandSvgs.every(f => !/<text|font-family|Gradient/i.test(readFileSync(f, 'utf8'))));
 check('the tab icon is the bold golfer, cream in a dark browser', /prefers-color-scheme:\s*dark/.test(readFileSync('src/app/icon.svg', 'utf8')) && readFileSync('src/app/icon.svg', 'utf8').includes(readFileSync('scripts/brand/golfer-bold.path', 'utf8').trim()));
-check('the wordmark is Young Serif and its licence ships with the font', existsSync('scripts/brand/YoungSerif-Regular.ttf') && /SIL OPEN FONT LICENSE/i.test(readFileSync('scripts/brand/OFL.txt', 'utf8')) && readFileSync('scripts/brand/build-brand.py', 'utf8').includes("TEXT = 'greenreserve'"));
+check('the wordmark is Young Serif and its licence ships with the font', existsSync('scripts/brand/YoungSerif-Regular.ttf') && /SIL OPEN FONT LICENSE/i.test(readFileSync('scripts/brand/OFL.txt', 'utf8')) && readFileSync('scripts/brand/build-brand.py', 'utf8').includes("TEXT = 'GreenReserve'"));
 
 // 4. Manifests point at icons that exist, with the sizes they claim.
 for (const m of ['public/dashboard.webmanifest', 'public/admin.webmanifest']) {

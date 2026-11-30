@@ -126,9 +126,9 @@ function colours(i: LetterInput): { bar: string; btn: string; btnInk: string } {
 const isMoneyRow = (label: string) => /^(Price|Paid|Total|Refund|Due|Amount|Charged)\b/i.test(label) && !/^(Paid with|Due by|Charged to)/i.test(label);
 const br = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
 
-/** The wordmark ("greenreserve", one colour, BRAND-2) as a PNG (email clients don't show SVG), at `h` px high. 813×96 source: 4x at the 24px header. Emails carry the words only, no golfer (Cam 2026-11-30). */
+/** The wordmark ("GreenReserve", one colour, BRAND-2) as a PNG (email clients don't show SVG), at `h` px high. 838×96 source: 4x at the 24px header. Emails carry the words only, no golfer (Cam 2026-11-30). */
 export function wordmarkImg(h: number): string {
-  const w = Math.round(h * 813 / 96);
+  const w = Math.round(h * 838 / 96);
   return `<img src="${emailSite()}/brand/email-wordmark-3x.png" alt="GreenReserve" width="${w}" height="${h}" style="display:inline-block;height:${h}px;width:${w}px;border:0;outline:none;text-decoration:none;vertical-align:middle">`;
 }
 

@@ -356,9 +356,9 @@ body {
 /* Cam 2026-11-05: a Finish-setting-up link outlines the field it lands on, for a moment. */
 .setup-flash { outline: 2px solid var(--color-warn); outline-offset: 4px; border-radius: 8px; transition: outline-color .6s; }
 
-/* BRAND-2 (Cam 2026-11-30): the wordmark alone ("greenreserve", Young Serif outlines) for every "Powered by" line. One colour,
+/* BRAND-2 (Cam 2026-11-30): the wordmark alone ("GreenReserve", Young Serif outlines) for every "Powered by" line. One colour,
    forest on light surfaces and cream on dark ones: a golfer page sets --g-wordmark with its look, the dashboard --op-wordmark
    with its theme. A mask so one SVG serves every surface; the span carries role="img" and the name. --wm-h is the ink height. */
-.gr-wm { display: inline-block; height: var(--wm-h, 11px); width: calc(var(--wm-h, 11px) * 8.47); vertical-align: -1px; flex: none;
+.gr-wm { display: inline-block; height: var(--wm-h, 11px); width: calc(var(--wm-h, 11px) * 8.73); vertical-align: -1px; flex: none;
   background-color: var(--g-wordmark, var(--op-wordmark, #173B2A));
   -webkit-mask: url(/brand/wordmark.svg) center / contain no-repeat; mask: url(/brand/wordmark.svg) center / contain no-repeat; }
