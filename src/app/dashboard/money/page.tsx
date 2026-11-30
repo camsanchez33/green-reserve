@@ -119,11 +119,12 @@ function RevenuePageInner() {
   const [course, setCourse] = useState<MoneyCourse>(EMPTY_COURSE);
   const [courseLoaded, setCourseLoaded] = useState(false);
   const [courseError, setCourseError] = useState('');
-  const loadCourse = useCallback(async () => {
+  // Fresh unless it is the page's first read (shared with the sidebar's): Retry and Stripe connected read anew.
+  const loadCourse = useCallback(async (fresh: boolean = true) => {
     setCourseError('');
     // SHELL-SPEED: shares the sidebar's read of the course when both ask on the same page load; a failed shared read
     // is asked again through dfetch, so the error wording is the same as before.
-    const shared = await sharedRead<Record<string, unknown>>('/api/operator/courses');
+    const shared = await sharedRead<Record<string, unknown>>('/api/operator/courses', { fresh });
     const r = shared.ok ? { ok: true as const, data: shared.data } : await dfetch<Record<string, unknown>>('/api/operator/courses');
     if (!r.ok) { setCourseError(r.error); setCourseLoaded(false); return; }
     const c = r.data ?? {};
@@ -135,7 +136,7 @@ function RevenuePageInner() {
     });
     setCourseLoaded(true);
   }, []);
-  useEffect(() => { loadCourse(); }, [loadCourse]);
+  useEffect(() => { loadCourse(false); }, [loadCourse]);
 
   const [openingStripe, setOpeningStripe] = useState(false);
   const [stripeError, setStripeError] = useState('');
@@ -158,7 +159,7 @@ function RevenuePageInner() {
             {canOpenStripe && <StripeSquare label="Open your Stripe dashboard (new tab)" onClick={openStripe} busy={openingStripe} />}
           </div>
           {stripeError && <LoadError message={stripeError} onRetry={openStripe} />}
-          {courseError && <LoadError message={`Couldn't load your course — ${courseError}`} onRetry={loadCourse} />}
+          {courseError && <LoadError message={`Couldn't load your course — ${courseError}`} onRetry={() => loadCourse(true)} />}
           {salesError && <LoadError message={`Couldn't load your revenue — ${salesError}`} onRetry={loadSales} />}
           {overviewError && <LoadError message={`Couldn't load what's owed — ${overviewError}`} onRetry={loadOverview} />}
           {payoutError && <LoadError message={`Couldn't load your payouts from Stripe — ${payoutError}`} onRetry={loadOverview} />}
@@ -202,7 +203,7 @@ function RevenuePageInner() {
                   capped={!dateFilter && (played?.length ?? 0) >= 1000} canRefund={access.can('money.refund_rounds')} onRefunded={refreshMoney} />
               ) : active === 'ledger' ? <LedgerTab range={range} rangeLabel={rangeLabel} />
               : active === 'payouts' ? (
-                <PayoutsTab data={payouts} error={payoutError} course={course} stripeParam={stripeParam} onConnected={() => { loadCourse(); loadOverview(); }} canConnect={!access.isStaff}
+                <PayoutsTab data={payouts} error={payoutError} course={course} stripeParam={stripeParam} onConnected={() => { loadCourse(true); loadOverview(); }} canConnect={!access.isStaff}
                   range={range} rangeLabel={rangeLabel} onOpenStripe={canOpenStripe ? openStripe : undefined} openingStripe={openingStripe} />
               ) : (
                 <CancellationsTab key={sp.get('q') ?? ''} bookings={cancelled} course={course} range={range} rangeLabel={rangeLabel} initialQuery={sp.get('q') ?? ''}

@@ -35,6 +35,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { RegisterClosedNotice } from '@/components/dashboard/RegisterClosedNotice';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { shopTree, matches, bySku, skuHits, stockOf, type FlatItem, type TreeItem } from '@/lib/shop-tree';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { ShopTilesSkeleton, ShopBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Item = FlatItem;
@@ -143,6 +144,7 @@ export default function ShopPage() {
   const [customs, setCustoms] = useState<Custom[]>([]);
   // DRAWER-1: the register sells only while it's open (null until known).
   const [regStatus, setRegStatus] = useState<'not_open' | 'open' | 'closed' | null>(null);
+  const [regReadFailed, setRegReadFailed] = useState(false); // the register's state couldn't be read (OpenRegister says why)
   // A sale refused because the register was closed meanwhile (another login closed out): read it again, so the
   // Open/Reopen card replaces the cart instead of every retry failing the same way.
   const [regKey, setRegKey] = useState(0);
@@ -508,9 +510,11 @@ export default function ShopPage() {
 
             {/* DRAWER-1 (Cam 2026-11-09: "shouldn't be able to start taking charges until the register is open"): until
                 it's open (or reopened after a close-out) the register shows only the opening — the server refuses sales too. */}
-            {view === 'register' && <div className="mt-5 space-y-3"><RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey} where="register" onStatus={setRegStatus} /></div>}
+            {view === 'register' && <div className="mt-5 space-y-3"><RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey} where="register" onStatus={setRegStatus} onLoadFailed={e => setRegReadFailed(!!e)} /></div>}
             {/* SHELL-SPEED: the register's grey outline until we know whether it is open. */}
-            {view === 'register' && regStatus === null && !loadError && <ShopBodySkeleton />}
+            {/* ...and the reason instead when it can't be known: the register's state or this login's access didn't load. */}
+            {access.failed && <div className="mt-4"><LoadError message="Access didn&apos;t load." onRetry={() => window.location.reload()} /></div>}
+            {view === 'register' && regStatus === null && !loadError && !regReadFailed && !access.failed && <ShopBodySkeleton />}
             {view === 'register' && regStatus === 'open' && (
             // Cam 2026-11-12 (approved Register): with nothing in the sale the items take the whole width; the sale opens
             // beside them on the first tap (and stays while it is being charged).

@@ -6,15 +6,40 @@
 //
 // Pages without the sidebar (sign-in, 2fa, password pages, verify, onboarding, sign, the printable starter sheet) are
 // left exactly as they were: shell-paths.ts is an allow list. src/middleware.ts still decides who is signed in.
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import OperatorSidebar from '@/components/OperatorSidebar';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
-import { ShellContext, type ShellApi } from '@/components/dashboard/shell-context';
+import { ShellContext, type ShellApi, type ShellRefresh, SHELL_REFRESH_EVENT, PATH_REFRESH_MS, FOCUS_REFRESH_MS } from '@/components/dashboard/shell-context';
 
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
-  const key = shellPathKey(usePathname());
+  const pathname = usePathname();
+  const key = shellPathKey(pathname);
   const api = useRef<ShellApi>({ alert: { current: null } }).current;
+
+  // The rail's re-reads (shell-context SHELL_REFRESH_EVENT): on a path change (all of it at most once a minute), and
+  // whenever the window comes back into focus or the tab is shown again.
+  const lastPath = useRef(pathname);
+  const lastAll = useRef(Date.now());
+  useEffect(() => {
+    const send = (detail: ShellRefresh) => window.dispatchEvent(new CustomEvent<ShellRefresh>(SHELL_REFRESH_EVENT, { detail }));
+    const was = lastPath.current; lastPath.current = pathname;
+    if (was === pathname) return;
+    const all = Date.now() - lastAll.current >= PATH_REFRESH_MS;
+    if (all) lastAll.current = Date.now();
+    send({ all, left: was });
+  }, [pathname]);
+  useEffect(() => {
+    let lastBack = 0;
+    const back = () => {
+      if (document.visibilityState === 'hidden' || Date.now() - lastBack < FOCUS_REFRESH_MS) return; // focus and "shown" come together
+      lastBack = Date.now(); lastAll.current = lastBack;
+      window.dispatchEvent(new CustomEvent<ShellRefresh>(SHELL_REFRESH_EVENT, { detail: { all: true, left: null } }));
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
+  }, []);
   if (!key) return <>{children}</>;
   return (
     <ShellContext.Provider value={api}>

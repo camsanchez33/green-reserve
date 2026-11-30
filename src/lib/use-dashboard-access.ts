@@ -8,6 +8,7 @@
 // the Money page used for its Payments tab).
 import { useEffect, useState } from 'react';
 import type { PermissionKey } from './staff-permissions';
+import { sharedRead } from '@/components/dashboard/shared-reads';
 
 export interface DashboardAccess {
   loaded: boolean;
@@ -23,8 +24,9 @@ let pending: Promise<Raw | null> | null = null;
 
 function load(): Promise<Raw | null> {
   if (!pending) {
-    pending = fetch('/api/operator/my-courses')
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    // SHELL-SPEED (Cam 2026-11-30): the same request as the dashboard sidebar's course list, sent once between them.
+    pending = sharedRead<{ isStaff?: boolean; permissions?: PermissionKey[] }>('/api/operator/my-courses')
+      .then(r => (r.ok && r.data ? r.data : Promise.reject(new Error(String(r.status))))) // an unreadable body is a failure, never "owner"
       .then(d => ({ isStaff: !!d?.isStaff, permissions: Array.isArray(d?.permissions) ? d.permissions : [] }))
       .catch(() => { pending = null; return null; });
   }

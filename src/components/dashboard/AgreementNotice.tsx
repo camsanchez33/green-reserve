@@ -1,7 +1,7 @@
 'use client';
 // AGREEMENT_SPEC AG-3 §3 — the re-acceptance banner and, after the deadline,
-// the modal. Rendered inside the authenticated dashboard shell
-// (OperatorSidebar) on every page except /dashboard/sign itself. A 428 from
+// the modal. Rendered by OperatorSidebar, which the dashboard layout draws once (components/dashboard/DashboardShell)
+// on the pages with the sidebar; /dashboard/sign has no sidebar, so it never shows there. A 428 from
 // any configuration write (lib/dashboard-fetch) also opens the modal.
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -9,6 +9,7 @@ import { StatusDot } from '@/components/ui/StatusDot';
 
 import SignAgreements from '@/components/dashboard/SignAgreements';
 import { sharedRead } from '@/components/dashboard/shared-reads';
+import { useShellRefresh } from '@/components/dashboard/shell-context';
 
 type Reaccept = { version: string; effectiveAt: string; reacceptBy: string; title: string; changeSummary: string; overdue: boolean; daysLeft: number };
 
@@ -21,18 +22,25 @@ export default function AgreementNotice() {
   const [re, setRe] = useState<Reaccept | null>(null);
   const [modal, setModal] = useState(false);
 
+  // SHELL-SPEED review fix: the notice lives in the persistent shell, so it reads the status again when the shell
+  // says (window back, a minute of moving between pages) and right after leaving the sign page. The first read is
+  // shared with the tee sheet's; re-reads are fresh.
+  const [tick, setTick] = useState(0);
+  useShellRefresh(({ all, left }) => { if (all || left === '/dashboard/sign') setTick(n => n + 1); });
   useEffect(() => {
     let alive = true;
-    // SHELL-SPEED: shared with the tee sheet's own read of the same status (one request, not two).
-    sharedRead<{ reaccept?: Reaccept | null }>('/api/operator/sign?status=1').then(({ data: d }) => {
-      if (!alive) return;
+    sharedRead<{ reaccept?: Reaccept | null }>('/api/operator/sign?status=1', { fresh: tick > 0 }).then(({ ok, data: d }) => {
+      if (!alive || !ok) return; // the banner is a nudge; a failed read changes nothing
       const r = d?.reaccept as Reaccept | null | undefined;
       setRe(r ?? null);
       if (r?.overdue) setModal(true);
-    }).catch(() => { /* the banner is a nudge; a failed read shows nothing */ });
+    });
+    return () => { alive = false; };
+  }, [tick]);
+  useEffect(() => {
     const open = () => setModal(true);
     window.addEventListener(AGREEMENT_REQUIRED_EVENT, open);
-    return () => { alive = false; window.removeEventListener(AGREEMENT_REQUIRED_EVENT, open); };
+    return () => window.removeEventListener(AGREEMENT_REQUIRED_EVENT, open);
   }, []);
 
   if (!re || pathname === '/dashboard/sign') return null;

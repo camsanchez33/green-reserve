@@ -21,3 +21,24 @@ export function useCourseAlertClick(fn: (() => void) | undefined) {
     return () => { if (shell.alert.current === run) shell.alert.current = null; };
   }, [shell, has]);
 }
+
+// Review fix (SHELL-SPEED): the rail no longer remounts on every tap, so what it shows would never be read again in a
+// long session. DashboardShell sends this signal; the rail, the announcement bar and the agreement notice re-read
+// (fresh) on it. `all`: the window came back (focus / tab shown) or the path changed and a minute has passed since the
+// last full re-read. `left`: the path just left, for re-reads a page's own work calls for (Support → unread count,
+// Settings → the course's name and colour, Sign → the agreement status).
+export const SHELL_REFRESH_EVENT = 'gr:shell-refresh';
+export type ShellRefresh = { all: boolean; left: string | null };
+export const PATH_REFRESH_MS = 60_000;
+export const FOCUS_REFRESH_MS = 5_000;
+
+/** Run `fn` on each shell refresh signal. */
+export function useShellRefresh(fn: (r: ShellRefresh) => void) {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    const on = (e: Event) => latest.current((e as CustomEvent<ShellRefresh>).detail);
+    window.addEventListener(SHELL_REFRESH_EVENT, on);
+    return () => window.removeEventListener(SHELL_REFRESH_EVENT, on);
+  }, []);
+}

@@ -17,7 +17,7 @@ import OperatorSearch from '@/components/dashboard/OperatorSearch';
 import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import InstallApp from '@/components/pwa/InstallApp';
 import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
-import { ShellContext } from '@/components/dashboard/shell-context';
+import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
 
 export type OperatorNavKey =
@@ -92,38 +92,40 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   const seesMessages = access.loaded && access.can('messages.use');
   // SHELL-SPEED: the sidebar no longer remounts on every tap, so the two things a page changes are read again when
   // you leave that page: the unread count after Support, the course's name, colour and logo after Settings.
-  const [leftSupport, setLeftSupport] = useState(0);
-  const [leftSettings, setLeftSettings] = useState(0);
-  const lastPath = useRef(pathname);
-  useEffect(() => {
-    const was = lastPath.current; lastPath.current = pathname;
-    if (was === pathname) return;
-    if (was?.startsWith('/dashboard/support')) setLeftSupport(n => n + 1);
-    if (was?.startsWith('/dashboard/settings')) setLeftSettings(n => n + 1);
-  }, [pathname]);
+  // (Review fix) Since it stays mounted, it re-reads on the shell's refresh signal (DashboardShell): everything when
+  // the window comes back or a minute has passed, plus the unread count after Support and the course's name, colour
+  // and logo after Settings. Re-reads are fresh, never an answer from before. A course switched in another tab shows.
+  const [unreadTick, setUnreadTick] = useState(0);
+  const [courseTick, setCourseTick] = useState(0);
+  useShellRefresh(({ all, left }) => {
+    if (all || left?.startsWith('/dashboard/support')) setUnreadTick(n => n + 1);
+    if (all || left?.startsWith('/dashboard/settings')) setCourseTick(n => n + 1);
+  });
   useEffect(() => {
     if (!seesMessages) return;
-    fetch('/api/operator/messages?unreadCount=1')
+    let live = true;
+    fetch('/api/operator/messages?unreadCount=1', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : { count: 0 })
-      .then(d => setUnreadMessages(d.count ?? 0))
+      .then(d => { if (live) setUnreadMessages(d.count ?? 0); })
       .catch(() => {});
-  }, [seesMessages, leftSupport]);
+    return () => { live = false; };
+  }, [seesMessages, unreadTick]);
   useEffect(() => {
-    // Shared with the page reading the same course at the same moment (the tee sheet, Revenue).
-    sharedRead<{ id: string; name?: string; type?: string; brandColor?: string; establishedYear?: number | null; slug?: string; logoUrl?: string }>('/api/operator/courses')
+    let live = true;
+    // The first read is shared with the page reading the same course at the same moment (the tee sheet, Revenue).
+    sharedRead<{ id: string; name?: string; type?: string; brandColor?: string; establishedYear?: number | null; slug?: string; logoUrl?: string }>('/api/operator/courses', { fresh: courseTick > 0 })
       .then(({ data: c }) => {
-        if (!c) return;
+        if (!live || !c) return;
         const next = { id: c.id, name: c.name || '', type: c.type || 'public', brandColor: c.brandColor || '#173B2A', establishedYear: c.establishedYear ?? null, slug: c.slug || '', logoUrl: c.logoUrl || '' };
         saveIdentity(next); setIdentity(next);
       });
-  }, [leftSettings]);
-  useEffect(() => {
     // Only ever returns >1 row for multi-course operators — staff and
     // single-course operators get back a one-item (or empty) list and the
     // switcher stays hidden, same as today.
-    sharedRead<{ courses?: MyCourse[] }>('/api/operator/my-courses')
-      .then(({ data: d }) => { if (d?.courses) setMyCourses(d.courses); });
-  }, []);
+    sharedRead<{ courses?: MyCourse[] }>('/api/operator/my-courses', { fresh: courseTick > 0 })
+      .then(({ data: d }) => { if (live && d?.courses) setMyCourses(d.courses); });
+    return () => { live = false; };
+  }, [courseTick]);
 
   async function switchCourse(courseId: string) {
     if (switchingCourse || courseId === identity.id) return;

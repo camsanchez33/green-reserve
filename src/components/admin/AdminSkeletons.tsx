@@ -12,6 +12,7 @@ import g from '@/app/admin/admin-glass.module.css';
 import cs from '@/app/admin/courses/courses.module.css';
 import AdminSidebar, { type AdminNavKey } from '@/components/admin/AdminSidebar';
 import { SkLine, Skeleton } from '@/components/ui/Skeleton';
+import { isAdminAuthPath } from '@/lib/admin-session-context';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 type W = number | string;
@@ -149,7 +150,6 @@ function GolfersCardSkeleton() {
 
 /* ── The route's loading state ── */
 
-const AUTH = ['/admin/login', '/admin/forgot-password', '/admin/set-password'];
 const KEYS: Record<string, AdminNavKey> = {
   bookings: 'bookings', problems: 'problems', goals: 'goals', inquiries: 'outreach', onboarding: 'inquiries', courses: 'courses',
   groups: 'groups', employees: 'employees', announcements: 'announcements', messages: 'support', profile: 'profile', revenue: 'revenue',
@@ -165,7 +165,7 @@ const FilterBox = ({ w }: { w: number }) => <SkLine w={w} h={38} />;
 /** The admin page that is opening: its rail (lit at once), its title and the whole page's silhouette. */
 export function AdminRouteSkeleton() {
   const path = (usePathname() || '/admin').replace(/\/+$/, '');
-  if (AUTH.some(a => path === a || path.startsWith(a + '/'))) return null;
+  if (isAdminAuthPath(path)) return null; // the sign-in pages: no rail
   const parts = path.split('/').slice(2);
   const key: AdminNavKey = parts.length ? (KEYS[parts[0]] ?? 'overview') : 'overview';
   const detail = parts.length > 1;
