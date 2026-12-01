@@ -157,13 +157,12 @@ export default function ShopItemsForGroup({ bookingId, lines, shopFeeCents, shop
             <p className="text-xs text-ink-soft">No items yet — add them in Settings → Pro shop.</p>
           )}
           {catalog && catalog.length > 0 && (<>
-            <div className={big ? 'relative flex items-center' : 'flex items-center gap-2'}>
-              {/* The full screen's search: a magnifier, no placeholder words (design rules). */}
-              {big && <svg aria-hidden="true" viewBox="0 0 16 16" className="absolute left-3.5 w-4 h-4 text-ink-muted" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="7" cy="7" r="4.75" /><path d="M10.5 10.5 14 14" strokeLinecap="round" /></svg>}
+            <div className="flex items-center gap-2">
+              {/* The full screen's search: no icon and no placeholder words (design rules); its name is its label. */}
               <input id={`shop-find-${bookingId}`} aria-label="Find or scan" value={q} onChange={e => setQ(e.target.value)} placeholder={big ? undefined : 'Find or scan'}
                 onKeyDown={e => { if (e.key !== 'Enter') return; const exact = shown.find(i => (i.sku || '').toLowerCase() === term) ?? (shown.length === 1 ? shown[0] : undefined); if (exact) { e.preventDefault(); add(exact.id); setQ(''); } }}
                 className={big
-                  ? 'w-full h-12 bg-white border border-line rounded-[10px] pl-10 pr-3 text-[15px] text-ink focus:border-pine/40 focus:ring-2 focus:ring-pine/10 outline-none'
+                  ? 'w-full h-12 bg-white border border-line rounded-[10px] px-3 text-[15px] text-ink focus:border-pine/40 focus:ring-2 focus:ring-pine/10 outline-none'
                   : 'flex-1 min-w-0 bg-white border border-line rounded-md px-2.5 py-1.5 text-[13px] text-ink placeholder-ink-faint focus:border-pine/40 focus:ring-2 focus:ring-pine/10 outline-none'} />
               {!big && <button type="button" onClick={() => { setPicking(false); setQ(''); setError(''); }} className="text-[13px] font-medium text-ink-soft hover:text-ink px-1">Done</button>}
             </div>

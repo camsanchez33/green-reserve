@@ -1,7 +1,7 @@
 'use client';
 import { onCourse } from '@/lib/on-course';
 import { CheckoutExtras } from '@/components/dashboard/CheckoutExtras';
-import { CheckoutScreen, CheckoutStage, BigStepper, CashKeypad, ReceiptChoices, TenderTile, TenderText, PAY_BTN, QUIET_BTN, tileCls } from '@/components/dashboard/CheckoutScreen';
+import { CheckoutScreen, CheckoutStage, FINISH_TITLE, BigStepper, CashKeypad, ReceiptChoices, TenderTile, TenderText, PAY_BTN, QUIET_BTN, tileCls } from '@/components/dashboard/CheckoutScreen';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { timeSpots, livePlayers as livePlayersOf } from '@/lib/day-fill';
 import { roundName } from '@/lib/tee-rounds';
@@ -208,6 +208,11 @@ function DashboardPageInner() {
   const [splitOpen, setSplitOpen] = useState(false);
   const [readerPick, setReaderPick] = useState('');
   const [receiptPick, setReceiptPick] = useState('');
+  // On account's charge_account in flight (ChargeToAccount's own busy, lifted): Exit and Esc wait for it too.
+  const [accountBusy, setAccountBusy] = useState(false);
+  // "Both" on the finish screen: its two sends name both on one line, and the tiles stay locked between them.
+  const receiptBoth = useRef(false);
+  const [bothBusy, setBothBusy] = useState(false);
   useEffect(() => { setTender(''); setSplitOpen(false); setReceiptPick(''); }, [flow?.id]);
   // The payment screen closes with the time's card.
   useEffect(() => { setFlow(null); setMoreFor(null); }, [panelId]);
@@ -218,7 +223,7 @@ function DashboardPageInner() {
   useEffect(() => { try { const v = localStorage.getItem('gr_sheet_view'); if (v === 'list' || v === 'calendar' || v === 'grid') setSheetViewState(v); else if (window.matchMedia('(max-width: 767px)').matches) setSheetViewState('list'); } catch {} }, []);
   const setSheetView = (v: SheetView) => { setSheetViewState(v); try { localStorage.setItem('gr_sheet_view', v); } catch {} };
   // DASH-D: the till's result — the group just checked in, shown at the top of its time's card.
-  const [justDone, setJustDone] = useState<{ bookingId: string; name: string; players: number; how: string } | null>(null);
+  const [justDone, setJustDone] = useState<{ bookingId: string; name: string; players: number; how: string; account?: boolean } | null>(null);
   // RECEIPT-1 (Cam 2026-11-08): the receipt the golfer wants — print, text or email; '' = not asked yet.
   const [receiptFor, setReceiptFor] = useState<{ via: 'sms' | 'email'; to: string } | null>(null);
   const [receiptDone, setReceiptDone] = useState('');
@@ -241,7 +246,7 @@ function DashboardPageInner() {
     setReceiptFor(null);
     // CHECKOUT-FS "Both": the email then the text, each its own send with its own rules; the line names both.
     const sent = `${via === 'sms' ? 'texted' : 'emailed'} to ${r.data.sentTo ?? ''}`.trim();
-    setReceiptDone(d => d.startsWith('Receipt ') ? `${d} and ${sent}` : `Receipt ${sent}`);
+    setReceiptDone(d => receiptBoth.current && d.startsWith('Receipt ') ? `${d} and ${sent}` : `Receipt ${sent}`);
     return true;
   }
   useEffect(() => { setJustDone(null); }, [panelId]);
@@ -940,7 +945,7 @@ function DashboardPageInner() {
   useEffect(() => {
     // Esc closes the panel — not while a dialog opened from it is on top.
     if (!panelId || moveTarget || walkInSlot || cardModalBooking) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[data-checkout-screen]')) setPanelId(null); };
+    const esc = (e: KeyboardEvent) => { if (e.defaultPrevented) return; if (e.key === 'Escape' && !document.querySelector('[data-checkout-screen]')) setPanelId(null); };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [panelId, moveTarget, walkInSlot, cardModalBooking]);
@@ -1078,7 +1083,7 @@ function DashboardPageInner() {
           // CHECKOUT-FS: the full screen's own state — paid (its finish screen takes over), a payment or send in flight
           // (Exit and Esc wait), the card amount when a card tender is picked, cash short, and the reader to send to.
           const finished = justDone?.bookingId === b.id;
-          const payBusy = checkingInId === b.id || rowBusy === b.id || readerBusy || (onReader?.bookingId === b.id && onReader.state === 'waiting');
+          const payBusy = checkingInId === b.id || rowBusy === b.id || readerBusy || accountBusy || (onReader?.bookingId === b.id && onReader.state === 'waiting');
           const cardTender = tender === 'saved' || tender === 'typed' || tender === 'reader';
           const cashShort = givenCents > 0 && givenCents < cashDue;
           const restNote = restSplit ? `The other ${rest} ${rest === 1 ? 'stays' : 'stay'} booked.` : `The other ${rest} won’t be charged.`;
@@ -1086,7 +1091,13 @@ function DashboardPageInner() {
           const hereLabel = `How many of ${b.golferName}'s group are here`;
           const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
           const cashNote = garbled ? 'Check the amount' : cashShort ? `Short ${usd(cashDue - givenCents)}` : '';
-          const readerChoice = readers.some(x => x.id === readerPick) ? readerPick : (readers.find(x => x.id === lastReader()) ?? readers[0])?.id ?? '';
+          // Several readers and none remembered: staff pick one (Send stays off until they do); one reader is the one.
+          // On account puts the WHOLE group on the member's account (charge_account sends no headcount; lib/counter-pay
+          // accountDueCents: the round, an online booking's unpaid GreenReserve fee, shop items and tax). Display only.
+          const accountTender = tender === 'account' && canAccount;
+          const dueFor = accountTender ? b.players : herePlayers;
+          const dueNow = accountTender ? b.totalAmount + (b.shopTotalCents ?? 0) + (b.shopTaxCents ?? 0) : cardTender ? cardDue : cashDue;
+          const readerChoice = readers.some(x => x.id === readerPick) ? readerPick : (readers.find(x => x.id === lastReader()) ?? (readers.length === 1 ? readers[0] : undefined))?.id ?? '';
           return (
             <div onClick={e => e.stopPropagation()}>
               {!inFlow && canCheckIn && (
@@ -1152,7 +1163,7 @@ function DashboardPageInner() {
                           {seesDue && (
                             <div className="flex items-baseline justify-between border-t border-line px-4 py-3">
                               <span className="text-[15px] font-semibold text-ink">Total</span>
-                              <span className="font-serif text-[32px] leading-none text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</span>
+                              <span className="text-[28px] leading-none font-semibold text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</span>
                             </div>
                           )}
                         </div>
@@ -1190,10 +1201,10 @@ function DashboardPageInner() {
                         )}
                         <div className="rounded-[10px] bg-white border border-line px-4 py-4">
                           <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-[15px] text-ink">Due now<span className="text-ink-muted"> · {herePlayers} player{herePlayers === 1 ? '' : 's'}</span></span>
-                            {seesDue && <b className="font-serif text-[40px] leading-none font-semibold text-ink tabular-nums">${((cardTender ? cardDue : cashDue) / 100).toFixed(2)}</b>}
+                            <span className="text-[15px] text-ink">Due now<span className="text-ink-muted"> · {dueFor} player{dueFor === 1 ? '' : 's'}</span></span>
+                            {seesDue && <b className="text-[36px] leading-none font-semibold text-ink tabular-nums">{usd(dueNow)}</b>}
                           </div>
-                          {seesDue && cardDue !== cashDue && !cardTender && <p className="mt-2 text-[13px] text-ink-muted tabular-nums">{usd(cardDue)} with booking fee</p>}
+                          {seesDue && cardDue !== cashDue && !cardTender && !accountTender && <p className="mt-2 text-[13px] text-ink-muted tabular-nums">{usd(cardDue)} with booking fee</p>}
                         </div>
 
                         <p className="text-[13px] font-semibold text-ink-muted">How are they paying?</p>
@@ -1216,7 +1227,7 @@ function DashboardPageInner() {
                         {splitOpen && b.players > 1 && (
                           <div className="rounded-[10px] bg-white border border-line px-4 py-4 flex flex-col items-center gap-3 text-center">
                             <p className="text-[14px] text-ink">How many are paying now?</p>
-                            <BigStepper value={herePlayers} of={b.players} label={hereLabel} onChange={n => setHere(h => ({ ...h, [b.id]: n }))} />
+                            <BigStepper value={herePlayers} of={b.players} label={hereLabel} disabled={payBusy} onChange={n => setHere(h => ({ ...h, [b.id]: n }))} />
                             {rest > 0 && <p className={'text-[13.5px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restNote}</p>}
                           </div>
                         )}
@@ -1233,7 +1244,7 @@ function DashboardPageInner() {
                             </div>
                             <div className="flex items-baseline justify-between gap-3 text-[15px]">
                               <span className="text-ink-muted">Change</span>
-                              <span className={'tabular-nums font-semibold ' + (garbled || cashShort ? 'text-bad' : givenCents > cashDue ? 'text-ok' : 'text-ink-muted')} aria-live="polite">
+                              <span className={'tabular-nums font-semibold ' + (garbled || cashShort ? 'text-bad' : givenCents > cashDue ? 'text-ink' : 'text-ink-muted')} aria-live="polite">
                                 {cashNote || (givenCents > cashDue ? usd(givenCents - cashDue) : givenCents === cashDue ? usd(0) : 'Exact')}
                               </span>
                             </div>
@@ -1249,8 +1260,8 @@ function DashboardPageInner() {
                           <p className="text-[14px] text-ink-soft">{tender === 'text' ? b.golferPhone : b.golferEmail}</p>
                         )}
                         {tender === 'account' && canAccount && (
-                          <ChargeToAccount booking={b} startOpen className={tileCls(false)}
-                            onDone={async (msg, note) => { if (note) toast(note, 'warn'); toast(msg, 'ok'); setJustDone({ bookingId: b.id, name: b.golferName, players: b.players, how: msg.split(' — ')[0] }); await loadTimes(selectedDate, true); }} />
+                          <ChargeToAccount booking={b} startOpen onBusy={setAccountBusy} className={tileCls(false)}
+                            onDone={async (msg, note) => { if (note) toast(note, 'warn'); toast(msg, 'ok'); setJustDone({ bookingId: b.id, name: b.golferName, players: b.players, how: msg.split(' — ')[0], account: true }); await loadTimes(selectedDate, true); }} />
                         )}
 
                         {tender === 'reader' && canReader && readers.length > 1 && onReader?.bookingId !== b.id && (
@@ -1295,7 +1306,7 @@ function DashboardPageInner() {
                           ) : tender === 'saved' && cardOk && !noCard && !b.checkInFailReason ? (
                             <button type="button" disabled={checkingInId === b.id} onClick={() => checkInBooking(b, cardDue)} className={PAY_BTN}>{checkingInId === b.id ? 'Charging…' : `Charge card on file${seesDue ? ` · ${usd(cardDue)}` : ''}`}</button>
                           ) : tender === 'typed' && cardOk ? (
-                            <button type="button" onClick={() => openCardModal(b, b.checkInFailReason ?? '')} className={PAY_BTN}>{`Enter the card${seesDue ? ` · ${usd(cardDue)}` : ''}`}</button>
+                            <button type="button" disabled={payBusy} onClick={() => openCardModal(b, b.checkInFailReason ?? '')} className={PAY_BTN}>{`Enter the card${seesDue ? ` · ${usd(cardDue)}` : ''}`}</button>
                           ) : tender === 'reader' && canReader ? (
                             <button type="button" disabled={readerBusy || !readerChoice} onClick={() => roundToReader(b, readerChoice, herePlayers)} className={PAY_BTN}>{readerBusy ? 'Sending…' : `Send ${seesDue ? `${usd(cardDue)} ` : ''}to the reader`}</button>
                           ) : tender === 'text' && canTextLink ? (
@@ -1877,17 +1888,17 @@ function DashboardPageInner() {
         return (
           <CheckoutScreen time={tt ? fmtTime(tt.time) : ''} meta={`${fmtDate(selectedDate)}${tt ? ` · ${roundName(tt)}` : ''}`}
             who={<b className="font-semibold text-ink">{justDone.name}</b>}
-            step={0} busy={receiptBusy} blocked={receiptAsk} onExit={() => setFlow(null)}>
-            <CheckoutStage title="Checked in and paid" hint={<span className="inline-flex items-baseline gap-2"><StatusDot status="ok" />{justDone.name} · {justDone.players} checked in · {justDone.how}</span>}
-              footer={<button type="button" disabled={receiptBusy} onClick={() => setFlow(null)} className={PAY_BTN + ' sm:max-w-[420px]'}>Done</button>}>
+            step={0} busy={receiptBusy || bothBusy} blocked={receiptAsk} onExit={() => setFlow(null)}>
+            <CheckoutStage title={FINISH_TITLE[justDone.account ? 'account' : 'paid']} hint={<span className="inline-flex items-baseline gap-2"><StatusDot status="ok" />{justDone.name} · {justDone.players} checked in · {justDone.how}</span>}
+              footer={<button type="button" disabled={receiptBusy || bothBusy} onClick={() => setFlow(null)} className={PAY_BTN + ' sm:max-w-[420px]'}>Done</button>}>
               {access.can('sheet.checkin') && (
-                <ReceiptChoices busy={receiptBusy} picked={receiptPick} canBoth={!!g?.hasPhone && hasEmail} ask={receiptFor} done={receiptDone}
+                <ReceiptChoices busy={receiptBusy || bothBusy} picked={receiptPick} canBoth={!!g?.hasPhone && hasEmail} ask={receiptFor} done={receiptDone}
                   onAsk={to => receiptFor && setReceiptFor({ ...receiptFor, to })} onSend={() => receiptFor && sendReceipt(id, receiptFor.via, receiptFor.to)}
                   onPick={async k => {
-                    setReceiptPick(k); setReceiptFor(null);
+                    setReceiptPick(k); setReceiptFor(null); receiptBoth.current = k === 'both';
                     if (k === 'text') { if (g?.hasPhone) sendReceipt(id, 'sms'); else setReceiptFor({ via: 'sms', to: '' }); }
                     else if (k === 'email') { if (hasEmail) sendReceipt(id, 'email'); else setReceiptFor({ via: 'email', to: '' }); }
-                    else if (k === 'both') { await sendReceipt(id, 'email'); await sendReceipt(id, 'sms'); }
+                    else if (k === 'both') { setBothBusy(true); try { await sendReceipt(id, 'email'); await sendReceipt(id, 'sms'); } finally { setBothBusy(false); } }
                     else if (k === 'print') sendReceipt(id, 'print');
                     else setReceiptDone('No receipt');
                   }} />

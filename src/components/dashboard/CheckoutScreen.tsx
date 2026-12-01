@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 export const CHECKOUT_STEPS = ['Who’s here', 'Add-ons', 'Pay'] as const;
+/** The finish screen's title: paid, or put on a member's account (not paid yet — settled with their statement). */
+export const FINISH_TITLE = { paid: 'Checked in and paid', account: 'Checked in · on account' } as const;
 
 /** The big pay button: the brand green in both looks (ui-kit-v4 primary), full width. */
 export const PAY_BTN = 'w-full min-h-[64px] px-5 rounded-[10px] bg-pine hover:bg-pine-hover text-white text-[18px] font-semibold disabled:opacity-50';
@@ -63,17 +65,17 @@ export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, c
       className="h-full fixed inset-0 z-[45] flex flex-col bg-page text-ink outline-none">
       <div className="shrink-0 flex items-center gap-4 px-4 sm:px-6 py-3 border-b border-line bg-white">
         <div className="min-w-0">
-          <p className="font-serif text-[26px] sm:text-[30px] leading-none text-ink tabular-nums">{time}</p>
+          <p className="text-[22px] sm:text-[26px] leading-none font-semibold text-ink tabular-nums">{time}</p>
           <p className="mt-1 text-[13px] text-ink-muted truncate">{meta}</p>
         </div>
         <div className="hidden sm:block min-w-0 text-[14px] text-ink-soft truncate">{who}</div>
         {step > 0 && (
-          <ol className="ml-auto hidden md:flex items-center gap-1.5 text-[13px]" aria-label="Steps">
+          <ol className="ml-auto hidden md:flex items-center gap-4 text-[13px]" aria-label="Steps">
             {CHECKOUT_STEPS.map((l, i) => {
               const n = i + 1;
               return (
                 <li key={l} aria-current={n === step ? 'step' : undefined}
-                  className={'px-2.5 py-1 rounded-full border ' + (n === step ? 'border-ink text-ink font-semibold' : n < step ? 'border-line text-ink-soft' : 'border-line text-ink-muted')}>
+                  className={n === step ? 'text-ink font-semibold' : 'text-ink-muted'}>
                   {n}. {l}
                 </li>
               );
@@ -130,13 +132,13 @@ export function TenderTile({ k, on, disabled, onClick }: { k: TenderKey; on: boo
 }
 
 /** The big centred − n of m + stepper. */
-export function BigStepper({ value, of, label, onChange }: { value: number; of: number; label: string; onChange: (n: number) => void }) {
+export function BigStepper({ value, of, label, onChange, disabled: off = false }: { value: number; of: number; label: string; onChange: (n: number) => void; disabled?: boolean }) {
   const btn = 'w-16 h-16 sm:w-20 sm:h-20 rounded-[10px] text-[30px] text-ink hover:bg-ink/10 active:scale-[.94] transition-transform duration-[120ms] disabled:opacity-35';
   return (
     <div className="flex items-center gap-2 rounded-[10px] bg-white border border-line p-1.5" role="group" aria-label={label}>
-      <button type="button" aria-label="One fewer" disabled={value <= 1} onClick={() => onChange(Math.max(1, value - 1))} className={btn}>−</button>
+      <button type="button" aria-label="One fewer" disabled={off || value <= 1} onClick={() => onChange(Math.max(1, value - 1))} className={btn}>−</button>
       <span className="min-w-[8rem] text-center tabular-nums text-ink text-[17px]" aria-live="polite"><b className="text-[44px] font-semibold leading-none">{value}</b> <span className="text-ink-muted">of {of}</span></span>
-      <button type="button" aria-label="One more" disabled={value >= of} onClick={() => onChange(Math.min(of, value + 1))} className={btn}>+</button>
+      <button type="button" aria-label="One more" disabled={off || value >= of} onClick={() => onChange(Math.min(of, value + 1))} className={btn}>+</button>
     </div>
   );
 }
