@@ -234,7 +234,7 @@ export function SoldPaid({ s, onDrawer }: { s: Sales; onDrawer?: boolean }) {
         <h3 className="text-[15px] font-semibold text-ink mb-1.5">How it was paid</h3>
         {paidTotal > 0 && (
           <div role="img" aria-label={how.map(h => `${h.label} ${usd(h.cents)}`).join(', ')} className="flex h-2 rounded-[4px] overflow-hidden gap-0.5 mt-1.5 mb-2.5">
-            {how.map((h, i) => <span key={h.label} className={i === 0 ? 'bg-ink' : 'bg-ink/25'} style={{ width: `${(h.cents / paidTotal) * 100}%`, opacity: i === 1 ? 0.75 : undefined }} />)}
+            {how.map((h, i) => <span key={h.label} className={i === 0 ? 'bg-ink' : 'bg-ink/25'} style={{ width: `${(Math.max(0, h.cents) / paidTotal) * 100}%`, opacity: i === 1 ? 0.75 : undefined }} />)}
           </div>
         )}
         {how.map((h, i) => <Kv key={h.label} first={i === 0} label={h.label} note={h.note} pct={pct(h.cents, paidTotal)} value={usd2(h.cents)} />)}

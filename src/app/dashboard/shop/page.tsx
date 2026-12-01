@@ -454,6 +454,13 @@ export default function ShopPage() {
       if (!r.ok) setError(r.error);
     });
   }, [access.loaded, canCash]);
+  // REGISTER-FIX (2026-12-01): the sales list hides Void on a cash sale once the register is closed (the server refuses
+  // it after a close-out) — so it reads the register's state too, not only the Register tab.
+  const canSellShop = access.can('shop.sell');
+  useEffect(() => {
+    if (view !== 'sales' || !access.loaded || !canSellShop) return;
+    dfetch<{ status: 'not_open' | 'open' | 'closed' }>('/api/operator/register-open').then(r => { if (r.ok) setRegStatus(r.data.status); });
+  }, [view, access.loaded, canSellShop]);
   useEffect(() => { if (access.loaded && !canCash) setPay(p => (p === 'cash' ? (readers.length ? 'reader' : 'sms') : p)); }, [access.loaded, canCash, readers.length]);
   useEffect(() => { if (pay === 'reader' && !readers.length) setPay(canCash ? 'cash' : 'sms'); }, [pay, readers.length, canCash]);
   const readerName = (id: string) => readers.find(x => x.id === id)?.label ?? 'the card reader';
@@ -922,7 +929,7 @@ export default function ShopPage() {
                 {isPaid(s) && <button type="button" onClick={() => { setReceipt(receipt?.id === s.id ? null : { id: s.id, via: s.customerEmail || !s.customerPhone ? 'email' : 'sms', to: s.customerEmail || s.customerPhone }); setRefund(null); setError(''); }} disabled={!!busy} className={BTN + 'bg-pine hover:bg-pine-hover text-white'}>Receipt</button>}
                 {isPaid(s) && (canRefund || (canReturn && s.lines.some(l => !l.round && l.quantity > l.returnedQty))) && left > 0 && <button type="button" onClick={() => { setRefund(refund?.id === s.id ? null : { id: s.id, amount: (left / 100).toFixed(2), reason: '', restock: false, confirm: false }); setReceipt(null); setError(''); }} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>Refund</button>}
                 {/* Dead end 23: a cash sale rung up by mistake, the same day (the server also checks the close-out). */}
-                {(s.status === 'paid_cash' || s.status === 'paid_account') && !s.roundsCents && s.refundedCents === 0 && paidToday(s.paidAt) && <button type="button" onClick={() => act(s, 'void_cash')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>}
+                {(s.status === 'paid_account' || (s.status === 'paid_cash' && regStatus === 'open')) && !s.roundsCents && s.refundedCents === 0 && paidToday(s.paidAt) && <button type="button" onClick={() => act(s, 'void_cash')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>}
                 {s.status === 'open' && (
                   <>
                     {s.link

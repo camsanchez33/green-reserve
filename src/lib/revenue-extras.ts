@@ -181,7 +181,8 @@ export type AllSegments = {
   /** RANGE-1: the part of segments.rangeCents that rode a round (the rest was rung up at the register). Reports that
    *  counted round buckets with tee times and register buckets with the pro shop keep doing so with it. */
   rangeOnRoundsCents: number;
-  /** How the money in was paid; sums to grossCents. */
+  /** How it was paid, net: money in by method less what went back the same way (refunds, a voided cash sale's cash
+   *  handed back). Sums to netCents (REGISTER-FIX 2026-12-01: a voided cash sale was counted as cash in). */
   paid: { onlineCents: number; readerCents: number; cashCents: number; otherCents: number };
   /** Money in over the same length of time just before. */
   beforeGrossCents: number;
@@ -229,11 +230,13 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
   for (const r of rows) {
     if (r.day < range.from || r.day > range.to) continue;
     const v = r.amountCents - r.platformFeeCents;
+    // How it was paid nets money back out the same way it went in (a refund, or a voided cash sale's cash handed back).
+    const signed = r.direction === 'out' ? -v : v;
+    if (r.method === 'card') paid.onlineCents += signed; else if (r.method === 'card_present') paid.readerCents += signed; else if (r.method === 'cash') paid.cashCents += signed; else paid.otherCents += signed;
     if (r.direction === 'out') { refunds += v; continue; }
     gross += v;
     for (const [k, c] of Object.entries(r.split) as [keyof SegmentSplit, number][]) seg[k] += c;
     if (r.what === 'round') rangeOnRounds += r.split.rangeCents ?? 0;
-    if (r.method === 'card') paid.onlineCents += v; else if (r.method === 'card_present') paid.readerCents += v; else if (r.method === 'cash') paid.cashCents += v; else paid.otherCents += v;
     series.set(keyOf(r.day), (series.get(keyOf(r.day)) ?? 0) + v);
     if (r.day < today) dow[dowOf(r.day)].cents += v;
     const h = Math.floor(r.minute / 60);

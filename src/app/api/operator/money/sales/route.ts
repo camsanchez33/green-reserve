@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { todayIn, clockIn, addDaysStr, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 import { computeAnalytics, previousRange, type Range } from '@/lib/analytics';
-import { recentCloses } from '@/lib/register-close';
+import { lastDayClose } from '@/lib/register-close';
 import { todayVsAverage, fnbCents, howPaid, segmentsOf, allSegments } from '@/lib/revenue-extras';
 
 // DENSE-2 (Cam 2026-10-27, after Toast's Sales Summary and Stripe's Today): Money's
@@ -11,8 +11,8 @@ import { todayVsAverage, fnbCents, howPaid, segmentsOf, allSegments } from '@/li
 // definitions as Analytics, Home and the tee sheet strip, so no two pages disagree:
 // collected course share by day, weekday and hour, what it was for, how it was paid,
 // and the period before for the change. Today runs against the same weekday last
-// week, hour by hour. The cash drawer is the course's latest register count
-// (lib/register-close.ts), for logins that can close out. Read-only, the session's course only, money.payments.
+// week, hour by hour. The cash drawer is the course's latest close-out DAY — the sum of that day's register sessions,
+// each session's latest count (lib/register-close.ts lastDayClose) — for logins that can close out. Read-only, the session's course only, money.payments.
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 400;
 
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     computeAnalytics(session.courseId, { from: today, to: today }),
     computeAnalytics(session.courseId, { from: lastWeek, to: lastWeek }),
     // The drawer count is the close-out's (shop.close) — money.payments alone doesn't widen who sees it.
-    can(session, 'shop.close') ? recentCloses(session.courseId, 1) : Promise.resolve([]),
+    can(session, 'shop.close') ? lastDayClose(session.courseId) : Promise.resolve(null),
   ]);
   const r = a.revenue;
   // Revenue page (Cam 2026-11-15): today against the 30-day average by time of day, the segments with
@@ -76,6 +76,6 @@ export async function GET(req: NextRequest) {
     paid: { cardCents: r.cardCents, counterCents: r.counterCents, accountCents: r.accountCents, outstandingCents: r.notPaidCents, outstandingGroups: r.notPaidBookings },
     todayByHour: day.revenue.byHour, lastWeekByHour: dayBefore.revenue.byHour,
     todayCollectedCents: day.revenue.collectedCents, lastWeekCollectedCents: dayBefore.revenue.collectedCents,
-    drawer: closes[0] ?? null,
+    drawer: closes,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

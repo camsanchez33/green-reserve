@@ -68,17 +68,17 @@ async function cleanup() {
   ok('paid at the counter on the tee sheet: the two groups, less the booking fee, a partial party for who showed — not the round the register already rang up', v.counterRounds.count === 2 && v.counterRounds.cents === 10000 + 5000, v.counterRounds);
   ok('cash refunds come off', v.cashRefunds.count === 1 && v.cashRefunds.cents === 2500);
   ok('cash taken = sales + counter − refunds', v.cashTakenCents === 17500 + 15000 - 2500, v.cashTakenCents);
-  ok('card is reference only: the card sale and the round by card', v.card.shopCents === 4000 && v.card.roundsCents === 10300 && v.card.cents === 14300, v.card);
+  ok('card is reference only: the card sale and the round by card', v.card.shopCents === 4000 && v.card.roundsCents === 10300 && v.card.cents === 14300 && v.card.onlineCents === 14300 && v.card.counterCents === 0, v.card);
   ok('another day and another course are left out', !(v.cashSales.cents % 7777 === 0 && v.cashSales.cents > 0) && v.cashSales.count === 2);
 
   // Count the drawer.
-  ok('the counted cash is required', !(await closeDay(c.id, { openingFloatCents: 10000 }, 't')).ok);
-  ok('amounts must be whole cents, not negative', !(await closeDay(c.id, { openingFloatCents: -1, countedCashCents: 0 }, 't')).ok && !(await closeDay(c.id, { openingFloatCents: 0, countedCashCents: 1.5 }, 't')).ok);
+  ok('the counted cash is required', !(await closeDay(c.id, { openingFloatCents: 10000 }, 't', { mayCloseUnopened: true })).ok);
+  ok('amounts must be whole cents, not negative', !(await closeDay(c.id, { openingFloatCents: -1, countedCashCents: 0 }, 't', { mayCloseUnopened: true })).ok && !(await closeDay(c.id, { openingFloatCents: 0, countedCashCents: 1.5 }, 't', { mayCloseUnopened: true })).ok);
   // Revamp 3 dead end 24: any of the last 14 days — never a day still to come, never older.
   ok('any of the last two weeks, never the future', (await daySummary(c.id, addDaysStr(today, -13))).ok && !(await daySummary(c.id, addDaysStr(today, -14))).ok && !(await daySummary(c.id, addDaysStr(today, 1))).ok);
-  const first = await closeDay(c.id, { openingFloatCents: 10000, countedCashCents: 10000 + 30000 - 500, note: 'gave $5 too much change' }, 'desk@t.local');
+  const first = await closeDay(c.id, { openingFloatCents: 10000, countedCashCents: 10000 + 30000 - 500, note: 'gave $5 too much change' }, 'desk@t.local', { mayCloseUnopened: true });
   ok('closed: expected = float + cash taken; $5 short', first.ok && first.value.expectedCashCents === 40000 && first.value.differenceCents === -500 && first.value.day === today && first.value.closedBy === 'desk@t.local', first);
-  const again = await closeDay(c.id, { openingFloatCents: 10000, countedCashCents: 40000 }, 'manager@t.local');
+  const again = await closeDay(c.id, { openingFloatCents: 10000, countedCashCents: 40000, closes: 1 }, 'manager@t.local', { mayCloseUnopened: true });
   const recent = await recentCloses(c.id);
   ok('a recount adds a count — the latest first, the first kept', again.ok && again.value.differenceCents === 0 && recent.length === 2 && recent[0].id === (again.ok ? again.value.id : '') && recent[1].differenceCents === -500);
   ok('another course sees none of these counts', (await recentCloses(other.id)).length === 0);

@@ -31,7 +31,8 @@ ok('21: the dues link never reports a send that did not happen (no Stripe, no em
 
 // 24. Close-out.
 const close = src('src/components/dashboard/RegisterClose.tsx');
-ok('24: a blind count — figures show only once the day is counted', close.includes('const revealed = !!summary && (dayCloses.length > 0 || saved?.day === summary.day)') && close.includes('{revealed && ('));
+// REGISTER-FIX (2026-12-01): revealed per register session, and the server withholds the figures until then.
+ok('24: a blind count — figures show only once the session is counted', close.includes('const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined;') && close.includes('{revealed && ('));
 ok('24: starting cash carries over from the last close-out', close.includes('setFloat(f => f || (last.openingFloatCents / 100).toFixed(2))'));
 
 // 26. Every page reachable on a phone.

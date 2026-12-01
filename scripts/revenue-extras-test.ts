@@ -75,7 +75,8 @@ ok('the total adds up', hp.totalCents === 8500);
   ], { from: '2026-11-09', to: '2026-11-15' }, '2026-11-15', 4200);
   ok('Revenue is money in, the course’s part; refunds their own line; net after', A.grossCents === 5000 + 1000 + 2000 + 700 && A.refundsCents === 500 && A.netCents === A.grossCents - 500, A);
   const segSum = Object.values(A.segments).reduce((x, y) => x + y, 0), paidSum = Object.values(A.paid).reduce((x, y) => x + y, 0);
-  ok('what was sold and how it was paid both add up to Revenue', segSum === A.grossCents && paidSum === A.grossCents, [A.segments, A.paid]);
+  // REGISTER-FIX (2026-12-01): how it was paid nets what went back the same way (the $5 card refund), so it adds up to Net.
+  ok('what was sold adds up to Revenue; how it was paid, net of refunds, adds up to Net', segSum === A.grossCents && paidSum === A.netCents && A.paid.onlineCents === 5000 - 500, [A.segments, A.paid]);
   ok('…by segment, dues included', A.segments.teeCents === 4000 && A.segments.cartCents === 1000 && A.segments.fnbCents === 1000 && A.segments.shopCents === 2000 && A.segments.duesCents === 700);
   ok('a week by day, money in, oldest first', A.bucket === 'day' && A.series.length === 7 && A.series[0].cents === 6000 && A.series[1].cents === 2000, A.series);
   ok('by weekday leaves today out', A.byDow[0].days === 0 && A.byDow[0].cents === 0 && A.byDow[1].days === 1 && A.byDow[1].cents === 6000, A.byDow);

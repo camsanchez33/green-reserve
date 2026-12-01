@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveDashboardSession, requirePermission } from '@/lib/session';
-import { daySummary, closeDay, recentCloses, drawerBase } from '@/lib/register-close';
+import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
+import { daySummary, closeDay, recentCloses, drawerBase, blindSummary, sessionCloses } from '@/lib/register-close';
 import { registerOpenFor } from '@/lib/register-open';
 
 // POS-3 R4: the end-of-day close-out. Seeing the day's money and counting the
 // drawer is "Close out the register" (shop.close). The course is always the session's.
+// REGISTER-FIX (2026-12-01): the count is blind on the server. Until the register session that stands on the day
+// (each opening or reopen) has a count, nothing that says what the drawer should hold is sent: the day's cash
+// figures, the cash payments and what earlier close-outs that day counted. Revenue (money.payments) is its own view.
+// A day nobody opened is closed out only by a login with shop.open_fix (the owner gives it).
 
 async function gate() {
   const session = await resolveDashboardSession();
@@ -24,14 +28,30 @@ export async function GET(req: NextRequest) {
   const opened = await registerOpenFor(g.session.courseId, s.value.day);
   // DRAWER-1: the drawer this close-out counts against (a reopened session counts only what came in since).
   const base = await drawerBase(g.session.courseId, s.value.day);
-  return NextResponse.json({ summary: s.value, recent: await recentCloses(g.session.courseId), opened: opened.ok ? opened.value.current : null, status: opened.ok ? opened.value.status : null, base });
+  const revealed = base.sessionCloses > 0;
+  const [recent, session] = await Promise.all([recentCloses(g.session.courseId), revealed ? sessionCloses(g.session.courseId, s.value.day, base.openSeq) : Promise.resolve([])]);
+  return NextResponse.json({
+    summary: revealed ? s.value : blindSummary(s.value),
+    revealed,
+    recent,
+    // This session's counts, newest first (only once it has one: the count is blind until then).
+    session,
+    opened: opened.ok ? opened.value.current : null, status: opened.ok ? opened.value.status : null,
+    base: { floatCents: base.floatCents, takenBaseCents: revealed ? base.takenBaseCents : null, opened: base.opened, sessionCloses: base.sessionCloses },
+    canCloseUnopened: can(g.session, 'shop.open_fix'),
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {
   const g = await gate();
   if ('res' in g) return g.res;
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
-  const r = await closeDay(g.session.courseId, { day: body.day, openingFloatCents: body.openingFloatCents, countedCashCents: body.countedCashCents, leaveInCents: body.leaveInCents, note: body.note }, g.session.email);
+  const r = await closeDay(
+    g.session.courseId,
+    { day: body.day, openingFloatCents: body.openingFloatCents, countedCashCents: body.countedCashCents, leaveInCents: body.leaveInCents, note: body.note, closes: body.closes },
+    g.session.email,
+    { mayCloseUnopened: can(g.session, 'shop.open_fix') },
+  );
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json({ close: r.value });
 }
