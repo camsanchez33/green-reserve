@@ -9,6 +9,7 @@ import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { holdsAtCutoff, bookingWindowHours } from '@/lib/cancel-policy';
 import { markNoShow, dueAutoNoShows, chargeNoShow, dueNoShowCharges, dueDayEndNoShows } from '@/lib/no-show-fee';
 import { sendNoShowHeadsUps } from '@/lib/no-show-heads-up';
+import { emailNoShowCharge } from '@/lib/no-show-charged-email';
 import { settleStaleRoundReaders } from '@/lib/reader-rounds';
 import { cutoffWarningDue, checkInEmailDue, teeDateWindow, FEE_DATES, CHECKIN_DATES } from '@/lib/cron-windows';
 import { sendCancellationWarningEmail } from '@/lib/email';
@@ -62,7 +63,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   if (denied) return denied;
 
   const now = new Date();
-  const results = { warnings: 0, charged: 0, checkIns: 0, autoNoShows: 0, dayEndNoShows: 0, noShowCharges: 0, failed: 0 };
+  const results = { warnings: 0, charged: 0, checkIns: 0, autoNoShows: 0, dayEndNoShows: 0, noShowCharges: 0, noShowEmails: 0, failed: 0 };
 
   // ─── 1 & 2: Fee-policy bookings (card on file, fee > 0) ─────────────────────
   const feeBookings = await prisma.booking.findMany({
@@ -200,10 +201,13 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // A mark only flags the booking. Once the course's local date has passed the
   // tee date, every booking still flagged and never checked in is charged —
   // so a late group checked in before midnight is never charged at all.
+  // NS-CHARGED-EMAIL (Cam 2026-12-01): once the charge has gone through, the golfer gets one email with the total
+  // (lib/no-show-charged-email: only when money was taken, once per mark, never throws, so it never touches the charge).
   for (const id of await dueNoShowCharges(now)) {
     try {
-      await chargeNoShow(id);
+      const charged = await chargeNoShow(id);
       results.noShowCharges++;
+      if ((await emailNoShowCharge(id, charged)) === 'sent') results.noShowEmails++;
     } catch (err) {
       console.error(`No-show charge failed for booking ${id}:`, err);
       results.failed++;

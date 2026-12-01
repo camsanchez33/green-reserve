@@ -64,6 +64,8 @@ const cases: Case[] = [
     line: 'Your 11:40 AM tee time is cancelled.', must: ['What you paid has been refunded to your card.', 'The course is closed for frost.'] },
   { name: 'cancelled (fee kept)', e: G.cancellationEmail({ courseName: course.name, date: sat, time: '11:40', players: 4, bookingId: 'b1', feeCharged: true, feeAmount: 2500 }, course),
     line: 'Your 11:40 AM tee time is cancelled.', must: ['The $25.00 cancellation fee you were charged is non-refundable'] },
+  { name: 'no-show charged (NS-CHARGED-EMAIL, Cam 2026-12-01)', e: G.noShowChargedEmail({ courseName: course.name, date: sat, time: '11:40', totalCents: 2800, policyLines: ['Cancel any time before your tee time at no charge.', 'If you don’t show, a $10 per player no-show fee is charged to your card.'] }, course),
+    line: 'Your 11:40 AM tee time at Maple Run Golf Course on Sat, Nov 21 was marked a no-show.', must: ['Charged $28.00 for a no-show: Sat, Nov 21 at 11:40 AM – Maple Run Golf Course', 'Your card was charged $28.00.', 'Total charged: $28.00', 'CANCELLATION POLICY', 'If you don’t show, a $10 per player no-show fee is charged to your card.', 'For anything about this charge, call Maple Run Golf Course at (555) 010-2000.'], mustNot: ['processing', 'surcharge', 'convenience', 'booking fee', 'refund'] },
   { name: 'late-cancel hold charged', e: G.cancellationFeeChargedEmail({ courseName: course.name, date: sat, time: '11:40', feeAmount: 2500, bookingId: 'b1', checkInToken: tok }, course),
     line: 'Your card was charged $25.00 to hold your tee time.', button: 'Pay', must: ['use the button below on the day of your round', '/checkin/b1?token=tok123'] },
   { name: 'pay link (check-in is open)', e: G.payLinkEmail({ courseName: course.name, date: sat, time: '11:40', bookingId: 'b1', checkInToken: tok, players: 4, totalCents: 27000 }, course),
@@ -149,7 +151,7 @@ for (const c of cases) {
 // ---------- The senders ----------
 const src = readFileSync('src/lib/email.ts', 'utf8');
 const fn = (n: string) => { const i = src.indexOf(`export async function ${n}(`); const j = src.indexOf('\nexport ', i + 1); return src.slice(i, j < 0 ? undefined : j); };
-const GOLFER = ['sendBookingConfirmation', 'sendBookingModifiedEmail', 'sendReminderEmail', 'sendCancellationWarningEmail', 'sendCancellationEmail', 'sendCancellationFeeChargedEmail',
+const GOLFER = ['sendBookingConfirmation', 'sendBookingModifiedEmail', 'sendReminderEmail', 'sendCancellationWarningEmail', 'sendCancellationEmail', 'sendCancellationFeeChargedEmail', 'sendNoShowChargedEmail',
   'sendCheckInAvailableEmail', 'sendFrostDelayEmail', 'sendCourseNoticeEmail', 'sendRoundReceiptLinkEmail', 'sendCheckInReceiptEmail', 'sendRefundEmail', 'sendTeeTimeAlertEmail',
   'sendAlertConfirmEmail', 'sendMemberInviteEmail', 'sendMemberMagicLink', 'sendMemberLoginCode', 'sendMembershipPaymentLinkEmail', 'sendMembershipReceiptEmail', 'sendAutoRenewOnEmail',
   'sendAutoRenewReminderEmail', 'sendAutoRenewDeclinedEmail', 'sendAutoRenewOffEmail', 'sendStatementEmail', 'sendStatementDeclinedEmail', 'sendStatementPaidEmail',

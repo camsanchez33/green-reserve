@@ -9,7 +9,7 @@ import { courseFrom, type EmailCourse } from './email-layout';
 import { BOOKING_ACCENT_COLOURS, bookingLookOf } from './booking-look';
 import {
   bookingConfirmationEmail, bookingModifiedEmail, reminderEmail, cancellationWarningEmail, cancellationEmail,
-  cancellationFeeChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
+  cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
   refundEmail, teeTimeAlertEmail, alertConfirmEmail, memberInviteEmail, memberMagicLinkEmail, memberLoginCodeEmail,
   duesPayLinkEmail, duesReceiptEmail, autoRenewOnEmail, autoRenewReminderEmail, autoRenewDeclinedEmail, autoRenewOffEmail,
   statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail,
@@ -210,6 +210,15 @@ export async function sendCancellationFeeChargedEmail(data: {
 }) {
   const ctx = await emailCourse({ bookingId: data.bookingId }, data.courseName);
   await getResend().emails.send({ meta: { kind: 'cancellation_fee_charged_email', bookingId: data.bookingId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.golferEmail, ...mail(cancellationFeeChargedEmail(data, ctx.course)) });
+}
+
+// NS-CHARGED-EMAIL (Cam 2026-12-01): the midnight no-show charge went through — the total, the policy, the course.
+// Sent by lib/no-show-charged-email (claimed once per mark there), from the hourly cron after chargeNoShow().
+export async function sendNoShowChargedEmail(data: {
+  golferEmail: string; courseName: string; date: string; time: string; totalCents: number; policyLines: string[]; bookingId: string;
+}) {
+  const ctx = await emailCourse({ bookingId: data.bookingId }, data.courseName);
+  await getResend().emails.send({ meta: { kind: 'noshow_charged_email', bookingId: data.bookingId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.golferEmail, ...mail(noShowChargedEmail(data, ctx.course)) });
 }
 
 // Sent ~1 hour before the free-cancellation window closes for bookings that

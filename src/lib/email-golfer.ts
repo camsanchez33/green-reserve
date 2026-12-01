@@ -9,6 +9,7 @@
 // Not in the body any more (Cam's approval): the cancellation policy (it lives on the booking
 // details page; golfers agreed to it when they booked), "Questions?" lines, Privacy/Terms,
 // emojis, itemised breakdowns the receipt page already shows.
+// One exception, Cam 2026-12-01 (NS-CHARGED-EMAIL): the no-show charged email shows the policy (describePolicy()).
 //
 // Pure: each builder takes the data and the course (looked up by the sender in lib/email.ts)
 // and returns { subject, html, text }. scripts/emails-golfer-test.ts renders every one.
@@ -162,6 +163,28 @@ export function cancellationFeeChargedEmail(d: FeeChargedData, course: EmailCour
     rows: [...roundRows(d), { label: 'Charged', value: usd(d.feeAmount) }],
     button: l.pay ? { label: 'Pay', url: l.pay } : undefined,
     small: l.hasToken ? { label: 'Change or cancel booking', url: l.manage } : undefined,
+  });
+}
+
+export type NoShowChargedData = { courseName: string; date: string; time: string; totalCents: number; policyLines: string[] };
+/**
+ * NS-CHARGED-EMAIL (Cam 2026-12-01: "make it simple and direct and make it so they can see the cancellation policy
+ * and just have it show the total amount that was charged unless legally you have to break it down"): sent once,
+ * after the midnight no-show charge went through (lib/no-show-charged-email). The total is the one figure the card
+ * was charged in that run; no parts are named. The policy is describePolicy()'s lines, word for word, passed in.
+ * Promises nothing about what happens next (staff can undo a no-show; the email does not say so).
+ */
+export function noShowChargedEmail(d: NoShowChargedData, course: EmailCourse): BuiltEmail {
+  const total = usd(d.totalCents);
+  const phone = (course.phone ?? '').trim();
+  return built(`Charged ${total} for a no-show: ${emailDate(d.date)} at ${emailTime(d.time)} – ${d.courseName}`, {
+    ...from(course),
+    preheader: `Your card was charged ${total}.`,
+    line: `Your ${emailTime(d.time)} tee time at ${d.courseName} on ${emailDate(d.date)} was marked a no-show.`,
+    paragraphs: [`Your card was charged ${total}.`],
+    rows: [...roundRows(d), { label: 'Total charged', value: total }],
+    sections: d.policyLines.length ? [{ title: 'Cancellation policy', notes: d.policyLines.map(text => ({ text })) }] : [],
+    after: [phone ? `For anything about this charge, call ${d.courseName} at ${phone}.` : `For anything about this charge, contact ${d.courseName}.`],
   });
 }
 
