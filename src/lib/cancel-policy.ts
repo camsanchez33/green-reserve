@@ -257,8 +257,10 @@ export const policyMoney = money;
 /**
  * What the golfer reads, as short sentences. `headline` is one line for tight
  * spaces (the booking summary); `lines` is the full terms.
+ * `termsOnly` (NS-CHARGED-EMAIL, Build 2026-12-01): only the cancellation and no-show terms, without the closing
+ * card / pay-at-check-in line, which reads wrongly after a charge ("Nothing else is charged until you play").
  */
-export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_BOOKING_ON): { headline: string; lines: string[]; cardNeeded: boolean; cardAtBooking: boolean } {
+export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_BOOKING_ON, opts: { termsOnly?: boolean } = {}): { headline: string; lines: string[]; cardNeeded: boolean; cardAtBooking: boolean } {
   const lines: string[] = [];
   const card = cardRequired(p);
   const late = p.lateCancellationFeeCents > 0;
@@ -281,7 +283,9 @@ export function describePolicy(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_B
   if (chargesNoShow(p)) lines.push(dayEndLine(p, feeAtBooking));
   // FEE-AT-BOOKING (Cam 2026-10-24). Draft wording — goes live only with the
   // flag, after legal/LQ-2_FEE_COPY.md carries it.
-  if (feeAtBooking) {
+  if (opts.termsOnly) {
+    // the terms end here
+  } else if (feeAtBooking) {
     lines.push(`GreenReserve’s booking fee of ${money(ACCESS_FEE_CENTS)} per player is charged to your card when you book. It’s refunded if you cancel at least ${hours(p.cancellationHours)} before your tee time, take players off before then, or the course cancels.`);
     lines.push('Your round is paid when you check in.');
   } else if (card) {
