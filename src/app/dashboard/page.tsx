@@ -1087,7 +1087,6 @@ function DashboardPageInner() {
           const cardTender = tender === 'saved' || tender === 'typed' || tender === 'reader';
           const cashShort = givenCents > 0 && givenCents < cashDue;
           const restNote = restSplit ? `The other ${rest} ${rest === 1 ? 'stays' : 'stay'} booked.` : `The other ${rest} won’t be charged.`;
-          const orderLabel = `Order · ${herePlayers} player${herePlayers === 1 ? '' : 's'}`;
           const hereLabel = `How many of ${b.golferName}'s group are here`;
           const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
           const cashNote = garbled ? 'Check the amount' : cashShort ? `Short ${usd(cashDue - givenCents)}` : '';
@@ -1097,6 +1096,9 @@ function DashboardPageInner() {
           // for it, only who and where; the finish screen shows the server's amount.
           const accountTender = tender === 'account' && canAccount;
           const dueNow = cardTender ? cardDue : cashDue;
+          // On account bills the whole group, so the order panel counts b.players and shows no ticket figure (as the total line).
+          const orderPlayers = accountTender ? b.players : herePlayers;
+          const orderLabel = `Order · ${orderPlayers} player${orderPlayers === 1 ? '' : 's'}`;
           const readerChoice = readers.some(x => x.id === readerPick) ? readerPick : (readers.find(x => x.id === lastReader()) ?? (readers.length === 1 ? readers[0] : undefined))?.id ?? '';
           return (
             <div onClick={e => e.stopPropagation()}>
@@ -1144,7 +1146,7 @@ function DashboardPageInner() {
                         </div>
                         <div className="min-w-0 rounded-[10px] bg-white border border-line">
                           <p className="px-4 pt-3.5 text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
-                          {seesDue && <div className="px-4"><GroupTicket booking={b} here={herePlayers} withFee={false} /></div>}
+                          {seesDue && <div className="px-4"><GroupTicket booking={b} here={orderPlayers} withFee={false} noFigures={accountTender} /></div>}
                           <div className="px-4 border-t border-line">
                             <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
                               editable={shopEditable} canSell={access.can('shop.sell')} showMoney={seesDue}
@@ -1160,7 +1162,7 @@ function DashboardPageInner() {
                                 : !access.can('sheet.counter_payment') ? 'Not allowed for your login.' : null}
                               onChanged={() => loadTimes(selectedDate, true)} />
                           </div>
-                          {seesDue && (
+                          {seesDue && !accountTender && (
                             <div className="flex items-baseline justify-between border-t border-line px-4 py-3">
                               <span className="text-[15px] font-semibold text-ink">Total</span>
                               <span className="text-[28px] leading-none font-semibold text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</span>
@@ -1183,7 +1185,7 @@ function DashboardPageInner() {
                       <div className="min-w-0 px-4 sm:px-6 py-5 md:border-r border-line">
                         <p className="text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
                         <div className="mt-2 rounded-[10px] bg-white border border-line px-4 py-1">
-                          {seesDue && <GroupTicket booking={b} here={herePlayers} withFee={false} />}
+                          {seesDue && <GroupTicket booking={b} here={orderPlayers} withFee={false} noFigures={accountTender} />}
                           <div className={seesDue ? 'border-t border-line' : ''}>
                             <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
                               editable={false} canSell={access.can('shop.sell')} showMoney={seesDue} onChanged={() => loadTimes(selectedDate, true)} />
@@ -1230,7 +1232,7 @@ function DashboardPageInner() {
                           <div className="rounded-[10px] bg-white border border-line px-4 py-4 flex flex-col items-center gap-3 text-center">
                             <p className="text-[14px] text-ink">How many are paying now?</p>
                             <BigStepper value={herePlayers} of={b.players} label={hereLabel} disabled={payBusy} onChange={n => setHere(h => ({ ...h, [b.id]: n }))} />
-                            {rest > 0 && <p className={'text-[13.5px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restNote}</p>}
+                            {rest > 0 && !accountTender && <p className={'text-[13.5px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restNote}</p>}
                           </div>
                         )}
 
@@ -1897,7 +1899,7 @@ function DashboardPageInner() {
                 <ReceiptChoices busy={receiptBusy || bothBusy} picked={receiptPick} canBoth={!!g?.hasPhone && hasEmail} ask={receiptFor} done={receiptDone}
                   onAsk={to => receiptFor && setReceiptFor({ ...receiptFor, to })} onSend={() => receiptFor && sendReceipt(id, receiptFor.via, receiptFor.to)}
                   onPick={async k => {
-                    setReceiptPick(k); setReceiptFor(null); receiptBoth.current = k === 'both';
+                    setReceiptPick(k); setReceiptFor(null); receiptBoth.current = k === 'both'; if (k === 'both') setReceiptDone('');
                     if (k === 'text') { if (g?.hasPhone) sendReceipt(id, 'sms'); else setReceiptFor({ via: 'sms', to: '' }); }
                     else if (k === 'email') { if (hasEmail) sendReceipt(id, 'email'); else setReceiptFor({ via: 'email', to: '' }); }
                     else if (k === 'both') { setBothBusy(true); try { await sendReceipt(id, 'email'); await sendReceipt(id, 'sms'); } finally { setBothBusy(false); } }
