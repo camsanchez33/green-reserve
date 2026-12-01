@@ -46,7 +46,8 @@ check('an unconnected course is told to connect Stripe, not that nothing is on i
 // DENSE-2: the Sales view's route is money.payments only, and the cash drawer count stays behind the close-out's own permission.
 const salesRoute = readFileSync('src/app/api/operator/money/sales/route.ts', 'utf8');
 check('the sales route needs money.payments', salesRoute.includes("requirePermission(session, 'money.payments')"));
-check('the drawer count is read only with shop.close', salesRoute.includes("can(session, 'shop.close') ? recentCloses(") && salesRoute.split('recentCloses(').length === 2);
+// REGISTER-FIX (2026-12-01): the drawer is the latest close-out DAY (the sum of its sessions), not the newest row.
+check('the drawer count is read only with shop.close', salesRoute.includes("can(session, 'shop.close') ? lastDayClose(") && salesRoute.split('lastDayClose(').length === 2);
 check('next payout and what is owed show even while sales load or fail', page.includes('{seesPayouts && <NextPayoutCard') && page.includes('{seesPayments && overview && (') && !page.includes('{seesPayments && sales && overview'));
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

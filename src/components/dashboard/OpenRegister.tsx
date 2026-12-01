@@ -77,12 +77,15 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
     return justOpened ? <p className="text-[13px] text-ok" aria-live="polite">Register open · {usd(data.current?.startingCashCents ?? 0)} starting cash, locked.</p> : null;
   }
   if (data.current && where === 'close') {
-    const first = data.history[0];
+    // REGISTER-FIX: "Changed from" is this session's own change (a reopen starts a new session; its rows only).
+    const lastStart = data.history.reduce((k, r, i) => (r.kind === 'fix' ? k : i), 0);
+    const session = data.history.slice(lastStart);
+    const first = session[0];
     return (
       <div className="text-[13px]">
         <p className="text-ink">Starting cash <b className="tabular-nums">{usd(data.current.startingCashCents)}</b> <span className="text-ink-muted">· locked · {data.current.openedBy || 'staff'}, {at(data.current.createdAt)}</span></p>
-        {data.history.length > 1 && <p className="mt-0.5 text-ink-muted">Changed from {usd(first.startingCashCents)} — {data.current.reason}</p>}
-        {data.current.leftCents != null && data.current.leftCents !== data.current.startingCashCents && <p className="mt-0.5 text-warn">{usd(data.current.leftCents)} was left at close-out{data.current.reason && data.history.at(-1)?.kind !== 'fix' ? ` — ${data.current.reason}` : ''}</p>}
+        {session.length > 1 && <p className="mt-0.5 text-ink-muted">Changed from {usd(first.startingCashCents)}{data.current.reason ? ` — ${data.current.reason}` : ''}</p>}
+        {data.current.leftCents != null && data.current.leftCents !== data.current.startingCashCents && <p className="mt-0.5 text-warn">{usd(data.current.leftCents)} was left at close-out{data.current.reason && session.at(-1)?.kind !== 'fix' ? ` — ${data.current.reason}` : ''}</p>}
         {data.canFix && isOpen && (step === 'fix' ? (
           <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); send('fix'); }}>
             <div className="relative w-28"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>

@@ -15,7 +15,7 @@
 import { prisma } from './prisma';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
-import { dayStart, dayOf, sumDay, describeMoves, type LedgerRow } from './ledger-view';
+import { dayStart, dayOf, sumDay, describeMoves, withoutVoids, voidedSaleIds, type LedgerRow } from './ledger-view';
 
 // ─── Today against the 30-day average ───────────────────────────────────────
 
@@ -158,9 +158,10 @@ export function howPaidOf(rows: { method: string; direction: string; amountCents
 export async function howPaid(courseId: string, tz: string, range: { from: string; to: string }): Promise<HowPaid> {
   const rows = await prisma.moneyMove.findMany({
     where: { ...counted(courseId), at: { gte: dayStart(tz, range.from), lt: dayStart(tz, addDaysStr(range.to, 1)) } },
-    select: { method: true, direction: true, amountCents: true, platformFeeCents: true },
+    select: { method: true, direction: true, amountCents: true, platformFeeCents: true, saleId: true },
   });
-  return howPaidOf(rows);
+  // REGISTER-FIX: a voided cash sale is in no figure (lib/ledger-view voidedSaleIds), as in allSegments.
+  return howPaidOf(withoutVoids(rows, await voidedSaleIds(courseId, rows)));
 }
 
 // ─── Every segment, by payment day (the chart, "vs the period before", how it was paid) ───
@@ -301,10 +302,16 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
 export async function allSegments(courseId: string, tz: string, range: { from: string; to: string }, before: { from: string; to: string }, now: Date = new Date()): Promise<AllSegments> {
   // Dues are in here (the Ledger's Revenue has them); only the course's own account.
   const where = (r: { from: string; to: string }) => ({ courseId, account: 'course', at: { gte: dayStart(tz, r.from), lt: dayStart(tz, addDaysStr(r.to, 1)) } });
-  const [rows, prevIn] = await Promise.all([
+  // REGISTER-FIX (2026-12-01): a voided cash sale never happened — its money in and the cash handed back are both
+  // left out (withoutVoids), so it is in neither What was sold nor How it was paid and every card keeps one total.
+  // A void is decided from the sale (status 'void'), never from a row's note.
+  const [allRows, prevAll] = await Promise.all([
     prisma.moneyMove.findMany({ where: where(range), select: { at: true, what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, bookingId: true, saleId: true } }),
-    prisma.moneyMove.findMany({ where: { ...where(before), direction: 'in' }, select: { amountCents: true, platformFeeCents: true } }),
+    prisma.moneyMove.findMany({ where: where(before), select: { direction: true, amountCents: true, platformFeeCents: true, saleId: true } }),
   ]);
+  const voided = await voidedSaleIds(courseId, [...allRows, ...prevAll]);
+  const rows = withoutVoids(allRows, voided);
+  const prevIn = withoutVoids(prevAll, voided).filter(x => x.direction === 'in');
   const bookingIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'round' && r.bookingId).map(r => r.bookingId!))];
   const saleIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'shop' && r.saleId).map(r => r.saleId!))];
   // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).

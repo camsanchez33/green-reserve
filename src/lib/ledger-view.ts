@@ -61,6 +61,30 @@ async function movesIn(courseId: string, from: Date, to: Date): Promise<Row[]> {
   return rows;
 }
 
+/**
+ * REGISTER-FIX (2026-12-01): voided cash sales are taken out whole — the sale's money in and the cash handed back when
+ * it was voided. A void is a sale that never happened, so it is in neither money in nor refunds, and every total that
+ * reads the ledger by day (Revenue's cards, the Ledger's day totals, Analytics, the assistant) stays one number.
+ * A void is decided from the SALE (ShopSale.status 'void'), never from a row's note: a refund's note is the reason
+ * staff typed, which can be any word. Refunds are untouched. The rows themselves stay on the Ledger's list.
+ */
+export async function voidedSaleIds(courseId: string, rows: { saleId: string | null }[]): Promise<Set<string>> {
+  const ids = [...new Set(rows.map(r => r.saleId).filter((x): x is string => !!x))];
+  if (!ids.length) return new Set();
+  const out = new Set<string>();
+  // In chunks: Postgres takes at most 32,767 bound values per statement.
+  for (let i = 0; i < ids.length; i += 10_000) {
+    const got = await prisma.shopSale.findMany({ where: { courseId, status: 'void', id: { in: ids.slice(i, i + 10_000) } }, select: { id: true } });
+    for (const g of got) out.add(g.id);
+  }
+  return out;
+}
+
+/** Pure: the rows without any money of a voided sale (voidedSaleIds). */
+export function withoutVoids<T extends { saleId: string | null }>(rows: T[], voided: Set<string>): T[] {
+  return voided.size ? rows.filter(r => !(r.saleId && voided.has(r.saleId))) : rows;
+}
+
 /** Pure: a day's totals from its rows. */
 export function sumDay(day: string, rows: Pick<Row, 'direction' | 'method' | 'account' | 'amountCents' | 'platformFeeCents'>[]): Omit<LedgerDay, 'stripeNetCents' | 'stripeFeeCents' | 'match'> {
   let cardIn = 0, cashIn = 0, otherIn = 0, out = 0, platform = 0, courseCard = 0, feesIn = 0, feesBack = 0;
@@ -177,7 +201,8 @@ export async function ledgerDays(courseId: string, from: string, to: string, opt
     opts.withPayouts ? stripePaidOut(account, tz, from, to) : Promise.resolve(null),
   ]);
   const byDay = new Map<string, Row[]>();
-  for (const r of rows) { const d = dayOf(tz, r.at); (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(r); }
+  // A voided cash sale is in no day's totals (withoutVoids); its two rows still list under the day.
+  for (const r of withoutVoids(rows, await voidedSaleIds(courseId, rows))) { const d = dayOf(tz, r.at); (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(r); }
   const days: LedgerDay[] = [];
   for (let d = to; d >= from; d = addDaysStr(d, -1)) {
     const s = sumDay(d, byDay.get(d) ?? []);

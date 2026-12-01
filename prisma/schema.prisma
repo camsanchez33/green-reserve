@@ -2303,8 +2303,15 @@ model RegisterClose {
   leaveInCents       Int?
   depositCents       Int?
   closedBy           String   @default("")
+  /// REGISTER-FIX (2026-12-01): the register session this close-out counts — the RegisterOpen seq of its opening or
+  /// reopen that day, -1 for a day nobody opened. Null on close-outs before it (they fall back to day grouping by time).
+  openSeq            Int?
+  /// 0 for the session's close-out, 1, 2… for each recount. Unique per session, so two first close-outs sent at once
+  /// can't both land (lib/register-close closeDay). Null on close-outs before it.
+  closeSeq           Int?
   createdAt          DateTime @default(now())
 
+  @@unique([courseId, day, openSeq, closeSeq])
   @@index([courseId, day])
 }
 

@@ -1,7 +1,7 @@
 // REVENUE-1: what the Revenue page reads, as the routes return it. Fields marked "Build" are the additive ones agreed
 // with the Build lane (30-day average, Food & beverage, Stripe mismatch detail); until a route sends them the part
 // that needs them stays hidden — never filled in by guesswork.
-import type { CloseView } from '@/lib/register-close';
+import type { DayCloseView } from '@/lib/register-close';
 import type { DeclinedCard } from '@/lib/operator-home';
 import type { LedgerDay, LedgerRow, Earned, PaidOut } from '@/lib/ledger-view';
 
@@ -22,7 +22,7 @@ export type Sales = {
   howPaid?: { onlineCents: number; readerCents: number; cashCents: number; otherCents: number; totalCents: number };
   todayByHour: { hour: number; collectedCents: number }[]; lastWeekByHour: { hour: number; collectedCents: number }[];
   todayCollectedCents: number; lastWeekCollectedCents: number;
-  drawer: CloseView | null;
+  drawer: DayCloseView | null;
   /** Build: ONE basis for the whole page — the ledger by payment day, the course's part (GreenReserve's fee out), dues in.
    *  grossCents = sum(segments) = sum(paid) = the Ledger's Revenue; series/byDow/byHour are money in (gross). */
   all?: { bucket: 'day' | 'week'; grossCents: number; refundsCents: number; netCents: number; beforeGrossCents: number;

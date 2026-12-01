@@ -56,7 +56,7 @@ async function cleanup() {
   ok('a cash sale voided the same day: void, and the gloves back on the shelf', v.ok && v.value.status === 'void' && (await prisma.shopItem.findUniqueOrThrow({ where: { id: glove.id } })).stockCount === 4, v);
   const later = await createSale({ courseId: c.id, lines: [{ shopItemId: glove.id, quantity: 1 }], pay: 'cash', soldBy: 't' });
   if (!later.ok) throw new Error('sale failed');
-  await closeDay(c.id, { openingFloatCents: 0, countedCashCents: 0 }, 'desk');
+  await closeDay(c.id, { openingFloatCents: 0, countedCashCents: 0 }, 'desk', { mayCloseUnopened: true });
   ok('after the drawer is counted, it must be a refund', !(await voidCashSale(c.id, later.value.id)).ok);
   await prisma.shopSale.update({ where: { id: later.value.id }, data: { paidAt: new Date(Date.now() - 2 * 86400000) } });
   ok('…and a sale from an earlier day is never voided', /earlier day/.test(((await voidCashSale(c.id, later.value.id)) as { error?: string }).error ?? ''));

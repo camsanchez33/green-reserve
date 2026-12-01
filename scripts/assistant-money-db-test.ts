@@ -96,11 +96,13 @@ async function cleanup() {
 
   const reg = await run('get_register', owner);
   const r = JSON.parse(reg.content);
+  // REGISTER-FIX (2026-12-01): the owner sees Revenue (money.payments), so the figures show before the count.
   ok('owner get_register: today\'s locked starting cash and cash sales', !reg.isError && r.register.status === 'open' && r.register.startingCash === 200 && r.cash.sales.amount === 33.33, r);
   ok('owner get_register: the drawer should hold starting cash + cash taken', r.cash.drawerShouldHold === 233.33, r.cash);
   const yc = r.closeOuts.find((c: { day: string }) => c.day === yesterday);
-  ok('owner get_register: yesterday\'s close-out, $2.96 short', r.closeOuts.length === 2 && !!yc && yc.difference === -2.96 && yc.result === 'short' && yc.expected === 330 && yc.counted === 327.04, r.closeOuts);
-  ok('owner get_register: who counted is a display name or "staff", never a sign-in email', yc?.countedBy === 'staff' && r.closeOuts.find((c: { day: string }) => c.day === addDaysStr(today, -2))?.countedBy === 'Olive Owner' && !/@/.test(reg.content), r.closeOuts.map((c: { countedBy: string }) => c.countedBy));
+  // REGISTER-FIX: close-outs by day, each register session with its own close-out; the day's difference and deposit are the sum.
+  ok('owner get_register: yesterday\'s close-out, $2.96 short', r.closeOuts.length === 2 && !!yc && yc.difference === -2.96 && yc.result === 'short' && yc.sessions.length === 1 && yc.sessions[0].expected === 330 && yc.sessions[0].counted === 327.04, r.closeOuts);
+  ok('owner get_register: who counted is a display name or "staff", never a sign-in email', yc?.sessions[0].countedBy === 'staff' && r.closeOuts.find((c: { day: string }) => c.day === addDaysStr(today, -2))?.sessions[0].countedBy === 'Olive Owner' && !/@/.test(reg.content), r.closeOuts);
   ok('owner get_register: names the Close out page; none of B\'s drawer', r.page === '/dashboard/shop' && noB(reg.content), reg.content);
 
   // The dashboard's one "Not paid yet": a marked no-show is its own line, a later day pays at check-in.
@@ -141,7 +143,11 @@ async function cleanup() {
 
   // Front desk: the drawer and cancellations (its pages), never Revenue.
   const fd = ctx(preset('front_desk'));
-  ok('Front desk: the drawer', !(await run('get_register', fd)).isError);
+  const fdReg = await run('get_register', fd);
+  ok('Front desk: the drawer', !fdReg.isError);
+  // REGISTER-FIX (2026-12-01): a blind count — front desk (no money.payments) gets no expected figure before counting.
+  const fr = JSON.parse(fdReg.content);
+  ok('Front desk before the count: blind — no cash taken, no "should hold", no cash sales', fr.cash.blind === true && !/"drawerShouldHold"|"taken"|"sales"|"paidAtCounter"|"otherCash"|"refunds"/.test(JSON.stringify(fr.cash)) && !/233\.33|33\.33/.test(fdReg.content) && fr.register.startingCash === 200, fdReg.content);
   const fdCan = await run('get_cancellations', fd);
   ok('Front desk: cancellations without a booking\'s value', !fdCan.isError && !/"value"/.test(fdCan.content));
   ok('Front desk: no no-show fee figure and no rates (those are Payments and Analytics)', !/"noShow"|"noShows"|"ratePct"|"rebookedPct"/.test(fdCan.content) && JSON.parse(fdCan.content).feesKept.lateCancellation === 15, fdCan.content);
@@ -168,6 +174,8 @@ async function cleanup() {
   // ── A day closed out (not reopened): the deposit has left the drawer ──
   await prisma.registerClose.create({ data: { courseId: a.id, day: today, openingFloatCents: 20000, cashSalesCents: 3333, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 23333, countedCashCents: 23333, differenceCents: 0, cardCents: 0, leaveInCents: 20000, depositCents: 3333, note: '', closedBy: `${TAG}@t.local` } });
   const closedReg = JSON.parse((await run('get_register', owner)).content);
+  const fdAfter = JSON.parse((await run('get_register', fd)).content);
+  ok('Front desk after the session is counted: the figures show', fdAfter.cash.blind === undefined && fdAfter.cash.sales.amount === 33.33, fdAfter.cash);
   ok('closed-out day: no "should hold" figure, and it says why', closedReg.register.status === 'closed' && closedReg.cash.drawerShouldHold === null && /deposit has left the drawer/.test(closedReg.cash.drawerNote ?? ''), closedReg.cash);
   ok('Front desk: no Revenue', (await run('get_money', fd)).isError);
 

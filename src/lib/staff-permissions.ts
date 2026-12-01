@@ -71,7 +71,7 @@ export const PERMISSIONS: PermissionDef[] = [
   // POS-7 (Cam 2026-11-09: "any staff member at the register … they can allow to set permissions for it"): open
   // the register with the day's starting cash (Front desk has it); change it once locked is given person by person.
   { key: 'shop.open', group: 'Pro shop', label: 'Open the register', help: 'Enter the day’s starting cash. It locks once confirmed.', requires: ['shop.sell'] },
-  { key: 'shop.open_fix', group: 'Pro shop', label: 'Change the starting cash', help: 'Correct the day’s starting cash after it’s locked, with a reason. The first amount stays on record.', requires: ['shop.open'] },
+  { key: 'shop.open_fix', group: 'Pro shop', label: 'Change the starting cash', help: 'Correct the day’s starting cash after it’s locked, with a reason. The first amount stays on record. Also lets them close out a day nobody opened.', requires: ['shop.open'] },
   { key: 'shop.close', group: 'Pro shop', label: 'Close out the register', help: 'See the day’s cash and card totals, count the drawer and record any over or short.', requires: ['shop.sell'] },
   // Launch walk (Cam 2026-10-31): the counter takes items back without the wider refund power — Front desk has it.
   { key: 'shop.return', group: 'Pro shop', label: 'Return items', help: 'Take items back from a pro shop sale and give their money back the way it was paid. Refunding a typed amount needs Issue refunds.', requires: ['shop.sell'], movesMoney: true },

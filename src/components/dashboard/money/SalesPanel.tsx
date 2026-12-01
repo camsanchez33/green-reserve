@@ -16,7 +16,7 @@ import DateRangeButton, { type DateRange } from '@/components/dashboard/DateRang
 import { dfetch } from '@/lib/dashboard-fetch';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import Link from 'next/link';
-import type { CloseView } from '@/lib/register-close';
+import type { DayCloseView } from '@/lib/register-close';
 
 type Sales = {
   range: DateRange; today: string; lastWeek: string; clock: string; bucket: 'day' | 'week';
@@ -28,7 +28,7 @@ type Sales = {
   paid: { cardCents: number; counterCents: number; accountCents?: number; outstandingCents: number; outstandingGroups: number };
   todayByHour: { hour: number; collectedCents: number }[]; lastWeekByHour: { hour: number; collectedCents: number }[];
   todayCollectedCents: number; lastWeekCollectedCents: number;
-  drawer: CloseView | null;
+  drawer: DayCloseView | null;
 };
 
 const usd = (c: number) => `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;

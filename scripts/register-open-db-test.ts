@@ -41,10 +41,10 @@ async function cleanup() {
   ok('a change with a reason stands, and the first amount stays on record', fx.ok && fx.value.current?.startingCashCents === 15000 && fx.value.history.length === 2 && fx.value.history[0].startingCashCents === first && fx.value.current.reason === 'Miscounted the fives', fx);
   ok('another course is untouched', !(await registerOpenFor(other.id) as { value: { current: unknown } }).value.current);
 
-  const close = await closeDay(c.id, { openingFloatCents: 99999, countedCashCents: 15000 }, 'z');
+  const close = await closeDay(c.id, { openingFloatCents: 99999, countedCashCents: 15000 }, 'z', { mayCloseUnopened: false });
   ok('the close-out counts from the locked $150, never the typed amount', close.ok && close.value.openingFloatCents === 15000 && close.value.expectedCashCents === 15000 && close.value.differenceCents === 0, close);
-  const close2 = await closeDay(other.id, { openingFloatCents: 5000, countedCashCents: 5000 }, 'z');
-  ok('a day never opened still takes the typed starting cash', close2.ok && close2.value.openingFloatCents === 5000, close2);
+  const close2 = await closeDay(other.id, { openingFloatCents: 5000, countedCashCents: 5000 }, 'z', { mayCloseUnopened: true });
+  ok('a day never opened still takes the typed starting cash (from someone with shop.open_fix)', close2.ok && close2.value.openingFloatCents === 5000, close2);
 
   // Permissions and wiring.
   const keys = PERMISSIONS.map(p => p.key);

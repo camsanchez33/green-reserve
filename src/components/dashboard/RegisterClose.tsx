@@ -11,7 +11,12 @@
 // out and leave a note … for the next person … then you should have to re-open it"): the count also says what stays in
 // the drawer for the next opening (the starting cash by default) and what to take out to deposit, takes a note for the
 // next person, and closes the register. The next opening shows what was left (OpenRegister).
+// REGISTER-FIX (2026-12-01): the server withholds what the drawer should hold until THIS register session (each
+// opening or reopen) has a count, so "revealed" is per session, not per day. Each session's close-out shows on its
+// own and a day is the sum of its sessions. Once the session is counted the count collapses behind Recount, with the
+// deposit shown as recorded. Card for reference is split into card at the counter and card online.
 import { LEDGER_WHAT } from '@/lib/ledger-words';
+import { groupCloses } from '@/lib/register-close-group';
 import { OpenRegister } from '@/components/dashboard/OpenRegister';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { useCallback, useEffect, useState } from 'react';
@@ -20,18 +25,19 @@ import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { addDaysStr } from '@/lib/course-time';
 
+// The cash figures are sent only once this session has a count (blind until then).
 type Summary = {
   day: string; today: string;
-  cashSales: { count: number; cents: number; itemsCents: number; roundsCents: number; untaxed?: number };
-  counterRounds: { count: number; cents: number };
+  cashSales?: { count: number; cents: number; itemsCents: number; roundsCents: number; untaxed?: number };
+  counterRounds?: { count: number; cents: number };
   otherCash?: { count: number; cents: number };
-  cashRefunds: { count: number; cents: number };
-  cashTakenCents: number;
+  cashRefunds?: { count: number; cents: number };
+  cashTakenCents?: number;
   /** Every cash movement of the day (money ledger), to trace a short drawer. */
   cashMoves?: { at: string; what: string; amountCents: number; note: string }[];
-  card: { shopCents: number; roundsCents: number; refundsCents: number; cents: number };
+  card: { shopCents: number; roundsCents: number; refundsCents: number; cents: number; counterCents: number; onlineCents: number };
 };
-type Close = { id: string; day: string; openingFloatCents: number; expectedCashCents: number; countedCashCents: number; differenceCents: number; note: string; closedBy: string; createdAt: string; leaveInCents: number | null; depositCents: number | null };
+type Close = { id: string; day: string; openingFloatCents: number; expectedCashCents: number; countedCashCents: number; differenceCents: number; note: string; closedBy: string; createdAt: string; leaveInCents: number | null; depositCents: number | null; session: number; closeSeq: number | null };
 
 const usd = (c: number) => `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
 const toCents = (v: string) => { const n = Number(v.replace(/[$,\s]/g, '')); return v.trim() !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null; };
@@ -72,14 +78,23 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const [opened, setOpened] = useState<number | null>(null);
   // DRAWER-1: a session reopened after a close-out counts only the cash taken since.
   const [takenBase, setTakenBase] = useState(0);
+  // REGISTER-FIX: this session's counts (newest first; [] = not counted, still blind), whether the server revealed the
+  // figures, whether the day was opened at all, and whether this login may close out a day nobody opened.
+  const [sessionList, setSessionList] = useState<Close[]>([]);
+  const [revealedServer, setRevealedServer] = useState(false);
+  const [dayOpened, setDayOpened] = useState(true);
+  const [canCloseUnopened, setCanCloseUnopened] = useState(false);
+  const [recounting, setRecounting] = useState(false);
 
   const load = useCallback(async (d?: string) => {
     setLoadError('');
-    const r = await dfetch<{ summary: Summary; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number; opened: boolean } }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
+    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
     if (!r.ok) { setLoadError(r.error); return; }
     setSummary(r.data.summary); setRecent(r.data.recent); setDay(r.data.summary.day);
     setOpened(r.data.opened ? r.data.opened.startingCashCents : null);
     setStatus(r.data.status ?? null); setTakenBase(r.data.base?.takenBaseCents ?? 0);
+    setSessionList(r.data.session ?? []); setRevealedServer(!!r.data.revealed); setRecounting(false);
+    setDayOpened(r.data.base?.opened ?? true); setCanCloseUnopened(!!r.data.canCloseUnopened);
     // What stays for the next opening: the float this drawer started with, unless someone typed another.
     const startWith = r.data.opened ? r.data.opened.startingCashCents : r.data.recent[0]?.leaveInCents ?? r.data.recent[0]?.openingFloatCents;
     if (startWith != null) { setLeave(l => l || (startWith / 100).toFixed(2)); setLeaveBase(b => b ?? startWith); }
@@ -96,10 +111,11 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     if (!summary) return;
     setBusy(true); setError(''); setSaved(null);
     const r = await dfetch<{ close: Close }>('/api/operator/register-close', {
-      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, leaveInCents: toCents(leave), note }),
+      // closes: how many counts of this session this screen saw — if someone else counts first, nothing is saved.
+      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, leaveInCents: toCents(leave), note, closes: sessionList.length }),
     });
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); if (r.status === 409) load(summary.day); return; }
     setSaved(r.data.close); setNote(''); setNotes({}); setTouched(false);
     load(summary.day); // the figures may have moved since the page loaded; show what was saved
   }
@@ -107,16 +123,24 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const floatCents = opened ?? toCents(float) ?? 0;
   // POS-7: today, a login that can open the register opens it before counting (the count starts from it).
   const needsOpen = !!summary && summary.day === summary.today && opened === null && access.can('shop.open');
+  // REGISTER-FIX: a day nobody opened is closed out only by a login that can change the starting cash (the server checks).
+  const unopenedBlocked = !!summary && !dayOpened && !canCloseUnopened && !needsOpen;
   // Any tap — down to zero too — is a count (an empty drawer can be closed out); no tap yet is no count.
   const countedCents = touched ? notesCents : null;
-  const expected = summary ? floatCents + summary.cashTakenCents - takenBase : 0;
+  // This session's count that stands (null = not counted yet).
+  const standing = sessionList[0] ?? null;
+  // Revealed per session: the server sends the figures only once this session has a count (or to a login that sees
+  // Revenue). The SCREEN stays blind for everyone, owners and managers included, until this session's count is saved —
+  // a blind count is a discipline: seeing the expected total while counting invites "finding" the difference.
+  const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined && sessionList.length > 0;
+  const expected = summary && revealed ? floatCents + (summary.cashTakenCents ?? 0) - takenBase : 0;
   const leaveCents = toCents(leave);
   const depositCents = countedCents !== null && leaveCents !== null ? countedCents - leaveCents : null;
   const leaveTooMuch = depositCents !== null && depositCents < 0;
-  const diff = countedCents === null ? null : countedCents - expected;
-  const dayCloses = recent.filter(c => c.day === summary?.day);
-  // A day already counted shows its figures (a recount compares against them); otherwise only after saving.
-  const revealed = !!summary && (dayCloses.length > 0 || saved?.day === summary.day);
+  // A count in progress (a recount) against what's expected; otherwise the saved count's own difference.
+  const diff = countedCents !== null ? countedCents - expected : standing ? standing.differenceCents : null;
+  // Counted already: the count collapses behind Recount (the founder hasn't ruled on recounts; they still save).
+  const showCount = !standing || recounting;
 
   const leaveChips = leaveBase === null ? [] : [leaveBase - 10000, leaveBase - 5000, leaveBase, leaveBase + 5000].filter((c, k, a) => c >= 0 && a.indexOf(c) === k);
   const show = (c: number) => (revealed ? usd(c) : '—');
@@ -125,8 +149,9 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
       <span className="text-ink">{label}</span><b className={'tabular-nums ' + (strong ? 'text-[16px] font-semibold' : 'font-semibold')}>{value}</b>
     </div>
   );
-  // Latest count of each day first; a day's earlier counts stay as "recounted".
-  const latest = recent.filter((c, i) => recent.findIndex(x => x.day === c.day) === i).slice(0, 5);
+  // REGISTER-FIX: each day with each of its sessions' close-outs (a session's earlier counts stay as "recounted").
+  const latest = groupCloses(recent).slice(0, 5);
+  const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   if (!open) return (
     <Card className="mt-5 px-5 py-4 flex items-center justify-between gap-3">
@@ -149,13 +174,21 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
             {/* POS-7: opened today → the locked amount (Change for shop.open_fix); a past day opened → its amount; else type it. */}
             {summary.day === summary.today && (opened !== null || access.can('shop.open'))
               ? <div className="mb-3"><OpenRegister key={saved?.id ?? 'open'} where="close" onOpened={c => setOpened(c)} /></div>
-              : opened === null && (
+              : opened === null && canCloseUnopened && (
                 <label className="mb-3 flex items-center justify-between gap-3 text-[13.5px] text-ink">Starting cash
                   <span className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
                     <input value={float} onChange={e => setFloat(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Starting cash" className={INPUT + ' w-full pl-6 text-right tabular-nums'} /></span>
                 </label>
               )}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {unopenedBlocked && <p className="mb-3 text-[13px] text-warn">Never opened · needs Change the starting cash</p>}
+            {standing && !recounting && (
+              <div className="mb-1 text-[13.5px] text-ink">
+                <p>Counted <b className="tabular-nums">{usd(standing.countedCashCents)}</b> <span className="text-ink-muted">· {standing.closedBy || 'staff'}, {at(standing.createdAt)}</span></p>
+                {standing.depositCents != null && <p className="mt-0.5 text-ink-soft">Deposit <b className="tabular-nums text-ink">{usd(standing.depositCents)}</b> recorded</p>}
+                <button type="button" onClick={() => { setRecounting(true); setSaved(null); setError(''); }} className="mt-1.5 text-[13px] font-medium text-pine hover:underline underline-offset-4">Recount</button>
+              </div>
+            )}
+            {showCount && <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {NOTES.map(([v, l]) => (
                 <div key={v} className="flex flex-col gap-1">
                   <span className="text-[12px] text-ink-muted tabular-nums">{l}</span>
@@ -166,16 +199,16 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
                   </div>
                 </div>
               ))}
-            </div>
-            <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>
+            </div>}
+            {showCount && <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>}
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the drawer</h3>
             {row('Starting cash', show(floatCents))}
-            {row('Shop sales in cash', show(summary.cashSales.itemsCents))}
-            {row('Rounds paid in cash', show(summary.cashSales.roundsCents))}
+            {row('Shop sales in cash', show(summary.cashSales?.itemsCents ?? 0))}
+            {row('Rounds paid in cash', show(summary.cashSales?.roundsCents ?? 0))}
             {/* CASH-1: every counter payment is now a register sale; this is only older records' "paid at the counter". */}
-            {summary.counterRounds.count > 0 && row('Older rounds marked paid', show(summary.counterRounds.cents))}
+            {(summary.counterRounds?.count ?? 0) > 0 && row('Older rounds marked paid', show(summary.counterRounds?.cents ?? 0))}
             {row('Cash dues and events', show(summary.otherCash?.cents ?? 0))}
-            {row('Cash refunds', show(-summary.cashRefunds.cents))}
+            {row('Cash refunds', show(-(summary.cashRefunds?.cents ?? 0)))}
             {/* DRAWER-1: reopened after a close-out today — the drawer holds only what came in since. */}
             {takenBase !== 0 && row('Counted at an earlier close-out', show(-takenBase))}
             {row('Expected', show(expected), true)}
@@ -184,7 +217,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
               {revealed && diff !== null ? <span className={'text-[16px] font-semibold tabular-nums ' + TONE[overShort(diff).tone]}>{overShort(diff).label}</span> : <b className="text-[16px] font-semibold">—</b>}
             </div>
             {!revealed && <p className="mt-1 text-[12.5px] text-ink-muted">Shows once the count is saved.</p>}
-            {revealed && (summary.cashSales.untaxed ?? 0) > 0 && <p className="mt-1 text-[12.5px] text-warn">{plural(summary.cashSales.untaxed ?? 0, 'sale')} taken without sales tax</p>}
+            {revealed && (summary.cashSales?.untaxed ?? 0) > 0 && <p className="mt-1 text-[12.5px] text-warn">{plural(summary.cashSales?.untaxed ?? 0, 'sale')} taken without sales tax</p>}
             {/* Launch walk (Cam 2026-10-31): each cash payment, so a short drawer can be traced. */}
             {revealed && (summary.cashMoves?.length ?? 0) > 0 && (
               <details className="mt-3 text-[13px]">
@@ -204,6 +237,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
 
           <Card className="p-4">
             <h2 className="text-[15px] font-semibold text-ink mb-2">Close out the day</h2>
+            {showCount && <>
             {/* DRAWER-1: what stays for the next opening, and what comes out to deposit. */}
             <div className="text-[12.5px] text-ink-muted mb-1.5">Leave in the drawer</div>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Leave in the drawer">
@@ -227,55 +261,66 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
             <label className="block mt-2 text-[12.5px] text-ink-muted">Note for the next person
               <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} className={INPUT + ' w-full mt-1'} /></label>
             {needsOpen && <p className="mt-2 text-[12.5px] text-warn">Open the register first.</p>}
-            <button type="button" onClick={close} disabled={busy || countedCents === null || leaveCents === null || leaveTooMuch || needsOpen}
+            <button type="button" onClick={close} disabled={busy || countedCents === null || leaveCents === null || leaveTooMuch || needsOpen || unopenedBlocked}
               className="mt-3 w-full min-h-[48px] bg-pine hover:bg-pine-hover text-white font-bold rounded-[10px] text-[15px] disabled:opacity-50">
-              {busy ? 'Saving…' : dayCloses.length && status !== 'open' ? 'Save this recount' : summary.day === summary.today ? 'Close the register' : `Close out ${dayLabel(summary.day)}`}
+              {busy ? 'Saving…' : standing ? 'Save this recount' : summary.day === summary.today ? 'Close the register' : `Close out ${dayLabel(summary.day)}`}
             </button>
             {countedCents === null && <p className="mt-1.5 text-[12.5px] text-ink-muted">Count the drawer first.</p>}
+            {recounting && <button type="button" onClick={() => { setRecounting(false); setNotes({}); setTouched(false); setError(''); }} className="mt-2 text-[13px] text-ink-soft hover:text-ink">Cancel</button>}
+            </>}
             {error && <p className="mt-2 text-[13px] text-bad" role="alert">{error}</p>}
             {saved && (
               <div className="mt-3 rounded-[7px] border-l-[3px] border-ok bg-page px-3 py-2.5 text-[13.5px] text-ink" aria-live="polite">
                 <p className="font-semibold">{saved.day === summary.today ? 'Register closed.' : 'Saved.'} {overShort(saved.differenceCents).label} against {usd(saved.expectedCashCents)} expected.</p>
-                {saved.depositCents != null && <p className="mt-0.5">Take out <b className="tabular-nums">{usd(saved.depositCents)}</b> to deposit · leave <b className="tabular-nums">{usd(saved.leaveInCents ?? 0)}</b> for the next opening.</p>}
+                {saved.depositCents != null && <p className="mt-0.5">Deposit <b className="tabular-nums">{usd(saved.depositCents)}</b> recorded · leave <b className="tabular-nums">{usd(saved.leaveInCents ?? 0)}</b></p>}
               </div>
             )}
-            {!saved && status === 'closed' && summary.day === summary.today && dayCloses[0] && (
-              <p className="mt-3 text-[13px] text-ink-muted">Closed {new Date(dayCloses[0].createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} by {dayCloses[0].closedBy}{dayCloses[0].leaveInCents != null ? ` · ${usd(dayCloses[0].leaveInCents)} left` : ''}. Reopen it on the Register.</p>
+            {!saved && standing && !recounting && (
+              <p className="text-[13px] text-ink-muted">{standing.leaveInCents != null ? `${usd(standing.leaveInCents)} left` : ''}{status === 'closed' && summary.day === summary.today ? ' · reopen on the Register' : ''}</p>
             )}
 
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Card, for reference</h3>
-            {row('Rounds paid by card', usd(summary.card.roundsCents))}
-            {row('Shop sales by card', usd(summary.card.shopCents))}
-            {summary.card.refundsCents > 0 && row('Shop card refunds', usd(-summary.card.refundsCents))}
+            {/* REGISTER-FIX: split by where the card was taken, each net of its card refunds. */}
+            {row('Card at the counter', usd(summary.card.counterCents))}
+            {row('Card online', usd(summary.card.onlineCents))}
             <p className="text-[12.5px] text-ink-muted mt-1.5">Card goes to Stripe — nothing to count.</p>
 
             {latest.length > 0 && (
               <>
                 <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Recent close-outs</h3>
-                {latest.map(c => {
-                  const os = overShort(c.differenceCents);
-                  const counts = recent.filter(x => x.day === c.day);
-                  const on = openClose === c.id;
+                {latest.map(d => {
+                  const os = overShort(d.differenceCents);
+                  const key = d.day;
+                  const on = openClose === key;
+                  const one = d.sessions.length === 1 ? d.sessions[0] : null;
+                  const recounted = d.sessions.some(x => x.earlier.length > 0);
                   // Cam 2026-11-12: the short list (day · who · over/short); a tap opens the full close-out.
+                  // REGISTER-FIX: one line per day, the sum of its sessions; open it for each session's close-out.
                   return (
-                    <div key={c.id} className="border-t border-line">
-                      <button type="button" onClick={() => setOpenClose(on ? null : c.id)} aria-expanded={on}
+                    <div key={key} className="border-t border-line">
+                      <button type="button" onClick={() => setOpenClose(on ? null : key)} aria-expanded={on}
                         className="w-full flex justify-between gap-3 py-2 text-left text-[13.5px] hover:bg-page rounded-[6px]">
-                        <span className="min-w-0 text-ink">{dayLabel(c.day)}{c.closedBy ? ` · ${c.closedBy}` : ''}{counts.length > 1 ? <span className="text-ink-muted"> · recounted</span> : null}</span>
+                        <span className="min-w-0 text-ink">{dayLabel(d.day)}{one ? (one.close.closedBy ? ` · ${one.close.closedBy}` : '') : ` · ${d.sessions.length} close-outs`}{recounted ? <span className="text-ink-muted"> · recounted</span> : null}</span>
                         <b className={'font-semibold tabular-nums shrink-0 ' + TONE[os.tone]}>{os.label}</b>
                       </button>
                       {on && (
-                        <dl className="mb-2 rounded-[8px] bg-page px-3 py-1 text-[13px]">
-                          {([['Expected', usd(c.expectedCashCents)], ['Counted', usd(c.countedCashCents)], ['Left in the drawer', c.leaveInCents == null ? '—' : usd(c.leaveInCents)], ['Deposit', c.depositCents == null ? '—' : usd(c.depositCents)]] as const).map(([l, v]) => (
-                            <div key={l} className="flex justify-between gap-3 py-1.5 border-b border-line-soft last:border-b-0"><dt className="text-ink-soft">{l}</dt><dd className="font-semibold tabular-nums text-ink">{v}</dd></div>
+                        <div className="mb-2 space-y-1.5">
+                          {d.sessions.map(({ close: c, earlier }) => (
+                            <dl key={c.id} className="rounded-[8px] bg-page px-3 py-1 text-[13px]">
+                              {!one && <div className="flex justify-between gap-3 py-1.5 border-b border-line-soft"><dt className="text-ink font-semibold">Closed {at(c.createdAt)}{c.closedBy ? ` · ${c.closedBy}` : ''}</dt><dd className={'font-semibold tabular-nums ' + TONE[overShort(c.differenceCents).tone]}>{overShort(c.differenceCents).label}</dd></div>}
+                              {([['Expected', usd(c.expectedCashCents)], ['Counted', usd(c.countedCashCents)], ['Left in the drawer', c.leaveInCents == null ? '—' : usd(c.leaveInCents)], ['Deposit', c.depositCents == null ? '—' : usd(c.depositCents)]] as const).map(([l, v]) => (
+                                <div key={l} className="flex justify-between gap-3 py-1.5 border-b border-line-soft last:border-b-0"><dt className="text-ink-soft">{l}</dt><dd className="font-semibold tabular-nums text-ink">{v}</dd></div>
+                              ))}
+                              {c.note && <div className="py-1.5 border-t border-line-soft"><dt className="text-ink-soft">Note</dt><dd className="text-ink whitespace-pre-wrap">{c.note}</dd></div>}
+                              {earlier.length > 0 && (
+                                <div className="py-1.5 border-t border-line-soft"><dt className="text-ink-soft">Earlier counts</dt>
+                                  {earlier.map(x => <dd key={x.id} className="text-ink-muted tabular-nums">{at(x.createdAt)} · {x.closedBy} · counted {usd(x.countedCashCents)} · {overShort(x.differenceCents).label}</dd>)}
+                                </div>
+                              )}
+                            </dl>
                           ))}
-                          {c.note && <div className="py-1.5 border-t border-line-soft"><dt className="text-ink-soft">Note</dt><dd className="text-ink whitespace-pre-wrap">{c.note}</dd></div>}
-                          {counts.length > 1 && (
-                            <div className="py-1.5 border-t border-line-soft"><dt className="text-ink-soft">Earlier counts</dt>
-                              {counts.slice(1).map(x => <dd key={x.id} className="text-ink-muted tabular-nums">{new Date(x.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · {x.closedBy} · counted {usd(x.countedCashCents)} · {overShort(x.differenceCents).label}</dd>)}
-                            </div>
-                          )}
-                        </dl>
+                          {!one && d.depositCents != null && <p className="px-3 text-[13px] text-ink-soft">Day deposit <b className="tabular-nums text-ink">{usd(d.depositCents)}</b></p>}
+                        </div>
                       )}
                     </div>
                   );
