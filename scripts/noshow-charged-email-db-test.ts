@@ -214,8 +214,14 @@ const policyOf = (text: string) => text.includes('CANCELLATION POLICY') ? text.s
   ok('later cron runs charge nothing more and send nothing more', mails.length === before && chargedCents(plain.id) === 2800 && mailsTo(plain.golferEmail).length === 1, { before, after: mails.length });
   const r1 = results.get(plain.id)![0];
   const again = await emailNoShowCharge(plain.id, r1);
-  ok('the same charge emailed twice (a retry, a second instance): the claim refuses it', again === 'already_sent' && mailsTo(plain.golferEmail).length === 1, again);
-  ok('…claimed under noshow-charged:<booking>:<the Stripe ids this run took>', noShowChargeIds(r1).length === 2 && !!(await prisma.rateLimit.findUnique({ where: { key: noShowChargedClaimKey(plain.id, noShowChargeIds(r1)) } })));
+  ok('the same result emailed again (a sequential retry): both charges already claimed, nothing sent', again === 'already_sent' && mailsTo(plain.golferEmail).length === 1, again);
+  ok('…each charge claimed on its own: noshow-charged:<booking>:<pi> for the course charge and for the booking fee', noShowChargeIds(r1).length === 2
+    && (await Promise.all(noShowChargeIds(r1).map(id => prisma.rateLimit.findUnique({ where: { key: noShowChargedClaimKey(plain.id, id) } })))).every(Boolean));
+  {
+    // A result reporting only the course charge (what an overlapping run sees when Stripe replays its key): already claimed.
+    const courseOnly: NoShowResult = { fee: { ok: true, charged: false, reason: 'fee already charged' }, courseFee: r1.courseFee };
+    ok('…a second result reporting a subset of the same charges (a replayed key): already claimed, nothing sent', (await emailNoShowCharge(plain.id, courseOnly)) === 'already_sent' && mailsTo(plain.golferEmail).length === 1);
+  }
 
   // ── A later real charge on the same mark gets its own email (final review 2) ──
   const tm = mailsTo(twoRuns.golferEmail);
@@ -256,6 +262,50 @@ const policyOf = (text: string) => text.includes('CANCELLATION POLICY') ? text.s
     const back = await refundNoShowFee(b.id, 'test');
     const o = await emailNoShowCharge(b.id, r);
     ok('…the course charge was refunded since (booking still flagged): nothing sent', noShowChargedCents(r) === 2800 && back.refunded && o === 'charge_not_live' && mailsTo(b.golferEmail).length === 0, { back, o });
+  }
+
+  // ── Two overlapping hourly runs (final re-review; the reviewer's probe-race2): Stripe honours idempotency keys —
+  //    a finished key replays the same PaymentIntent, a key still in flight is refused. Whatever the overlap, the
+  //    "Total charged" figures across the golfer's emails add up to exactly what Stripe took, and no email states more.
+  {
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+    const done = new Map<string, unknown>(); const inflight = new Set<string>();
+    let replays = 0; let conflicts = 0;
+    const created: { bookingId: string; amount: number }[] = [];
+    st.paymentIntents.create = async (p: { amount: number; description?: string; metadata?: { bookingId?: string } }, o?: { idempotencyKey?: string }) => {
+      const bookingId = p.metadata?.bookingId ?? /booking (\S+)/.exec(p.description ?? '')?.[1] ?? '?';
+      const key = o?.idempotencyKey ?? `nokey${++n}`;
+      if (done.has(key)) { replays++; return done.get(key); }
+      if (inflight.has(key)) { conflicts++; throw new Error('idempotency_key_in_use (409)'); }
+      inflight.add(key);
+      await sleep(30);
+      inflight.delete(key);
+      const pi = { id: `pi_race_${++n}`, amount: p.amount, status: 'succeeded', created: Math.floor(Date.now() / 1000), latest_charge: `ch_${n}` };
+      done.set(key, pi); created.push({ bookingId, amount: p.amount });
+      return pi;
+    };
+    beforeCharge = null;
+    const bad: unknown[] = [];
+    let pairs = 0; let twoEmails = 0;
+    const LAGS = [0, 10, 20, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 42, 44, 46, 48, 50, 55, 60, 65, 70, 80, 100];
+    for (const lagMs of LAGS) for (let rep = 0; rep < 2; rep++) {
+      const b = await book();
+      await markNoShow(b.id, { type: 'cron' }, { auto: true, endOfDay: true });
+      const run = async (lag: number) => {
+        await sleep(lag);
+        if (!(await dueNoShowCharges(new Date())).includes(b.id)) return 'not due';
+        return emailNoShowCharge(b.id, await chargeNoShow(b.id));
+      };
+      const [x, y] = await Promise.all([run(0), run(lagMs)]);
+      pairs++;
+      const took = created.filter(c => c.bookingId === b.id).reduce((s, c) => s + c.amount, 0);
+      const told = mailsTo(b.golferEmail).map(e => Math.round(Number(/Total charged: \$([\d.]+)/.exec(e.text)?.[1] ?? 'NaN') * 100));
+      if (told.length === 2) twoEmails++;
+      if (took !== 2800 || told.reduce((s, v) => s + v, 0) !== took || told.some(v => !(v > 0) || v > took)) bad.push({ lagMs, took, told, x, y });
+    }
+    console.log(`      (${pairs} overlapping pairs; ${replays} replayed keys, ${conflicts} in-flight refusals, ${twoEmails} pairs split over two emails)`);
+    ok(`two overlapping runs, ${pairs} pairs at ${LAGS.length} offsets: the emails’ totals add up to exactly what Stripe took ($28), none overstates`, bad.length === 0 && pairs === 52, bad.slice(0, 5));
+    ok('…and the overlap was really exercised (Stripe replayed finished keys)', replays > 0, { replays, conflicts });
   }
 
   // ── The cron wires it as designed ──

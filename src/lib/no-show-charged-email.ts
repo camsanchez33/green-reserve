@@ -10,10 +10,11 @@
 // payment in flight) and every charge from the run is still live on the ledger (not refunded). A run that charged
 // nothing (declined, skipped, nothing due) sends nothing. If one part was declined and the other went through, the
 // total is what went through: the email only ever states what the card was charged.
-// Once per charge: claimed under the Stripe ids this run took (RateLimit key `noshow-charged:<booking>:<ids>`,
-// inserted with skipDuplicates, never upserted), so a retry of the same charge sends nothing, and a later run that
-// takes a new charge (e.g. the course part, once the course's Stripe account is back) gets its own email for its
-// own amount.
+// Once per charge: each Stripe charge is claimed on its own (RateLimit key `noshow-charged:<booking>:<pi>`, all in
+// one INSERT … ON CONFLICT DO NOTHING RETURNING, never upserted). The email covers only the charges THIS call
+// claimed and states their sum, so a retry sends nothing, two overlapping runs that both report a charge (a
+// replayed idempotency key) never state it twice, and a later run's new charge (e.g. the course part, once the
+// course's Stripe account is back) gets its own email for its own amount. A failed send gives back only its claims.
 // Policy: rebuilt from the booking's snapshot (bookingPolicySnapshot), never the course's current settings. When
 // the snapshot can't say it faithfully, the policy section is left out. termsOnly drops the closing card line.
 // Never throws: a failed email never undoes or blocks the charge; it is logged (SentMessage, by getResend) and its
@@ -34,15 +35,29 @@ export function noShowChargedCents(r: NoShowResult): number {
   return Math.max(0, Math.round(course + ours));
 }
 
-/** The Stripe ids of the charges this run took, sorted. */
-export function noShowChargeIds(r: NoShowResult): string[] {
-  const ids: string[] = [];
-  if (r.courseFee.charged) ids.push(r.courseFee.stripeId);
-  if (r.fee.ok && r.fee.charged) ids.push(r.fee.paymentIntentId);
-  return ids.sort();
+/** Each charge the run's result reports: its Stripe id and amount. */
+export function noShowCharges(r: NoShowResult): { id: string; cents: number }[] {
+  const out: { id: string; cents: number }[] = [];
+  if (r.courseFee.charged) out.push({ id: r.courseFee.stripeId, cents: Math.round(r.courseFee.amountCents) });
+  if (r.fee.ok && r.fee.charged) out.push({ id: r.fee.paymentIntentId, cents: Math.round(r.fee.amountCents) });
+  return out;
 }
+/** The Stripe ids of the charges this run took, sorted. */
+export const noShowChargeIds = (r: NoShowResult): string[] => noShowCharges(r).map(c => c.id).sort();
 
-export const noShowChargedClaimKey = (bookingId: string, ids: string[]) => `noshow-charged:${bookingId}:${ids.join('+')}`;
+/** One claim per charge (final re-review): a charge is emailed once, whichever run or instance reports it. */
+export const noShowChargedClaimKey = (bookingId: string, stripeId: string) => `noshow-charged:${bookingId}:${stripeId}`;
+
+/** Claims every key in one statement and returns the ones THIS call inserted (a key already there is not returned). */
+async function claimCharges(keys: string[]): Promise<Set<string>> {
+  const rows = await prisma.$queryRaw<{ key: string }[]>`
+    INSERT INTO "RateLimit" ("key", "count", "windowStart")
+    SELECT k, 1, now() FROM unnest(${keys}::text[]) AS k
+    ON CONFLICT ("key") DO NOTHING
+    RETURNING "key"
+  `;
+  return new Set(rows.map(r => r.key));
+}
 
 type Snapshot = {
   noShowFeeTotal: number; cancellationFeeTotal: number; cancellationHoursAtBooking: number | null;
@@ -81,10 +96,9 @@ export type NoShowEmailOutcome = 'sent' | 'nothing_charged' | 'not_a_no_show' | 
 
 /** Email the golfer the no-show charge chargeNoShow() just made. Call it right after chargeNoShow(), awaited. Never throws. */
 export async function emailNoShowCharge(bookingId: string, result: NoShowResult): Promise<NoShowEmailOutcome> {
-  const totalCents = noShowChargedCents(result);
-  const ids = noShowChargeIds(result);
-  if (totalCents <= 0 || !ids.length) return 'nothing_charged';
-  let key: string | null = null;
+  const charged = noShowCharges(result).filter(c => c.cents > 0);
+  if (!charged.length) return 'nothing_charged';
+  let won: string[] = [];
   try {
     const b = await prisma.booking.findUnique({
       where: { id: bookingId },
@@ -102,10 +116,13 @@ export async function emailNoShowCharge(bookingId: string, result: NoShowResult)
     if (result.fee.ok && result.fee.charged && (await liveSeparateFee(bookingId))?.paymentIntentId !== result.fee.paymentIntentId) return 'charge_not_live';
     const to = (b.golferEmail ?? '').trim();
     if (!to || isPlaceholderEmail(to)) return 'no_address';
-    const claim = noShowChargedClaimKey(bookingId, ids);
-    // Insert-or-nothing: a key that already exists inserts 0 rows, so only one caller ever gets the claim.
-    if ((await prisma.rateLimit.createMany({ data: [{ key: claim }], skipDuplicates: true })).count !== 1) return 'already_sent';
-    key = claim;
+    // Insert-or-nothing per charge: only the charges this call claims are emailed, and the figure is their sum, so two
+    // overlapping runs that both report a charge (Stripe replays a finished idempotency key) never state it twice.
+    const mine = await claimCharges(charged.map(c => noShowChargedClaimKey(bookingId, c.id)));
+    const ours = charged.filter(c => mine.has(noShowChargedClaimKey(bookingId, c.id)));
+    won = ours.map(c => noShowChargedClaimKey(bookingId, c.id));
+    if (!ours.length) return 'already_sent';
+    const totalCents = ours.reduce((s, c) => s + c.cents, 0);
     await sendNoShowChargedEmail({
       golferEmail: to, courseName: b.course.name, date: b.teeTime.date, time: b.teeTime.time, totalCents,
       policyLines: bookingPolicyLines(b), bookingId,
@@ -114,7 +131,8 @@ export async function emailNoShowCharge(bookingId: string, result: NoShowResult)
     return 'sent';
   } catch (err) {
     console.error(JSON.stringify({ ev: 'noshow.charged_email.fail', bookingId, error: err instanceof Error ? err.message : String(err) }));
-    if (key) await prisma.rateLimit.deleteMany({ where: { key } }).catch(() => {});
+    // Only this call's own claims go back; a claim another run holds is never touched.
+    if (won.length) await prisma.rateLimit.deleteMany({ where: { key: { in: won } } }).catch(() => {});
     return 'failed';
   }
 }

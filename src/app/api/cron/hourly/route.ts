@@ -202,7 +202,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // tee date, every booking still flagged and never checked in is charged —
   // so a late group checked in before midnight is never charged at all.
   // NS-CHARGED-EMAIL (Cam 2026-12-01): once the charge has gone through, the golfer gets one email with the total
-  // (lib/no-show-charged-email: only when money was taken, once per mark, never throws, so it never touches the charge).
+  // (lib/no-show-charged-email: only when money was taken, once per Stripe charge, never throws, so it never touches the charge).
   for (const id of await dueNoShowCharges(now)) {
     try {
       const charged = await chargeNoShow(id);

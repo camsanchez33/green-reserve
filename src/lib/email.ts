@@ -213,7 +213,7 @@ export async function sendCancellationFeeChargedEmail(data: {
 }
 
 // NS-CHARGED-EMAIL (Cam 2026-12-01): the midnight no-show charge went through — the total, the policy, the course.
-// Sent by lib/no-show-charged-email (claimed once per mark there), from the hourly cron after chargeNoShow().
+// Sent by lib/no-show-charged-email (each Stripe charge claimed once there), from the hourly cron after chargeNoShow().
 export async function sendNoShowChargedEmail(data: {
   golferEmail: string; courseName: string; date: string; time: string; totalCents: number; policyLines: string[]; bookingId: string;
 }) {
