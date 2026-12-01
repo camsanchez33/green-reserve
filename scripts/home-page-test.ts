@@ -90,7 +90,7 @@ ok('the week-ahead link offers demand pricing and lands on it', board.includes('
   ok('the hero keeps its photo and the logo, and nothing else (no tagline, subline, button or arrow)', home.includes('<Image src="/home/hero-coast.jpg"') && !home.includes('hero-demo') && !home.includes('Online tee sheet and booking') && !home.includes('s.down'));
   ok('the header is revealed once the hero is out of view, on every width', rev.includes("getElementById('home-hero')") && rev.includes('!e.isIntersecting') && css.includes('.mhReveal[data-show="no"] { transform: translateY(-100%)'));
   const hdr = read('src/components/home/MarketingHeader.tsx');
-  ok('the header: Features dropdown (click, Escape closes and returns focus), Pricing, Contact and Book a call', hdr.includes("aria-expanded={open === 'features'}") && hdr.includes("e.key === 'Escape'") && hdr.includes('.focus()') && hdr.includes('FEATURE_MENU.map') && hdr.includes('href="/pricing"') && hdr.includes('href="/contact"') && hdr.includes('Book a call'));
+  ok('the header: Features dropdown (click, Escape closes and returns focus), Pricing and Contact (no Book a call in the header)', hdr.includes("aria-expanded={open === 'features'}") && hdr.includes("e.key === 'Escape'") && hdr.includes('.focus()') && hdr.includes('FEATURE_MENU.map') && hdr.includes('href="/pricing"') && hdr.includes('href="/contact"') && !hdr.includes('>Book a call<'));
   ok('the old sticky Book a demo bar is gone (the header carries Book a call)', !home.includes('StickyDemoBar') && !existsSync('src/components/home/StickyDemoBar.tsx'));
 }
 

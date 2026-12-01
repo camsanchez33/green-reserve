@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <div data-home-root="" className={s.root}>
-      <MarketingHeader variant="solid" markOnly />
+      <MarketingHeader variant="solid" />
       <main>
         <div className={`${s.wrap} ${s.plain}`}>
           <h1 className={s.display}>Contacts</h1>

@@ -24,7 +24,7 @@ const ROWS: Array<{ k: string; fig: string; line: string; link?: boolean }> = [
 export default function PricingPage() {
   return (
     <div data-home-root="" className={s.root}>
-      <MarketingHeader variant="solid" markOnly />
+      <MarketingHeader variant="solid" />
       <main>
         <div className={`${s.wrap} ${s.plain}`}>
           <h1 className={s.display}>Pricing</h1>
