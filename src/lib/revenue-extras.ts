@@ -15,7 +15,7 @@
 import { prisma } from './prisma';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
-import { dayStart, dayOf, sumDay, describeMoves, type LedgerRow } from './ledger-view';
+import { dayStart, dayOf, sumDay, describeMoves, withoutVoids, type LedgerRow } from './ledger-view';
 
 // ─── Today against the 30-day average ───────────────────────────────────────
 
@@ -181,8 +181,7 @@ export type AllSegments = {
   /** RANGE-1: the part of segments.rangeCents that rode a round (the rest was rung up at the register). Reports that
    *  counted round buckets with tee times and register buckets with the pro shop keep doing so with it. */
   rangeOnRoundsCents: number;
-  /** How it was paid, net: money in by method less what went back the same way (refunds, a voided cash sale's cash
-   *  handed back). Sums to netCents (REGISTER-FIX 2026-12-01: a voided cash sale was counted as cash in). */
+  /** How the money in was paid; sums to grossCents. */
   paid: { onlineCents: number; readerCents: number; cashCents: number; otherCents: number };
   /** Money in over the same length of time just before. */
   beforeGrossCents: number;
@@ -230,13 +229,11 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
   for (const r of rows) {
     if (r.day < range.from || r.day > range.to) continue;
     const v = r.amountCents - r.platformFeeCents;
-    // How it was paid nets money back out the same way it went in (a refund, or a voided cash sale's cash handed back).
-    const signed = r.direction === 'out' ? -v : v;
-    if (r.method === 'card') paid.onlineCents += signed; else if (r.method === 'card_present') paid.readerCents += signed; else if (r.method === 'cash') paid.cashCents += signed; else paid.otherCents += signed;
     if (r.direction === 'out') { refunds += v; continue; }
     gross += v;
     for (const [k, c] of Object.entries(r.split) as [keyof SegmentSplit, number][]) seg[k] += c;
     if (r.what === 'round') rangeOnRounds += r.split.rangeCents ?? 0;
+    if (r.method === 'card') paid.onlineCents += v; else if (r.method === 'card_present') paid.readerCents += v; else if (r.method === 'cash') paid.cashCents += v; else paid.otherCents += v;
     series.set(keyOf(r.day), (series.get(keyOf(r.day)) ?? 0) + v);
     if (r.day < today) dow[dowOf(r.day)].cents += v;
     const h = Math.floor(r.minute / 60);
@@ -304,9 +301,11 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
 export async function allSegments(courseId: string, tz: string, range: { from: string; to: string }, before: { from: string; to: string }, now: Date = new Date()): Promise<AllSegments> {
   // Dues are in here (the Ledger's Revenue has them); only the course's own account.
   const where = (r: { from: string; to: string }) => ({ courseId, account: 'course', at: { gte: dayStart(tz, r.from), lt: dayStart(tz, addDaysStr(r.to, 1)) } });
+  // REGISTER-FIX (2026-12-01): a voided cash sale never happened — its money in and the cash handed back are both
+  // left out (withoutVoids), so it is in neither What was sold nor How it was paid and every card keeps one total.
   const [rows, prevIn] = await Promise.all([
-    prisma.moneyMove.findMany({ where: where(range), select: { at: true, what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, bookingId: true, saleId: true } }),
-    prisma.moneyMove.findMany({ where: { ...where(before), direction: 'in' }, select: { amountCents: true, platformFeeCents: true } }),
+    prisma.moneyMove.findMany({ where: where(range), select: { at: true, what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, bookingId: true, saleId: true, note: true } }).then(withoutVoids),
+    prisma.moneyMove.findMany({ where: where(before), select: { what: true, direction: true, amountCents: true, platformFeeCents: true, saleId: true, note: true } }).then(r => withoutVoids(r).filter(x => x.direction === 'in')),
   ]);
   const bookingIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'round' && r.bookingId).map(r => r.bookingId!))];
   const saleIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'shop' && r.saleId).map(r => r.saleId!))];

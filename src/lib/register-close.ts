@@ -23,7 +23,8 @@
 //  • One close per session: closeSeq is unique per session, so two first close-outs sent at once can't both land. A
 //    recount (the founder hasn't ruled on recounts yet) still adds the next closeSeq, as it always did.
 //  • The count is blind on the server too: until THIS session has a count, the close-out route withholds what the
-//    drawer should hold (blindSummary). Revenue (money.payments) is its own view and is not touched.
+//    drawer should hold (blindSummary); so does the assistant's get_register. A login with money.payments keeps them
+//    (Revenue already shows it that cash).
 //  • A day nobody opened can be closed out only by a login that can change the starting cash (shop.open_fix), which
 //    the caller checks; close-outs are listed by business day, then time, so a late close of an old day is never "last".
 //  • Card for reference is split: card at the counter (the reader) and card online (pay links, online rounds).
@@ -286,17 +287,19 @@ export async function sessionCloses(courseId: string, day: string, openSeq: numb
   return (await viewsOf(courseId, rows)).filter(c => c.session === openSeq);
 }
 
+/** Revenue's "Last close-out": the day as the sum of its sessions' standing counts (over/short and deposit only). */
+export type DayCloseView = { day: string; differenceCents: number; depositCents: number | null; sessions: number; closedBy: string; createdAt: string };
+
 /**
  * The latest business day's close-out for Revenue (newest DAY, not the newest row: a late close of an old day isn't
- * the last close-out): the day as the sum of its sessions. Shaped as a CloseView (its latest session's), with the
- * day's totals in expected, counted, difference and deposit.
+ * the last close-out): the day as the sum of its sessions; who closed and when are its latest session's.
  */
-export async function lastDayClose(courseId: string): Promise<(CloseView & { sessions: number }) | null> {
+export async function lastDayClose(courseId: string): Promise<DayCloseView | null> {
   const last = await prisma.registerClose.findFirst({ where: { courseId }, orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], select: { day: true } });
   if (!last) return null;
   const rows = await prisma.registerClose.findMany({ where: { courseId, day: last.day }, orderBy: { createdAt: 'desc' } });
   const [d] = groupCloses(await viewsOf(courseId, rows));
   if (!d) return null;
   const latest = d.sessions[d.sessions.length - 1].close;
-  return { ...latest, expectedCashCents: d.expectedCashCents, countedCashCents: d.countedCashCents, differenceCents: d.differenceCents, depositCents: d.depositCents, sessions: d.sessions.length };
+  return { day: d.day, differenceCents: d.differenceCents, depositCents: d.depositCents, sessions: d.sessions.length, closedBy: latest.closedBy, createdAt: latest.createdAt };
 }

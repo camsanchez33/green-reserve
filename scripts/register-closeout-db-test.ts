@@ -3,7 +3,8 @@
 //  2. Close-outs belong to their session: a morning shift's close stands on its own; the day is the sum of its sessions.
 //  3. A late close of a day nobody opened: refused without shop.open_fix, and never the "last close-out" (business day first).
 //  4. One close per session: two first close-outs sent at once can't both land; a recount still saves.
-//  5. Revenue's How it was paid nets a voided cash sale and refunds out; the close-out's card is split counter / online.
+//  5. A voided cash sale never happened: it is in neither What was sold nor How it was paid, and every Revenue card keeps
+//     ONE total (REVENUE-1); refunds are as before. The close-out's card is split counter / online.
 //  Plus: people by name, and the cash-refund wording on a closed register.
 // Run: npx tsx scripts/register-closeout-db-test.ts (needs DATABASE_URL)
 import { readFileSync } from 'fs';
@@ -13,6 +14,7 @@ import { groupCloses } from '../src/lib/register-close-group';
 import { openRegister, registerOpenFor, requireRegisterOpen } from '../src/lib/register-open';
 import { createSale, voidCashSale } from '../src/lib/shop-sales';
 import { allSegments } from '../src/lib/revenue-extras';
+import { ledgerDays } from '../src/lib/ledger-view';
 import { recordMove } from '../src/lib/money-ledger';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 
@@ -130,13 +132,17 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
   const voided = s2.ok ? await voidCashSale(v.id, s2.value.id) : null;
   ok('5. set up: a $25 cash sale and a $50 cash sale voided', s1.ok && !!voided?.ok, { s1: s1.ok, voided });
   const all = await allSegments(v.id, 'UTC', { from: today, to: today }, { from: addDaysStr(today, -1), to: addDaysStr(today, -1) });
-  ok('5. How it was paid · Cash: the voided sale nets out — $25, not $75', all.paid.cashCents === 2500, all.paid);
-  const sumPaid = all.paid.onlineCents + all.paid.readerCents + all.paid.cashCents + all.paid.otherCents;
-  ok('5. …How it was paid adds up to Revenue less what went back (net)', sumPaid === all.netCents, { sumPaid, net: all.netCents, gross: all.grossCents });
+  const sumOf = (o: Record<string, number>) => Object.values(o).reduce((x, y) => x + y, 0);
+  ok('5. How it was paid · Cash: the voided sale is not cash in — $25, not $75', all.paid.cashCents === 2500, all.paid);
+  ok('5. …nor in What was sold, nor a refund: Revenue $25, refunds $0', all.grossCents === 2500 && sumOf(all.segments) === 2500 && all.refundsCents === 0, { gross: all.grossCents, refunds: all.refundsCents, seg: all.segments });
+  ok('5. …What was sold and How it was paid are one total (REVENUE-1)', sumOf(all.segments) === all.grossCents && sumOf(all.paid) === all.grossCents, { seg: all.segments, paid: all.paid });
+  const led = await ledgerDays(v.id, today, today);
+  const ledDay = led?.days[0];
+  ok('5. …and the Ledger\'s day agrees: cash in $25, nothing out for the void', !!ledDay && ledDay.cashInCents === 2500 && ledDay.outCents === 0 && ledDay.cardInCents + ledDay.cashInCents + ledDay.otherInCents === all.grossCents, ledDay);
   await recordMove({ courseId: v.id, what: 'shop', direction: 'in', method: 'card', account: 'course', amountCents: 3000, stripeId: `pi_${TAG}_on`, actor: 'golfer' });
   await recordMove({ courseId: v.id, what: 'shop', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_on`, actor: 'staff' });
   const all2 = await allSegments(v.id, 'UTC', { from: today, to: today }, { from: addDaysStr(today, -1), to: addDaysStr(today, -1) });
-  ok('5. a card refund nets out of Card online', all2.paid.onlineCents === 2000 && all2.paid.onlineCents + all2.paid.readerCents + all2.paid.cashCents + all2.paid.otherCents === all2.netCents, all2.paid);
+  ok('5. a refund is as before: its own Refunds line, How it was paid still money in (one total)', all2.refundsCents === 1000 && all2.paid.onlineCents === 3000 && sumOf(all2.paid) === all2.grossCents && all2.netCents === all2.grossCents - 1000, all2);
 
   // Card for reference: a reader sale and a round on the reader are at the counter; a pay-link sale and a round paid online are online.
   await prisma.shopSale.create({ data: { courseId: v.id, totalCents: 4000, status: 'paid_card', paidAt: new Date(), readerId: 'tmr_1', lines: { create: [{ name: 'Glove', unitPriceCents: 4000, quantity: 1 }] } } });

@@ -61,6 +61,18 @@ async function movesIn(courseId: string, from: Date, to: Date): Promise<Row[]> {
   return rows;
 }
 
+/**
+ * Pure (REGISTER-FIX, 2026-12-01): the rows with every voided cash sale taken out whole — its money in and the
+ * cash handed back when it was voided (lib/shop-sales voidCashSale writes that row with note 'voided'). A void is a
+ * sale that never happened, so it is in neither money in nor refunds, and every total that reads the ledger by day
+ * (Revenue's cards, the Ledger's day totals, Analytics, the assistant) stays one number. Refunds are untouched.
+ * The rows themselves stay on the Ledger's list of movements.
+ */
+export function withoutVoids<T extends { what: string; direction: string; note: string; saleId: string | null }>(rows: T[]): T[] {
+  const voided = new Set(rows.filter(r => r.what === 'shop' && r.direction === 'out' && r.note === 'voided' && r.saleId).map(r => r.saleId!));
+  return voided.size ? rows.filter(r => !(r.what === 'shop' && r.saleId && voided.has(r.saleId))) : rows;
+}
+
 /** Pure: a day's totals from its rows. */
 export function sumDay(day: string, rows: Pick<Row, 'direction' | 'method' | 'account' | 'amountCents' | 'platformFeeCents'>[]): Omit<LedgerDay, 'stripeNetCents' | 'stripeFeeCents' | 'match'> {
   let cardIn = 0, cashIn = 0, otherIn = 0, out = 0, platform = 0, courseCard = 0, feesIn = 0, feesBack = 0;
@@ -177,7 +189,8 @@ export async function ledgerDays(courseId: string, from: string, to: string, opt
     opts.withPayouts ? stripePaidOut(account, tz, from, to) : Promise.resolve(null),
   ]);
   const byDay = new Map<string, Row[]>();
-  for (const r of rows) { const d = dayOf(tz, r.at); (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(r); }
+  // A voided cash sale is in no day's totals (withoutVoids); its two rows still list under the day.
+  for (const r of withoutVoids(rows)) { const d = dayOf(tz, r.at); (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(r); }
   const days: LedgerDay[] = [];
   for (let d = to; d >= from; d = addDaysStr(d, -1)) {
     const s = sumDay(d, byDay.get(d) ?? []);

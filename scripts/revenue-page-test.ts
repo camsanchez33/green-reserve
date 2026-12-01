@@ -1,9 +1,7 @@
 // REVENUE-1 (coordinator 2026-11-15, from the approved mockup): ONE total for the same dates everywhere on the Revenue
 // page — the chart's headline, What was sold, How it was paid and the Ledger's Revenue. With Build's sales.all (one basis:
 // the ledger by payment day, the course's part) the page must show grossCents in all four, and the Ledger's Revenue,
-// Refunds and Net must agree with it. REGISTER-FIX (2026-12-01): How it was paid is net of what went back the same way
-// (refunds, a voided cash sale's cash handed back), so its total is all.netCents — the Ledger's Net revenue.
-// Pure; run: npx tsx scripts/revenue-page-test.ts
+// Refunds and Net must agree with it. Pure; run: npx tsx scripts/revenue-page-test.ts
 import { soldRows, soldTotal, paidRows, ledgerTotals } from '../src/components/dashboard/money/revenue/totals';
 import type { Sales, RevenueLedgerDay } from '../src/components/dashboard/money/revenue/data';
 
@@ -22,7 +20,7 @@ const gross = 10_000 + 5_000 + 4_000;
 const sales: Sales = { ...base,
   all: { bucket: 'day', grossCents: gross, refundsCents: 2_000, netCents: gross - 2_000, beforeGrossCents: 15_000,
     segments: { teeCents: 10_000, cartCents: 0, shopCents: 5_000, fnbCents: 4_000, eventCents: 0, duesCents: 0, otherCents: 0 },
-    paid: { onlineCents: 14_000 - 2_000, readerCents: 0, cashCents: 5_000, otherCents: 0 },
+    paid: { onlineCents: 14_000, readerCents: 0, cashCents: 5_000, otherCents: 0 },
     series: [{ key: '2026-11-01', cents: 15_000 }, { key: '2026-11-02', cents: 4_000 }], byDow: [], byHour: [] } };
 const day = (d: Partial<RevenueLedgerDay> & { day: string }): RevenueLedgerDay => ({ cardInCents: 0, cashInCents: 0, otherInCents: 0, outCents: 0, netCents: 0, platformCents: 0, courseCardNetCents: 0, stripeNetCents: null, stripeFeeCents: null, match: 'unknown', moves: 0, ...d }) as RevenueLedgerDay; // a day without the fee split (older data) is still tested below
 const days = [
@@ -33,8 +31,7 @@ const days = [
 const sold = soldRows(sales), paid = paidRows(sales), L = ledgerTotals(days);
 ok('What was sold rows add up to its total', sum(sold) === soldTotal(sales), `${sum(sold)} vs ${soldTotal(sales)}`);
 ok('How it was paid rows add up to its total', sum(paid.rows) === paid.total, `${sum(paid.rows)} vs ${paid.total}`);
-ok('the headline and What was sold are one number (grossCents)', soldTotal(sales) === gross);
-ok('How it was paid is net of refunds: all.netCents, the Ledger\'s Net revenue', paid.total === gross - 2_000 && paid.total === ledgerTotals(days).net, `${paid.total}`);
+ok('the headline, What was sold and How it was paid are one number (grossCents)', soldTotal(sales) === gross && paid.total === gross);
 ok('the Ledger\'s Revenue is the same number', L.revenue === gross, `${L.revenue} vs ${gross}`);
 ok('the Ledger\'s Refunds match all.refundsCents (the fee given back is not a course refund)', L.refunds === sales.all!.refundsCents, `${L.refunds}`);
 ok('the Ledger\'s Net revenue = Revenue − Refunds = all.netCents', L.net === L.revenue - L.refunds && L.net === sales.all!.netCents, `${L.net}`);
