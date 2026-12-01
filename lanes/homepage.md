@@ -16,5 +16,5 @@ Mockup `lanes/homepage/homepage-mockup.html` (https://claude.ai/artifact/YKv35xF
 - Screenshots: real captures of the current app; retake after the UI styles work merges.
 
 ## Pricing and Contact — APPROVED (Cam 2026-11-30, PRICING-2 / CONTACT-2 in `docs/DECISIONS.md`)
-Both pages are a plain title and ruled rows, no subtitle; header shows only the golfer mark and no Book a call (`MarketingHeader markOnly`).
+Both pages are a plain title and ruled rows, no subtitle; header shows only the golfer mark and no Book a call; since 2026-12-01 (Cam) that slim header is the only MarketingHeader, on every marketing page.
 - Contact: title "Contacts"; rows "Email" (`ADMIN_EMAIL`) and "Call with us" (Book a call to `/demo`); then two small lines, the golfer booking help (`SUPPORT_EMAIL`) and "Course log in" to `/dashboard/login`. No phone number or form on the page; `components/home/contact-info.ts` (PHONE/TEL) is now unused by it.

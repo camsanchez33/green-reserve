@@ -49,7 +49,7 @@ export function LegalPage({ title, effective, toc, children, footnote }: {
   return (
     <div className="bg-white min-h-screen">
       <style>{PRINT_CSS}</style>
-      <div className="legal-noprint"><MarketingHeader variant="solid" bookHref="/demo" /></div>
+      <div className="legal-noprint"><MarketingHeader variant="solid" /></div>
       <article className="legal-doc mx-auto w-full max-w-[712px] px-4 pt-10 pb-20 sm:pt-14 text-[16.5px] leading-[1.65] text-ink">
         <header className="mb-8">
           <h1 className="text-[28px] sm:text-[32px] leading-tight font-semibold mb-2">{title}</h1>
