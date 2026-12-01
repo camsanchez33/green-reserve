@@ -1146,7 +1146,7 @@ function DashboardPageInner() {
                         </div>
                         <div className="min-w-0 rounded-[10px] bg-white border border-line">
                           <p className="px-4 pt-3.5 text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
-                          {seesDue && !accountTender && <div className="px-4"><GroupTicket booking={b} here={herePlayers} withFee={false} /></div>}
+                          {seesDue && <div className="px-4"><GroupTicket booking={b} here={orderPlayers} withFee={false} noFigures={accountTender} /></div>}
                           <div className="px-4 border-t border-line">
                             <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
                               editable={shopEditable} canSell={access.can('shop.sell')} showMoney={seesDue}
@@ -1185,8 +1185,8 @@ function DashboardPageInner() {
                       <div className="min-w-0 px-4 sm:px-6 py-5 md:border-r border-line">
                         <p className="text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
                         <div className="mt-2 rounded-[10px] bg-white border border-line px-4 py-1">
-                          {seesDue && !accountTender && <GroupTicket booking={b} here={herePlayers} withFee={false} />}
-                          <div className={seesDue && !accountTender ? 'border-t border-line' : ''}>
+                          {seesDue && <GroupTicket booking={b} here={orderPlayers} withFee={false} noFigures={accountTender} />}
+                          <div className={seesDue ? 'border-t border-line' : ''}>
                             <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
                               editable={false} canSell={access.can('shop.sell')} showMoney={seesDue} onChanged={() => loadTimes(selectedDate, true)} />
                           </div>

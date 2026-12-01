@@ -52,15 +52,17 @@ export function ticketLines(b: TicketBooking, n: number, withFee = true): { line
 
 const usd = (c: number) => (c < 0 ? '−$' : '$') + (Math.abs(c) / 100).toFixed(2);
 
-export default function GroupTicket({ booking, here, withFee = true }: { booking: TicketBooking; here: number; withFee?: boolean }) {
+export default function GroupTicket({ booking, here, withFee = true, noFigures = false }: { booking: TicketBooking; here: number; withFee?: boolean; noFigures?: boolean }) {
   const { lines } = ticketLines(booking, here, withFee);
+  // noFigures (On account): the lines say who rides and which buckets, with no cents — the server's amount can differ.
+  const shown = noFigures ? lines.filter(l => l.label !== 'Discount' && l.label !== 'Adjustment') : lines;
   return (
     <div className="divide-y divide-line">
-      {lines.map(l => (
+      {shown.map(l => (
         <div key={l.label} className="flex items-baseline gap-3 py-2 text-[13.5px]">
           <span className="flex-1 text-ink">{l.label}</span>
           {l.detail && <span className="text-[12.5px] text-ink-muted tabular-nums">{l.detail}</span>}
-          <span className="w-20 text-right font-medium text-ink tabular-nums">{usd(l.cents)}</span>
+          {!noFigures && <span className="w-20 text-right font-medium text-ink tabular-nums">{usd(l.cents)}</span>}
         </div>
       ))}
     </div>
