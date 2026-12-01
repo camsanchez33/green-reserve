@@ -12,7 +12,7 @@ import { prisma } from '../src/lib/prisma';
 import { daySummary, closeDay, recentCloses, drawerBase, blindSummary, sessionCloses, lastDayClose } from '../src/lib/register-close';
 import { groupCloses } from '../src/lib/register-close-group';
 import { openRegister, registerOpenFor, requireRegisterOpen } from '../src/lib/register-open';
-import { createSale, voidCashSale } from '../src/lib/shop-sales';
+import { createSale, voidCashSale, refundSale } from '../src/lib/shop-sales';
 import { allSegments } from '../src/lib/revenue-extras';
 import { ledgerDays } from '../src/lib/ledger-view';
 import { recordMove } from '../src/lib/money-ledger';
@@ -143,6 +143,31 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
   await recordMove({ courseId: v.id, what: 'shop', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_on`, actor: 'staff' });
   const all2 = await allSegments(v.id, 'UTC', { from: today, to: today }, { from: addDaysStr(today, -1), to: addDaysStr(today, -1) });
   ok('5. a refund is as before: its own Refunds line, How it was paid still money in (one total)', all2.refundsCents === 1000 && all2.paid.onlineCents === 3000 && sumOf(all2.paid) === all2.grossCents && all2.netCents === all2.grossCents - 1000, all2);
+
+  // A refund whose typed reason is "voided" is still a refund: a void is decided from the sale (status 'void'), never the note.
+  const vr = await mk('vr');
+  const cap = await prisma.shopItem.create({ data: { courseId: vr.id, name: 'Cap', priceCents: 3000 } });
+  const cs = await createSale({ courseId: vr.id, lines: [{ shopItemId: cap.id, quantity: 2 }], pay: 'cash', soldBy: 't' });
+  const cr = cs.ok ? await refundSale(vr.id, cs.value.id, { amountCents: 1000, reason: 'voided' }, 't') : null;
+  ok('5. set up: a $60 cash sale, $10 refunded in cash with the reason "voided"', cs.ok && !!cr?.ok && (await prisma.moneyMove.count({ where: { courseId: vr.id, direction: 'out', note: 'voided' } })) === 1, cr);
+  // A card sale refunded by card with the reason "voided" (the row refundSale writes once Stripe confirms; no Stripe here).
+  const cardSale = await prisma.shopSale.create({ data: { courseId: vr.id, totalCents: 4000, refundedCents: 1500, status: 'paid_card', paidAt: new Date(), lines: { create: [{ name: 'Glove', unitPriceCents: 4000, quantity: 1 }] } } });
+  const ledBefore = (await ledgerDays(vr.id, today, today))?.days[0];
+  await recordMove({ courseId: vr.id, what: 'shop', direction: 'in', method: 'card', account: 'course', amountCents: 4000, stripeId: `pi_${TAG}_vr`, saleId: cardSale.id, actor: 'golfer' });
+  await recordMove({ courseId: vr.id, what: 'shop', direction: 'out', method: 'card', account: 'course', amountCents: 1500, stripeId: `re_${TAG}_vr`, saleId: cardSale.id, actor: 'staff', note: 'voided' });
+  const vAll = await allSegments(vr.id, 'UTC', { from: today, to: today }, { from: addDaysStr(today, -1), to: addDaysStr(today, -1) });
+  ok('5. a partial cash refund with the reason "voided" stays: the sale in gross, the refund in Refunds', vAll.paid.cashCents === 6000 && vAll.refundsCents === 1000 + 1500, vAll);
+  ok('5. a card refund with the reason "voided" stays: the card sale in gross and Card online, its refund in Refunds', vAll.grossCents === 6000 + 4000 && vAll.paid.onlineCents === 4000 && sumOf(vAll.paid) === vAll.grossCents, vAll);
+  const ledAfter = (await ledgerDays(vr.id, today, today))?.days[0];
+  ok('5. …and the Ledger keeps both: card in $40, out $25 (cash $10 + card $15), course card net $25 (no false Stripe mismatch)', !!ledAfter && ledAfter.cardInCents === 4000 && ledAfter.cashInCents === 6000 && ledAfter.outCents === 2500 && ledAfter.courseCardNetCents === 2500 && (ledBefore?.courseCardNetCents ?? 0) === 0, { ledBefore, ledAfter });
+  // A real void, on the same course, still drops out of both sides.
+  const vv = await createSale({ courseId: vr.id, lines: [{ shopItemId: cap.id, quantity: 1 }], pay: 'cash', soldBy: 't' });
+  const vvd = vv.ok ? await voidCashSale(vr.id, vv.value.id) : null;
+  const vAll2 = await allSegments(vr.id, 'UTC', { from: today, to: today }, { from: addDaysStr(today, -1), to: addDaysStr(today, -1) });
+  const ledVoid = (await ledgerDays(vr.id, today, today))?.days[0];
+  ok('5. a real void still drops out of both sides: nothing changes in Revenue or the Ledger\'s day', !!vvd?.ok && vAll2.grossCents === vAll.grossCents && vAll2.refundsCents === vAll.refundsCents && vAll2.paid.cashCents === vAll.paid.cashCents
+    && !!ledVoid && ledVoid.cashInCents === 6000 && ledVoid.outCents === 2500, { vvd: vvd?.ok, vAll2, ledVoid });
+  ok('5. voids are decided from the sale, never the note', !/note === 'voided'/.test(readFileSync('src/lib/ledger-view.ts', 'utf8')) && readFileSync('src/lib/ledger-view.ts', 'utf8').includes("status: 'void'"));
 
   // Card for reference: a reader sale and a round on the reader are at the counter; a pay-link sale and a round paid online are online.
   await prisma.shopSale.create({ data: { courseId: v.id, totalCents: 4000, status: 'paid_card', paidAt: new Date(), readerId: 'tmr_1', lines: { create: [{ name: 'Glove', unitPriceCents: 4000, quantity: 1 }] } } });
