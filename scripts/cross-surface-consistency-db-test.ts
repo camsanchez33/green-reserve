@@ -250,7 +250,12 @@ async function run(prisma: typeof import('../src/lib/prisma').prisma) {
   const madeR = await prisma.booking.count({ where: { courseId: R.c.id, status: { in: ['confirmed', 'completed'] }, splitFromId: null, createdAt: { gte: startOfPlatformMonth(now) } } });
   check('split: a split-off part exists (setup)', !!ids.R.splitChild && !!(await prisma.booking.findUnique({ where: { id: ids.R.splitChild } }))?.splitFromId);
   check('split: Revenue "booked" counts the group once', revR?.booked === madeR, { booked: revR?.booked, madeR });
-  check('split: the course page\'s 30-day count and all-time count count it once', cdR.bookings30d === madeR && cdR.totalBookings === madeR, { b30: cdR.bookings30d, total: cdR.totalBookings, madeR });
+  // The course page counts over its own windows (the last 30 days, all time), not the platform month: on the first days
+  // of a month the fixtures made last month fall outside madeR, so compare each figure with its own window.
+  const madeWhere = { courseId: R.c.id, status: { in: ['confirmed', 'completed'] }, splitFromId: null };
+  const made30R = await prisma.booking.count({ where: { ...madeWhere, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } });
+  const madeAllR = await prisma.booking.count({ where: madeWhere });
+  check('split: the course page\'s 30-day count and all-time count count it once', cdR.bookings30d === made30R && cdR.totalBookings === madeAllR, { b30: cdR.bookings30d, total: cdR.totalBookings, made30R, madeAllR });
   check('split: the Finance page leaves split-off parts out (source)', /b\."splitFromId" IS NULL/.test(read('src/app/api/admin/finance/route.ts')) && /splitFromId: null, createdAt: \{ gte: p\.prior\.start/.test(read('src/app/api/admin/finance/route.ts')));
 
   // ── 7. One test-course booking opens; the list still leaves test courses out ──
