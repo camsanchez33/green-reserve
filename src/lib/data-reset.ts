@@ -22,9 +22,10 @@ import { PIPELINE_STATUSES } from './lifecycle';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** The launch wipe refuses from this moment: midnight Dec 1, 2026, Eastern (EST, UTC−5).
- *  Cam 2026-10-30 moved it from Nov 1: "push the deadline back" — Dec 1. */
-export const WIPE_ALL_UNTIL = new Date('2026-12-01T05:00:00Z');
+/** The launch wipe refuses from this moment: midnight at the end of Dec 1, 2026, Eastern (EST, UTC−5).
+ *  Cam 2026-10-30 moved it from Nov 1: "push the deadline back" — Dec 1. Cam 2026-12-01 reopened it for that one
+ *  day ("yes no real courses yet reopen it") so the test courses go from the records too, not only their activity. */
+export const WIPE_ALL_UNTIL = new Date('2026-12-02T05:00:00Z');
 /** KEEP-OUTREACH: outreach prep starts Nov 23, 2026 (midnight Eastern). An inquiry made before it is test data. */
 export const OUTREACH_START = new Date('2026-11-23T05:00:00Z');
 /** Typed exactly to confirm the launch wipe. */

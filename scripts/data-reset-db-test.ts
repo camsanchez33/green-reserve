@@ -94,9 +94,9 @@ async function main() {
     && /await wipeAll\(\)/.test(readFileSync('src/app/api/admin/data-reset/route.ts', 'utf8')));
   check('…and it is audited, and takes no date from the request', /auditAdmin\(session, \{ action: 'inquiries_clear'/.test(post) && !/body\??\.before/.test(post) && /clearTestInquiries\(\)/.test(post));
 
-  // The launch wipe closes on Dec 1 (moved from Nov 1, Cam 2026-10-30).
+  // The launch wipe closes at the end of Dec 1 Eastern (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01).
   check('the launch wipe is open before Dec 1', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
-  check('the launch wipe is closed from midnight Dec 1 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-01T05:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-01T04:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
+  check('the launch wipe is closed from midnight at the end of Dec 1 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-02T05:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-02T04:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
   const t = await seedCourse('test', true);
   const r = await seedCourse('real', false);
 
