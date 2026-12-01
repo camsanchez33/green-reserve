@@ -10,8 +10,8 @@ import { dfetch } from '@/lib/dashboard-fetch';
 type Member = { id: string; name: string; tierName: string; balanceCents: number; limitCents: number | null };
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 
-export function ChargeToAccount({ booking, onDone, className }: { booking: { id: string; golferName: string; players: number }; onDone: (msg: string, note?: string | null) => void; className: string }) {
-  const [open, setOpen] = useState(false);
+export function ChargeToAccount({ booking, onDone, className, startOpen = false }: { booking: { id: string; golferName: string; players: number }; onDone: (msg: string, note?: string | null) => void; className: string; /** The full-screen checkout opens the member search straight away (look only). */ startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [q, setQ] = useState('');
   const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState('');

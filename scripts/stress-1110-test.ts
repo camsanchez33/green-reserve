@@ -31,14 +31,16 @@ ok('the golfer\'s pay page offers a new card after a definite decline; after a c
 ok('Home\'s Retry re-reads loudly and a good read clears the error', home.includes('onRetry={() => load()}') && !home.includes('onRetry={load}') && home.includes("setHome(r.data); setError('');"));
 ok('a declined card can be texted or emailed a pay link', page.includes("const canTextLink = b.status === 'confirmed' && (b.hasCard === false || !!b.checkInFailReason) &&") && page.includes("const canEmailLink = b.status === 'confirmed' && (b.hasCard === false || !!b.checkInFailReason) &&"));
 ok('the change due stays in the checked-in box', page.includes("how: change > 0 ? `Cash · change $${(change / 100).toFixed(2)}` : 'Cash'"));
-ok('cash tenders are real buttons, 40px tall', (page.match(/onClick=\{\(\) => takeCash\(c?\)\} className="min-h-\[40px\]/g) ?? []).length === 2);
+// CHECKOUT-FS: Exact and the next bills are QUIET_BTN (48px), the keypad keys 56px, the pay button 64px.
+const cs = readFileSync('src/components/dashboard/CheckoutScreen.tsx', 'utf8');
+ok('cash tenders are real buttons, 48px tall or more', page.includes("className={QUIET_BTN + ' flex-1'}>Exact</button>") && page.includes("className={QUIET_BTN + ' flex-1 tabular-nums'}>${c / 100}</button>") && cs.includes("export const QUIET_BTN = 'min-h-[48px]") && cs.includes("const key = 'h-14 ") && cs.includes("export const PAY_BTN = 'w-full min-h-[64px]"));
 ok('"The other 1 stays booked"', page.includes("${rest === 1 ? 'stays' : 'stay'} booked."));
 ok('the cancel confirm names the button the card shows', read('src/lib/cancel-confirm.ts').includes('Use “Cancel, waive the fee”') && page.includes('<span>Cancel, waive the fee</span>'));
 ok('a group paid online, not yet here, reads "Paid online" (not "Card on File")', getBookingStatus('confirmed', 'paid').label === 'Paid online' && getBookingStatus('confirmed', 'card_on_file').label === 'Card on File');
 
 // STRESS-1110 #1 review: shop items on a paid round show prices only with money.payments.
 const items = read('src/components/dashboard/ShopItemsForGroup.tsx');
-ok('shop items: owed prices for whoever takes payment, paid ones only with money.payments', page.includes("showMoney={unpaid ? seesDue : showMoney}") && (page.match(/canSell=\{access\.can\('shop\.sell'\)\} showMoney=\{seesDue\}/g) ?? []).length === 1 && items.includes("!editable && showMoney && <p"));
+ok('shop items: owed prices for whoever takes payment, paid ones only with money.payments', page.includes("showMoney={unpaid ? seesDue : showMoney}") && (page.match(/canSell=\{access\.can\('shop\.sell'\)\} showMoney=\{seesDue\}/g) ?? []).length === 3 && items.includes("!editable && showMoney && <p"));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

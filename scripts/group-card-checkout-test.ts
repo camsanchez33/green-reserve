@@ -34,7 +34,7 @@ ok('the booked size is behind Edit group, not in the checkout', page.includes('<
 ok('the reader says why not: none connected, or not its day; never on a past day', page.includes("selectedDate < today() ? null : !hasReader ? 'none' : 'day'"));
 ok('owners get the link to connect a reader; staff are told there is none', page.includes("readerWhyNot === 'none' && !access.isStaff && <Link href=\"/dashboard/settings?section=Pro+shop\"") && page.includes("readerWhyNot === 'none' && access.isStaff"));
 ok('the reader runs on the card itself (Cam 2026-11-06): send, wait for the tap, cancel, paid', page.includes("'/api/operator/reader-rounds', { method: 'POST', body: JSON.stringify({ bookingId: b.id, readerId, ...(here && here < b.players ? { here } : {}) }) })") && page.includes("action: 'status'") && page.includes("readerAct('cancel')") && page.includes('Tap, insert or swipe on the card reader'));
-ok('simulated taps only with test keys', page.includes("{readerTest && onReader.state === 'waiting' && <>"));
+ok('simulated taps only with test keys', page.includes("{readerTest && onReader.state === 'waiting' && ("));
 ok('+ loads the shop on first use instead of opening the picker', shop.includes('async function more(g: ShopLineGroup)') && shop.includes('const list = await loadCatalog();'));
 ok('− on a line saved several at once says how many it removes', shop.includes('g.lastQty > 1 ? `Remove ${g.lastQty} ${g.name}`'));
 ok('a scanned SKU is added even when its text matches other items too', shop.includes("shown.find(i => (i.sku || '').toLowerCase() === term)"));

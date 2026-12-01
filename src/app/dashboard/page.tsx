@@ -1,6 +1,7 @@
 'use client';
 import { onCourse } from '@/lib/on-course';
 import { CheckoutExtras } from '@/components/dashboard/CheckoutExtras';
+import { CheckoutScreen, CheckoutStage, BigStepper, CashKeypad, ReceiptChoices, TenderTile, TenderText, PAY_BTN, QUIET_BTN, tileCls } from '@/components/dashboard/CheckoutScreen';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { timeSpots, livePlayers as livePlayersOf } from '@/lib/day-fill';
 import { roundName } from '@/lib/tee-rounds';
@@ -201,6 +202,13 @@ function DashboardPageInner() {
   // CHECKIN-1 (Cam 2026-11-08): the group being checked in and its step — 1 who's here, 2 add to order, 3 payment.
   const [flow, setFlow] = useState<{ id: string; step: 1 | 2 | 3 } | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
+  // CHECKOUT-FS (Cam 2026-12-01): on the full-screen payment step, the tender picked (a look only — each tender's button
+  // is the card's old one), whether "Pay separately" is open, and which reader when there are several.
+  const [tender, setTender] = useState('');
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [readerPick, setReaderPick] = useState('');
+  const [receiptPick, setReceiptPick] = useState('');
+  useEffect(() => { setTender(''); setSplitOpen(false); setReceiptPick(''); }, [flow?.id]);
   // The payment screen closes with the time's card.
   useEffect(() => { setFlow(null); setMoreFor(null); }, [panelId]);
   // VIEWS-1 (Cam 2026-11-03): Grid (seat rows), List (one line per group) or Calendar (the month).
@@ -220,18 +228,21 @@ function DashboardPageInner() {
   const [receiptAsk, setReceiptAsk] = useState(false);
   const [receiptAskYes, setReceiptAskYes] = useState(false);
   useEffect(() => { setReceiptFor(null); setReceiptDone(''); }, [justDone?.bookingId]);
-  async function sendReceipt(bookingId: string, via: 'print' | 'sms' | 'email', to = '', saidYes = false) {
+  async function sendReceipt(bookingId: string, via: 'print' | 'sms' | 'email', to = '', saidYes = false): Promise<boolean> {
     // Print opens the window first (in the tap), so pop-up blockers let it through.
     const win = via === 'print' ? window.open('', '_blank') : null;
     setReceiptBusy(true);
     const r = await dfetch<{ url?: string; sentTo?: string }>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: bookingId, action: 'send_receipt', via, ...(to ? { to } : {}), ...(saidYes ? { smsConsent: 'verbal' } : {}) }) });
     setReceiptBusy(false);
-    if (!r.ok && r.status === 409 && r.error === SMS_NO_CONSENT_STAFF) { setReceiptAsk(true); setReceiptAskYes(false); return; }
-    if (!r.ok) { win?.close(); toast(r.error); return; }
+    if (!r.ok && r.status === 409 && r.error === SMS_NO_CONSENT_STAFF) { setReceiptAsk(true); setReceiptAskYes(false); return false; }
+    if (!r.ok) { win?.close(); toast(r.error); return false; }
     setReceiptAsk(false);
-    if (via === 'print') { if (win && r.data.url) win.location.href = r.data.url; else if (r.data.url) window.open(r.data.url, '_blank'); setReceiptDone('Printing'); return; }
+    if (via === 'print') { if (win && r.data.url) win.location.href = r.data.url; else if (r.data.url) window.open(r.data.url, '_blank'); setReceiptDone('Printing'); return true; }
     setReceiptFor(null);
-    setReceiptDone(`Receipt ${via === 'sms' ? 'texted' : 'emailed'} to ${r.data.sentTo ?? ''}`.trim());
+    // CHECKOUT-FS "Both": the email then the text, each its own send with its own rules; the line names both.
+    const sent = `${via === 'sms' ? 'texted' : 'emailed'} to ${r.data.sentTo ?? ''}`.trim();
+    setReceiptDone(d => d.startsWith('Receipt ') ? `${d} and ${sent}` : `Receipt ${sent}`);
+    return true;
   }
   useEffect(() => { setJustDone(null); }, [panelId]);
   const pendingTtRef = useRef<string | null>(null);
@@ -296,7 +307,8 @@ function DashboardPageInner() {
       if (r.data.status === 'paid') {
         toast('Paid by card — checked in.', 'ok');
         setJustDone({ bookingId: onReader.bookingId, name: onReader.name, players: onReader.players, how: `$${(onReader.dueCents / 100).toFixed(2)} · card reader` });
-        setOnReader(null); setFlow(null); loadTimes(selectedDate, true); return;
+        // CHECKOUT-FS: the checkout stays open on its finish screen (the receipt), as every other way to pay does.
+        setOnReader(null); loadTimes(selectedDate, true); return;
       }
       if (r.data.status === 'refunded') { toast(r.data.message ?? 'This round was already paid — the card payment was refunded.', 'warn'); setOnReader(null); loadTimes(selectedDate, true); return; }
       if (r.data.status === 'declined') setOnReader(o => o && { ...o, state: 'declined', message: r.data.message || 'The card was declined.' });
@@ -928,7 +940,7 @@ function DashboardPageInner() {
   useEffect(() => {
     // Esc closes the panel — not while a dialog opened from it is on top.
     if (!panelId || moveTarget || walkInSlot || cardModalBooking) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanelId(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[data-checkout-screen]')) setPanelId(null); };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [panelId, moveTarget, walkInSlot, cardModalBooking]);
@@ -999,6 +1011,7 @@ function DashboardPageInner() {
     // When a fee could be kept and this login may waive it, Edit group offers both cancels (each confirms once).
     const canWaive = access.can('sheet.waive_fee') && ((b.cancellationFeeTotal ?? 0) > 0 || !!b.noShowAt);
     const editRow = 'w-full flex items-center justify-between gap-3 py-2.5 text-left text-[14px] text-ink hover:text-ink-soft disabled:opacity-50';
+    const bookedHow = `${b.source === 'phone' ? 'Phone booking' : b.source === 'walk_in' ? 'Walk-in' : 'Booked online'} · ${b.hasCard ? 'card saved' : 'no card saved'}`;
     // SPLIT-1: the route re-checks all of this (lib/split-booking splitRefusal); this only hides the door.
     return (
       <li key={b.id} className={(justCheckedIn.has(b.id) ? 'sig-lit ' : '') + 'py-4 ' + (declined ? 'pl-3 shadow-[inset_3px_0_0_var(--color-bad)]' : '')}>
@@ -1016,7 +1029,7 @@ function DashboardPageInner() {
             {/* Cam 2026-11-08: how they booked and whether a card is saved, then the contact — the money state is the steps below. */}
             {b.status === 'confirmed' && !b.noShowAt && !declined && unpaid && (
               <p className="text-[12.5px] text-ink-muted truncate">
-                {b.source === 'phone' ? 'Phone booking' : b.source === 'walk_in' ? 'Walk-in' : 'Booked online'} · {b.hasCard ? 'card saved' : 'no card saved'}
+                {bookedHow}
                 {access.can('sheet.golfer_contact') && (b.golferPhone || !b.golferEmail.endsWith('@noemail.greenreserve.app')) ? ` · ${b.golferPhone || b.golferEmail}` : ''}
               </p>
             )}
@@ -1061,10 +1074,19 @@ function DashboardPageInner() {
           // The bills they'd hand over: the next $20, $50 and $100 above what's owed.
           const quick = [...new Set([2000, 5000, 10000].map(u => Math.ceil((cashDue + 1) / u) * u))].sort((x, y) => x - y);
           const takeCash = (tendered?: number) => bookingLifecycle(b, 'take_cash', cashDue, { tenderedCents: tendered && tendered > cashDue ? tendered : undefined });
-          const row = 'w-full flex items-center justify-between gap-3 py-3 text-left text-[14px] text-ink hover:bg-paper/70 disabled:opacity-50 transition-colors';
           const next = 'w-full min-h-[48px] rounded-[7px] bg-pine hover:bg-pine-hover text-white text-[15px] font-semibold disabled:opacity-50';
-          const withFee = seesDue && cardDue !== cashDue ? <span className="text-ink-muted tabular-nums">${(cardDue / 100).toFixed(2)} with booking fee</span> : null;
-          const STEPS = ['Who’s here', 'Add to order', 'Payment'];
+          // CHECKOUT-FS: the full screen's own state — paid (its finish screen takes over), a payment or send in flight
+          // (Exit and Esc wait), the card amount when a card tender is picked, cash short, and the reader to send to.
+          const finished = justDone?.bookingId === b.id;
+          const payBusy = checkingInId === b.id || rowBusy === b.id || readerBusy || (onReader?.bookingId === b.id && onReader.state === 'waiting');
+          const cardTender = tender === 'saved' || tender === 'typed' || tender === 'reader';
+          const cashShort = givenCents > 0 && givenCents < cashDue;
+          const restNote = restSplit ? `The other ${rest} ${rest === 1 ? 'stays' : 'stay'} booked.` : `The other ${rest} won’t be charged.`;
+          const orderLabel = `Order · ${herePlayers} player${herePlayers === 1 ? '' : 's'}`;
+          const hereLabel = `How many of ${b.golferName}'s group are here`;
+          const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
+          const cashNote = garbled ? 'Check the amount' : cashShort ? `Short ${usd(cashDue - givenCents)}` : '';
+          const readerChoice = readers.some(x => x.id === readerPick) ? readerPick : (readers.find(x => x.id === lastReader()) ?? readers[0])?.id ?? '';
           return (
             <div onClick={e => e.stopPropagation()}>
               {!inFlow && canCheckIn && (
@@ -1084,145 +1106,210 @@ function DashboardPageInner() {
                 <div className="mt-2"><ChangeAccount target={{ bookingId: b.id }} className={tile} inputClass="bg-white border border-line rounded-md px-2 py-1.5 text-ink placeholder-ink-faint focus:border-pine/40 focus:ring-2 focus:ring-pine/10" onDone={async msg => { toast(msg, 'ok'); await loadTimes(selectedDate, true); }} /></div>
               )}
 
-              {inFlow && (
-                <div className="mt-3 rounded-[7px] bg-paper/70 px-4 pt-3 pb-4">
-                  {/* Where they are in it: the steps, and a way out at every step. */}
-                  <div className="flex items-center justify-between gap-3">
-                    <ol className="flex items-center gap-3 text-[12.5px]">
-                      {STEPS.map((l, i) => {
-                        const n = i + 1; const on = step === n;
-                        return <li key={l} aria-current={on ? 'step' : undefined} className={on ? 'font-semibold text-ink' : 'text-ink-muted'}>{n}. {l}</li>;
-                      })}
-                    </ol>
-                    <button type="button" onClick={() => setFlow(null)} className={link}>Close</button>
-                  </div>
+              {/* CHECKOUT-FS (Cam 2026-12-01): the same three steps, each filling the screen like a register. Every button
+                  below is the one the card had, with its old permission, condition, handler and amount — only the layout moved. */}
+              {inFlow && !finished && (
+                <CheckoutScreen time={fmtTime(tt.time)} meta={`${fmtDate(selectedDate)} · ${tt.tee && teeTimes.some(t => t.tee !== tt.tee) ? `${tt.tee} · ` : ''}${roundName(tt)}`}
+                  who={<><b className="font-semibold text-ink">{b.golferName}</b> · {bookedHow}</>}
+                  step={step} busy={payBusy} blocked={!!cardModalBooking || !!textAsk} onExit={() => setFlow(null)}>
 
                   {step === 1 && (
-                    <div className="mt-4">
-                      <p className="text-[15px] font-semibold text-ink">How many are here?</p>
-                      <div className="mt-3 mx-auto w-max flex items-center justify-center gap-1 rounded-lg bg-[var(--op-field)]" role="group" aria-label={`How many of ${b.golferName}'s group are here`}>
-                        <button type="button" aria-label="One fewer" disabled={herePlayers <= 1} onClick={() => setHere(h => ({ ...h, [b.id]: Math.max(1, herePlayers - 1) }))}
-                          className="w-11 h-11 rounded-lg text-[18px] text-ink hover:bg-ink/10 active:scale-[.92] transition-transform duration-[120ms] disabled:opacity-40">−</button>
-                        <span className="min-w-[6rem] text-center text-[16px] tabular-nums text-ink" aria-live="polite"><b className="text-[24px]">{herePlayers}</b> of {b.players}</span>
-                        <button type="button" aria-label="One more" disabled={herePlayers >= b.players} onClick={() => setHere(h => ({ ...h, [b.id]: Math.min(b.players, herePlayers + 1) }))}
-                          className="w-11 h-11 rounded-lg text-[18px] text-ink hover:bg-ink/10 active:scale-[.92] transition-transform duration-[120ms] disabled:opacity-40">+</button>
-                      </div>
-                      {rest > 0 && <p className={'mt-2 text-center text-[12.5px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restSplit ? `The other ${rest} ${rest === 1 ? 'stays' : 'stay'} booked.` : `The other ${rest} won’t be charged.`}</p>}
-                      <button type="button" onClick={() => go(b.checkInFailReason ? 3 : 2)} className={next + ' mt-4'}>Next</button>
-                    </div>
+                    <CheckoutStage title="How many are here?" hint={`${b.golferName}’s group · booked ${b.players}`}
+                      footer={<button type="button" onClick={() => go(b.checkInFailReason ? 3 : 2)} className={PAY_BTN + ' sm:max-w-[420px]'}>Next</button>}>
+                      <BigStepper value={herePlayers} of={b.players} label={hereLabel} onChange={n => setHere(h => ({ ...h, [b.id]: n }))} />
+                      {rest > 0 && <p className={'text-[14px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restNote}</p>}
+                    </CheckoutStage>
                   )}
 
                   {step === 2 && (
-                    <div className="mt-4">
-                      <p className="text-[15px] font-semibold text-ink">Anything to add?</p>
-                      {/* POS-1a: pro-shop items charged with this round. Same lock as the server (lib/shop shopLockedReason). */}
-                      <div className="mt-2">
-                        <ShopItemsForGroup bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
-                          editable={shopEditable} canSell={access.can('shop.sell')} showMoney={seesDue}
-                          onChanged={() => loadTimes(selectedDate, true)} />
-                      </div>
-                      {/* CART-3 (Cam 2026-11-09): who rides and the range-ball buckets, set before they pay. */}
-                      <CheckoutExtras booking={b} date={tt.date} onNumbersNeeded={setNumbersNeeded} cartFeeCents={Math.round(tt.cartFee * 100)} walkingAllowed={tt.walkingAllowed !== false}
-                        locked={b.roundPaid || b.shopLocked || b.paidOffline || b.paymentStatus === 'paid' || b.status !== 'confirmed' ? 'Paid.'
-                          : b.noShowAt ? 'No-show.'
-                          : b.appliedRate === 'pack' ? 'Round pack.'
-                          : tt.event ? 'Event time.'
-                          : !access.can('sheet.counter_payment') ? 'Not allowed for your login.' : null}
-                        onChanged={() => loadTimes(selectedDate, true)} />
-                      {seesDue && (
-                        <div className="mt-3 rounded-[7px] bg-white px-3 py-1">
-                          <GroupTicket booking={b} here={herePlayers} withFee={false} />
-                          <div className="flex items-baseline justify-between border-t border-line py-2.5">
-                            <span className="text-[14px] font-semibold text-ink">Total</span>
-                            <span className="text-[20px] font-semibold tracking-[-0.01em] text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</span>
-                          </div>
+                    <div className="min-h-full flex flex-col">
+                      <div className="flex-1 w-full max-w-[1180px] mx-auto px-4 sm:px-6 py-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] items-start">
+                        <div className="min-w-0 space-y-4">
+                          <h2 className="font-serif !text-[30px] sm:!text-[38px] !leading-[1.1] text-ink">Anything to add?</h2>
+                          {/* POS-1a: pro-shop items charged with this round. Same lock as the server (lib/shop shopLockedReason). */}
+                          <ShopItemsForGroup part="picker" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
+                            editable={shopEditable} canSell={access.can('shop.sell')} showMoney={seesDue}
+                            onChanged={() => loadTimes(selectedDate, true)} />
                         </div>
-                      )}
-                      <div className="mt-4 flex gap-2">
-                        {b.players > 1 && <button type="button" onClick={() => go(1)} className="px-4 min-h-[48px] rounded-[7px] border border-line bg-white text-[14px] font-medium text-ink hover:bg-paper">Back</button>}
-                        <button type="button" disabled={numbersNeeded} onClick={() => go(3)} className={next + ' disabled:opacity-50'}>Next</button>
+                        <div className="min-w-0 rounded-[10px] bg-white border border-line">
+                          <p className="px-4 pt-3.5 text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
+                          {seesDue && <div className="px-4"><GroupTicket booking={b} here={herePlayers} withFee={false} /></div>}
+                          <div className="px-4 border-t border-line">
+                            <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
+                              editable={shopEditable} canSell={access.can('shop.sell')} showMoney={seesDue}
+                              onChanged={() => loadTimes(selectedDate, true)} />
+                          </div>
+                          {/* CART-3 (Cam 2026-11-09): who rides and the range-ball buckets, set before they pay. */}
+                          <div className="px-1 pb-1">
+                            <CheckoutExtras booking={b} date={tt.date} onNumbersNeeded={setNumbersNeeded} cartFeeCents={Math.round(tt.cartFee * 100)} walkingAllowed={tt.walkingAllowed !== false}
+                              locked={b.roundPaid || b.shopLocked || b.paidOffline || b.paymentStatus === 'paid' || b.status !== 'confirmed' ? 'Paid.'
+                                : b.noShowAt ? 'No-show.'
+                                : b.appliedRate === 'pack' ? 'Round pack.'
+                                : tt.event ? 'Event time.'
+                                : !access.can('sheet.counter_payment') ? 'Not allowed for your login.' : null}
+                              onChanged={() => loadTimes(selectedDate, true)} />
+                          </div>
+                          {seesDue && (
+                            <div className="flex items-baseline justify-between border-t border-line px-4 py-3">
+                              <span className="text-[15px] font-semibold text-ink">Total</span>
+                              <span className="font-serif text-[32px] leading-none text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="sticky bottom-0 bg-page border-t border-line px-4 sm:px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+                        <div className="w-full max-w-[1180px] mx-auto flex gap-3">
+                          {b.players > 1 && <button type="button" onClick={() => go(1)} className={QUIET_BTN + ' min-h-[64px] px-6'}>Back</button>}
+                          <button type="button" disabled={numbersNeeded} onClick={() => go(3)} className={PAY_BTN + ' lg:ml-auto lg:max-w-[400px]'}>Continue to payment</button>
+                        </div>
                       </div>
                     </div>
                   )}
 
                   {step === 3 && (
-                    <div className="mt-4">
-                      <div className="text-center">
-                        {seesDue && <div className="text-[34px] font-semibold tracking-[-0.02em] text-ink tabular-nums">${(cashDue / 100).toFixed(2)}</div>}
-                        <div className="text-[13px] text-ink-soft">{b.checkInFailReason ? `Card declined · ${b.checkInFailReason}` : `How are they paying? · ${herePlayers} player${herePlayers === 1 ? '' : 's'}`}</div>
+                    <div className="min-h-full flex flex-col md:grid md:grid-cols-[58fr_42fr]">
+                      {/* The order, on the left (on top on a phone). */}
+                      <div className="min-w-0 px-4 sm:px-6 py-5 md:border-r border-line">
+                        <p className="text-[13px] font-semibold text-ink-muted">{orderLabel}</p>
+                        <div className="mt-2 rounded-[10px] bg-white border border-line px-4 py-1">
+                          {seesDue && <GroupTicket booking={b} here={herePlayers} withFee={false} />}
+                          <div className={seesDue ? 'border-t border-line' : ''}>
+                            <ShopItemsForGroup part="lines" bookingId={b.id} lines={b.shopItems ?? []} shopFeeCents={b.shopFeeCents ?? 0} shopTaxCents={b.shopTaxCents ?? 0}
+                              editable={false} canSell={access.can('shop.sell')} showMoney={seesDue} onChanged={() => loadTimes(selectedDate, true)} />
+                          </div>
+                        </div>
+                        {(!b.checkInFailReason || b.players > 1) && (
+                          <button type="button" disabled={payBusy} onClick={() => go(b.checkInFailReason ? 1 : 2)} className={QUIET_BTN + ' mt-4'}>Back</button>
+                        )}
                       </div>
-                      <div className="mt-3 divide-y divide-line border-t border-line">
-                        {cashOk && (
-                          <div className="py-3">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                              <span className="text-[14px] text-ink mr-auto">Cash</span>
-                              <button type="button" disabled={rowBusy === b.id} onClick={() => takeCash()} className="min-h-[40px] min-w-[56px] px-3 rounded-[7px] bg-white border border-line hover:border-line-strong text-[14px] font-semibold text-ink disabled:opacity-50 tabular-nums">{seesDue ? 'Exact' : 'Take cash'}</button>
-                              {seesDue && quick.map(c => <button key={c} type="button" disabled={rowBusy === b.id} onClick={() => takeCash(c)} className="min-h-[40px] min-w-[56px] px-3 rounded-[7px] bg-white border border-line hover:border-line-strong text-[14px] font-semibold text-ink disabled:opacity-50 tabular-nums">${c / 100}</button>)}
-                              {seesDue && <button type="button" onClick={() => setCashGiven(g => ({ ...g, [b.id]: g[b.id] ?? '' }))} className="min-h-[40px] px-3 rounded-[7px] bg-white border border-line hover:border-line-strong text-[14px] font-semibold text-ink">Other</button>}
+
+                      {/* The total, how they're paying, and one pay button. */}
+                      <div className="flex-1 min-w-0 flex flex-col gap-4 px-4 sm:px-6 pt-5">
+                        {b.checkInFailReason && (
+                          <p role="alert" className="flex items-baseline gap-2 rounded-[10px] border border-bad/40 bg-bad-fill px-4 py-3 text-[14px] text-ink"><StatusDot status="bad" /><span>Card declined · {b.checkInFailReason}</span></p>
+                        )}
+                        <div className="rounded-[10px] bg-white border border-line px-4 py-4">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="text-[15px] text-ink">Due now<span className="text-ink-muted"> · {herePlayers} player{herePlayers === 1 ? '' : 's'}</span></span>
+                            {seesDue && <b className="font-serif text-[40px] leading-none font-semibold text-ink tabular-nums">${((cardTender ? cardDue : cashDue) / 100).toFixed(2)}</b>}
+                          </div>
+                          {seesDue && cardDue !== cashDue && !cardTender && <p className="mt-2 text-[13px] text-ink-muted tabular-nums">{usd(cardDue)} with booking fee</p>}
+                        </div>
+
+                        <p className="text-[13px] font-semibold text-ink-muted">How are they paying?</p>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {canReader && <TenderTile k="reader" on={tender === 'reader'} disabled={payBusy && tender !== 'reader'} onClick={() => setTender('reader')} />}
+                          {readerWhyNot === 'day' && <div className={tileCls(false) + ' opacity-60'}><TenderText k="readerDay" /></div>}
+                          {readerWhyNot === 'none' && !access.isStaff && <Link href="/dashboard/settings?section=Pro+shop" className={tileCls(false)}><TenderText k="readerConnect" /></Link>}
+                          {readerWhyNot === 'none' && access.isStaff && <div className={tileCls(false) + ' opacity-60'}><TenderText k="readerNone" /></div>}
+                          {cardOk && !noCard && !b.checkInFailReason && <TenderTile k="saved" on={tender === 'saved'} disabled={payBusy && tender !== 'saved'} onClick={() => setTender('saved')} />}
+                          {cardOk && <TenderTile k={b.checkInFailReason ? 'typedAgain' : 'typed'} on={tender === 'typed'} disabled={payBusy && tender !== 'typed'} onClick={() => setTender('typed')} />}
+                          {cashOk && <TenderTile k="cash" on={tender === 'cash'} disabled={payBusy && tender !== 'cash'} onClick={() => setTender('cash')} />}
+                          {b.players > 1 && <TenderTile k="split" on={splitOpen} disabled={payBusy} onClick={() => setSplitOpen(o => !o)} />}
+                          {canTextLink && <TenderTile k="text" on={tender === 'text'} disabled={payBusy && tender !== 'text'} onClick={() => setTender('text')} />}
+                          {canEmailLink && <TenderTile k="email" on={tender === 'email'} disabled={payBusy && tender !== 'email'} onClick={() => setTender('email')} />}
+                          {canAccount && <TenderTile k="account" on={tender === 'account'} disabled={payBusy && tender !== 'account'} onClick={() => setTender('account')} />}
+                        </div>
+
+                        {/* SPLIT (CHECKIN-1 replaced SPLIT-1's button with the headcount): who pays now — the rest stay booked
+                            and pay on their own, split off by the server exactly as when fewer are here (PARTIAL-1). */}
+                        {splitOpen && b.players > 1 && (
+                          <div className="rounded-[10px] bg-white border border-line px-4 py-4 flex flex-col items-center gap-3 text-center">
+                            <p className="text-[14px] text-ink">How many are paying now?</p>
+                            <BigStepper value={herePlayers} of={b.players} label={hereLabel} onChange={n => setHere(h => ({ ...h, [b.id]: n }))} />
+                            {rest > 0 && <p className={'text-[13.5px] ' + (restSplit ? 'text-ink-muted' : 'text-warn')}>{restNote}</p>}
+                          </div>
+                        )}
+
+                        {tender === 'cash' && cashOk && seesDue && (
+                          <div className="rounded-[10px] bg-white border border-line px-4 py-4 space-y-3">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <label htmlFor={`cash-given-${b.id}`} className="text-[14px] text-ink-muted">Cash received</label>
+                              <span className="relative w-40">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-ink-muted">$</span>
+                                <input id={`cash-given-${b.id}`} aria-label="Cash given" inputMode="decimal" value={cashGiven[b.id] ?? ''} onChange={e => setCashGiven(c => ({ ...c, [b.id]: e.target.value.replace(/[^\d.]/g, '') }))}
+                                  className="w-full bg-white border border-line rounded-[8px] pl-7 pr-3 py-2 text-right text-[24px] font-semibold tabular-nums text-ink" />
+                              </span>
                             </div>
-                            {cashGiven[b.id] !== undefined && (
-                              <div className="mt-2 flex items-center gap-2">
-                                <span className="relative flex-1">
-                                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-ink-muted">$</span>
-                                  <input aria-label="Cash given" inputMode="decimal" autoFocus value={cashGiven[b.id]} onChange={e => setCashGiven(c => ({ ...c, [b.id]: e.target.value.replace(/[^\d.]/g, '') }))}
-                                    className="w-full bg-white border border-line rounded-[7px] pl-6 pr-2.5 py-1.5 text-[14px] tabular-nums text-ink" />
-                                </span>
-                                <span className={'text-[13px] tabular-nums ' + (garbled || (givenCents > 0 && givenCents < cashDue) ? 'text-bad' : 'text-ink')}>
-                                  {garbled ? 'Check the amount' : givenCents > 0 && givenCents < cashDue ? `Short $${((cashDue - givenCents) / 100).toFixed(2)}` : givenCents > cashDue ? `Change $${((givenCents - cashDue) / 100).toFixed(2)}` : ''}
-                                </span>
-                                <button type="button" disabled={rowBusy === b.id || garbled || givenCents < cashDue} onClick={() => takeCash(givenCents)} className="px-3 min-h-[34px] rounded-[7px] bg-pine hover:bg-pine-hover text-white text-[13px] font-semibold disabled:opacity-50">{rowBusy === b.id ? 'Saving…' : 'Take cash'}</button>
+                            <div className="flex items-baseline justify-between gap-3 text-[15px]">
+                              <span className="text-ink-muted">Change</span>
+                              <span className={'tabular-nums font-semibold ' + (garbled || cashShort ? 'text-bad' : givenCents > cashDue ? 'text-ok' : 'text-ink-muted')} aria-live="polite">
+                                {cashNote || (givenCents > cashDue ? usd(givenCents - cashDue) : givenCents === cashDue ? usd(0) : 'Exact')}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" onClick={() => setCashGiven(g => ({ ...g, [b.id]: '' }))} className={QUIET_BTN + ' flex-1'}>Exact</button>
+                              {quick.map(c => <button key={c} type="button" onClick={() => setCashGiven(g => ({ ...g, [b.id]: (c / 100).toFixed(2) }))} className={QUIET_BTN + ' flex-1 tabular-nums'}>${c / 100}</button>)}
+                            </div>
+                            <CashKeypad dollars={cashGiven[b.id] ?? ''} onChange={v => setCashGiven(g => ({ ...g, [b.id]: v }))} />
+                          </div>
+                        )}
+
+                        {(tender === 'text' || tender === 'email') && access.can('sheet.golfer_contact') && (tender === 'text' ? b.golferPhone : b.golferEmail) && (
+                          <p className="text-[14px] text-ink-soft">{tender === 'text' ? b.golferPhone : b.golferEmail}</p>
+                        )}
+                        {tender === 'account' && canAccount && (
+                          <ChargeToAccount booking={b} startOpen className={tileCls(false)}
+                            onDone={async (msg, note) => { if (note) toast(note, 'warn'); toast(msg, 'ok'); setJustDone({ bookingId: b.id, name: b.golferName, players: b.players, how: msg.split(' — ')[0] }); await loadTimes(selectedDate, true); }} />
+                        )}
+
+                        {tender === 'reader' && canReader && readers.length > 1 && onReader?.bookingId !== b.id && (
+                          <div role="radiogroup" aria-label="Which card reader" className="rounded-[10px] bg-white border border-line divide-y divide-line">
+                            {readers.map(rd => (
+                              <button key={rd.id} type="button" role="radio" aria-checked={readerChoice === rd.id} onClick={() => setReaderPick(rd.id)}
+                                className="w-full flex items-center justify-between gap-3 px-4 min-h-[48px] text-left text-[15px] text-ink">
+                                <span>{rd.label}{!rd.online ? <span className="text-ink-muted"> · offline</span> : ''}</span>
+                                <span aria-hidden="true" className={'w-4 h-4 rounded-full border ' + (readerChoice === rd.id ? 'border-ink bg-ink' : 'border-line-strong')} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {onReader?.bookingId === b.id && (
+                          <div className="rounded-[10px] bg-white border border-line px-4 py-4 space-y-2" role="status">
+                            <p className="text-[16px] font-semibold text-ink flex items-baseline gap-2">
+                              <StatusDot status={onReader.state === 'waiting' ? 'warn' : 'bad'} />
+                              {onReader.state === 'waiting' ? `Tap, insert or swipe on the card reader${readers.length > 1 ? ` (${readers.find(x => x.id === onReader.readerId)?.label ?? ''})` : ''}${onReader.dueCents ? ` · $${(onReader.dueCents / 100).toFixed(2)}` : ''}`
+                                : onReader.state === 'declined' ? 'Declined' : onReader.state === 'cancelled' ? 'Stopped' : 'The reader didn’t take it'}
+                            </p>
+                            {onReader.message && <p className={'text-[13.5px] ' + (onReader.state === 'waiting' ? 'text-ink-muted' : 'text-bad')}>{onReader.message}</p>}
+                            {readerTest && onReader.state === 'waiting' && (
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                <button type="button" disabled={readerBusy} onClick={() => readerAct('simulate', 'ok')} className={QUIET_BTN}>Simulate a tap</button>
+                                <button type="button" disabled={readerBusy} onClick={() => readerAct('simulate', 'declined')} className={QUIET_BTN}>Simulate a decline</button>
                               </div>
                             )}
                           </div>
                         )}
-                        {cardOk && !noCard && !b.checkInFailReason && (
-                          <button type="button" disabled={checkingInId === b.id} onClick={() => checkInBooking(b, cardDue)} className={row}><span>Card on file</span><span className="flex items-center gap-2">{checkingInId === b.id ? <span className="text-ink-muted">Charging…</span> : withFee}<span className="text-ink-muted">›</span></span></button>
-                        )}
-                        {cardOk && (
-                          <button type="button" onClick={() => openCardModal(b, b.checkInFailReason ?? '')} className={row}><span>{b.checkInFailReason ? 'Type a new card' : 'Type a card'}</span><span className="flex items-center gap-2">{withFee}<span className="text-ink-muted">›</span></span></button>
-                        )}
-                        {canReader && onReader?.bookingId !== b.id && (
-                          <button type="button" disabled={readerBusy} className={row}
-                            onClick={() => { const keep = readers.find(x => x.id === lastReader()); if (readers.length === 1 || keep) roundToReader(b, (keep ?? readers[0]).id, herePlayers); else setReaderPickFor(readerPickFor === b.id ? null : b.id); }}>
-                            <span>Card reader{readers.length > 1 && readers.find(x => x.id === lastReader()) ? <span className="text-ink-muted"> · {readers.find(x => x.id === lastReader())!.label}</span> : ''}</span>
-                            <span className="flex items-center gap-2">{readerBusy ? <span className="text-ink-muted">Sending…</span> : withFee}<span className="text-ink-muted">›</span></span>
-                          </button>
-                        )}
-                        {canReader && readerPickFor === b.id && readers.map(rd => (
-                          <button key={rd.id} type="button" onClick={() => roundToReader(b, rd.id, herePlayers)} className={row + ' pl-4'}><span>{rd.label}{!rd.online ? <span className="text-ink-muted"> · offline</span> : ''}</span><span className="text-ink-muted">›</span></button>
-                        ))}
-                        {onReader?.bookingId === b.id && (
-                          <div className="py-3 space-y-2" role="status">
-                            <p className="text-[14px] text-ink">
-                              {onReader.state === 'waiting' ? `Tap, insert or swipe on the card reader${readers.length > 1 ? ` (${readers.find(x => x.id === onReader.readerId)?.label ?? ''})` : ''}${onReader.dueCents ? ` · $${(onReader.dueCents / 100).toFixed(2)}` : ''}`
-                                : onReader.state === 'declined' ? 'Declined' : onReader.state === 'cancelled' ? 'Stopped' : 'The reader didn’t take it'}
-                            </p>
-                            {onReader.message && <p className={'text-[12.5px] ' + (onReader.state === 'waiting' ? 'text-ink-muted' : 'text-bad')}>{onReader.message}</p>}
-                            <div className="flex flex-wrap gap-2">
-                              {onReader.state !== 'waiting' && <button type="button" disabled={readerBusy} onClick={() => roundToReader(b, onReader.readerId, herePlayers)} className="px-3 min-h-[34px] rounded-[7px] bg-pine hover:bg-pine-hover text-white text-[13px] font-semibold disabled:opacity-50">Try again</button>}
-                              {onReader.state === 'waiting' || onReader.state === 'error'
-                                ? <button type="button" disabled={readerBusy} onClick={() => readerAct('cancel')} className="px-3 min-h-[34px] rounded-[7px] border border-line text-[13px] font-medium text-ink hover:bg-paper disabled:opacity-50">{readerBusy ? '…' : 'Cancel'}</button>
-                                : <button type="button" onClick={() => setOnReader(null)} className="px-3 min-h-[34px] rounded-[7px] border border-line text-[13px] font-medium text-ink hover:bg-paper">Close</button>}
-                              {readerTest && onReader.state === 'waiting' && <>
-                                <button type="button" disabled={readerBusy} onClick={() => readerAct('simulate', 'ok')} className="px-3 min-h-[34px] rounded-[7px] border border-line text-[13px] text-ink hover:bg-paper disabled:opacity-50">Simulate a tap</button>
-                                <button type="button" disabled={readerBusy} onClick={() => readerAct('simulate', 'declined')} className="px-3 min-h-[34px] rounded-[7px] border border-line text-[13px] text-ink hover:bg-paper disabled:opacity-50">Simulate a decline</button>
-                              </>}
-                            </div>
-                          </div>
-                        )}
-                        {readerWhyNot === 'day' && <p className="py-3 text-[13px] text-ink-muted">Card reader: on the day</p>}
-                        {readerWhyNot === 'none' && !access.isStaff && <Link href="/dashboard/settings?section=Pro+shop" className={row}><span className="text-ink-soft">Connect a card reader</span><span className="text-ink-muted">›</span></Link>}
-                        {readerWhyNot === 'none' && access.isStaff && <p className="py-3 text-[13px] text-ink-muted">No card reader connected</p>}
-                        {canTextLink && <button type="button" disabled={rowBusy === b.id} onClick={() => sendPayLink(b, 'sms')} className={row}><span>Text a pay link</span><span className="text-ink-muted">{rowBusy === b.id ? 'Sending…' : '›'}</span></button>}
-                        {canEmailLink && <button type="button" disabled={rowBusy === b.id} onClick={() => sendPayLink(b)} className={row}><span>Email a pay link</span><span className="text-ink-muted">{rowBusy === b.id ? 'Sending…' : '›'}</span></button>}
-                        {canAccount && (
-                          <div className="py-3"><ChargeToAccount booking={b} className={row + ' py-0'} onDone={async (msg, note) => { if (note) toast(note, 'warn'); toast(msg, 'ok'); setFlow(null); await loadTimes(selectedDate, true); }} /></div>
-                        )}
+
+                        {/* One pay button, sticky at the bottom on a phone. */}
+                        <div className="mt-auto sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-page border-t border-line md:border-0 flex gap-2">
+                          {onReader?.bookingId === b.id ? (<>
+                            {onReader.state !== 'waiting' && <button type="button" disabled={readerBusy} onClick={() => roundToReader(b, onReader.readerId, herePlayers)} className={PAY_BTN}>Try again</button>}
+                            {onReader.state === 'waiting' || onReader.state === 'error'
+                              ? <button type="button" disabled={readerBusy} onClick={() => readerAct('cancel')} className={QUIET_BTN + (onReader.state === 'waiting' ? ' w-full min-h-[64px] text-[17px]' : ' min-h-[64px] px-6')}>{readerBusy ? '…' : 'Cancel'}</button>
+                              : <button type="button" onClick={() => setOnReader(null)} className={QUIET_BTN + ' min-h-[64px] px-6'}>Close</button>}
+                          </>) : tender === 'cash' && cashOk ? (
+                            <button type="button" disabled={rowBusy === b.id || garbled || cashShort} onClick={() => takeCash(givenCents > 0 ? givenCents : undefined)} className={PAY_BTN}>
+                              {rowBusy === b.id ? 'Saving…' : cashNote || `Take ${seesDue ? `${usd(cashDue)} ` : ''}cash${givenCents > cashDue ? ` · change ${usd(givenCents - cashDue)}` : ''}`}
+                            </button>
+                          ) : tender === 'saved' && cardOk && !noCard && !b.checkInFailReason ? (
+                            <button type="button" disabled={checkingInId === b.id} onClick={() => checkInBooking(b, cardDue)} className={PAY_BTN}>{checkingInId === b.id ? 'Charging…' : `Charge card on file${seesDue ? ` · ${usd(cardDue)}` : ''}`}</button>
+                          ) : tender === 'typed' && cardOk ? (
+                            <button type="button" onClick={() => openCardModal(b, b.checkInFailReason ?? '')} className={PAY_BTN}>{`Enter the card${seesDue ? ` · ${usd(cardDue)}` : ''}`}</button>
+                          ) : tender === 'reader' && canReader ? (
+                            <button type="button" disabled={readerBusy || !readerChoice} onClick={() => roundToReader(b, readerChoice, herePlayers)} className={PAY_BTN}>{readerBusy ? 'Sending…' : `Send ${seesDue ? `${usd(cardDue)} ` : ''}to the reader`}</button>
+                          ) : tender === 'text' && canTextLink ? (
+                            <button type="button" disabled={rowBusy === b.id} onClick={() => sendPayLink(b, 'sms')} className={PAY_BTN}>{rowBusy === b.id ? 'Sending…' : 'Text the pay link'}</button>
+                          ) : tender === 'email' && canEmailLink ? (
+                            <button type="button" disabled={rowBusy === b.id} onClick={() => sendPayLink(b)} className={PAY_BTN}>{rowBusy === b.id ? 'Sending…' : 'Email the pay link'}</button>
+                          ) : (
+                            <button type="button" disabled className={PAY_BTN}>Take payment</button>
+                          )}
+                        </div>
                       </div>
-                      {(!b.checkInFailReason || b.players > 1) && <button type="button" onClick={() => go(b.checkInFailReason ? 1 : 2)} className={link + ' mt-3'}>Back</button>}
                     </div>
                   )}
-                </div>
+                </CheckoutScreen>
               )}
             </div>
           );
@@ -1775,6 +1862,38 @@ function DashboardPageInner() {
               </div>
             </aside>
           </div>
+        );
+      })()}
+
+      {/* CHECKOUT-FS (Cam 2026-12-01: "make sure the last thing has that option for the whole receipt thing"): the finish
+          screen. The receipt choices and rules are RECEIPT-1's (the card's box below): Text, Email, Print, No receipt — each
+          the same send_receipt call, texts only to a number that agreed (the server asks, SmsConsentDialog gets the yes) —
+          plus Both, which is the Email send and then the Text send. */}
+      {flow && justDone && justDone.bookingId === flow.id && (() => {
+        const tt = teeTimes.find(t => t.bookings?.some(x => x.id === justDone.bookingId));
+        const g = tt?.bookings?.find(x => x.id === justDone.bookingId);
+        const hasEmail = !!g && !g.golferEmail.endsWith('@noemail.greenreserve.app');
+        const id = justDone.bookingId;
+        return (
+          <CheckoutScreen time={tt ? fmtTime(tt.time) : ''} meta={`${fmtDate(selectedDate)}${tt ? ` · ${roundName(tt)}` : ''}`}
+            who={<b className="font-semibold text-ink">{justDone.name}</b>}
+            step={0} busy={receiptBusy} blocked={receiptAsk} onExit={() => setFlow(null)}>
+            <CheckoutStage title="Checked in and paid" hint={<span className="inline-flex items-baseline gap-2"><StatusDot status="ok" />{justDone.name} · {justDone.players} checked in · {justDone.how}</span>}
+              footer={<button type="button" disabled={receiptBusy} onClick={() => setFlow(null)} className={PAY_BTN + ' sm:max-w-[420px]'}>Done</button>}>
+              {access.can('sheet.checkin') && (
+                <ReceiptChoices busy={receiptBusy} picked={receiptPick} canBoth={!!g?.hasPhone && hasEmail} ask={receiptFor} done={receiptDone}
+                  onAsk={to => receiptFor && setReceiptFor({ ...receiptFor, to })} onSend={() => receiptFor && sendReceipt(id, receiptFor.via, receiptFor.to)}
+                  onPick={async k => {
+                    setReceiptPick(k); setReceiptFor(null);
+                    if (k === 'text') { if (g?.hasPhone) sendReceipt(id, 'sms'); else setReceiptFor({ via: 'sms', to: '' }); }
+                    else if (k === 'email') { if (hasEmail) sendReceipt(id, 'email'); else setReceiptFor({ via: 'email', to: '' }); }
+                    else if (k === 'both') { await sendReceipt(id, 'email'); await sendReceipt(id, 'sms'); }
+                    else if (k === 'print') sendReceipt(id, 'print');
+                    else setReceiptDone('No receipt');
+                  }} />
+              )}
+            </CheckoutStage>
+          </CheckoutScreen>
         );
       })()}
 
