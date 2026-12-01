@@ -21,8 +21,8 @@ globalThis.fetch = (async (_u: unknown, init?: { body?: unknown }) => {
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
-import { markNoShow, dueDayEndNoShows, dueNoShowCharges, chargeNoShow } from '../src/lib/no-show-fee';
-import { emailNoShowCharge, noShowChargedCents, noShowChargedClaimKey } from '../src/lib/no-show-charged-email';
+import { markNoShow, dueDayEndNoShows, dueNoShowCharges, chargeNoShow, refundNoShowFee, type NoShowResult } from '../src/lib/no-show-fee';
+import { emailNoShowCharge, noShowChargedCents, noShowChargedClaimKey, noShowChargeIds, bookingPolicySnapshot, bookingPolicyLines } from '../src/lib/no-show-charged-email';
 import { describePolicy, policyFrom } from '../src/lib/cancel-policy';
 import { CURRENT_TERMS_VERSION } from '../src/lib/terms';
 import { NOREPLY_EMAIL } from '../src/lib/contact';
@@ -32,6 +32,7 @@ let n = 0;
 const charges: { bookingId: string; amount: number; kind: 'course' | 'gr' | 'round' }[] = [];
 const failCharge = new Map<string, Set<'course' | 'gr'>>();
 const piAmount = new Map<string, number>();
+let beforeCharge: ((bookingId: string, kind: string) => Promise<void>) | null = null;
 const st = stripe as unknown as Record<string, Record<string, unknown>>;
 st.paymentMethods.create = async () => ({ id: `pm_clone_${++n}` });
 st.paymentIntents.search = async () => ({ data: [] });
@@ -40,6 +41,7 @@ st.paymentIntents.create = async (p: { amount: number; description?: string; met
   const bookingId = p.metadata?.bookingId ?? /booking (\S+)/.exec(d)?.[1] ?? '?';
   const kind = /^No-show fee/.test(d) ? 'course' : /GreenReserve booking fee/.test(d) ? 'gr' : 'round';
   if (kind !== 'round' && failCharge.get(bookingId)?.has(kind)) throw new Error('Your card was declined.');
+  if (beforeCharge) await beforeCharge(bookingId, kind);
   charges.push({ bookingId, amount: p.amount, kind });
   const id = `pi_nsce_${++n}`;
   piAmount.set(id, p.amount);
@@ -67,17 +69,20 @@ async function cleanup() {
 const FROM = '2026-01-01'; // moves the Dec 1 floor back so yesterday's tee dates count (as noshow-midnight-db-test does)
 /** The cron's steps 3b2 and 3c, as the cron runs them: mark, then charge and email each due booking. */
 const outcomes = new Map<string, string[]>();
+const results = new Map<string, NoShowResult[]>();
 async function midnightRun(now: Date) {
   for (const id of await dueDayEndNoShows(now, { from: FROM })) await markNoShow(id, { type: 'cron' }, { auto: true, endOfDay: true });
   for (const id of await dueNoShowCharges(now)) {
     const r = await chargeNoShow(id);
     const o = await emailNoShowCharge(id, r);
     outcomes.set(id, [...(outcomes.get(id) ?? []), o]);
+    results.set(id, [...(results.get(id) ?? []), r]);
   }
 }
 const mailsTo = (email: string) => mails.filter(m => m.to.includes(email));
 const chargedCents = (id: string) => charges.filter(c => c.bookingId === id && c.kind !== 'round').reduce((s, c) => s + c.amount, 0);
-const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
+/** The policy section of an email's plain text: the lines between its heading and the contact line. */
+const policyOf = (text: string) => text.includes('CANCELLATION POLICY') ? text.split('CANCELLATION POLICY\n')[1].split('\n\nFor anything about this charge')[0].split('\n') : [];
 
 (async () => {
   if (/neon\.tech|greenreserve\.app/.test(process.env.DATABASE_URL ?? '')) { console.error('Refusing: DATABASE_URL looks like prod.'); process.exit(1); }
@@ -86,17 +91,22 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
   const yesterday = addDaysStr(todayIn(tz), -1);
 
   const op = await prisma.courseOperator.create({ data: { name: 'Owner', email: `${TAG}+owner@t.local`, password: 'x', emailVerified: true } });
-  const course = await prisma.course.create({ data: {
-    name: 'Charged Mail GC', slug: `${TAG}-a`, operatorId: op.id, address: '1 Fairway Rd', city: 'Millbrook', state: 'NJ', zipCode: '07000', holes: 18, timezone: tz,
-    phone: '(555) 010-3000', noShowFeeCents: 2000, lateCancellationFeeCents: 1500, lateFeeTiming: 'hold_at_cutoff', cancellationHours: 24,
-    stripeAccountId: 'acct_test_nsce', stripeAccountActive: true } });
+  // The course's policy when the bookings are made: $15 late-cancellation fee inside 24 hours, a $25 no-show fee (per booking).
+  const POLICY_AT_BOOKING = { cancellationHours: 24, lateCancellationFeeCents: 1500, lateFeeBasis: 'booking', lateFeeTiming: 'late_cancel', noShowFeeCents: 2500, noShowFeeBasis: 'booking', autoNoShowMinutes: null };
+  const mkCourse = (slug: string, o: Record<string, unknown> = {}) => prisma.course.create({ data: {
+    name: 'Charged Mail GC', slug: `${TAG}-${slug}`, operatorId: op.id, address: '1 Fairway Rd', city: 'Millbrook', state: 'NJ', zipCode: '07000', holes: 18, timezone: tz,
+    phone: '(555) 010-3000', ...POLICY_AT_BOOKING, stripeAccountId: 'acct_test_nsce', stripeAccountActive: true, ...o } });
+  const course = await mkCourse('a');
+  const offline = await mkCourse('b', { stripeAccountActive: false });
   let t = 0;
-  const book = async (o: Record<string, unknown> = {}) => {
-    const tt = await prisma.teeTime.create({ data: { courseId: course.id, date: yesterday, time: `07:${String(t++).padStart(2, '0')}`, holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 2 } });
+  /** An online booking for 2 made under POLICY_AT_BOOKING: its snapshot matches the course's settings at the time. */
+  const book = async (o: Record<string, unknown> = {}, courseId = course.id) => {
+    const tt = await prisma.teeTime.create({ data: { courseId, date: yesterday, time: `${String(7 + Math.floor(t / 60)).padStart(2, '0')}:${String(t++ % 60).padStart(2, '0')}`, holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 2 } });
     return prisma.booking.create({ data: {
-      teeTimeId: tt.id, courseId: course.id, golferName: `Golfer ${++n} Q`, golferEmail: `${TAG}+g${n}@t.local`, players: 2,
+      teeTimeId: tt.id, courseId, golferName: `Golfer ${++n} Q`, golferEmail: `${TAG}+g${n}@t.local`, players: 2,
       greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300, status: 'confirmed', paymentStatus: 'card_on_file', source: 'online',
-      stripeCustomerId: 'cus_nsce', stripePaymentMethodId: 'pm_nsce', noShowFeeTotal: 2500, lateFeeTimingAtBooking: 'late_cancel',
+      stripeCustomerId: 'cus_nsce', stripePaymentMethodId: 'pm_nsce',
+      noShowFeeTotal: 2500, cancellationFeeTotal: 1500, lateFeeTimingAtBooking: 'late_cancel', cancellationHoursAtBooking: 24, autoNoShowMinutesAtBooking: null,
       termsAcceptedAt: new Date(), termsVersion: CURRENT_TERMS_VERSION, ...o } });
   };
 
@@ -107,39 +117,69 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
   const noCard = await book({ stripeCustomerId: '', stripePaymentMethodId: '' });
   const partial = await book();
   failCharge.set(partial.id, new Set(['course']));
+  const grDeclined = await book();
+  failCharge.set(grDeclined.id, new Set(['gr']));
   const raced = await book();
   const mailFails = await book();
   failFor.add(mailFails.golferEmail);
   const placeholder = await book({ golferEmail: `walkin-${n}@noemail.greenreserve.app` });
+  const twoRuns = await book({}, offline.id);
+  // Older terms (before the end-of-day rule): staff mark it; it is charged under its own terms; its policy can't be rebuilt.
+  const oldTerms = await book({ termsVersion: '2026-11-29' });
+  await markNoShow(oldTerms.id, { type: 'staff' });
 
   // A check-in lands while the raced booking's GreenReserve charge is at Stripe: chargeNoShow refunds both in the run.
-  const realCreate = st.paymentIntents.create as (p: { amount: number; description?: string; metadata?: { bookingId?: string } }) => Promise<unknown>;
-  st.paymentIntents.create = async (p: { amount: number; description?: string; metadata?: { bookingId?: string } }) => {
-    if (p.metadata?.bookingId === raced.id && /GreenReserve booking fee/.test(p.description ?? '')) await prisma.booking.update({ where: { id: raced.id }, data: { checkedInAt: new Date(), status: 'completed', paymentStatus: 'paid', paidAt: new Date() } });
-    return realCreate(p);
+  beforeCharge = async (bookingId, kind) => {
+    if (bookingId === raced.id && kind === 'gr') await prisma.booking.update({ where: { id: raced.id }, data: { checkedInAt: new Date(), status: 'completed', paymentStatus: 'paid', paidAt: new Date() } });
   };
 
+  // The course REMOVES its fees after these bookings were made (reproduced in final review): the emails keep the bookings' terms.
+  await prisma.course.update({ where: { id: course.id }, data: { lateCancellationFeeCents: 0, noShowFeeCents: 0 } });
   await midnightRun(new Date());
 
   // ── Sent once, after a successful charge, with the total as one figure ──
   const pm = mailsTo(plain.golferEmail);
   ok('a successful midnight charge sends the golfer exactly one email', pm.length === 1 && outcomes.get(plain.id)?.[0] === 'sent', { n: pm.length, o: outcomes.get(plain.id) });
-  ok('…the total is exactly what was charged: $25 no-show fee + $3 booking fee = $28.00, as one figure', chargedCents(plain.id) === 2800 && pm[0]?.text.includes('Total charged: $28.00') && pm[0]?.text.includes('Your card was charged $28.00.') && pm[0]?.subject.includes('$28.00'), pm[0]?.text);
-  ok('…and no part figure is shown (not $25.00, not $3.00)', !/\$25\.00|\$3\.00/.test(pm[0]?.text ?? '') && !/\$25\.00|\$3\.00/.test(pm[0]?.html ?? ''));
+  ok('…the total is exactly what was charged: $25 no-show fee + $3 booking fee = $28.00, as one figure', chargedCents(plain.id) === 2800 && !!pm[0]?.text.includes('Total charged: $28.00') && !!pm[0]?.text.includes('Your card was charged $28.00.') && !!pm[0]?.subject.includes('$28.00'), pm[0]?.text);
+  ok('…and the booking-fee part is never shown on its own ($3.00 nowhere)', !/\$3\.00/.test(pm[0]?.text ?? '') && !/\$3\.00/.test(pm[0]?.html ?? ''));
   const hm = mailsTo(held.golferEmail);
   ok('with a $20 hold kept, the run charged $5 + $3: the email says $8.00', hm.length === 1 && chargedCents(held.id) === 800 && hm[0].text.includes('Total charged: $8.00'), { c: chargedCents(held.id), t: hm[0]?.text });
   ok('…sent as the course from noreply@ (lib/contact), like every golfer email', pm[0]?.from === `"Charged Mail GC" <${NOREPLY_EMAIL}>`, pm[0]?.from);
   ok('…content in order: course + tee time + date, marked a no-show, total, policy, who to contact', (() => {
     const x = pm[0]?.text ?? '';
     const i = [x.indexOf('Charged Mail GC on '), x.indexOf('was marked a no-show'), x.indexOf('Your card was charged $28.00'), x.indexOf('CANCELLATION POLICY'), x.indexOf('call Charged Mail GC at (555) 010-3000')];
-    return i.every(v => v >= 0) && i.every((v, k) => k === 0 || v > i[k - 1]) && x.startsWith('Your 7:00 AM tee time at Charged Mail GC on ');
+    return i.every(v => v >= 0) && i.every((v, k) => k === 0 || v > i[k - 1]) && /^Your \d+:\d\d AM tee time at Charged Mail GC on /.test(x);
   })(), pm[0]?.text);
 
-  // ── Policy wording comes from describePolicy() ──
-  const lines = describePolicy(policyFrom(course)).lines;
-  ok('the policy is describePolicy(policyFrom(course)).lines, word for word, every line', lines.length >= 3 && lines.every(l => (pm[0]?.text ?? '').includes(l)), { lines, text: pm[0]?.text });
+  // ── The policy is the one the booking was made under, in describePolicy()'s words ──
+  const plainRow = await prisma.booking.findUniqueOrThrow({ where: { id: plain.id } });
+  const snap = bookingPolicySnapshot(plainRow);
+  const expected = snap ? describePolicy(snap, false, { termsOnly: true }).lines : [];
+  const atBooking = describePolicy(policyFrom(POLICY_AT_BOOKING), false, { termsOnly: true }).lines;
+  ok('the policy section is exactly describePolicy(booking snapshot, terms only).lines, in order, nothing else', expected.length >= 3 && JSON.stringify(policyOf(pm[0]?.text ?? '')) === JSON.stringify(expected) && JSON.stringify(bookingPolicyLines(plainRow)) === JSON.stringify(expected), { got: policyOf(pm[0]?.text ?? ''), expected });
+  ok('…the snapshot reads the same as the course’s policy at booking time (describePolicy, terms only)', JSON.stringify(expected) === JSON.stringify(atBooking), { expected, atBooking });
+  ok('course removed its fees after booking: the email still states the booking’s $15 late fee and $25 no-show fee, never "Cancel any time … at no charge"',
+    (pm[0]?.text ?? '').includes('Cancel after that and a $15 late-cancellation fee is charged to your card.') && (pm[0]?.text ?? '').includes('If you don’t show, a $25 no-show fee is charged to your card.') && !(pm[0]?.text ?? '').includes('Cancel any time before your tee time at no charge.'), pm[0]?.text);
+  ok('…and the policy’s $25 no-show fee is the course part actually charged', charges.some(c => c.bookingId === plain.id && c.kind === 'course' && c.amount === 2500));
+  ok('the after-the-fact email drops "Your card is saved at booking. Nothing else is charged until you play." (termsOnly)', mails.length > 0 && mails.every(m => !/Nothing else is charged until you play|No card needed to book|charged to your card when you book/.test(m.text)));
+  ok('…while describePolicy without termsOnly still ends with that line (every other surface unchanged)', !!snap && describePolicy(snap, false).lines.at(-1) === 'Your card is saved at booking. Nothing else is charged until you play.' && describePolicy(snap, false).lines.length === expected.length + 1);
   const lib = readFileSync('src/lib/no-show-charged-email.ts', 'utf8');
-  ok('…and the sender builds it only through describePolicy() (no policy wording of its own)', lib.includes('describePolicy(policyFrom(b.course)).lines') && !/hold|refunded when|cancel (any time|until)/i.test(readFileSync('src/lib/email-golfer.ts', 'utf8').split('export function noShowChargedEmail')[1].split('\nexport ')[0]));
+  ok('…and the sender words the policy only through describePolicy() of the snapshot (never the course’s settings)', lib.includes('describePolicy(p, b.feePaidCents > 0, { termsOnly: true }).lines') && !lib.includes('policyFrom('));
+
+  // Raised after booking, too: a new booking made under $25, then the course moves to $40 per player before its midnight.
+  {
+    await prisma.course.update({ where: { id: course.id }, data: { ...POLICY_AT_BOOKING } });
+    const raised = await book();
+    await prisma.course.update({ where: { id: course.id }, data: { noShowFeeCents: 4000, noShowFeeBasis: 'player' } });
+    await midnightRun(new Date(Date.now() + 1000));
+    const rm = mailsTo(raised.golferEmail);
+    ok('course raised its fee after booking: charged $25 + $3, and the email says the booking’s $25, never $40 per player', chargedCents(raised.id) === 2800 && rm.length === 1 && rm[0].text.includes('If you don’t show, a $25 no-show fee is charged to your card.') && !rm[0].text.includes('$40'), rm[0]?.text);
+  }
+  const om = mailsTo(oldTerms.golferEmail);
+  ok('older terms (before the end-of-day rule): charged and emailed, the policy section left out rather than guessed', om.length === 1 && !om[0].text.includes('CANCELLATION POLICY') && om[0].text.includes('Total charged: $28.00'), om[0]?.text);
+  ok('bookingPolicySnapshot is null without a stored window or timing', bookingPolicySnapshot({ ...plainRow, cancellationHoursAtBooking: null }) === null && bookingPolicySnapshot({ ...plainRow, lateFeeTimingAtBooking: null }) === null);
+  ok('…"cancel late or don’t show" with the no-show total equal to the late fee reads as that one fee, not two',
+    (() => { const p = bookingPolicySnapshot({ ...plainRow, lateFeeTimingAtBooking: 'late_cancel_or_no_show', noShowFeeTotal: 1500, cancellationFeeTotal: 1500 }); if (!p) return false; const l = describePolicy(p, false, { termsOnly: true }).lines; return p.noShowFeeCents === 0 && l.includes('Cancel after that, or don’t show, and a $15 fee is charged to your card.') && !l.some(x => x.includes('no-show fee is charged to your card')); })());
 
   // ── No banned fee words; no fee parts named outside the policy ──
   const all = mails.map(m => m.subject + '\n' + m.text + '\n' + m.html).join('\n');
@@ -154,10 +194,12 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
   ok('a check-in that raced the charge (both refunded in the run): no email', mailsTo(raced.golferEmail).length === 0 && !(outcomes.get(raced.id) ?? []).includes('sent'), outcomes.get(raced.id));
   const parm = mailsTo(partial.golferEmail);
   ok('course part declined, booking fee went through: the email states only what was charged ($3.00)', chargedCents(partial.id) === 300 && parm.length === 1 && parm[0].text.includes('Total charged: $3.00'), { c: chargedCents(partial.id), t: parm[0]?.text });
+  const gdm = mailsTo(grDeclined.golferEmail);
+  ok('booking fee declined, course part charged: the email states $25.00, the same figure as the policy’s no-show fee', chargedCents(grDeclined.id) === 2500 && gdm.length === 1 && gdm[0].text.includes('Total charged: $25.00') && gdm[0].text.includes('If you don’t show, a $25 no-show fee is charged to your card.'), { c: chargedCents(grDeclined.id), t: gdm[0]?.text });
   ok('a walk-in placeholder address: charged, never emailed', mails.every(m => !m.to.some(a => a.endsWith('@noemail.greenreserve.app'))) && outcomes.get(placeholder.id)?.[0] === 'no_address');
   ok('noShowChargedCents: failures and skips count zero', noShowChargedCents({ fee: { ok: false, error: 'x' }, courseFee: { charged: false, reason: 'declined' } }) === 0
-    && noShowChargedCents({ fee: { ok: true, charged: false, reason: 'no card on file' }, courseFee: { charged: true, amountCents: 2500 } }) === 2500
-    && noShowChargedCents({ fee: { ok: true, charged: true, amountCents: 300, paymentIntentId: 'pi' }, courseFee: { charged: true, amountCents: 2500 } }) === 2800);
+    && noShowChargedCents({ fee: { ok: true, charged: false, reason: 'no card on file' }, courseFee: { charged: true, amountCents: 2500, stripeId: 'pi_a' } }) === 2500
+    && noShowChargedCents({ fee: { ok: true, charged: true, amountCents: 300, paymentIntentId: 'pi_b' }, courseFee: { charged: true, amountCents: 2500, stripeId: 'pi_a' } }) === 2800);
 
   // ── A failed email never undoes or blocks the charge ──
   const mfMoves = await prisma.moneyMove.findMany({ where: { bookingId: mailFails.id } });
@@ -167,13 +209,54 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 
   // ── Idempotent on a cron re-run ──
   const before = mails.length;
-  await midnightRun(new Date());
+  await midnightRun(new Date(Date.now() + 2000));
   await midnightRun(new Date(Date.now() + 3600_000));
   ok('later cron runs charge nothing more and send nothing more', mails.length === before && chargedCents(plain.id) === 2800 && mailsTo(plain.golferEmail).length === 1, { before, after: mails.length });
-  const again = await emailNoShowCharge(plain.id, { fee: { ok: true, charged: true, amountCents: 300, paymentIntentId: 'pi_x' }, courseFee: { charged: true, amountCents: 2500 } });
-  ok('the same mark emailed twice (a retry, a second instance): the claim refuses it', again === 'already_sent' && mailsTo(plain.golferEmail).length === 1, again);
-  const p = await prisma.booking.findUniqueOrThrow({ where: { id: plain.id }, select: { noShowAt: true } });
-  ok('…claimed under noshow-charged:<booking>:<noShowAt>', !!(await prisma.rateLimit.findUnique({ where: { key: noShowChargedClaimKey(plain.id, p.noShowAt!) } })));
+  const r1 = results.get(plain.id)![0];
+  const again = await emailNoShowCharge(plain.id, r1);
+  ok('the same charge emailed twice (a retry, a second instance): the claim refuses it', again === 'already_sent' && mailsTo(plain.golferEmail).length === 1, again);
+  ok('…claimed under noshow-charged:<booking>:<the Stripe ids this run took>', noShowChargeIds(r1).length === 2 && !!(await prisma.rateLimit.findUnique({ where: { key: noShowChargedClaimKey(plain.id, noShowChargeIds(r1)) } })));
+
+  // ── A later real charge on the same mark gets its own email (final review 2) ──
+  const tm = mailsTo(twoRuns.golferEmail);
+  ok('run 1, the course’s Stripe account inactive: only the $3 booking fee charged, emailed as $3.00', chargedCents(twoRuns.id) === 300 && tm.length === 1 && tm[0].text.includes('Total charged: $3.00'), { c: chargedCents(twoRuns.id), t: tm.map(m => m.text) });
+  await prisma.course.update({ where: { id: offline.id }, data: { stripeAccountActive: true } });
+  await midnightRun(new Date(Date.now() + 2 * 3600_000));
+  const tm2 = mailsTo(twoRuns.golferEmail);
+  ok('run 2, account back: the $25 course part is charged and gets its own email stating $25.00 (not "already sent")', chargedCents(twoRuns.id) === 2800 && tm2.length === 2 && tm2[1].text.includes('Total charged: $25.00') && outcomes.get(twoRuns.id)?.at(-1) === 'sent', { c: chargedCents(twoRuns.id), o: outcomes.get(twoRuns.id), t: tm2.map(m => m.text) });
+  await midnightRun(new Date(Date.now() + 3 * 3600_000));
+  ok('…and nothing more after that', mailsTo(twoRuns.golferEmail).length === 2 && chargedCents(twoRuns.id) === 2800);
+
+  // ── The guard right before sending: chargeNoShow's own no-show test, and the run's charges still live on the ledger ──
+  const chargeOne = async () => {
+    const b = await book();
+    await markNoShow(b.id, { type: 'cron' }, { auto: true, endOfDay: true });
+    return { b, r: await chargeNoShow(b.id) };
+  };
+  {
+    const { b, r } = await chargeOne();
+    await prisma.booking.update({ where: { id: b.id }, data: { checkedInAt: new Date() } }); // checked in after the charge; nothing refunded yet
+    const o = await emailNoShowCharge(b.id, r);
+    ok('result says charged, but the group was checked in since: nothing sent', noShowChargedCents(r) === 2800 && o === 'not_a_no_show' && mailsTo(b.golferEmail).length === 0, o);
+  }
+  {
+    const { b, r } = await chargeOne();
+    await prisma.booking.update({ where: { id: b.id }, data: { paidOffline: true } }); // paid at the counter since
+    const o = await emailNoShowCharge(b.id, r);
+    ok('…paid offline since: nothing sent', noShowChargedCents(r) === 2800 && o === 'not_a_no_show' && mailsTo(b.golferEmail).length === 0, o);
+  }
+  {
+    const { b, r } = await chargeOne();
+    await prisma.booking.update({ where: { id: b.id }, data: { shopLockedAt: new Date() } }); // a card charge for the round in flight
+    const o = await emailNoShowCharge(b.id, r);
+    ok('…a payment for the round in flight: nothing sent', noShowChargedCents(r) === 2800 && o === 'not_a_no_show' && mailsTo(b.golferEmail).length === 0, o);
+  }
+  {
+    const { b, r } = await chargeOne();
+    const back = await refundNoShowFee(b.id, 'test');
+    const o = await emailNoShowCharge(b.id, r);
+    ok('…the course charge was refunded since (booking still flagged): nothing sent', noShowChargedCents(r) === 2800 && back.refunded && o === 'charge_not_live' && mailsTo(b.golferEmail).length === 0, { back, o });
+  }
 
   // ── The cron wires it as designed ──
   const cron = readFileSync('src/app/api/cron/hourly/route.ts', 'utf8');

@@ -49,7 +49,7 @@ export type NoShowResult = {
   /** GreenReserve's booking fee. */
   fee: FeeChargeResult;
   /** The course's no-show charge: charged, nothing to charge, or why it failed. */
-  courseFee: { charged: true; amountCents: number } | { charged: false; reason: string };
+  courseFee: { charged: true; amountCents: number; /** The PaymentIntent this run took (NS-CHARGED-EMAIL keys its email on it). */ stripeId: string } | { charged: false; reason: string };
 };
 
 /** The live (charged, not refunded) course no-show charge, from the ledger. */
@@ -115,6 +115,15 @@ export const noLiveRoundCharge = (now = Date.now()) => ({
 });
 const roundBeingPaid = (b: { readerStartedAt: Date | null; shopLockedAt: Date | null }, now = Date.now()) =>
   !!b.readerStartedAt || (!!b.shopLockedAt && now - b.shopLockedAt.getTime() < NO_SHOW_CLAIM_STALE_MS);
+
+/** The booking columns stillNoShow() reads. */
+export const NO_SHOW_LIVE_SELECT = { status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, roundPaymentIntentId: true, readerStartedAt: true, shopLockedAt: true } as const;
+type NoShowLive = { status: string; noShowAt: Date | null; checkedInAt: Date | null; paidAt: Date | null; paidOffline: boolean; paymentStatus: string; roundPaymentIntentId: string } | null;
+/** chargeNoShow's own test: still flagged, confirmed, not checked in and not paid in any way. */
+export const stillNoShow = (b: NoShowLive) => !!b && b.status === 'confirmed' && !!b.noShowAt && !b.checkedInAt && !b.paidAt && !b.paidOffline && !roundSettled(b);
+/** stillNoShow, and no payment for the round in flight (card claim or reader) — what chargeNoShow checks after charging. */
+export const stillNoShowNow = (b: (NonNullable<NoShowLive> & { readerStartedAt: Date | null; shopLockedAt: Date | null }) | null, now = Date.now()) =>
+  !!b && stillNoShow(b) && !roundBeingPaid(b, now);
 
 /**
  * NS-MIDNIGHT: the first tee date the end-of-day mark ever applies to (final review 2026-11-30: never
@@ -191,9 +200,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
   if (!booking) throw new Error('Booking not found');
   // AUDIT-1: the list was built at the start of the run — staff may have pressed "Still coming"
   // (or checked them in, or taken their payment) since. Only a booking still flagged and unpaid is charged.
-  type Live = { status: string; noShowAt: Date | null; checkedInAt: Date | null; paidAt: Date | null; paidOffline: boolean; paymentStatus: string; roundPaymentIntentId: string } | null;
-  const stillNoShow = (b: Live) => !!b && b.status === 'confirmed' && !!b.noShowAt && !b.checkedInAt && !b.paidAt && !b.paidOffline && !roundSettled(b);
-  const liveSelect = { status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, roundPaymentIntentId: true, readerStartedAt: true, shopLockedAt: true } as const;
+  const liveSelect = NO_SHOW_LIVE_SELECT;
   const nothing = (reason: string): NoShowResult => ({ fee: { ok: true, charged: false, reason }, courseFee: { charged: false, reason } });
   if (!stillNoShow(booking)) return nothing('no longer a no-show');
   // Final review (1): the round is being paid right now (a card charge or the reader) — its payment wins; the next run looks again.
@@ -226,7 +233,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
         await recordMove({ courseId: booking.courseId, what: 'no_show_fee', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, stripeId: pi.id, bookingId, actor: 'cron' });
         await recordPaymentEvent({ bookingId, kind: 'no_show_fee', amountCents, stripeId: pi.id, actor: 'cron', detail: 'No-show fee (end of day — not checked in)' });
         await recordBookingEventSafe({ bookingId, courseId: booking.courseId, type: 'fee_charged', actor, amountCents, playerCount: booking.players, teeTimeAt, stripeId: pi.id, metadata: { reason: 'no_show_fee', ...(dayEnd ? { endOfDay: true } : {}) } });
-        courseFee = { charged: true, amountCents };
+        courseFee = { charged: true, amountCents, stripeId: pi.id };
         // AUDIT-1: "Still coming", a check-in or a payment while this charge was in flight found nothing to refund — give it back now.
         const after = await prisma.booking.findUnique({ where: { id: bookingId }, select: liveSelect });
         if (!stillNoShow(after) || (after && roundBeingPaid(after))) {
