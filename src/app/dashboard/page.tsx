@@ -1,7 +1,7 @@
 'use client';
 import { onCourse } from '@/lib/on-course';
 import { CheckoutExtras } from '@/components/dashboard/CheckoutExtras';
-import { CheckoutScreen, CheckoutStage, FINISH_TITLE, BigStepper, CashKeypad, ReceiptChoices, TenderTile, TenderText, PAY_BTN, QUIET_BTN, tileCls } from '@/components/dashboard/CheckoutScreen';
+import { CheckoutScreen, CheckoutStage, FINISH_TITLE, accountLine, BigStepper, CashKeypad, ReceiptChoices, TenderTile, TenderText, PAY_BTN, QUIET_BTN, tileCls } from '@/components/dashboard/CheckoutScreen';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { timeSpots, livePlayers as livePlayersOf } from '@/lib/day-fill';
 import { roundName } from '@/lib/tee-rounds';
@@ -1092,11 +1092,11 @@ function DashboardPageInner() {
           const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
           const cashNote = garbled ? 'Check the amount' : cashShort ? `Short ${usd(cashDue - givenCents)}` : '';
           // Several readers and none remembered: staff pick one (Send stays off until they do); one reader is the one.
-          // On account puts the WHOLE group on the member's account (charge_account sends no headcount; lib/counter-pay
-          // accountDueCents: the round, an online booking's unpaid GreenReserve fee, shop items and tax). Display only.
+          // On account puts the WHOLE group on the member's account (charge_account sends no headcount). Its amount
+          // (lib/counter-pay accountDueCents) nets a fee already paid, which the sheet can't see — so no figure is shown
+          // for it, only who and where; the finish screen shows the server's amount.
           const accountTender = tender === 'account' && canAccount;
-          const dueFor = accountTender ? b.players : herePlayers;
-          const dueNow = accountTender ? b.totalAmount + (b.shopTotalCents ?? 0) + (b.shopTaxCents ?? 0) : cardTender ? cardDue : cashDue;
+          const dueNow = cardTender ? cardDue : cashDue;
           const readerChoice = readers.some(x => x.id === readerPick) ? readerPick : (readers.find(x => x.id === lastReader()) ?? (readers.length === 1 ? readers[0] : undefined))?.id ?? '';
           return (
             <div onClick={e => e.stopPropagation()}>
@@ -1201,8 +1201,10 @@ function DashboardPageInner() {
                         )}
                         <div className="rounded-[10px] bg-white border border-line px-4 py-4">
                           <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-[15px] text-ink">Due now<span className="text-ink-muted"> · {dueFor} player{dueFor === 1 ? '' : 's'}</span></span>
-                            {seesDue && <b className="text-[36px] leading-none font-semibold text-ink tabular-nums">{usd(dueNow)}</b>}
+                            {accountTender
+                              ? <span className="text-[15px] text-ink">{accountLine(b.players)}</span>
+                              : <span className="text-[15px] text-ink">Due now<span className="text-ink-muted"> · {herePlayers} player{herePlayers === 1 ? '' : 's'}</span></span>}
+                            {seesDue && !accountTender && <b className="text-[36px] leading-none font-semibold text-ink tabular-nums">{usd(dueNow)}</b>}
                           </div>
                           {seesDue && cardDue !== cashDue && !cardTender && !accountTender && <p className="mt-2 text-[13px] text-ink-muted tabular-nums">{usd(cardDue)} with booking fee</p>}
                         </div>

@@ -9,6 +9,9 @@ import { createPortal } from 'react-dom';
 
 export const CHECKOUT_STEPS = ['Who’s here', 'Add-ons', 'Pay'] as const;
 /** The finish screen's title: paid, or put on a member's account (not paid yet — settled with their statement). */
+/** On account's total line: who and where, never a figure — the sheet can't know a booking fee already paid, so any
+ *  amount here could differ from the charge. The finish screen shows the server's real amount. */
+export const accountLine = (players: number) => `All ${players} player${players === 1 ? '' : 's'} · goes on the member’s account you pick`;
 export const FINISH_TITLE = { paid: 'Checked in and paid', account: 'Checked in · on account' } as const;
 
 /** The big pay button: the brand green in both looks (ui-kit-v4 primary), full width. */
