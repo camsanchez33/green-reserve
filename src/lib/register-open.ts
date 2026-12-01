@@ -66,7 +66,7 @@ export async function peopleNames(courseId: string, emails: string[]): Promise<M
   const out = new Map<string, string>();
   if (!want.length) return out;
   const [staff, course] = await Promise.all([
-    prisma.courseStaff.findMany({ where: { courseId, email: { in: want, mode: 'insensitive' } }, select: { email: true, name: true } }),
+    prisma.courseStaff.findMany({ where: { courseId }, select: { email: true, name: true } }), // a course's staff list is short; matched case-blind below
     prisma.course.findUnique({ where: { id: courseId }, select: { operator: { select: { email: true, name: true } } } }),
   ]);
   for (const p of [...staff, ...(course?.operator ? [course.operator] : [])]) if (p.name.trim() && want.includes(p.email.toLowerCase())) out.set(p.email.toLowerCase(), p.name.trim());
