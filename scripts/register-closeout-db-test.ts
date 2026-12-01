@@ -163,6 +163,13 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
   ok('a cash refund on a closed register says "before giving refunds"', /reopen it before giving refunds/.test((await requireRegisterOpen(w.id, 'refunds')) ?? '') && /before taking payments/.test((await requireRegisterOpen(w.id)) ?? ''));
   const route = readFileSync('src/app/api/operator/register-close/route.ts', 'utf8');
   ok('1. the route withholds the figures until the session is counted', route.includes('revealed ? s.value : blindSummary(s.value)') && route.includes('takenBaseCents: revealed ? base.takenBaseCents : null'));
+  // The screen is blind for everyone until this session's count is saved — even a money.payments login, whose data
+  // the server does send (Revenue already shows it that cash).
+  const screen = readFileSync('src/components/dashboard/RegisterClose.tsx', 'utf8');
+  ok('1. the count screen stays blind for every login until the session is counted (owners and managers too)',
+    screen.includes('const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined && sessionList.length > 0;')
+    && screen.includes("const show = (c: number) => (revealed ? usd(c) : '—');")
+    && screen.includes('{revealed && diff !== null ?') && !/can\('money\.payments'\)/.test(screen));
   ok('3. the route lets only shop.open_fix close out a day nobody opened', route.includes("{ mayCloseUnopened: can(g.session, 'shop.open_fix') }") && route.includes("requirePermission(session, 'shop.close')"));
   ok('2. Revenue\'s drawer is the day, not the newest row', readFileSync('src/app/api/operator/money/sales/route.ts', 'utf8').includes('lastDayClose(session.courseId)'));
   ok('6. the sales list hides Void on a cash sale unless the register is open', readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes("(s.status === 'paid_cash' && regStatus === 'open')"));

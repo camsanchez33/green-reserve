@@ -129,8 +129,10 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const countedCents = touched ? notesCents : null;
   // This session's count that stands (null = not counted yet).
   const standing = sessionList[0] ?? null;
-  // Revealed per session: the server sends the figures only once this session has a count.
-  const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined;
+  // Revealed per session: the server sends the figures only once this session has a count (or to a login that sees
+  // Revenue). The SCREEN stays blind for everyone, owners and managers included, until this session's count is saved —
+  // a blind count is a discipline: seeing the expected total while counting invites "finding" the difference.
+  const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined && sessionList.length > 0;
   const expected = summary && revealed ? floatCents + (summary.cashTakenCents ?? 0) - takenBase : 0;
   const leaveCents = toCents(leave);
   const depositCents = countedCents !== null && leaveCents !== null ? countedCents - leaveCents : null;
