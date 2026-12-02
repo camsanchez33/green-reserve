@@ -10,13 +10,13 @@
 // link and the plus (Record a payment) open pop-ups; The bill sums it up. The handlers are unchanged.
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import SmsConsentAsk from '@/components/dashboard/SmsConsentAsk';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay } from '@/lib/format';
 import { Popup, PopupFoot, PlusButton, Block, LINK, PRIMARY, DANGER, FIELD, LABEL } from '@/components/dashboard/schedule/ui';
 import { Section, KV, Chevron, DownChevron, MailIcon, TOOL, usd2 as usd, RED_LINK } from './ui';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type EventRefund = { id: string; amountCents: number; status: string; reason: string; error: string; createdBy: string; createdAt: string };
 export type EventPayment = {
@@ -75,6 +75,9 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
   // W2-9c: players' own payments are folded under one line (a big outing has one per player).
   const [showPlayers, setShowPlayers] = useState(false);
   const [guaranteeInput, setGuaranteeInput] = useState<string | null>(null);
+  const guaranteeOpen = guaranteeInput !== null;
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [guaranteeOpen, reset]);
   // EVENTS-3: a payment opens in its own pop-up (its links, refunds, Paid another way).
   const [openPay, setOpenPay] = useState<string | null>(null);
   const showGuarantee = !!guarantee && (guarantee.due != null || guarantee.players != null);
@@ -108,8 +111,9 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
     if (!r.ok) { setBusy(''); setError(r.error); if (value) fb.fail(); return; }
     await reload();
     setBusy('');
-    if (value) { fb.ok(); await savedPause(); }
-    setGuaranteeInput(null);
+    let still = true;
+    if (value) { fb.ok(); still = await fb.pause(); }
+    if (still) setGuaranteeInput(null); // only if the headcount box is still the one that was saved
     setNote(value ? `Guaranteed headcount saved: ${value}.` : 'Guaranteed headcount cleared.');
   }
 

@@ -10,7 +10,7 @@ import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { formatDateTime } from '@/lib/format';
 import type { PermissionKey } from '@/lib/staff-permissions';
 import { type Person, type Role, type Owner, AccessEditor, StatusMark, statusWord, personLine, sameKeys, Field, LINK, LINK_BAD, PRIMARY } from './shared';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function OwnerPopup({ owner, onClose }: { owner: Owner; onClose: () => void }) {
   return (
@@ -61,7 +61,7 @@ export function PersonPopup({ person, roles, onClose, onChanged }: {
     if (key === 'save') fb.ok();
     toast(done, 'ok');
     await onChanged();
-    if (closeAfter) { if (key === 'save') await savedPause(); onClose(); }
+    if (closeAfter) { if (key !== 'save' || await fb.pause()) onClose(); } // Save closes only if still this person's pop-up
   }
   const save = () => act('save', () => dfetch('/api/operator/staff', { method: 'PATCH', body: JSON.stringify({ id: p.id, ...(roleChanged ? { roleId } : {}), permissions: draft }) }),
     `Saved. ${first}’s access applies from their next click.`, true);

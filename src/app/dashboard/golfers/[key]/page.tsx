@@ -111,7 +111,7 @@ export default function GolferRecordPage() {
               <h2 className="text-[15px] font-semibold text-ink mb-2">Notes</h2>
               <div className="flex gap-2">
                 <input value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Add a note for your staff" aria-label="Add a note" className={INPUT + ' flex-1'} />
-                <SaveButton onClick={async () => { if (await act({ action: 'note', body: note }, 'note')) { fb.ok(); setNote(''); } else fb.fail(); }} busy={busy === 'note'} state={fb.state} savedLabel="Added" disabled={!!busy || (!note.trim() && fb.state !== 'saved')} className="px-3 py-1.5 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">Add</SaveButton>
+                <SaveButton onClick={async () => { if (!note.trim()) return; /* a repeat press while the check shows sends nothing */ if (await act({ action: 'note', body: note }, 'note')) { fb.ok(); setNote(''); } else fb.fail(); }} busy={busy === 'note'} state={fb.state} savedLabel="Added" disabled={!!busy || (!note.trim() && fb.state !== 'saved')} className="px-3 py-1.5 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">Add</SaveButton>
               </div>
               {rec.notes.length > 0 && (
                 <ul className="mt-3 divide-y divide-line-soft">

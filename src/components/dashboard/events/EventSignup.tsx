@@ -6,12 +6,12 @@
 // a golfer goes through (worded from this event's own settings, never more than the page does), the event's terms,
 // and the waiting list. The pencil opens the settings, with the "Add question" builder: a question and whether it's
 // required. Name and email are always asked. Answer types (choice, yes / no, number) wait for Build's field.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Popup, PopupFoot, PenButton, Block, Switch, Tiles, LINK, PRIMARY, FIELD, LABEL, PlusIcon } from '@/components/dashboard/schedule/ui';
 import type { EventPlayer } from './EventDetail';
 import { Section, KV, CopyIcon, OpenIcon, ICON_BTN_SM, usd, plural, RED_LINK } from './ui';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type SignupQuestion = { id: string; label: string; required: boolean };
 type Settings = { signupOpen: boolean; signupPay: string; signupMaxGroup: number; signupQuestions: SignupQuestion[] };
@@ -31,6 +31,9 @@ export default function EventSignup({ live, payer, url, settings, priceSet, pric
   const [qEdit, setQEdit] = useState<{ at: number | 'new'; label: string; required: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const fb = useSaveFeedback();
+  const { reset } = fb;
+  const formOpen = form !== null;
+  useEffect(() => { reset(); }, [formOpen, reset]);
   const [copyError, setCopyError] = useState('');
 
   // One row per sign-up (everyone who signed up together), in the order they came.
@@ -48,8 +51,8 @@ export default function EventSignup({ live, payer, url, settings, priceSet, pric
       () => form.signupOpen ? 'Sign-up page saved. It’s open.' : 'Sign-up page saved. It’s closed.');
     if (!ok) { fb.fail(); return; }
     // SAVE-1: the check in Save, then the pop-up closes (the note still says open or closed).
-    fb.ok(); await savedPause();
-    setForm(null); setQEdit(null);
+    fb.ok();
+    if (await fb.pause()) { setForm(null); setQEdit(null); } // only if this pop-up is still open
   }
   function saveQ() {
     if (!form || !qEdit || !qEdit.label.trim()) return;

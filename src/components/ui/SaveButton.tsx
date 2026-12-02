@@ -25,10 +25,16 @@ type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (id: unknow
 
 /** The state machine behind useSaveFeedback, without React (scripts/focus-save-test.ts drives it with fake timers).
  *  ok(then) shows the check and runs `then` (a close) after SAVED_CLOSE_MS; fail() shakes; reset() goes back to idle
- *  and cancels both the return to idle and a pending close; dispose() (unmount) cancels everything. */
+ *  and cancels both the return to idle and a pending close; dispose() (unmount) cancels everything and arm() (mount)
+ *  makes it live again, so React Strict Mode's mount, unmount, mount leaves it working. */
 export function saveMachine(onState: (s: SaveState) => void, t: Timers = { set: (f, ms) => setTimeout(f, ms), clear: id => clearTimeout(id as ReturnType<typeof setTimeout>) }) {
   let back: unknown = null, close: unknown = null, live = true;
-  const cancel = () => { if (back != null) t.clear(back); if (close != null) t.clear(close); back = close = null; };
+  // pause() waiters: each resolves true after SAVED_CLOSE_MS, or false at once on reset() or unmount.
+  const waits = new Map<unknown, (still: boolean) => void>();
+  const cancel = () => {
+    if (back != null) t.clear(back); if (close != null) t.clear(close); back = close = null;
+    waits.forEach((done, id) => { t.clear(id); done(false); }); waits.clear();
+  };
   const to = (s: SaveState, ms: number) => {
     if (back != null) t.clear(back);
     onState(s);
@@ -42,7 +48,16 @@ export function saveMachine(onState: (s: SaveState) => void, t: Timers = { set: 
       close = then ? t.set(() => { close = null; if (live) then(); }, wait) : null;
     },
     fail() { if (live) { if (close != null) { t.clear(close); close = null; } to('error', ERROR_MS); } },
+    /** Wait for the check to show; true only if nothing closed or changed the surface meanwhile (reset, unmount). */
+    pause(wait = SAVED_CLOSE_MS): Promise<boolean> {
+      if (!live) return Promise.resolve(false);
+      return new Promise<boolean>(res => {
+        const id: unknown = t.set(() => { waits.delete(id); res(live); }, wait);
+        waits.set(id, res);
+      });
+    },
     reset() { cancel(); if (live) onState('idle'); },
+    arm() { live = true; },
     dispose() { live = false; cancel(); },
   };
 }
@@ -56,17 +71,22 @@ export type SaveFeedback = {
   fail: () => void;
   /** Back to idle now (the edited item changed): cancels the check and any pending close. */
   reset: () => void;
+  /** `if (await fb.pause()) close()`: waits for the check, and says whether this surface is still the one that was
+   *  saved (false after an unmount or a reset, so a stale close never shuts another pop-up). */
+  pause: () => Promise<boolean>;
 };
 
 export function useSaveFeedback(): SaveFeedback {
   const [state, setState] = useState<SaveState>('idle');
   const m = useRef<ReturnType<typeof saveMachine> | null>(null);
   if (!m.current) m.current = saveMachine(setState);
-  useEffect(() => { const x = m.current!; return () => x.dispose(); }, []);
+  // Armed on every mount, disarmed on every unmount (Strict Mode runs both twice in development).
+  useEffect(() => { const x = m.current!; x.arm(); return () => x.dispose(); }, []);
   const ok = useCallback((then?: () => void, wait?: number) => m.current!.ok(then, wait), []);
   const fail = useCallback(() => m.current!.fail(), []);
   const reset = useCallback(() => m.current!.reset(), []);
-  return useMemo(() => ({ state, ok, fail, reset }), [state, ok, fail, reset]);
+  const pause = useCallback(() => m.current!.pause(), []);
+  return useMemo(() => ({ state, ok, fail, reset, pause }), [state, ok, fail, reset, pause]);
 }
 
 /** For a save whose handler lives elsewhere and reports only through page state (a busy flag and a message): when

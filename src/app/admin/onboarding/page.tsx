@@ -113,6 +113,8 @@ function Launch({ p, onSaved }: { p: Profile; onSaved: (launch: string | null) =
   const tone = launchTone(p.launch, p.today);
   const save = async (value: string | null) => {
     if (busy || !p.inquiryId) return;
+    // Save (not Clear): nothing changed, nothing sent (the button stays live while its check shows).
+    if (value !== null && (!draft || draft === (p.launch ?? ''))) return;
     setBusy(true); setMsg(null);
     const r = await inquiryAction(p.inquiryId, 'set_expected_launch', { expectedLaunchAt: value });
     setBusy(false);

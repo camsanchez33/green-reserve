@@ -16,7 +16,7 @@ import { Popup, PopupFoot, PenButton, PlusButton, Block, LINK, PRIMARY, FIELD, L
 import { CartSigns } from './EventDay';
 import type { EventData, EventPlayer } from './EventDetail';
 import { KV, GroupIcon, MailIcon, PrintIcon, SearchIcon, TOOL, FIELD_SM, plural, RED_LINK } from './ui';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Act = (key: string, body: Record<string, unknown>, done?: (r: EventData & Record<string, unknown>) => string) => Promise<boolean>;
 type PayAct = (key: string, body: Record<string, unknown>, done?: (r: Record<string, unknown>) => string) => Promise<boolean>;
@@ -40,7 +40,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const fb = useSaveFeedback();
   async function confirmIn(run: Promise<boolean>, close: () => void) {
     if (!(await run)) { fb.fail(); return; }
-    fb.ok(); await savedPause(); close();
+    fb.ok(); if (await fb.pause()) close();
   }
   const playersPay = e.payer !== 'organizer';
   const shotgun = e.format === 'shotgun';
@@ -63,6 +63,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const questions = data.signup.questions;
   const match = (p: EventPlayer) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase());
   const player = openPlayer ? onList.find(p => p.id === openPlayer) ?? null : null;
+  // A pop-up closed by hand, or another opened, resets the check: the pending close then does nothing.
+  const editorKey = [adding !== null, group?.g ?? '', openPlayer ?? '', swap !== null].join('|');
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editorKey, reset]);
   const closePlayer = () => { setOpenPlayer(null); setSwap(null); setPaidHere(null); };
   const groupNos = sortedGroups.map(([g]) => g);
   const nextGroup = (groupNos.length ? Math.max(...groupNos) : 0) + 1;
@@ -90,8 +94,8 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
       if (to === p.groupNo && startHole === p.startHole) continue;
       if (!(await act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole }))) { fb.fail(); return; }
     }
-    fb.ok(); await savedPause();
-    setGroup(null);
+    fb.ok();
+    if (await fb.pause()) setGroup(null);
   }
 
   return (

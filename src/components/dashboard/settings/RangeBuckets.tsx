@@ -40,7 +40,7 @@ function Row({ b, onSaved }: { b: Bucket; onSaved: (b: Bucket) => void }) {
         <span className="text-[13px] text-ink-muted">balls · $</span>
         <input value={price} onChange={e => setPrice(e.target.value)} aria-label="Price" inputMode="decimal" className={FIELD + ' !w-24'} disabled={!b.active} />
         {/* SAVE-1: Save stays while its check shows, then goes as before (nothing left to save). */}
-        {b.active && (changed || fb.state === 'saved') && <SaveButton type="button" busy={busy} state={fb.state} onClick={() => save({ name, balls: Number(balls), priceCents: cents(price) }, true)} className={BTN}>Save</SaveButton>}
+        {b.active && (changed || fb.state === 'saved') && <SaveButton type="button" busy={busy} state={fb.state} onClick={() => { if (!changed) return; /* nothing changed since the save */ save({ name, balls: Number(balls), priceCents: cents(price) }, true); }} className={BTN}>Save</SaveButton>}
         <button type="button" disabled={busy} onClick={() => save({ active: !b.active })} className={BTN}>{b.active ? 'Stop selling' : 'Sell again'}</button>
       </div>
       {error && <p role="alert" className="mt-1 text-[12.5px] text-bad">{error}</p>}

@@ -8,7 +8,7 @@
 // This file only draws and dims: what closes a surface stays the surface's own business. Pass `onDismiss` only where
 // the surface already closed on an outside click, and `busy` while a save or a payment is in flight (nothing closes
 // then). The page behind is locked by overflow only, so a dialog taller than the screen still scrolls in its own box.
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
 // Ref-counted: two stacked surfaces (a confirm over a pop-up) release the page only when the last one closes.
 const held = new Map<HTMLElement, { count: number; overflow: string; padding: string }>();
@@ -35,8 +35,9 @@ function release(el: HTMLElement) {
 /** Whether the element is drawn at this width; re-read when the window changes size (a scrim that is md:hidden under a
  *  card that docks beside the page on a computer locks nothing there, and locks again on a phone). */
 function useShown(el: RefObject<HTMLElement | null>) {
-  const [shown, setShown] = useState(true);
-  useEffect(() => {
+  // Unknown until the element is measured (before paint), so a scrim hidden at this width never locks, not even once.
+  const [shown, setShown] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
     const read = () => setShown(!el.current || getComputedStyle(el.current).display !== 'none');
     read();
     const mq = window.matchMedia('(min-width: 768px)');
@@ -53,7 +54,7 @@ function useShown(el: RefObject<HTMLElement | null>) {
 export function useScrollLock(from: RefObject<HTMLElement | null>, active = true, skipHost = true) {
   const shown = useShown(from);
   useEffect(() => {
-    if (!active || !shown || typeof document === 'undefined') return;
+    if (!active || shown !== true || typeof document === 'undefined') return;
     const els = new Set<HTMLElement>([document.documentElement, document.body]);
     const start = from.current?.parentElement;
     let n: HTMLElement | null = (skipHost ? start?.parentElement : start) ?? null;

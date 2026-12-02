@@ -12,7 +12,7 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Deal = { lastMinuteOn: boolean; lastMinuteHours: number; lastMinutePct: number; lastMinuteCounter: boolean; lastMinuteStack: boolean };
 type Draft = Omit<Deal, 'lastMinuteHours' | 'lastMinutePct'> & { lastMinuteHours: string; lastMinutePct: string };
@@ -40,6 +40,7 @@ export function LastMinuteDeals({ canEdit, onlyIfOn = false }: { canEdit: boolea
 
   async function save() {
     if (!draft) return;
+    if (!dirty) return; // nothing changed (the button stays live while its check shows)
     setBusy(true); setFormError(''); setSaved(false);
     const r = await dfetch<{ deal: Deal }>('/api/operator/last-minute', { method: 'PATCH', body: JSON.stringify({ ...draft, lastMinuteHours: Number(draft.lastMinuteHours), lastMinutePct: Number(draft.lastMinutePct) }) });
     setBusy(false);

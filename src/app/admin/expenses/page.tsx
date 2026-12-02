@@ -13,7 +13,7 @@ import s from './expenses.module.css';
 import { TERMS, MSG, CADENCE_WORDS, SESSION_ENDED, loadFailed } from './terms';
 import { type Exp, type FilterKey, type HistoryRow, FILTERS, isEnded, cards, pct, nextRenewal, startDay, byCost, parseAmount, historyLine } from './logic';
 import { goalPace, EARLY_DAYS } from '@/lib/goal-pace';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // ADMIN-REDO Expenses (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Expenses: APPROVED"). Owner only:
 // GreenReserve's own costs — what it is, category, how much, how often. Three cards (Monthly costs · <Month> budget ·
@@ -115,6 +115,8 @@ export default function ExpensesPage() {
   }, [list, filter, now]);
   const picked = (list ?? []).find(e => e.id === pick) ?? (mode === 'add' ? null : shown[0] ?? null);
   const pickedId = picked?.id ?? null;
+  const resetExp = fbExp.reset;
+  useEffect(() => { resetExp(); }, [mode, pickedId, resetExp]);
   useEffect(() => { if (pickedId && list) loadHistory(pickedId); }, [pickedId, list, loadHistory]);
   const filterLabel = FILTERS.find(x => x.key === filter)!.label;
   const monthName = k ? k.monthStart.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long' }) : '';
@@ -154,9 +156,10 @@ export default function ExpensesPage() {
       : await send('/api/admin/expenses', json('POST', payload), MSG.addFail);
     if (!out) { fbExp.fail(); return; }
     // SAVE-1: the check in the button, then the expense opens as before.
-    fbExp.ok(); await savedPause();
+    fbExp.ok();
     const id = (out.expense as Exp | undefined)?.id;
-    setMode('view'); if (id) setPick(id);
+    // Only if the form is still the one that was saved (not closed by hand or switched to another expense).
+    if (await fbExp.pause()) { setMode('view'); if (id) setPick(id); }
     await load();
   }
 

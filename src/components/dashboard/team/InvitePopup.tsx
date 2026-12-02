@@ -7,7 +7,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { type Role, Field, LINK, PRIMARY } from './shared';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function InvitePopup({ roles, roleId, onClose, onChanged }: {
   roles: Role[]; roleId?: string; onClose: () => void; onChanged: () => Promise<void> | void;
@@ -66,8 +66,7 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
     fb.ok();
     toast('Invite sent. They show as Invited until they set a password.', 'ok');
     await onChanged();
-    await savedPause();
-    onClose();
+    if (await fb.pause()) onClose(); // only if this pop-up is still the one that was saved
   }
 
   return (

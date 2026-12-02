@@ -26,7 +26,7 @@ import EventPlayers from './EventPlayers';
 import { EventDay } from './EventDay';
 import { kindLabel, formatLine, longDay } from './EventsList';
 import { Stats, Stat, StatNote, Bar, Section, KV, Fold, CheckIcon, MailIcon, PhoneIcon, ICON_BTN, usd, plural, daysUntil, inDays, RED_LINK } from './ui';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type EventTask = { id: string; label: string; dueDate: string | null; doneAt: string | null; doneBy: string };
 export type EventPlayer = {
@@ -150,8 +150,12 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
   const fb = useSaveFeedback();
   async function confirmIn(run: Promise<boolean>, close: () => void) {
     if (!(await run)) { fb.fail(); return; }
-    fb.ok(); await savedPause(); close();
+    fb.ok(); if (await fb.pause()) close();
   }
+  // A pop-up closed by hand, or another opened, resets the check: the pending close then does nothing.
+  const editorKey = text ? 'text:' + text.field : inc ? 'inc:' + inc.i : task ? 'task:' + (task.id ?? 'new') : '';
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editorKey, reset]);
   async function act(key: string, body: Record<string, unknown>, done?: (r: EventData & Record<string, unknown>) => string) {
     setBusy(key); setError(''); setNote('');
     const r = await dfetch<EventData & Record<string, unknown>>(`/api/operator/events/${e.id}`, { method: 'PATCH', body: JSON.stringify(body) });

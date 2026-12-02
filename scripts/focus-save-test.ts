@@ -42,8 +42,9 @@ ok('Scrim: a click closes only when the surface passes onDismiss, never while bu
 ok('Scrim: no dead code (no Overlay, no escape prop)', !scrim.includes('export function Overlay') && !/\bescape\b/.test(scrim));
 ok('Scrim: locks the page (ref-counted, every scrolling box up to the page)',
   scrim.includes('export function useScrollLock') && scrim.includes("el.style.overflow = 'hidden';") && scrim.includes('if (--h.count > 0) return;'));
+ok('Scrim: whether it is shown starts unknown and is measured before paint (a hidden scrim never locks, not once)', scrim.includes('useState<boolean | null>(null)') && scrim.includes('useLayoutEffect(() => {') && scrim.includes("shown !== true"));
 ok('Scrim: hidden at this width locks nothing, and that is re-read when the width changes (matchMedia, resize)',
-  scrim.includes("getComputedStyle(el.current).display !== 'none'") && scrim.includes("mq.addEventListener('change', read)") && scrim.includes("window.addEventListener('resize', read)") && scrim.includes('if (!active || !shown'));
+  scrim.includes("getComputedStyle(el.current).display !== 'none'") && scrim.includes("mq.addEventListener('change', read)") && scrim.includes("window.addEventListener('resize', read)") && scrim.includes('if (!active || shown !== true'));
 ok('Scrim: the page is locked by overflow only; wheel and touch are never cancelled (a tall dialog still scrolls)', !/addEventListener\('(wheel|touchmove)'/.test(scrim) && !scrim.includes('preventDefault'));
 const checkoutSrc = read('src/components/dashboard/CheckoutScreen.tsx');
 ok('the full-screen checkout uses the shared lock (no body overflow of its own)', checkoutSrc.includes('useScrollLock(box, !!host, false);') && !checkoutSrc.includes('document.body.style.overflow'));
@@ -108,7 +109,7 @@ ok('a press while the check shows is swallowed only with holdWhileSaved (opt-in,
 ok('an accessible name while saving and saved', sb.includes("aria-label={s === 'saving' ? 'Saving…' : s === 'saved' ? savedLabel : rest['aria-label']}"));
 ok('no dead code (no track())', !sb.includes('track'));
 ok('saved is announced to screen readers', sb.includes('role="status" aria-live="polite">{s === \'saved\' ? savedLabel : \'\'}'));
-ok('a pop-up closes after the check shows; the close is cancelled by reset() or unmount', sb.includes('export const SAVED_CLOSE_MS = 700;') && sb.includes('close = then ? t.set(() => { close = null; if (live) then(); }, wait) : null;') && sb.includes('useEffect(() => { const x = m.current!; return () => x.dispose(); }, []);') && sb.includes('export const savedPause'));
+ok('a pop-up closes after the check shows; the close is cancelled by reset() or unmount', sb.includes('export const SAVED_CLOSE_MS = 700;') && sb.includes('close = then ? t.set(() => { close = null; if (live) then(); }, wait) : null;') && sb.includes('useEffect(() => { const x = m.current!; x.arm(); return () => x.dispose(); }, []);') && sb.includes('arm() { live = true; },') && sb.includes('export const savedPause'));
 ok('the hook never sends anything (presentation only)', !/fetch\(|dfetch|stepUpFetch|adminFetch/.test(sb));
 ok('CSS: the label keeps its place, the mark sits over it', css.includes('.gr-save:is([data-save="saving"], [data-save="saved"]) > .gr-save-label { visibility: hidden; }') && css.includes('.gr-save-mark { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }'));
 ok('CSS: a ~250ms pop with a small bounce on saved; a ~300ms shake on error', css.includes('.gr-save[data-save="saved"] .gr-save-check { animation: gr-save-pop 250ms ease-out 1 both; }') && css.includes('.gr-save[data-save="saved"] { animation: gr-save-bounce 250ms ease-out 1; }') && css.includes('.gr-save[data-save="error"] { animation: gr-save-shake 300ms ease-in-out 1; }'));
@@ -143,6 +144,17 @@ const INPLACE = ['src/components/dashboard/LastMinuteDeals.tsx', 'src/components
 ok('forms that stay open never hold (a second real save always goes out)', INPLACE.every(f => hold(f).length > 0 && hold(f).every(b => !b.includes('holdWhileSaved'))), INPLACE.filter(f => hold(f).some(b => b.includes('holdWhileSaved'))));
 const CLOSING = ['src/components/dashboard/settings/ui.tsx', 'src/components/dashboard/team/RolePopup.tsx', 'src/components/dashboard/events/EventSetup.tsx', 'src/components/dashboard/members/ResidentsCard.tsx', 'src/components/dashboard/home/HomeBoard.tsx', 'src/app/admin/employees/page.tsx', 'src/components/dashboard/shop/StockBox.tsx'];
 ok('surfaces that close on success hold while the check shows', CLOSING.every(f => hold(f).length > 0 && hold(f).every(b => b.includes('holdWhileSaved'))), CLOSING.filter(f => hold(f).some(b => !b.includes('holdWhileSaved'))));
+// In-place forms stay live while the check shows, so each handler carries its own "nothing changed" guard.
+ok('in-place guard: golfer note sends nothing when empty', read('src/app/dashboard/golfers/[key]/page.tsx').includes('<SaveButton onClick={async () => { if (!note.trim()) return;'));
+ok('in-place guard: onboarding launch date sends nothing unchanged', read('src/app/admin/onboarding/page.tsx').includes("if (value !== null && (!draft || draft === (p.launch ?? ''))) return;"));
+ok('in-place guard: last-minute deals send nothing unchanged', read('src/components/dashboard/LastMinuteDeals.tsx').includes('    if (!dirty) return; // nothing changed'));
+ok('in-place guard: a range bucket sends nothing unchanged', read('src/components/dashboard/settings/RangeBuckets.tsx').includes('onClick={() => { if (!changed) return;'));
+// Pop-ups that close after the check close only if they are still the one that was saved.
+ok('identity close: team invite, role and person pop-ups', read('src/components/dashboard/team/InvitePopup.tsx').includes('if (await fb.pause()) onClose();') && read('src/components/dashboard/team/RolePopup.tsx').includes('if (await fb.pause()) onClose();') && read('src/components/dashboard/team/PersonPopup.tsx').includes("if (closeAfter) { if (key !== 'save' || await fb.pause()) onClose(); }"));
+const det = read('src/components/dashboard/events/EventDetail.tsx'), pl = read('src/components/dashboard/events/EventPlayers.tsx');
+ok('identity close: event pop-ups (detail, players) close only if still open, reset when another opens', det.includes('fb.ok(); if (await fb.pause()) close();') && det.includes('useEffect(() => { reset(); }, [editorKey, reset]);') && pl.includes('fb.ok(); if (await fb.pause()) close();') && pl.includes('if (await fb.pause()) setGroup(null);') && pl.includes('useEffect(() => { reset(); }, [editorKey, reset]);'));
+ok('identity close: event sign-up and headcount', read('src/components/dashboard/events/EventSignup.tsx').includes('if (await fb.pause()) { setForm(null); setQEdit(null); }') && read('src/components/dashboard/events/EventMoney.tsx').includes('if (still) setGuaranteeInput(null);'));
+ok('identity close: admin expenses', read('src/app/admin/expenses/page.tsx').includes("if (await fbExp.pause()) { setMode('view'); if (id) setPick(id); }") && read('src/app/admin/expenses/page.tsx').includes('useEffect(() => { resetExp(); }, [mode, pickedId, resetExp]);'));
 const stock = read('src/components/dashboard/shop/StockBox.tsx');
 ok('StockBox: only the count and the reminder pause; Add to stock never does', stock.includes("const fb = key === 'count' ? fbCount : key === 'ro' ? fbRo : null;") && stock.includes('if (fb) { fb.ok(); await savedPause(); }') && !stock.includes("key !== 'hide'"));
 ok('StockBox: the count and the reminder each have their own check', stock.includes('state={fbCount.state}') && stock.includes('state={fbRo.state}') && count(stock, 'useSaveFeedback()') === 2);
@@ -150,7 +162,7 @@ const home = read('src/components/dashboard/home/HomeBoard.tsx');
 ok('Home goals: Remove never confirms nor closes another editor; Save closes only its own', home.includes('const from = target === null ? null : editing;') && home.includes('if (from !== null) { fb.ok(); await savedPause(); setEditing(e => e === from ? null : e); }') && home.includes('if (from !== null) fb.fail();') && !home.includes('setEditing(null); onSaved();'));
 ok('Home goals: the check resets when another goal opens', home.includes('useEffect(() => { reset(); }, [editing, reset]);'));
 const money = read('src/components/dashboard/events/EventMoney.tsx');
-ok('Events headcount: Clear it never puts a check on Save', money.includes('if (value) { fb.ok(); await savedPause(); }') && money.includes('if (value) fb.fail();'));
+ok('Events headcount: Clear it never puts a check on Save', money.includes('if (value) { fb.ok(); still = await fb.pause(); }') && money.includes('if (value) fb.fail();'));
 const emp = read('src/app/admin/employees/page.tsx');
 ok('Admin team: closes only the saved person\'s areas; resets when another opens', emp.includes('setEditing(e => e?.id === admin.id ? null : e); load();') && emp.includes('useEffect(() => { reset(); }, [editingId, reset]);'));
 const res = read('src/components/dashboard/members/ResidentsCard.tsx');
@@ -185,6 +197,14 @@ ok('Member card: dues "mark paid" keeps its own flow', mc.includes("{busy === 'p
   m.fail(); tick(ERROR_MS - 1); ok('machine: the shake state holds ERROR_MS', states.at(-1) === 'error'); tick(1); ok('machine: then idle', states.at(-1) === 'idle');
   m.ok(() => closes++); m.dispose(); const before = states.length; tick(SAVED_HOLD_MS * 2);
   ok('machine: unmount cancels the close and the return to idle', closes === 1 && states.length === before, { closes, states: states.slice(before) });
+  // Strict Mode's mount, unmount, mount on the bare machine: still works after re-arming.
+  const s2: string[] = []; let c2 = 0; const m2 = saveMachine(x => s2.push(x), t);
+  m2.arm(); m2.dispose(); m2.arm(); m2.ok(() => c2++); tick(SAVED_CLOSE_MS);
+  ok('machine: works after unmount and re-arm (Strict Mode)', s2.at(-1) === 'saved' && c2 === 1, { s2, c2 });
+  let p1: boolean | null = null; m2.pause().then(v => { p1 = v; }); tick(SAVED_CLOSE_MS); await Promise.resolve();
+  let p2: boolean | null = null; m2.pause().then(v => { p2 = v; }); m2.reset(); await Promise.resolve();
+  let p3: boolean | null = null; m2.pause().then(v => { p3 = v; }); m2.dispose(); await Promise.resolve();
+  ok('machine: pause() is true after the wait, false at once on reset or unmount', p1 === true && p2 === false && p3 === false, { p1, p2, p3 });
   ok('press rule: swallowed only while saved AND holding', swallowPress('saved', true) && !swallowPress('saved', false) && !swallowPress('idle', true) && !swallowPress('error', true) && !swallowPress('saving', true));
   const React = await import('react'); const { renderToStaticMarkup } = await import('react-dom/server');
   (globalThis as { React?: unknown }).React = React; // tsx compiles JSX to React.createElement
@@ -194,6 +214,58 @@ ok('Member card: dues "mark paid" keeps its own flow', mc.includes("{busy === 'p
   ok('render: saving is disabled, busy, a spinner, named "Saving…"', saving.includes('data-save="saving"') && saving.includes('disabled=""') && saving.includes('aria-busy="true"') && saving.includes('animate-spin') && saving.includes('aria-label="Saving…"'));
   ok('render: saved shows the check, named and announced "Saved"', saved.includes('data-save="saved"') && saved.includes('gr-save-check') && saved.includes('aria-label="Saved"') && saved.includes('aria-live="polite">Saved</span>'));
   ok('render: error keeps the label (the page shows the message)', err.includes('data-save="error"') && err.includes('>Save</span>') && !err.includes('gr-save-check'));
+  await strictModeInBrowser();
   console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 })();
+
+// ── Behaviour in a real browser under <StrictMode> (React's development build double-mounts every component, as Next
+// does in dev). Bundled with esbuild, run in Playwright's Chromium. Asserts the check shows, ok(close) closes, a refusal
+// shakes, and pause() closes only the pop-up still open.
+async function strictModeInBrowser() {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(process.cwd() + '/package.json');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let chromium: any = null;
+  for (const m of [process.env.PLAYWRIGHT_MODULE, 'playwright', '/opt/node-tools/node_modules/playwright']) { if (!m) continue; try { chromium = req(m).chromium; break; } catch { /* next */ } }
+  if (!chromium) { console.log('SKIP  StrictMode browser test: Playwright is not installed here (set PLAYWRIGHT_MODULE)'); return; }
+  const esbuild = req('esbuild');
+  const entry = `
+    import React, { StrictMode, useState } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { SaveButton, useSaveFeedback } from './src/components/ui/SaveButton';
+    function Close({ id }: { id: string }) {
+      const fb = useSaveFeedback(); const [open, setOpen] = useState(true);
+      return <div id={id} data-open={String(open)}><SaveButton holdWhileSaved state={fb.state} onClick={() => fb.ok(() => setOpen(false))}>Save</SaveButton></div>;
+    }
+    function Fail() { const fb = useSaveFeedback(); return <div id="fail"><SaveButton state={fb.state} onClick={() => fb.fail()}>Save</SaveButton></div>; }
+    function Pause() {
+      const fb = useSaveFeedback(); const [open, setOpen] = useState(true); const [n, setN] = useState(0);
+      return <div id="pause" data-open={String(open)}>
+        <SaveButton holdWhileSaved state={fb.state} onClick={async () => { fb.ok(); if (await fb.pause()) setOpen(false); }}>Save</SaveButton>
+        <button id="pause-cancel" onClick={() => { fb.reset(); setN(n + 1); }}>Cancel {n}</button></div>;
+    }
+    createRoot(document.getElementById('root')!).render(<StrictMode><Close id="close" /><Fail /><Pause /></StrictMode>);`;
+  const out = await esbuild.build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'tsx', sourcefile: 'strict-entry.tsx' }, bundle: true, write: false, format: 'iife',
+    jsx: 'automatic', define: { 'process.env.NODE_ENV': '"development"' }, logLevel: 'silent' });
+  const b = await chromium.launch();
+  try {
+    const p = await b.newPage();
+    const errors: string[] = []; p.on('pageerror', (e: Error) => errors.push(e.message));
+    await p.setContent('<div id="root"></div>');
+    await p.addScriptTag({ content: out.outputFiles[0].text });
+    await p.waitForSelector('#close button');
+    await p.click('#close button'); await p.waitForTimeout(150);
+    const saved = await p.getAttribute('#close button', 'data-save');
+    await p.waitForTimeout(800);
+    ok('StrictMode: a save shows the check in the button', saved === 'saved', saved);
+    ok('StrictMode: ok(close) closes the pop-up after the check', (await p.getAttribute('#close', 'data-open')) === 'false');
+    await p.click('#fail button'); await p.waitForTimeout(100);
+    ok('StrictMode: a refusal shakes (error state)', (await p.getAttribute('#fail button', 'data-save')) === 'error');
+    await p.click('#pause button'); await p.waitForTimeout(100); await p.click('#pause-cancel'); await p.waitForTimeout(900);
+    ok('StrictMode: a close by hand during the check cancels the pending close (pause() is false)', (await p.getAttribute('#pause', 'data-open')) === 'true');
+    await p.waitForTimeout(1600); await p.click('#pause button'); await p.waitForTimeout(900);
+    ok('StrictMode: otherwise pause() lets the pop-up close', (await p.getAttribute('#pause', 'data-open')) === 'false');
+    ok('StrictMode: no page errors', errors.length === 0, errors);
+  } finally { await b.close(); }
+}

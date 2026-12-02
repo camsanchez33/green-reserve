@@ -8,7 +8,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { ALL_KEYS, normalizePermissions, type PermissionKey } from '@/lib/staff-permissions';
 import { type Role, type Suggested, AccessEditor, sameKeys, plural, Field, LINK, LINK_BAD, PRIMARY } from './shared';
-import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function RolePopup({ role, suggested, onClose, onChanged }: {
   /** An existing role; leave out for a new one. */
@@ -66,8 +66,7 @@ export function RolePopup({ role, suggested, onClose, onChanged }: {
     fb.ok();
     if (role && affects) toast(`Role saved. ${plural(affects, 'person', 'people')} updated.`, 'ok');
     await onChanged();
-    await savedPause();
-    onClose();
+    if (await fb.pause()) onClose(); // only if this pop-up is still the one that was saved
   }
   async function remove() {
     if (!role || !confirm(`Delete the ${role.name} role?`)) return;
