@@ -207,3 +207,24 @@ Admin course Setup tab: setup link sent/opened, the seven steps with Done / Wait
 - Onboarding state per step, the setup link, and the admin tracker's reminder (reuse auto-chase).
 - Not decided, left out of onboarding on purpose (Cam: sensible defaults): idle auto-lock minutes, over/short threshold for asking a reason.
 - Mockup simplifications, not decisions: Check in marks a group paid without the full-screen checkout (CHECKOUT-FS stays); manager-only pages and the Stock tab are placeholders.
+
+## Outreach page — APPROVED look and rules (Cam 2026-12-02, "ok yeah that is good implement it into live site")
+
+Mockup `lanes/admin/outreach-mockup.html` (https://claude.ai/artifact/MzLAaaivwgEcFqNuVHSYXR, v4) is the spec. Cam first asked for a sci-fi "Jarvis" screen, then dropped it: "make it professional, organized and simple… same information but a better layout and look". It is the charcoal admin look, nothing else.
+
+**Where it lives.** Its own page, owner only (Cam: "Its own page, owner only"). It shows the same Inquiries data (`lanes/admin.md` item on Inquiries: stages Target → Contacted → Replied → Call booked → Said yes, contacts, course facts, touches, notes); it does not add a second copy of that data.
+
+**The page, top to bottom.** Title "Outreach" with the contact lock on the right. An "Ask about your courses" line with its answer under it. Six numbers (Targets, Contacted, Replied, Call booked, Due today, Said yes this month); a number filters the list. A map of the United States (state count badges, click a state to zoom to its courses, amber = needs you today) beside the course list; picking a course swaps the list for that course's file (Next step and its one button, Outreach history, Contacts with the decision maker marked, About the course, Why it fits, Notes). Back is an arrow. Under it: By state, and Latest.
+
+**Rules that never bend here (Cam 2026-12-02: "make sure that it can't contact courses until I give it permission").**
+- Contact with courses is OFF by default. While off, nothing can reach a course by any path: the send route refuses on the server (not just a hidden button), the assistant can only draft, emails are saved as drafts and are not logged as sent.
+- Only the owner can turn it on, deliberately (the mockup has him type ALLOW), and turning it on or off writes an audit entry.
+- Even when on, an email goes only when Cam presses Send on that one email. Nothing is ever sent on its own, by a cron or by the assistant.
+- This supersedes "Emails start Dec 1" above: Cam, 2026-12-02, "emails aren't going to be sent yet so we can work on the email mock up later". Email wording is NOT decided; do not build sending yet.
+
+**The assistant.** Cam chose "A real model on my outreach data". It reads only; it has no tool that sends, edits a course or changes the lock. It answers from the outreach data only. No course contact data leaves in a prompt beyond what the answer needs; no golfer or customer data at all. The mockup's answers are keyword-matched samples, not the real thing.
+
+**Build first.** The owner-only page and gate, the map (state shapes are static data), list, file and numbers from the existing Inquiries data, and the lock as a server-side setting with its audit entry. Then the assistant. Sending stays unbuilt until Cam approves the email wording.
+
+**Still Cam's to decide.** One permission for all contact, or permission per batch of courses (Build's advice: per batch, and the lock resets to off).
+
