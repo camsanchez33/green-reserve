@@ -12,12 +12,14 @@ import { INPUT } from '@/components/ui/field';
 import { AutoRenewStop } from '@/components/dashboard/MemberJoin';
 import { MemberAccount } from '@/components/dashboard/MemberAccount';
 import { type Member, type Tier, type Dues, Popup, KV, Label, LINK, LINK_BAD, PRIMARY, longDate, sinceYear, shortDate, usd0, dollars, DuesText } from './shared';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose }: {
   m: Member; tier: Tier | undefined; tiers: Tier[]; dues: Dues; owed: number;
   can: { edit: boolean; credit: boolean; move: boolean }; onChanged: () => Promise<void> | void; onClose: () => void;
 }) {
   const [busy, setBusy] = useState('');
+  const fb = useSaveFeedback();
   const [error, setError] = useState('');
   // LEDGER-2: what was taken and how — the ledger and the cash drawer need both.
   const [duesForm, setDuesForm] = useState<{ amount: string; method: 'cash' | 'check' } | null>(null);
@@ -42,12 +44,18 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
     }
   };
   const sendLink = async () => { if (await patch('link', { action: 'send_pay_link' })) toast(`Dues link emailed to ${m.email}.`, 'ok'); };
-  const saveChange = async () => { if (change && await patch('change', { tierId: change })) { setChange(null); await onChanged(); toast('Membership changed.', 'ok'); } };
+  // SAVE-1: Save shows the check in its button (it was a "Membership changed." toast), then the form closes.
+  const saveChange = async () => {
+    if (!change) return;
+    if (!(await patch('change', { tierId: change }))) { fb.fail(); return; }
+    fb.ok(); await savedPause(); setChange(null); await onChanged();
+  };
   const saveDetails = async () => {
     if (!edit) return;
     // "Runs until" goes only when it was changed, with the day the form showed when it opened (lib/member-end-date).
     const dates = endDateToSend(edit.expiresAtWas, edit.expiresAt);
-    if (await patch('edit', { notes: edit.notes, ...dates, name: edit.name, email: edit.email, phone: edit.phone })) { setEdit(null); await onChanged(); }
+    if (!(await patch('edit', { notes: edit.notes, ...dates, name: edit.name, email: edit.email, phone: edit.phone }))) { fb.fail(); return; }
+    fb.ok(); await savedPause(); setEdit(null); await onChanged();
   };
   const setActive = async (on: boolean) => {
     if (!on && !confirm(`End ${m.name || m.email}'s membership? They stop getting member rates. You can make it active again.`)) return;
@@ -112,7 +120,7 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
           <div className="flex flex-wrap items-end gap-2.5 bg-ink/5 rounded-md p-3">
             <div className="flex-1 min-w-[12rem]"><Label htmlFor="mc-tier">New membership</Label>
               <select id="mc-tier" className={INPUT + ' w-full'} value={change} onChange={e => setChange(e.target.value)}>{tiers.filter(t => t.active || t.id === m.tierId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
-            <button type="button" className={PRIMARY} disabled={!!busy || change === m.tierId} onClick={saveChange}>{busy === 'change' ? 'Saving…' : 'Save'}</button>
+            <SaveButton type="button" className={PRIMARY} busy={busy === 'change'} state={fb.state} disabled={!!busy || (change === m.tierId && fb.state !== 'saved')} onClick={saveChange}>Save</SaveButton>
             <button type="button" className={LINK} onClick={() => setChange(null)}>Cancel</button>
           </div>
         )}
@@ -126,7 +134,7 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
             <div><Label htmlFor="mc-exp">Runs until</Label><input id="mc-exp" type="date" className={INPUT + ' w-full'} value={edit.expiresAt} onChange={e => setEdit({ ...edit, expiresAt: e.target.value })} /></div>
             <div><Label htmlFor="mc-note">Note for your staff</Label><input id="mc-note" className={INPUT + ' w-full'} value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} /></div>
             <div className="sm:col-span-2 flex gap-4 items-center">
-              <button type="button" className={PRIMARY} disabled={!!busy} onClick={saveDetails}>{busy === 'edit' ? 'Saving…' : 'Save'}</button>
+              <SaveButton type="button" className={PRIMARY} busy={busy === 'edit'} state={fb.state} disabled={!!busy} onClick={saveDetails}>Save</SaveButton>
               <button type="button" className={LINK} onClick={() => setEdit(null)}>Cancel</button>
             </div>
           </div>

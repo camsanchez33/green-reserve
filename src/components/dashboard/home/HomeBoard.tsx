@@ -15,6 +15,7 @@ import { CONDITION_FIELDS, HOME_CONDITIONS, CONDITION_NOTE_CHARS, mergeHomeCondi
 import { CONDITION_TONE } from '@/lib/home-today';
 import { goalPace, elapsedShare, type PaceTone } from '@/lib/goal-pace';
 import type { HomeEvent } from '@/lib/home-board';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type ShiftNote = { id: string; body: string; authorName: string; createdAt: string };
 export type WeekAhead = { hours: number[]; days: { date: string; cells: { booked: number; offered: number }[] }[] };
@@ -46,6 +47,7 @@ export function ShiftNotes({ initial }: { initial: ShiftNote[] }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const fb = useSaveFeedback();
   async function send(method: 'POST' | 'PATCH', body: object, key: string) {
     setBusy(key); setError('');
     const r = await dfetch<{ notes: ShiftNote[] }>('/api/operator/shift-notes', { method, body: JSON.stringify(body) });
@@ -75,8 +77,8 @@ export function ShiftNotes({ initial }: { initial: ShiftNote[] }) {
             className={'w-full ' + INPUT} placeholder="For the next shift" />
           <div className="flex justify-end gap-2">
             <button className={BTN} onClick={() => { setWriting(false); setText(''); setError(''); }}>Cancel</button>
-            <button className={PRIMARY} disabled={!text.trim() || busy === 'new'}
-              onClick={async () => { if (await send('POST', { body: text }, 'new')) { setWriting(false); setText(''); } }}>{busy === 'new' ? 'Saving…' : 'Save note'}</button>
+            <SaveButton className={PRIMARY} busy={busy === 'new'} state={fb.state} disabled={!text.trim() && fb.state !== 'saved'}
+              onClick={async () => { if (!(await send('POST', { body: text }, 'new'))) { fb.fail(); return; } fb.ok(); await savedPause(); setWriting(false); setText(''); }}>Save note</SaveButton>
           </div>
         </div>
       )}
@@ -92,6 +94,7 @@ export function ConditionsCard({ initial, canEdit }: { initial: Conditions; canE
   const [draft, setDraft] = useState<CourseConditions>(initial.detail);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fb = useSaveFeedback();
   const start = () => { setDraft(c.detail); setEditing(true); setError(''); };
   async function save() {
     setBusy(true); setError('');
@@ -99,8 +102,9 @@ export function ConditionsCard({ initial, canEdit }: { initial: Conditions; canE
     const detail = mergeHomeConditions(c.detail, draft);
     const r = await dfetch<{ detail: CourseConditions; updatedAt: string | null }>('/api/operator/conditions', { method: 'PATCH', body: JSON.stringify({ detail }) });
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
-    setC(x => ({ ...x, detail: r.data.detail, updatedAt: r.data.updatedAt, detailAt: r.data.updatedAt })); setEditing(false);
+    if (!r.ok) { setError(r.error); fb.fail(); return; }
+    setC(x => ({ ...x, detail: r.data.detail, updatedAt: r.data.updatedAt, detailAt: r.data.updatedAt }));
+    fb.ok(); await savedPause(); setEditing(false);
   }
   const options = (k: ConditionKey) => CONDITION_FIELDS.find(f => f.key === k)!.options;
   return (
@@ -159,7 +163,7 @@ export function ConditionsCard({ initial, canEdit }: { initial: Conditions; canE
           )}
           <div className="flex justify-end gap-2">
             <button className={BTN} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
-            <button className={PRIMARY} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+            <SaveButton className={PRIMARY} busy={busy} state={fb.state} onClick={save}>Save</SaveButton>
           </div>
         </div>
       )}
@@ -239,6 +243,7 @@ export function GoalsCard({ goals, canSet, onSaved }: { goals: Goals; canSet: bo
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fb = useSaveFeedback();
   const unset = goals.metrics.filter(m => !goals.goals.some(g => g.metric === m));
   const open = (m: GoalMetric | 'new', v = '') => { setEditing(m); setMetric(m === 'new' ? (unset[0] ?? '') : m); setValue(v); setError(''); };
   const [y, mo] = goals.month.split('-').map(Number);
@@ -248,7 +253,8 @@ export function GoalsCard({ goals, canSet, onSaved }: { goals: Goals; canSet: bo
     setBusy(true); setError('');
     const r = await dfetch('/api/operator/goals', { method: 'PUT', body: JSON.stringify({ month: goals.month, metric: m, target }) });
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); fb.fail(); return; }
+    fb.ok(); await savedPause();
     setEditing(null); onSaved();
   }
   function save() {
@@ -270,7 +276,7 @@ export function GoalsCard({ goals, canSet, onSaved }: { goals: Goals; canSet: bo
       <input inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} autoFocus aria-label="Goal"
         placeholder={unit === 'cents' ? '$60,000' : unit === 'pct' ? '75%' : '1,000'} className={'w-28 min-w-0 tabular-nums ' + INPUT} />
       <button className={BTN} onClick={() => { setEditing(null); setError(''); }}>Cancel</button>
-      <button className={PRIMARY} disabled={busy || !metric} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+      <SaveButton className={PRIMARY} busy={busy} state={fb.state} disabled={!metric} onClick={save}>Save</SaveButton>
     </div>
   );
   return (

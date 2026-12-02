@@ -15,6 +15,8 @@ import {
 import {
   RECORD_FAILED, UPLOAD_HINT, LABEL_HINT, FILE_RULE, STORAGE_REFUSED, replacedMsg, keepsVersion, goneForGood, moveFirst, LABEL_REMOVED_MOVED,
 } from './terms';
+import { Scrim } from '@/components/ui/Scrim';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 /** The overlay every box here uses: into the admin shell (it carries the --g-* tokens), Escape and a click outside
  *  close it unless something is saving, focus starts inside and goes back where it was. */
@@ -32,7 +34,8 @@ function Box({ label, onClose, busy, children, wide }: { label: string; onClose:
   const host = typeof document !== 'undefined' ? (document.querySelector('[data-admin-shell]') ?? document.body) : null;
   if (!host) return null;
   return createPortal(
-    <div className={c.ov} onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={c.ov}>
+      <Scrim onDismiss={onClose} busy={busy} />
       <div ref={ref} className={`${g.glass} ${s.modal} ${c.box} ${wide ? c.wide : ''}`} role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
@@ -265,16 +268,20 @@ export function LabelBox({ label, labels, count, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const fb = useSaveFeedback();
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const v = name.trim();
+    if (fb.state === 'saved') return;
     if (!v) { setError('Give the label a name.'); return; }
     setBusy(true); setError('');
     const r = await adminFetch('/api/admin/company-documents/labels', {
       method: label ? 'PATCH' : 'POST', body: JSON.stringify(label ? { key: label.key, name: v } : { name: v }), subject: 'the label', action: 'save',
     });
     setBusy(false);
-    if (!r.ok) { setError(r.message); return; }
+    if (!r.ok) { setError(r.message); fb.fail(); return; }
+    // SAVE-1: the check in the button, then the dialog closes as before.
+    fb.ok(); await savedPause();
     await onDone(label ? 'Renamed.' : 'Label added.');
   }
 
@@ -305,7 +312,7 @@ export function LabelBox({ label, labels, count, onClose, onDone }: {
           {label && <button type="button" className={`${s.lnk} ${s.lnkBad}`} onClick={remove} disabled={busy}>Remove label</button>}
           <span className={c.spring} />
           <button type="button" className={s.lnk} onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className={`${s.btn} ${s.pri}`} disabled={busy}>{busy ? 'Saving…' : label ? 'Save' : 'Add label'}</button>
+          <SaveButton type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state}>{label ? 'Save' : 'Add label'}</SaveButton>
         </div>
       </form>
     </Box>

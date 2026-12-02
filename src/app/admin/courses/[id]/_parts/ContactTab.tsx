@@ -15,6 +15,7 @@ import { iCls } from './shared';
 import { MessagesTab } from './MessagesTab';
 import { useCourse } from './context';
 import { courseProblemsInput } from './useCourseDetail';
+import { SaveButton, useSaveFeedback, useSaveOutcome } from '@/components/ui/SaveButton';
 
 const STAFF_PRESET_LABEL: Record<string, string> = { starter: 'Starter', front_desk: 'Front desk', manager: 'Manager', custom: 'Custom', legacy: 'Original staff access' };
 const row = (label: string, value: React.ReactNode) => (
@@ -23,6 +24,9 @@ const row = (label: string, value: React.ReactNode) => (
 
 export function ContactTab() {
   const { detail, c, checkinFocus, loadDetail, phoneState, savePhone, resendingId, resendMsg, resendSetup, docsData, docsLoading, docsError, noteDraft, setNoteDraft, noteSaving, addClientNote } = useCourse();
+  // SAVE-1: Add shows the check when the note is saved, a shake when it isn't (the error line still shows).
+  const noteFb = useSaveFeedback();
+  useSaveOutcome(noteFb, noteSaving, () => docsError ? 'fail' : 'ok');
   const rel = detail.relationship;
   // The check-in card leads only when the call is due (that's why the page
   // opened here); otherwise it sits below the conversation.
@@ -54,10 +58,10 @@ export function ContactTab() {
             <div className="flex gap-2 mb-4">
               <input value={noteDraft} onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addClientNote(); }}
                 placeholder="Add a note for the team…" className={iCls} />
-              <button onClick={addClientNote} disabled={noteSaving || !noteDraft.trim()}
+              <SaveButton onClick={addClientNote} busy={noteSaving} state={noteFb.state} disabled={!noteDraft.trim() && noteFb.state !== 'saved'}
                 className="shrink-0 px-4 py-2.5 bg-pine hover:bg-pine-hover disabled:opacity-40 text-white text-sm font-medium rounded-md transition-colors">
-                {noteSaving ? 'Saving…' : 'Add'}
-              </button>
+                Add
+              </SaveButton>
             </div>
             {docsError && <p className="text-sm text-bad mb-2">{docsError}</p>}
             {docsLoading && !docsData ? <p className="text-sm text-ink-muted">Loading…</p>

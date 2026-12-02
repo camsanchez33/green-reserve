@@ -86,6 +86,10 @@
   --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.35, .5, 1);
   --t-tap: 120ms; --t-panel: 200ms; --t-dialog: 380ms;
   --r-panel: 10px; --r-ctl: 8px;
+  /* FOCUS-1 (Cam 2026-12-02): the scrim behind any surface the user works in. Each look sets --scrim (the site and Light:
+     a dark wash, so a light page still dims darker; Charcoal deeper; the admin its own green-black); the golfer look
+     sets it per course look (components/golfer/look.ts). A 150ms fade; the 2px blur because floating glass blurs too. */
+  --scrim: rgb(20 24 22 / .38); --t-scrim: 150ms; --scrim-blur: blur(2px);
   --green: #173B2A;
   --green-light: #0F2C1F;
   --gold: #c9a84c;
@@ -169,7 +173,7 @@ body {
   --op-brand: #346B4F; --op-focus: #346B4F;
   --op-field: #EDEDED; --op-field-h: #E6E6E6; --op-sel: #E9E9E9;
   --op-track: #CFCFCF; --op-knob-off: #FFFFFF; --op-on: #161616; --op-knob: #FFFFFF;
-  --op-scrim: rgb(0 0 0 / .35);
+  --scrim: rgb(20 24 22 / .38);
   --op-glass: rgb(255 255 255 / .82); --op-glass-shadow: 0 6px 18px rgb(0 0 0 / .14);
   --op-raise: 0 8px 22px rgb(0 0 0 / .10), 0 0 0 1px #DCDCDC;
   --op-ntl: #6B6E6A; --op-panel-2: #FFFFFF;
@@ -205,7 +209,7 @@ body {
   --color-brand: #346B4F; --op-brand: #346B4F; --op-focus: #5FB88A;
   --op-field: rgb(255 255 255 / .07); --op-field-h: rgb(255 255 255 / .10); --op-sel: rgb(255 255 255 / .10);
   --op-track: rgb(255 255 255 / .22); --op-knob-off: #D6D6D6; --op-on: #EDEDED; --op-knob: #141414;
-  --op-scrim: rgb(0 0 0 / .55);
+  --scrim: rgb(0 0 0 / .55);
   --op-glass: rgb(38 38 38 / .78); --op-glass-shadow: 0 6px 18px rgb(0 0 0 / .35);
   --op-raise: 0 8px 22px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .07);
   --op-ntl: #8A8D89; --op-panel-2: #2D2D2D;
@@ -351,6 +355,39 @@ body {
    jumping. Homepage only, and never for visitors who asked for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   html:has([data-home-root]) { scroll-behavior: smooth; }
+}
+
+/* FOCUS-1 (Cam 2026-12-02, "if everything's loud, then nothing's loud"): the scrim behind every dialog, drawer, sheet,
+   confirm and inline create/edit panel (src/components/ui/Scrim.tsx). Inside its fixed host it sits behind the panel
+   (z-index -1 in the host's stacking context); a standalone one carries its own z-index. Toasts (z 60) stay above. */
+[data-admin-shell] { --scrim: rgb(4 12 9 / .6); }
+.gr-scrim { position: fixed; inset: 0; z-index: -1; background-color: var(--scrim); -webkit-backdrop-filter: var(--scrim-blur); backdrop-filter: var(--scrim-blur); }
+@keyframes gr-scrim-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .gr-scrim { animation: gr-scrim-in var(--t-scrim) var(--ease) both; } }
+@media (prefers-reduced-transparency: reduce) { .gr-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media print { .gr-scrim { display: none; } }
+
+/* SAVE-1 (Cam 2026-12-02, "a little check mark should pop up in the button that they click"): the save button's states
+   (src/components/ui/SaveButton.tsx). The words keep their place (same width) while a spinner or the check sits over
+   them. Saved: the check pops in with a small bounce (~250ms). Error: one short shake (~300ms). Reduced motion: no
+   bounce and no shake, the check still shows. Both looks: the check is the button's own text colour. In the components
+   layer so a button's own utilities still win. */
+@layer components {
+  .gr-save { position: relative; }
+  .gr-save:is([data-save="saving"], [data-save="saved"]) > .gr-save-label { visibility: hidden; }
+  .gr-save-mark { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .gr-save[data-save="saved"] { cursor: default; }
+}
+@keyframes gr-save-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes gr-save-bounce { 0% { transform: scale(1); } 45% { transform: scale(1.05); } 100% { transform: scale(1); } }
+@keyframes gr-save-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .gr-save[data-save="saved"] { animation: gr-save-bounce 250ms ease-out 1; }
+  .gr-save[data-save="saved"] .gr-save-check { animation: gr-save-pop 250ms ease-out 1 both; }
+  .gr-save[data-save="error"] { animation: gr-save-shake 300ms ease-in-out 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gr-save, .gr-save .gr-save-check { animation: none !important; }
 }
 
 /* Cam 2026-11-05: a Finish-setting-up link outlines the field it lands on, for a moment. */

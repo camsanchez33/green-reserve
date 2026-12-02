@@ -23,6 +23,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { addDaysStr } from '@/lib/course-time';
 import { DEFAULT_TASKS, HEADCOUNT_TASK, shotgunWindow } from '@/lib/event-shared';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type EventForm = {
   name: string; kind: string; date: string; format: 'shotgun' | 'tee_times'; startTime: string; holes: number;
@@ -138,6 +139,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const fb = useSaveFeedback();
   const [error, setError] = useState('');
   const [custom, setCustom] = useState('');
   // The steps whose Next was pressed: their empty required fields show red.
@@ -187,7 +189,10 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
       ? await dfetch<{ event: { id: string }; hold: { held: number; booked: unknown[] } }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ ...body(), action: 'update' }) })
       : await dfetch<{ event: { id: string }; hold: { held: number; booked: unknown[] } }>('/api/operator/events', { method: 'POST', body: JSON.stringify(body()) });
     setBusy(false); setSaving(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); fb.fail(); return; }
+    // SAVE-1: the check pops in the button, then the page moves on as before.
+    fb.ok();
+    await savedPause();
     onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0);
   }
 
@@ -495,9 +500,9 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
         <span className="flex-1" />
         {step < 3 && <button type="button" onClick={() => go(step + 1)} className={PRIMARY} disabled={busy}>Continue</button>}
         {step === 3 && (
-          <button type="button" onClick={save} className={PRIMARY} disabled={busy || !preview || stale}>
-            {saving ? 'Saving…' : eventId ? 'Save changes' : 'Save and hold the tee times'}
-          </button>
+          <SaveButton type="button" onClick={save} className={PRIMARY} busy={saving} state={fb.state} disabled={busy || !preview || stale}>
+            {eventId ? 'Save changes' : 'Save and hold the tee times'}
+          </SaveButton>
         )}
       </div>
      </div>

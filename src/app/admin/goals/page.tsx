@@ -18,6 +18,8 @@ import gs from './goals.module.css';
 import { GOALS_LEAD, LOAD_NETWORK, REMOVE_TITLE, REMOVE_BODY, REMOVE_NETWORK, ADD_EMPTY, ADD_NETWORK, MARK_TITLE } from './terms';
 import { type Goal, type Metric, type Tone, METRICS, metricLabel, fmt, dueDay, goalView } from './logic';
 import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
+import { Scrim } from '@/components/ui/Scrim';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, 'aria-hidden': true };
 const toneClass = (t: Tone) => (t === 'early' ? '' : s[t]);
@@ -160,19 +162,24 @@ function AddGoal({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
     return () => { document.removeEventListener('keydown', key); prev?.focus?.(); };
   }, []);
 
+  const fb = useSaveFeedback();
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (fb.state === 'saved') return;
     if (!target.trim() || !dueDate) { setError(ADD_EMPTY); return; }
     setBusy(true); setError('');
     try {
       const r = await fetch('/api/admin/goals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ metric, target, dueDate }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setError(d.error || `Couldn’t save the goal (${r.status}).`); setBusy(false); return; }
+      if (!r.ok) { setError(d.error || `Couldn’t save the goal (${r.status}).`); setBusy(false); fb.fail(); return; }
       setBusy(false);
+      // SAVE-1: the check in Add goal, then the list as before.
+      fb.ok(); await savedPause();
       await onAdded();
     } catch {
       setError(ADD_NETWORK);
       setBusy(false);
+      fb.fail();
     }
   }
 
@@ -180,7 +187,8 @@ function AddGoal({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
   const host = typeof document !== 'undefined' ? (document.querySelector('[data-admin-shell]') ?? document.body) : null;
   if (!host) return null;
   return createPortal(
-    <div className={s.ov} onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className={s.ov}>
+      <Scrim onDismiss={onClose} busy={busy} />
       <form onSubmit={add} noValidate className={`${g.glass} ${s.modal} ${gs.wideModal}`} role="dialog" aria-modal="true" aria-labelledby="gl-add-t">
         <h4 id="gl-add-t">Add a goal</h4>
         <div className={gs.lab} id="gl-what">What</div>
@@ -199,7 +207,7 @@ function AddGoal({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
         <div className={s.line}>
           <button type="button" className={s.lnk} onClick={onClose} disabled={busy}>Cancel</button>
           <span className={gs.spring} />
-          <button type="submit" className={`${s.btn} ${s.pri}`} disabled={busy}>{busy ? 'Saving…' : 'Add goal'}</button>
+          <SaveButton type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state} savedLabel="Added">Add goal</SaveButton>
         </div>
       </form>
     </div>, host,

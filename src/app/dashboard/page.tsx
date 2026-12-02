@@ -52,6 +52,8 @@ import { DashboardRouteSkeleton, TeeSheetRowsSkeleton, TeeSheetStatsSkeleton } f
 import { useCourseAlertClick } from '@/components/dashboard/shell-context';
 import { sharedRead } from '@/components/dashboard/shared-reads';
 import { initialMoneyReads, onDayPicked, onRows, onAnswer } from '@/components/dashboard/day-money-reads';
+import { Scrim } from '@/components/ui/Scrim';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
 // (the /pure entry adds no script tag on import). One promise for the tab's life, as before, except that a load that
@@ -255,6 +257,7 @@ function DashboardPageInner() {
   const [conditions, setConditions]       = useState('');
   const [conditionsInput, setConditionsInput] = useState('');
   const [savingConditions, setSavingConditions] = useState(false);
+  const alertFb = useSaveFeedback();
   const [alertEmail, setAlertEmail] = useState(false);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   // SD-5: the walk-in form is opened on a slot; row actions carry their own busy id.
@@ -883,8 +886,9 @@ function DashboardPageInner() {
     setSavingConditions(true);
     const r = await dfetch('/api/operator/conditions', { method: 'PATCH', body: JSON.stringify({ conditions: conditionsInput }) });
     setSavingConditions(false);
-    if (!r.ok) { toast(r.error); return; } // the modal stays open with the text intact
-    setConditions(conditionsInput); setShowConditions(false);
+    if (!r.ok) { toast(r.error); alertFb.fail(); return; } // the modal stays open with the text intact
+    // SAVE-1: the check pops in the button and the pop-up closes after it; everything after runs as before.
+    setConditions(conditionsInput); alertFb.ok(() => setShowConditions(false));
     // Cam 2026-10-19: the alert can also go to everyone booked today, through
     // the same Message golfers route (its own permission check and send log).
     if (alertEmail && conditionsInput.trim()) {
@@ -1435,7 +1439,8 @@ function DashboardPageInner() {
           </div>
         )}
         {showChangesModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 flex items-center justify-center z-50 p-4">
+            <Scrim />
             <div className="bg-white rounded-lg p-6 max-w-md w-full shadow-card max-h-[85vh] overflow-y-auto">
               <div className="text-ink font-medium mb-1">What would you like changed?</div>
               <div className="text-xs text-ink-muted mb-3">Check everything that applies — you can add a note for each.</div>
@@ -1543,7 +1548,8 @@ function DashboardPageInner() {
             </Card>
           )}
           {agreementChecked && !agreementAccepted && !courseDraft && !courseArchived && !access.isStaff && !agreementLater && (
-            <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 px-4">
+            <div className="fixed inset-0 flex items-center justify-center z-50 px-4">
+              <Scrim />
               <div className="bg-white rounded-lg border border-line max-w-md w-full p-6">
                 <h2 className="text-[18px] font-serif font-semibold text-ink mb-2">Please sign the Operator Agreement</h2>
                 <p className="text-sm text-ink-soft mb-5">
@@ -1773,7 +1779,9 @@ function DashboardPageInner() {
         return (
           // TT-CARD mockup: on a laptop the card is as tall as what it holds (up to the screen), not a full-height drawer.
           <div className="fixed inset-0 z-40 md:inset-auto md:top-4 md:right-4 md:max-h-[calc(100dvh-2rem)] md:flex md:flex-col md:w-[min(520px,calc(100vw-2rem))]">
-            <div className="absolute inset-0 bg-ink/20 md:hidden" aria-hidden="true" onClick={() => setPanelId(null)} />
+            {/* FOCUS-1: dimmed on a phone, where the card is a sheet over the page; on a computer the card sits beside
+                the sheet, which stays live so the next time can be picked. */}
+            <Scrim className="md:hidden" onDismiss={() => setPanelId(null)} />
             <aside role="dialog" aria-label={`${fmtTime(panelSlot.time)} tee time`}
               className="tt-card absolute inset-x-0 bottom-0 top-12 md:static md:min-h-0 md:max-h-full flex flex-col bg-white rounded-t-lg md:rounded-lg shadow-card overflow-hidden">
               <div className="px-5 pt-4 pb-3 border-b border-line-soft">
@@ -1921,7 +1929,8 @@ function DashboardPageInner() {
 
       {/* ── Add Tee Time Modal ── */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-ink/20 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <Scrim />
           <div className="bg-white border border-line w-full sm:max-w-sm rounded-t-lg sm:rounded-lg p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-serif font-semibold text-ink text-[17px]">Add tee time — {fmtDate(selectedDate)}</h3>
@@ -1946,7 +1955,8 @@ function DashboardPageInner() {
 
       {/* ── WX-1 Weather: cancel times, or B-9 delay start — preview, then confirm ── */}
       {frostOpen && (
-        <div className="fixed inset-0 bg-ink/20 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <Scrim busy={frostBusy || wxBusy} />
           <div className="bg-white w-full sm:max-w-md rounded-t-lg sm:rounded-lg shadow-card p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-2">
               <h3 className="font-serif font-semibold text-ink text-[17px]">Weather delay or cancel — {fmtDate(selectedDate)}</h3>
@@ -2108,7 +2118,8 @@ function DashboardPageInner() {
 
       {/* ── SD-5: Walk-in / phone booking ── */}
       {walkInSlot && (
-        <div className="fixed inset-0 bg-ink/20 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <Scrim />
           <div className="bg-white border border-line w-full sm:max-w-sm rounded-t-lg sm:rounded-lg p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-serif font-semibold text-ink text-[17px]">{walkInLate ? 'Already played' : 'Walk-in'} — {fmtTime(walkInSlot.time)}</h3>
@@ -2121,7 +2132,8 @@ function DashboardPageInner() {
 
       {/* ── Card Check-In Modal ── */}
       {cardModalBooking && (
-        <div className="fixed inset-0 bg-ink/20 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <Scrim />
           <CardStripe onCancel={() => { setCardModalBooking(null); setCardModalReason(''); setCardModalShowed(undefined); }}>
             <CardCheckInModal booking={cardModalBooking} reason={cardModalReason} showed={cardModalShowed} onConfirm={(pmId) => checkInWithCard(cardModalBooking, pmId)} onCancel={() => { setCardModalBooking(null); setCardModalReason(''); setCardModalShowed(undefined); }}/>
           </CardStripe>
@@ -2130,7 +2142,8 @@ function DashboardPageInner() {
 
       {/* ── Course Alert Modal ── */}
       {showConditions && (
-        <div className="fixed inset-0 bg-ink/20 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <Scrim />
           <div className="bg-white border border-line w-full max-w-sm rounded-lg p-6">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-serif font-semibold text-ink text-[17px]">Course alert</h3>
@@ -2149,10 +2162,10 @@ function DashboardPageInner() {
             )}
             <div className="flex gap-3">
               <button onClick={() => setShowConditions(false)} className="flex-1 border border-line text-ink-soft py-2.5 rounded-md text-[12.5px] font-medium hover:border-line-strong transition-colors">Cancel</button>
-              <button onClick={saveConditions} disabled={savingConditions}
+              <SaveButton onClick={saveConditions} busy={savingConditions} state={alertFb.state}
                 className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
-                {savingConditions ? 'Saving...' : conditionsInput ? 'Save alert' : 'Clear alert'}
-              </button>
+                {conditionsInput ? 'Save alert' : 'Clear alert'}
+              </SaveButton>
             </div>
           </div>
         </div>
@@ -2321,6 +2334,7 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
   const [cartFee,  setCartFee]  = useState(0);
   const [walking,  setWalking]  = useState(true);
   const [saving,   setSaving]   = useState(false);
+  const fb = useSaveFeedback();
   const [err,      setErr]      = useState('');
 
   const inp = 'bg-paper border border-line rounded-md px-3 py-2 text-sm text-ink outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors w-full';
@@ -2345,7 +2359,9 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
     }) });
     setSaving(false);
     // SD-10: this closed the modal and refetched no matter what the server said.
-    if (!r.ok) { setErr(r.error); return; }
+    if (!r.ok) { setErr(r.error); fb.fail(); return; }
+    // SAVE-1: the check in the button, then the new time's card opens as before.
+    fb.ok(); await savedPause();
     onSave(r.data.id);
   }
 
@@ -2392,9 +2408,9 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
       )}
       <div className="flex gap-3 pt-1">
         <button onClick={onCancel} className="flex-1 border border-line text-ink-soft py-2.5 rounded-md text-[12.5px] font-medium hover:border-line-strong transition-colors">Cancel</button>
-        <button onClick={save} disabled={saving || players < 1 || players > 8} className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
-          {saving ? 'Adding…' : close.length > 0 && confirmedClose === time ? 'Add anyway' : 'Add tee time'}
-        </button>
+        <SaveButton onClick={save} busy={saving} state={fb.state} savedLabel="Added" disabled={players < 1 || players > 8} className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
+          {close.length > 0 && confirmedClose === time ? 'Add anyway' : 'Add tee time'}
+        </SaveButton>
       </div>
     </div>
   );

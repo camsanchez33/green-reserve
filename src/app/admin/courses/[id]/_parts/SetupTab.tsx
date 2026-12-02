@@ -14,9 +14,13 @@ import { Eyebrow } from '@/components/ui/Eyebrow';
 import { iCls } from './shared';
 import { SetupChecks, GoingLive, BuildFindings, Documents, TeeSheetAndSchedule } from './SetupSections';
 import { useCourse } from './context';
+import { SaveButton, useSaveFeedback, useSaveOutcome } from '@/components/ui/SaveButton';
 
 export function SetupTab() {
   const { detail, setupForm, setSetupForm, setupSaving, setupMsg, remindersBusy, remindersError, toggleRemindersPaused, saveSetup, c } = useCourse();
+  // SAVE-1: Save settings shows how it went in the button (the "Settings saved" banner only repeated it; errors stay).
+  const fb = useSaveFeedback();
+  useSaveOutcome(fb, setupSaving, () => setupMsg === 'saved' ? 'ok' : setupMsg.startsWith('error') ? 'fail' : null);
   return (() => {
             const events = detail.timeline ?? [];
             const reminderEvents = events.filter(e => e.type === 'reminder_sent');
@@ -61,7 +65,7 @@ export function SetupTab() {
                 You&apos;re editing live settings directly. The operator can still adjust their own dashboard, and every change here is logged to their timeline.
               </div>
 
-              {setupMsg && (
+              {setupMsg.startsWith('error') && (
                 <div className={'text-sm font-medium px-4 py-2.5 rounded-md border ' + (setupMsg.startsWith('error') ? 'bg-bad/5 text-bad border-bad/20' : 'bg-ok/5 text-ok border-ok/20')}>
                   {setupMsg.startsWith('error') ? (setupMsg.slice(6) || 'Error saving') : 'Settings saved'}
                 </div>
@@ -259,13 +263,14 @@ export function SetupTab() {
                 </div>
               </Card>
 
-              <button
+              <SaveButton
                 onClick={saveSetup}
-                disabled={setupSaving}
+                busy={setupSaving}
+                state={fb.state}
                 className="bg-pine hover:bg-pine-hover disabled:opacity-50 text-white px-5 py-2.5 rounded-md text-[12.5px] font-medium transition-colors"
               >
-                {setupSaving ? 'Saving...' : 'Save settings'}
-              </button>
+                Save settings
+              </SaveButton>
 
               <Documents />
               <TeeSheetAndSchedule />

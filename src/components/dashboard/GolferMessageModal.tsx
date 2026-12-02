@@ -11,6 +11,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { INPUT } from '@/components/ui/field';
 import { READY, BLANK } from '@/lib/notice-templates';
+import { Scrim } from '@/components/ui/Scrim';
 
 type Via = 'email' | 'text' | 'both';
 type Reach = { golfers: number; email: number; sms: number; unreachable: number; noEmail?: number };
@@ -89,7 +90,8 @@ export default function GolferMessageModal({ date, onClose }: { date: string; on
   const sendLabel = sending ? 'Sending…' : !info ? 'Send' : `Send to ${reachable} golfer${reachable === 1 ? '' : 's'} ${channelWord}`;
 
   return (
-    <div className="fixed inset-0 bg-ink/20 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <Scrim busy={sending} />
       <div className="bg-white w-full sm:max-w-xl rounded-t-lg sm:rounded-lg shadow-card p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-serif font-semibold text-ink text-[17px]">Message golfers — {formatTeeDay(date)}</h3>

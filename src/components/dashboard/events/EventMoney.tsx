@@ -16,6 +16,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay } from '@/lib/format';
 import { Popup, PopupFoot, PlusButton, Block, LINK, PRIMARY, DANGER, FIELD, LABEL } from '@/components/dashboard/schedule/ui';
 import { Section, KV, Chevron, DownChevron, MailIcon, TOOL, usd2 as usd, RED_LINK } from './ui';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type EventRefund = { id: string; amountCents: number; status: string; reason: string; error: string; createdBy: string; createdAt: string };
 export type EventPayment = {
@@ -60,6 +61,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
   // Events audit 23: recording money taken another way needs "Mark paid at the counter" (the route checks it too).
   const canRecord = useDashboardAccess().can('sheet.counter_payment');
   const [busy, setBusy] = useState('');
+  const fb = useSaveFeedback();
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [made, setMade] = useState<{ payUrl: string; sent: string | null; sendError: string | null } | null>(null);
@@ -102,9 +104,11 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
   async function saveGuarantee(value: string) {
     setBusy('guarantee'); setError(''); setNote('');
     const r = await dfetch(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ action: 'guarantee', guaranteedPlayers: value }) });
-    if (!r.ok) { setBusy(''); setError(r.error); return; }
+    if (!r.ok) { setBusy(''); setError(r.error); fb.fail(); return; }
     await reload();
-    setBusy(''); setGuaranteeInput(null);
+    // SAVE-1: the check in Save (the headcount note below still says the number).
+    setBusy(''); fb.ok(); await savedPause();
+    setGuaranteeInput(null);
     setNote(value ? `Guaranteed headcount saved: ${value}.` : 'Guaranteed headcount cleared.');
   }
 
@@ -182,7 +186,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
           <div className="flex items-center gap-3 pt-1">
             {guarantee.players != null ? <button type="button" disabled={!!busy} className={RED_LINK} onClick={() => saveGuarantee('')}>Clear it</button> : <button type="button" className={LINK} onClick={() => setGuaranteeInput(null)}>Cancel</button>}
             <span className="flex-1" />
-            <button type="button" disabled={!!busy || !guaranteeInput.trim()} className={PRIMARY} onClick={() => saveGuarantee(guaranteeInput.trim())}>{busy === 'guarantee' ? 'Saving…' : 'Save'}</button>
+            <SaveButton type="button" busy={busy === 'guarantee'} state={fb.state} disabled={!!busy || !guaranteeInput.trim()} className={PRIMARY} onClick={() => saveGuarantee(guaranteeInput.trim())}>Save</SaveButton>
           </div>
         </Popup>
       )}

@@ -17,6 +17,7 @@ import s from './team.module.css';
 import { type Admin, type Tone, roleLabel, initials, areasText, statusOf } from './logic';
 import { useConfirm, CopyLink, TempPassword, RoleTiles, AreaTiles, AddDialog } from './TeamDialogs';
 import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, 'aria-hidden': true };
 const dotClass = (t: Tone) => `${s.dot} ${t === 'ok' ? s.ok : t === 'warn' ? s.warn : ''}`;
@@ -31,6 +32,7 @@ export default function TeamPage() {
   const [sel, setSel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const fb = useSaveFeedback();
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [resetPwds, setResetPwds] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; areas: AdminArea[] } | null>(null);
@@ -77,7 +79,10 @@ export default function TeamPage() {
   async function saveAreas(admin: Admin) {
     if (!editing) return;
     if (editing.areas.length === 0 && !(await ask(`Leave ${admin.name} with no areas?`, 'They’ll only see Home and My profile.', 'Leave with no areas'))) return;
-    if (await patch(admin, '_areas', { action: 'areas', areas: editing.areas })) { setEditing(null); say('Saved.'); load(); }
+    // SAVE-1: the check in Save is the confirmation (it was a "Saved." line too).
+    if (!(await patch(admin, '_areas', { action: 'areas', areas: editing.areas }))) { fb.fail(); return; }
+    fb.ok(); await savedPause();
+    setEditing(null); load();
   }
   async function toggleActive(admin: Admin) {
     const ok = admin.active
@@ -138,7 +143,7 @@ export default function TeamPage() {
               <>
                 <AreaTiles idPrefix={`areas-${a.id}`} value={editing.areas} onChange={v => setEditing({ id: a.id, areas: v })} disabled={locked} />
                 <div className={s.line}>
-                  <button type="button" className={`${s.btn} ${s.pri}`} onClick={() => saveAreas(a)} disabled={locked}>{busy === a.id + '_areas' ? 'Saving…' : 'Save'}</button>
+                  <SaveButton type="button" className={`${s.btn} ${s.pri}`} onClick={() => saveAreas(a)} busy={busy === a.id + '_areas'} state={fb.state} disabled={locked}>Save</SaveButton>
                   <button type="button" className={s.lnk} onClick={() => setEditing(null)}>Cancel</button>
                 </div>
               </>

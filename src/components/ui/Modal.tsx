@@ -10,6 +10,7 @@
 // on whatever opened it. `variant="drawer"` is the right-hand panel (Revenue).
 
 import { useEffect, useId, useRef } from 'react';
+import { Scrim } from '@/components/ui/Scrim';
 
 // Recently focused elements outside any dialog. A modal opened from a menu
 // item loses its opener (the menu closes in the same render), so on close focus
@@ -94,7 +95,8 @@ export function Modal({
   if (variant === 'drawer') {
     return (
       <div className="fixed inset-0 z-50 flex justify-end">
-        <div className="absolute inset-0 bg-ink/30" aria-hidden="true" onClick={() => dismissable && onClose()}/>
+        {/* FOCUS-1: the shared scrim (dims, locks the page); a click on it closes, as the backdrop always did. */}
+        <Scrim onDismiss={dismissable ? onClose : undefined} />
         <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
           className={`relative w-full ${width} bg-paper h-full border-l border-line overflow-y-auto outline-none ${className}`}>
           {/* The drawer's header stays pinned while its body scrolls. */}
@@ -108,7 +110,9 @@ export function Modal({
   return (
     // No close-on-backdrop here, on purpose: several of these hold a typed
     // reason or a confirm-by-typing field that a stray click would throw away.
-    <div className="fixed inset-0 bg-ink/30 flex items-center justify-center z-50 p-4 overflow-y-auto">
+    // FOCUS-1: the shared scrim dims and locks the page; still no click-to-close on it.
+    <div className="fixed inset-0 flex items-center justify-center z-50 p-4 overflow-y-auto">
+      <Scrim />
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`bg-white rounded-[10px] w-full ${width} ${pad} my-auto outline-none ${className}`}>
         {heading}

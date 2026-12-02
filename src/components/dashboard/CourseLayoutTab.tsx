@@ -15,6 +15,7 @@ import { teeColour } from '@/lib/tee-colour';
 import { sameNines } from '@/lib/course-rounds';
 import { SHAPES, shapeDef, shapeNines, shapeRounds, guessShape, isStockLabel, type ShapeDef, type ShapeKey } from '@/lib/course-shape';
 import type { SetupPreview } from '@/lib/course-shape-setup';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const iBase = 'bg-paper border border-line rounded-md px-3 py-2 text-sm text-ink placeholder-ink-faint outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
 const iCls = 'w-full ' + iBase;
@@ -170,6 +171,7 @@ function ShapeStep({ n, holes, par, nines, products, readOnly, onSaved }: {
   const [busy, setBusy] = useState<'' | 'preview' | 'save'>('');
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState(false);
+  const fb = useSaveFeedback();
 
   // Par arrives with the settings form, which can load after this mounts.
   useEffect(() => { if (par && !p) setP(String(par)); }, [par]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -201,10 +203,12 @@ function ShapeStep({ n, holes, par, nines, products, readOnly, onSaved }: {
   async function save() {
     setBusy('save'); setErr('');
     const r = await send('/api/operator/course-shape', 'POST', body());
-    if (!r.ok) { setBusy(''); setErr(r.data.error || 'Could not save. Nothing was changed.'); return; }
+    if (!r.ok) { setBusy(''); setErr(r.data.error || 'Could not save. Nothing was changed.'); fb.fail(); return; }
     const pv = r.data as unknown as SetupPreview;
     await onSaved({ holes: pv.holes, par: pv.par });
-    setBusy(''); setPreview(null); setSaved(true);
+    // SAVE-1: the check in Save, then the review closes as before.
+    setBusy(''); fb.ok(); await savedPause();
+    setPreview(null); setSaved(true);
   }
 
   const active = products.filter(x => x.active);
@@ -281,7 +285,7 @@ function ShapeStep({ n, holes, par, nines, products, readOnly, onSaved }: {
           <p className="text-sm font-semibold text-ink">{lines.length ? 'Saving this:' : 'That’s how your course is set up already.'}</p>
           {lines.length > 0 && <ul className="text-sm text-ink space-y-1 list-disc pl-5">{lines.map(l => <li key={l}>{l}</li>)}</ul>}
           <div className="flex flex-wrap gap-2 pt-1">
-            <button onClick={save} disabled={busy !== ''} className={primaryBtn}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+            <SaveButton onClick={save} busy={busy === 'save'} state={fb.state} disabled={busy !== ''} className={primaryBtn}>Save</SaveButton>
             <button onClick={() => setPreview(null)} disabled={busy !== ''} className={smallBtn}>Keep editing</button>
           </div>
         </div>

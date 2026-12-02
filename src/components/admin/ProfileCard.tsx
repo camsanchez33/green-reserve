@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import g from '@/app/admin/admin-glass.module.css';
 import s from './owner-profile.module.css';
+import { Scrim } from '@/components/ui/Scrim';
 
 export { s as profileStyles };
 
@@ -68,7 +69,8 @@ export function useConfirm(): [ReactNode, (title: string, body: string, ok: stri
   // The shell carries the --g-* tokens, so the dialog keeps the look.
   const host = q && typeof document !== 'undefined' ? (document.querySelector('[data-admin-shell]') ?? document.body) : null;
   const dialog = q && host ? createPortal(
-    <div className={s.ov} onClick={e => { if (e.target === e.currentTarget) done(false); }}>
+    <div className={s.ov}>
+      <Scrim onDismiss={() => done(false)} />
       <div className={`${g.glass} ${s.modal}`} role="alertdialog" aria-modal="true" aria-labelledby="pf-confirm-t" aria-describedby="pf-confirm-b">
         <h4 id="pf-confirm-t">{q.title}</h4>
         <p id="pf-confirm-b">{q.body}</p>

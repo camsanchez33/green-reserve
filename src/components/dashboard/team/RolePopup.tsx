@@ -8,6 +8,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { ALL_KEYS, normalizePermissions, type PermissionKey } from '@/lib/staff-permissions';
 import { type Role, type Suggested, AccessEditor, sameKeys, plural, Field, LINK, LINK_BAD, PRIMARY } from './shared';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function RolePopup({ role, suggested, onClose, onChanged }: {
   /** An existing role; leave out for a new one. */
@@ -16,6 +17,7 @@ export function RolePopup({ role, suggested, onClose, onChanged }: {
   const [name, setName] = useState(role?.name ?? suggested?.name ?? '');
   const [keys, setKeys] = useState<PermissionKey[]>(normalizePermissions(role?.permissions ?? suggested?.permissions ?? []));
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
+  const fb = useSaveFeedback();
   const [err, setErr] = useState('');
 
   const dirty = !role || name.trim() !== role.name || !sameKeys(keys, role.permissions);
@@ -59,9 +61,12 @@ export function RolePopup({ role, suggested, onClose, onChanged }: {
       ? await dfetch('/api/operator/team/roles', { method: 'PATCH', body: JSON.stringify({ id: role.id, ...body }) })
       : await dfetch('/api/operator/team/roles', { method: 'POST', body: JSON.stringify({ ...body, ...(suggested ? { fromSuggested: suggested.key } : {}) }) });
     setBusy(null);
-    if (!r.ok) { setErr(r.error); return; }
-    toast(role ? (affects ? `Role saved. ${plural(affects, 'person', 'people')} updated.` : 'Role saved.') : 'Role added.', 'ok');
+    if (!r.ok) { setErr(r.error); fb.fail(); return; }
+    // SAVE-1: the check in the button confirms; the toast only when it says more (how many people it changed).
+    fb.ok();
+    if (role && affects) toast(`Role saved. ${plural(affects, 'person', 'people')} updated.`, 'ok');
     await onChanged();
+    await savedPause();
     onClose();
   }
   async function remove() {
@@ -100,7 +105,7 @@ export function RolePopup({ role, suggested, onClose, onChanged }: {
           <span className="flex-1" />
           {role && dirty && affects > 0 && <span className="w-full sm:w-auto text-[13px] font-medium text-ink">Saving changes access for {plural(affects, 'person', 'people')}.</span>}
           <button type="button" className={LINK} onClick={close}>Cancel</button>
-          <button type="submit" className={PRIMARY} disabled={!!busy || !dirty}>{busy === 'save' ? 'Saving…' : role ? 'Save role' : 'Add role'}</button>
+          <SaveButton type="submit" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={!!busy || (!dirty && fb.state !== 'saved')}>{role ? 'Save role' : 'Add role'}</SaveButton>
         </div>
       </form>
     </Popup>

@@ -7,6 +7,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { type Role, Field, LINK, PRIMARY } from './shared';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function InvitePopup({ roles, roleId, onClose, onChanged }: {
   roles: Role[]; roleId?: string; onClose: () => void; onChanged: () => Promise<void> | void;
@@ -15,6 +16,7 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
   const start = choices.find(r => r.id === roleId)?.id ?? choices[0]?.id ?? '';
   const [f, setF] = useState({ name: '', email: '', phone: '', roleId: start });
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [err, setErr] = useState('');
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
 
@@ -46,7 +48,7 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
     onClose();
   }
   async function send() {
-    if (!ready || busy) return;
+    if (!ready || busy || fb.state === 'saved') return;
     setBusy(true); setErr('');
     const r = await dfetch('/api/operator/staff/invite', { method: 'POST', body: JSON.stringify({
       name: f.name.trim(), email: f.email.trim(), roleId: f.roleId, ...(f.phone.trim() ? { phone: f.phone.trim() } : {}),
@@ -59,9 +61,12 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
       onClose();
       return;
     }
-    if (!r.ok) { setErr(r.error); return; }
+    if (!r.ok) { setErr(r.error); fb.fail(); return; }
+    // SAVE-1: the check in the button; the toast stays (it says what happens next).
+    fb.ok();
     toast('Invite sent. They show as Invited until they set a password.', 'ok');
     await onChanged();
+    await savedPause();
     onClose();
   }
 
@@ -96,7 +101,7 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
         <div className="flex items-center gap-3 border-t border-line pt-3">
           <button type="button" className={LINK} onClick={close}>Cancel</button>
           <span className="flex-1" />
-          <button type="submit" className={PRIMARY} disabled={!ready || busy}>{busy ? 'Sending…' : 'Send invite'}</button>
+          <SaveButton type="submit" className={PRIMARY} busy={busy} state={fb.state} savedLabel="Sent" disabled={!ready}>Send invite</SaveButton>
         </div>
       </form>
     </Popup>

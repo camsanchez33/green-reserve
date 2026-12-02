@@ -14,6 +14,7 @@ import { paymentStatus } from '@/components/dashboard/money/PaymentsPanel';
 import type { MoneyBooking } from '@/components/dashboard/money/types';
 import { FilterMenu, SideCard, Dl, Dot, Kv, Search, BTN, BTN_GHOST, LINK, INPUT, ROW, ROW_SEL, usd2, dayLong, clock12, useOutside } from './ui';
 import type { Range } from './data';
+import { Scrim } from '@/components/ui/Scrim';
 
 type How = '' | 'card' | 'counter' | 'account';
 type What = '' | 'tee' | 'cart';
@@ -183,7 +184,8 @@ function PaymentDetail({ b, s, canRefund, onClose, onRefunded }: { b: MoneyBooki
 /** The golfer's own receipt page, shown over the dashboard (it keeps the site's light look). */
 export function ReceiptModal({ url, onClose, onEmail }: { url: string; onClose: () => void; onEmail?: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 grid place-items-center">
+      <Scrim onDismiss={onClose} />
       <div role="dialog" aria-label="Receipt" className="w-[380px] max-w-[calc(100vw-32px)] p-[22px] rounded-[16px] border border-line shadow-card" style={{ backgroundColor: 'var(--op-panel-solid)' }}>
         <iframe src={url} title="Receipt" className="op-keep-light w-full h-[440px] rounded-[10px] bg-white border-0" />
         <div className="flex gap-2 mt-3.5">

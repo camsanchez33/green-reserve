@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { FIELD } from './ui';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Bucket = { id: string; name: string; rangeBalls: number | null; priceCents: number; active: boolean };
 type Data = { buckets: Bucket[]; sellRangeOnline: boolean; rangeBallsFree: boolean; ownerLogin: boolean };
@@ -21,12 +22,14 @@ function Row({ b, onSaved }: { b: Bucket; onSaved: (b: Bucket) => void }) {
   const [price, setPrice] = useState(dollars(b.priceCents));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fb = useSaveFeedback();
   const changed = name.trim() !== b.name || Number(balls) !== b.rangeBalls || cents(price) !== b.priceCents;
-  async function save(body: Record<string, unknown>) {
+  async function save(body: Record<string, unknown>, edit = false) {
     setBusy(true); setError('');
     const r = await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id: b.id, ...body }) });
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); if (edit) fb.fail(); return; }
+    if (edit) fb.ok();
     onSaved(r.data.bucket);
   }
   return (
@@ -36,7 +39,8 @@ function Row({ b, onSaved }: { b: Bucket; onSaved: (b: Bucket) => void }) {
         <input value={balls} onChange={e => setBalls(e.target.value)} aria-label="Balls" inputMode="numeric" className={FIELD + ' !w-20'} disabled={!b.active} />
         <span className="text-[13px] text-ink-muted">balls · $</span>
         <input value={price} onChange={e => setPrice(e.target.value)} aria-label="Price" inputMode="decimal" className={FIELD + ' !w-24'} disabled={!b.active} />
-        {b.active && changed && <button type="button" disabled={busy} onClick={() => save({ name, balls: Number(balls), priceCents: cents(price) })} className={BTN}>{busy ? 'Saving…' : 'Save'}</button>}
+        {/* SAVE-1: Save stays while its check shows, then goes as before (nothing left to save). */}
+        {b.active && (changed || fb.state === 'saved') && <SaveButton type="button" busy={busy} state={fb.state} onClick={() => save({ name, balls: Number(balls), priceCents: cents(price) }, true)} className={BTN}>Save</SaveButton>}
         <button type="button" disabled={busy} onClick={() => save({ active: !b.active })} className={BTN}>{b.active ? 'Stop selling' : 'Sell again'}</button>
       </div>
       {error && <p role="alert" className="mt-1 text-[12.5px] text-bad">{error}</p>}

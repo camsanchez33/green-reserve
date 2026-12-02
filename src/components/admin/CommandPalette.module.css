@@ -1,6 +1,7 @@
 /* The search palette (Platform activity mockup, Cam 2026-11-15): green glass on the admin tokens (--g-*), groups with
    a small icon each, no placeholder words, one footer line. Opens from the top bar search or Ctrl K. */
-.ov { position: fixed; inset: 0; z-index: 70; background: rgba(4, 12, 9, .6); display: flex; justify-content: center; align-items: flex-start; padding: 84px 20px 20px; }
+/* FOCUS-1: the dim is the shared scrim (ui/Scrim.tsx; --scrim is set on [data-admin-shell] in globals.css). */
+.ov { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding: 84px 20px 20px; }
 .pal { width: min(620px, 100%); max-height: 480px; display: flex; flex-direction: column; overflow: hidden; color: var(--g-ink);
   background: var(--g-panel-solid); border: 1px solid var(--g-edge); border-radius: var(--g-radius); box-shadow: var(--g-shadow); }
 .pin { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 46px; border-bottom: 1px solid var(--g-line); color: var(--g-muted); flex: none; }

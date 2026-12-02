@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import g from '../admin-glass.module.css';
 import { profileStyles as s } from '@/components/admin/ProfileCard';
 import ss from './security.module.css';
+import { Scrim } from '@/components/ui/Scrim';
 
 export function Dialog({ labelId, onClose, busy = false, children }: { labelId: string; onClose: () => void; busy?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -22,7 +23,8 @@ export function Dialog({ labelId, onClose, busy = false, children }: { labelId: 
   const host = typeof document !== 'undefined' ? (document.querySelector('[data-admin-shell]') ?? document.body) : null;
   if (!host) return null;
   return createPortal(
-    <div className={s.ov} onClick={e => { if (e.target === e.currentTarget && !busyRef.current) onClose(); }}>
+    <div className={s.ov}>
+      <Scrim onDismiss={onClose} busy={busy} />
       <div ref={box} className={`${g.glass} ${s.modal} ${ss.wideModal}`} role="dialog" aria-modal="true" aria-labelledby={labelId}>
         {children}
       </div>

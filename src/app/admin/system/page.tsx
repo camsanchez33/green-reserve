@@ -25,6 +25,7 @@ import {
 } from './services';
 import { InquiryClear } from './InquiryClear';
 import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
+import { Scrim } from '@/components/ui/Scrim';
 
 const ICON = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 const SearchIco = () => <svg width="15" height="15" viewBox="0 0 24 24" strokeWidth={1.8} {...ICON}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
@@ -755,7 +756,8 @@ function SystemContent() {
       </main>
 
       {forceTarget && (
-        <div className={s.ov} onMouseDown={e => { if (e.target === e.currentTarget && !forceBusy) setForceTarget(null); }}>
+        <div className={s.ov}>
+          <Scrim onDismiss={() => setForceTarget(null)} busy={forceBusy} />
           <Dialog labelledBy="fd-h" onClose={() => setForceTarget(null)} busy={forceBusy}>
             <h3 id="fd-h">Delete “{forceTarget.name}” permanently?</h3>
             <p>This hard-deletes the course and everything attached to it — bookings, paid memberships, staff rows and the operator login. It cannot be undone.</p>
@@ -771,7 +773,8 @@ function SystemContent() {
       )}
 
       {pubTarget && (
-        <div className={s.ov} onMouseDown={e => { if (e.target === e.currentTarget && !pubBusy) setPubTarget(null); }}>
+        <div className={s.ov}>
+          <Scrim onDismiss={() => setPubTarget(null)} busy={pubBusy} />
           <Dialog labelledBy="pub-h" onClose={() => setPubTarget(null)} busy={pubBusy}>
             <h3 id="pub-h">Publish {pubTarget.title} {pubTarget.version}?</h3>
             {pubTarget.reacceptRequired ? <>

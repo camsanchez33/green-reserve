@@ -11,6 +11,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime, formatTeeDay } from '@/lib/format';
 import { INPUT } from '@/components/ui/field';
+import { Scrim } from '@/components/ui/Scrim';
 
 type Slot = { id: string; time: string; status: string; playersAvailable: number; playersBooked: number };
 type Totals = { greenFeeTotal: number; cartFeeTotal: number; totalAmount: number };
@@ -97,7 +98,8 @@ export default function MoveGroupModal({ booking, fromTeeTimeId, initialPickId, 
   const keptTotal = preview?.totals && !reprice ? preview.totals.totalAmount : null;
 
   return (
-    <div className="fixed inset-0 bg-ink/20 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={e => e.stopPropagation()}>
+      <Scrim busy={busy} />
       <div className="bg-white w-full sm:max-w-md rounded-t-lg sm:rounded-lg shadow-card p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-1">
           <h3 className="font-serif font-semibold text-ink text-[17px]">Move {booking.golferName}</h3>
