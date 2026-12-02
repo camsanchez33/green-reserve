@@ -4,19 +4,38 @@ on:
   schedule:
     # 08:00 UTC = 3–4 AM ET (quiet hours, before the work day starts)
     - cron: '0 8 * * *'
+    # A second copy at 20:00 UTC (3–4 PM ET). GitHub sometimes drops a scheduled run
+    # (Dec 1 2026 had none); two a day means one dropped run never leaves a day uncovered.
+    - cron: '0 20 * * *'
   workflow_dispatch:
-    # Manual trigger — use this to verify the first backup before relying on the schedule.
-    # GitHub → Actions → "Nightly Database Backup" → Run workflow
+    # Manual trigger: GitHub → Actions → "Nightly Database Backup" → Run workflow
 
 jobs:
   backup:
-    name: pg_dump → encrypt → upload artifact
+    name: pg_dump → encrypt → upload artifact → test restore
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # A throwaway Postgres that every backup is restored into before it is kept, so a
+    # backup that would not restore fails the run (and GitHub emails the failure)
+    # instead of being found out on the day it is needed.
+    services:
+      restore:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: restore
+          POSTGRES_DB: restore
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
-      - name: Set backup date
+      - name: Set backup stamp
         id: date
-        run: echo "DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+        run: echo "STAMP=$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_OUTPUT"
 
       - name: Install PostgreSQL 17 client
         run: |
@@ -27,25 +46,122 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-client-17
 
-      - name: Dump and encrypt
+      - name: Dump
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          # IMPORTANT: never echo $DATABASE_URL or $BACKUP_PASSPHRASE anywhere in this workflow.
+          umask 077
+          pg_dump "$DATABASE_URL" --format=custom --no-password --file=backup.dump
+          echo "Backup size: $(du -sh backup.dump | cut -f1)"
+
+      - name: Encrypt
+        env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          # pg_dump to custom (compressed) format, pipe directly into openssl AES-256 encryption.
-          # The result is a single encrypted file — unreadable without BACKUP_PASSPHRASE.
-          # IMPORTANT: never echo $DATABASE_URL or $BACKUP_PASSPHRASE anywhere in this script.
-          pg_dump "$DATABASE_URL" --format=custom --no-password \
-            | openssl enc -aes-256-cbc -pbkdf2 \
-                -pass env:BACKUP_PASSPHRASE \
-                -out "greenreserve-db-${{ steps.date.outputs.DATE }}.dump.enc"
-
-          echo "Backup size: $(du -sh greenreserve-db-${{ steps.date.outputs.DATE }}.dump.enc | cut -f1)"
+          set -euo pipefail
+          umask 077
+          openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE \
+            -in backup.dump -out "greenreserve-db-${{ steps.date.outputs.STAMP }}.dump.enc"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: db-backup-${{ steps.date.outputs.DATE }}
-          path: greenreserve-db-${{ steps.date.outputs.DATE }}.dump.enc
+          name: db-backup-${{ steps.date.outputs.STAMP }}
+          path: greenreserve-db-${{ steps.date.outputs.STAMP }}.dump.enc
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Test restore into a throwaway database
+        # After the upload on purpose: a restore that fails still fails the run (and
+        # GitHub emails it), but that night's backup is already kept.
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESTORE_URL: postgresql://postgres:restore@localhost:5432/restore
+        run: |
+          set -euo pipefail
+          pg_restore --dbname="$RESTORE_URL" --no-owner --no-privileges --exit-on-error backup.dump
+
+          # Every table in production's public schema must exist in the restore.
+          q="SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"
+          src=$(psql "$DATABASE_URL" -Atc "$q")
+          got=$(psql "$RESTORE_URL" -Atc "$q")
+          echo "Tables: production $src, restored $got"
+          if [ "$src" != "$got" ] || [ "$got" -lt 1 ]; then
+            echo "::error::The restored backup has $got tables; production has $src."
+            exit 1
+          fi
+
+          # Every applied migration must be there too.
+          m='SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL'
+          msrc=$(psql "$DATABASE_URL" -Atc "$m")
+          mgot=$(psql "$RESTORE_URL" -Atc "$m")
+          echo "Migrations: production $msrc, restored $mgot"
+          if [ "$msrc" != "$mgot" ]; then
+            echo "::error::The restored backup has $mgot migrations; production has $msrc."
+            exit 1
+          fi
+
+          # Row counts of the tables that matter most, for the run summary (counts only, no data).
+          {
+            echo "### Backup ${{ steps.date.outputs.STAMP }} restored cleanly"
+            echo ""
+            echo "| Table | Rows in the backup |"
+            echo "|---|---|"
+            for t in Course Booking MoneyMove AgreementAcceptance AgreementVersion; do
+              echo "| $t | $(psql "$RESTORE_URL" -Atc "SELECT count(*) FROM \"$t\"") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the unencrypted dump
+        if: always()
+        run: rm -f backup.dump
+
+  files:
+    # The database only points at files; the files themselves (signed agreement PDFs,
+    # company and course documents, photos) live in Vercel Blob. This copies both stores.
+    name: Blob files → encrypt → upload artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set backup stamp
+        id: date
+        run: echo "STAMP=$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: Copy every file from both stores
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          BLOB_PRIVATE_READ_WRITE_TOKEN: ${{ secrets.BLOB_PRIVATE_READ_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Only the one package the script needs, at the version the app is locked to.
+          npm install --no-save --no-package-lock --ignore-scripts @vercel/blob@2.8.2
+          node scripts/backup-blobs.mjs blob-backup
+
+      - name: Encrypt
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tar -czf - -C blob-backup . \
+            | openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE \
+                -out "greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc"
+          rm -rf blob-backup
+          echo "Files backup size: $(du -sh greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc | cut -f1)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: files-backup-${{ steps.date.outputs.STAMP }}
+          path: greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc
           retention-days: 90
           if-no-files-found: error
