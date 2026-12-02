@@ -10,6 +10,7 @@ import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { formatDateTime } from '@/lib/format';
 import type { PermissionKey } from '@/lib/staff-permissions';
 import { type Person, type Role, type Owner, AccessEditor, StatusMark, statusWord, personLine, sameKeys, Field, LINK, LINK_BAD, PRIMARY } from './shared';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export function OwnerPopup({ owner, onClose }: { owner: Owner; onClose: () => void }) {
   return (
@@ -31,6 +32,7 @@ export function PersonPopup({ person, roles, onClose, onChanged }: {
   const [roleId, setRoleId] = useState(p.roleId ?? '');
   const [draft, setDraft] = useState<PermissionKey[]>(p.permissions);
   const [busy, setBusy] = useState<string | null>(null);
+  const fb = useSaveFeedback();
   const [err, setErr] = useState('');
   const [removing, setRemoving] = useState(false);
   const role = roles.find(r => r.id === roleId) ?? null;
@@ -54,10 +56,12 @@ export function PersonPopup({ person, roles, onClose, onChanged }: {
     setBusy(key); setErr('');
     const r = await run();
     setBusy(null);
-    if (!r.ok) { setErr(r.error ?? 'That didn’t go through.'); return; }
+    if (!r.ok) { setErr(r.error ?? 'That didn’t go through.'); if (key === 'save') fb.fail(); return; }
+    // SAVE-1: Save confirms in its button; the toast stays because it says when the access applies.
+    if (key === 'save') fb.ok();
     toast(done, 'ok');
     await onChanged();
-    if (closeAfter) onClose();
+    if (closeAfter) { if (key !== 'save' || await fb.pause()) onClose(); } // Save closes only if still this person's pop-up
   }
   const save = () => act('save', () => dfetch('/api/operator/staff', { method: 'PATCH', body: JSON.stringify({ id: p.id, ...(roleChanged ? { roleId } : {}), permissions: draft }) }),
     `Saved. ${first}’s access applies from their next click.`, true);
@@ -133,7 +137,7 @@ export function PersonPopup({ person, roles, onClose, onChanged }: {
         {p.lastChange && <span className="text-[12.5px] text-ink-muted">Last changed by {p.lastChange.by}, {formatDateTime(p.lastChange.at)}</span>}
         <span className="flex-1" />
         <button type="button" className={LINK} onClick={close}>Cancel</button>
-        <button type="button" className={PRIMARY} disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+        <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={(!dirty && fb.state !== 'saved') || !!busy} onClick={save}>Save</SaveButton>
       </div>
     </Popup>
   );

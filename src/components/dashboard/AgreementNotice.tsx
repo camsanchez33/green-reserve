@@ -10,6 +10,7 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import SignAgreements from '@/components/dashboard/SignAgreements';
 import { sharedRead } from '@/components/dashboard/shared-reads';
 import { useShellRefresh } from '@/components/dashboard/shell-context';
+import { Scrim } from '@/components/ui/Scrim';
 
 type Reaccept = { version: string; effectiveAt: string; reacceptBy: string; title: string; changeSummary: string; overdue: boolean; daysLeft: number };
 
@@ -47,7 +48,8 @@ export default function AgreementNotice() {
 
   if (modal) {
     return (
-      <div className="fixed inset-0 bg-ink/40 flex items-center justify-center z-50 px-4 overflow-y-auto">
+      <div className="fixed inset-0 flex items-center justify-center z-50 px-4 overflow-y-auto">
+        <Scrim />
         <div className="bg-white rounded-lg border border-line max-w-xl w-full p-6 my-8">
           <h2 className="text-[18px] font-serif font-semibold text-ink mb-1">The Operator Agreement changed on {fmt(re.effectiveAt)}</h2>
           <p className="text-sm text-ink-soft mb-4">

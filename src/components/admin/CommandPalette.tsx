@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { ADMIN_LINK, safeAdminPath } from '@/lib/admin-ask-links';
 import p from './CommandPalette.module.css';
+import { Scrim } from '@/components/ui/Scrim';
 
 interface SearchResult {
   type: 'course' | 'inquiry' | 'golfer' | 'guest' | 'employee' | 'thread' | 'booking' | 'nav' | 'ask';
@@ -275,7 +276,8 @@ export default function CommandPalette() {
 
   let lastGroup = '';
   return (
-    <div className={p.ov} onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+    <div className={p.ov}>
+      <Scrim onDismiss={() => setOpen(false)} />
       <div className={p.pal} role="dialog" aria-modal="true" aria-label="Search">
         {/* Uncontrolled to prevent keystroke drops. No placeholder words (design rule); the label says what it finds. */}
         <div className={p.pin}>

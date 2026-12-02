@@ -18,6 +18,7 @@ import { loginOffered } from './login/login-helpers';
 import AlertSheet, { alertPartOf, type AlertSheetOpen } from '@/components/golfer/AlertSheet';
 import g from '@/components/golfer/golfer.module.css';
 import { SUPPORT_EMAIL } from '@/lib/contact';
+import { Scrim } from '@/components/ui/Scrim';
 
 // Option A (Cam 2026-11-18, lanes/golfer.md item 1): times of day are tiles, choose any (at least one).
 // The tee time cards group the same way. The "Tee off between" and "Price up to" sliders were removed
@@ -1030,6 +1031,7 @@ export default function CourseDetailPage({
       {/* Request changes modal (preview) — structured categories, V13b */}
       {showPreviewChangesModal && (
         <div className={g.modalBack}>
+          <Scrim />
           <div className={g.modal} role="dialog" aria-modal="true" aria-labelledby="chg-h" style={{ maxHeight: '85vh', overflowY: 'auto' }}>
             <h2 id="chg-h">What would you like changed?</h2>
             <p>Check everything that applies — you can add a note for each.</p>
@@ -1071,6 +1073,7 @@ export default function CourseDetailPage({
       {/* Preview modal */}
       {previewModal && (
         <div className={g.modalBack}>
+          <Scrim />
           <div className={g.modal} role="dialog" aria-modal="true" aria-labelledby="pv-h">
             <h2 id="pv-h">Booking disabled in preview</h2>
             <p>This is a preview page &mdash; bookings are not active yet. Reply to the preview email with any changes you&apos;d like before going live.</p>
@@ -1187,7 +1190,8 @@ export default function CourseDetailPage({
             </section>
           ) : (
             <div key="booking" className={g.grid}>
-              {filtersOpen && <div className={`${g.scrim} ${g.open}`} onClick={closeFilters} aria-hidden="true" />}
+              {/* FOCUS-1: the shared scrim under the phone's filter sheet (hidden on a computer, where the filters are a column). */}
+              {filtersOpen && <Scrim z={39} className={`${g.scrim} ${g.open}`} onDismiss={closeFilters} />}
               <aside id="filters" className={`${g.side} ${filtersOpen ? g.open : ''}`} aria-label="Filters"
                 role={filtersOpen ? 'dialog' : undefined} aria-modal={filtersOpen ? true : undefined}>
                 <div className={g.shead}>
@@ -1222,7 +1226,8 @@ export default function CourseDetailPage({
 
       {/* Demo booking intercept modal */}
       {demoModal && (
-        <div className={g.modalBack} onClick={() => setDemoModal(false)}>
+        <div className={g.modalBack}>
+          <Scrim onDismiss={() => setDemoModal(false)} />
           <div className={g.modal} role="dialog" aria-modal="true" aria-labelledby="demo-h" onClick={e => e.stopPropagation()}>
             <h2 id="demo-h">Demo course</h2>
             <p>Bookings are disabled on this demo page. This is where your golfers would receive their confirmation — with your course name, their tee time, and a check-in link.</p>

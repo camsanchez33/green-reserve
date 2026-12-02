@@ -8,6 +8,8 @@ import { Card } from '@/components/ui/Card';
 import { INPUT } from '@/components/ui/field';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
+import { Scrim } from '@/components/ui/Scrim';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type Course = Record<string, unknown>;
 
@@ -82,7 +84,8 @@ export const Muted = ({ children }: { children: ReactNode }) => <span className=
 
 /** A pop-up window: the panel stays solid over the page (glass rule), Escape and the backdrop close it, focus goes in
  *  and comes back. */
-export function Popup({ label, onClose, children, size = 'md' }: { label: string; onClose: () => void; children: ReactNode; size?: 'md' | 'lg' | 'xl' }) {
+export function Popup({ label, onClose, children, size = 'md', busy = false }: { label: string; onClose: () => void; children: ReactNode; size?: 'md' | 'lg' | 'xl'; busy?: boolean }) {
+  const busyRef = useRef(busy); busyRef.current = busy;
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
@@ -90,13 +93,16 @@ export function Popup({ label, onClose, children, size = 'md' }: { label: string
     return () => { back?.focus?.(); };
   }, []);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Nothing closes while a save is in flight (FOCUS-1).
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busyRef.current) onClose(); };
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
   }, [onClose]);
   const w = size === 'xl' ? 'max-w-[860px]' : size === 'lg' ? 'max-w-[640px]' : 'max-w-[480px]';
   return (
-    <div className="fixed inset-0 z-50 bg-ink/40 flex items-start sm:items-center justify-center p-4 overflow-y-auto" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    // FOCUS-1: the shared scrim dims and locks the page; a click on it closes, as the backdrop did.
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto">
+      <Scrim onDismiss={onClose} busy={busy} />
       <Card ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} className={'outline-none w-full my-auto flex flex-col gap-4 px-5 sm:px-[26px] py-6 text-ink ' + w}>
         {children}
       </Card>
@@ -111,26 +117,31 @@ export function EditPopup({ title, hint, onClose, onSave, children, saveLabel = 
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const fb = useSaveFeedback();
+  // A close by hand (Esc, the scrim, Cancel) cancels the close the check would have done; unmounting cancels it too.
+  const closeNow = () => { fb.reset(); onClose(); };
   async function go() {
     if (!onSave) { onClose(); return; }
     setBusy(true); setErr('');
     const e = await onSave();
     setBusy(false);
-    if (e) { setErr(e); return; }
-    toast(savedText, 'ok');
-    onClose();
+    if (e) { setErr(e); fb.fail(); return; }
+    // SAVE-1: the check in the button is the confirmation; a plain "Saved." toast would only repeat it. A message that
+    // says more (what happens next) still shows as a toast.
+    if (savedText !== 'Saved.') toast(savedText, 'ok');
+    fb.ok(onClose);
   }
   return (
-    <Popup label={title} onClose={onClose} size={size}>
-      <form className="contents" onSubmit={e => { e.preventDefault(); if (!busy && canSave) go(); }}>
+    <Popup label={title} onClose={closeNow} size={size} busy={busy}>
+      <form className="contents" onSubmit={e => { e.preventDefault(); if (!busy && canSave && fb.state !== 'saved') go(); }}>
         <h3 className="text-[18px] font-semibold text-ink">{title}</h3>
         {hint && <p className="-mt-2 text-[13px] text-ink-soft">{hint}</p>}
         {children}
         {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
         <div className="flex items-center gap-3 pt-1">
-          {onSave && <button type="button" className={LINK} onClick={onClose}>Cancel</button>}
+          {onSave && <button type="button" className={LINK} onClick={closeNow}>Cancel</button>}
           <span className="flex-1" />
-          <button type="submit" className={PRIMARY} disabled={busy || !canSave}>{busy ? 'Saving…' : onSave ? saveLabel : 'Done'}</button>
+          <SaveButton holdWhileSaved type="submit" className={PRIMARY} busy={busy} state={fb.state} disabled={!canSave}>{onSave ? saveLabel : 'Done'}</SaveButton>
         </div>
       </form>
     </Popup>

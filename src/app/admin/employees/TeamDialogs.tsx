@@ -9,6 +9,7 @@ import { ADMIN_AREAS, type AdminArea } from '@/lib/admin-areas';
 import g from '../admin-glass.module.css';
 import s from './team.module.css';
 import { ROLES, toggleArea } from './logic';
+import { Scrim } from '@/components/ui/Scrim';
 
 function Portal({ children }: { children: ReactNode }) {
   // Into the admin shell: it carries the --g-* tokens, and a glass card's backdrop-filter would trap a fixed overlay.
@@ -42,7 +43,8 @@ export function useConfirm(): [ReactNode, (title: string, body: string, ok: stri
   }, [q, done]);
   const dialog = q ? (
     <Portal>
-      <div className={s.ov} onClick={e => { if (e.target === e.currentTarget) done(false); }}>
+      <div className={s.ov}>
+        <Scrim onDismiss={() => done(false)} />
         <div className={`${g.glass} ${s.modal}`} role="alertdialog" aria-modal="true" aria-labelledby="tm-confirm-t" aria-describedby="tm-confirm-b">
           <h4 id="tm-confirm-t">{q.title}</h4>
           <p id="tm-confirm-b">{q.body}</p>
@@ -144,7 +146,8 @@ export function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
 
   return (
     <Portal>
-      <div className={s.ov} onClick={e => { if (e.target === e.currentTarget && !busy && !done) onClose(); }}>
+      <div className={s.ov}>
+        <Scrim onDismiss={() => { if (!done) onClose(); }} busy={busy} />
         <div className={`${g.glass} ${s.modal} ${s.wideModal}`} role="dialog" aria-modal="true" aria-labelledby="tm-add-t">
           {done ? (
             <>

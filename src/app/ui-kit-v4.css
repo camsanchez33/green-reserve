@@ -15,7 +15,6 @@
   --op-well: rgb(255 255 255 / .05);
   --op-field: rgb(255 255 255 / .07); --op-field-h: rgb(255 255 255 / .10); --op-sel: rgb(255 255 255 / .10);
   --op-track: rgb(255 255 255 / .22); --op-knob-off: #D6D6D6; --op-on: #EDEDED; --op-knob: #141414;
-  --op-scrim: rgb(0 0 0 / .55);
   --op-glass: rgb(38 38 38 / .78); --op-glass-shadow: 0 6px 18px rgb(0 0 0 / .35);
   --op-raise: 0 8px 22px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .07);
   --op-danger: #B5503A;
@@ -120,7 +119,8 @@
   [role="tab"] { transition: color var(--t-tap) var(--ease); }
 
   /* ── Dialogs: centred, glass, the spring. On a phone the same panel is a sheet from the bottom. ── */
-  .fixed.inset-0:has(> [role="dialog"][aria-modal="true"]:not(.h-full)) { background-color: var(--op-scrim); animation: op-fade var(--t-panel) var(--ease) both; }
+  /* A host that draws its own scrim (FOCUS-1, ui/Scrim.tsx) is left alone; any other gets the same token. */
+  .fixed.inset-0:has(> [role="dialog"][aria-modal="true"]:not(.h-full)):not(:has(> .gr-scrim)) { background-color: var(--scrim); animation: op-fade var(--t-scrim) var(--ease) both; }
   [role="dialog"][aria-modal="true"]:not(.h-full) {
     background-color: var(--op-glass); -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
     border: 0; border-radius: var(--r-panel); box-shadow: 0 0 0 1px var(--op-edge), var(--op-glass-shadow);

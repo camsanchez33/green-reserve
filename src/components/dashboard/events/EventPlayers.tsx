@@ -16,6 +16,7 @@ import { Popup, PopupFoot, PenButton, PlusButton, Block, LINK, PRIMARY, FIELD, L
 import { CartSigns } from './EventDay';
 import type { EventData, EventPlayer } from './EventDetail';
 import { KV, GroupIcon, MailIcon, PrintIcon, SearchIcon, TOOL, FIELD_SM, plural, RED_LINK } from './ui';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Act = (key: string, body: Record<string, unknown>, done?: (r: EventData & Record<string, unknown>) => string) => Promise<boolean>;
 type PayAct = (key: string, body: Record<string, unknown>, done?: (r: Record<string, unknown>) => string) => Promise<boolean>;
@@ -35,6 +36,12 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   payFor: string | null; clearPayFor: () => void;
 }) {
   const e = data.event;
+  // SAVE-1: an edit pop-up's Save shows the check in its button, then closes.
+  const fb = useSaveFeedback();
+  async function confirmIn(run: Promise<boolean>, close: () => void) {
+    if (!(await run)) { fb.fail(); return; }
+    fb.ok(); if (await fb.pause()) close();
+  }
   const playersPay = e.payer !== 'organizer';
   const shotgun = e.format === 'shotgun';
   const maxHole = Math.min(e.holes, data.courseHoles);
@@ -56,6 +63,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const questions = data.signup.questions;
   const match = (p: EventPlayer) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase());
   const player = openPlayer ? onList.find(p => p.id === openPlayer) ?? null : null;
+  // A pop-up closed by hand, or another opened, resets the check: the pending close then does nothing.
+  const editorKey = [adding !== null, group?.g ?? '', openPlayer ?? '', swap !== null].join('|');
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editorKey, reset]);
   const closePlayer = () => { setOpenPlayer(null); setSwap(null); setPaidHere(null); };
   const groupNos = sortedGroups.map(([g]) => g);
   const nextGroup = (groupNos.length ? Math.max(...groupNos) : 0) + 1;
@@ -81,9 +92,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
       const to = group.moves[p.id] === '' ? null : Number(group.moves[p.id] ?? p.groupNo);
       const startHole = to === group.g ? (shotgun ? hole : p.startHole) : p.startHole;
       if (to === p.groupNo && startHole === p.startHole) continue;
-      if (!(await act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole }))) return;
+      if (!(await act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole }))) { fb.fail(); return; }
     }
-    setGroup(null);
+    fb.ok();
+    if (await fb.pause()) setGroup(null);
   }
 
   return (
@@ -166,9 +178,9 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
           </label>
           <p className="text-[12.5px] text-ink-muted">Only the name is needed. They go on the list in this order.</p>
           <PopupFoot onCancel={() => setAdding(null)}>
-            <button type="button" className={PRIMARY} disabled={!!busy || !adding.trim()} onClick={async () => { if (await act('players_add', { action: 'players_add', text: adding }, () => 'Players added.')) setAdding(null); }}>
-              {busy === 'players_add' ? 'Adding…' : 'Add players'}
-            </button>
+            <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'players_add'} state={fb.state} disabled={!!busy || !adding.trim()} onClick={() => confirmIn(act('players_add', { action: 'players_add', text: adding }), () => setAdding(null))}>
+              Add players
+            </SaveButton>
           </PopupFoot>
         </Popup>
       )}
@@ -208,7 +220,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
               ))}
             </Block>
             <PopupFoot onCancel={() => setGroup(null)}>
-              <button type="button" className={PRIMARY} disabled={!!busy} onClick={saveGroup}>{busy.startsWith('set:') ? 'Saving…' : 'Save pairing'}</button>
+              <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy.startsWith('set:')} state={fb.state} disabled={!!busy} onClick={saveGroup}>Save pairing</SaveButton>
             </PopupFoot>
           </Popup>
         );
@@ -234,9 +246,9 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 <div className="flex items-center gap-3">
                   <button type="button" className={LINK} onClick={() => setSwap(null)}>Back</button>
                   <span className="flex-1" />
-                  <button type="button" className={PRIMARY} disabled={!!busy || !swap.name.trim()} onClick={async () => {
-                    if (await act('swap' + p.id, { action: 'player_edit', playerId: p.id, name: swap.name, email: swap.email, phone: swap.phone }, () => `${swap.name.trim()} has the spot.`)) closePlayer();
-                  }}>{busy === 'swap' + p.id ? 'Saving…' : 'Save'}</button>
+                  <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'swap' + p.id} state={fb.state} disabled={!!busy || !swap.name.trim()} onClick={() =>
+                    confirmIn(act('swap' + p.id, { action: 'player_edit', playerId: p.id, name: swap.name, email: swap.email, phone: swap.phone }, () => `${swap.name.trim()} has the spot.`), closePlayer)
+                  }>Save</SaveButton>
                 </div>
               </Block>
             ) : <>

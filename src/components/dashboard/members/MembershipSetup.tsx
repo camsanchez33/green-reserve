@@ -9,6 +9,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { AccountFields } from '@/components/dashboard/MemberAccount';
 import { INPUT } from '@/components/ui/field';
 import { type Tier, Popup, StepBar, Tiles, Label, Hint, Money, LINK, LINK_BAD, PRIMARY } from './shared';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const STEPS = ['Name', 'Renewal', 'Payment', 'Booking and rates'];
 type Form = Partial<Tier> & { hasInit?: boolean };
@@ -28,6 +29,7 @@ export function MembershipSetup({ tier, colors, onClose, onSaved, onDelete }: {
   });
   const [mode, setMode] = useState<Mode>(tier?.discountPct != null ? 'pct' : 'each');
   const [saving, setSaving] = useState(false);
+  const fb = useSaveFeedback();
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const set = (k: keyof Form, v: unknown) => setF(x => ({ ...x, [k]: v }));
@@ -44,7 +46,7 @@ export function MembershipSetup({ tier, colors, onClose, onSaved, onDelete }: {
     const { hasInit, _count, ...rest } = f; void _count;
     // The rates are kept as typed ("12." on the way to "12.50") and read once here; an unreadable one is refused, never saved as public.
     const typed = Object.fromEntries(RATE_KEYS.map(k => [k, num(String(f[k] ?? '').trim())]));
-    if (Object.values(typed).some(v => v != null && !Number.isFinite(v))) { setSaving(false); setError('Prices must be numbers.'); return; }
+    if (Object.values(typed).some(v => v != null && !Number.isFinite(v))) { setSaving(false); setError('Prices must be numbers.'); fb.fail(); return; }
     const payload = {
       ...rest,
       ...typed,
@@ -54,7 +56,9 @@ export function MembershipSetup({ tier, colors, onClose, onSaved, onDelete }: {
     };
     const r = await dfetch<Tier>('/api/operator/tiers', { method: tier ? 'PATCH' : 'POST', body: JSON.stringify(tier ? { ...payload, id: tier.id } : payload) });
     setSaving(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); fb.fail(); return; }
+    // SAVE-1: the check pops in the button, then the page carries on as before.
+    fb.ok(); await savedPause();
     onSaved(r.data, !tier);
   };
 
@@ -129,7 +133,7 @@ export function MembershipSetup({ tier, colors, onClose, onSaved, onDelete }: {
         <span className="flex-1" />
         {at < STEPS.length - 1
           ? <button type="button" className={PRIMARY} onClick={next}>Continue</button>
-          : <button type="button" className={PRIMARY} disabled={saving} onClick={save}>{saving ? 'Saving…' : tier ? 'Save' : 'Add membership'}</button>}
+          : <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={saving} state={fb.state} onClick={save}>{tier ? 'Save' : 'Add membership'}</SaveButton>}
       </div>
     </Popup>
   );

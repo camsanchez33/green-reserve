@@ -12,6 +12,7 @@ import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { formatDate as fmtDate } from '@/lib/format';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Resident = { id: string; name: string; email: string | null; cardNumber: string; expiresOn: string; notes: string; courseName?: string };
 type Form = { name: string; email: string; cardNumber: string; expiresOn: string; notes: string };
@@ -32,6 +33,9 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
+  const fb = useSaveFeedback();
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editing, reset]);
   const [error, setError] = useState('');
   // A resident found with the dashboard search opens Memberships at ?q= with this list narrowed to them.
   const [search, setSearch] = useState(initialSearch);
@@ -57,6 +61,7 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
   }
 
   async function save() {
+    const at = editing;
     setSaving(true); setError('');
     const isNew = editing === 'new';
     const r = await dfetch<{ resident: Resident }>('/api/operator/residents', {
@@ -64,13 +69,15 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
       body: JSON.stringify(isNew ? form : { ...form, id: editing }),
     });
     setSaving(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(r.error); fb.fail(); return; }
+    fb.ok(); await savedPause();
     setRows(list => {
       const rest = (list ?? []).filter(x => x.id !== r.data.resident.id);
       return [...rest, r.data.resident].sort((a, b) => a.name.localeCompare(b.name));
     });
-    setEditing(null);
-    toast(isNew ? `${r.data.resident.name} added as a resident.` : 'Resident saved.', 'ok');
+    setEditing(e => e === at ? null : e); // only the resident that was saved
+    // SAVE-1: an edit's check was in its Save button; a new resident still gets the line naming them.
+    if (isNew) toast(`${r.data.resident.name} added as a resident.`, 'ok');
   }
 
   async function remove(r: Resident) {
@@ -103,9 +110,9 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
       {error && <div className="mt-3"><LoadError message={error} onRetry={save} /></div>}
       <div className="flex justify-end gap-2 mt-4">
         <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-md text-[13px] text-ink-soft hover:text-ink">Cancel</button>
-        <button onClick={save} disabled={saving || !form.name.trim()} className="px-4 py-2 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">
-          {saving ? 'Saving…' : editing === 'new' ? 'Add resident' : 'Save'}
-        </button>
+        <SaveButton holdWhileSaved onClick={save} busy={saving} state={fb.state} disabled={!form.name.trim()} className="px-4 py-2 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">
+          {editing === 'new' ? 'Add resident' : 'Save'}
+        </SaveButton>
       </div>
     </div>
   );

@@ -19,6 +19,7 @@ import InstallApp from '@/components/pwa/InstallApp';
 import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
 import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
+import { Scrim } from '@/components/ui/Scrim';
 
 export type OperatorNavKey =
   | 'home' | 'teesheet' | 'analytics' | 'money' | 'events'
@@ -314,6 +315,9 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         </button>
       )}
     </nav>
+    {/* FOCUS-1: the phone's More sheet dims the page under it; a tap on the dim closes it, and the tab bar (z-30) stays
+        above the scrim, so More still closes it too. */}
+    {moreOpen && <Scrim z={29} className="md:hidden" onDismiss={() => setMoreOpen(false)} />}
     {moreOpen && (
       <div id="op-more" className="md:hidden fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 bg-white border-t border-line shadow-card">
         {/* Members audit 22: golfer search on a phone or tablet too (it lived only in the desktop rail);

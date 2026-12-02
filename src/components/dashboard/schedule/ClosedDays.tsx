@@ -11,6 +11,7 @@ import { LoadError } from '@/components/dashboard/LoadError';
 import { toast } from '@/components/dashboard/Toast';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { CardHead, Popup, PopupFoot, Block, FIELD, PRIMARY, DANGER } from './ui';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type Blackout = { id: string; date: string; reason: string };
 const HEAD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -28,6 +29,7 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
   const [reason, setReason] = useState('');
   const [booked, setBooked] = useState<{ groups: number; players: number } | 'error' | null>(null);
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
 
   const m = new Date(month + 'T12:00:00Z');
   const daysIn = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate();
@@ -48,21 +50,27 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
   }
   async function close() {
     if (!pick) return;
+    const day = pick.date;
     setBusy(true);
     const r = await dfetch<{ booked: { groups: number } }>('/api/operator/blackouts', { method: 'POST', body: JSON.stringify({ date: pick.date, reason }) });
     setBusy(false);
-    if (!r.ok) { toast(r.error); return; }
-    setPick(null); await reload();
-    toast(r.data.booked.groups ? `Closed. ${r.data.booked.groups} booked group${r.data.booked.groups === 1 ? '' : 's'} kept.` : 'Closed.', 'ok');
+    if (!r.ok) { toast(r.error); fb.fail(); return; }
+    // SAVE-1: the check in the button confirms; the toast stays when it says booked groups were kept.
+    fb.ok();
+    if (r.data.booked.groups) toast(`Closed. ${r.data.booked.groups} booked group${r.data.booked.groups === 1 ? '' : 's'} kept.`, 'ok');
+    await savedPause();
+    setPick(p => p && p.date === day ? null : p); await reload(); // only the day that was saved
   }
   async function reopen() {
     if (!pick?.closed) return;
+    const day = pick.date;
     setBusy(true);
     const r = await dfetch('/api/operator/blackouts', { method: 'DELETE', body: JSON.stringify({ id: pick.closed.id }) });
     setBusy(false);
-    if (!r.ok) { toast(r.error); return; }
-    setPick(null); await reload();
-    toast('Open again.', 'ok');
+    if (!r.ok) { toast(r.error); fb.fail(); return; }
+    fb.ok();
+    await savedPause();
+    setPick(p => p && p.date === day ? null : p); await reload(); // only the day that was saved
   }
 
   return (
@@ -106,7 +114,7 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
         <Popup title={`Open ${long(pick.date)} again?`} onClose={() => !busy && setPick(null)}>
           <p className="text-[13px] text-ink-soft -mt-2">{pick.closed.reason ? `Closed for ${pick.closed.reason}. ` : ''}Golfers can book it again once it’s open.</p>
           <PopupFoot onCancel={() => setPick(null)}>
-            <button type="button" onClick={reopen} disabled={busy} className={PRIMARY}>{busy ? 'Opening…' : 'Open it'}</button>
+            <SaveButton holdWhileSaved type="button" onClick={reopen} busy={busy} state={fb.state} savedLabel="Open again" className={PRIMARY}>Open it</SaveButton>
           </PopupFoot>
         </Popup>
       )}
@@ -121,7 +129,7 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
           {booked === null && <p className="text-[12.5px] text-ink-muted">Checking who’s booked…</p>}
           {booked === 'error' && <p className="text-[13px] text-bad">Couldn’t check who’s booked. <button type="button" onClick={() => checkBooked(pick.date)} className="underline font-semibold">Retry</button></p>}
           <PopupFoot onCancel={() => setPick(null)}>
-            <button type="button" onClick={close} disabled={busy} className={DANGER}>{busy ? 'Closing…' : 'Close this day'}</button>
+            <SaveButton holdWhileSaved type="button" onClick={close} busy={busy} state={fb.state} savedLabel="Closed" className={DANGER}>Close this day</SaveButton>
           </PopupFoot>
         </Popup>
       )}

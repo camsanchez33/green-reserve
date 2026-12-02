@@ -5,6 +5,7 @@
 // shows it stays hidden (never faked).
 import React, { useEffect, useRef } from 'react';
 import { Card } from '@/components/ui/Card';
+import { Scrim } from '@/components/ui/Scrim';
 
 export interface Tier {
   id: string; name: string; color: string;
@@ -117,7 +118,9 @@ export function Popup({ label, onClose, children, wide = false }: { label: strin
     return () => document.removeEventListener('keydown', esc);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 bg-ink/40 flex items-start sm:items-center justify-center p-4 overflow-y-auto" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    // FOCUS-1: the shared scrim dims and locks the page; a click on it closes, as the backdrop did.
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto">
+      <Scrim onDismiss={onClose} />
       <Card ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} className={'outline-none w-full my-auto flex flex-col gap-4 px-5 sm:px-[26px] py-6 text-ink ' + (wide ? 'max-w-[560px]' : 'max-w-[520px]')}>
         {children}
       </Card>

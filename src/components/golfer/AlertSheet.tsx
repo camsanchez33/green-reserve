@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { alertSmsConsentText } from '@/lib/sms-consent-copy';
 import g from './golfer.module.css';
+import { Scrim } from '@/components/ui/Scrim';
 
 // Tee time alerts (Cam 2026-11-18, lanes/golfer.md item 7; lanes/golfer/login-alerts-mockup.html "alert sheet"), on
 // #486's POST /api/alerts. No log-in needed. It opens over the booking page (a right panel on a laptop, sliding up on
@@ -155,7 +156,8 @@ export default function AlertSheet({ open, onClose, course, days, memberEmail }:
 
   return (
     <>
-      <div className={g.sheetScrim} onClick={() => { if (!busy) onClose(); }} aria-hidden="true" />
+      {/* FOCUS-1: the shared scrim; a tap on it closes, never while the alert is being set. */}
+      <Scrim z={60} onDismiss={onClose} busy={busy} />
       <div className={g.sheet} ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="al-h">
         <div className={g.shead2}>
           <h2 id="al-h" ref={headRef} tabIndex={-1}>

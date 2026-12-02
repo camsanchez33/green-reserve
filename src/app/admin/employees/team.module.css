@@ -97,7 +97,8 @@
 .lnk:focus-visible, .plus:focus-visible, .btn:focus-visible, .fld:focus-visible, .row:focus-visible, .tile:focus-visible, .x:focus-visible, .ck:focus-within { outline: 2px solid var(--g-focus); outline-offset: 1px; }
 
 /* Add someone and the confirm, in the glass (portalled to the admin shell). */
-.ov { position: fixed; inset: 0; background: rgba(4, 12, 9, .6); display: grid; place-items: center; z-index: 40; padding: 20px; }
+/* FOCUS-1: the dim is the shared scrim (ui/Scrim.tsx; --scrim is set on [data-admin-shell] in globals.css). */
+.ov { position: fixed; inset: 0; display: grid; place-items: center; z-index: 40; padding: 20px; }
 /* 40: under the step-up and reason boxes (z-50), which can open while Add someone is waiting. */
 .modal { width: min(480px, 100%); padding: 20px; background: var(--g-panel-solid); display: flex; flex-direction: column; gap: 12px; color: var(--g-ink); }
 .wideModal { width: min(620px, 100%); max-height: calc(100dvh - 40px); overflow: auto; box-sizing: border-box; }

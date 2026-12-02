@@ -26,6 +26,7 @@ import EventPlayers from './EventPlayers';
 import { EventDay } from './EventDay';
 import { kindLabel, formatLine, longDay } from './EventsList';
 import { Stats, Stat, StatNote, Bar, Section, KV, Fold, CheckIcon, MailIcon, PhoneIcon, ICON_BTN, usd, plural, daysUntil, inDays, RED_LINK } from './ui';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type EventTask = { id: string; label: string; dueDate: string | null; doneAt: string | null; doneBy: string };
 export type EventPlayer = {
@@ -145,6 +146,16 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
   const until = daysUntil(today, e.date);
 
   /** A write to the event (PATCH), then the page shows the new state. */
+  // SAVE-1: an edit pop-up's Save shows the check in its button, then closes (the page note no longer repeats "Saved.").
+  const fb = useSaveFeedback();
+  async function confirmIn(run: Promise<boolean>, close: () => void) {
+    if (!(await run)) { fb.fail(); return; }
+    fb.ok(); if (await fb.pause()) close();
+  }
+  // A pop-up closed by hand, or another opened, resets the check: the pending close then does nothing.
+  const editorKey = text ? 'text:' + text.field : inc ? 'inc:' + inc.i : task ? 'task:' + (task.id ?? 'new') : '';
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editorKey, reset]);
   async function act(key: string, body: Record<string, unknown>, done?: (r: EventData & Record<string, unknown>) => string) {
     setBusy(key); setError(''); setNote('');
     const r = await dfetch<EventData & Record<string, unknown>>(`/api/operator/events/${e.id}`, { method: 'PATCH', body: JSON.stringify(body) });
@@ -388,8 +399,8 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setText(null)} busy={!!busy}
             onRemove={(text.field === 'notes' ? e.notes : e.terms) ? async () => { if (await update('text', { [text.field]: '' }, 'Removed.')) setText(null); } : undefined}>
-            <button type="button" disabled={!!busy} className={PRIMARY}
-              onClick={async () => { if (await update('text', { [text.field]: text.value }, 'Saved.')) setText(null); }}>{busy === 'text' ? 'Saving…' : 'Save'}</button>
+            <SaveButton holdWhileSaved type="button" busy={busy === 'text'} state={fb.state} disabled={!!busy} className={PRIMARY}
+              onClick={() => confirmIn(update('text', { [text.field]: text.value }, ''), () => setText(null))}>Save</SaveButton>
           </EditFoot>
         </Popup>
       )}
@@ -403,11 +414,11 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setInc(null)} busy={!!busy}
             onRemove={inc.i != null ? async () => { if (await update('inc', { includes: e.includes.filter((_, j) => j !== inc.i) }, 'Removed.')) setInc(null); } : undefined}>
-            <button type="button" disabled={!!busy || !inc.value.trim()} className={PRIMARY} onClick={async () => {
+            <SaveButton holdWhileSaved type="button" busy={busy === 'inc'} state={fb.state} disabled={!!busy || !inc.value.trim()} className={PRIMARY} onClick={() => {
               const v = inc.value.trim();
               const next = inc.i == null ? [...e.includes, v] : e.includes.map((x, j) => j === inc.i ? v : x);
-              if (await update('inc', { includes: next }, inc.i == null ? 'Added.' : 'Saved.')) setInc(null);
-            }}>{busy === 'inc' ? 'Saving…' : inc.i == null ? 'Add' : 'Save'}</button>
+              return confirmIn(update('inc', { includes: next }, ''), () => setInc(null));
+            }}>{inc.i == null ? 'Add' : 'Save'}</SaveButton>
           </EditFoot>
         </Popup>
       )}
@@ -423,12 +434,9 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setTask(null)} busy={!!busy}
             onRemove={task.id ? async () => { if (await act('task_remove', { action: 'task_remove', taskId: task.id }, () => 'Removed.')) setTask(null); } : undefined}>
-            <button type="button" disabled={!!busy || !task.label.trim()} className={PRIMARY} onClick={async () => {
-              const ok = task.id
-                ? await act('task_edit', { action: 'task_edit', taskId: task.id, label: task.label, dueDate: task.dueDate || null }, () => 'Saved.')
-                : await act('task_add', { action: 'task_add', label: task.label, dueDate: task.dueDate || null }, () => 'Added.');
-              if (ok) setTask(null);
-            }}>{busy === 'task_add' || busy === 'task_edit' ? 'Saving…' : task.id ? 'Save' : 'Add'}</button>
+            <SaveButton holdWhileSaved type="button" busy={busy === 'task_add' || busy === 'task_edit'} state={fb.state} disabled={!!busy || !task.label.trim()} className={PRIMARY} onClick={() => confirmIn(task.id
+                ? act('task_edit', { action: 'task_edit', taskId: task.id, label: task.label, dueDate: task.dueDate || null })
+                : act('task_add', { action: 'task_add', label: task.label, dueDate: task.dueDate || null }), () => setTask(null))}>{task.id ? 'Save' : 'Add'}</SaveButton>
           </EditFoot>
         </Popup>
       )}

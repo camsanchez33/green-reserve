@@ -84,6 +84,8 @@ export function golferLookVars(course: { booking_look?: Partial<CourseLook> | nu
   }
   const vars: Record<string, string> = Object.fromEntries(Object.entries(n).map(([k, v]) => [`--g-${k}`, v]));
   Object.assign(vars, { '--g-acc': acc, '--g-acc-h': hover, '--g-acc-soft': soft, '--g-on-acc': onAcc, '--g-band': band, '--g-on-band': '#FFFFFF', '--g-wordmark': mode === 'dark' ? '#F3EEDF' : '#173B2A', colorScheme: mode });
+  // FOCUS-1 (Cam 2026-12-02): the scrim behind a dialog or sheet — a dark wash in both looks, deeper on Dark.
+  vars['--scrim'] = mode === 'dark' ? 'rgb(0 0 0 / .55)' : 'rgb(20 24 22 / .38)';
   // <StatusDot> draws from the site's --color-ok/warn/bad, which are light-page colours: on Dark they nearly vanish,
   // so the look lifts them (red is the look's own).
   if (mode === 'dark') Object.assign(vars, DARK_STATUS);

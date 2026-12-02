@@ -187,14 +187,14 @@
 .bookfootLinks { display: flex; flex-wrap: wrap; gap: 0 16px; }
 
 /* Modal (alerts until the alerts sheet lands; demo and preview notices) */
-.modalBack { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+/* FOCUS-1: the dim is the shared scrim inside it (ui/Scrim.tsx, --scrim from the course look). */
+.modalBack { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
 .modal { background: var(--g-card); color: var(--g-ink); border-radius: 12px; padding: 20px; max-width: 400px; width: 100%; }
 .modal h2 { font-size: 22px; margin-bottom: 6px; }
 .modal p { color: var(--g-soft); font-size: 14px; margin: 0 0 12px; }
 .ghost { width: 100%; min-height: 44px; border: 1px solid var(--g-line); border-radius: 12px; background: none; cursor: pointer; font-weight: 600; margin-top: 8px; }
 
 /* Tee time alert sheet (item 7): a right panel on a laptop, sliding up on a phone. */
-.sheetScrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 60; }
 .sheet { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); overflow: auto; background: var(--g-paper); color: var(--g-ink); padding: 16px 18px 24px; z-index: 61; box-shadow: -10px 0 30px rgba(0, 0, 0, .25); }
 .shead2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .shead2 h2 { font-size: 22px; }
@@ -213,7 +213,7 @@
   .grid { grid-template-columns: 1fr; }
   .side { display: none; position: fixed; inset: auto 0 0 0; max-height: 88vh; overflow: auto; background: var(--g-paper); padding: 16px; border-radius: 12px 12px 0 0; z-index: 40; box-shadow: 0 -10px 30px rgba(0, 0, 0, .25); }
   .side.open { display: block; }
-  .scrim.open { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 39; }
+  .scrim.open { display: block; } /* FOCUS-1: the shared scrim (colour, z-index and fade from ui/Scrim.tsx) */
   .shead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .shead h2 { font-size: 22px; }
   .btn.sdone { display: flex; margin-top: 12px; position: sticky; bottom: 0; }

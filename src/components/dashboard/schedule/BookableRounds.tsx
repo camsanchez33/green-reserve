@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/Card';
 import { formatTeeTime as fmtTime } from '@/lib/format';
 import type { CoursePlan, RoundSale } from '@/lib/course-plan';
 import { CardHead, PlusButton, PenButton, Popup, PopupFoot, Block, Tiles, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 export type Product = { id: string; label: string; holes: number; nineIds: string[]; active: boolean };
 export type NineRow = { id: string; name: string; sortOrder: number };
@@ -67,6 +68,7 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [err, setErr] = useState('');
   const day = plan.usual;
   const sold = plan.rounds.filter(s => s.on && rounds.some(r => r.key === s.key));
@@ -91,13 +93,16 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
     const w = windowOf(draft);
     const o = opts.find(x => x.key === draft.holes);
     setBusy(true); setErr('');
+    // SAVE-1: the check shows only when something went to the server (a window change waits for Review and save).
+    let sent = false;
     try {
       if (draft.key === null) {
-        if (!draft.label.trim()) { setErr('Give the round a name.'); return; }
+        if (!draft.label.trim()) { setErr('Give the round a name.'); fb.fail(); return; }
         // A round the course already has but doesn't sell is switched back on rather than made twice.
         const same = notSold.find(r => r.label.trim().toLowerCase() === draft.label.trim().toLowerCase() && (!o || (r.holes === o.holes && r.nineIds.join() === o.nineIds.join())));
         const why = await addRound({ label: draft.label.trim(), holes: o?.holes ?? 18, nineIds: o?.nineIds ?? [], ...w, existing: same?.key ?? null });
-        if (why) { setErr(why); return; }
+        if (why) { setErr(why); fb.fail(); return; }
+        sent = true;
       } else {
         const r = rounds.find(x => x.key === draft.key)!;
         const patch: { label?: string; holes?: number; nineIds?: string[] } = {};
@@ -105,15 +110,18 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
         if (draft.key && o && (o.holes !== r.holes || o.nineIds.join() !== r.nineIds.join())) { patch.holes = o.holes; patch.nineIds = o.nineIds; }
         if (Object.keys(patch).length) {
           const why = await saveRound(draft.key, patch);
-          if (why) { setErr(why); return; }
+          if (why) { setErr(why); fb.fail(); return; }
+          sent = true;
         }
         if (draft.key && canEditRounds && (draft.min !== str(r.minPlayers) || draft.max !== str(r.maxPlayers) || draft.days !== str(r.publicAdvanceDays))) {
           const why = await saveRules(draft.key, { minPlayers: draft.min, maxPlayers: draft.max, publicAdvanceDays: draft.days });
-          if (why) { setErr(why); return; }
+          if (why) { setErr(why); fb.fail(); return; }
+          sent = true;
         }
         setRound(draft.key, w);
       }
-      setDraft(null);
+      if (sent) { setBusy(false); fb.ok(); await savedPause(); }
+      setDraft(d => d && d.key === draft.key ? null : d); // only the round that was saved
     } finally { setBusy(false); }
   }
 
@@ -178,7 +186,7 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
           {draft.key !== null && <p className="text-[12.5px] text-ink-muted -mt-2">Changes to when it’s sold go on your tee sheet when you review and save. Booked rounds stay booked.</p>}
           {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
           <PopupFoot onCancel={() => setDraft(null)}>
-            <button type="button" onClick={submit} disabled={busy} className={PRIMARY}>{busy ? 'Saving…' : draft.key === null ? 'Add round' : 'Done'}</button>
+            <SaveButton holdWhileSaved type="button" onClick={submit} busy={busy} state={fb.state} className={PRIMARY}>{draft.key === null ? 'Add round' : 'Done'}</SaveButton>
           </PopupFoot>
         </Popup>
       )}

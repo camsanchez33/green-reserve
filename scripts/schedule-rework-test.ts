@@ -43,7 +43,7 @@ const hp = readFileSync('src/components/dashboard/schedule/HoursPrices.tsx', 'ut
 const closedDays = readFileSync('src/components/dashboard/schedule/ClosedDays.tsx', 'utf8');
 check('no Apply-to-tee-sheet button', !page.includes('Apply to tee sheet') && !page.includes('regenerate-tee-times'));
 // W2-6 simplification: one save for the whole page, and only after the preview has answered.
-check('every save shows the preview first', page.includes("JSON.stringify({ op: 'course', plan })") && page.includes('/api/operator/schedule/preview') && page.includes("disabled={busy || !pending.preview || !!pending.preview.refusal}"));
+check('every save shows the preview first', page.includes("JSON.stringify({ op: 'course', plan })") && page.includes('/api/operator/schedule/preview') && page.includes("busy={busy} state={fb.state} disabled={!pending.preview || !!pending.preview.refusal}")); // SAVE-1: SaveButton is disabled while busy
 check('bookable rounds, hours and prices, closed days', [rounds, hp, closedDays].every((f, i) => f.includes(['title="Bookable rounds"', 'title="Hours and prices"', 'title="Closed days"'][i])));
 // SCHED-2 (Cam 2026-11-09): tabs, and a set of days is adjusted like a membership — a summary row, Edit opens it.
 check('the page is in tabs (SCHEDULE-3 order); the plan lives on the page, so unsaved prices survive a tab change', page.includes("[['rounds', 'Bookable rounds'], ['hours', 'Hours and prices'], ['promos', 'Promotions'], ['demand', 'Demand pricing'], ['closed', 'Closed days']") && page.includes('const [plan, setPlan] = useState<CoursePlan | null>(null);'));

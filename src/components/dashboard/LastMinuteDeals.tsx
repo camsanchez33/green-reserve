@@ -12,6 +12,7 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Deal = { lastMinuteOn: boolean; lastMinuteHours: number; lastMinutePct: number; lastMinuteCounter: boolean; lastMinuteStack: boolean };
 type Draft = Omit<Deal, 'lastMinuteHours' | 'lastMinutePct'> & { lastMinuteHours: string; lastMinutePct: string };
@@ -22,6 +23,7 @@ export function LastMinuteDeals({ canEdit, onlyIfOn = false }: { canEdit: boolea
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [formError, setFormError] = useState('');
   const [saved, setSaved] = useState(false);
 
@@ -38,11 +40,12 @@ export function LastMinuteDeals({ canEdit, onlyIfOn = false }: { canEdit: boolea
 
   async function save() {
     if (!draft) return;
+    if (!dirty) return; // nothing changed (the button stays live while its check shows)
     setBusy(true); setFormError(''); setSaved(false);
     const r = await dfetch<{ deal: Deal }>('/api/operator/last-minute', { method: 'PATCH', body: JSON.stringify({ ...draft, lastMinuteHours: Number(draft.lastMinuteHours), lastMinutePct: Number(draft.lastMinutePct) }) });
     setBusy(false);
-    if (!r.ok) { setFormError(r.error); return; }
-    setDeal(r.data.deal); setDraft(toDraft(r.data.deal)); setSaved(true);
+    if (!r.ok) { setFormError(r.error); fb.fail(); return; }
+    setDeal(r.data.deal); setDraft(toDraft(r.data.deal)); setSaved(true); fb.ok();
   }
   const box = (k: 'lastMinuteOn' | 'lastMinuteCounter' | 'lastMinuteStack', label: string) => (
     <label className="flex items-center gap-2 text-[13px] text-ink"><input type="checkbox" checked={draft[k]} disabled={!canEdit} onChange={e => { setSaved(false); setDraft({ ...draft, [k]: e.target.checked }); }} />{label}</label>
@@ -64,8 +67,8 @@ export function LastMinuteDeals({ canEdit, onlyIfOn = false }: { canEdit: boolea
       <p className="mt-2 text-[12.5px] text-ink-muted">Without the last box, members and residents pay their rate or the deal price, whichever is lower.</p>
       {canEdit && (
         <div className="mt-3 flex items-center gap-3">
-          <button onClick={save} disabled={busy || !dirty} className="bg-pine hover:bg-pine-hover text-white text-[13px] font-medium rounded-md px-3 py-1.5 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
-          {saved && !dirty && <span className="text-[12.5px] text-ink-muted">Saved</span>}
+          {/* SAVE-1: the check in Save is the confirmation (it was a "Saved" word beside it). */}
+          <SaveButton onClick={save} busy={busy} state={fb.state} disabled={!dirty && fb.state !== 'saved'} className="bg-pine hover:bg-pine-hover text-white text-[13px] font-medium rounded-md px-3 py-1.5 disabled:opacity-50">Save</SaveButton>
         </div>
       )}
       {formError && <p role="alert" className="mt-2 text-[12.5px] text-bad">{formError}</p>}

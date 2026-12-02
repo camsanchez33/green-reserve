@@ -13,6 +13,7 @@ import { TAX_CATEGORIES } from '@/lib/tax-categories';
 import { downscaleImage } from '@/lib/image-resize';
 import type { TreeItem } from '@/lib/shop-tree';
 import type { StockRow } from '@/lib/shop-stock';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const TAX_OPTIONS = Object.entries(TAX_CATEGORIES) as [string, { label: string; hint: string }][];
 const LBL = 'block text-[12.5px] text-ink-soft mb-1';
@@ -71,6 +72,9 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
+  /** A refusal: the message shows as before, and Save gives one shake (SAVE-1). */
+  const bad = (m: string) => { setError(m); fb.fail(); };
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!photo) { setPreview(''); return; } const u = URL.createObjectURL(photo); setPreview(u); return () => URL.revokeObjectURL(u); }, [photo]);
@@ -93,17 +97,17 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
   async function save() {
     setError('');
     const priceCents = money(price);
-    if (!name.trim()) { setError('Give the item a name.'); return; }
-    if (priceCents === null || Number.isNaN(priceCents) || priceCents <= 0) { setError('Enter the price.'); return; }
-    if (sized && !opts.length) { setError('Add at least one size or color, or untick "Comes in sizes or colors".'); return; }
+    if (!name.trim()) { bad('Give the item a name.'); return; }
+    if (priceCents === null || Number.isNaN(priceCents) || priceCents <= 0) { bad('Enter the price.'); return; }
+    if (sized && !opts.length) { bad('Add at least one size or color, or untick "Comes in sizes or colors".'); return; }
     const count = whole(onHand), ro = whole(reorder), c = canCost ? money(cost) : null;
-    if (Number.isNaN(count)) { setError('On hand is a whole number.'); return; }
-    if (Number.isNaN(ro)) { setError('Reorder at is a whole number.'); return; }
-    if (Number.isNaN(c)) { setError('Enter the cost as an amount, or leave it blank.'); return; }
-    for (const o of opts) if ([whole(o.onHand), whole(o.reorder)].some(Number.isNaN) || [money(o.price), canCost ? money(o.cost) : null].some(Number.isNaN)) { setError(`Check the numbers for ${o.label}.`); return; }
+    if (Number.isNaN(count)) { bad('On hand is a whole number.'); return; }
+    if (Number.isNaN(ro)) { bad('Reorder at is a whole number.'); return; }
+    if (Number.isNaN(c)) { bad('Enter the cost as an amount, or leave it blank.'); return; }
+    for (const o of opts) if ([whole(o.onHand), whole(o.reorder)].some(Number.isNaN) || [money(o.price), canCost ? money(o.cost) : null].some(Number.isNaN)) { bad(`Check the numbers for ${o.label}.`); return; }
     const came = delivery ? whole(delivery.came) : null, unit = delivery && canCost ? money(delivery.unit) : null;
-    if (delivery && (came === null || Number.isNaN(came) || came <= 0)) { setError('Enter how many came in.'); return; }
-    if (Number.isNaN(unit)) { setError('Enter the cost of one as an amount, or leave it blank.'); return; }
+    if (delivery && (came === null || Number.isNaN(came) || came <= 0)) { bad('Enter how many came in.'); return; }
+    if (Number.isNaN(unit)) { bad('Enter the cost of one as an amount, or leave it blank.'); return; }
 
     setBusy(true);
     // A delivery adds to the count, so the count itself isn't also changed in the same save.
@@ -118,7 +122,7 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
     const r = item
       ? await dfetch('/api/operator/shop-items', { method: 'PATCH', body: JSON.stringify({ id: item.id, ...body }) })
       : await dfetch<{ ids: string[] }>('/api/operator/shop-items', { method: 'POST', body: JSON.stringify(body) });
-    if (!r.ok) { setBusy(false); setError(r.error); return; }
+    if (!r.ok) { setBusy(false); bad(r.error); return; }
     const id = item?.id ?? (r.data as { ids?: string[] }).ids?.[0];
     const fails: string[] = [];
     const stock = async (b: Record<string, unknown>, what: string) => { const x = await dfetch('/api/operator/shop-stock', { method: 'POST', body: JSON.stringify(b) }); if (!x.ok) fails.push(`${what}: ${x.error}`); };
@@ -143,6 +147,8 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
     }
     setBusy(false);
     if (fails.length) { await onSaved('', `${name.trim()} saved, but not all of it: ${fails.join(' · ')}`); return; }
+    // SAVE-1: the check pops in the button, then the panel carries on as before.
+    fb.ok(); await savedPause();
     setDelivery(null); setPhoto(null);
     await onSaved(item ? `${name.trim()} saved.` : `${name.trim()} added.`);
   }
@@ -173,7 +179,7 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
   const stockWord = (n: number | null | undefined) => (n == null ? '' : n < 0 ? `the count says 0 (sold ${-n} past it)` : '');
   const ownPast = !sized ? stockWord(item?.stockCount) : '';
   return (
-    <form onSubmit={e => { e.preventDefault(); save(); }}>
+    <form onSubmit={e => { e.preventDefault(); if (!busy && fb.state !== 'saved') save(); }}>
       {/* Photo */}
       <div className="flex items-center gap-3">
         <button type="button" aria-label={photoUrl ? 'Change photo' : 'Add a photo'} onClick={() => fileRef.current?.click()} onDragOver={e => e.preventDefault()}
@@ -305,7 +311,7 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
       </div>
 
       {error && <p role="alert" className="mt-3 text-[12.5px] text-bad">{error}</p>}
-      <button type="submit" disabled={busy} className="mt-4 w-full min-h-[44px] bg-pine hover:bg-pine-hover text-white font-medium rounded-[7px] text-[14px] disabled:opacity-50">{busy ? 'Saving…' : item ? 'Save' : 'Add item'}</button>
+      <SaveButton holdWhileSaved type="submit" busy={busy} state={fb.state} className="mt-4 w-full min-h-[44px] bg-pine hover:bg-pine-hover text-white font-medium rounded-[7px] text-[14px] disabled:opacity-50">{item ? 'Save' : 'Add item'}</SaveButton>
       <div className="mt-3 flex items-center gap-4 text-[13px]">
         <button type="button" onClick={onCancel} className="text-ink-soft hover:text-ink">Cancel</button>
         {item && <>

@@ -8,6 +8,7 @@ import c from '../courses/courses.module.css';
 import s from './revenue.module.css';
 import { TERMS, SESSION_ENDED } from './terms';
 import { type RevenueGoal, parseGoalCents, fillPct, onTrackCents } from './logic';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // Revenue goal (ADMIN_REDO_SPEC "Goals: one pace rule everywhere"; Build 2026-11-12): owner only, This month only. The
 // bar fills with revenue so far; its colour is the ONE shared pace rule (src/lib/goal-pace.ts, kind 'reach'): green on
@@ -22,6 +23,7 @@ const WORDS = { done: 'Goal reached', ok: 'On pace to hit it', warn: 'Close to t
 export default function GoalCard({ goal, onSaved }: { goal: RevenueGoal; onSaved: (targetCents: number | null) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [err, setErr] = useState('');
   const monthName = new Date(goal.month + '-15T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long' });
   const target = goal.targetCents;
@@ -33,14 +35,19 @@ export default function GoalCard({ goal, onSaved }: { goal: RevenueGoal; onSaved
     const cents = clear ? null : parseGoalCents(draft ?? '');
     if (!clear && cents === null) { setErr('The goal must be an amount from $0.01 to $20,000,000, like 4000.'); return; }
     setBusy(true); setErr('');
+    let done: (() => void) | null = null;
     try {
       const res = await stepUpFetch('/api/admin/revenue-goal', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month: goal.month, cents }) });
       const body = await res.json().catch(() => ({}));
       if (res.status === 401) setErr(SESSION_ENDED);
       else if (!res.ok) setErr(body.error || `Couldn't save the goal (error ${res.status}). Try again.`);
-      else { onSaved(typeof body.targetCents === 'number' || body.targetCents === null ? body.targetCents : cents); setDraft(null); }
+      else done = () => { onSaved(typeof body.targetCents === 'number' || body.targetCents === null ? body.targetCents : cents); setDraft(null); };
     } catch { setErr("Couldn't save the goal — check your connection and try again."); }
     setBusy(false);
+    // SAVE-1: Save (not Clear) shows the check in its button, then the card shows the new goal as before.
+    if (!done) { if (!clear) fb.fail(); return; }
+    if (!clear) { fb.ok(); await savedPause(); }
+    done();
   }
 
   return (
@@ -50,10 +57,10 @@ export default function GoalCard({ goal, onSaved }: { goal: RevenueGoal; onSaved
         {draft === null && <button type="button" className={c.plink} onClick={() => { setDraft(target ? (target / 100).toFixed(2) : ''); setErr(''); }}>{target ? 'Change' : 'Set'}</button>}
       </div>
       {draft !== null ? (
-        <form className={s.gform} onSubmit={e => { e.preventDefault(); if (!busy) save(); }}>
+        <form className={s.gform} onSubmit={e => { e.preventDefault(); if (!busy && fb.state !== 'saved') save(); }}>
           <input inputMode="decimal" aria-label={`${monthName} revenue goal`} value={draft} onChange={e => setDraft(e.target.value)} placeholder="$0" autoFocus />
           <div className={s.gbtns}>
-            <button type="submit" className={s.gpri} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+            <SaveButton holdWhileSaved type="submit" className={s.gpri} busy={busy} state={fb.state}>Save</SaveButton>
             {target ? <button type="button" onClick={() => save(true)} disabled={busy}>Clear</button> : null}
             <button type="button" onClick={() => { setDraft(null); setErr(''); }} disabled={busy}>Cancel</button>
           </div>

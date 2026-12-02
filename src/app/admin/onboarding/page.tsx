@@ -9,6 +9,7 @@ import o from './onboarding.module.css';
 import { SESSION_ENDED, loadFailed, NO_CONTACT } from '../courses/terms';
 import { overdueTitle, ACTION_FAILED, NO_CAL_LINK, FOOT_PIPELINE, FOOT_CSV, LAUNCH_TITLE, LAUNCH_SAVED, LAUNCH_CLEARED } from './terms';
 import { launchTone, launchDay } from './launch';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Page 3").
 // No cards on top: one list of every course in onboarding, sorted by what it needs (overdue, then call or email,
@@ -107,15 +108,19 @@ function Launch({ p, onSaved }: { p: Profile; onSaved: (launch: string | null) =
   const [draft, setDraft] = useState(p.launch ?? '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const fb = useSaveFeedback();
   useEffect(() => { setDraft(p.launch ?? ''); }, [p.launch]);
   const tone = launchTone(p.launch, p.today);
   const save = async (value: string | null) => {
     if (busy || !p.inquiryId) return;
+    // Save (not Clear): nothing changed, nothing sent (the button stays live while its check shows).
+    if (value !== null && (!draft || draft === (p.launch ?? ''))) return;
     setBusy(true); setMsg(null);
     const r = await inquiryAction(p.inquiryId, 'set_expected_launch', { expectedLaunchAt: value });
     setBusy(false);
-    if (!r.ok) { setMsg({ ok: false, text: r.msg }); return; }
+    if (!r.ok) { setMsg({ ok: false, text: r.msg }); if (value) fb.fail(); return; }
     const saved = typeof r.data.expectedLaunchAt === 'string' ? r.data.expectedLaunchAt : null;
+    if (value) fb.ok(); // SAVE-1: the check in Save (the line beside it still says which date)
     setMsg({ ok: true, text: saved ? LAUNCH_SAVED : LAUNCH_CLEARED });
     onSaved(saved);
   };
@@ -125,7 +130,7 @@ function Launch({ p, onSaved }: { p: Profile; onSaved: (launch: string | null) =
       {p.canSetLaunch && (
         <span className={o.launchRow}>
           <input type="date" className={o.launch} aria-label="Expected launch date" value={draft} onChange={e => setDraft(e.target.value)} disabled={busy} />
-          <button type="button" className={s.plink} onClick={() => save(draft || null)} disabled={busy || draft === (p.launch ?? '') || !draft}>{busy ? 'Saving…' : 'Save'}</button>
+          <SaveButton type="button" className={s.plink} onClick={() => save(draft || null)} busy={busy} state={fb.state} disabled={(draft === (p.launch ?? '') || !draft) && fb.state !== 'saved'}>Save</SaveButton>
           {p.launch && <button type="button" className={s.plink} onClick={() => save(null)} disabled={busy}>Clear</button>}
         </span>
       )}

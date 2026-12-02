@@ -13,6 +13,7 @@ import s from './expenses.module.css';
 import { TERMS, MSG, CADENCE_WORDS, SESSION_ENDED, loadFailed } from './terms';
 import { type Exp, type FilterKey, type HistoryRow, FILTERS, isEnded, cards, pct, nextRenewal, startDay, byCost, parseAmount, historyLine } from './logic';
 import { goalPace, EARLY_DAYS } from '@/lib/goal-pace';
+import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // ADMIN-REDO Expenses (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Expenses: APPROVED"). Owner only:
 // GreenReserve's own costs — what it is, category, how much, how often. Three cards (Monthly costs · <Month> budget ·
@@ -58,6 +59,8 @@ export default function ExpensesPage() {
   const [mode, setMode] = useState<'view' | 'edit' | 'add'>('view');
   const [draft, setDraft] = useState<Draft>(blank);
   const [busy, setBusy] = useState(false);
+  const fbExp = useSaveFeedback();
+  const fbBudget = useSaveFeedback();
   const [actErr, setActErr] = useState('');
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null); // null = not editing the budget
   const [budgetErr, setBudgetErr] = useState('');
@@ -112,6 +115,8 @@ export default function ExpensesPage() {
   }, [list, filter, now]);
   const picked = (list ?? []).find(e => e.id === pick) ?? (mode === 'add' ? null : shown[0] ?? null);
   const pickedId = picked?.id ?? null;
+  const resetExp = fbExp.reset;
+  useEffect(() => { resetExp(); }, [mode, pickedId, resetExp]);
   useEffect(() => { if (pickedId && list) loadHistory(pickedId); }, [pickedId, list, loadHistory]);
   const filterLabel = FILTERS.find(x => x.key === filter)!.label;
   const monthName = k ? k.monthStart.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long' }) : '';
@@ -142,16 +147,19 @@ export default function ExpensesPage() {
 
   async function save() {
     const amountCents = parseAmount(draft.amount);
-    if (!draft.name.trim()) { setActErr(MSG.noName); return; }
-    if (amountCents === null) { setActErr(MSG.badAmount); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.startedAt)) { setActErr(MSG.noDate); return; }
+    if (!draft.name.trim()) { setActErr(MSG.noName); fbExp.fail(); return; }
+    if (amountCents === null) { setActErr(MSG.badAmount); fbExp.fail(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.startedAt)) { setActErr(MSG.noDate); fbExp.fail(); return; }
     const payload = { name: draft.name.trim(), amountCents, category: draft.category, cadence: draft.cadence, startedAt: `${draft.startedAt}T12:00:00.000Z` };
     const out = mode === 'edit' && picked
       ? await send(`/api/admin/expenses/${picked.id}`, json('PATCH', payload), MSG.saveFail)
       : await send('/api/admin/expenses', json('POST', payload), MSG.addFail);
-    if (!out) return;
+    if (!out) { fbExp.fail(); return; }
+    // SAVE-1: the check in the button, then the expense opens as before.
+    fbExp.ok();
     const id = (out.expense as Exp | undefined)?.id;
-    setMode('view'); if (id) setPick(id);
+    // Only if the form is still the one that was saved (not closed by hand or switched to another expense).
+    if (await fbExp.pause()) { setMode('view'); if (id) setPick(id); }
     await load();
   }
 
@@ -179,10 +187,10 @@ export default function ExpensesPage() {
     try {
       const res = await stepUpFetch('/api/admin/expenses/budget', json('PUT', { cents }));
       const body = await res.json().catch(() => ({}));
-      if (res.status === 401) setBudgetErr(SESSION_ENDED);
-      else if (!res.ok) setBudgetErr(body.error || `${MSG.budgetFail} (error ${res.status}). Try again.`);
-      else { setBudget(body.budget !== undefined ? (body.budget?.cents ?? null) : cents); setBudgetDraft(null); }
-    } catch { setBudgetErr(`${MSG.budgetFail} ${MSG.offline}`); }
+      if (res.status === 401) { setBudgetErr(SESSION_ENDED); fbBudget.fail(); }
+      else if (!res.ok) { setBudgetErr(body.error || `${MSG.budgetFail} (error ${res.status}). Try again.`); fbBudget.fail(); }
+      else { setBudget(body.budget !== undefined ? (body.budget?.cents ?? null) : cents); if (!clear) fbBudget.ok(() => setBudgetDraft(null)); else setBudgetDraft(null); }
+    } catch { setBudgetErr(`${MSG.budgetFail} ${MSG.offline}`); fbBudget.fail(); }
     setBusy(false);
   }
 
@@ -204,7 +212,7 @@ export default function ExpensesPage() {
         <form className={s.bform} onSubmit={e => { e.preventDefault(); if (!busy) saveBudget(); }}>
           <input inputMode="decimal" aria-label="Monthly budget" value={budgetDraft} onChange={e => setBudgetDraft(e.target.value)} placeholder="$0.00" autoFocus />
           <div className={s.btnrow}>
-            <button type="submit" className={s.pri} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+            <SaveButton holdWhileSaved type="submit" className={s.pri} busy={busy} state={fbBudget.state}>Save</SaveButton>
             {budget ? <button type="button" onClick={() => saveBudget(true)} disabled={busy}>Clear</button> : null}
             <button type="button" onClick={() => { setBudgetDraft(null); setBudgetErr(''); }} disabled={busy}>Cancel</button>
           </div>
@@ -250,7 +258,7 @@ export default function ExpensesPage() {
         </div>
         {actErr && <p className={s.err} role="alert">{actErr}</p>}
         <div className={s.btnrow}>
-          <button type="submit" className={s.pri} disabled={busy}>{busy ? 'Saving…' : submit}</button>
+          <SaveButton holdWhileSaved type="submit" className={s.pri} busy={busy} state={fbExp.state}>{submit}</SaveButton>
           <button type="button" onClick={() => { setMode('view'); setActErr(''); }} disabled={busy}>Cancel</button>
         </div>
       </form>

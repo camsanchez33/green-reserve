@@ -29,6 +29,7 @@ import { ClosedDays, type Blackout } from '@/components/dashboard/schedule/Close
 import { Popup, PopupFoot, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
 import { readPlan, checkPlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
 import { ScheduleBodySkeleton } from '@/components/dashboard/PageSkeletons';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Row = {
   id: string; tierName: string; daysOfWeek: number[]; startTime: string; endTime: string; productId: string | null;
@@ -76,6 +77,7 @@ export default function SchedulesPage() {
   const [plan, setPlan] = useState<CoursePlan | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [pending, setPending] = useState<Pending | null>(null);
   const [hasMember, setHasMember] = useState(false);
   // CART-2: the course's cart rule (Settings) — the cart cell is a price per rider or per cart.
@@ -200,10 +202,11 @@ export default function SchedulesPage() {
     setBusy(true);
     try {
       const r = await dfetch<Row[]>('/api/operator/schedule', { method: 'PUT', body: JSON.stringify({ coursePlan: plan }) });
-      if (!r.ok || !Array.isArray(r.data)) { toast(r.ok ? 'Came back empty — refresh.' : r.error); return; }
+      if (!r.ok || !Array.isArray(r.data)) { toast(r.ok ? 'Came back empty — refresh.' : r.error); fb.fail(); return; }
       setRows(r.data);
+      // SAVE-1: the check in Save is the confirmation (it was a "Saved." toast).
+      setBusy(false); fb.ok(); await savedPause();
       setPending(null);
-      toast('Saved.', 'ok');
     } finally { setBusy(false); }
   }
 
@@ -292,7 +295,7 @@ export default function SchedulesPage() {
               )}
             </>)}
           <PopupFoot onCancel={() => setPending(null)} cancel="Go back">
-            <button type="button" onClick={save} disabled={busy || !pending.preview || !!pending.preview.refusal} className={PRIMARY}>{busy ? 'Saving…' : 'Save'}</button>
+            <SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} disabled={!pending.preview || !!pending.preview.refusal} className={PRIMARY}>Save</SaveButton>
           </PopupFoot>
         </Popup>
       )}

@@ -147,7 +147,7 @@ function MembershipsPageInner() {
   const cardMember = card ? members.find(m => m.id === card) : undefined;
   const pops = <>
     {setup && <MembershipSetup tier={setup.tier} colors={COLORS} onClose={() => setSetup(null)} onDelete={setup.tier ? () => deleteTier(setup.tier!) : undefined}
-      onSaved={async (t, created) => { setSetup(null); await loadAll(); toast(created ? `${t.name} added.` : 'Saved.', 'ok'); if (created) go(t.id); }} />}
+      onSaved={async (t, created) => { setSetup(null); await loadAll(); if (created) toast(`${t.name} added.`, 'ok'); /* SAVE-1: an edit's check was in its Save button */ if (created) go(t.id); }} />}
     {cardMember && <MemberCard m={cardMember} tier={tiers.find(t => t.id === cardMember.tierId)} tiers={tiers} dues={duesOf(cardMember, now)} owed={owedOf(cardMember)}
       can={{ edit: canEdit, credit: access.can('money.refund'), move: access.can('sheet.counter_payment') }} onChanged={loadAll} onClose={() => setCard(null)} />}
   </>;

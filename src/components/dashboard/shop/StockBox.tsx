@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import type { TreeItem } from '@/lib/shop-tree';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 const initials = (name: string) => name.split(/\s+/).filter(w => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase();
@@ -40,13 +41,20 @@ export function StockBox({ item, reorderAt, lastCostCents, canCost, onDone }: {
   const [shelf, setShelf] = useState(Math.max(0, count ?? 0));
   const [ro, setRo] = useState(reorderAt ?? 0);
   const [busy, setBusy] = useState('');
+  // SAVE-1: the count and the reminder each have their own check, so one never shows the other's.
+  const fbCount = useSaveFeedback();
+  const fbRo = useSaveFeedback();
   const [error, setError] = useState('');
 
   async function run(key: string, call: () => Promise<{ ok: boolean; error?: string }>, msg: string) {
     setBusy(key); setError('');
     const r = await call();
     setBusy('');
-    if (!r.ok) { setError(r.error || 'That didn’t save — try again.'); return; }
+    // Only a count or a reminder confirms in its button; Add to stock and Hide carry on at once (no pause that would
+    // leave Add to stock pressable with nothing shown).
+    const fb = key === 'count' ? fbCount : key === 'ro' ? fbRo : null;
+    if (!r.ok) { setError(r.error || 'That didn’t save — try again.'); fb?.fail(); return; }
+    if (fb) { fb.ok(); await savedPause(); }
     await onDone(msg);
   }
   const addStock = () => {
@@ -111,7 +119,7 @@ export function StockBox({ item, reorderAt, lastCostCents, canCost, onDone }: {
         <div>
           <div className={ROW}><span className="text-[13.5px] text-ink">How many you have now</span><Stepper value={shelf} onChange={setShelf} label="How many you have now" /></div>
           <p className="text-[13px] text-ink-muted mb-2">After this: <b className="text-ink tabular-nums">{shelf.toLocaleString()} in stock</b></p>
-          <button type="button" onClick={saveCount} disabled={!!busy} className={BTN}>{busy === 'count' ? 'Saving…' : 'Save the count'}</button>
+          <SaveButton type="button" holdWhileSaved onClick={saveCount} busy={busy === 'count'} state={fbCount.state} disabled={!!busy} className={BTN}>Save the count</SaveButton>
         </div>
       )}
 
@@ -120,7 +128,7 @@ export function StockBox({ item, reorderAt, lastCostCents, canCost, onDone }: {
           <span className="text-[13.5px] text-ink">Remind me when it&apos;s down to<small className="block text-[12px] text-ink-muted">Reminder by email</small></span>
           <Stepper value={ro} onChange={setRo} label="Remind me when it's down to" />
         </div>
-        {roChanged && <button type="button" onClick={saveReorder} disabled={!!busy} className="w-full min-h-[38px] rounded-[10px] border border-line text-[13.5px] font-semibold text-ink hover:bg-page disabled:opacity-50">{busy === 'ro' ? 'Saving…' : 'Save'}</button>}
+        {roChanged && <SaveButton type="button" holdWhileSaved onClick={saveReorder} busy={busy === 'ro'} state={fbRo.state} disabled={!!busy} className="w-full min-h-[38px] rounded-[10px] border border-line text-[13.5px] font-semibold text-ink hover:bg-page disabled:opacity-50">Save</SaveButton>}
       </div>
       {error && <p role="alert" className="mt-2 text-[13px] text-bad">{error}</p>}
       <div className="mt-3 flex justify-center gap-5 text-[12.5px]">

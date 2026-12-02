@@ -11,6 +11,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeTime as fmtTime } from '@/lib/format';
 import { CardHead, PlusButton, PenButton, ChevIcon, Popup, PopupFoot, Block, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 type Code = { id: string; code: string; kind: string; value: number; startsOn: string | null; endsOn: string | null; days: number[]; fromTime: string | null; toTime: string | null; maxUses: number | null; usesCount: number; onePerGolfer: boolean; withRates: boolean; active: boolean; note: string };
 type Draft = { id?: string; reuse?: boolean; code: string; kind: 'percent' | 'amount'; value: string; startsOn: string; endsOn: string; days: number[]; fromTime: string; toTime: string; maxUses: string; onePerGolfer: boolean; withRates: boolean; note: string };
@@ -37,6 +38,7 @@ export function Promotions({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
+  const fb = useSaveFeedback();
   const [formError, setFormError] = useState('');
   const [showPast, setShowPast] = useState(false);
   const today = new Date().toLocaleDateString('en-CA');
@@ -60,10 +62,13 @@ export function Promotions({ canEdit }: { canEdit: boolean }) {
     // A past code used again is turned back on once its new terms are saved.
     const on = r.ok && reuse && draft.id ? await dfetch('/api/operator/promo-codes', { method: 'PATCH', body: JSON.stringify({ id: draft.id, active: true }) }) : null;
     setBusy(false);
-    if (!r.ok) { setFormError(r.error); return; }
-    if (on && !on.ok) { setFormError(`Saved, but it couldn’t be turned back on: ${on.error}`); load(); return; }
-    setDraft(null); load();
-    toast(draft.id ? (reuse ? 'It’s live again.' : 'Saved.') : 'Code created.', 'ok');
+    if (!r.ok) { setFormError(r.error); fb.fail(); return; }
+    if (on && !on.ok) { setFormError(`Saved, but it couldn’t be turned back on: ${on.error}`); fb.fail(); load(); return; }
+    // SAVE-1: the check in the button confirms a save; the toast stays only where it says more (live again).
+    fb.ok();
+    if (draft.id && reuse) toast('It’s live again.', 'ok');
+    await savedPause();
+    setDraft(d => d && d.id === draft.id ? null : d); load(); // only the code that was saved
   }
   async function end() {
     if (!draft?.id) return;
@@ -153,7 +158,7 @@ export function Promotions({ canEdit }: { canEdit: boolean }) {
           {editingLive && <button type="button" onClick={end} disabled={busy} className={LINK_BAD}>End this promo</button>}
           {formError && <p role="alert" className="text-[13px] text-bad">{formError}</p>}
           <PopupFoot onCancel={() => setDraft(null)}>
-            <button type="button" onClick={save} disabled={busy} className={PRIMARY}>{busy ? 'Saving…' : draft.id ? (draft.reuse ? 'Use again' : 'Save') : 'Create code'}</button>
+            <SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY}>{draft.id ? (draft.reuse ? 'Use again' : 'Save') : 'Create code'}</SaveButton>
           </PopupFoot>
         </Popup>
       )}
