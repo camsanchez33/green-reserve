@@ -327,7 +327,7 @@ const KINDS=[['outing','Outing','A company, charity or club day.'],['tournament'
 /* each kind starts with its usual answers; the steps are the same for every kind, with one or two extra questions where a kind needs them */
 const DEF={outing:{format:'shotgun',who:'organizer',get:'organizer'},tournament:{format:'shotgun',who:'players',get:'signup'},league:{format:'tee',who:'players',get:'signup',repeat:'Every week'},other:{}};
 const blank=k=>({step:0,tried:false,done:false,kind:k,name:'',fmt:'Scramble',format:'shotgun',date:'2026-12-19',start:'08:00',holes:'18 holes',players:'',groups:'',holdTo:'',repeat:'Does not repeat',lastWeek:'',share:'whole',front:true,back:true,keep:[],
- pay:'no',who:'organizer',price:'',oName:'',oEmail:'',get:'organizer',list:'',file:false,groupsBy:'Fill the groups as players come in',qs:[],q:null,sent:{},rf:'7',rfAfter:'No refund',noshow:'No refund',rain:'A rain date',rainDate:'2026-12-20',decideBy:'06:30',stopHoles:'9',cc:'A full refund',own:'',...DEF[k]});
+ pay:'no',who:'organizer',price:'',oName:'',oEmail:'',get:'organizer',list:'',file:false,groupsBy:'Fill the groups as players come in',qs:[],q:null,sent:{},refunds:'yes',rf:'7',wx:'moved',rainDate:'',wxRefund:'yes',own:'',...DEF[k]});
 const mins=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
 const tOf=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const P=d=>+d.players||0;
@@ -342,7 +342,7 @@ const totLine=d=>total(d)?`${d.players} players × ${usd(numv(d.price))} = <b>${
 const listNames=d=>d.list.split('\n').map(x=>x.trim()).filter(Boolean);
 const slug=d=>d.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,28)||'event';
 const emailOk=e=>/.+@.+\..+/.test(e);
-function errs(d){const e={},s=d.step;if(s===0&&!d.name.trim())e.name='Give the event a name.';
+function errs(d){const e={},s=d.step;if(s===4&&d.wx==='moved'&&!d.rainDate)e.rain='Set the rain date.';if(s===0&&!d.name.trim())e.name='Give the event a name.';
   if(s===1){if(!d.date)e.date='Pick the date.';if(!d.start)e.start=d.format==='shotgun'?'Pick the shotgun start time.':'Pick the first tee time.';if(!(P(d)>0))e.players='How many players? It sets the groups and the tee times held.'}
   if(s===2&&d.pay==='yes'){if(!(numv(d.price)>0))e.price='What is the price per player?';if(d.who==='organizer'&&(!d.oName.trim()||!emailOk(d.oEmail)))e.org='Their name and an email, so we can send the pay link.'}
   if(s===3){if(d.get==='organizer'&&(!d.oName.trim()||!emailOk(d.oEmail)))e.org='Their name and an email, so we can send them the link.';if(d.get==='list'&&!d.file&&listNames(d).length===0)e.list='Paste the players or attach your list.'}
@@ -361,19 +361,15 @@ function links(d){const L=[],s=slug(d),payOn=d.pay==='yes',org=d.who==='organize
   if(payOn&&!org&&d.get!=='signup')L.push({k:'pay',t:'Pay link for the players',u:`greenreserve.app/pay/${s}`,n:`Each player agrees to your terms and pays ${usd(numv(d.price))}. Email it to your players yourself.`,to:''});
   return L}
 const longDay=x=>x?new Date(x+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}):'a date we set';
-function termLines(d){const L=[],payOn=d.pay==='yes',org=d.who==='organizer';
-  if(payOn){L.push(`Cancel ${d.rf||0} days or more before the event for a full refund.`);L.push(`Cancel after that: ${d.rfAfter.toLowerCase()}.`);if(!org)L.push(`If you don’t show: ${d.noshow.toLowerCase()}.`)}
-  L.push(d.rain==='Played rain or shine'?'The event is played rain or shine.':`We decide on the weather by ${t12(d.decideBy||'06:30')} on the day.`);
-  if(d.rain==='A rain date')L.push(`If it is rained out, it moves to ${longDay(d.rainDate)}.${payOn?' If you can’t make that day, you get a full refund.':''}`);
-  if(d.rain==='A full refund')L.push(payOn?'If it is rained out, you get a full refund.':'If it is rained out, it is called off.');
-  if(d.rain==='A rain check for each player')L.push('If it is rained out, each player gets a rain check for another round.');
-  if(d.rain!=='Played rain or shine')L.push(`If play stops after it starts, anyone who has played fewer than ${d.stopHoles||9} holes gets a rain check.`);
-  L.push(payOn?`If the course has to cancel for any other reason: ${d.cc.toLowerCase()}.`:'If the course has to cancel, every player is told.');
+function termLines(d){const L=[],payOn=d.pay==='yes';
+  if(payOn)L.push(d.refunds==='yes'?`Full refund if you cancel ${d.rf||0} days or more before the event. No refund after that.`:'There are no refunds.');
+  {L.push(d.wx==='moved'?`In bad weather the event moves to ${d.rainDate?longDay(d.rainDate):'the rain date'}.`:'In bad weather the event is cancelled.');
+   if(payOn)L.push(d.wxRefund==='yes'?(d.wx==='moved'?'If you can’t make the new day, you get a full refund.':'You get a full refund.'):'There are no refunds for bad weather.')}
   if(d.own.trim())L.push(d.own.trim());return L}
 function termsStep(d){const payOn=d.pay==='yes',org=d.who==='organizer';
-  return (payOn?sec('Refunds',`<div class="trow">${num(org?'Full refund if the organizer cancels this many days before, or more':'Full refund if a player cancels this many days before, or more','P.rf',{id:'ev-rf'})}${sel('After that','P.rfAfter',org?['No refund','Half is refunded','It moves to a new date']:['No refund','Credit toward another round','Refund if the spot is filled'])}</div>${org?'':`<div class="trow">${sel('If a player doesn’t show','P.noshow',['No refund','Credit toward another round'])}<span></span></div>`}`):'')
-   +sec('Rain and weather',`<div class="trow">${sel('If it is rained out','P.rain',['A rain date','A full refund','A rain check for each player','Played rain or shine'])}${d.rain==='A rain date'?fld('Rain date','P.rainDate',{type:'date',id:'ev-raindate'}):'<span></span>'}</div>${d.rain!=='Played rain or shine'?`<div class="trow">${fld('We decide on the weather by','P.decideBy',{type:'time',id:'ev-decide'})}${num('Rain check if play stops before this many holes','P.stopHoles',{id:'ev-stop'})}</div>`:''}`)
-   +(payOn?sec('If the course cancels',`<div class="trow">${sel('What they get','P.cc',['A full refund','A new date or a full refund'])}<span></span></div>`):'')
+  return (payOn?sec('Are there refunds?',two('P.refunds',[['yes','Yes','Up to a day you choose.'],['no','No','Once it is paid, it is paid.']])+(d.refunds==='yes'?`<div class="g2">${num('Full refund until this many days before the event','P.rf',{id:'ev-rf'})}<span></span></div>`:'')):'')
+   +sec('If there is bad weather',col('P.wx',[['moved','The event moves to another day',''],['cancelled','The event is cancelled','']])+(d.wx==='moved'?`<div class="g2">${fld('Set rain date','P.rainDate',{type:'date',id:'ev-raindate'})}<span></span></div>${msg(errs(d),'rain')}`:''))
+   +(payOn?sec('Are there refunds for bad weather?',two('P.wxRefund',[['yes','Yes',d.wx==='moved'?'For anyone who can’t make the new day.':'Everyone is refunded.'],['no','No','']])):'')
    +sec(d.get==='list'&&!payOn?'What you tell players':org&&d.get==='organizer'?'What the organizer agrees to':'What players agree to',`<div class="readsb" id="reads">${termLines(d).map(l=>`<span>${esc(l)}</span>`).join('')}</div>${area('Your own note, added under these','P.own',2)}`)}
 function doneBody(d){const h=hold(d),dt=new Date(d.date+'T12:00:00'),n=listNames(d).length,L=links(d);
   return `<button class="icb q x" data-a="evclose" aria-label="Close">${ic('x',18)}</button>`+sec('On your tee sheet',`<div class="tot"><div class="kv"><span>${dt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span><span class="ok w6">Held</span></div><div class="kv"><span>${t12(tOf(h.from))}–${t12(tOf(h.to))}</span><span class="num">${h.n} tee times</span></div><div class="kv"><span>${d.format==='shotgun'?'Shotgun at '+t12(d.start):'Tee times from '+t12(d.start)}</span><span class="num">${groupsOf(d)} groups of 4</span></div>${d.get==='list'?`<div class="kv"><span>Players from your list</span><span class="num">${d.file?P(d):n} placed in groups</span></div>`:''}</div>`)
