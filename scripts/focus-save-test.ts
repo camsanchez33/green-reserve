@@ -86,7 +86,7 @@ const checkout = read('src/components/dashboard/CheckoutScreen.tsx');
 ok('toasts (z-60) stay above the scrims (z-50 hosts)', toastSrc.includes('fixed z-[60]'));
 ok('text consent (z-50) stays above the full-screen checkout (z-45)', sms.includes('fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog"') && checkout.includes('fixed inset-0 z-[45]'));
 const side = read('src/components/OperatorSidebar.tsx');
-ok('More sheet: scrim under the tab bar (z-29 < z-30), phone only, no new tap-to-close', side.includes('{moreOpen && <Scrim z={29} className="md:hidden" />}'));
+ok('More sheet: scrim under the tab bar (z-29 < z-30), phone only, a tap on the dim closes it', side.includes('{moreOpen && <Scrim z={29} className="md:hidden" onDismiss={() => setMoreOpen(false)} />}'));
 const sheet = read('src/app/dashboard/page.tsx');
 ok('time card: dimmed on a phone (tap outside still closes), docked beside the live sheet on a computer', sheet.includes('<Scrim className="md:hidden" onDismiss={() => setPanelId(null)} />'));
 ok('busy guards kept: weather, message golfers, move a group, text consent', sheet.includes('<Scrim busy={frostBusy || wxBusy} />') && read('src/components/dashboard/GolferMessageModal.tsx').includes('<Scrim busy={sending} />') && read('src/components/dashboard/MoveGroupModal.tsx').includes('<Scrim busy={busy} />') && sms.includes('<Scrim busy={busy} />'));
