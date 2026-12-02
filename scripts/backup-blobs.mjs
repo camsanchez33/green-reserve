@@ -1,4 +1,4 @@
-// Nightly copy of the files GreenReserve keeps in Vercel Blob (signed agreement PDFs,
+// Daily copy of the files GreenReserve keeps in Vercel Blob (signed agreement PDFs,
 // company and course documents, course photos). The database backup never held these:
 // a row points at a file, and the file lived only in Blob. Run by
 // .github/workflows/db-backup.yml; it only lists and reads, it never writes or deletes.
@@ -6,9 +6,14 @@
 //   node scripts/backup-blobs.mjs <out-dir>
 //
 // Reads BLOB_READ_WRITE_TOKEN (public store) and BLOB_PRIVATE_READ_WRITE_TOKEN (private
-// store) from the environment. A store whose token is missing is skipped with a warning;
-// any file that fails to download fails the run, so a partial copy is never mistaken
-// for a whole one. Writes <out-dir>/<store>/<pathname> and <out-dir>/manifest.json.
+// store) from the environment. Writes <out-dir>/<store>/<pathname> and
+// <out-dir>/manifest.json (every file with its size and sha256, plus anything missed).
+//
+// Exit codes, read by the workflow:
+//   0  every file in every store was copied
+//   1  something was missed (a store with no token, or a file that would not download);
+//      whatever was copied is on disk and should still be kept
+//   3  no store token is set at all, so nothing was copied
 import { list, get } from '@vercel/blob';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -19,6 +24,9 @@ const STORES = [
   { name: 'public', env: 'BLOB_READ_WRITE_TOKEN', access: 'public' },
   { name: 'private', env: 'BLOB_PRIVATE_READ_WRITE_TOKEN', access: 'private' },
 ];
+const TRIES = 3;
+
+class Gone extends Error {}
 
 async function readAll(stream) {
   const chunks = [];
@@ -26,15 +34,36 @@ async function readAll(stream) {
   return Buffer.concat(chunks);
 }
 
-async function download(blob, store, token) {
+async function downloadOnce(blob, store, token) {
   if (store.access === 'private') {
     const r = await get(blob.url, { access: 'private', token });
-    if (!r || r.statusCode !== 200 || !r.stream) throw new Error(`status ${r?.statusCode ?? 'none'}`);
+    if (!r) throw new Gone('not found');
+    if (r.statusCode === 404) throw new Gone('not found');
+    if (r.statusCode !== 200 || !r.stream) throw new Error(`status ${r.statusCode}`);
     return readAll(r.stream);
   }
   const res = await fetch(blob.url, { cache: 'no-store' });
+  if (res.status === 404) throw new Gone('not found');
   if (!res.ok) throw new Error(`status ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+async function download(blob, store, token) {
+  let last;
+  for (let i = 1; i <= TRIES; i++) {
+    try {
+      const body = await downloadOnce(blob, store, token);
+      if (typeof blob.size === 'number' && body.length !== blob.size) {
+        throw new Error(`size ${body.length}, store says ${blob.size}`);
+      }
+      return body;
+    } catch (e) {
+      if (e instanceof Gone) throw e;
+      last = e;
+      if (i < TRIES) await new Promise(r => setTimeout(r, 2000 * i));
+    }
+  }
+  throw last;
 }
 
 // A pathname comes from the store, not from us: keep every write inside the store's folder.
@@ -44,29 +73,30 @@ function safeTarget(base, pathname) {
   return target;
 }
 
+const msg = e => (e instanceof Error ? e.message : String(e));
 const manifest = { takenAt: new Date().toISOString(), stores: {} };
-const failures = [];
+const missed = [];
 let present = 0;
 
 for (const store of STORES) {
   const token = process.env[store.env];
   if (!token) {
-    console.log(`::warning::${store.env} is not set, so the ${store.name} file store was not backed up.`);
+    console.log(`::error::${store.env} is not set, so the ${store.name} file store was not backed up.`);
     manifest.stores[store.name] = { skipped: `${store.env} not set` };
+    missed.push(`${store.name}: whole store (no token)`);
     continue;
   }
   present++;
   const base = join(outDir, store.name);
   const files = [];
+  const goneSinceListing = [];
+  const failed = [];
   let cursor;
   do {
     const page = await list({ token, limit: 1000, cursor });
     for (const blob of page.blobs) {
       try {
         const body = await download(blob, store, token);
-        if (typeof blob.size === 'number' && body.length !== blob.size) {
-          throw new Error(`size ${body.length}, store says ${blob.size}`);
-        }
         const target = safeTarget(base, blob.pathname);
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, body);
@@ -77,23 +107,30 @@ for (const store of STORES) {
           sha256: createHash('sha256').update(body).digest('hex'),
         });
       } catch (e) {
+        // Deleted between the listing and the download (a photo replaced mid-run): not a loss.
+        if (e instanceof Gone) { goneSinceListing.push(blob.pathname); continue; }
         // The pathname is a storage path, not a secret; the token never appears here.
-        failures.push(`${store.name}: ${blob.pathname}: ${e instanceof Error ? e.message : String(e)}`);
+        failed.push({ pathname: blob.pathname, error: msg(e) });
+        missed.push(`${store.name}: ${blob.pathname}: ${msg(e)}`);
       }
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
   const bytes = files.reduce((n, f) => n + f.size, 0);
-  manifest.stores[store.name] = { files: files.length, bytes, list: files };
-  console.log(`${store.name}: ${files.length} files, ${(bytes / 1e6).toFixed(1)} MB`);
+  manifest.stores[store.name] = { files: files.length, bytes, list: files, goneSinceListing, failed };
+  console.log(`${store.name}: ${files.length} files, ${(bytes / 1e6).toFixed(1)} MB` +
+    (goneSinceListing.length ? `, ${goneSinceListing.length} deleted during the run` : ''));
 }
 
 await mkdir(outDir, { recursive: true });
 await writeFile(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
-if (failures.length) {
-  console.log(`::error::${failures.length} file(s) could not be copied:`);
-  for (const f of failures) console.log(`  ${f}`);
+if (present === 0) {
+  console.log('::error::No file store token is set; nothing was backed up.');
+  process.exit(3);
+}
+if (missed.length) {
+  console.log(`::error::${missed.length} item(s) were not copied:`);
+  for (const m of missed) console.log(`  ${m}`);
   process.exit(1);
 }
-if (present === 0) console.log('::warning::No file store token is set; nothing was backed up.');

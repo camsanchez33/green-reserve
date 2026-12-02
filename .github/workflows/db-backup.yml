@@ -2,13 +2,19 @@ name: Nightly Database Backup
 
 on:
   schedule:
-    # 08:00 UTC = 3–4 AM ET (quiet hours, before the work day starts)
-    - cron: '0 8 * * *'
-    # A second copy at 20:00 UTC (3–4 PM ET). GitHub sometimes drops a scheduled run
-    # (Dec 1 2026 had none); two a day means one dropped run never leaves a day uncovered.
-    - cron: '0 20 * * *'
+    # 08:17 UTC = 3–4 AM ET (quiet hours). Off the top of the hour because GitHub delays
+    # or drops minute-0 schedules on busy days (late Nov 2026 runs started hours late).
+    - cron: '17 8 * * *'
+    # A second database copy at 20:17 UTC (3–4 PM ET), so one dropped run never leaves a
+    # day uncovered. The files job skips this one (one copy of the files a day is enough).
+    - cron: '17 20 * * *'
   workflow_dispatch:
     # Manual trigger: GitHub → Actions → "Nightly Database Backup" → Run workflow
+
+# The repo is public: artifacts and logs are visible to any signed-in GitHub user, so
+# only encrypted files are uploaded and nothing about the business is printed.
+permissions:
+  contents: read
 
 jobs:
   backup:
@@ -16,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    # A throwaway Postgres that every backup is restored into before it is kept, so a
+    # A throwaway Postgres that every backup is restored into after it is kept, so a
     # backup that would not restore fails the run (and GitHub emails the failure)
     # instead of being found out on the day it is needed.
     services:
@@ -51,18 +57,24 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           # IMPORTANT: never echo $DATABASE_URL or $BACKUP_PASSPHRASE anywhere in this workflow.
+          set -euo pipefail
           umask 077
           pg_dump "$DATABASE_URL" --format=custom --no-password --file=backup.dump
           echo "Backup size: $(du -sh backup.dump | cut -f1)"
 
-      - name: Encrypt
+      - name: Encrypt and check it decrypts
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
-          openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE \
-            -in backup.dump -out "greenreserve-db-${{ steps.date.outputs.STAMP }}.dump.enc"
+          # openssl happily encrypts with an empty password; a missing secret must stop the
+          # run, never upload a database anyone could open. (The length is never printed.)
+          [ "${#BACKUP_PASSPHRASE}" -ge 20 ] || { echo "::error::BACKUP_PASSPHRASE is missing or too short; nothing was uploaded."; exit 1; }
+          out="greenreserve-db-${{ steps.date.outputs.STAMP }}.dump.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in backup.dump -out "$out"
+          # The kept file, not just the plaintext, must come back byte for byte.
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$out" | cmp - backup.dump
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -101,17 +113,9 @@ jobs:
             echo "::error::The restored backup has $mgot migrations; production has $msrc."
             exit 1
           fi
-
-          # Row counts of the tables that matter most, for the run summary (counts only, no data).
-          {
-            echo "### Backup ${{ steps.date.outputs.STAMP }} restored cleanly"
-            echo ""
-            echo "| Table | Rows in the backup |"
-            echo "|---|---|"
-            for t in Course Booking MoneyMove AgreementAcceptance AgreementVersion; do
-              echo "| $t | $(psql "$RESTORE_URL" -Atc "SELECT count(*) FROM \"$t\"") |"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          # No row counts here: this log is public, and counts of bookings or money moves
+          # are business numbers.
+          echo "### Backup ${{ steps.date.outputs.STAMP }} restored cleanly" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the unencrypted dump
         if: always()
@@ -121,13 +125,16 @@ jobs:
     # The database only points at files; the files themselves (signed agreement PDFs,
     # company and course documents, photos) live in Vercel Blob. This copies both stores.
     name: Blob files → encrypt → upload artifact
+    if: github.event.schedule != '17 20 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
 
@@ -135,33 +142,58 @@ jobs:
         id: date
         run: echo "STAMP=$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_OUTPUT"
 
+      - name: Install locked packages
+        # Exactly the versions in package-lock.json (with integrity hashes), no install
+        # scripts, and no tokens in this step's environment.
+        run: npm ci --ignore-scripts --omit=dev
+
       - name: Copy every file from both stores
+        id: copy
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           BLOB_PRIVATE_READ_WRITE_TOKEN: ${{ secrets.BLOB_PRIVATE_READ_WRITE_TOKEN }}
         run: |
-          set -euo pipefail
           umask 077
-          # Only the one package the script needs, at the version the app is locked to.
-          npm install --no-save --no-package-lock --ignore-scripts @vercel/blob@2.8.2
+          set +e
           node scripts/backup-blobs.mjs blob-backup
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # Exit 3 = no store token is set, so nothing was copied and there is nothing to keep.
+          if [ "$code" = 3 ]; then echo "keep=no" >> "$GITHUB_OUTPUT"; else echo "keep=yes" >> "$GITHUB_OUTPUT"; fi
+          exit 0
 
-      - name: Encrypt
+      - name: Encrypt and check it decrypts
+        if: steps.copy.outputs.keep == 'yes'
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           umask 077
-          tar -czf - -C blob-backup . \
-            | openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE \
-                -out "greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc"
-          rm -rf blob-backup
-          echo "Files backup size: $(du -sh greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc | cut -f1)"
+          [ "${#BACKUP_PASSPHRASE}" -ge 20 ] || { echo "::error::BACKUP_PASSPHRASE is missing or too short; nothing was uploaded."; exit 1; }
+          out="greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc"
+          tar -czf files.tar.gz -C blob-backup .
+          openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in files.tar.gz -out "$out"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$out" | cmp - files.tar.gz
+          echo "Files backup size: $(du -sh "$out" | cut -f1)"
 
       - name: Upload artifact
+        if: steps.copy.outputs.keep == 'yes'
         uses: actions/upload-artifact@v7
         with:
           name: files-backup-${{ steps.date.outputs.STAMP }}
           path: greenreserve-files-${{ steps.date.outputs.STAMP }}.tar.gz.enc
           retention-days: 90
           if-no-files-found: error
+
+      - name: Remove the unencrypted copy
+        if: always()
+        run: rm -rf blob-backup files.tar.gz
+
+      - name: Fail if any file was missed
+        # Last on purpose: whatever was copied is already kept. A missed file or a store
+        # with no token still turns the run red, so the Admin System page never shows the
+        # backup as done while the files are not backed up.
+        if: steps.copy.outputs.code != '0'
+        run: |
+          echo "::error::The files backup is incomplete (see the copy step). Whatever could be copied was kept."
+          exit 1

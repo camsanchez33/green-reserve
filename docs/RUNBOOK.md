@@ -24,8 +24,10 @@ This document contains NO secret values — only where to find them.
 | `TWILIO_AUTH_TOKEN` | Vercel env (prod) | Twilio API token | Same |
 | `TWILIO_FROM_NUMBER` | Vercel env (prod) | SMS from-number | Same |
 | `CRON_SECRET` | Vercel env (prod) | Authenticates Vercel cron requests to /api/cron/* | Generate: `openssl rand -hex 32` |
-| `BACKUP_DATABASE_URL` | GitHub Actions secret | Neon direct URL for pg_dump backup | Neon console (use DIRECT_URL value) |
-| `BACKUP_PASSPHRASE` | Password manager | Encrypts pg_dump artifacts | Your choice — store in password manager |
+| `DATABASE_URL` (GitHub secret) | GitHub Actions secret | Neon direct URL for pg_dump backup | Neon console (use DIRECT_URL value) |
+| `BLOB_READ_WRITE_TOKEN` | GitHub Actions secret | Daily copy of the public file store (photos) | Vercel → Settings → Environment Variables (same value) |
+| `BLOB_PRIVATE_READ_WRITE_TOKEN` | GitHub Actions secret | Daily copy of the private file store (agreement PDFs, documents) | Same |
+| `BACKUP_PASSPHRASE` | Password manager + GitHub Actions secret | Encrypts the database and files backups (at least 20 characters, or the run refuses) | Your choice — store in password manager |
 | `SENTRY_DSN` | Vercel env (prod) | Server-side Sentry error reporting | sentry.io → project → Client Keys (DSN) |
 | `NEXT_PUBLIC_SENTRY_DSN` | Vercel env (prod) | Client-side Sentry error reporting | Same DSN as SENTRY_DSN |
 | `SENTRY_ORG` | Vercel env (prod) | Sentry org slug for source map uploads | sentry.io → Settings → Organization |
