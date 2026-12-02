@@ -106,6 +106,10 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
      your Range settings."
    - The Join online and Residents-copy follow-ups are under Small follow-ups (GOLFER-SIGNIN-RETIRED).
 
+11. **Event setup, simpler — APPROVED** (Cam 2026-12-02). Mockup `lanes/dashboard/events-setup-mockup.html`; the steps
+    and what Build adds first are in `lanes/build.md` → "Event setup, simpler". It replaces the setup part of item 3
+    (terms dropdowns, the included list, the roster radio); the Events list and the event page stay as built.
+
 ## Small follow-ups (do with the next PR that touches the file)
 - **Join online is gone (GOLFER-SIGNIN-RETIRED, Cam via Build 2026-11-18; golfers buy memberships from the course, which adds them).** Golfers can no longer join online, so: remove the "Join online" / "Ask to join" tiles and their hint ("Golfers pay online and are members as soon as it's paid") from `src/components/dashboard/members/MembershipSetup.tsx` and default a new membership to `joinOnline: 'off'`; remove the "Joining" row on `src/app/dashboard/members/page.tsx`. `MembershipTier.joinOnline` stays in the schema. Build then makes `/api/operator/tiers` store `'off'` and drops the dead `joinTier` / `joinableTiers` / `myMembership` helpers in `src/lib/membership-join.ts`.
 - **Residents card copy (GOLFER-SIGNIN-RETIRED).** "a golfer signed in with a listed email books at the resident rate" is now true only for a golfer signed in to the course as a member; a resident who isn't a member gets the rate at the counter until the "Log in" build.
