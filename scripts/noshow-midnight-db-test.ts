@@ -201,8 +201,15 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
 
   // ── 3. Never retroactive: the real floor ──
   const beforeFloor = await book(yesterday);
-  ok('with the real floor (Dec 1 2026) a tee date before it is never marked', !(await dueDayEndNoShows(new Date())).includes(beforeFloor.id) && (await dueDayEndNoShows(new Date(), { from: FROM })).includes(beforeFloor.id));
-  ok('…nor listed in the heads-up', !(await dayEndChargeList(course.id, yesterday)).some(g => g.bookingId === beforeFloor.id));
+  // The floor is checked with a floor of today (so yesterday is before it): the real floor (Dec 1 2026) is now in the
+  // past, so a recent tee date can no longer sit before it. The default floor is pinned to NO_SHOW_DAY_END_FROM below.
+  ok('a tee date before the floor is never marked', !(await dueDayEndNoShows(new Date(), { from: today })).includes(beforeFloor.id) && (await dueDayEndNoShows(new Date(), { from: FROM })).includes(beforeFloor.id));
+  ok('…nor listed in the heads-up', !(await dayEndChargeList(course.id, yesterday, { from: today })).some(g => g.bookingId === beforeFloor.id) && (await dayEndChargeList(course.id, yesterday, { from: FROM })).some(g => g.bookingId === beforeFloor.id));
+  if (yesterday < NO_SHOW_DAY_END_FROM) ok('with the real floor a tee date before it is never marked', !(await dueDayEndNoShows(new Date())).includes(beforeFloor.id));
+  {
+    const src = readFileSync('src/lib/no-show-fee.ts', 'utf8');
+    ok('both day-end lists default to the real floor (NO_SHOW_DAY_END_FROM)', src.includes('dayEndDates(now, opts.from ?? NO_SHOW_DAY_END_FROM)') && src.includes('date >= (opts.from ?? NO_SHOW_DAY_END_FROM)'));
+  }
   await prisma.booking.update({ where: { id: beforeFloor.id }, data: { status: 'cancelled', cancelledAt: new Date() } });
 
   // ── 4. Never marked ──
