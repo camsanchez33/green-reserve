@@ -226,7 +226,7 @@ select option{background:var(--card);color:var(--ink)}
 /* the setup pop-up */
 .pop.ev{max-width:580px;gap:18px}
 .stepl{font-size:13.5px;color:var(--muted);margin-top:-8px}.stepl b{color:var(--ink);font-weight:600;margin-left:8px}
-.sbar4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:-8px}.sbar4 i{height:3px;border-radius:2px;background:var(--line-strong)}.sbar4 i.on{background:var(--ink)}
+.sbar4{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:-8px}.sbar4 i{height:3px;border-radius:2px;background:var(--line-strong)}.sbar4 i.on{background:var(--ink)}
 .sec{display:flex;flex-direction:column;gap:12px;padding-top:18px;border-top:1px solid var(--line)}
 .sec:first-of-type{border-top:0;padding-top:0}
 .sec>h4{margin:0;font:600 20px/1.2 var(--serif)}
@@ -322,12 +322,12 @@ const S={look:'dark',more:false,events:[
  {d:'Dec 27',w:'Sun',n:'Community Charity Outing',s:'Outing · 18-hole shotgun at 9:00 AM',p:'0 of 80',m:'$7,600',st:'Set up'}],
  includes:['Cart','Range balls','Food','Drinks','Prizes','Gift bag']};
 ROOT.S=S;
-const STEPS=['What it is','Tee sheet','Payments','Players'];
+const STEPS=['What it is','Tee sheet','Payments','Players','Terms'];
 const KINDS=[['outing','Outing','A company, charity or club day.'],['tournament','Tournament','Players enter and play for a result.'],['league','League','A regular group taking a block of times.'],['other','Your own','Anything else that needs the course held.']];
 /* each kind starts with its usual answers; the steps are the same for every kind, with one or two extra questions where a kind needs them */
 const DEF={outing:{format:'shotgun',who:'organizer',get:'organizer'},tournament:{format:'shotgun',who:'players',get:'signup'},league:{format:'tee',who:'players',get:'signup',repeat:'Every week'},other:{}};
 const blank=k=>({step:0,tried:false,done:false,kind:k,name:'',fmt:'Scramble',format:'shotgun',date:'2026-12-19',start:'08:00',holes:'18 holes',players:'',groups:'',holdTo:'',repeat:'Does not repeat',lastWeek:'',share:'whole',front:true,back:true,keep:[],
- pay:'no',who:'organizer',price:'',oName:'',oEmail:'',get:'organizer',list:'',file:false,groupsBy:'Fill the groups as players come in',qs:[],q:null,sent:{},...DEF[k]});
+ pay:'no',who:'organizer',price:'',oName:'',oEmail:'',get:'organizer',list:'',file:false,groupsBy:'Fill the groups as players come in',qs:[],q:null,sent:{},rf:'7',rfAfter:'No refund',noshow:'No refund',rain:'A rain date',rainDate:'2026-12-20',decideBy:'06:30',stopHoles:'9',cc:'A full refund',own:'',...DEF[k]});
 const mins=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
 const tOf=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const P=d=>+d.players||0;
@@ -355,17 +355,32 @@ const num=(label,p,o={})=>fld(label,p,{mode:'numeric',...o});
 const orgFields=d=>`<div class="g2">${fld('Organizer’s name','P.oName',{id:'ev-oname'})}${fld('Organizer’s email','P.oEmail',{type:'email',id:'ev-oemail'})}</div>`;
 /* what saving makes: the tee times held, and the links the course hands out */
 function links(d){const L=[],s=slug(d),payOn=d.pay==='yes',org=d.who==='organizer';
-  if(d.get==='signup')L.push({k:'signup',t:'Sign-up link',u:`greenreserve.app/e/${s}`,n:payOn&&!org?`Players sign up and pay ${usd(numv(d.price))} each. They go onto the tee sheet in groups as they come in.`:'Players sign up and go onto the tee sheet in groups as they come in.',to:''});
-  if(d.get==='organizer')L.push({k:'org',t:'Organizer’s link',u:`greenreserve.app/e/${s}/organizer`,n:payOn&&org?`${d.oName.trim()} pays the ${usd(total(d))} bill and fills in the players in one place.`:`${d.oName.trim()} fills in the players in one place.`,to:d.oEmail});
-  if(payOn&&org&&d.get!=='organizer')L.push({k:'bill',t:'Pay link for the organizer',u:`greenreserve.app/pay/${s}`,n:`One bill of ${usd(total(d))} for ${d.oName.trim()}.`,to:d.oEmail});
-  if(payOn&&!org&&d.get!=='signup')L.push({k:'pay',t:'Pay link for the players',u:`greenreserve.app/pay/${s}`,n:`Each player pays ${usd(numv(d.price))}. Email it to your players yourself.`,to:''});
+  if(d.get==='signup')L.push({k:'signup',t:'Sign-up link',u:`greenreserve.app/e/${s}`,n:payOn&&!org?`Players agree to your terms, sign up and pay ${usd(numv(d.price))} each. They go onto the tee sheet in groups as they come in.`:'Players agree to your terms and sign up. They go onto the tee sheet in groups as they come in.',to:''});
+  if(d.get==='organizer')L.push({k:'org',t:'Organizer’s link',u:`greenreserve.app/e/${s}/organizer`,n:payOn&&org?`${d.oName.trim()} agrees to your terms, pays the ${usd(total(d))} bill and fills in the players in one place.`:`${d.oName.trim()} fills in the players in one place.`,to:d.oEmail});
+  if(payOn&&org&&d.get!=='organizer')L.push({k:'bill',t:'Pay link for the organizer',u:`greenreserve.app/pay/${s}`,n:`${d.oName.trim()} agrees to your terms and pays one bill of ${usd(total(d))}.`,to:d.oEmail});
+  if(payOn&&!org&&d.get!=='signup')L.push({k:'pay',t:'Pay link for the players',u:`greenreserve.app/pay/${s}`,n:`Each player agrees to your terms and pays ${usd(numv(d.price))}. Email it to your players yourself.`,to:''});
   return L}
+const longDay=x=>x?new Date(x+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}):'a date we set';
+function termLines(d){const L=[],payOn=d.pay==='yes',org=d.who==='organizer';
+  if(payOn){L.push(`Cancel ${d.rf||0} days or more before the event for a full refund.`);L.push(`Cancel after that: ${d.rfAfter.toLowerCase()}.`);if(!org)L.push(`If you don’t show: ${d.noshow.toLowerCase()}.`)}
+  L.push(d.rain==='Played rain or shine'?'The event is played rain or shine.':`We decide on the weather by ${t12(d.decideBy||'06:30')} on the day.`);
+  if(d.rain==='A rain date')L.push(`If it is rained out, it moves to ${longDay(d.rainDate)}.${payOn?' If you can’t make that day, you get a full refund.':''}`);
+  if(d.rain==='A full refund')L.push(payOn?'If it is rained out, you get a full refund.':'If it is rained out, it is called off.');
+  if(d.rain==='A rain check for each player')L.push('If it is rained out, each player gets a rain check for another round.');
+  if(d.rain!=='Played rain or shine')L.push(`If play stops after it starts, anyone who has played fewer than ${d.stopHoles||9} holes gets a rain check.`);
+  L.push(payOn?`If the course has to cancel for any other reason: ${d.cc.toLowerCase()}.`:'If the course has to cancel, every player is told.');
+  if(d.own.trim())L.push(d.own.trim());return L}
+function termsStep(d){const payOn=d.pay==='yes',org=d.who==='organizer';
+  return (payOn?sec('Refunds',`<div class="trow">${num(org?'Full refund if the organizer cancels this many days before, or more':'Full refund if a player cancels this many days before, or more','P.rf',{id:'ev-rf'})}${sel('After that','P.rfAfter',org?['No refund','Half is refunded','It moves to a new date']:['No refund','Credit toward another round','Refund if the spot is filled'])}</div>${org?'':`<div class="trow">${sel('If a player doesn’t show','P.noshow',['No refund','Credit toward another round'])}<span></span></div>`}`):'')
+   +sec('Rain and weather',`<div class="trow">${sel('If it is rained out','P.rain',['A rain date','A full refund','A rain check for each player','Played rain or shine'])}${d.rain==='A rain date'?fld('Rain date','P.rainDate',{type:'date',id:'ev-raindate'}):'<span></span>'}</div>${d.rain!=='Played rain or shine'?`<div class="trow">${fld('We decide on the weather by','P.decideBy',{type:'time',id:'ev-decide'})}${num('Rain check if play stops before this many holes','P.stopHoles',{id:'ev-stop'})}</div>`:''}`)
+   +(payOn?sec('If the course cancels',`<div class="trow">${sel('What they get','P.cc',['A full refund','A new date or a full refund'])}<span></span></div>`):'')
+   +sec(d.get==='list'&&!payOn?'What you tell players':org&&d.get==='organizer'?'What the organizer agrees to':'What players agree to',`<div class="readsb" id="reads">${termLines(d).map(l=>`<span>${esc(l)}</span>`).join('')}</div>${area('Your own note, added under these','P.own',2)}`)}
 function doneBody(d){const h=hold(d),dt=new Date(d.date+'T12:00:00'),n=listNames(d).length,L=links(d);
   return `<button class="icb q x" data-a="evclose" aria-label="Close">${ic('x',18)}</button>`+sec('On your tee sheet',`<div class="tot"><div class="kv"><span>${dt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span><span class="ok w6">Held</span></div><div class="kv"><span>${t12(tOf(h.from))}–${t12(tOf(h.to))}</span><span class="num">${h.n} tee times</span></div><div class="kv"><span>${d.format==='shotgun'?'Shotgun at '+t12(d.start):'Tee times from '+t12(d.start)}</span><span class="num">${groupsOf(d)} groups of 4</span></div>${d.get==='list'?`<div class="kv"><span>Players from your list</span><span class="num">${d.file?P(d):n} placed in groups</span></div>`:''}</div>`)
    +(L.length?sec(L.length>1?'Your links':'Your link',L.map(l=>`<div class="item on"><div class="swl">${l.t}<span class="${d.sent[l.k]?'ok w6':'muted'}" style="font-size:13px">${d.sent[l.k]||''}</span></div><p class="num" id="u-${l.k}" style="font-size:14px;user-select:all;overflow-wrap:anywhere">${l.u}</p><p class="soft" style="font-size:13px">${esc(l.n)}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" data-a="copy" data-v="${l.k}">Copy link</button>${l.to?`<button class="ghost" data-a="send" data-v="${l.k}">Email it to ${esc(l.to)}</button>`:''}</div></div>`).join('')):'')
    +(d.pay==='no'?`<p class="hold">No payments are set up for this event.</p>`:'')}
 function body(){const d=POP.d,e=errs(d);if(d.done)return doneBody(d);
-  const head=`<button class="icb q x" data-a="popx" aria-label="Close">${ic('x',18)}</button><p class="stepl">Step ${d.step+1} of 4<b>${STEPS[d.step]}</b></p><div class="sbar4">${STEPS.map((_,i)=>`<i class="${i<=d.step?'on':''}"></i>`).join('')}</div>`;
+  const head=`<button class="icb q x" data-a="popx" aria-label="Close">${ic('x',18)}</button><p class="stepl">Step ${d.step+1} of 5<b>${STEPS[d.step]}</b></p><div class="sbar4">${STEPS.map((_,i)=>`<i class="${i<=d.step?'on':''}"></i>`).join('')}</div>`;
   if(d.step===0)return head+sec('What kind of event?',`<div class="rc2" role="radiogroup">${KINDS.map(k=>`<button class="rc" role="radio" aria-checked="${d.kind===k[0]}" data-a="kind" data-v="${k[0]}"><i></i><span><b>${k[1]}</b><small>${k[2]}</small></span></button>`).join('')}</div>`)
    +sec('Name',fld('Event name','P.name',{id:'ev-name'})+msg(e,'name'))
    +(d.kind==='tournament'?sec('Format',sel('How they play','P.fmt',['Scramble','Best ball','Stroke play','Stableford','Match play'])):'')
@@ -380,6 +395,7 @@ function body(){const d=POP.d,e=errs(d);if(d.done)return doneBody(d);
    +(d.pay==='yes'?sec('Who pays?',two('P.who',[['organizer','One organizer','One bill for the whole event.'],['players','Players pay separately','Each player pays their own.']])
       +`<div class="g2">${mny('Price per player','P.price',{id:'ev-price'})}<span></span></div>${msg(e,'price')}<button class="lnk" style="align-self:flex-start" data-a="rate">Use your weekend green fee with a cart · $79</button><p class="hold num" id="totline">${totLine(d)}</p>`)
      +(d.who==='organizer'?sec('The organizer',orgFields(d)+msg(e,'org')):''):'');
+  if(d.step===4)return head+termsStep(d);
   const payOn=d.pay==='yes',org=payOn&&d.who==='organizer';
   return head+sec('How do the players get on the tee sheet?',col('P.get',[['signup','Sign-ups on GreenReserve',payOn&&!org?'We make a sign-up link. Players add themselves and pay there.':'We make a sign-up link. Players add themselves.'],['organizer','The organizer fills them in',org?'We send the organizer one link to pay and enter the players.':'We send the organizer a link to enter the players.'],['list','You have a list','Attach or paste it and we make the groups and tee times.']]))
    +(d.get==='organizer'&&!org?sec('The organizer',orgFields(d)+msg(e,'org')):d.get==='organizer'?msg(e,'org'):'')
@@ -388,13 +404,13 @@ function body(){const d=POP.d,e=errs(d);if(d.done)return doneBody(d);
       ${d.q?`<div class="readsb">${fld('Question','P.q.t',{id:'ev-q'})}<div class="g2" style="align-items:end">${sel('Answer type','P.q.type',['Short answer','Yes or no','A number','Pick one'])}<div class="swl" style="min-height:44px">Required${sw('P.q.req','Required')}</div></div><div style="display:flex;gap:12px;align-items:center"><button class="lnk" data-a="cancelq">Cancel</button><span style="flex:1"></span><button class="ghost" data-a="saveq">Add question</button></div></div>`:`<button class="lnk" style="align-self:flex-start" data-a="addq">Add a question</button>`}`):'')
    +sec('Groups',sel('How the groups are made','P.groupsBy',['Fill the groups as players come in','Keep people who signed up together in one group','I’ll arrange them myself']))}
 function setupPop(kind){openPop({title:'Set up an event',size:'ev',sticky:true,d:blank(kind||'outing'),body,
-  foot:()=>{const d=POP.d;if(d.done)return `<span class="sp"></span><button class="btn" data-a="evclose">Done</button>`;return `${d.step?`<button class="arrow" data-a="evback" aria-label="Back">${ic('arrowl',18)}</button>`:''}<span class="sp"></span><button class="btn" id="evnext" data-a="evnext">${d.step<3?'Continue':'Save event'}</button>`}})}
+  foot:()=>{const d=POP.d;if(d.done)return `<span class="sp"></span><button class="btn" data-a="evclose">Done</button>`;return `${d.step?`<button class="arrow" data-a="evback" aria-label="Back">${ic('arrowl',18)}</button>`:''}<span class="sp"></span><button class="btn" id="evnext" data-a="evnext">${d.step<4?'Continue':'Save event'}</button>`}})}
 ACT.setup=d=>setupPop(d.v);
 ACT.kind=d=>{Object.assign(POP.d,{kind:d.v},DEF[d.v]);renderPop()};
 ACT.evback=()=>{POP.d.step--;POP.d.tried=false;renderPop();$('.pop').scrollTop=0;$('#scrim').scrollTop=0};
 ACT.evnext=(x,el)=>{const d=POP.d;if(Object.keys(errs(d)).length){d.tried=true;renderPop();return}
   if(d.step===2&&d.pay==='yes'){if(d.who==='players'&&d.get==='organizer')d.get='signup'}
-  if(d.step<3){d.step++;d.tried=false;renderPop();$('.pop').scrollTop=0;$('#scrim').scrollTop=0;return}
+  if(d.step<4){d.step++;d.tried=false;renderPop();$('.pop').scrollTop=0;$('#scrim').scrollTop=0;return}
   const dt=new Date(d.date+'T12:00:00'),k=KINDS.find(z=>z[0]===d.kind)[1],placed=d.get==='list'?(d.file?P(d):listNames(d).length):0;
   S.events.push({d:dt.toLocaleDateString('en-US',{month:'short',day:'numeric'}),w:dt.toLocaleDateString('en-US',{weekday:'short'}),n:d.name.trim(),s:`${k==='Your own'?'Event':k} · ${d.format==='shotgun'?d.holes.replace(' holes','-hole')+' shotgun at':'tee times from'} ${t12(d.start)}`,p:`${placed} of ${d.players}`,m:d.pay==='yes'?usd(total(d),0):'—',st:'Set up',sort:d.date});
   el.innerHTML=`<span class="pop">${ic('check',16,3)}</span>Saved`;el.disabled=true;setTimeout(()=>{d.done=true;POP.title=esc(d.name.trim())+' is set up';renderPop();render();$('.pop').scrollTop=0;$('#scrim').scrollTop=0},450)};
@@ -409,7 +425,7 @@ ACT.saveq=()=>{const q=POP.d.q;if(q.t.trim().length<2)return;POP.d.qs.push({...q
 ACT.rmq=d=>{POP.d.qs.splice(+d.v,1);renderPop()};
 function onInput(el){if(!POP)return;const d=POP.d,m=el.dataset.m||'';
   if(['P.start','P.players','P.groups','P.holdTo','P.date','P.lastWeek'].includes(m)){const l=$('#holdline');if(l)l.innerHTML=holdLine(d);const g=$('#ev-groups');if(g&&m==='P.players'&&d.groups==='')g.value=groupsOf(d)||'';const h=$('#ev-holdto'),hh=hold(d);if(h&&hh&&m!=='P.holdTo'&&!d.holdTo)h.value=tOf(hh.to)}
-  const t=$('#totline');if(t)t.innerHTML=totLine(d);
+  const t=$('#totline');if(t)t.innerHTML=totLine(d);const r=$('#reads');if(r)r.innerHTML=termLines(d).map(l=>`<span>${esc(l)}</span>`).join('');
   if(d.tried){const live=Object.values(errs(d));document.querySelectorAll('.pop .err').forEach(x=>{x.hidden=!live.includes(x.textContent)})}}
 /* the real Events page behind the pop-up */
 ACT.more=()=>{S.more=!S.more;render()};ACT.noop=()=>{};
