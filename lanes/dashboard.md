@@ -106,8 +106,11 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
      your Range settings."
    - The Join online and Residents-copy follow-ups are under Small follow-ups (GOLFER-SIGNIN-RETIRED).
 
+11. **Event setup, simpler — APPROVED** (Cam 2026-12-02). Mockup `lanes/dashboard/events-setup-mockup.html`; the steps
+    and what Build adds first are in `lanes/build.md` → "Event setup, simpler". It replaces the setup part of item 3
+    (terms dropdowns, the included list, the roster radio); the Events list and the event page stay as built.
 
-10. **Course onboarding and counter mode — APPROVED** (Cam 2026-12-02). Mockups `lanes/dashboard/onboarding-mockup.html`
+12. **Course onboarding and counter mode — APPROVED** (Cam 2026-12-02). Mockups `lanes/dashboard/onboarding-mockup.html`
     and `lanes/dashboard/counter-mockup.html`; the decisions and what Build adds first are in `lanes/build.md` →
     "Course onboarding and counter mode". Build's data comes first; the rail tab "Pro shop" is renamed "Register"
     and "drawer" becomes "register" on every dashboard page.
