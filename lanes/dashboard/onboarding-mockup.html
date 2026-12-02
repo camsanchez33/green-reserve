@@ -1,0 +1,680 @@
+<title>Course onboarding</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&family=Libre+Franklin:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+<!-- Full remake of the earlier mockup at this link, at Cam's request (2026-12-02): rebuilt on the real GreenReserve pages. -->
+<style>
+/* LAYOUT the real GreenReserve dashboard shell: a 48px dark ribbon, a 232px rail, the page beside it. Mockup controls sit in a dashed strip above, outside the product.
+   Tokens are the product's own (globals.css, UI-KIT-4): Charcoal by default, Light as the switch. */
+:root{
+  --page:#141414;--paper:#1C1C1C;--card:#262626;--card2:#2D2D2D;
+  --ink:#EDEDED;--soft:#C3C3C3;--muted:#919191;
+  --line:rgb(255 255 255 / .09);--line-soft:rgb(255 255 255 / .06);--line-strong:#464646;
+  --ok:#7BD9A4;--warn:#F2C46B;--bad:#FF9A8A;--rain:#8EC5FF;
+  --paid-fill:#24402F;--owes-fill:#4A3A1A;--bad-fill:#4F2A23;
+  --field:rgb(255 255 255 / .07);--field-h:rgb(255 255 255 / .10);--sel:rgb(255 255 255 / .10);--well:rgb(255 255 255 / .05);
+  --brand:#346B4F;--focus:#5FB88A;--wm:#F3EEDF;--wm-green:#4CC183;
+  --track:rgb(255 255 255 / .22);--knob-off:#D6D6D6;--on:#EDEDED;--knob:#141414;
+  --scrim:rgb(0 0 0 / .55);--glass:rgb(38 38 38 / .92);--raise:0 8px 22px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .07);
+  --btn-ink:#141414;--stripe:#635BFF;
+  --serif:"EB Garamond",Georgia,serif;--sans:"Libre Franklin","Helvetica Neue",Arial,sans-serif;
+  --gl:max(16px,env(safe-area-inset-left,0px));--gr:max(16px,env(safe-area-inset-right,0px));
+  color-scheme:dark}
+:root.light{
+  --page:#F2F2F2;--paper:#F7F7F7;--card:#FFFFFF;--card2:#FFFFFF;
+  --ink:#161616;--soft:#444444;--muted:#6B6B6B;
+  --line:#E2E2E2;--line-soft:#EAEAEA;--line-strong:#CFCFCF;
+  --ok:#1F6B43;--warn:#8A520F;--bad:#A3452F;--rain:#2D6FB0;
+  --paid-fill:rgb(34 104 63 / .12);--owes-fill:rgb(138 83 9 / .12);--bad-fill:rgb(169 58 36 / .12);
+  --field:#EDEDED;--field-h:#E6E6E6;--sel:#E9E9E9;--well:#F7F7F7;
+  --focus:#346B4F;--wm:#173B2A;--wm-green:#346B4F;
+  --track:#CFCFCF;--knob-off:#FFFFFF;--on:#161616;--knob:#FFFFFF;
+  --scrim:rgb(20 24 22 / .38);--glass:rgb(255 255 255 / .96);--raise:0 8px 22px rgb(0 0 0 / .10), 0 0 0 1px #DCDCDC;
+  --btn-ink:#FFFFFF;
+  color-scheme:light}
+:root.admin{--page:#0E1512;--paper:#121B17;--card:#17221D;--card2:#1B2822;--line:rgb(255 255 255 / .09);--scrim:rgb(4 12 9 / .6);--sel:rgb(255 255 255 / .09);--field:rgb(255 255 255 / .07)}
+*,*::before,*::after{box-sizing:border-box}
+*{min-width:0}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent;background:none;border:0;padding:0;text-align:inherit}
+p,h1,h2,h3{margin:0}
+ul{margin:0;padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.num,table{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+svg.ic{flex:none;display:block}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.muted{color:var(--muted)}.soft{color:var(--soft)}
+.w6{font-weight:600}
+
+/* mockup controls: outside the product */
+.mock{border-bottom:1px dashed var(--line-strong);background:var(--page);padding:8px var(--gr) 8px var(--gl);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:12.5px;color:var(--muted)}
+.mock>b{font-weight:600;color:var(--soft)}
+.mock label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mock .mseg{display:flex;flex-wrap:wrap;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}
+.mock .mseg button{padding:6px 10px;min-height:32px;color:var(--muted);font-weight:500}
+.mock .mseg button[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600}
+.mock .mck{display:flex;gap:6px;align-items:center;min-height:32px}
+.mock input[type=checkbox]{accent-color:var(--brand);width:15px;height:15px}
+.mock .push{margin-left:auto}
+.mlink{color:var(--soft);text-decoration:underline;text-underline-offset:3px;text-decoration-style:dashed;font-size:12.5px}
+.mnote{border:1px dashed var(--line-strong);border-radius:10px;padding:12px 14px;color:var(--muted);font-size:13px;max-width:560px}
+
+/* shell */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);grid-template-rows:48px minmax(0,1fr);min-height:100svh}
+.band{grid-column:1/-1;background:#1E1E1E;box-shadow:0 1px 0 rgb(255 255 255 / .08);display:flex;align-items:center;position:sticky;top:0;z-index:20;color:#F2F2F2}
+.band-id{width:232px;flex:none;padding-left:16px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.band-id span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logo{width:24px;height:24px;border-radius:6px;flex:none;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700;background:#24513B}
+.band .bsearch{margin-left:24px;width:min(420px,calc(100% - 48px));height:38px;border-radius:8px;background:rgb(255 255 255 / .07);display:flex;align-items:center;gap:8px;padding:0 12px;color:#B0B0B0}
+.band .bsearch input{flex:1;background:none;border:0;outline:0;color:#F2F2F2}
+.band .bsearch kbd{font:12px var(--sans);color:#B0B0B0}
+.railc{background:var(--card);box-shadow:1px 0 0 var(--line);z-index:10}
+.rail{padding:12px 12px 16px;display:flex;flex-direction:column;gap:16px;position:sticky;top:48px;height:calc(100svh - 48px - var(--mh,0px));min-height:420px;overflow-y:auto}
+.rail nav{display:flex;flex-direction:column;gap:18px}
+.rg{display:flex;flex-direction:column;gap:1px}
+.rgl{padding:0 10px 6px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.tab{display:flex;align-items:center;gap:10px;min-height:40px;padding:7px 10px;border-radius:8px;color:var(--soft);font-weight:500;font-size:14px;width:100%;transition:background-color .12s}
+.tab svg{opacity:.8}
+.tab:hover{background:color-mix(in srgb,var(--sel) 60%,transparent);color:var(--ink)}
+.tab[aria-current]{background:var(--sel);color:var(--ink)}
+.tab[aria-current] svg{opacity:1}
+.tab .cnt{margin-left:auto;font-size:12px;font-weight:600;color:var(--warn)}
+.rfoot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:1px;font-size:13.5px}
+.looksw{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:6px;background:var(--paper);border:1px solid var(--line);margin:8px 4px 0}
+.looksw button{border-radius:5px;padding:6px 0;font-size:12.5px;font-weight:500;color:var(--muted);text-align:center}
+.looksw button[aria-pressed=true]{background:var(--card2);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.pow{display:flex;align-items:center;gap:6px;padding:8px 10px 0;font-size:12px;color:var(--muted);white-space:nowrap}
+.wm{font-family:"Young Serif",Georgia,serif;letter-spacing:-.01em;color:var(--wm);font-size:14px}
+.main{padding:28px 24px 96px;display:flex;flex-direction:column;gap:16px;position:relative}
+h1.pt{font:600 34px/1 var(--serif);color:var(--ink)}
+.card{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line)}
+.ch{font:600 20px/1.2 var(--serif)}
+/* phone shell */
+.mhead,.mbar,.more{display:none}
+@media(max-width:767px){
+  .app{display:block;min-height:0}
+  .band,.railc{display:none}
+  .mhead{display:flex;align-items:center;gap:12px;background:var(--card);border-bottom:1px solid var(--line);padding:10px var(--gr) 10px var(--gl)}
+  .mhead .nm{font:600 14px/1.3 var(--serif)}
+  .mhead .pw{font-size:11.5px;color:var(--muted);display:flex;gap:5px;align-items:center}
+  .mhead .wm{font-size:12.5px}
+  .mbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .mbar button{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10.5px;font-weight:500;color:var(--muted);position:relative}
+  .mbar button[aria-current]{color:var(--ink);font-weight:600}
+  .mbar button[aria-current]::before{content:"";position:absolute;top:0;left:30%;right:30%;height:2px;border-radius:2px;background:#24513B}
+  .more{display:block;position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--card);border-top:1px solid var(--line)}
+  .more button.mi{display:flex;justify-content:space-between;width:100%;padding:14px 20px;border-bottom:1px solid var(--line-soft);font-size:14px}
+  .more button.mi[aria-current]{font-weight:600}
+  .main{padding:20px var(--gr) 110px var(--gl)}
+  h1.pt{font-size:30px}
+}
+
+/* tabs */
+.tabs{display:inline-flex;max-width:100%;overflow-x:auto;white-space:nowrap;gap:4px;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs button{flex:none;height:40px;padding:0 16px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--focus)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 14px;border-radius:10px;background:var(--brand);color:#fff;font-size:13px;font-weight:600;box-shadow:inset 0 1px 0 rgb(255 255 255 / .18),inset 0 -2px 0 rgb(0 0 0 / .18);transition:filter .12s,transform .12s}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:scale(.985)}
+.btn[disabled]{opacity:.4;cursor:default;filter:none}
+.btn.big{min-height:54px;font-size:16px;width:100%}
+.btn.md{min-height:44px;font-size:14px;padding:0 18px}
+.btn.stripe{background:var(--stripe)}
+.btn.red{background:#A3452F}
+.btn .pop{animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
+.ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 14px;border-radius:8px;border:1px solid var(--line-strong);font-size:13px;font-weight:600;color:var(--ink)}
+.ghost:hover{background:var(--field)}
+.lnk{font-size:13px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.lnk:hover{text-decoration-color:var(--ink)}
+.lnk.bad{color:var(--bad);text-decoration-color:var(--bad)}
+.icb{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;color:var(--ink)}
+.icb:hover{background:var(--field)}
+.icb.q{color:var(--muted)}
+.arrow{width:44px;height:44px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line-strong);color:var(--ink)}
+.arrow:hover{background:var(--field)}
+
+/* fields */
+.fl{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)}
+.in,select.in,textarea.in{width:100%;min-height:44px;background:var(--field);border:1px solid transparent;border-radius:8px;padding:10px 12px;font-size:14px;color:var(--ink);outline:0;transition:border-color .12s}
+.in:hover{background:var(--field-h)}
+.in:focus{border-color:var(--focus)}
+textarea.in{line-height:1.45;resize:vertical}
+.money{display:flex;align-items:center;gap:6px;background:var(--field);border:1px solid transparent;border-radius:8px;padding:0 12px;min-height:44px;color:var(--muted)}
+.money:focus-within{border-color:var(--focus)}
+.money input{flex:1;width:100%;background:none;border:0;outline:0;color:var(--ink);font-size:14px;padding:10px 0}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sw{width:40px;height:24px;border-radius:8px;background:var(--track);position:relative;flex:none;transition:background-color .12s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:6px;background:var(--knob-off);transition:transform .12s}
+.sw[aria-checked=true]{background:var(--on)}
+.sw[aria-checked=true]::after{transform:translateX(16px);background:var(--knob)}
+.swl{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;font-weight:500}
+.rc{display:flex;align-items:flex-start;gap:12px;width:100%;padding:11px 12px;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--well)}
+.rc>i{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--muted);flex:none;margin-top:1px}
+.rc b{display:block;font-weight:600;font-size:14px}
+.rc small{display:block;font-size:13px;color:var(--soft);margin-top:2px}
+.rc[aria-checked=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.rc[aria-checked=true]>i{border:5px solid var(--ink)}
+.rcs{display:flex;flex-direction:column;gap:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--well);font-weight:600;font-size:13.5px;min-height:46px}
+.tile small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.tile[aria-checked=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--well);border:1px solid var(--line)}
+.seg button{padding:0 12px;min-height:32px;border-radius:8px;font-size:12.5px;color:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--card2);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
+.ck{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--ink);cursor:pointer}
+.ck input{width:17px;height:17px;margin:1px 0 0;accent-color:var(--brand);flex:none}
+.ck.off{color:var(--muted);cursor:default}
+.stp{display:inline-flex;align-items:center;border:1px solid var(--line-strong);border-radius:8px}
+.stp button{width:32px;height:32px;display:grid;place-items:center;font-size:15px}
+.stp b{min-width:26px;text-align:center;font-weight:600}
+
+/* settings groups: ruled rows, label left, value right */
+.grp{padding-bottom:6px}
+.grp>.gh{padding:14px 14px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start;padding:11px 14px;border-top:1px solid var(--line);font-size:13.5px;width:100%}
+button.row:hover{background:var(--well)}
+.row .rl{font-weight:500;color:var(--ink);display:block}
+.row .rn{display:block;margin-top:2px;font-size:12.5px;line-height:1.35;color:var(--soft)}
+.row .rv{display:flex;gap:8px;justify-content:flex-end;text-align:right;font-weight:500;overflow-wrap:anywhere;align-items:flex-start}
+.row .rv.q{font-weight:400;color:var(--soft)}
+.row .rv svg{color:var(--muted);margin-top:3px;opacity:0;transition:opacity .12s}
+button.row:hover .rv svg,button.row:focus-visible .rv svg{opacity:1}
+@media(max-width:640px){.row{grid-template-columns:1fr;gap:4px}.row .rv{justify-content:flex-start;text-align:left}.g2,.g3{grid-template-columns:1fr}}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+
+/* dialogs */
+#scrim{position:fixed;inset:0;z-index:50;background:var(--scrim);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;animation:fade .15s}
+.pop{width:100%;max-width:480px;margin:auto;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgb(0 0 0 / .4);padding:24px 26px;display:flex;flex-direction:column;gap:16px;animation:rise .2s cubic-bezier(.2,1.2,.4,1)}
+.pop.lg{max-width:640px}.pop.xl{max-width:860px}
+.pop h3{font:600 22px/1.15 var(--serif)}
+.pop .hint{margin-top:-8px;font-size:13px;color:var(--soft)}
+.pop .pf{display:flex;align-items:center;gap:12px;padding-top:4px}
+.pop .pf .sp{flex:1}
+.blk{font-size:12.5px;font-weight:600;color:var(--soft)}
+@media(max-width:600px){#scrim{align-items:flex-end;padding:0}.pop{max-width:none!important;border-radius:10px 10px 0 0;padding:22px var(--gr) calc(20px + env(safe-area-inset-bottom,0px)) var(--gl);max-height:92svh;overflow-y:auto}}
+#toast{position:fixed;top:calc(var(--mh,0px) + 4px + env(safe-area-inset-top,0px));right:var(--gr);z-index:60;max-width:calc(100vw - 32px);background:var(--glass);backdrop-filter:blur(14px);border-radius:10px;box-shadow:0 0 0 1px var(--line),0 6px 18px rgb(0 0 0 / .35);border-left:3px solid var(--ok);padding:11px 16px;font-size:13.5px;font-weight:500;animation:rise .2s}
+@keyframes pop{0%{transform:scale(.3)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{transform:translateY(12px);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+select.in,.mock select{appearance:none;-webkit-appearance:none;background-color:var(--card2);color:var(--ink);border:1px solid var(--line-strong);padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(135deg,var(--soft) 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+select option{background:var(--card);color:var(--ink)}
+
+#scrim.still,#scrim.still .pop{animation:none}
+
+/* setup frame: the dashboard shell with the steps where the rail's tabs are */
+.cband{margin-left:auto;margin-right:16px;font-size:13px;color:#B0B0B0;white-space:nowrap}
+.prog{padding:4px 10px 0}
+.prog b{display:block;font-size:13px;font-weight:600;margin-bottom:8px}
+.pbar{height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--focus);transition:width .25s}
+.stepn{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--muted);display:grid;place-items:center;font-size:11px;font-weight:600;flex:none;color:var(--muted)}
+.tab[aria-current] .stepn{border-color:var(--ink);color:var(--ink)}
+.tab.dn .stepn{background:var(--ok);border-color:var(--ok);color:var(--page)}
+.tab.sub{min-height:34px;padding-left:40px;font-size:13.5px;font-weight:400}
+.tab.sub.on{color:var(--ink);font-weight:600}
+.tab.sub .o{margin-left:auto;font-size:12px;color:var(--muted);font-weight:400}
+.tab.sub .ck2{margin-left:auto;color:var(--ok)}
+.main{padding-bottom:0;min-height:calc(100svh - 48px - var(--mh,0px))}
+.body{display:flex;flex-direction:column;gap:14px;max-width:980px;width:100%;flex:1}
+.sfoot{position:sticky;bottom:0;z-index:12;margin:10px -24px 0;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));background:var(--page);border-top:1px solid var(--line);display:flex;align-items:center;gap:14px}
+.sfoot .sv{font-size:12.5px;color:var(--muted);flex:1}
+.sfoot .btn{min-width:150px}
+.mstrip{display:none}
+@media(max-width:767px){
+  .mstrip{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border-bottom:1px solid var(--line);padding:10px var(--gr) 10px var(--gl);font-size:13.5px}
+  .mlist{background:var(--card);border-bottom:1px solid var(--line);padding:6px 8px 10px}
+  .sfoot{margin:10px calc(-1 * var(--gr)) 0 calc(-1 * var(--gl));padding-left:var(--gl);padding-right:var(--gr)}
+  .sfoot .btn{min-width:120px}
+  .main{padding-bottom:0;min-height:0}
+}
+.two{display:grid;grid-template-columns:190px minmax(0,1fr);gap:24px;align-items:start}
+.side{display:flex;flex-direction:column;position:sticky;top:64px}
+.side button{min-height:40px;padding:8px 12px;font-size:13px;border-left:2px solid transparent;color:var(--soft)}
+.side button.on{color:var(--ink);font-weight:600;background:var(--well);border-left-color:var(--ink)}
+.stack{display:flex;flex-direction:column;gap:14px}
+@media(max-width:900px){.two{grid-template-columns:1fr}.side{display:none}}
+/* agreements */
+.agr{padding:18px;display:flex;flex-direction:column;gap:16px}
+.doc{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.doc .dh{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:12px 14px;border-bottom:1px solid var(--line)}
+.doc .dh small{display:block;font-size:12.5px;color:var(--muted)}
+.docbox{max-height:230px;overflow-y:auto;padding:14px;font-size:13.5px;line-height:1.55;color:var(--soft);background:var(--well)}
+.docbox h4{margin:14px 0 4px;font-size:13.5px;color:var(--ink)}
+.docbox p{margin:0 0 8px}
+.doc .df{padding:12px 14px;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line)}
+/* schedule */
+.sch{padding:6px 6px 10px}
+.sch .chd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px 8px}
+.rnd{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) 34px;gap:16px;align-items:center;padding:12px;border-top:1px solid var(--line)}
+.rnd b{display:block;font-size:14px}
+.chipl{display:inline-block;font-size:12px;color:var(--soft);border:1px solid var(--line-strong);border-radius:999px;padding:1px 10px;margin-top:4px}
+.bar{height:8px;border-radius:4px;background:var(--paper);position:relative}
+.bar i{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--ok);opacity:.75}
+.rnd small{display:block;font-size:12.5px;color:var(--muted);margin-top:6px}
+.set{border-top:1px solid var(--line)}
+.seth{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;width:100%;border-radius:10px}
+.seth:hover{background:var(--well)}
+.seth b{display:block;font-size:14px}
+.seth small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.setb{display:flex;flex-direction:column;gap:10px;padding:4px 12px 12px}
+.ptw{overflow-x:auto;border:1px solid var(--line);border-radius:10px;padding:2px 14px}
+.pt2{display:grid;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.pt2.h{align-items:end;border-top:0;padding:12px 0 8px}
+.pt2 .cn{display:flex;align-items:center;gap:4px;font-weight:600;font-size:13.5px}
+.pt2 small{display:block;font-size:12px;color:var(--muted)}
+.pt2 em{display:inline-block;margin-top:6px;font-style:normal;font-size:11.5px;color:var(--soft);border:1px solid var(--line-strong);border-radius:999px;padding:1px 8px}
+.pt2 .money{max-width:150px;min-height:38px;background:var(--paper);border-color:var(--line)}
+.addp{display:flex;gap:12px;align-items:center;border:1.5px dashed var(--line-strong);border-radius:10px;padding:12px 14px;width:100%}
+.addp:hover{border-color:var(--soft)}
+.addp b{display:block;font-size:13.5px}
+.rpick{display:flex;flex-wrap:wrap;gap:8px}
+.rpick button{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:8px 14px}
+.rpick button b{display:block;font-size:13px}.rpick button small{font-size:11.5px;color:var(--muted)}
+.rpick button[aria-checked=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:6px 12px 8px}
+.cal .dw{font-size:12px;color:var(--muted);text-align:center;padding:4px 0}
+.cal button{min-height:56px;border-radius:8px;border:1px solid var(--line);padding:6px 8px;display:flex;flex-direction:column;gap:2px;font-size:13px;font-weight:600}
+.cal button small{font-weight:400;font-size:11px;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+.cal button.open small{color:var(--ok)}
+.cal button.closed{background:var(--bad-fill);border-color:transparent}
+.cal button.closed small{color:var(--bad)}
+.reads{padding:12px 14px;border-top:1px solid var(--line);font-size:13.5px}
+.reads p{margin-top:4px}
+.phg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.phg>*{aspect-ratio:16/9;border-radius:8px;display:grid;place-items:center;font-size:12.5px;color:var(--soft)}
+.phg .ph{background:linear-gradient(0deg,var(--field),var(--field));position:relative}
+.phg .ad{border:1.5px dashed var(--line-strong)}
+/* counters */
+.qc{padding:16px;display:flex;flex-direction:column;gap:12px}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);font-size:14px;font-weight:500}
+.crow:first-of-type{border-top:0;padding-top:0}
+.cnts{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:14px;align-items:start}
+.rrep{padding:12px 12px 14px;display:flex;flex-direction:column;gap:14px}
+.rrep>h2{padding:4px 10px 0}
+.rrep label.tab{cursor:pointer}
+.rrep label.tab input{margin-left:auto;width:17px;height:17px;accent-color:var(--brand)}
+.rrep .tab.off{opacity:.45;cursor:default;background:none}
+.rrep .tab.un{color:var(--muted)}
+.rrep .tab .lk{margin-left:auto;opacity:.8}
+.pin{font-size:20px;font-weight:600;letter-spacing:.14em}
+.inv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto auto;gap:10px;align-items:end;padding:12px 14px 14px;border-top:1px solid var(--line)}
+.inv .blk{grid-column:1/-1}
+@media(max-width:820px){.inv{grid-template-columns:1fr}}
+.drow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:baseline;padding:11px 14px;border-top:1px solid var(--line);font-size:13.5px}
+.drow .n{color:var(--muted);font-weight:600}
+.eml{max-width:560px;margin:24px auto;background:#fff;color:#141814;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px rgb(0 0 0 / .1)}
+.eml .eh{padding:18px 28px;border-bottom:1px solid #E3E4DE}
+.eml .eh .wm{color:#173B2A;font-size:20px}
+.eml .eb{padding:26px 28px 30px;display:flex;flex-direction:column;gap:14px;font-size:15px;line-height:1.5}
+.eml h1{font:600 28px/1.1 var(--serif)}
+.eml .meta{padding:12px 28px;background:#FAFAF7;border-bottom:1px solid #E3E4DE;font-size:13px;color:#50554F}
+.eml a.b{display:inline-block;background:#346B4F;color:#fff;font-weight:600;border-radius:8px;padding:13px 22px;text-decoration:none;align-self:flex-start}
+.adm{max-width:900px;margin:0 auto;padding:28px var(--gr) 60px var(--gl);display:flex;flex-direction:column;gap:14px}
+.adm .crumb{font-size:13px;color:var(--muted)}
+
+</style>
+<div class="mock" id="mock" aria-label="Mockup controls"></div>
+<div id="stage"></div>
+<div id="scrim" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+const IC={"home":"<path d=\"m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><polyline points=\"9 22 9 12 15 12 15 22\"/>","tee":"<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>","shop":"<path d=\"M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z\"/><path d=\"M3 6h18\"/><path d=\"M16 10a4 4 0 0 1-8 0\"/>","money":"<line x1=\"12\" x2=\"12\" y1=\"2\" y2=\"22\"/><path d=\"M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6\"/>","members":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>","events":"<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\"/><line x1=\"4\" x2=\"4\" y1=\"22\" y2=\"15\"/>","sched":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/>","analytics":"<line x1=\"18\" x2=\"18\" y1=\"20\" y2=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"20\" y2=\"4\"/><line x1=\"6\" x2=\"6\" y1=\"20\" y2=\"14\"/>","team":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><polyline points=\"16 11 18 13 22 9\"/>","settings":"<path d=\"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","support":"<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/>","ext":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","out":"<path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/><polyline points=\"16 17 21 12 16 7\"/><line x1=\"21\" x2=\"9\" y1=\"12\" y2=\"12\"/>","search":"<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","refresh":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","cloud":"<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"/>","print":"<path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><path d=\"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6\"/><rect x=\"6\" y=\"14\" width=\"12\" height=\"8\" rx=\"1\"/>","msg":"<path d=\"M7.9 20A9 9 0 1 0 4 16.1L2 22Z\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","chevl":"<path d=\"m15 18-6-6 6-6\"/>","chevr":"<path d=\"m9 18 6-6-6-6\"/>","chevd":"<path d=\"m6 9 6 6 6-6\"/>","pen":"<path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/><path d=\"m15 5 4 4\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","arrowl":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","download":"<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/>"};
+
+IC.alert='<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=(k,z=16,w=2)=>`<svg class="ic" width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]||''}</svg>`;
+const usd=(n,c=2)=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:c,maximumFractionDigits:c});
+const numv=s=>parseFloat(String(s??'').replace(/[^0-9.]/g,''))||0;
+const t12=t=>{if(!t)return'';const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' AM':' PM')};
+const getP=(o,p)=>p.split('.').reduce((x,k)=>x==null?x:x[k],o);
+const setP=(o,p,v)=>{const k=p.split('.');let x=o;for(let i=0;i<k.length-1;i++)x=x[k[i]];x[k[k.length-1]]=v};
+const ROOT={};            // name -> object, for data-p / data-m paths like "S.pol.freeH" or "P.fee"
+const refP=p=>{const i=p.indexOf('.');return [ROOT[p.slice(0,i)],p.slice(i+1)]};
+const ACT={};
+let POP=null,toastT=0;
+function toast(msg,kind){const t=$('#toast');t.textContent=msg;t.style.borderLeftColor=`var(--${kind||'ok'})`;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+function openPop(p){POP=p;ROOT.P=p.d||(p.d={});renderPop()}
+function closePop(){POP=null;$('#scrim').hidden=true;document.body.style.overflow=''}
+function renderPop(){if(!POP)return;const s=$('#scrim');s.classList.toggle('still',!s.hidden&&s._p===POP);s._p=POP;
+  const foot=POP.foot?POP.foot():`<button class="lnk" data-a="popx">Cancel</button><span class="sp"></span><button class="btn" id="popsave" data-a="popsave" ${POP.ok&&!POP.ok()?'disabled':''}>${POP.saveLabel||'Save'}</button>`;
+  s.innerHTML=`<div class="pop ${POP.size||''}" role="dialog" aria-modal="true" aria-label="${esc(POP.title)}"><h3>${POP.title}</h3>${POP.body()}<div class="pf">${foot}</div></div>`;
+  s.hidden=false;document.body.style.overflow='hidden'}
+ACT.popx=()=>closePop();
+ACT.popsave=(d,el)=>{const p=POP;if(p.ok&&!p.ok())return;const r=p.save&&p.save();if(r===false)return;
+  el.innerHTML=`<span class="pop">${ic('check',16,3)}</span>Saved`;el.disabled=true;setTimeout(()=>{if(POP===p)closePop();render()},420)};
+ACT.set=(d)=>{const [o,p]=refP(d.p);let v=d.v;if(d.n!==undefined)v=+v;if(v==='true')v=true;if(v==='false')v=false;setP(o,p,v);rr()};
+ACT.tog=(d)=>{const [o,p]=refP(d.p);setP(o,p,!getP(o,p));rr()};
+ACT.look=(d)=>{ROOT.S.look=d.v;rr()};
+const rr=()=>{render();renderPop()};
+document.addEventListener('click',e=>{
+  if(e.target.id==='scrim'&&POP&&!POP.sticky){closePop();return}
+  const el=e.target.closest('[data-a]');if(!el||el.disabled)return;
+  const f=ACT[el.dataset.a];if(f)f(el.dataset,el,e)});
+document.addEventListener('input',e=>{const el=e.target;if(!el.dataset||!el.dataset.m)return;const [o,p]=refP(el.dataset.m);
+  setP(o,p,el.type==='checkbox'?el.checked:el.value);
+  if(el.dataset.r!==undefined||el.type==='checkbox'||el.tagName==='SELECT')rr();else if(POP){const b=$('#popsave');if(b&&POP.ok)b.disabled=!POP.ok()}
+  if(typeof onInput==='function')onInput(el)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&POP&&!POP.sticky)closePop()});
+/* small parts */
+const sw=(p,label)=>`<button class="sw" role="switch" aria-checked="${!!getP(...refP(p))}" aria-label="${esc(label)}" data-a="tog" data-p="${p}"></button>`;
+const rc=(p,v,t,s)=>`<button class="rc" role="radio" aria-checked="${String(getP(...refP(p)))===String(v)}" data-a="set" data-p="${p}" data-v="${esc(v)}"><i></i><span><b>${t}</b>${s?`<small>${s}</small>`:''}</span></button>`;
+const tile=(p,v,t,s)=>`<button class="tile" role="radio" aria-checked="${String(getP(...refP(p)))===String(v)}" data-a="set" data-p="${p}" data-v="${esc(v)}">${t}${s?`<small>${s}</small>`:''}</button>`;
+const seg=(p,opts,num)=>`<span class="seg" role="group">${opts.map(o=>`<button aria-pressed="${String(getP(...refP(p)))===String(o[0])}" data-a="set" data-p="${p}" data-v="${esc(o[0])}"${num?' data-n':''}>${o[1]}</button>`).join('')}</span>`;
+const fld=(label,p,o={})=>`<label class="fl">${label}<input class="in" id="${o.id||('f-'+p.replace(/\W/g,'-'))}" type="${o.type||'text'}" ${o.mode?`inputmode="${o.mode}"`:''} data-m="${p}" value="${esc(getP(...refP(p))??'')}" autocomplete="off"${o.r?' data-r':''}></label>`;
+const mny=(label,p,o={})=>`<label class="fl">${label}<span class="money">$<input id="${o.id||('f-'+p.replace(/\W/g,'-'))}" inputmode="decimal" data-m="${p}" value="${esc(getP(...refP(p))??'')}" autocomplete="off"${o.r?' data-r':''}></span></label>`;
+const sel=(label,p,opts)=>`<label class="fl">${label}<select class="in" id="f-${p.replace(/\W/g,'-')}" data-m="${p}">${opts.map(o=>`<option${String(getP(...refP(p)))===String(o)?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+const area=(label,p,rows=4)=>`<label class="fl">${label}<textarea class="in" id="f-${p.replace(/\W/g,'-')}" rows="${rows}" data-m="${p}">${esc(getP(...refP(p))??'')}</textarea></label>`;
+const lookSw=()=>`<div class="looksw" role="group" aria-label="Look"><button aria-pressed="${ROOT.S.look==='dark'}" data-a="look" data-v="dark">Charcoal</button><button aria-pressed="${ROOT.S.look==='light'}" data-a="look" data-v="light">Light</button></div>`;
+const powered=()=>`<span class="pow">Powered by <span class="wm">GreenReserve</span></span>`;
+const applyLook=(admin)=>{const c=document.documentElement.classList;c.toggle('light',ROOT.S.look==='light'&&!admin);c.toggle('admin',!!admin)};
+/* the real rail's tabs, groups and order (OperatorSidebar.tsx) */
+const NAV=[['home','Home','home'],['tee','Tee sheet','tee'],['shop','Register','shop'],['money','Revenue','money'],['members','Memberships','members'],['events','Events','events'],['sched','Schedule','sched'],['analytics','Analytics','analytics'],['team','Team','team'],['settings','Settings','settings'],['support','Support','support']];
+const GROUPS=[['Today',['home','tee','shop']],['Business',['money','members','events','sched','analytics','team']],['Course',['settings','support']]];
+
+const COURSE='Wrenfield Golf Club';
+const STEPN=['Agreements','Set up your course','Get paid','Your counters','Managers and counter PINs','Set up your devices','Go live'];
+const PAGES=[{id:'agree',s:0,t:'Agreements'},{id:'basics',s:1,t:'Course basics'},{id:'rates',s:1,t:'Rates and tee times'},{id:'cancel',s:1,t:'Cancellations and no-shows'},{id:'look',s:1,t:'Logo and photos'},{id:'extras',s:1,t:'Memberships and events'},{id:'paid',s:2,t:'Get paid'},{id:'counters',s:3,t:'Your counters',st:'Counters and cash'},{id:'tabs',s:3,t:'What each counter shows'},{id:'pins',s:4,t:'Managers and counter PINs'},{id:'devices',s:5,t:'Set up your devices'},{id:'live',s:6,t:'Go live'}];
+const mkCounter=(id,name,keep,pin,tee)=>({id,name,cash:true,keep,pin,tabs:{tee,shop:true,members:false,events:false},people:[],kind:'Windows computer (Chrome or Edge)',dstep:0,np:''});
+const S={view:'setup',look:'dark',page:'agree',done:{},mopen:false,
+ sign:{legal:'Wrenfield Golf Club LLC',name:'Dale Whitfield',title:'Owner',read:{oa:false,bl:false},oa1:false,oa2:false,bl1:false,bl2:true,signed:false,sc:{}},
+ c:{name:COURSE,address:'400 Fairway Lane, Suffern, NY 10901',tz:'Eastern',phone:'',holes:'18 holes',par:'72',tees:[['Blue','6,512','71.4','128'],['White','6,010','69.2','122'],['Red','5,204','69.8','118']],amen:['Driving range','Putting green','Pro shop','Club rental'],food:'Snack bar',
+   logo:false,colour:'#24513B',plook:'',pcol:'Green',banner:false,photos:0,desc:'',website:'',dress:''},
+ rt:{tab:'rounds',open:0,pick:0,closed:{25:'Christmas Day'}},
+ rounds:[{name:'18 holes',holes:'Holes 1–18',from:'',until:'',min:'',max:'',days:''},{name:'Front nine',holes:'Front 9 · holes 1–9',from:'',until:'',min:'',max:'',days:''}],
+ sets:[{name:'Weekdays',days:'Monday to Friday',first:'07:00',last:'16:00',gap:'10',cols:[{name:'',at:'',walk:true,p:[{g:'52',c:'15'},{g:'30',c:'10'}]}]},{name:'Weekends',days:'Saturday and Sunday',first:'07:00',last:'16:00',gap:'10',cols:[{name:'',at:'',walk:true,p:[{g:'64',c:'15'},{g:'36',c:'10'}]}]}],
+ pol:{card:'yes',freeH:'24',late:{on:true,fee:'10',per:'Per booking',when:'either'},ns:{on:true,fee:'25',per:'Per booking'},mark:{on:false,min:'30'},rep:{on:false,ns:'3',lc:'',mo:'12'},remind:'3',rain:''},
+ mem:{on:false,tiers:[],res:[],rwd:'',rwe:'',rwho:'',rdays:''},ev:{on:false,list:[]},stripe:false,
+ which:'both',counters:[mkCounter('pro','Pro shop','200','5923',true),mkCounter('snack','Snack bar','100','1345',false)],out:'Deposit envelope',
+ people:[{n:'Dale Whitfield',e:'dale@wrenfieldgolf.example',r:'Owner',st:'You',app:false,pin:'2580'}],inv:{n:'',e:'',r:'Manager'},ownPins:false,
+ live:false,link:{sent:true,nudged:false}};
+ROOT.S=S;
+const pg=()=>PAGES.find(p=>p.id===S.page);
+const pi=()=>PAGES.findIndex(p=>p.id===S.page);
+const stepDone=i=>PAGES.filter(p=>p.s===i).every(p=>S.done[p.id]);
+const nDone=()=>STEPN.filter((_,i)=>stepDone(i)).length;
+const ROWS={};
+ACT.row=d=>ROWS[d.v]&&ROWS[d.v]();
+ACT.go=d=>{S.page=d.v;S.mopen=false;render();window.scrollTo(0,0)};
+ACT.gostep=d=>{const p=PAGES.find(p=>p.s===+d.v&&!S.done[p.id])||PAGES.find(p=>p.s===+d.v);ACT.go({v:p.id})};
+ACT.back=()=>{const i=pi();if(i>0)ACT.go({v:PAGES[i-1].id})};
+ACT.mopen=()=>{S.mopen=!S.mopen;render()};
+ACT.view=d=>{S.view=d.v;render();window.scrollTo(0,0)};
+ACT.cont=(d,el)=>{const id=S.page;
+  if(id==='agree'&&!S.sign.signed){S.sign.signed=true}
+  if(id==='live'){S.live=true;S.done.live=true;render();return}
+  S.done[id]=true;el.innerHTML=`<span class="pop">${ic('check',16,3)}</span>Saved`;el.disabled=true;
+  setTimeout(()=>{const i=pi();if(i<PAGES.length-1)ACT.go({v:PAGES[i+1].id});else render()},380)};
+/* a ruled row that opens its own small popup, as on Settings */
+const row=(key,l,n,v,pop,q)=>{if(pop)ROWS[key]=pop;return `<${pop?'button':'div'} class="row"${pop?` data-a="row" data-v="${key}"`:''}><span><span class="rl">${l}</span>${n?`<span class="rn">${n}</span>`:''}</span><span class="rv${q?' q':''}">${v}${pop?ic('pen',13):''}</span></${pop?'button':'div'}>`};
+const grp=(id,title,rows,extra)=>`<section class="card grp" id="${id}"><div class="gh"><h2 class="ch">${title}</h2>${extra||''}</div>${rows}</section>`;
+const one=(title,path,label,o={})=>()=>openPop({title,d:{v:getP(S,path)},body:()=>(o.area?area(label,'P.v',o.area):o.opts?sel(label,'P.v',o.opts):fld(label,'P.v',o)),save:()=>setP(S,path,POP.d.v)});
+const upload=(p,name)=>getP(...refP(p))?`<div style="display:flex;gap:12px;align-items:center"><span class="soft">${name}</span><button class="ghost" data-a="set" data-p="${p}" data-v="false">Remove</button></div>`:`<button class="ghost" style="align-self:flex-start" data-a="set" data-p="${p}" data-v="true">Upload image</button>`;
+
+/* 1. Agreements: the product's Sign the agreements step */
+const DOCS={oa:{t:'Operator Agreement',hash:'9f2c41d07ab35e18',html:`<p>This is the agreement between your golf course ("you," "the course") and GreenReserve LLC, a New York limited liability company ("GreenReserve," "we"), for using GreenReserve's tee sheet and taking bookings through it.</p><h4>1. What GreenReserve does, and its fees</h4><p>GreenReserve is software, not a golf course operator. You set your own prices, tee time schedule and policies; GreenReserve applies what you configure but does not set it for you.</p><p>Listing is free: no setup fee, no monthly fee and no commission on your green fees. GreenReserve's fees are $1.50 per player on each online booking, added to your price and paid by the golfer; and 1% of membership dues and of any initiation fee collected through GreenReserve, added to what the member pays.</p><h4>2. Payments and Stripe Connect</h4><p>Green fees, cart fees, pro-shop items added to a round and GreenReserve's booking fee are collected in one card payment on your Stripe Connect account. You are the merchant of record. GreenReserve never holds, pools or delays your funds.</p><h4>3. Golfers' cards and your policy</h4><p>A golfer is asked for a card at booking only when your policy has a late-cancellation fee or a no-show fee. You authorize GreenReserve to charge golfers' saved cards on your behalf exactly as that policy says.</p><h4>4. Messages to golfers</h4><p>You are responsible for what your staff send. These messages are for the golfer's booking only: never marketing.</p><h4>5. Liability</h4><p>GreenReserve is provided "as is". GreenReserve's total liability to you is limited to the fees GreenReserve itself has collected from your course's bookings and memberships in the twelve months before the claim.</p><h4>6. Indemnification</h4><p>You agree to indemnify and hold GreenReserve harmless from any claim arising from your course, your premises, your policies, the messages your staff send, or the conduct of your staff or agents. GreenReserve agrees to indemnify you from any claim arising from a defect in the GreenReserve platform itself.</p><h4>7. Term and termination</h4><p>Either party may end this agreement at any time with 30 days' written notice.</p>`},
+ bl:{t:'Brand License',hash:'41be07c9d2a6f530',html:`<p>This license, between your golf course and GreenReserve LLC, covers how GreenReserve may use your course's name, logo and photographs ("your brand assets").</p><h4>1. Your booking page</h4><p>You grant GreenReserve a non-exclusive, royalty-free license to display your brand assets on the booking page GreenReserve operates for your course, in the emails and receipts GreenReserve sends to your golfers, and in the tee sheet and dashboard your staff use.</p><h4>2. GreenReserve's marketing</h4><p>Unless you opt out, you also grant GreenReserve a license to show your course name and a screenshot of your booking page in GreenReserve's own marketing. You may opt out at any time by email to admin@greenreserve.app.</p><h4>3. What GreenReserve will not do</h4><p>GreenReserve will not alter your logo beyond resizing and cropping for layout, will not use your brand assets to promote another course, and will not sell or sublicense them to anyone.</p><h4>4. Your promise about the assets</h4><p>You confirm that you own, or have permission to use and license, every logo and photograph you upload.</p><h4>5. Ending the license</h4><p>When your course is removed from GreenReserve, the booking-page license ends and your assets are removed from your page within 24 hours.</p>`}};
+const signOk=()=>{const g=S.sign;return g.legal.trim().length>2&&g.name.trim().length>2&&g.title.trim()&&g.oa1&&g.oa2&&g.bl1};
+function pAgree(){const g=S.sign,legal=esc(g.legal||'your course');
+  const ck=(k,p,t)=>`<label class="ck${g.read[k]||g.signed?'':' off'}" data-ck="${k}"><input type="checkbox" id="ck-${p}" data-m="S.sign.${p}" ${g[p]?'checked':''} ${g.read[k]&&!g.signed?'':'disabled'}><span>${t}</span></label>`;
+  const doc=(k,cks)=>`<div class="doc"><div class="dh"><span><b class="w6">${DOCS[k].t}</b><small>Version 2026-12-01 · effective 2026-12-01</small></span>${g.signed?'<span class="ok w6">Signed</span>':''}</div><div class="docbox" data-doc="${k}" tabindex="0">${DOCS[k].html}</div><div class="df">${g.read[k]||g.signed?'':`<p class="muted" data-hint="${k}" style="font-size:12.5px">Scroll to the end of the document to enable the checkbox.</p>`}${cks}<p class="muted num" style="font-size:12px">Document hash ${DOCS[k].hash}…</p></div></div>`;
+  return `<section class="card agr"><div class="g3">${fld('Course legal name','S.sign.legal',{id:'s-legal'})}${fld('Your name','S.sign.name',{id:'s-name'})}${fld('Your title','S.sign.title',{id:'s-title'})}</div>
+  ${doc('oa',ck('oa','oa1','I have read the GreenReserve Operator Agreement v2026-12-01 and agree to it.')+ck('oa','oa2',`I am authorized to enter into this agreement on behalf of <span data-legal>${legal}</span>.`))}
+  ${doc('bl',ck('bl','bl1',`GreenReserve may display <span data-legal>${legal}</span>’s name, logo and photos on its booking page.`)+ck('bl','bl2','…and may name the course in GreenReserve’s own marketing. (optional)'))}
+  <p class="muted" style="font-size:12.5px">${g.signed?'Signed Dec 2, 2026 at 10:14 AM. ':''}Signed copies are emailed to dale@wrenfieldgolf.example. Signing records your IP address and the time.</p></section>`}
+function afterAgree(){document.querySelectorAll('.docbox').forEach(b=>{const k=b.dataset.doc;b.scrollTop=S.sign.sc[k]||0;
+  b.onscroll=()=>{S.sign.sc[k]=b.scrollTop;if(!S.sign.read[k]&&b.scrollTop+b.clientHeight>=b.scrollHeight-6){S.sign.read[k]=true;
+    document.querySelectorAll(`[data-ck="${k}"]`).forEach(l=>{l.classList.remove('off');if(!S.sign.signed)l.querySelector('input').disabled=false});const h=$(`[data-hint="${k}"]`);if(h)h.remove()}}})}
+function onInput(el){if(S.page==='agree'){if(el.id==='s-legal')document.querySelectorAll('[data-legal]').forEach(x=>x.textContent=el.value||'your course');const b=$('#cont');if(b&&!S.sign.signed)b.disabled=!signOk()}}
+
+/* 2a. Course basics: Settings, Your course (Name and location, Facilities) */
+const AMEN={Practice:['Driving range','Putting green','Chipping and short-game area'],'Shop, rentals and help':['Pro shop','Lessons','Club rental','Push carts','Caddies'],'Clubhouse and carts':['GPS in the carts','Bag storage','Locker room','Tournaments']};
+ACT.amen=d=>{const a=POP.d.a,i=a.indexOf(d.v);i<0?a.push(d.v):a.splice(i,1);renderPop()};
+function pBasics(){const c=S.c,ask=()=>openPop({title:'Ask GreenReserve for a change',d:{v:''},body:()=>area('What should we change?','P.v',4),saveLabel:'Send',ok:()=>POP.d.v.trim().length>2,save:()=>toast('Sent. We’ll reply on Support.')});
+  const nl=row('name','Name','On your booking page, receipts and every email.',esc(c.name),ask)+row('addr','Address','Used for directions and to find courses near a golfer.',esc(c.address),ask)
+   +row('tz','Time zone','Every tee time, report and email uses this clock.',c.tz,one('Time zone','c.tz','Time zone',{opts:['Eastern','Central','Mountain','Arizona (no daylight saving)','Pacific','Alaska','Hawaii']}))
+   +row('phone','Phone','Shown to golfers who need to call you.',c.phone?esc(c.phone):'Not set',one('Phone','c.phone','Phone',{type:'tel'}),!c.phone);
+  const tees=()=>openPop({title:'Holes, nines and tees',size:'lg',d:{holes:c.holes,par:c.par,tees:c.tees.map(t=>[...t])},
+   body:()=>`<div class="g2">${sel('Number of holes','P.holes',['9 holes','18 holes','27 holes','36 holes'])}${fld('Overall par','P.par',{mode:'numeric'})}</div><span class="blk">Tees</span><div style="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:8px;font-size:12.5px;color:var(--muted)"><span>Tee name</span><span>Total yardage</span><span>Rating</span><span>Slope</span>${POP.d.tees.map((t,i)=>t.map((v,j)=>`<input class="in" id="tee-${i}-${j}" aria-label="${['Tee name','Total yardage','Rating','Slope'][j]}, tee ${i+1}" data-m="P.tees.${i}.${j}" value="${esc(v)}" autocomplete="off">`).join('')).join('')}</div>`,
+   save:()=>{c.holes=POP.d.holes;c.par=POP.d.par;c.tees=POP.d.tees}});
+  const amen=()=>openPop({title:'Amenities',size:'lg',d:{a:[...c.amen],food:c.food},
+   body:()=>Object.entries(AMEN).map(([g,items])=>`<span class="blk">${g}</span><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${items.map(x=>`<label class="ck"><input type="checkbox" ${POP.d.a.includes(x)?'checked':''} data-a="amen" data-v="${x}"><span>${x}</span></label>`).join('')}</div>`).join('')+`<span class="blk">Food and drink</span><div class="tiles" role="radiogroup">${['No food or drink','Snack bar','Bar','Restaurant','Beverage cart only'].map(f=>tile('P.food',f,f)).join('')}</div>`,
+   save:()=>{c.amen=POP.d.a;c.food=POP.d.food}});
+  const fac=row('holes','Holes and nines','Decides which rounds you can sell on Schedule and where groups start.',`${c.holes} · par ${esc(c.par)}`,tees)
+   +row('tees','Tees','Listed on your booking page with yardage, rating and slope.',c.tees.map(t=>esc(t[0]+' '+t[1])).join(' · '),tees)
+   +row('amen','Amenities','Listed on your booking page so golfers know what to expect.',[...c.amen,c.food==='No food or drink'?null:c.food].filter(Boolean).map(esc).join(' · ')||'None ticked',amen);
+  return `<div class="two"><nav class="side" aria-label="Sections"><button class="on" data-a="sec" data-v="g-nl">Name and location</button><button data-a="sec" data-v="g-fac">Facilities</button></nav><div class="stack">${grp('g-nl','Name and location',nl)}${grp('g-fac','Facilities',fac)}</div></div>`}
+ACT.sec=(d,el)=>{el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));$('#'+d.v).scrollIntoView({behavior:'smooth',block:'center'})};
+
+/* 2b. Rates and tee times: the Schedule page (SCHED-1) */
+const HOLES=['Holes 1–18','Front 9 · holes 1–9','Back 9 · holes 10–18'];
+const hchip=h=>h.replace(/^(Front|Back) 9 · h/,'H');
+const mins=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
+const colName=(set,i)=>{const c=set.cols[i];if(c.name)return c.name;if(set.cols.length===1)return 'All day';const st=i===0?set.first:c.at,m=mins(st);return m<660?'Morning':m<780?'Midday':m<900?'Afternoon':'Twilight'};
+const colSub=(set,i)=>set.cols.length===1?'':i===0?`Until ${t12(set.cols[1].at)}`:`After ${t12(set.cols[i].at)}`;
+const setLine=s=>`${s.days} · tee times ${t12(s.first)} to ${t12(s.last)}, every ${s.gap} minutes${s.cols.length>1?' · '+colName(s,s.cols.length-1).toLowerCase()+' from '+t12(s.cols[s.cols.length-1].at):''}`;
+ACT.rtab=d=>{S.rt.tab=d.v;render()};
+ACT.setopen=d=>{S.rt.open=S.rt.open===+d.v?-1:+d.v;render()};
+ACT.rpick=d=>{S.rt.pick=+d.v;render()};
+ACT.round=d=>{const i=d.v===''?-1:+d.v,r=i<0?{name:'',holes:HOLES[2],from:'',until:'',min:'',max:'',days:''}:S.rounds[i];
+  openPop({title:i<0?'Add a round':`Edit ${esc(r.name)}`,size:'lg',d:{...r},
+   body:()=>`<span class="blk">Name</span>${fld('Round name','P.name')}<span class="blk">Which holes</span><div class="tiles" role="radiogroup">${HOLES.map(h=>tile('P.holes',h,h)).join('')}</div>
+    <span class="blk">When golfers can book it</span><div class="g2">${fld('From','P.from',{type:'time'})}${fld('Until','P.until',{type:'time'})}</div>
+    <span class="blk">Booking rules</span><div class="g3">${fld('Fewest players','P.min',{mode:'numeric'})}${fld('Most players','P.max',{mode:'numeric'})}${fld('Public can book, days ahead','P.days',{mode:'numeric'})}</div><p class="muted" style="font-size:12.5px;margin-top:-8px">Blank uses your course’s rule from Settings: 1–4 players, up to 7 days ahead.</p>
+    ${i>=0&&S.rounds.length>1?`<button class="lnk bad" style="align-self:flex-start" data-a="rstop" data-v="${i}">Stop selling this round</button>`:''}`,
+   ok:()=>POP.d.name.trim().length>0,saveLabel:i<0?'Add round':'Done',
+   save:()=>{if(i<0){S.rounds.push({...POP.d});S.sets.forEach(s=>s.cols.forEach(c=>c.p.push({g:'',c:''})))}else Object.assign(r,POP.d)}})};
+ACT.rstop=d=>{const i=+d.v;S.rounds.splice(i,1);S.sets.forEach(s=>s.cols.forEach(c=>c.p.splice(i,1)));S.rt.pick=0;closePop();render()};
+ACT.addcol=d=>{const s=S.sets[+d.v];openPop({title:'Add a time-of-day price',d:{label:'Twilight',name:'',at:'15:00'},
+  body:()=>`<span class="blk">Label</span><div class="tiles" role="radiogroup">${tile('P.label','Twilight','Twilight')}${tile('P.label','Early bird','Early bird')}${tile('P.label','Your own','Your own')}</div>${POP.d.label==='Your own'?fld('Name of this price','P.name'):''}${fld(POP.d.label==='Early bird'?'Ends at':'Starts at','P.at',{type:'time'})}`,
+  ok:()=>!!POP.d.at&&(POP.d.label!=='Your own'||POP.d.name.trim()),saveLabel:'Add column',
+  save:()=>{const b=s.cols[s.cols.length-1],n={name:POP.d.label==='Your own'?POP.d.name.trim():POP.d.label,at:POP.d.at,walk:b.walk,p:b.p.map(x=>({...x}))};
+   if(POP.d.label==='Early bird'){n.at='';s.cols[0].at=POP.d.at;s.cols.unshift(n)}else{s.cols.push(n);const f=s.cols.shift();s.cols.sort((x,y)=>x.at<y.at?-1:1);s.cols.unshift(f)}}})};
+ACT.editcol=d=>{const [si,ci]=d.v.split('-').map(Number),s=S.sets[si],c=s.cols[ci];openPop({title:`Edit ${esc(colName(s,ci))}`,d:{name:c.name||colName(s,ci),at:c.at},
+  body:()=>`${fld('Name','P.name')}${ci>0?fld('Starts at','P.at',{type:'time'}):''}${s.cols.length>1&&ci>0?`<button class="lnk bad" style="align-self:flex-start" data-a="rmcol" data-v="${d.v}">Remove this price</button>`:''}`,saveLabel:'Done',
+  save:()=>{c.name=POP.d.name.trim();if(ci>0)c.at=POP.d.at}})};
+ACT.rmcol=d=>{const [si,ci]=d.v.split('-').map(Number);S.sets[si].cols.splice(ci,1);closePop();render()};
+ACT.day=d=>{const n=+d.v,cl=S.rt.closed[n],lab=`${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][(n+1)%7]}, Dec ${n}`;
+  if(cl)openPop({title:`Open ${lab} again?`,d:{},body:()=>`<p class="soft">Closed: ${esc(cl)}</p>`,saveLabel:'Open it',save:()=>{delete S.rt.closed[n]}});
+  else openPop({title:`Close ${lab}?`,d:{v:''},body:()=>fld('What’s happening','P.v'),ok:()=>POP.d.v.trim().length>1,saveLabel:'Close this day',save:()=>{S.rt.closed[n]=POP.d.v.trim()}})};
+function pRates(){const t=S.rt.tab,tabs=`<div class="tabs" role="tablist" style="align-self:flex-start">${[['rounds','Bookable rounds'],['hours','Hours and prices'],['closed','Closed days']].map(x=>`<button role="tab" aria-selected="${t===x[0]}" data-a="rtab" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`;
+  if(t==='rounds'){const a=mins(S.sets[0].first),b=mins(S.sets[0].last);
+   return tabs+`<section class="card sch"><div class="chd"><h2 class="ch">Bookable rounds</h2><button class="icb" aria-label="Add a round" data-a="round" data-v="">${ic('plus')}</button></div>
+   ${S.rounds.map((r,i)=>{const f=r.from?mins(r.from):a,u=r.until?mins(r.until):b,l=Math.max(0,(f-a)/(b-a)*100),w=Math.max(4,Math.min(100-l,(u-f)/(b-a)*100));
+    return `<div class="rnd"><span><b>${esc(r.name)}</b><span class="chipl">${hchip(r.holes)}</span></span><span><span class="bar"><i style="left:${l}%;width:${w}%"></i></span><small class="num">${r.from&&r.until?t12(r.from)+' – '+t12(r.until):r.from?'From '+t12(r.from):r.until?'Until '+t12(r.until):'All day'}</small></span><button class="icb q" aria-label="Edit ${esc(r.name)}" data-a="round" data-v="${i}">${ic('pen',15)}</button></div>`}).join('')}</section>`}
+  if(t==='hours'){const R=S.rounds,pk=Math.min(S.rt.pick,R.length-1);
+   return tabs+`<section class="card sch"><div class="chd"><h2 class="ch">Hours and prices</h2></div>${S.sets.map((s,si)=>{const open=S.rt.open===si,g=`grid-template-columns:minmax(76px,150px) repeat(${s.cols.length},minmax(110px,1fr))`,tag=si?'Weekend':'Weekday';
+    const cell=(ci,k,lab)=>`<span class="money">$<input id="pr-${si}-${ci}-${pk}-${k}" aria-label="${lab}, ${colName(s,ci)}, ${s.name}" inputmode="decimal" data-m="S.sets.${si}.cols.${ci}.p.${pk}.${k}" value="${esc(s.cols[ci].p[pk][k])}" autocomplete="off"></span>`;
+    return `<div class="set"><button class="seth" data-a="setopen" data-v="${si}" aria-expanded="${open}"><span><b>${s.name}</b><small class="num" data-line="${si}">${setLine(s)}</small></span>${ic(open?'chevd':'chevr')}</button>
+    ${open?`<div class="setb"><span class="blk">Tee times</span><div class="g3">${fld('First tee',`S.sets.${si}.first`,{type:'time'})}${fld('Last tee',`S.sets.${si}.last`,{type:'time'})}${fld('Minutes apart',`S.sets.${si}.gap`,{mode:'numeric'})}</div>
+     <span class="blk" style="margin-top:6px">Prices</span>${R.length>1?`<div class="rpick" role="radiogroup" aria-label="Round">${R.map((r,ri)=>`<button role="radio" aria-checked="${pk===ri}" data-a="rpick" data-v="${ri}"><b>${esc(r.name)}</b><small>${/1–18/.test(r.holes)?18:9} holes</small></button>`).join('')}</div>`:''}
+     <div class="ptw"><div style="min-width:${150+s.cols.length*124}px"><div class="pt2 h" style="${g}"><span></span>${s.cols.map((c,ci)=>`<span><span class="cn">${esc(colName(s,ci))}<button class="icb q" style="width:24px;height:24px" aria-label="Edit ${esc(colName(s,ci))}" data-a="editcol" data-v="${si}-${ci}">${ic('pen',12)}</button></span>${colSub(s,ci)?`<small class="num">${colSub(s,ci)}</small>`:''}<em>${tag}</em></span>`).join('')}</div>
+      <div class="pt2" style="${g}"><span class="soft">Green fee</span>${s.cols.map((c,ci)=>cell(ci,'g','Green fee')).join('')}</div><div class="pt2" style="${g}"><span class="soft">Cart, per rider</span>${s.cols.map((c,ci)=>cell(ci,'c','Cart, per rider')).join('')}</div>
+      <div class="pt2" style="${g}"><span class="soft">Walking allowed</span>${s.cols.map((c,ci)=>`<span>${sw(`S.sets.${si}.cols.${ci}.walk`,'Walking allowed, '+colName(s,ci))}</span>`).join('')}</div></div></div>
+     <button class="addp" data-a="addcol" data-v="${si}">${ic('plus')}<b>Add a time-of-day price</b></button></div>`:''}</div>`}).join('')}</section>`}
+  const first=2; /* Dec 1 2026 is a Tuesday */
+  return tabs+`<section class="card sch"><div class="chd"><h2 class="ch">Closed days</h2><span class="soft w6">December 2026</span></div><div class="cal">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<span class="dw">${d}</span>`).join('')}${Array.from({length:first},()=>'<span></span>').join('')}${Array.from({length:31},(_,i)=>{const n=i+1,c=S.rt.closed[n];return `<button class="${c?'closed':'open'}" data-a="day" data-v="${n}"><span class="num">${n}</span><small>${c?esc(c):'Bookable'}</small></button>`}).join('')}</div>
+  <p style="padding:4px 14px 6px;font-size:12.5px;color:var(--soft)"><i class="dot" style="background:var(--ok)"></i> Golfers can book now &nbsp; <i class="dot" style="background:var(--bad)"></i> Closed</p></section>`}
+
+/* 2c. Cancellations and no-shows: Settings, Payments, Cancellations, with describePolicy() */
+function policyLines(){const p=S.pol,L=[],fee=x=>'$'+(x.fee||0)+(x.per==='Per player'?' per player':'');
+  if(p.card==='no'||!p.late.on){L.push('Cancel any time before your tee time at no charge.')}
+  else{L.push(`Free cancellation until ${p.freeH||0} hours before your tee time.`);
+   L.push(p.late.when==='hold'?`After that, a ${fee(p.late)} hold is charged to your card. It’s refunded when you check in, and kept if you cancel late or don’t show.`:p.late.when==='late'?`Cancel after that and a ${fee(p.late)} late-cancellation fee is charged to your card.`:`Cancel after that, or don’t show, and a ${fee(p.late)} fee is charged to your card.`)}
+  if(p.card==='yes'&&p.ns.on)L.push(`If you don’t show, a ${fee(p.ns)} no-show fee is charged to your card.`);
+  if(p.card==='yes'&&p.mark.on)L.push(`A group not checked in ${p.mark.min} minutes after its tee time counts as a no-show.`);
+  L.push(p.card==='yes'&&(p.late.on||p.ns.on)?'Your card is saved at booking. Nothing else is charged until you play.':`No card needed to book. On the day of your round, check in and pay online with the link in your confirmation email — we’ll send it again ${p.remind} hours before your round.`);
+  if(p.rain)L.push(p.rain);return L}
+function pCancel(){const p=S.pol,card=p.card==='yes';const foot='<p class="soft" style="font-size:13px">Golfers who already booked keep the policy they booked under.</p>';
+  const feePop=(title,key,dflt,withWhen)=>()=>openPop({title,d:JSON.parse(JSON.stringify(p[key])),
+   body:()=>`<div class="swl">${title}${sw('P.on',title)}</div>${POP.d.on?`<div class="g2">${fld('Fee ($)','P.fee',{mode:'decimal'})}${sel('Charged','P.per',['Per booking','Per player'])}</div>${withWhen?`<span class="blk" style="font-weight:400;color:var(--muted)">When the fee is taken</span><div class="rcs" role="radiogroup">${rc('P.when','hold','Hold at the cutoff, refunded at check-in','When free cancellation ends, the fee is charged as a hold. It comes back when they check in; cancelling late keeps it.')}${rc('P.when','late','Only if they cancel late','Nothing is charged at the cutoff. The fee is charged the moment they cancel inside the window.')}${rc('P.when','either','If they cancel late or don’t show','As above, and a group that never shows is charged too.')}</div>`:''}`:''}${foot}`,
+   save:()=>{p[key]=POP.d}});
+  const rows=row('card','Card at booking','Golfers save a card online so a fee can be taken if they cancel late or don’t show.',card?'Asked for, nothing charged until check-in':'Not asked for',()=>openPop({title:'Card at booking',d:{v:p.card},body:()=>`<div class="rcs" role="radiogroup">${rc('P.v','yes','Ask for a card at booking','Lets you charge a late-cancellation or no-show fee. Nothing is charged at booking.')}${rc('P.v','no','No card at booking','Golfers book with their name and email, then get a link to check in and pay before their round. No late or no-show fees: there would be no card to charge.')}</div>${foot}`,save:()=>{p.card=POP.d.v}}))
+   +(card?row('free','Free cancellation','Up to this point golfers cancel online and pay nothing.',`Until ${esc(p.freeH)} hours before`,one('Free cancellation','pol.freeH','Hours before the tee time that golfers can still cancel for free',{mode:'numeric'}))
+    +row('late','Late cancellation',p.late.on?{hold:'Hold at the cutoff, refunded at check-in',late:'Only if they cancel late',either:'If they cancel late or don’t show'}[p.late.when]:'Taken from the saved card after free cancellation ends.',p.late.on?`$${esc(p.late.fee)} ${p.late.per.toLowerCase()}`:'Off',feePop('Late cancellation','late',10,true),!p.late.on)
+    +row('ns','No-show','Charged at midnight to a group not checked in or paid.',p.ns.on?`$${esc(p.ns.fee)} ${p.ns.per.toLowerCase()}`:'Off',feePop('No-show','ns',20,false),!p.ns.on)
+    +row('mark','Mark no-shows earlier','Open groups are marked at midnight regardless.',p.mark.on?`${esc(p.mark.min)} minutes after the time`:'Off',()=>openPop({title:'Mark no-shows earlier',d:{...p.mark},body:()=>`<div class="swl">Mark no-shows earlier${sw('P.on','Mark no-shows earlier')}</div>${POP.d.on?fld('Minutes after the tee time with nobody checked in','P.min',{mode:'numeric'}):''}`,save:()=>{p.mark=POP.d}}),!p.mark.on)
+    +row('rep','Repeat no-shows','Those golfers can no longer book online.',p.rep.on?`Phone only after ${esc(p.rep.ns)} no-shows${p.rep.lc?` or ${esc(p.rep.lc)} late cancels`:''} in ${esc(p.rep.mo)} months`:'Off',()=>openPop({title:'Repeat no-shows',d:{...p.rep},body:()=>`<div class="swl">Repeat no-shows book by phone${sw('P.on','Repeat no-shows book by phone')}</div>${POP.d.on?`<div class="g3">${fld('No-shows','P.ns',{mode:'numeric'})}${fld('Late cancels','P.lc',{mode:'numeric'})}${fld('In months','P.mo',{mode:'numeric'})}</div>`:''}`,save:()=>{p.rep=POP.d}}),!p.rep.on):'')
+   +row('rem',card?'Check-in reminder':'Pay link',card?'Golfers get their check-in link this long before their time.':'Golfers get a link this long before their time to check in and pay.',`${esc(p.remind)} hours before`,one(card?'Check-in reminder':'Pay link','pol.remind','Hours before the round',{mode:'numeric'}))
+   +row('rain','Rain checks','Your rain check policy, in your words.',p.rain?esc(p.rain):'Not set',one('Rain checks','pol.rain','Your rain check policy, in your words',{area:3}),!p.rain);
+  return grp('g-can','Cancellations',rows+`<div class="reads"><span class="soft">What golfers read</span>${policyLines().map(l=>`<p>${esc(l)}</p>`).join('')}</div>`)}
+
+/* 2d. Logo and photos: Settings, Your course, Booking Page */
+ACT.addph=()=>{if(POP.d.n<8){POP.d.n++;renderPop()}};
+ACT.rmph=()=>{POP.d.n--;renderPop()};
+function pLook(){const c=S.c;
+  const rows=row('logo','Logo and colour','Receipts, emails, your dashboard; your booking page until its look is set.',`<span class="${c.logo?'':'soft'}" style="font-weight:${c.logo?500:400}">${c.logo?'wrenfield-logo.png':'No logo'}</span><i class="dot" style="background:${esc(c.colour)};width:14px;height:14px;margin-top:3px"></i><span class="num" style="font:12.5px ui-monospace,Menlo,monospace;margin-top:2px">${esc(c.colour)}</span>`,()=>openPop({title:'Logo and colour',size:'lg',d:{logo:c.logo,colour:c.colour},body:()=>`<span class="blk">Your logo</span>${upload('P.logo','wrenfield-logo.png')}<div class="g2" style="align-items:end"><label class="fl">Your colour<input type="color" id="f-col" data-m="P.colour" data-r value="${esc(POP.d.colour)}" style="width:100%;height:44px;border:0;border-radius:8px;background:var(--field);padding:4px"></label>${fld('Colour as a hex code','P.colour',{id:'f-hex'})}</div>`,save:()=>{c.logo=POP.d.logo;c.colour=POP.d.colour}}))
+   +row('plook','Booking page look','Buttons use the colour.',c.plook?`${c.plook} · ${c.pcol}`:'Not set',()=>openPop({title:'Booking page look',d:{l:c.plook||'Light',c:c.pcol},body:()=>`<span class="blk">Look</span><div class="tiles" role="radiogroup">${tile('P.l','Light','Light')}${tile('P.l','Dark','Dark')}</div><span class="blk">Colour</span><div class="tiles" role="radiogroup">${['Black','Green','Blue','Yellow'].map(x=>tile('P.c',x,x)).join('')}</div>`,save:()=>{c.plook=POP.d.l;c.pcol=POP.d.c}}),!c.plook)
+   +row('banner','Banner photo','The wide photo behind your name.',c.banner?'Added':'Not set',()=>openPop({title:'Banner photo',d:{b:c.banner},body:()=>`<span class="blk">Your course photo</span>${upload('P.b','wrenfield-18th-green.jpg')}`,saveLabel:'Done',save:()=>{c.banner=POP.d.b}}),!c.banner)
+   +row('photos','Photos','Up to 8, in the Photos part of your booking page.',c.photos?`${c.photos} photos`:'None yet',()=>openPop({title:'Photos',size:'lg',d:{n:c.photos},body:()=>`<div class="phg">${Array.from({length:POP.d.n},(_,i)=>`<button class="ph" data-a="rmph" aria-label="Remove photo ${i+1}">Photo ${i+1} ×</button>`).join('')}${POP.d.n<8?`<button class="ad" data-a="addph">Add photo</button>`:''}</div><p class="muted" style="font-size:12.5px">${POP.d.n}/8 photos · JPEG, PNG or WebP · large photos are resized</p>`,saveLabel:'Done',save:()=>{c.photos=POP.d.n}}),!c.photos)
+   +row('desc','Description','The paragraph under your name.',c.desc?esc(c.desc):'Not set',one('Description','c.desc','The paragraph under your name: history, signature holes, views',{area:5}),!c.desc)
+   +row('web','Website','Linked from your booking page.',c.website?esc(c.website):'Not set',one('Website','c.website','Website address',{type:'url'}),!c.website)
+   +row('dress','Dress code','One rule per line, listed on your booking page.',c.dress?esc(c.dress.split('\n').join(', ')):'None',one('Dress code','c.dress','Dress code, one rule per line',{area:4}),!c.dress);
+  return grp('g-bp','Booking Page',rows)}
+
+/* 2e. Memberships (optional): the Memberships page, where member and resident rates live */
+const SWATCH=['#2E8F5E','#C9A24A','#4F7FB8','#B85C4F','#7A6BB8','#8A8F87','#3F9C9C','#B87A3F'];
+const MSTEPS=['Name','Renewal','Payment','Booking and rates'];
+ACT.mstep=d=>{POP.d.step+=+d.v;renderPop()};
+ACT.tier=d=>{const i=d.v===''?-1:+d.v,t=i<0?{name:'',colour:SWATCH[S.mem.tiers.length%8],notes:'',renews:true,retry:true,fee:'',init:false,initFee:'',lasts:'12 months',days:'14',mode:'each',pct:'',gwd:'',gwe:'',cwd:'',cwe:'',guests:false}:S.mem.tiers[i];
+  openPop({title:i<0?'New membership':'Edit membership',size:'lg',d:{...t,step:0},
+   body:()=>{const d=POP.d,s=d.step;return `<p class="soft" style="font-size:13px;margin-top:-8px">${MSTEPS.map((n,k)=>k===s?`<b style="color:var(--ink)">${n}</b>`:n).join(' · ')}</p>`+
+    (s===0?`${fld('Name','P.name')}<span class="blk">Colour on the tee sheet</span><div style="display:flex;gap:8px;flex-wrap:wrap">${SWATCH.map(c=>`<button aria-label="Colour ${c}" aria-pressed="${d.colour===c}" data-a="set" data-p="P.colour" data-v="${c}" style="width:32px;height:32px;border-radius:8px;background:${c};box-shadow:${d.colour===c?'0 0 0 2px var(--card),0 0 0 4px var(--ink)':'none'}"></button>`).join('')}</div>${area('Notes for your staff','P.notes',2)}`
+    :s===1?`<label class="ck"><input type="checkbox" id="m-renews" data-m="P.renews" ${d.renews?'checked':''}><span>Renews itself. Golfers agree when they pay and can turn it off</span></label><label class="ck"><input type="checkbox" id="m-retry" data-m="P.retry" ${d.retry?'checked':''}><span>If the card is declined, try once more 3 days later</span></label>`
+    :s===2?`${mny('Fee','P.fee')}<label class="ck"><input type="checkbox" id="m-init" data-m="P.init" ${d.init?'checked':''}><span>Initiation fee when they first join</span></label>${d.init?mny('Initiation fee','P.initFee'):''}<span class="blk">How long it lasts</span><div class="tiles" role="radiogroup">${tile('P.lasts','12 months','12 months')}${tile('P.lasts','6 months','6 months')}</div><p class="muted" style="font-size:12.5px">When paid through GreenReserve, members pay a 1% fee on top.</p>`
+    :`${fld('Booking online, days ahead','P.days',{mode:'numeric'})}<span class="blk">What members pay</span><div class="tiles" role="radiogroup">${tile('P.mode','each','Set each price')}${tile('P.mode','pct','% off everything')}</div>${d.mode==='pct'?fld('% off every round and cart','P.pct',{mode:'numeric'}):`<div class="g2">${mny('Green fee · weekday','P.gwd')}${mny('Green fee · weekend','P.gwe')}${mny('Cart · weekday','P.cwd')}${mny('Cart · weekend','P.cwe')}</div><p class="muted" style="font-size:12.5px;margin-top:-8px">Leave one blank and members pay the public price; 0 is free.</p>`}<label class="ck"><input type="checkbox" id="m-guests" data-m="P.guests" ${d.guests?'checked':''}><span>Guests pay the member rate</span></label>`)},
+   foot:()=>{const s=POP.d.step;return `${s>0?`<button class="arrow" data-a="mstep" data-v="-1" aria-label="Back">${ic('arrowl',18)}</button>`:`<button class="lnk" data-a="popx">Cancel</button>`}<span class="sp"></span>${s<3?`<button class="btn" data-a="mstep" data-v="1" ${POP.d.name.trim()?'':'disabled'} id="popsave">Continue</button>`:`<button class="btn" id="popsave" data-a="popsave">${i<0?'Add membership':'Save'}</button>`}`},
+   ok:()=>POP.d.name.trim().length>0,
+   save:()=>{const d={...POP.d};delete d.step;if(i<0)S.mem.tiers.push(d);else S.mem.tiers[i]=d}})};
+ACT.resident=()=>openPop({title:'Add a resident',d:{n:'',e:'',card:'',until:'',notes:''},body:()=>`${fld('Full name','P.n')}${fld('Email (so online bookings get the rate)','P.e',{type:'email'})}<div class="g2">${fld('Resident card number (optional)','P.card')}${fld('Card good until (blank = no end date)','P.until',{type:'date'})}</div>${area('Notes for your staff (optional)','P.notes',2)}`,ok:()=>POP.d.n.trim().length>1,saveLabel:'Add resident',save:()=>S.mem.res.push({...POP.d})});
+function pMem(){const m=S.mem;
+  const top=`<section class="card" style="padding:14px"><div class="swl">We have members or residents${sw('S.mem.on','We have members or residents')}</div></section>`;
+  if(!m.on)return top;
+  const price=t=>t.fee?`$${esc(t.fee)} ${t.lasts==='12 months'?'a year':'for 6 months'}`:'No fee set';
+  return top+`<section class="card" style="padding:6px 10px 8px"><div style="display:flex;justify-content:space-between;align-items:center;padding:12px 8px 10px"><h2 class="ch">Your memberships</h2><button class="icb" aria-label="Add a membership" data-a="tier" data-v="">${ic('plus')}</button></div>
+   ${m.tiers.length?m.tiers.map((t,i)=>`<button class="row" style="grid-template-columns:14px minmax(0,1fr) auto;align-items:center" data-a="tier" data-v="${i}"><i class="dot" style="background:${t.colour}"></i><b class="w6" style="font-size:14px">${esc(t.name)}</b><span class="soft num">${price(t)}</span></button>`).join(''):`<p class="soft" style="padding:10px 8px 8px;border-top:1px solid var(--line)">No memberships set up yet. Add one with the plus, then add your members to it.</p>`}</section>
+  <section class="card grp"><div class="gh"><h2 class="ch">Residents</h2><button class="btn" data-a="resident">Add a resident</button></div>${m.res.map(r=>`<div class="row"><span><span class="rl">${esc(r.n)}</span><span class="rn">${esc(r.e||'No email')}${r.card?' · card '+esc(r.card):''}</span></span><span class="rv ok">${r.until?'Good until '+esc(r.until):'No end date'}</span></div>`).join('')}</section>
+  ${grp('g-mp','Member and resident pricing',row('rp','Resident prices','What a resident pays for a round.',m.rwd||m.rwe?`$${esc(m.rwd||'—')} weekdays · $${esc(m.rwe||'—')} weekends`:'Not set',()=>openPop({title:'Resident prices',d:{wd:m.rwd,we:m.rwe},body:()=>`<div class="g2">${mny('Green fee · weekday','P.wd')}${mny('Green fee · weekend','P.we')}</div>`,save:()=>{m.rwd=POP.d.wd;m.rwe=POP.d.we}}),!(m.rwd||m.rwe))
+   +row('rw','Who counts as a resident','Shown to golfers and to your staff.',m.rwho?esc(m.rwho):'Not set',one('Who counts as a resident','mem.rwho','Who counts as a resident, in your words'),!m.rwho)
+   +row('rd','Resident booking window','How far ahead residents can book online.',m.rdays?`${esc(m.rdays)} days ahead`:'Same as the public',one('Resident booking window','mem.rdays','Days ahead residents can book',{mode:'numeric'}),!m.rdays))}`}
+
+/* 2f. Events (optional): the Events page */
+const KINDS=[['Outing','A company, charity or club day — one organizer, one bill.'],['Tournament','Players enter and play for a result.'],['League','A regular group taking a block of times.'],['Other','Anything else that needs the course held.']];
+ACT.event=()=>openPop({title:'Set up an event',size:'lg',d:{kind:'Outing',name:'',date:''},body:()=>`<span class="blk">What kind of event?</span><div class="rcs" role="radiogroup">${KINDS.map(k=>rc('P.kind',k[0],k[0],k[1])).join('')}</div><div class="g2">${fld('Name','P.name')}${fld('Date','P.date',{type:'date'})}</div>`,ok:()=>POP.d.name.trim().length>1,saveLabel:'Add event',save:()=>S.ev.list.push({...POP.d})});
+function pEv(){const e=S.ev,top=`<section class="card" style="padding:14px"><div class="swl">We run events${sw('S.ev.on','We run events')}</div></section>`;
+  if(!e.on)return top;
+  return top+`<section class="card grp"><div class="gh"><h2 class="ch">Coming up</h2><button class="icb" aria-label="Set up an event" data-a="event">${ic('plus')}</button></div>${e.list.length?e.list.map(x=>`<div class="row"><span><span class="rl">${esc(x.name)}</span><span class="rn">${x.kind}</span></span><span class="rv num">${esc(x.date||'No date yet')}</span></div>`).join(''):`<p class="soft" style="padding:11px 14px;border-top:1px solid var(--line)">No events yet. Set one up with the plus.</p>`}</section>`}
+
+/* 3. Get paid: Connect with Stripe */
+ACT.stripe=()=>{S.stripe=true;render();toast('Stripe connected')};
+function pPaid(){return `<section class="card grp" style="max-width:640px"><div class="gh"><h2 class="ch">Stripe</h2><span class="${S.stripe?'ok':'bad'} w6">${S.stripe?'Connected':'Not connected'}</span></div>
+  <div class="row"><span><span class="rl">Card payments</span><span class="rn">Green fees go straight to your bank account.</span></span><span class="rv${S.stripe?'':' q'}">${S.stripe?'Can take payments':'Needed before you go live'}</span></div>
+  ${S.stripe?'':`<div style="padding:12px 14px 10px;border-top:1px solid var(--line)"><button class="btn md stripe" style="width:100%" data-a="stripe">Connect with Stripe</button></div>`}</section>`}
+
+/* 4. Your counters (new) */
+const OUTS=['Deposit envelope','Bank bag','Drop in the safe','The owner collects it'];
+ACT.which=d=>{S.which=d.v;const extra=S.counters.filter(c=>c.id!=='pro'&&c.id!=='snack'),old=id=>S.counters.find(c=>c.id===id);
+  const pro=old('pro')||mkCounter('pro','Pro shop','200','5923',true),sn=old('snack')||mkCounter('snack','Snack bar','100','1345',false);
+  S.counters=[...(d.v!=='snack'?[pro]:[]),...(d.v!=='pro'?[sn]:[]),...extra];render()};
+ACT.addc=()=>{S.counters.push(mkCounter('x'+Date.now(),'','100',String(1000+Math.floor(Math.random()*9000)),false));render()};
+ACT.rmc=d=>{S.counters=S.counters.filter(c=>c.id!==d.v);render()};
+function pCounters(){const C=S.counters,cash=C.filter(c=>c.cash);
+  return `<section class="card qc"><h2 class="ch">Do you have a pro shop, a snack bar, or both?</h2><div class="tiles" role="radiogroup">${['pro','snack','both'].map((v,i)=>`<button class="tile" role="radio" aria-checked="${S.which===v}" data-a="which" data-v="${v}">${['Pro shop','Snack bar','Both'][i]}</button>`).join('')}</div>
+   ${C.map((c,i)=>c.id[0]==='x'?`<div style="display:flex;gap:10px;align-items:end">${fld('Counter name',`S.counters.${i}.name`,{id:'cn-'+c.id})}<button class="ghost" style="min-height:44px" data-a="rmc" data-v="${c.id}">Remove</button></div>`:'').join('')}
+   <button class="lnk" style="align-self:flex-start" data-a="addc">Add another counter</button></section>
+  <section class="card qc"><h2 class="ch">Do you take cash and card, or card only?</h2><div>${C.map((c,i)=>`<div class="crow"><span data-cname="${c.id}">${esc(c.name||'New counter')}</span>${seg(`S.counters.${i}.cash`,[[true,'Cash and card'],[false,'Card only']])}</div>`).join('')}</div></section>
+  ${cash.length?`<section class="card qc"><h2 class="ch">How much cash do you leave in each register overnight?</h2><div class="g3">${C.map((c,i)=>c.cash?mny(`<span data-cname="${c.id}" data-suf=" register">${esc(c.name||'New counter')} register</span>`,`S.counters.${i}.keep`,{id:'keep-'+c.id}):'').join('')}</div></section>
+  <section class="card qc"><h2 class="ch">How do you take the rest out at close?</h2><div class="tiles" role="radiogroup">${OUTS.map(o=>tile('S.out',o,o)).join('')}</div></section>`:''}`}
+
+/* the heart of it: which of the real rail's tabs each counter shows */
+const ALLOWED=['tee','shop','members','events'];
+ACT.ctab=d=>{const c=S.counters.find(x=>x.id===d.c),on=!c.tabs[d.v];if(!on&&ALLOWED.filter(k=>c.tabs[k]).length===1)return render();c.tabs[d.v]=on;render()};
+function pTabs(){const used=k=>k==='members'?S.mem.on:k==='events'?S.ev.on:true;
+  return `<div class="cnts">${S.counters.map(c=>`<section class="card rrep"><h2 class="ch">${esc(c.name||'New counter')}</h2>${GROUPS.map(([g,keys])=>{const it=keys.filter(k=>!ALLOWED.includes(k)||used(k));
+   return it.length?`<div class="rg"><div class="rgl">${g}</div>${it.map(k=>{const n=NAV.find(x=>x[0]===k);return ALLOWED.includes(k)?`<label class="tab${c.tabs[k]?'':' un'}">${ic(n[2])}<span>${n[1]}</span><input type="checkbox" id="t-${c.id}-${k}" ${c.tabs[k]?'checked':''} data-a="ctab" data-c="${c.id}" data-v="${k}"></label>`:`<div class="tab off">${ic(n[2])}<span>${n[1]}</span><span class="lk">${ic('lock',14)}</span></div>`}).join('')}</div>`:''}).join('')}</section>`).join('')}</div>
+  <p class="soft" style="font-size:13px;display:flex;gap:8px;align-items:center">${ic('lock',14)}Managers and owners only. A manager’s PIN at any counter shows every tab.</p>`}
+
+/* 5. Managers and counter PINs */
+ACT.invite=()=>{const v=S.inv;if(v.n.trim().length<2||!/.+@.+\..+/.test(v.e))return;S.people.push({n:v.n.trim(),e:v.e.trim(),r:v.r,st:'Invited',app:false,pin:''});S.inv={n:'',e:'',r:'Manager'};render();toast('Setup link sent.')};
+ACT.pin=d=>{const c=S.counters.find(x=>x.id===d.v);openPop({title:`${esc(c.name)} PIN`,d:{v:c.pin},body:()=>fld('4-digit PIN','P.v',{mode:'numeric'}),ok:()=>/^\d{4}$/.test(POP.d.v),save:()=>{c.pin=POP.d.v}})};
+ACT.addp=d=>{const c=S.counters.find(x=>x.id===d.v);if(c.np.trim().length<2)return;c.people.push({n:c.np.trim(),pin:String(1000+Math.floor(Math.random()*9000))});c.np='';render()};
+function pPins(){const v=S.inv,okInv=v.n.trim().length>1&&/.+@.+\..+/.test(v.e);
+  return `<section class="card grp"><div class="gh"><h2 class="ch">Owners and managers</h2></div>${S.people.map(p=>`<div class="row"><span><span class="rl">${esc(p.n)} · ${p.r}</span><span class="rn">${esc(p.e)}</span></span><span class="rv ${p.st==='Invited'?'warn':'q'}">${p.st}</span></div>`).join('')}
+   <div class="inv"><span class="blk">Send the setup link to more people</span>${fld('Their name','S.inv.n',{id:'inv-n'})}${fld('Their email','S.inv.e',{id:'inv-e',type:'email'})}<span class="fl">They are a${seg('S.inv.r',[['Manager','Manager'],['Owner','Owner']])}</span><button class="btn" style="min-height:44px" id="inv-send" data-a="invite" ${okInv?'':'disabled'}>Send the link</button></div></section>
+  <section class="card grp"><div class="gh"><h2 class="ch">Manager and owner PINs</h2></div>${S.people.map((p,i)=>`<${i?'div':'button'} class="row" style="align-items:center"${i?'':' data-a="mpin"'}><span><span class="rl">${esc(p.n)} · ${p.r}</span><span class="rn">Shows every tab at any counter and approves voids.</span></span><span class="rv${p.pin?'':' q'}" style="align-items:center">${p.pin?`<span class="pin num">${p.pin}</span>${ic('pen',13)}`:'Chooses a PIN when they join'}</span></${i?'div':'button'}>`).join('')}</section>
+  <section class="card grp"><div class="gh"><h2 class="ch">Counter PINs</h2></div>${S.counters.map(c=>`<button class="row" style="align-items:center" data-a="pin" data-v="${c.id}"><span class="rl">${esc(c.name||'New counter')}</span><span class="rv" style="align-items:center"><span class="pin num">${c.pin}</span>${ic('pen',13)}</span></button>`).join('')}
+   <div class="row" style="align-items:center"><span><span class="rl">Give each person their own PIN</span><span class="rn">You can see who rang up or voided a sale.</span></span><span class="rv">${sw('S.ownPins','Give each person their own PIN')}</span></div>
+   ${S.ownPins?S.counters.map((c,i)=>`<div style="padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px"><span class="blk">${esc(c.name)}</span>${c.people.map(p=>`<div style="display:flex;justify-content:space-between;font-size:13.5px"><span>${esc(p.n)}</span><span class="num w6" style="letter-spacing:.1em">${p.pin}</span></div>`).join('')}<div style="display:flex;gap:10px;align-items:end;max-width:420px">${fld('Name of the person at the '+esc(c.name.toLowerCase()),`S.counters.${i}.np`,{id:'np-'+c.id})}<button class="ghost" style="min-height:44px" data-a="addp" data-v="${c.id}">Add</button></div></div>`).join(''):''}</section>`}
+
+/* 6. Set up your devices: installing the app is part of setup */
+const KIND={'Windows computer (Chrome or Edge)':'Click Install app.','Mac (Safari)':'Choose File, then Add to Dock.','iPad (Safari)':'Tap Share, then Add to Home Screen.','Android tablet (Chrome)':'Tap Install app.'};
+ACT.dnext=d=>{const c=S.counters.find(x=>x.id===d.v);c.dstep=Math.min(4,c.dstep+1);render()};
+ACT.myapp=()=>{S.people[0].app=true;render();toast('Installed')};
+function pDevices(){return S.counters.map((c,i)=>{const st=c.dstep,rows=[['Open greenreserve.app on that computer or tablet',''],['Sign in once',''],['Pick which counter it is',esc(c.name)],['Install the app',KIND[c.kind]]];
+   return `<section class="card grp"><div class="gh"><h2 class="ch">${esc(c.name||'New counter')}</h2><span class="${st===4?'ok':st?'warn':'muted'} w6">${st===4?'Ready':st?`${st} of 4`:'Not set up'}</span></div>
+   <div style="padding:0 14px 12px;max-width:360px">${sel('The device at this counter is a',`S.counters.${i}.kind`,Object.keys(KIND))}</div>
+   ${rows.map((r,k)=>`<div class="drow"><span class="n num">${k+1}</span><span>${r[0]}${r[1]?`<span class="rn" style="display:block;font-size:12.5px;color:var(--soft)">${r[1]}</span>`:''}</span><span class="${k<st?'ok w6':'muted'}">${k<st?'Done':k===st?'Next':''}</span></div>`).join('')}
+   ${st<4?`<div style="padding:10px 14px 6px;border-top:1px solid var(--line)"><button class="mlink" data-a="dnext" data-v="${c.id}">Mockup: do step ${st+1} at the ${esc(c.name.toLowerCase())}</button></div>`:''}</section>`}).join('')
+  +`<section class="card grp"><div class="gh"><h2 class="ch">Managers and owners</h2></div>${S.people.map((p,i)=>`<div class="row" style="align-items:center"><span><span class="rl">${esc(p.n)}</span><span class="rn">${i===0?'On your own phone: open greenreserve.app, then Install app. On an iPhone, tap Share, then Add to Home Screen.':'Installs on their own phone from their setup link.'}</span></span><span class="rv">${i===0?(p.app?'<span class="ok w6">Installed</span>':`<button class="ghost" data-a="myapp">${ic('download',15)}Install app</button>`):'<span class="warn w6">Waiting</span>'}</span></div>`).join('')}</section>`}
+
+/* 7. Go live */
+function checks(){const devs=S.counters.filter(c=>c.dstep===4).length;return [
+  ['Agreements signed',S.sign.signed,1,'agree'],['Stripe connected',S.stripe,1,'paid'],['Rates and tee times set',!!S.done.rates,1,'rates'],['Cancellation policy set',!!S.done.cancel,1,'cancel'],
+  ['Counters and PINs set',!!S.done.counters&&!!S.done.pins,1,'counters'],[`Every counter’s device is ready · ${devs} of ${S.counters.length}`,devs===S.counters.length,1,'devices'],['Logo added',S.c.logo,0,'look'],['Your own phone has the app',S.people[0].app,0,'devices']]}
+function pLive(){if(S.live)return `<section class="card grp" style="max-width:640px"><div class="gh"><h2 class="ch">Your booking page</h2><span class="ok w6">Live to golfers</span></div><div class="row"><span class="rl">Booking link</span><span class="rv num">greenreserve.app/courses/wrenfield-golf-club</span></div></section>`;
+  return `<section class="card grp" style="max-width:720px"><div class="gh"><h2 class="ch">Before golfers can book</h2></div>${checks().map(c=>`<div class="row" style="align-items:center"><span class="rl">${c[0]}</span><span class="rv" style="align-items:center;gap:14px">${c[1]?'':`<button class="lnk" data-a="go" data-v="${c[3]}">Fix</button>`}<span class="${c[1]?'ok':c[2]?'bad':'warn'} w6">${c[1]?'Ready':c[2]?'Blocking':'Can wait'}</span></span></div>`).join('')}</section>`}
+
+/* the setup frame */
+function pExtras(){return `<section class="card grp" style="max-width:720px;padding-top:6px"><div class="row" style="align-items:center;border-top:0"><span><span class="rl">Do you have memberships or residents?</span><span class="rn">You set them up in the Memberships tab.</span></span><span class="rv">${sw('S.mem.on','Do you have memberships or residents?')}</span></div><div class="row" style="align-items:center"><span><span class="rl">Do you run events?</span><span class="rn">You set them up in the Events tab.</span></span><span class="rv">${sw('S.ev.on','Do you run events?')}</span></div></section>`}
+ACT.mpin=()=>{const o=S.people[0];openPop({title:'Your PIN',d:{v:o.pin},body:()=>fld('4-digit PIN','P.v',{mode:'numeric'}),ok:()=>/^\d{4}$/.test(POP.d.v),save:()=>{o.pin=POP.d.v}})};
+const BODY={agree:pAgree,basics:pBasics,rates:pRates,cancel:pCancel,look:pLook,extras:pExtras,paid:pPaid,counters:pCounters,tabs:pTabs,pins:pPins,devices:pDevices,live:pLive};
+function stepList(){const cur=pg();return STEPN.map((n,i)=>{const on=cur.s===i,dn=stepDone(i),subs=PAGES.filter(p=>p.s===i);
+  return `<button class="tab${dn?' dn':''}" data-a="gostep" data-v="${i}"${on?' aria-current="step"':''}><span class="stepn">${dn?ic('check',12,3):i+1}</span><span>${n}</span></button>`
+   +(on&&subs.length>1?subs.map(p=>`<button class="tab sub${p.id===cur.id?' on':''}" data-a="go" data-v="${p.id}"><span>${p.st||p.t}</span>${S.done[p.id]?`<span class="ck2">${ic('check',13,3)}</span>`:p.opt?'<span class="o">Optional</span>':''}</button>`).join(''):'')}).join('')}
+function setup(){const cur=pg(),i=pi(),d=nDone();Object.keys(ROWS).forEach(k=>delete ROWS[k]);
+  const blocked=cur.id==='live'&&checks().some(c=>c[2]&&!c[1]);
+  const label=cur.id==='agree'&&!S.sign.signed?'Sign and continue':cur.id==='live'?'Go live':'Continue';
+  const dis=(cur.id==='agree'&&!S.sign.signed&&!signOk())||blocked;
+  const head=cur.id==='live'&&S.live?`${COURSE} is live`:cur.t;
+  const prog=`<div class="prog"><b>${d} of ${STEPN.length} done</b><div class="pbar"><i style="width:${d/STEPN.length*100}%"></i></div></div>`;
+  return `<div class="app"><div class="band"><div class="band-id"><span class="logo">W</span><span>${COURSE}</span></div><span class="cband">Setup</span></div>
+  <aside class="railc"><div class="rail"><nav aria-label="Setup steps">${prog}<div class="rg">${stepList()}</div></nav><div class="rfoot">${lookSw()}${powered()}</div></div></aside>
+  <div class="mstrip"><span><b class="w6">Step ${cur.s+1} of ${STEPN.length}</b> · ${d} done</span><button class="lnk" data-a="mopen" aria-expanded="${S.mopen}">${S.mopen?'Close':'All steps'}</button></div>${S.mopen?`<div class="mlist mstripl">${stepList()}<div style="padding:6px 4px 0">${lookSw()}</div></div>`:''}
+  <main class="main"><h1 class="pt">${head}</h1><div class="body">${BODY[cur.id]()}</div>
+   <footer class="sfoot">${i>0?`<button class="arrow" data-a="back" aria-label="Back">${ic('arrowl',18)}</button>`:''}<span class="sv">Your progress is saved as you go.</span>${S.live&&cur.id==='live'?'':`<button class="btn md" id="cont" data-a="cont" ${dis?'disabled':''}>${label}</button>`}</footer></main></div>`}
+
+/* secondary views: the emailed link, and Cam's admin tracker */
+function emailView(){return `<div style="padding:8px var(--gr) 40px var(--gl)"><div class="eml"><div class="meta">From GreenReserve · To dale@wrenfieldgolf.example<br><b style="color:#141814">Set up Wrenfield Golf Club on GreenReserve</b></div><div class="eh"><span class="wm">GreenReserve</span></div><div class="eb"><h1>Your setup link</h1><p>Dale, this is your link to set up Wrenfield Golf Club. It saves as you go, so you can stop and come back on any device.</p><a class="b" href="#" data-a="view" data-v="setup">Start setup</a><p style="font-size:13px;color:#50554F">greenreserve.app/setup/wrenfield-golf-club<br>Sent by Cam at GreenReserve. Reply to this email if you need a hand.</p></div></div></div>`}
+ACT.nudge=()=>{S.link.nudged=true;render();toast('Reminder sent')};
+ACT.resend=()=>{toast('Setup link sent to dale@wrenfieldgolf.example')};
+function adminView(){const d=nDone(),next=STEPN.findIndex((_,i)=>!stepDone(i));
+  const who=i=>i===5?'Waiting on the counters':'Waiting on Dale Whitfield';
+  return `<div class="adm"><p class="crumb">Courses · ${COURSE}</p><h1 class="pt">${COURSE}</h1><div class="tabs" role="tablist" style="align-self:flex-start"><button role="tab" aria-selected="false">Overview</button><button role="tab" aria-selected="true">Setup</button><button role="tab" aria-selected="false">Bookings</button><button role="tab" aria-selected="false">Money</button></div>
+  <section class="card grp"><div class="gh"><h2 class="ch">Setup link</h2><span style="display:flex;gap:8px"><button class="ghost" data-a="resend">Send again</button></span></div><div class="row"><span><span class="rl">Dale Whitfield · Owner</span><span class="rn">dale@wrenfieldgolf.example</span></span><span class="rv ok">Sent Nov 30 · opened Dec 1</span></div>${S.people.slice(1).map(p=>`<div class="row"><span><span class="rl">${esc(p.n)} · ${p.r}</span><span class="rn">${esc(p.e)}</span></span><span class="rv warn">Sent by the owner · not opened</span></div>`).join('')}</section>
+  <section class="card grp"><div class="gh"><h2 class="ch">Setup</h2><span class="soft">${S.live?'Live':`${d} of ${STEPN.length} · next: ${STEPN[next<0?6:next]}`}</span></div>${STEPN.map((n,i)=>{const dn=stepDone(i)||(i===6&&S.live),cur=i===next;return `<div class="row" style="align-items:center"><span><span class="rl">${n}</span>${cur?`<span class="rn">${who(i)}</span>`:''}</span><span class="rv" style="align-items:center;gap:14px">${cur?(S.link.nudged?'<span class="soft">Reminder sent</span>':`<button class="lnk" data-a="nudge">Email them a reminder</button>`):''}<span class="${dn?'ok':cur?'warn':'muted'} w6">${dn?'Done':cur?'Waiting':'To do'}</span></span></div>`}).join('')}</section>
+  <section class="card grp"><div class="gh"><h2 class="ch">Counters and devices</h2></div>${S.counters.map(c=>`<div class="row" style="align-items:center"><span><span class="rl">${esc(c.name)}</span><span class="rn">${c.cash?'Cash and card':'Card only'} · shows ${ALLOWED.filter(k=>c.tabs[k]).map(k=>NAV.find(n=>n[0]===k)[1]).join(', ')}</span></span><span class="rv ${c.dstep===4?'ok':'q'}">${c.dstep===4?'Device ready':'Device not set up'}</span></div>`).join('')}</section></div>`}
+function render(){applyLook(S.view==='admin');const m=(v,t)=>`<button aria-pressed="${S.view===v}" data-a="view" data-v="${v}">${t}</button>`;
+  $('#mock').innerHTML=`<b>Mockup controls</b><label>View <span class="mseg">${m('email','The emailed link')}${m('setup','The owner’s setup')}${m('admin','Cam’s admin tracker')}</span></label>`;
+  document.documentElement.style.setProperty('--mh',$('#mock').offsetHeight+'px');
+  $('#stage').innerHTML=S.view==='setup'?setup():S.view==='email'?emailView():adminView();
+  if(S.view==='setup'&&S.page==='agree')afterAgree()}
+const _oi=onInput;onInput=function(el){_oi(el);const m=el.dataset.m||'';
+  if(m.startsWith('S.sets.')){const si=m.split('.')[2],l=$(`[data-line="${si}"]`);if(l)l.textContent=setLine(S.sets[si])}
+  if(m.startsWith('S.inv.')){const b=$('#inv-send');if(b)b.disabled=!(S.inv.n.trim().length>1&&/.+@.+\..+/.test(S.inv.e))}
+  if(m.startsWith('S.counters.')&&m.endsWith('.name')){const c=S.counters[m.split('.')[2]];document.querySelectorAll(`[data-cname="${c.id}"]`).forEach(x=>x.textContent=(c.name||'New counter')+(x.dataset.suf||''))}
+  if(el.id==='f-col'){const h=$('#f-hex');if(h)h.value=el.value}
+  if(POP&&POP.title==='New membership'){const b=$('#popsave');if(b)b.disabled=!POP.d.name.trim()}};
+render();
+
+}
+</script>
