@@ -174,7 +174,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
           </label>
           <p className="text-[12.5px] text-ink-muted">Only the name is needed. They go on the list in this order.</p>
           <PopupFoot onCancel={() => setAdding(null)}>
-            <SaveButton type="button" className={PRIMARY} busy={busy === 'players_add'} state={fb.state} disabled={!!busy || !adding.trim()} onClick={() => confirmIn(act('players_add', { action: 'players_add', text: adding }), () => setAdding(null))}>
+            <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'players_add'} state={fb.state} disabled={!!busy || !adding.trim()} onClick={() => confirmIn(act('players_add', { action: 'players_add', text: adding }), () => setAdding(null))}>
               Add players
             </SaveButton>
           </PopupFoot>
@@ -216,7 +216,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
               ))}
             </Block>
             <PopupFoot onCancel={() => setGroup(null)}>
-              <SaveButton type="button" className={PRIMARY} busy={busy.startsWith('set:')} state={fb.state} disabled={!!busy} onClick={saveGroup}>Save pairing</SaveButton>
+              <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy.startsWith('set:')} state={fb.state} disabled={!!busy} onClick={saveGroup}>Save pairing</SaveButton>
             </PopupFoot>
           </Popup>
         );
@@ -242,7 +242,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 <div className="flex items-center gap-3">
                   <button type="button" className={LINK} onClick={() => setSwap(null)}>Back</button>
                   <span className="flex-1" />
-                  <SaveButton type="button" className={PRIMARY} busy={busy === 'swap' + p.id} state={fb.state} disabled={!!busy || !swap.name.trim()} onClick={() =>
+                  <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'swap' + p.id} state={fb.state} disabled={!!busy || !swap.name.trim()} onClick={() =>
                     confirmIn(act('swap' + p.id, { action: 'player_edit', playerId: p.id, name: swap.name, email: swap.email, phone: swap.phone }, () => `${swap.name.trim()} has the spot.`), closePlayer)
                   }>Save</SaveButton>
                 </div>

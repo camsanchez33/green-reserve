@@ -285,7 +285,7 @@ function ShapeStep({ n, holes, par, nines, products, readOnly, onSaved }: {
           <p className="text-sm font-semibold text-ink">{lines.length ? 'Saving this:' : 'That’s how your course is set up already.'}</p>
           {lines.length > 0 && <ul className="text-sm text-ink space-y-1 list-disc pl-5">{lines.map(l => <li key={l}>{l}</li>)}</ul>}
           <div className="flex flex-wrap gap-2 pt-1">
-            <SaveButton onClick={save} busy={busy === 'save'} state={fb.state} disabled={busy !== ''} className={primaryBtn}>Save</SaveButton>
+            <SaveButton holdWhileSaved onClick={save} busy={busy === 'save'} state={fb.state} disabled={busy !== ''} className={primaryBtn}>Save</SaveButton>
             <button onClick={() => setPreview(null)} disabled={busy !== ''} className={smallBtn}>Keep editing</button>
           </div>
         </div>

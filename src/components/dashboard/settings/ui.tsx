@@ -118,6 +118,8 @@ export function EditPopup({ title, hint, onClose, onSave, children, saveLabel = 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const fb = useSaveFeedback();
+  // A close by hand (Esc, the scrim, Cancel) cancels the close the check would have done; unmounting cancels it too.
+  const closeNow = () => { fb.reset(); onClose(); };
   async function go() {
     if (!onSave) { onClose(); return; }
     setBusy(true); setErr('');
@@ -130,16 +132,16 @@ export function EditPopup({ title, hint, onClose, onSave, children, saveLabel = 
     fb.ok(onClose);
   }
   return (
-    <Popup label={title} onClose={onClose} size={size} busy={busy}>
+    <Popup label={title} onClose={closeNow} size={size} busy={busy}>
       <form className="contents" onSubmit={e => { e.preventDefault(); if (!busy && canSave && fb.state !== 'saved') go(); }}>
         <h3 className="text-[18px] font-semibold text-ink">{title}</h3>
         {hint && <p className="-mt-2 text-[13px] text-ink-soft">{hint}</p>}
         {children}
         {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
         <div className="flex items-center gap-3 pt-1">
-          {onSave && <button type="button" className={LINK} onClick={onClose}>Cancel</button>}
+          {onSave && <button type="button" className={LINK} onClick={closeNow}>Cancel</button>}
           <span className="flex-1" />
-          <SaveButton type="submit" className={PRIMARY} busy={busy} state={fb.state} disabled={!canSave}>{onSave ? saveLabel : 'Done'}</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={PRIMARY} busy={busy} state={fb.state} disabled={!canSave}>{onSave ? saveLabel : 'Done'}</SaveButton>
         </div>
       </form>
     </Popup>

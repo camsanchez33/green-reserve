@@ -105,7 +105,7 @@ export function RolePopup({ role, suggested, onClose, onChanged }: {
           <span className="flex-1" />
           {role && dirty && affects > 0 && <span className="w-full sm:w-auto text-[13px] font-medium text-ink">Saving changes access for {plural(affects, 'person', 'people')}.</span>}
           <button type="button" className={LINK} onClick={close}>Cancel</button>
-          <SaveButton type="submit" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={!!busy || (!dirty && fb.state !== 'saved')}>{role ? 'Save role' : 'Add role'}</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={!!busy || (!dirty && fb.state !== 'saved')}>{role ? 'Save role' : 'Add role'}</SaveButton>
         </div>
       </form>
     </Popup>

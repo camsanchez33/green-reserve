@@ -68,7 +68,7 @@ export function Promotions({ canEdit }: { canEdit: boolean }) {
     fb.ok();
     if (draft.id && reuse) toast('It’s live again.', 'ok');
     await savedPause();
-    setDraft(null); load();
+    setDraft(d => d && d.id === draft.id ? null : d); load(); // only the code that was saved
   }
   async function end() {
     if (!draft?.id) return;
@@ -158,7 +158,7 @@ export function Promotions({ canEdit }: { canEdit: boolean }) {
           {editingLive && <button type="button" onClick={end} disabled={busy} className={LINK_BAD}>End this promo</button>}
           {formError && <p role="alert" className="text-[13px] text-bad">{formError}</p>}
           <PopupFoot onCancel={() => setDraft(null)}>
-            <SaveButton type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY}>{draft.id ? (draft.reuse ? 'Use again' : 'Save') : 'Create code'}</SaveButton>
+            <SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY}>{draft.id ? (draft.reuse ? 'Use again' : 'Save') : 'Create code'}</SaveButton>
           </PopupFoot>
         </Popup>
       )}

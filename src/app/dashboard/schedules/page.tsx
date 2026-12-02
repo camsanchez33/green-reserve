@@ -295,7 +295,7 @@ export default function SchedulesPage() {
               )}
             </>)}
           <PopupFoot onCancel={() => setPending(null)} cancel="Go back">
-            <SaveButton type="button" onClick={save} busy={busy} state={fb.state} disabled={!pending.preview || !!pending.preview.refusal} className={PRIMARY}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} disabled={!pending.preview || !!pending.preview.refusal} className={PRIMARY}>Save</SaveButton>
           </PopupFoot>
         </Popup>
       )}

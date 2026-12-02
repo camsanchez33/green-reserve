@@ -101,7 +101,7 @@ export function InvitePopup({ roles, roleId, onClose, onChanged }: {
         <div className="flex items-center gap-3 border-t border-line pt-3">
           <button type="button" className={LINK} onClick={close}>Cancel</button>
           <span className="flex-1" />
-          <SaveButton type="submit" className={PRIMARY} busy={busy} state={fb.state} savedLabel="Sent" disabled={!ready}>Send invite</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={PRIMARY} busy={busy} state={fb.state} savedLabel="Sent" disabled={!ready}>Send invite</SaveButton>
         </div>
       </form>
     </Popup>

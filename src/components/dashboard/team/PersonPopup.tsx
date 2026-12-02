@@ -137,7 +137,7 @@ export function PersonPopup({ person, roles, onClose, onChanged }: {
         {p.lastChange && <span className="text-[12.5px] text-ink-muted">Last changed by {p.lastChange.by}, {formatDateTime(p.lastChange.at)}</span>}
         <span className="flex-1" />
         <button type="button" className={LINK} onClick={close}>Cancel</button>
-        <SaveButton type="button" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={(!dirty && fb.state !== 'saved') || !!busy} onClick={save}>Save</SaveButton>
+        <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'save'} state={fb.state} disabled={(!dirty && fb.state !== 'saved') || !!busy} onClick={save}>Save</SaveButton>
       </div>
     </Popup>
   );

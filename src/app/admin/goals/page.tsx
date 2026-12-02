@@ -207,7 +207,7 @@ function AddGoal({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
         <div className={s.line}>
           <button type="button" className={s.lnk} onClick={onClose} disabled={busy}>Cancel</button>
           <span className={gs.spring} />
-          <SaveButton type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state} savedLabel="Added">Add goal</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state} savedLabel="Added">Add goal</SaveButton>
         </div>
       </form>
     </div>, host,

@@ -395,7 +395,7 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setText(null)} busy={!!busy}
             onRemove={(text.field === 'notes' ? e.notes : e.terms) ? async () => { if (await update('text', { [text.field]: '' }, 'Removed.')) setText(null); } : undefined}>
-            <SaveButton type="button" busy={busy === 'text'} state={fb.state} disabled={!!busy} className={PRIMARY}
+            <SaveButton holdWhileSaved type="button" busy={busy === 'text'} state={fb.state} disabled={!!busy} className={PRIMARY}
               onClick={() => confirmIn(update('text', { [text.field]: text.value }, ''), () => setText(null))}>Save</SaveButton>
           </EditFoot>
         </Popup>
@@ -410,7 +410,7 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setInc(null)} busy={!!busy}
             onRemove={inc.i != null ? async () => { if (await update('inc', { includes: e.includes.filter((_, j) => j !== inc.i) }, 'Removed.')) setInc(null); } : undefined}>
-            <SaveButton type="button" busy={busy === 'inc'} state={fb.state} disabled={!!busy || !inc.value.trim()} className={PRIMARY} onClick={() => {
+            <SaveButton holdWhileSaved type="button" busy={busy === 'inc'} state={fb.state} disabled={!!busy || !inc.value.trim()} className={PRIMARY} onClick={() => {
               const v = inc.value.trim();
               const next = inc.i == null ? [...e.includes, v] : e.includes.map((x, j) => j === inc.i ? v : x);
               return confirmIn(update('inc', { includes: next }, ''), () => setInc(null));
@@ -430,7 +430,7 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <EditFoot onCancel={() => setTask(null)} busy={!!busy}
             onRemove={task.id ? async () => { if (await act('task_remove', { action: 'task_remove', taskId: task.id }, () => 'Removed.')) setTask(null); } : undefined}>
-            <SaveButton type="button" busy={busy === 'task_add' || busy === 'task_edit'} state={fb.state} disabled={!!busy || !task.label.trim()} className={PRIMARY} onClick={() => confirmIn(task.id
+            <SaveButton holdWhileSaved type="button" busy={busy === 'task_add' || busy === 'task_edit'} state={fb.state} disabled={!!busy || !task.label.trim()} className={PRIMARY} onClick={() => confirmIn(task.id
                 ? act('task_edit', { action: 'task_edit', taskId: task.id, label: task.label, dueDate: task.dueDate || null })
                 : act('task_add', { action: 'task_add', label: task.label, dueDate: task.dueDate || null }), () => setTask(null))}>{task.id ? 'Save' : 'Add'}</SaveButton>
           </EditFoot>

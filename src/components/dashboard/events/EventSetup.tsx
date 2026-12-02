@@ -500,7 +500,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
         <span className="flex-1" />
         {step < 3 && <button type="button" onClick={() => go(step + 1)} className={PRIMARY} disabled={busy}>Continue</button>}
         {step === 3 && (
-          <SaveButton type="button" onClick={save} className={PRIMARY} busy={saving} state={fb.state} disabled={busy || !preview || stale}>
+          <SaveButton holdWhileSaved type="button" onClick={save} className={PRIMARY} busy={saving} state={fb.state} disabled={busy || !preview || stale}>
             {eventId ? 'Save changes' : 'Save and hold the tee times'}
           </SaveButton>
         )}

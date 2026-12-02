@@ -120,7 +120,7 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
           <div className="flex flex-wrap items-end gap-2.5 bg-ink/5 rounded-md p-3">
             <div className="flex-1 min-w-[12rem]"><Label htmlFor="mc-tier">New membership</Label>
               <select id="mc-tier" className={INPUT + ' w-full'} value={change} onChange={e => setChange(e.target.value)}>{tiers.filter(t => t.active || t.id === m.tierId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
-            <SaveButton type="button" className={PRIMARY} busy={busy === 'change'} state={fb.state} disabled={!!busy || (change === m.tierId && fb.state !== 'saved')} onClick={saveChange}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'change'} state={fb.state} disabled={!!busy || (change === m.tierId && fb.state !== 'saved')} onClick={saveChange}>Save</SaveButton>
             <button type="button" className={LINK} onClick={() => setChange(null)}>Cancel</button>
           </div>
         )}
@@ -134,7 +134,7 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
             <div><Label htmlFor="mc-exp">Runs until</Label><input id="mc-exp" type="date" className={INPUT + ' w-full'} value={edit.expiresAt} onChange={e => setEdit({ ...edit, expiresAt: e.target.value })} /></div>
             <div><Label htmlFor="mc-note">Note for your staff</Label><input id="mc-note" className={INPUT + ' w-full'} value={edit.notes} onChange={e => setEdit({ ...edit, notes: e.target.value })} /></div>
             <div className="sm:col-span-2 flex gap-4 items-center">
-              <SaveButton type="button" className={PRIMARY} busy={busy === 'edit'} state={fb.state} disabled={!!busy} onClick={saveDetails}>Save</SaveButton>
+              <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'edit'} state={fb.state} disabled={!!busy} onClick={saveDetails}>Save</SaveButton>
               <button type="button" className={LINK} onClick={() => setEdit(null)}>Cancel</button>
             </div>
           </div>

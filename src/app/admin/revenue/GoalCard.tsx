@@ -60,7 +60,7 @@ export default function GoalCard({ goal, onSaved }: { goal: RevenueGoal; onSaved
         <form className={s.gform} onSubmit={e => { e.preventDefault(); if (!busy && fb.state !== 'saved') save(); }}>
           <input inputMode="decimal" aria-label={`${monthName} revenue goal`} value={draft} onChange={e => setDraft(e.target.value)} placeholder="$0" autoFocus />
           <div className={s.gbtns}>
-            <SaveButton type="submit" className={s.gpri} busy={busy} state={fb.state}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="submit" className={s.gpri} busy={busy} state={fb.state}>Save</SaveButton>
             {target ? <button type="button" onClick={() => save(true)} disabled={busy}>Clear</button> : null}
             <button type="button" onClick={() => { setDraft(null); setErr(''); }} disabled={busy}>Cancel</button>
           </div>

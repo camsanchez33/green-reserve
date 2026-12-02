@@ -36,6 +36,9 @@ export default function TeamPage() {
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [resetPwds, setResetPwds] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; areas: AdminArea[] } | null>(null);
+  const { reset } = fb;
+  const editingId = editing?.id ?? null;
+  useEffect(() => { reset(); }, [editingId, reset]);
   const [toast, setToast] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dialog, ask] = useConfirm();
@@ -82,7 +85,8 @@ export default function TeamPage() {
     // SAVE-1: the check in Save is the confirmation (it was a "Saved." line too).
     if (!(await patch(admin, '_areas', { action: 'areas', areas: editing.areas }))) { fb.fail(); return; }
     fb.ok(); await savedPause();
-    setEditing(null); load();
+    // Close only this person's editor (another may have been opened meanwhile).
+    setEditing(e => e?.id === admin.id ? null : e); load();
   }
   async function toggleActive(admin: Admin) {
     const ok = admin.active
@@ -143,7 +147,7 @@ export default function TeamPage() {
               <>
                 <AreaTiles idPrefix={`areas-${a.id}`} value={editing.areas} onChange={v => setEditing({ id: a.id, areas: v })} disabled={locked} />
                 <div className={s.line}>
-                  <SaveButton type="button" className={`${s.btn} ${s.pri}`} onClick={() => saveAreas(a)} busy={busy === a.id + '_areas'} state={fb.state} disabled={locked}>Save</SaveButton>
+                  <SaveButton holdWhileSaved type="button" className={`${s.btn} ${s.pri}`} onClick={() => saveAreas(a)} busy={busy === a.id + '_areas'} state={fb.state} disabled={locked}>Save</SaveButton>
                   <button type="button" className={s.lnk} onClick={() => setEditing(null)}>Cancel</button>
                 </div>
               </>

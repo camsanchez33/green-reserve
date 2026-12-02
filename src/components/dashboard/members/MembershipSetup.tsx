@@ -133,7 +133,7 @@ export function MembershipSetup({ tier, colors, onClose, onSaved, onDelete }: {
         <span className="flex-1" />
         {at < STEPS.length - 1
           ? <button type="button" className={PRIMARY} onClick={next}>Continue</button>
-          : <SaveButton type="button" className={PRIMARY} busy={saving} state={fb.state} onClick={save}>{tier ? 'Save' : 'Add membership'}</SaveButton>}
+          : <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={saving} state={fb.state} onClick={save}>{tier ? 'Save' : 'Add membership'}</SaveButton>}
       </div>
     </Popup>
   );

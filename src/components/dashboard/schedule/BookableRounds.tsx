@@ -121,7 +121,7 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
         setRound(draft.key, w);
       }
       if (sent) { setBusy(false); fb.ok(); await savedPause(); }
-      setDraft(null);
+      setDraft(d => d && d.key === draft.key ? null : d); // only the round that was saved
     } finally { setBusy(false); }
   }
 
@@ -186,7 +186,7 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
           {draft.key !== null && <p className="text-[12.5px] text-ink-muted -mt-2">Changes to when it’s sold go on your tee sheet when you review and save. Booked rounds stay booked.</p>}
           {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
           <PopupFoot onCancel={() => setDraft(null)}>
-            <SaveButton type="button" onClick={submit} busy={busy} state={fb.state} className={PRIMARY}>{draft.key === null ? 'Add round' : 'Done'}</SaveButton>
+            <SaveButton holdWhileSaved type="button" onClick={submit} busy={busy} state={fb.state} className={PRIMARY}>{draft.key === null ? 'Add round' : 'Done'}</SaveButton>
           </PopupFoot>
         </Popup>
       )}

@@ -311,7 +311,7 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
       </div>
 
       {error && <p role="alert" className="mt-3 text-[12.5px] text-bad">{error}</p>}
-      <SaveButton type="submit" busy={busy} state={fb.state} className="mt-4 w-full min-h-[44px] bg-pine hover:bg-pine-hover text-white font-medium rounded-[7px] text-[14px] disabled:opacity-50">{item ? 'Save' : 'Add item'}</SaveButton>
+      <SaveButton holdWhileSaved type="submit" busy={busy} state={fb.state} className="mt-4 w-full min-h-[44px] bg-pine hover:bg-pine-hover text-white font-medium rounded-[7px] text-[14px] disabled:opacity-50">{item ? 'Save' : 'Add item'}</SaveButton>
       <div className="mt-3 flex items-center gap-4 text-[13px]">
         <button type="button" onClick={onCancel} className="text-ink-soft hover:text-ink">Cancel</button>
         {item && <>

@@ -6,6 +6,7 @@
 // handlers in dashboard/page.tsx with the same bodies; nothing here fetches or decides what is charged.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useScrollLock } from '@/components/ui/Scrim';
 
 export const CHECKOUT_STEPS = ['Who’s here', 'Add-ons', 'Pay'] as const;
 /** On account's total line: who and where, never a figure — the sheet can't know a booking fee already paid, so any
@@ -53,14 +54,14 @@ export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, c
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, []);
-  // The page under it doesn't scroll, and focus starts on the screen and goes back where it was.
+  // The page under it doesn't scroll (the shared lock, FOCUS-1: ref-counted with any dialog over it), and focus starts
+  // on the screen and goes back where it was.
+  useScrollLock(box, !!host, false);
   useEffect(() => {
     if (!host) return;
     const before = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     box.current?.focus();
-    return () => { document.body.style.overflow = overflow; before?.focus?.(); };
+    return () => { before?.focus?.(); };
   }, [host]);
   if (!host) return null;
   return createPortal(

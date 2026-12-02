@@ -209,7 +209,7 @@ export default function ExpensesPage() {
         <form className={s.bform} onSubmit={e => { e.preventDefault(); if (!busy) saveBudget(); }}>
           <input inputMode="decimal" aria-label="Monthly budget" value={budgetDraft} onChange={e => setBudgetDraft(e.target.value)} placeholder="$0.00" autoFocus />
           <div className={s.btnrow}>
-            <SaveButton type="submit" className={s.pri} busy={busy} state={fbBudget.state}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="submit" className={s.pri} busy={busy} state={fbBudget.state}>Save</SaveButton>
             {budget ? <button type="button" onClick={() => saveBudget(true)} disabled={busy}>Clear</button> : null}
             <button type="button" onClick={() => { setBudgetDraft(null); setBudgetErr(''); }} disabled={busy}>Cancel</button>
           </div>
@@ -255,7 +255,7 @@ export default function ExpensesPage() {
         </div>
         {actErr && <p className={s.err} role="alert">{actErr}</p>}
         <div className={s.btnrow}>
-          <SaveButton type="submit" className={s.pri} busy={busy} state={fbExp.state}>{submit}</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={s.pri} busy={busy} state={fbExp.state}>{submit}</SaveButton>
           <button type="button" onClick={() => { setMode('view'); setActErr(''); }} disabled={busy}>Cancel</button>
         </div>
       </form>

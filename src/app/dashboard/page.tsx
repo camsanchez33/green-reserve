@@ -2162,7 +2162,7 @@ function DashboardPageInner() {
             )}
             <div className="flex gap-3">
               <button onClick={() => setShowConditions(false)} className="flex-1 border border-line text-ink-soft py-2.5 rounded-md text-[12.5px] font-medium hover:border-line-strong transition-colors">Cancel</button>
-              <SaveButton onClick={saveConditions} busy={savingConditions} state={alertFb.state}
+              <SaveButton holdWhileSaved onClick={saveConditions} busy={savingConditions} state={alertFb.state}
                 className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
                 {conditionsInput ? 'Save alert' : 'Clear alert'}
               </SaveButton>
@@ -2408,7 +2408,7 @@ function AddTeeTimeForm({ date, dayTimes, canPrice, onSave, onCancel }: { date: 
       )}
       <div className="flex gap-3 pt-1">
         <button onClick={onCancel} className="flex-1 border border-line text-ink-soft py-2.5 rounded-md text-[12.5px] font-medium hover:border-line-strong transition-colors">Cancel</button>
-        <SaveButton onClick={save} busy={saving} state={fb.state} savedLabel="Added" disabled={players < 1 || players > 8} className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
+        <SaveButton holdWhileSaved onClick={save} busy={saving} state={fb.state} savedLabel="Added" disabled={players < 1 || players > 8} className="flex-1 bg-pine hover:bg-pine-hover text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
           {close.length > 0 && confirmedClose === time ? 'Add anyway' : 'Add tee time'}
         </SaveButton>
       </div>

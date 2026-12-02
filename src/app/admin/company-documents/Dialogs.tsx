@@ -312,7 +312,7 @@ export function LabelBox({ label, labels, count, onClose, onDone }: {
           {label && <button type="button" className={`${s.lnk} ${s.lnkBad}`} onClick={remove} disabled={busy}>Remove label</button>}
           <span className={c.spring} />
           <button type="button" className={s.lnk} onClick={onClose} disabled={busy}>Cancel</button>
-          <SaveButton type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state}>{label ? 'Save' : 'Add label'}</SaveButton>
+          <SaveButton holdWhileSaved type="submit" className={`${s.btn} ${s.pri}`} busy={busy} state={fb.state}>{label ? 'Save' : 'Add label'}</SaveButton>
         </div>
       </form>
     </Box>

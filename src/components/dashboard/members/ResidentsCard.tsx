@@ -34,6 +34,8 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
   const [form, setForm] = useState<Form>(EMPTY);
   const [saving, setSaving] = useState(false);
   const fb = useSaveFeedback();
+  const { reset } = fb;
+  useEffect(() => { reset(); }, [editing, reset]);
   const [error, setError] = useState('');
   // A resident found with the dashboard search opens Memberships at ?q= with this list narrowed to them.
   const [search, setSearch] = useState(initialSearch);
@@ -59,6 +61,7 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
   }
 
   async function save() {
+    const at = editing;
     setSaving(true); setError('');
     const isNew = editing === 'new';
     const r = await dfetch<{ resident: Resident }>('/api/operator/residents', {
@@ -72,7 +75,7 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
       const rest = (list ?? []).filter(x => x.id !== r.data.resident.id);
       return [...rest, r.data.resident].sort((a, b) => a.name.localeCompare(b.name));
     });
-    setEditing(null);
+    setEditing(e => e === at ? null : e); // only the resident that was saved
     // SAVE-1: an edit's check was in its Save button; a new resident still gets the line naming them.
     if (isNew) toast(`${r.data.resident.name} added as a resident.`, 'ok');
   }
@@ -107,7 +110,7 @@ export function ResidentsCard({ canEdit, initialSearch = '' }: { canEdit: boolea
       {error && <div className="mt-3"><LoadError message={error} onRetry={save} /></div>}
       <div className="flex justify-end gap-2 mt-4">
         <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-md text-[13px] text-ink-soft hover:text-ink">Cancel</button>
-        <SaveButton onClick={save} busy={saving} state={fb.state} disabled={!form.name.trim()} className="px-4 py-2 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">
+        <SaveButton holdWhileSaved onClick={save} busy={saving} state={fb.state} disabled={!form.name.trim()} className="px-4 py-2 rounded-md bg-pine hover:bg-pine-hover text-white text-[13px] font-medium disabled:opacity-50">
           {editing === 'new' ? 'Add resident' : 'Save'}
         </SaveButton>
       </div>

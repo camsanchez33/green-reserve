@@ -198,7 +198,7 @@ export default function EventSignup({ live, payer, url, settings, priceSet, pric
           </Block>
           {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
           <PopupFoot onCancel={() => { setForm(null); setQEdit(null); }}>
-            <SaveButton type="button" className={PRIMARY} busy={busy === 'signup'} state={fb.state} disabled={!!busy || !!qEdit} onClick={save}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'signup'} state={fb.state} disabled={!!busy || !!qEdit} onClick={save}>Save</SaveButton>
           </PopupFoot>
         </Popup>
       )}

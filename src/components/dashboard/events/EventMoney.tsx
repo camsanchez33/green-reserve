@@ -104,10 +104,11 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
   async function saveGuarantee(value: string) {
     setBusy('guarantee'); setError(''); setNote('');
     const r = await dfetch(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ action: 'guarantee', guaranteedPlayers: value }) });
-    if (!r.ok) { setBusy(''); setError(r.error); fb.fail(); return; }
+    // SAVE-1: Save (a number) confirms in its button; Clear it (empty) does not.
+    if (!r.ok) { setBusy(''); setError(r.error); if (value) fb.fail(); return; }
     await reload();
-    // SAVE-1: the check in Save (the headcount note below still says the number).
-    setBusy(''); fb.ok(); await savedPause();
+    setBusy('');
+    if (value) { fb.ok(); await savedPause(); }
     setGuaranteeInput(null);
     setNote(value ? `Guaranteed headcount saved: ${value}.` : 'Guaranteed headcount cleared.');
   }
@@ -186,7 +187,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
           <div className="flex items-center gap-3 pt-1">
             {guarantee.players != null ? <button type="button" disabled={!!busy} className={RED_LINK} onClick={() => saveGuarantee('')}>Clear it</button> : <button type="button" className={LINK} onClick={() => setGuaranteeInput(null)}>Cancel</button>}
             <span className="flex-1" />
-            <SaveButton type="button" busy={busy === 'guarantee'} state={fb.state} disabled={!!busy || !guaranteeInput.trim()} className={PRIMARY} onClick={() => saveGuarantee(guaranteeInput.trim())}>Save</SaveButton>
+            <SaveButton holdWhileSaved type="button" busy={busy === 'guarantee'} state={fb.state} disabled={!!busy || !guaranteeInput.trim()} className={PRIMARY} onClick={() => saveGuarantee(guaranteeInput.trim())}>Save</SaveButton>
           </div>
         </Popup>
       )}
