@@ -103,3 +103,7 @@ mockup first ("as it works today"), nothing built until Cam approves.
 
 ## Small follow-ups
 - `admin-areas.ts` Problems help text still says "take, note and hand off" (Build's file; Build does it).
+
+## Outreach page (Cam approved 2026-12-02)
+Owner-only page showing the Inquiries data as an ask line, six numbers, a map of the United States and the course list or one course's file. Mockup: `lanes/admin/outreach-mockup.html`. Full spec and the contact lock rules (off by default, nothing reaches a course until Cam allows it, each email sent by hand): `lanes/build.md` → "Outreach page".
+
