@@ -20,7 +20,7 @@ const CSS = `
 .gr-splash { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; background: var(--color-page, rgb(242 242 242)); opacity: 1;
   animation: gr-splash-fallback .35s ease 2.5s forwards; }
 .op-look[data-theme="dark"] .gr-splash { background: var(--color-page, rgb(20 20 20)); }
-.gr-splash[data-leaving="true"] { opacity: 0; transition: opacity ${FADE_MS}ms ease; }
+.gr-splash[data-leaving="true"] { opacity: 0; pointer-events: none; transition: opacity ${FADE_MS}ms ease; }
 .gr-splash-inner { display: flex; flex-direction: column; align-items: center; gap: 28px; }
 .gr-splash-logo { width: min(200px, 52vw); height: auto; }
 .gr-splash-logo-cream { display: none; }
@@ -29,7 +29,7 @@ const CSS = `
 .gr-splash-line { width: 120px; height: 2px; background: rgb(128 128 128 / .25); overflow: hidden; }
 .gr-splash-line > span { display: block; height: 100%; width: 100%; background: rgb(128 128 128 / .8); transform-origin: left; animation: gr-splash-line ${MIN_MS}ms ease-out both; }
 @keyframes gr-splash-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes gr-splash-fallback { to { opacity: 0; visibility: hidden; } }
+@keyframes gr-splash-fallback { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) {
   .gr-splash { animation-duration: 0s; }
   .gr-splash[data-leaving="true"] { transition: none; }
