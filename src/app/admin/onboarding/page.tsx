@@ -10,6 +10,8 @@ import { SESSION_ENDED, loadFailed, NO_CONTACT } from '../courses/terms';
 import { overdueTitle, ACTION_FAILED, NO_CAL_LINK, FOOT_PIPELINE, FOOT_CSV, LAUNCH_TITLE, LAUNCH_SAVED, LAUNCH_CLEARED } from './terms';
 import { launchTone, launchDay } from './launch';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
+import { setupV2On } from '../setup-v2';
+import { SetupIndex } from './SetupIndex';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Page 3").
 // No cards on top: one list of every course in onboarding, sorted by what it needs (overdue, then call or email,
@@ -346,10 +348,15 @@ function OnboardingContent() {
   );
 }
 
+// Onboarding v2 (PR 6): once /api/admin/course-setup is on, this page is the index of setups (SetupIndex); until
+// the probe answers, the sidebar alone; off, today's page unchanged.
 export default function OnboardingPage() {
+  const [v2, setV2] = useState<boolean | null>(null);
+  useEffect(() => { setupV2On().then(setV2); }, []);
+  if (v2 === null) return <><AdminSidebar active="inquiries" /><main className={g.main} aria-busy="true" /></>;
   return (
     <Suspense fallback={null}>
-      <OnboardingContent />
+      {v2 ? <SetupIndex /> : <OnboardingContent />}
     </Suspense>
   );
 }

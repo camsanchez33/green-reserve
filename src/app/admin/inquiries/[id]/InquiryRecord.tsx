@@ -29,6 +29,7 @@ import { ADMIN_EMAIL } from '@/lib/contact';
 import { INPUT } from '@/components/ui/field';
 import { MoveToTalkingDialog } from '@/components/admin/LeadDialogs';
 import { stepUpFetch } from '@/lib/step-up-client';
+import { CreateCourseButton } from './CreateCourseButton';
 
 interface InquiryStatusEvent {
   id: string; fromStatus: string; toStatus: string;
@@ -937,6 +938,8 @@ function InquiryDetailInner() {
                   {sendingPreview ? 'Sending…' : step.label}
                 </button>
               )}
+              {/* Onboarding v2 (PR 6): renders only once /api/admin/course-setup is on. */}
+              <CreateCourseButton inq={inq} className={btnO + ' !text-[13px] !px-3.5 !py-2'} />
               {inq.builtCourseId && inq.status === 'building' && (
                 <button onClick={lookAtPage} disabled={looking}
                   className="flex items-center gap-1.5 text-xs font-medium text-ink hover:text-pine bg-white border border-line hover:border-pine/30 px-3 py-2 rounded-md transition-colors disabled:opacity-50">
