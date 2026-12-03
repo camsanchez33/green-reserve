@@ -74,7 +74,9 @@ function SupportContent() {
     fetch('/api/operator/profile').then(r => r.ok ? r.json() : null).then(p => {
       if (!p) return; // never redirect off an error body
       if (!p.emailVerified) { router.push('/dashboard/verify'); return; }
-      if (p.onboardingStep < 3) { router.push('/dashboard/onboarding'); return; }
+      // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): the same landing rule as the dashboard home.
+      if (p.setupLanding === 'setup') { router.push('/dashboard/setup'); return; }
+      if (p.onboardingStep < 3 && p.setupLanding !== 'dashboard') { router.push('/dashboard/onboarding'); return; }
     }).catch(() => {});
   }, [router]);
   // A prefilled message with no chat open starts a new one.

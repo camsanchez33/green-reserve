@@ -5,6 +5,7 @@ import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE } from '@
 import bcrypt from 'bcryptjs';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
+import { staffSetupLanding, landingPath } from '@/lib/setup-landing';
 import { failUnknownLogin, unknownLoginLockedUntil, claimPasswordAttempt, clearPasswordAttempts, dummyPasswordCheck, lockoutMinutes, LOGIN_MAX_ATTEMPTS } from '@/lib/login-guard';
 
 // SEC-3 audit: an email with no usable login (none, or a staff login turned
@@ -116,7 +117,8 @@ export async function POST(req: NextRequest) {
     await securityEvent(req, { kind: 'signin_ok', surface: 'course', email, accountId: staff.id, detail: 'staff' });
 
     const token = await signStaffToken({ staffId: staff.id, courseId: staff.courseId, email: staff.email, sv: staff.sessionVersion });
-    const res = NextResponse.json({ success: true, redirect: '/dashboard' });
+    // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a manager of a v2 course not yet live lands in the setup frame.
+    const res = NextResponse.json({ success: true, redirect: landingPath(await staffSetupLanding(staff.id), '/dashboard') });
     res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
     return res;
   }

@@ -6,6 +6,8 @@ import bcrypt from 'bcryptjs';
 import { securityEvent } from '@/lib/security-events';
 import { readStoredCode } from '@/lib/two-factor';
 import { claimSecondFactorAttempt, spendSecondFactorIfOut, useSecondFactorCode } from '@/lib/login-guard';
+import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
+import { ownerSetupLanding, landingPath } from '@/lib/setup-landing';
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req);
@@ -71,7 +73,9 @@ export async function POST(req: NextRequest) {
   const token = await signToken({ operatorId: operator.id, email: operator.email, sv: operator.sessionVersion });
   let redirect = '/dashboard';
   if (!operator.emailVerified && !confirmsEmail) redirect = '/dashboard/verify';
-  else if (operator.onboardingStep < 3) redirect = '/dashboard/onboarding';
+  // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a v2 course not yet live lands in the setup frame, a v2
+  // course that is or has been live on the dashboard; any other course keeps the old onboarding rule.
+  else redirect = landingPath(await ownerSetupLanding(operator.id, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value), operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard');
 
   const res = NextResponse.json({ success: true, redirect });
   res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });

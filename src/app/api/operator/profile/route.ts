@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
+import { sessionSetupLanding } from '@/lib/setup-landing';
 
 export async function GET() {
   const session = await resolveDashboardSession();
@@ -9,15 +10,19 @@ export async function GET() {
   // Staff don't have an operator profile — return a synthetic payload that
   // satisfies the dashboard's emailVerified / onboardingStep checks so staff
   // sessions are never bounced to /dashboard/verify or /dashboard/onboarding.
+  // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): setupLanding 'setup' sends an owner or manager of a v2
+  // course not yet live to /dashboard/setup, 'dashboard' keeps a v2 course on the dashboard whatever
+  // onboardingStep says, null (switch off, or an older course) leaves the pages' old rule as it was.
+  const setupLanding = await sessionSetupLanding(session);
   if (session.isStaff) {
-    return NextResponse.json({ email: session.email, emailVerified: true, onboardingStep: 3 });
+    return NextResponse.json({ email: session.email, emailVerified: true, onboardingStep: 3, setupLanding });
   }
 
   const operator = await prisma.courseOperator.findUnique({
     where: { id: session.operatorId! },
     select: { id: true, email: true, name: true, emailVerified: true, onboardingStep: true },
   });
-  return NextResponse.json(operator);
+  return NextResponse.json(operator ? { ...operator, setupLanding } : operator);
 }
 
 export async function PATCH() {
