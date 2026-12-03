@@ -39,6 +39,7 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sen
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
+import { setupIndex } from '../src/lib/setup-index';
 import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
 import { hashToken } from '../src/lib/token-hash';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
@@ -257,6 +258,16 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('a third press later: ok, nothing more sent, readyAt kept', (await askToGoLive(courseId, { operatorId: course.operatorId!, name: 'Jo Park' })).ok && sent.length === 0 && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId } })).readyAt?.getTime() === asked.setup?.readyAt?.getTime());
   const getReady = await (await getStatus(courseId)).json();
   ok('admin GET shows readyAt', getReady.setup.readyAt === asked.setup?.readyAt?.toISOString(), getReady.setup);
+  const idxRow = async () => (await setupIndex({ seesNames: true })).find(r => r.courseId === courseId);
+  const readyRow = await idxRow();
+  ok('index: ready, waiting on GreenReserve', readyRow?.readyAt === asked.setup?.readyAt?.toISOString() && readyRow?.waitingOn === 'GreenReserve', readyRow);
+  // Something breaks after the press (review): admin is not shown "ready", so it never offers a Set live goLive refuses.
+  await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: false } });
+  const brokeGet = await (await getStatus(courseId)).json();
+  const brokeRow = await idxRow();
+  ok('rates turned off after the press: admin GET and the index say not ready', brokeGet.setup.readyAt === null && brokeRow?.readyAt === null && brokeRow?.waitingOn !== 'GreenReserve', { get: brokeGet.setup.readyAt, row: brokeRow });
+  await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: true } });
+  ok('…fixed: ready again with the same request', (await (await getStatus(courseId)).json()).setup.readyAt === asked.setup?.readyAt?.toISOString() && (await idxRow())?.waitingOn === 'GreenReserve');
 
   const remindReady = await post({ action: 'remind', courseId });
   ok('admin’s reminder on a ready course is refused (nothing left for them to do)', remindReady.status === 400 && (await remindReady.json()).error === 'They are ready to go live. Nothing is left for them to do.');
