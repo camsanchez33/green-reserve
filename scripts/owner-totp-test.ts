@@ -46,7 +46,10 @@ async function main() {
   const tok = await signEnrolToken({ adminId: 'a1', secret });
   const back = await verifyEnrolToken(tok);
   check('enrol token round-trips', !!back && back.adminId === 'a1' && back.secret === secret);
-  const tampered = tok.slice(0, -2) + (tok.slice(-2) === 'xx' ? 'yy' : 'xx'); // always differs from the real token
+  // Change a character in the MIDDLE of the signature: the last base64url character of an HMAC signature carries
+  // padding bits, so swapping only the tail could decode to the same bytes and verify (seen in CI 2026-12-03).
+  const sigStart = tok.lastIndexOf('.') + 1, at = sigStart + 5;
+  const tampered = tok.slice(0, at) + (tok[at] === 'A' ? 'B' : 'A') + tok.slice(at + 1);
   check('tampered enrol token fails', tampered !== tok && (await verifyEnrolToken(tampered)) === null);
 
   console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
