@@ -36,7 +36,7 @@ const screenAt = page.indexOf('{step !== null && (\n                <CheckoutScr
 const screenEnd = page.indexOf('</CheckoutScreen>', screenAt);
 const screen = screenAt > 0 && screenEnd > screenAt ? page.slice(screenAt, screenEnd) : '';
 ok('CHECKOUT-FS register: Charge opens its steps inside CheckoutScreen with the register\'s own step names', screen.length > 0
-  && page.includes("step={step === 'pay' ? 1 : step === 'take' ? 2 : 0} steps={REGISTER_STEPS} label=\"Register\"")
+  && page.includes("step={step === 'pay' ? 1 : step === 'take' ? 2 : 0} steps={REGISTER_STEPS} label=\"Checkout\"")
   && cs.includes("export const REGISTER_STEPS = ['How they pay', 'Take payment'] as const;"));
 ok('CHECKOUT-FS register: how they pay, the cash and change, the reader, the pay link, the done screen and the receipt are all inside it',
   ['How are they paying?', 'onClick={ringUp} disabled={takeDisabled}', "readerAct('reader_cancel')", "readerAct('reader_simulate', 'ok')", "act(onReader.sale, 'paid_cash')", '<CashKeypad dollars={tendered} onChange={setTendered} />', 'aria-label="Cash handed over"', 'sendReceipt();', '>No receipt</button>', '<CheckoutStage title='].every(x => screen.includes(x))
@@ -89,5 +89,6 @@ ok('stock box: In stock is amber below zero with how to fix it', box.includes("(
 ok('stock box: New stock receives (cost only for the owner), Current inventory sets the count, the reorder point saves', box.includes("action: 'receive', itemId: item.id, quantity: qty, ...(canCost && c !== null ? { unitCostCents: c } : {})") && box.includes("body: JSON.stringify({ id: item.id, stockCount: shelf })") && box.includes("action: 'reorder', itemId: item.id, reorderAt: ro > 0 ? ro : null"));
 ok('stock box: the reminder is by email (Cam 2026-11-15, lib/low-stock)', box.includes('Reminder by email') && !box.includes('Shows as Low on Stock') && box.includes('Remind me when it&apos;s down to'));
 ok('stock box: shown for a single item to logins with shop.catalog; ItemForm no longer edits an existing single item\'s stock', stock.includes("{picked && canEdit && !picked.options.length && (") && form.includes("{!sized && !(item && !item.options.length) && ("));
+ok('CHECKOUT-FS on the register: a scan while the checkout is open does nothing (final review 2026-12-03), and the register underneath is inert', page.includes('function scan(code: string) {\n    // The full-screen checkout covers the register') && page.includes('    if (step !== null) return true;\n    const hit = bySku(') && page.includes('<div inert={step !== null} className={\'mt-5 grid gap-4'));
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

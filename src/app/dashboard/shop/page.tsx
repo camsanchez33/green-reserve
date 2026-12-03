@@ -308,6 +308,9 @@ export default function ShopPage() {
 
   // A scanner types the code and presses Enter: an exact SKU goes straight into the sale.
   function scan(code: string) {
+    // The full-screen checkout covers the register: a scan there would show lines that are not in the sale being
+    // charged (final review 2026-12-03). The sale is fixed once Charge opens it; scan the next sale after.
+    if (step !== null) return true;
     const hit = bySku(items ?? [], code);
     if (hit) { setQ(''); setError(''); if (tryAdd(hit.id)) setNote(`Added ${hit.name}.`); else setNote(''); return true; }
     // Two items with one code: say so instead of adding nothing silently.
@@ -555,7 +558,7 @@ export default function ShopPage() {
             {view === 'register' && regStatus === 'open' && (
             // Cam 2026-11-12 (approved Register): with nothing in the sale the items take the whole width; the sale opens
             // beside them on the first tap (and stays while it is being charged).
-            <div className={'mt-5 grid gap-4 lg:items-start ' + (saleOpen ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : '')}>
+            <div inert={step !== null} className={'mt-5 grid gap-4 lg:items-start ' + (saleOpen ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : '')}>
               <Card className="p-4 relative z-10">
                 {!items && !loadError && <ShopTilesSkeleton />}
                 {items && items.length === 0 && (
@@ -717,7 +720,7 @@ export default function ShopPage() {
               {step !== null && (
                 <CheckoutScreen time="Register" meta={new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                   who={<b className="font-semibold text-ink tabular-nums">{step === 'done' ? (linkSent ? 'Sent' : 'Paid') : onReader ? `Charge ${usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}` : chargeLabel}</b>}
-                  step={step === 'pay' ? 1 : step === 'take' ? 2 : 0} steps={REGISTER_STEPS} label="Register"
+                  step={step === 'pay' ? 1 : step === 'take' ? 2 : 0} steps={REGISTER_STEPS} label="Checkout"
                   busy={!!busy || onReader?.state === 'waiting'} onExit={step === 'done' ? newSale : () => { setStep(null); setOnReader(null); }}>
 
                   {(step === 'pay' || step === 'take') && (
