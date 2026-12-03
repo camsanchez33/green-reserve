@@ -2,10 +2,10 @@
 // the inquiry's "Create course and send setup link" and the /admin/onboarding index read from
 // /api/admin/course-setup. Pure (no React, no server imports) so scripts/admin-setup-v2-test.ts can pin it.
 //
-// ON/OFF: the route answers 404 to everything while SETUP_V2_ON is off. So every piece here asks first and shows
-// nothing new unless it answers: a course's Setup tab GETs ?courseId= (200 = this course has a v2 setup; anything
-// else = the old tab, untouched); the inquiry button and the index GET the route with no courseId, which the route
-// answers 400 ("Missing courseId") only once it is on and this login may use it (404 off, 401/403 not allowed).
+// ON/OFF: the route answers 404 to everything while SETUP_V2_ON is off. So every piece here asks first, once per
+// page load (never retried), and shows nothing new unless it answers: a course's Setup tab GETs ?courseId= (200 =
+// this course has a v2 setup; anything else = the old tab, untouched); the inquiry button and /admin/onboarding GET
+// ?probe=1, which answers 200 {on:true} once it is on and this login may use it (404 off, 401/403 not allowed).
 import type { SetupProgress, StepKey } from '@/lib/setup-steps';
 
 export const SETUP_API = '/api/admin/course-setup';
@@ -34,10 +34,31 @@ export async function loadSetupV2(courseId: string, f: Fetcher = fetch): Promise
   } catch { return null; }
 }
 
-/** True only when the route is on and this login may use it (it answers 400 to a GET with no courseId). */
+/** True only when GET ?probe=1 answers 200 {on:true}: the route is on and this login may use it. */
 export async function setupV2On(f: Fetcher = fetch): Promise<boolean> {
-  try { return (await f(SETUP_API, { cache: 'no-store' })).status === 400; } catch { return false; }
+  try {
+    const r = await f(`${SETUP_API}?probe=1`, { cache: 'no-store' });
+    if (r.status !== 200) return false;
+    return ((await r.json()) as { on?: unknown } | null)?.on === true;
+  } catch { return false; }
 }
+
+/** One row of GET ?list=1: a course with a v2 setup. */
+export type SetupListRow = { courseId: string; name: string; done: number; total: number; next: string | { label: string } | null; waitingOn: string | null; startedAt: string; live: boolean };
+
+/** The v2 setups (GET ?list=1), or null when the list can't be read. Takes a bare array or { rows }. */
+export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] | null> {
+  try {
+    const r = await f(`${SETUP_API}?list=1`, { cache: 'no-store' });
+    if (r.status !== 200) return null;
+    const b = (await r.json()) as SetupListRow[] | { rows?: SetupListRow[] } | null;
+    const rows = Array.isArray(b) ? b : b?.rows;
+    return Array.isArray(rows) ? rows : null;
+  } catch { return null; }
+}
+
+/** The index's "Waiting on": the API's first name or 'Stripe'; nothing when live or nothing is left. */
+export const indexWaiting = (r: SetupListRow) => (r.live ? null : r.waitingOn || null);
 
 // The route's own lists (api/admin/course-setup SETUP_FROM_STATUSES / INBOUND_SOURCES); the test pins they match.
 export const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'details_submitted'];
@@ -70,9 +91,10 @@ export function waitingOn(p: SetupProgress, owner: string | null | undefined): s
   return firstName(owner) || 'the owner';
 }
 
-export type StepRow = { n: number; key: StepKey; label: string; word: 'Done' | 'Waiting' | 'To do'; tone: 'ok' | 'warn' | 'neutral'; note: string | null; current: boolean };
+export type StepRow = { n: number; key: StepKey; label: string; word: 'Done' | 'Waiting' | 'To do' | 'Can wait'; tone: 'ok' | 'warn' | 'neutral'; note: string | null; current: boolean };
 
-/** The mockup's rows: Done; the current step Waiting (on whom under it); every other step To do. */
+/** The mockup's rows: Done; the current step Waiting (on whom under it); a step that comes with counter mode Can
+ *  wait; every other step To do. */
 export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'>, owner: string | null | undefined): StepRow[] {
   const p = s.progress;
   const who = waitingOn(p, owner);
@@ -81,7 +103,8 @@ export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'>, owner: str
     const current = !done && !s.live && p.next?.n === st.n;
     if (done) return { n: st.n, key: st.key, label: st.label, word: 'Done', tone: 'ok', note: null, current: false };
     if (current) return { n: st.n, key: st.key, label: st.label, word: 'Waiting', tone: 'warn', note: who ? `Waiting on ${who}` : null, current: true };
-    return { n: st.n, key: st.key, label: st.label, word: 'To do', tone: 'neutral', note: st.state === 'later' ? COUNTER_MODE : null, current: false };
+    if (st.state === 'later') return { n: st.n, key: st.key, label: st.label, word: 'Can wait', tone: 'neutral', note: COUNTER_MODE, current: false };
+    return { n: st.n, key: st.key, label: st.label, word: 'To do', tone: 'neutral', note: null, current: false };
   });
 }
 

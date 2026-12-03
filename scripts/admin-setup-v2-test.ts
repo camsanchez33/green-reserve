@@ -6,7 +6,7 @@ import { readFileSync } from 'fs';
 import { setupV2Progress, type SetupFields } from '../src/lib/setup-steps';
 import {
   loadSetupV2, setupV2On, canCreateFrom, createBody, createOutcome, setupSummary, stepRows, waitingOn, reminderBlocked,
-  linkRows, daysSince, SETUP_FROM_STATUSES, INBOUND_SOURCES, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
+  linkRows, daysSince, loadSetupList, indexWaiting, SETUP_FROM_STATUSES, INBOUND_SOURCES, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
 } from '../src/app/admin/setup-v2';
 
 let failed = 0;
@@ -35,7 +35,13 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   let asked = '';
   await loadSetupV2('a b', async (u: string) => { asked = u; return { status: 404, json: async () => ({}) }; });
   check('GET asks the course-setup route by courseId', asked === `${SETUP_API}?courseId=a%20b`, asked);
-  check('the route is on only when a GET without courseId answers 400', (await setupV2On(fake(400))) && !(await setupV2On(fake(404))) && !(await setupV2On(fake(403))) && !(await setupV2On(fake(401))) && !(await setupV2On(async () => { throw new Error('x'); })));
+  let probed = ''; let probes = 0;
+  const on = await setupV2On(async (u: string) => { probed = u; probes++; return { status: 200, json: async () => ({ on: true }) }; });
+  check('on/off is GET ?probe=1, asked once', on && probed === `${SETUP_API}?probe=1` && probes === 1, probed);
+  check('probe: 200 {on:true} only; 404 / 401 / 403 / 200 without on / 400 / network → off',
+    !(await setupV2On(fake(404))) && !(await setupV2On(fake(401))) && !(await setupV2On(fake(403))) && !(await setupV2On(fake(200, { on: false }))) && !(await setupV2On(fake(200, {}))) && !(await setupV2On(fake(400))) && !(await setupV2On(async () => { throw new Error('x'); })));
+  const lib = read('src/app/admin/setup-v2.ts');
+  check('the old status===400 trick is gone', !/status === 400/.test(lib));
 
   const hook = read('src/app/admin/courses/[id]/_parts/useSetupV2.ts');
   check('the hook is on only with data from loadSetupV2', /const d = await loadSetupV2\(courseId\);[\s\S]*setMode\(d \? 'on' : 'off'\)/.test(hook));
@@ -53,6 +59,8 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   const btn = read('src/app/admin/inquiries/[id]/CreateCourseButton.tsx');
   check('the button POSTs that body to the course-setup route', /fetch\(SETUP_API, \{ method: 'POST',[^\n]*body: JSON\.stringify\(createBody\(inq\.id, form\)\)/.test(btn));
   check('the button renders nothing until the route is on, below manager, or for an inquiry that can\'t be set up', btn.includes('if (!eligible || !on) return null;') && btn.includes('const eligible = manager && canCreateFrom(inq);') && btn.includes('setupV2On().then(setOn)'));
+  check('the button needs the Pipeline area (create_and_send stays Pipeline only)', btn.includes("MANAGER_PLUS.includes(session.role) && session.areas.includes('pipeline')"));
+  check('the probe is asked once per mount, never in a loop', /useEffect\(\(\) => \{ if \(eligible\) setupV2On\(\)\.then\(setOn\); \}, \[eligible\]\);/.test(btn) && /useEffect\(\(\) => \{ setupV2On\(\)\.then\(setV2\); \}, \[\]\);/.test(read('src/app/admin/onboarding/page.tsx')) && !/setInterval|setTimeout/.test(btn + read('src/app/admin/onboarding/page.tsx') + read('src/app/admin/onboarding/SetupIndex.tsx')));
   check('every field is labelled, none has placeholder words', (btn.match(/<label /g) ?? []).length === 1 && btn.includes('{label}</span>') && !/placeholder=/.test(btn));
   check('InquiryRecord keeps its old actions and adds the button', read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes('<CreateCourseButton inq={inq}') && read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes("setPendingAction('send_sheet')"));
   const route = read('src/app/api/admin/course-setup/route.ts');
@@ -74,7 +82,8 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   const r0 = stepRows(fresh, 'Dale Whitfield');
   check('the current step is Waiting, on the owner\'s first name', r0[0].word === 'Waiting' && r0[0].note === 'Waiting on Dale' && r0[0].current);
   check('later steps are To do (not mapped from internal states)', r0[1].word === 'To do' && r0[2].word === 'To do' && r0[6].word === 'To do' && r0.filter(x => x.current).length === 1);
-  check('steps 4–6 say they come with counter mode', [3, 4, 5].every(i => r0[i].word === 'To do' && r0[i].note === COUNTER_MODE));
+  check('steps 4–6 (later, before counter mode) read Can wait, with "Comes with counter mode"', [3, 4, 5].every(i => r0[i].word === 'Can wait' && r0[i].note === COUNTER_MODE && r0[i].tone === 'neutral'));
+  check('no other step reads Can wait', [0, 1, 2, 6].every(i => r0[i].word !== 'Can wait'));
   const mid = status({ setup: allCourse, agreementsSigned: true });
   check('two done → "2 of 7 · next: Get paid", both Done', setupSummary(mid) === '2 of 7 · next: Get paid' && stepRows(mid, 'Dale')[0].word === 'Done' && stepRows(mid, 'Dale')[1].word === 'Done');
   const stripe = status({ setup: allCourse, agreementsSigned: true, stripeStarted: true });
@@ -104,9 +113,16 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
 
   // /admin/onboarding: the index only when the route is on
   const ob = read('src/app/admin/onboarding/page.tsx');
-  check('/admin/onboarding: index when on, today\'s page when off', ob.includes('{v2 ? <SetupIndex /> : <OnboardingContent />}') && ob.includes('setupV2On().then(setV2)'));
+  check('/admin/onboarding: today\'s page always, with the index first only when on', ob.includes('<OnboardingContent v2={v2} />') && ob.includes('{v2 && <SetupIndex onIds={setV2Ids} />}') && ob.includes('setupV2On().then(setV2)'));
+  check('today\'s list leaves out only the courses the index shows', ob.includes('raw.rows.filter(r => !r.courseId || !v2Ids.includes(r.courseId))'));
   const idx = read('src/app/admin/onboarding/SetupIndex.tsx');
-  check('the index has no actions (no POST, no PATCH)', !/method:\s*'(POST|PATCH|DELETE)'/.test(idx) && idx.includes('?tab=setup'));
+  check('the index reads GET ?list=1 only: no per-course GETs, no directory lookups, no actions', idx.includes('loadSetupList()') && !idx.includes('loadSetupV2') && !idx.includes('directory') && !/method:\s*'(POST|PATCH|DELETE)'/.test(idx) && idx.includes('?tab=setup'));
+  let listed = '';
+  const lr = { courseId: 'c1', name: 'Wrenfield', done: 2, total: 7, next: 'Get paid', waitingOn: 'Dale', startedAt: '2026-11-30T15:00:00Z', live: false };
+  const got = await loadSetupList(async (u: string) => { listed = u; return { status: 200, json: async () => [lr] }; });
+  check('list: GET ?list=1, a bare array', listed === `${SETUP_API}?list=1` && got?.length === 1 && got[0].courseId === 'c1', listed);
+  check('list: { rows } also read; 404 / error → null', (await loadSetupList(fake(200, { rows: [lr] })))?.length === 1 && (await loadSetupList(fake(404))) === null && (await loadSetupList(async () => { throw new Error('x'); })) === null);
+  check('index "Waiting on" is the API\'s (first name or Stripe), nothing when live', indexWaiting(lr) === 'Dale' && indexWaiting({ ...lr, waitingOn: 'Stripe' }) === 'Stripe' && indexWaiting({ ...lr, live: true }) === null && indexWaiting({ ...lr, waitingOn: null }) === null);
 
   // Design bans in the new files
   const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/CreateCourseButton.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];
