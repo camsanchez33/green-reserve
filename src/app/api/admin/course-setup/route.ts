@@ -49,13 +49,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 });
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
 
-type Gate = { session: AdminSession } | { refusal: NextResponse };
+type Gate = { session: AdminSession } | { res: NextResponse };
 async function gate(roles: string[]): Promise<Gate> {
   const session = await resolveAdminSession();
-  if (!session) return { refusal: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+  if (!session) return { res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   const noArea = areaGate(session, 'pipeline');
-  if (noArea) return { refusal: noArea };
-  if (!requireRole(session, roles)) return { refusal: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
+  if (noArea) return { res: noArea };
+  if (!requireRole(session, roles)) return { res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   return { session };
 }
 
@@ -69,7 +69,7 @@ function linkState(l: { usedAt: Date | null; revokedAt: Date | null; expiresAt: 
 export async function GET(req: NextRequest) {
   if (!setupV2Switch.isOn()) return notFound();
   const g = await gate(VIEWER_PLUS);
-  if ('refusal' in g) return g.refusal;
+  if ('res' in g) return g.res;
   const seesContact = requireRole(g.session, SUPPORT_PLUS);
   const courseId = req.nextUrl.searchParams.get('courseId') || '';
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
@@ -291,7 +291,7 @@ async function revoke(body: Record<string, unknown>): Promise<NextResponse> {
 async function postSetup(req: NextRequest): Promise<NextResponse> {
   if (!setupV2Switch.isOn()) return notFound();
   const g = await gate(MANAGER_PLUS);
-  if ('refusal' in g) return g.refusal;
+  if ('res' in g) return g.res;
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   switch (body.action) {
     case 'create_and_send': return createAndSend(body, g.session);
