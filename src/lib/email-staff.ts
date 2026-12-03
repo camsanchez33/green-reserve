@@ -595,6 +595,37 @@ export function dashboardAccessEmail(d: { operatorName: string; operatorEmail: s
   });
 }
 
+// Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"; behind SETUP_V2_ON): the one
+// setup link an owner or manager gets, the reminder of the step they are on, and the admin's note when an owner
+// presses Go live. Cam's style: one line, one button, no explainer paragraphs.
+
+/** The setup link (lib/setup-link). It opens /setup, where they choose a password and carry on in one frame. */
+export function setupLinkEmail(d: { courseName: string; setupUrl: string; linkDays: number }): BuiltEmail {
+  return gr(`Set up ${d.courseName} on GreenReserve`, {
+    line: `Set up ${d.courseName} on GreenReserve.`,
+    button: { label: `Set up ${d.courseName}`, url: d.setupUrl },
+    after: [`The link works once and expires in ${plural(d.linkDays, 'day')}.`],
+  });
+}
+
+/** Admin's "Email them a reminder": the step they are on. `url` is a fresh setup link when they have never used one. */
+export function setupReminderEmail(d: { courseName: string; nextStep: string; url: string; linkDays: number | null }): BuiltEmail {
+  return gr(`${d.courseName}: next, ${d.nextStep}`, {
+    line: `Next for ${d.courseName}: ${d.nextStep}.`,
+    button: { label: `Set up ${d.courseName}`, url: d.url },
+    after: d.linkDays ? [`The link works once and expires in ${plural(d.linkDays, 'day')}.`] : [],
+  });
+}
+
+/** To admin@: an owner pressed Go live in their setup and the course is now bookable. */
+export function courseWentLiveAdminEmail(d: { courseName: string; courseId: string; ownerName: string }): BuiltEmail {
+  return gr(`${d.courseName} went live`, {
+    line: `${d.courseName} went live.`,
+    paragraphs: [`${d.ownerName || 'The owner'} pressed Go live in their setup.`],
+    button: { label: 'Open the course', url: adminUrl(`/admin/courses/${encodeURIComponent(d.courseId)}`) },
+  });
+}
+
 /**
  * The course went live. One email (merged with the old short "You're live"): an owner who already
  * had dashboard access gets the short version; one who didn't also gets the map of the dashboard.

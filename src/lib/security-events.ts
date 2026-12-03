@@ -18,7 +18,9 @@ export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'secon
   // Audit 2026-11-24 M6: the owner's authenticator app was set up or replaced, or the recovery codes were.
   | 'second_factor_changed'
   // Audit 2026-11-24 M7: someone asked for an admin password-reset link (sent or not).
-  | 'reset_requested';
+  | 'reset_requested'
+  // Onboarding v2 (Build 2026-12-03): a course owner or manager opened their setup link (lib/setup-link).
+  | 'setup_link_opened';
 export type SecuritySurface = 'admin' | 'owner' | 'course' | 'golfer' | 'member';
 
 export const SECURITY_KEEP_DAYS = 90;

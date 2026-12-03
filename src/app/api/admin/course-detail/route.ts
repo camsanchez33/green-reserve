@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { firstCheckInAfterGoLive } from '@/lib/course-checkin';
+import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
@@ -10,8 +10,7 @@ import { closureImpact, cancelFutureBookingsForClosure, notifyOperatorOfClosure 
 import { sheetVsLive } from '@/lib/sheet-vs-live';
 import { computeOpenChanges, CATEGORY_LABEL } from '@/lib/change-requests';
 import { getCourseTimeline, isRemindersPaused, latestAgreementAcceptance } from '@/lib/course-timeline';
-import { hasAcceptedAgreement, agreementStatus } from '@/lib/agreement-gate';
-import { computeStripeGoLiveCheck } from '@/lib/go-live-preflight';
+import { agreementStatus } from '@/lib/agreement-gate';
 import { buildRelationshipFeed } from '@/lib/course-feed';
 import { courseWeeks, courseMoney } from '@/lib/admin-course-page';
 import { needReason, reasonOf, auditAdmin, changedFields } from '@/lib/admin-audit';
@@ -237,17 +236,13 @@ export async function PATCH(req: NextRequest) {
   // page can never promise a go-live the server then refuses. Exactly two
   // absolutes, no override, ever — the old fee-conditional override path is
   // gone entirely.
+  // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
+  // `prior` is read first, so the audit entry below still records the course as it was before.
+  let prior: { active: boolean; liveStatus: string; featured: boolean } | null | undefined;
   if (active === true) {
-    const [stripeCheck, agreementOk] = await Promise.all([
-      computeStripeGoLiveCheck(courseId),
-      hasAcceptedAgreement(courseId),
-    ]);
-    if (stripeCheck && !stripeCheck.ok) {
-      return NextResponse.json({ error: 'Stripe must be connected before this course can go live — no exceptions.', missing: 'stripe' }, { status: 400 });
-    }
-    if (!agreementOk) {
-      return NextResponse.json({ error: 'The operator must accept the Operator Agreement before this course can go live — no exceptions.', missing: 'agreement' }, { status: 400 });
-    }
+    prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
+    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name });
+    if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
   }
 
   // MP-5b: closing a course is a booking-consequence action, and it used to
@@ -295,16 +290,12 @@ export async function PATCH(req: NextRequest) {
   // that building the directory later re-enables featuring in one line;
   // nothing in the UI calls it today.
   if (featured !== undefined) data.featured = featured;
-  const prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
+  if (prior === undefined) prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
   const updated = await prisma.course.update({ where: { id: courseId }, data, include: { operator: { select: { name: true, email: true } } } });
 
   // Auto-advance linked inquiry from building → live when course is activated
   if (active === true) {
-    // CS-1 go-live hook: the first check-in call lands 14 days out, only when
-    // nothing is set — a re-activation never moves a planned date.
-    await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive() } });
-    // MP-5e part 3: the first time only — a re-activation is not a first go-live.
-    await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: new Date() } });
+    // CS-1 and MP-5e's first-go-live hooks ran in goLive() above.
     const linked = await prisma.courseInquiry.findFirst({
       where: { builtCourseId: courseId, status: 'building' },
     });

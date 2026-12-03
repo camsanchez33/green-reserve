@@ -1,0 +1,339 @@
+// Onboarding v2 PR 2 (Build 2026-12-03): the setup link, the admin course-setup API and the one shared goLive().
+//  1. With SETUP_V2_ON off the admin API answers 404 to everything (the switch is injected, never flipped).
+//  2. create_and_send makes the owner login, the course, its CourseSetup row and one link, emails it, links and
+//     moves the inquiry; a double click makes one course; no answer carries a token or its hash.
+//  3. issue → open → use sets the password and signs the owner in with a gr_operator session; a manager too.
+//  4. Expired, revoked, used, wrong-course, removed-recipient and made-up tokens all get the same answer and
+//     each writes a security event; an address with too many failures is refused before any lookup.
+//  5. Team's disable and remove revoke a manager's links.
+//  6. goLive refuses a v2 course with no bookable rates or no whole policy even with both pages stamped done;
+//     the owner's press sets it live once, writes the settings audit row, moves the inquiry and tells admin@.
+//  7. mark_live and course-detail's Set live behave exactly as before for a course with no CourseSetup row.
+//  8. resend, remind (once per 24 hours) and revoke.
+// Real database; Resend is stubbed (every email is captured, nothing is sent).
+// Run: npx tsx scripts/setup-link-db-test.ts
+import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
+
+// next/headers only works inside a real request: route handlers here read this jar instead.
+let jar: Record<string, string> = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
+nextHeaders.cookies = async () => ({
+  get: (n: string) => (jar[n] ? { name: n, value: jar[n] } : undefined),
+  getAll: () => Object.entries(jar).map(([name, value]) => ({ name, value })),
+  has: (n: string) => n in jar,
+  set: () => {},
+});
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextServer = require('next/server');
+nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
+// Resend, stubbed: every send is captured here and none leaves.
+type Sent = { to: string; subject: string; html: string; text: string };
+const sent: Sent[] = [];
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
+
+import { prisma } from '../src/lib/prisma';
+import { signAdminToken } from '../src/lib/admin-session';
+import { verifyToken } from '../src/lib/auth';
+import { hashToken } from '../src/lib/token-hash';
+import { setupV2Switch } from '../src/lib/onboarding-switch';
+import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
+import { goLive, setupFacts } from '../src/lib/course-golive';
+import { currentVersion } from '../src/lib/agreements';
+import { setActive, removePerson } from '../src/lib/team';
+import { GET as setupGET, POST as setupPOST } from '../src/app/api/admin/course-setup/route';
+import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
+import { PATCH as inquiriesPATCH } from '../src/app/api/admin/inquiries/route';
+
+const TAG = 'setuplinkv2';
+const MAIL = (n: string) => `${TAG}+${n}@t.local`;
+const PW = 'Correct-Horse-9-Battery';
+let failed = 0;
+const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+let ipN = 0;
+const freshIp = () => `198.51.${100 + Math.floor(Math.random() * 50)}.${(ipN++ % 250) + 1}`;
+const req = (ip = freshIp()) => new Request('http://localhost/setup', { headers: { 'x-real-ip': ip, 'user-agent': 'test-browser' } });
+const post = (body: unknown) => setupPOST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), undefined as never);
+const getStatus = (courseId: string) => setupGET(new NextRequest(`http://localhost/api/admin/course-setup?courseId=${courseId}`));
+const tokenIn = (s: Sent | undefined) => (s?.text.match(/setup\?t=([A-Za-z0-9_-]{43})/) ?? [])[1] ?? '';
+
+async function cleanup() {
+  const courses = await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } });
+  const ids = courses.map(c => c.id);
+  const inqs = await prisma.courseInquiry.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } });
+  await prisma.inquiryStatusEvent.deleteMany({ where: { inquiryId: { in: inqs.map(i => i.id) } } });
+  await prisma.courseInquiry.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { userAgent: 'test-browser' }] } }).catch(() => {});
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'setup-link:' } } }).catch(() => {});
+  await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
+  await prisma.courseSettingChange.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teamChange.deleteMany({ where: { courseId: { in: ids } } }).catch(() => {});
+  await prisma.adminAuditLog.deleteMany({ where: { actorName: `${TAG} admin` } });
+  await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTimeSchedule.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+async function makeReady(courseId: string) {
+  await prisma.course.update({ where: { id: courseId }, data: { stripeAccountActive: true } });
+  await prisma.agreementAcceptance.create({ data: { courseId, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Jo', signerTitle: 'Owner', signerEmail: MAIL('sig') } });
+}
+const INQ = { contactTitle: 'Owner', phone: '', address: '', zipCode: '', courseType: 'public' };
+const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTime: '07:00', endTime: '17:00', intervalMinutes: 10, greenFeeWeekdayCents: 4000, greenFeeWeekendCents: 5000 };
+
+(async () => {
+  await cleanup();
+  const admin = await prisma.adminUser.create({ data: { name: `${TAG} admin`, email: MAIL('admin'), passwordHash: 'x', role: 'manager', active: true } });
+  jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };
+
+  // ---------- 1. Switch off ----------
+  const offPost = await post({ action: 'create_and_send', courseName: `${TAG} Off`, city: 'Town', state: 'NY', ownerName: 'Off Owner', ownerEmail: MAIL('off') });
+  const offGet = await getStatus('anything');
+  ok('switch off: POST answers 404 and makes nothing', offPost.status === 404 && (await prisma.courseOperator.count({ where: { email: MAIL('off') } })) === 0);
+  ok('switch off: GET answers 404', offGet.status === 404);
+  setupV2Switch.isOn = () => true;
+
+  // ---------- 2. create_and_send ----------
+  const inquiry = await prisma.courseInquiry.create({ data: { contactName: 'Jo Park', email: MAIL('inq'), courseName: `${TAG} Pine Hollow`, ...INQ, city: 'Hollow', state: 'VT', status: 'talking' } });
+  const body = { action: 'create_and_send', inquiryId: inquiry.id, ownerEmail: MAIL('owner') };
+  sent.length = 0;
+  const [r1, r2] = await Promise.all([post(body), post(body)]);
+  const [j1, j2] = [await r1.json(), await r2.json()];
+  const made = [j1, j2].find(j => !j.alreadyCreated);
+  const again = [j1, j2].find(j => j.alreadyCreated);
+  ok('create_and_send: one press makes it, a double click finds it (both 200)', r1.status === 200 && r2.status === 200 && !!made && !!again && again.courseId === made.courseId, [j1, j2]);
+  const courseId: string = made.courseId;
+  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, include: { operator: true, setup: true, setupLinks: true } });
+  ok('…one owner login, unconfirmed, with a password nobody knows', course.operator?.email === MAIL('owner') && course.operator.name === 'Jo Park' && !course.operator.emailVerified && course.operator.password.startsWith('$2'));
+  ok('…the course from the inquiry, not live, with a CourseSetup row', course.name === `${TAG} Pine Hollow` && course.city === 'Hollow' && course.state === 'VT' && !course.active && course.liveStatus === 'draft' && !!course.setup && !course.builtByHand);
+  ok('…exactly one link, to the owner, 7 days, hashed', course.setupLinks.length === 1 && course.setupLinks[0].role === 'owner' && course.setupLinks[0].operatorId === course.operatorId && /^[0-9a-f]{64}$/.test(course.setupLinks[0].tokenHash) && Math.abs(course.setupLinks[0].expiresAt.getTime() - Date.now() - 7 * 86_400_000) < 60_000);
+  ok('…and one email, to the owner, with the button and the link', sent.length === 1 && sent[0].to === MAIL('owner') && sent[0].subject === `Set up ${TAG} Pine Hollow on GreenReserve` && sent[0].html.includes(`Set up ${TAG} Pine Hollow`) && !!tokenIn(sent[0]) && sent[0].text.length > 0, sent.map(s => s.subject));
+  const inqAfter = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { events: true } });
+  ok('…the inquiry is linked and moved to building with an event', inqAfter.builtCourseId === courseId && inqAfter.status === 'building' && inqAfter.events.some(e => e.fromStatus === 'talking' && e.toStatus === 'building' && e.actorName === admin.name));
+  ok('…recorded in the admin audit with the course', (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'setup_create_and_send', courseId } })) === 1);
+  const firstToken = tokenIn(sent[0]);
+  const hash = course.setupLinks[0].tokenHash;
+  ok('…no answer carries the token or its hash', ![JSON.stringify(j1), JSON.stringify(j2)].some(s => s.includes(firstToken) || s.includes(hash)));
+  ok('…the hash stored is the token’s', hash === hashToken(firstToken));
+  const dup = await post({ action: 'create_and_send', courseName: 'Other', city: 'X', state: 'NY', ownerName: 'X', ownerEmail: MAIL('owner') });
+  ok('an owner email already in use for another course is refused', dup.status === 409);
+
+  const st = await getStatus(courseId);
+  const sj = await st.json();
+  ok('GET: progress built from real data (0 of 7, next Agreements) and the link as sent', st.status === 200 && sj.progress.done === 0 && sj.progress.next.key === 'agreements' && sj.links.length === 1 && sj.links[0].state === 'sent' && sj.links[0].email === MAIL('owner'), sj.progress?.next);
+  ok('GET: no token or hash anywhere in it', !JSON.stringify(sj).includes(hash) && !JSON.stringify(sj).includes(firstToken) && !('tokenHash' in sj.links[0]));
+
+  // ---------- 3. Open, then use ----------
+  const opened = await redeemSetupLink(req(), firstToken);
+  ok('open: a fresh link works and says whose it is', opened.ok && opened.courseId === courseId && opened.role === 'owner' && opened.email === MAIL('owner'), opened);
+  const linkRow = await prisma.setupLink.findUniqueOrThrow({ where: { tokenHash: hash } });
+  ok('…stamps openedAt, does not spend it', !!linkRow.openedAt && !linkRow.usedAt);
+  ok('…and writes setup_link_opened', (await prisma.securityEvent.count({ where: { kind: 'setup_link_opened', accountId: course.operatorId } })) === 1);
+  const weak = await useSetupLink(req(), firstToken, 'short');
+  ok('use: a weak password is refused with the password rule, the link unspent', !weak.ok && weak.error.startsWith('Password must') && !(await prisma.setupLink.findUniqueOrThrow({ where: { id: linkRow.id } })).usedAt);
+  const svBefore = course.operator!.sessionVersion;
+  const used = await useSetupLink(req(), firstToken, PW);
+  const opAfter = await prisma.courseOperator.findUniqueOrThrow({ where: { id: course.operatorId! } });
+  ok('use: signs a first-time owner (email codes) straight in, to the setup frame', used.ok && used.signedIn && !!used.session && used.redirect === '/dashboard/setup', used);
+  const claims = used.ok && used.session ? await verifyToken(used.session) : null;
+  ok('…with a normal operator session carrying the new session version', claims?.type === 'operator' && claims?.operatorId === opAfter.id && claims?.sv === opAfter.sessionVersion && opAfter.sessionVersion === svBefore + 1, claims);
+  ok('…the password is set (bcrypt), the email confirmed, the sign-in stamped', (await bcrypt.compare(PW, opAfter.password)) && opAfter.emailVerified && !!opAfter.lastLoginAt && opAfter.verificationToken === null);
+  ok('…the link is spent', !!(await prisma.setupLink.findUniqueOrThrow({ where: { id: linkRow.id } })).usedAt);
+  ok('…password_changed and signin_ok are recorded', (await prisma.securityEvent.count({ where: { accountId: opAfter.id, kind: { in: ['password_changed', 'signin_ok'] }, detail: 'owner, onboarding setup link' } })) === 2);
+  const res = NextResponse.json({});
+  setDashboardSessionCookie(res, 'abc');
+  const cookie = res.headers.get('set-cookie') ?? '';
+  ok('the session cookie is gr_operator, httpOnly, lax, 7 days, as the login route sets it', /^gr_operator=abc;/.test(cookie) && /HttpOnly/i.test(cookie) && /SameSite=lax/i.test(cookie) && /Max-Age=604800/.test(cookie) && /Path=\//.test(cookie), cookie);
+
+  // An owner who gets codes by text sets the password but signs in normally.
+  const smsOp = await prisma.courseOperator.create({ data: { name: 'Text Owner', email: MAIL('sms'), password: 'x', twoFactorMethod: 'sms', phone: '+15185550142' } });
+  const smsCourse = await prisma.course.create({ data: { name: 'Sms GC', slug: `${TAG}-sms`, operatorId: smsOp.id, setup: { create: {} } } });
+  const smsTok = new URL((await issueSetupLinkV2(smsCourse.id, { operatorId: smsOp.id })).url).searchParams.get('t')!;
+  const smsUse = await useSetupLink(req(), smsTok, PW);
+  ok('an owner with text codes: password set, no session from the link', smsUse.ok && !smsUse.signedIn && smsUse.session === null && (await bcrypt.compare(PW, (await prisma.courseOperator.findUniqueOrThrow({ where: { id: smsOp.id } })).password)), smsUse);
+
+  // ---------- 4. Every refusal is the same ----------
+  const SAME = { ok: false, status: 400, error: SETUP_LINK_FAILED };
+  const same = (r: unknown) => JSON.stringify(r) === JSON.stringify(SAME);
+  const failsBefore = await prisma.securityEvent.count({ where: { kind: 'signin_failed', detail: { startsWith: 'setup link' } } });
+  const tokOf = async (courseIdX: string, rcp: { operatorId: string } | { staffId: string }) => new URL((await issueSetupLinkV2(courseIdX, rcp)).url).searchParams.get('t')!;
+
+  const usedAgainOpen = await redeemSetupLink(req(), firstToken);
+  const usedAgainUse = await useSetupLink(req(), firstToken, PW);
+  const expiredTok = await tokOf(smsCourse.id, { operatorId: smsOp.id });
+  await prisma.setupLink.update({ where: { tokenHash: hashToken(expiredTok) }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  const expired = await useSetupLink(req(), expiredTok, PW);
+  const revokedTok = await tokOf(smsCourse.id, { operatorId: smsOp.id });
+  await tokOf(smsCourse.id, { operatorId: smsOp.id }); // a newer link revokes it
+  const revoked = await useSetupLink(req(), revokedTok, PW);
+  const wrongTok = await tokOf(smsCourse.id, { operatorId: smsOp.id });
+  const otherOp = await prisma.courseOperator.create({ data: { name: 'Other Owner', email: MAIL('other'), password: 'x' } });
+  await prisma.course.update({ where: { id: smsCourse.id }, data: { operatorId: otherOp.id } });
+  const wrongCourse = await useSetupLink(req(), wrongTok, PW);
+  await prisma.course.update({ where: { id: smsCourse.id }, data: { operatorId: smsOp.id } });
+  const staff = await prisma.courseStaff.create({ data: { courseId: smsCourse.id, email: MAIL('mgr'), password: 'x', name: 'Mo Manager' } });
+  const removedTok = await tokOf(smsCourse.id, { staffId: staff.id });
+  await prisma.courseStaff.update({ where: { id: staff.id }, data: { removedAt: new Date(), active: false } });
+  const removed = await redeemSetupLink(req(), removedTok);
+  await prisma.courseStaff.update({ where: { id: staff.id }, data: { removedAt: null, active: true } });
+  const madeUp = await redeemSetupLink(req(), 'A'.repeat(43));
+  const garbage = await useSetupLink(req(), '../../etc', PW);
+  const results = { usedAgainOpen, usedAgainUse, expired, revoked, wrongCourse, removed, madeUp, garbage };
+  ok('used, expired, revoked, wrong course, removed recipient, made-up and garbage tokens all get the one answer', Object.values(results).every(same), results);
+  const failsAfter = await prisma.securityEvent.count({ where: { kind: 'signin_failed', detail: { startsWith: 'setup link' } } });
+  ok('…and each one writes a security event', failsAfter - failsBefore === Object.keys(results).length, { failsBefore, failsAfter });
+  ok('…naming the reason only in the security log', (await prisma.securityEvent.count({ where: { kind: 'signin_failed', detail: { in: ['setup link use, expired', 'setup link use, revoked', 'setup link use, wrong course', 'setup link open, recipient off', 'setup link use, used', 'setup link open, missing'] } } })) >= 6);
+  ok('…and nothing they tried took effect', (await prisma.courseOperator.findUniqueOrThrow({ where: { id: otherOp.id } })).password === 'x');
+
+  const ip = freshIp();
+  for (let i = 0; i < SETUP_LINK_FAILS_PER_IP; i++) await redeemSetupLink(req(ip), 'B'.repeat(43));
+  const goodTok = await tokOf(smsCourse.id, { operatorId: smsOp.id });
+  const limited = await redeemSetupLink(req(ip), goodTok);
+  ok(`after ${SETUP_LINK_FAILS_PER_IP} failures an address is refused before any lookup, even with a good link`, !limited.ok && limited.status === 429, limited);
+  ok('…recorded as rate_limited', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', detail: 'setup link' } })) >= 1);
+  ok('…another address with the same link is fine', (await redeemSetupLink(req(), goodTok)).ok);
+
+  // ---------- A manager's link, and Team revoking it ----------
+  const mgrTok = await tokOf(smsCourse.id, { staffId: staff.id });
+  const mgrUse = await useSetupLink(req(), mgrTok, PW);
+  const staffAfter = await prisma.courseStaff.findUniqueOrThrow({ where: { id: staff.id } });
+  const mgrClaims = mgrUse.ok && mgrUse.session ? await verifyToken(mgrUse.session) : null;
+  ok('a manager’s link sets their password and signs them in as staff', mgrUse.ok && mgrUse.role === 'manager' && mgrClaims?.type === 'staff' && mgrClaims?.staffId === staff.id && mgrClaims?.sv === staffAfter.sessionVersion && !!staffAfter.passwordSetAt && (await bcrypt.compare(PW, staffAfter.password)), mgrClaims);
+  const ctx = { courseId: smsCourse.id, operatorId: smsOp.id, req: req() };
+  await tokOf(smsCourse.id, { staffId: staff.id });
+  await setActive(ctx, staff.id, false);
+  ok('Team: turning a manager off revokes their unused link', (await prisma.setupLink.count({ where: { staffId: staff.id, usedAt: null, revokedAt: null } })) === 0);
+  await setActive(ctx, staff.id, true);
+  await tokOf(smsCourse.id, { staffId: staff.id });
+  await removePerson(ctx, staff.id);
+  ok('Team: removing a manager revokes their unused link', (await prisma.setupLink.count({ where: { staffId: staff.id, usedAt: null, revokedAt: null } })) === 0);
+
+  // ---------- 6. goLive on a v2 course ----------
+  await makeReady(courseId);
+  await prisma.courseSetup.update({ where: { courseId }, data: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } });
+  const noRates = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
+  ok('goLive refuses a v2 course with Rates stamped done but no bookable schedule', !noRates.ok && noRates.missing === 'setup' && !!noRates.blocking?.includes('Rates and tee times set') && !noRates.blocking?.includes('Cancellation policy set'), noRates);
+  await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId, greenFeeWeekdayCents: 0, greenFeeWeekendCents: 0 } });
+  const freeRates = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
+  ok('…or with only a $0 schedule', !freeRates.ok && !!freeRates.blocking?.includes('Rates and tee times set'), freeRates);
+  await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId } });
+  await prisma.course.update({ where: { id: courseId }, data: { lateFeeTiming: 'whenever' } });
+  const badPolicy = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
+  ok('…or with Cancellations stamped done but a policy that isn’t whole', !badPolicy.ok && JSON.stringify(badPolicy.blocking) === JSON.stringify(['Cancellation policy set']), badPolicy);
+  const viaPage = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true }) }));
+  ok('…and the course page’s Set live is refused the same way for it', viaPage.status === 400 && (await viaPage.json()).missing === 'setup' && !(await prisma.course.findUniqueOrThrow({ where: { id: courseId } })).active);
+  await prisma.course.update({ where: { id: courseId }, data: { lateFeeTiming: 'hold_at_cutoff' } });
+  await prisma.courseSetup.update({ where: { courseId }, data: { ratesDoneAt: null } });
+  ok('…and a real schedule without the page stamped done is not enough either', !((await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name })).ok));
+  await prisma.courseSetup.update({ where: { courseId }, data: { ratesDoneAt: new Date() } });
+  const facts = await setupFacts(courseId);
+  ok('setupFacts: agreements, Stripe, rates and policy read as done from real data; counters can wait', !!facts?.progress?.canGoLive && facts.ratesReal && facts.cancelReal, facts?.progress?.goLive);
+
+  const wrongOwner = await goLive(courseId, { kind: 'owner', operatorId: otherOp.id, name: 'Other' });
+  ok('the owner’s press is refused for someone who isn’t the course’s owner', !wrongOwner.ok && wrongOwner.status === 403);
+  sent.length = 0;
+  const [p1, p2] = await Promise.all([
+    goLive(courseId, { kind: 'owner', operatorId: course.operatorId!, name: 'Jo Park' }),
+    goLive(courseId, { kind: 'owner', operatorId: course.operatorId!, name: 'Jo Park' }),
+  ]);
+  const live = await prisma.course.findUniqueOrThrow({ where: { id: courseId } });
+  ok('the owner’s Go live sets the course live once (a double press is refused)', [p1, p2].filter(p => p.ok).length === 1 && [p1, p2].some(p => !p.ok && p.missing === 'live') && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt && !!live.nextCheckInAt, [p1, p2]);
+  ok('…writes one settings audit row for it', (await prisma.courseSettingChange.count({ where: { courseId, field: 'active', after: 'true', actorId: course.operatorId! } })) === 1);
+  const inqLive = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { events: true } });
+  ok('…moves the inquiry to live', inqLive.status === 'live' && !!inqLive.wentLiveAt && inqLive.events.some(e => e.toStatus === 'live'));
+  ok('…sends the go-live email once and tells admin@', sent.filter(s => s.to === MAIL('owner')).length === 1 && !!live.welcomeEmailSentAt && sent.filter(s => s.to === 'admin@greenreserve.app' && s.subject === `${TAG} Pine Hollow went live`).length === 1, sent.map(s => `${s.to}: ${s.subject}`));
+
+  // ---------- 7. The old paths, for a course with no CourseSetup row ----------
+  const oldOp = await prisma.courseOperator.create({ data: { name: 'Old Owner', email: MAIL('old'), password: 'x' } });
+  const oldCourse = await prisma.course.create({ data: { name: 'Old GC', slug: `${TAG}-old`, operatorId: oldOp.id } });
+  const detail = (b: unknown) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(b) }));
+  const noStripe = await detail({ courseId: oldCourse.id, active: true });
+  ok('course-detail, no CourseSetup: no Stripe gives today’s words', noStripe.status === 400 && JSON.stringify(await noStripe.json()) === JSON.stringify({ error: 'Stripe must be connected before this course can go live — no exceptions.', missing: 'stripe' }));
+  await prisma.course.update({ where: { id: oldCourse.id }, data: { stripeAccountActive: true } });
+  const noAgreement = await detail({ courseId: oldCourse.id, active: true });
+  ok('…no agreement gives today’s words', noAgreement.status === 400 && JSON.stringify(await noAgreement.json()) === JSON.stringify({ error: 'The operator must accept the Operator Agreement before this course can go live — no exceptions.', missing: 'agreement' }));
+  await makeReady(oldCourse.id);
+  const oldInq = await prisma.courseInquiry.create({ data: { contactName: 'Old Owner', email: MAIL('oldinq'), courseName: 'Old GC', ...INQ, city: 'X', state: 'NY', status: 'building', builtCourseId: oldCourse.id } });
+  sent.length = 0;
+  const setLive = await detail({ courseId: oldCourse.id, active: true });
+  const oldAfter = await prisma.course.findUniqueOrThrow({ where: { id: oldCourse.id } });
+  const sj2 = await setLive.json();
+  ok('…with both, it goes live with no rates or policy needed (no CourseSetup row): the same answer as before', setLive.status === 200 && sj2.active === true && sj2.liveStatus === 'live' && sj2.operator?.email === MAIL('old') && oldAfter.active && !!oldAfter.firstWentLiveAt && !!oldAfter.nextCheckInAt, sj2);
+  ok('…moves its building inquiry to live with the system event, sends the go-live email, audits course_go_live from draft',
+    (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: oldInq.id } })).status === 'live'
+    && (await prisma.inquiryStatusEvent.count({ where: { inquiryId: oldInq.id, actorName: 'Course activated', toStatus: 'live' } })) === 1
+    && sent.filter(s => s.to === MAIL('old')).length === 1 && !!oldAfter.welcomeEmailSentAt
+    && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'course_go_live', courseId: oldCourse.id, before: { equals: { active: false, liveStatus: 'draft' } } } })) === 1);
+  ok('…nothing else was written for it (no settings audit row, no admin alert)', (await prisma.courseSettingChange.count({ where: { courseId: oldCourse.id } })) === 0 && !sent.some(s => s.to === 'admin@greenreserve.app'));
+
+  const markOp = await prisma.courseOperator.create({ data: { name: 'Mark Owner', email: MAIL('mark'), password: 'x' } });
+  const markCourse = await prisma.course.create({ data: { name: 'Mark GC', slug: `${TAG}-mark`, operatorId: markOp.id } });
+  const markInq = await prisma.courseInquiry.create({ data: { contactName: 'Mark Owner', email: MAIL('markinq'), courseName: 'Mark GC', ...INQ, city: 'X', state: 'NY', status: 'building', builtCourseId: markCourse.id } });
+  const mark = () => inquiriesPATCH(new NextRequest('http://localhost/api/admin/inquiries', { method: 'PATCH', body: JSON.stringify({ id: markInq.id, action: 'mark_live' }) }), undefined as never);
+  const m1 = await mark();
+  ok('mark_live, no CourseSetup: refused with today’s Stripe words', m1.status === 400 && (await m1.json()).missing === 'stripe');
+  await makeReady(markCourse.id);
+  sent.length = 0;
+  const m2 = await mark();
+  const markAfter = await prisma.course.findUniqueOrThrow({ where: { id: markCourse.id } });
+  const markInqAfter = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: markInq.id }, include: { events: true } });
+  ok('…then live as before: course live, hooks set, inquiry live with the admin event, one go-live email, audited',
+    m2.status === 200 && JSON.stringify(await m2.json()) === JSON.stringify({ success: true }) && markAfter.active && markAfter.liveStatus === 'live' && !!markAfter.firstWentLiveAt && !!markAfter.nextCheckInAt
+    && markInqAfter.status === 'live' && markInqAfter.events.some(e => e.toStatus === 'live' && e.actorName === admin.name)
+    && sent.filter(s => s.to === MAIL('markinq')).length === 1 && !!markAfter.welcomeEmailSentAt
+    && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'inquiry_mark_live' } })) === 1);
+
+  // ---------- 8. resend, remind, revoke ----------
+  const second = await prisma.courseOperator.create({ data: { name: 'Sam Lee', email: MAIL('sam'), password: 'x' } });
+  const c2 = await prisma.course.create({ data: { name: 'Second GC', slug: `${TAG}-second`, operatorId: second.id, setup: { create: {} } } });
+  sent.length = 0;
+  const rs1 = await post({ action: 'resend', courseId: c2.id });
+  const t1 = tokenIn(sent[0]);
+  const rs2 = await post({ action: 'resend', courseId: c2.id });
+  const t2 = tokenIn(sent[1]);
+  ok('resend: each press emails a new link', rs1.status === 200 && rs2.status === 200 && sent.length === 2 && !!t1 && !!t2 && t1 !== t2);
+  ok('…and the old one stops working', !(await redeemSetupLink(req(), t1)).ok && (await redeemSetupLink(req(), t2)).ok);
+  ok('…audited', (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'setup_resend', courseId: c2.id } })) === 2);
+  ok('resend is 404 for a course with no CourseSetup row', (await post({ action: 'resend', courseId: oldCourse.id })).status === 404);
+
+  sent.length = 0;
+  const rm1 = await post({ action: 'remind', courseId: c2.id });
+  const rmj = await rm1.json();
+  const t3 = tokenIn(sent[0]);
+  ok('remind: emails the step they are on, with a fresh link when they never used one', rm1.status === 200 && rmj.nextStep === 'Agreements' && sent.length === 1 && sent[0].subject === 'Second GC: next, Agreements' && !!t3, rmj);
+  ok('…the link before it stops working', !(await redeemSetupLink(req(), t2)).ok && (await redeemSetupLink(req(), t3)).ok);
+  const setup2 = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: c2.id } });
+  ok('…bumps reminderCount and lastReminderAt', setup2.reminderCount === 1 && !!setup2.lastReminderAt);
+  const rm2 = await post({ action: 'remind', courseId: c2.id });
+  ok('…and a second within 24 hours is refused, nothing sent', rm2.status === 429 && sent.length === 1 && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: c2.id } })).reminderCount === 1);
+  await prisma.courseSetup.update({ where: { courseId: c2.id }, data: { lastReminderAt: new Date(Date.now() - 25 * 3_600_000) } });
+  await useSetupLink(req(), t3, PW);
+  sent.length = 0;
+  const rm3 = await post({ action: 'remind', courseId: c2.id });
+  ok('…after 24 hours it goes again; an owner who has used a link gets the setup frame, no new link', rm3.status === 200 && sent.length === 1 && sent[0].text.includes('/dashboard/setup') && !tokenIn(sent[0]));
+
+  await post({ action: 'resend', courseId: c2.id });
+  const rv = await post({ action: 'revoke', courseId: c2.id });
+  ok('revoke: every unused link of the course stops working', rv.status === 200 && (await rv.json()).revoked === 1 && (await prisma.setupLink.count({ where: { courseId: c2.id, usedAt: null, revokedAt: null } })) === 0);
+
+  // Gate: a viewer can read the status, but not act.
+  jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'viewer', mfa: true, sv: 0 }) };
+  await prisma.adminUser.update({ where: { id: admin.id }, data: { role: 'viewer' } });
+  const vGet = await getStatus(c2.id);
+  const vj = await vGet.json();
+  ok('a viewer reads the status without the recipient’s email', vGet.status === 200 && vj.links.every((l: { email: string | null }) => l.email === null));
+  ok('…and cannot act (403)', (await post({ action: 'revoke', courseId: c2.id })).status === 403);
+  jar = {};
+  ok('no session: 401', (await post({ action: 'revoke', courseId: c2.id })).status === 401 && (await getStatus(c2.id)).status === 401);
+
+  await cleanup();
+  await prisma.$disconnect();
+  if (failed) { console.error(`setup-link-db: ${failed} failed`); process.exit(1); }
+  console.log('setup-link-db: all passed');
+})().catch(async e => { console.error(e); await cleanup().catch(() => {}); process.exit(1); });
