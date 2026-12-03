@@ -14,10 +14,11 @@ import { Eyebrow } from '@/components/ui/Eyebrow';
 import { iCls } from './shared';
 import { SetupChecks, GoingLive, BuildFindings, Documents, TeeSheetAndSchedule } from './SetupSections';
 import { useCourse } from './context';
+import { SetupV2Tracker } from './SetupV2Tracker';
 import { SaveButton, useSaveFeedback, useSaveOutcome } from '@/components/ui/SaveButton';
 
 export function SetupTab() {
-  const { detail, setupForm, setSetupForm, setupSaving, setupMsg, remindersBusy, remindersError, toggleRemindersPaused, saveSetup, c } = useCourse();
+  const { detail, setupForm, setSetupForm, setupSaving, setupMsg, remindersBusy, remindersError, toggleRemindersPaused, saveSetup, c, setupV2 } = useCourse();
   // SAVE-1: Save settings shows how it went in the button (the "Settings saved" banner only repeated it; errors stay).
   const fb = useSaveFeedback();
   useSaveOutcome(fb, setupSaving, () => setupMsg === 'saved' ? 'ok' : setupMsg.startsWith('error') ? 'fail' : null);
@@ -26,10 +27,15 @@ export function SetupTab() {
             const reminderEvents = events.filter(e => e.type === 'reminder_sent');
             return (
             <div className="space-y-5 max-w-3xl">
+              {/* Onboarding v2 (PR 6): a course with a v2 setup shows the tracker instead of the checks, Going live and
+                  the build findings; until GET /api/admin/course-setup answers, neither; on anything but 200, today's. */}
+              {setupV2.mode === 'on' && <SetupV2Tracker v2={setupV2} />}
               {/* AW-7: the four checks first, then what's left to go live. */}
+              {setupV2.mode === 'off' && <>
               <SetupChecks />
               <GoingLive />
               <BuildFindings />
+              </>}
 
               {/* 4b — auto-chase reminders */}
               <Card className="p-6">
