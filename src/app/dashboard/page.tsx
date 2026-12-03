@@ -103,7 +103,6 @@ const FIND_LABEL = 'Find golfer';
 const lateLabel = (n: number) => `${n} not checked in`;
 const msgLabel = (isToday: boolean) => (isToday ? 'Message today’s golfers' : 'Message this day’s golfers');
 // PHONE-TIDY: the day numbers on a phone — two across, labels whole (these win over the shared phone strip rule).
-const PHONE_STATS =' max-md:!grid-cols-2 max-md:!gap-3 max-md:[&>*]:!px-4 max-md:[&>*]:!py-3 max-md:[&>*>div]:!whitespace-normal max-md:[&>*>div]:!overflow-visible max-md:[&>*>div:first-child]:!text-[12.5px] max-md:[&>*>div:nth-child(2)]:!text-[20px] max-md:[&>*>div:nth-child(2)_span]:!text-[13px] max-md:[&>*>div:nth-child(3)]:!text-[12px] max-md:[&>*:last-child:nth-child(odd)]:col-span-2';
 const SHEET_VIEWS: { id: SheetView; label: string }[] = [{ id: 'grid', label: 'Grid' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }];
 
 type Booking = {
@@ -1603,10 +1602,19 @@ function DashboardPageInner() {
                   TT-CARD (Cam 2026-11-12, the approved tee sheet): each number its own card; Not paid yet in red. */}
               {/* SHELL-SPEED: while the day's first rows load, the strip's outline holds its place (no jump when it lands). */}
               {loading && teeTimes.length === 0 && sheetView !== 'calendar' && <TeeSheetStatsSkeleton n={canSeeMoney ? (selectedDate <= today() ? 5 : 4) : 3} />}
+              {/* Phone day strip (Cam 2026-12-03: "those 5 boxes on top look terrible"): on a phone the five cards become one slim
+                  card with the three numbers the counter needs (players booked, checked in, not paid yet); the full cards stay on desktop. */}
+              {teeTimes.length > 0 && (
+                <div className={CARD + ' md:hidden mb-3 grid divide-x divide-line ' + (dayMoney && dayMoney.date === selectedDate && selectedDate <= today() ? 'grid-cols-3' : 'grid-cols-2')} role="group" aria-label="The day">
+                  <div className="px-3 py-2.5"><div className="text-[12px] text-ink-soft">Players</div><div className="text-[17px] font-semibold text-ink tabular-nums leading-tight">{livePlayers}<span className="text-[12.5px] font-normal text-ink-muted">/{spotsOffered}</span></div></div>
+                  <div className="px-3 py-2.5"><div className="text-[12px] text-ink-soft">Checked in</div><div className="text-[17px] font-semibold text-ink tabular-nums leading-tight">{checkedInPlayers}<span className="text-[12.5px] font-normal text-ink-muted">/{livePlayers}</span></div></div>
+                  {dayMoney && dayMoney.date === selectedDate && selectedDate <= today() && <div className="px-3 py-2.5"><div className="text-[12px] text-ink-soft">Not paid yet</div><div className={'text-[17px] font-semibold tabular-nums leading-tight ' + (dayMoney.outstandingCents > 0 ? 'text-bad' : 'text-ink')}>${(dayMoney.outstandingCents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}</div></div>}
+                </div>
+              )}
               {teeTimes.length > 0 && (
                 // SHEET-3 (Cam 2026-11-06: "paid and unpaid should make more sense, like all metrics"; the groups-booked count
                 // moves up from under the sheet): every number the same shape — label, value, one line under it — spread across the row.
-                <div className={'grid gap-3 grid-cols-2 sm:grid-cols-3 ' + (dayMoney && dayMoney.date === selectedDate ? (selectedDate <= today() ? 'lg:grid-cols-5' : 'lg:grid-cols-4') : 'lg:grid-cols-3') + ' ui-stats mb-4' + PHONE_STATS} role="group" aria-label="The day">
+                <div className={'grid gap-3 grid-cols-2 sm:grid-cols-3 ' + (dayMoney && dayMoney.date === selectedDate ? (selectedDate <= today() ? 'lg:grid-cols-5' : 'lg:grid-cols-4') : 'lg:grid-cols-3') + ' ui-stats mb-4 max-md:hidden'} role="group" aria-label="The day">
                   <div className={CARD + ' px-4 py-3'}><div className="text-[12.5px] text-ink-soft">Players</div><div className="text-[20px] font-semibold text-ink tabular-nums leading-tight">{livePlayers}<span className="text-[13px] font-normal text-ink-muted"> of {spotsOffered}</span></div><div className="text-[12px] text-ink-muted">spots booked</div></div>
                   {/* ONCOURSE-1 (Cam 2026-11-06, "rounds on the course now"): today, who is out playing; another day, the groups booked. */}
                   {selectedDate === today() ? (
