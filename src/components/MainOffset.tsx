@@ -33,6 +33,7 @@ export default function MainOffset({ children }: { children: React.ReactNode }) 
     pathname === '/terms' ||
     pathname === '/operator-agreement' ||
     pathname.startsWith('/admin') ||
+    pathname === '/setup' ||
     pathname.startsWith('/dashboard');
   return <main className={noNav ? '' : 'pt-16'}>{children}</main>;
 }

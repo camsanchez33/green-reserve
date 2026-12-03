@@ -160,7 +160,10 @@ function AddReaderPopup({ list, onDone, onClose }: { list: Readers | null; onDon
   );
 }
 
-export function PaymentsArea({ ctx }: { ctx: Ctx }) {
+/** `setup`: onboarding v2's Cancellations and no-shows page (/dashboard/setup) — the Cancellations group alone, with
+ *  describePolicy()'s lines live under it, and no owner intro note or explainer line (the approved mockup). Sales tax,
+ *  Register, readers and the links line are not part of setup. A staff login still reads why it can't change it. */
+export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
   const f = ctx.form;
   const [pop, setPop] = useState<Pop>('');
   const close = () => setPop('');
@@ -178,8 +181,8 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
   useEffect(() => { setCash(f.takesCash === true); }, [f.takesCash]);
   const loadReaders = useCallback(() => { dfetch<Readers>('/api/operator/card-readers').then(r => { if (r.ok) setReaders(r.data); else toast(`Couldn’t load your card readers — ${r.error}`); }); }, []);
   const loadTax = useCallback(() => { dfetch<Tax>('/api/operator/sales-tax').then(r => { if (r.ok) setTax(r.data); }); }, []);
-  useEffect(() => { if (ctx.owner) { loadReaders(); loadTax(); } }, [ctx.owner, loadReaders, loadTax]);
-  useEffect(() => { if (pop === '' && ctx.owner) loadTax(); }, [pop, ctx.owner, loadTax]);
+  useEffect(() => { if (ctx.owner && !setup) { loadReaders(); loadTax(); } }, [ctx.owner, setup, loadReaders, loadTax]);
+  useEffect(() => { if (pop === '' && ctx.owner && !setup) loadTax(); }, [pop, ctx.owner, setup, loadTax]);
 
   // One switch that saves itself (owner only). TAKES-CASH-1: off refuses cash everywhere on the server (lib/takes-cash).
   async function flipCash(next: boolean) {
@@ -196,7 +199,7 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <Group id="cancel" setup="cancellation-policy" title="Cancellations"
-        note={ctx.owner ? 'Owner only. Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.' : 'Only the course owner’s login can change the cancellation policy.'}>
+        note={ctx.owner ? (setup ? undefined : 'Owner only. Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.') : 'Only the course owner’s login can change the cancellation policy.'}>
         <Row id="cancel-card" label="Card at booking" note="Golfers save a card online so a fee can be taken if they cancel late or don’t show." value={t.cardNeeded ? 'Asked for, nothing charged until check-in' : 'Not asked for'} onOpen={ownerEdit('card')} />
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
         {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
@@ -210,17 +213,17 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
         <div className="border-t border-line px-3 py-[11px]">
           <span className="block text-[13.5px] font-medium text-ink-soft mb-1">What golfers read</span>
           <ul className="flex flex-col gap-0.5 text-[13px] text-ink">{t.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className="mt-1.5 text-[12.5px] text-ink-soft">{t.cardNeeded ? 'A card is saved at booking because a fee above can be charged.' : 'No card is asked for at booking; there is nothing to charge it for.'} Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.</p>
+          {!setup && <p className="mt-1.5 text-[12.5px] text-ink-soft">{t.cardNeeded ? 'A card is saved at booking because a fee above can be charged.' : 'No card is asked for at booking; there is nothing to charge it for.'} Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.</p>}
         </div>
       </Group>
 
-      {ctx.owner && (
+      {ctx.owner && !setup && (
         <Group id="tax" title="Sales tax" note="Owner only. Stripe adds sales tax to pro-shop items from your address and the item type. You still file and pay it.">
           <Row id="tax-rate" label="Sales tax" note="Charged on pro-shop items. Green fees, carts and the booking fee aren’t taxed." value={taxValue} onOpen={() => setPop('tax')} />
         </Group>
       )}
 
-      <Group id="register" setup="register" title="Register" note={ctx.owner ? 'Owner only.' : undefined}>
+      {!setup && <Group id="register" setup="register" title="Register" note={ctx.owner ? 'Owner only.' : undefined}>
         <div className="w-full grid grid-cols-[minmax(0,1fr)_auto] gap-4 items-start px-3 py-[11px] border-t border-line text-[13.5px]" id="r-register-cash">
           <span className="min-w-0">
             <span className="block font-medium text-ink">Takes cash</span>
@@ -229,11 +232,11 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
           <Switch on={cash} onChange={flipCash} label="Takes cash" disabled={!ctx.owner || cashBusy} />
         </div>
         {ctx.owner && <ReaderList list={readers} onAdd={() => setPop('addreader')} reload={loadReaders} />}
-      </Group>
+      </Group>}
 
       {/* The range-buckets section (Build's PR) goes here when it lands. */}
 
-      <p className="text-[13px] text-ink-soft">Prices are on <Link href="/dashboard/schedules" className={LINK}>Schedule</Link>. Payouts and fees are on <Link href="/dashboard/money" className={LINK}>Revenue</Link>. Shop items are on <Link href="/dashboard/shop" className={LINK}>Pro shop</Link>.</p>
+      {!setup && <p className="text-[13px] text-ink-soft">Prices are on <Link href="/dashboard/schedules" className={LINK}>Schedule</Link>. Payouts and fees are on <Link href="/dashboard/money" className={LINK}>Revenue</Link>. Shop items are on <Link href="/dashboard/shop" className={LINK}>Pro shop</Link>.</p>}
 
       {pop === 'card' && <CardPopup ctx={ctx} cardNeeded={t.cardNeeded} onClose={close} />}
       {pop === 'free' && <TextEdit ctx={ctx} field="cancellationHours" title="Free cancellation" type="number" hint="Hours before the tee time that golfers can still cancel for free." onClose={close} />}

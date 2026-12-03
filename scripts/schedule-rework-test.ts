@@ -37,7 +37,7 @@ check('an open time no longer in the schedule is removed', p.removed === 1, JSON
 check('a booked or blocked time the schedule dropped is kept', p.bookedKept === 1, JSON.stringify(p)); // 06:40 blocked
 check('an unchanged open time is not counted', diffDay([row('07:00', 5500)], desiredSlots(mon, [{ ...base, endTime: '07:00' }], [])).added === 0);
 
-const page = readFileSync('src/app/dashboard/schedules/page.tsx', 'utf8');
+const page = readFileSync('src/components/dashboard/schedule/ScheduleEditor.tsx', 'utf8');
 const rounds = readFileSync('src/components/dashboard/schedule/BookableRounds.tsx', 'utf8');
 const hp = readFileSync('src/components/dashboard/schedule/HoursPrices.tsx', 'utf8');
 const closedDays = readFileSync('src/components/dashboard/schedule/ClosedDays.tsx', 'utf8');

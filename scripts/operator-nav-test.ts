@@ -8,7 +8,7 @@ import { readFileSync } from 'fs';
 const src = readFileSync('src/components/OperatorSidebar.tsx', 'utf8');
 const css = readFileSync('src/app/globals.css', 'utf8');
 const layout = readFileSync('src/app/dashboard/layout.tsx', 'utf8');
-const schedules = readFileSync('src/app/dashboard/schedules/page.tsx', 'utf8');
+const schedules = readFileSync('src/components/dashboard/schedule/ScheduleEditor.tsx', 'utf8');
 let failed = 0;
 const check = (label: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++; };
 
