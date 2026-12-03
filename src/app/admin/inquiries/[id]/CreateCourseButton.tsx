@@ -3,8 +3,8 @@
 // Onboarding v2, PR 6 (lanes/build.md "Onboarding v2 — build plan", "Admin, one place"): at Said yes (or an inbound
 // inquiry), one button that makes the course, its owner login and setup, and emails the setup link
 // (POST /api/admin/course-setup create_and_send), then opens the course's Setup tab. Renders nothing until the route
-// says it is on (setupV2On: GET ?probe=1 answers 200 {on:true}), nor for a login below manager or without the
-// Pipeline area (the POST's gate), nor for an inquiry that can't be set up (canCreateFrom, the route's own rule). The old inquiry actions stay
+// says it is on (setupV2On: GET ?probe=1 answers 200 {on:true}), nor for a login below manager or without both the
+// Pipeline area (the POST's gate) and the Courses area (the Setup tab it lands on), nor for an inquiry that can't be set up (canCreateFrom, the route's own rule). The old inquiry actions stay
 // until PR 8.
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -24,8 +24,9 @@ const FIELDS: [keyof CreateForm, string, string][] = [
 export function CreateCourseButton({ inq, className }: { inq: Inq; className: string }) {
   const router = useRouter();
   const session = useAdminSession();
-  // create_and_send is manager+ in the Pipeline area (the Courses area may only read, resend, remind and revoke).
-  const manager = MANAGER_PLUS.includes(session.role) && session.areas.includes('pipeline');
+  // create_and_send is manager+ in the Pipeline area, and it lands on the course's Setup tab, which needs the
+  // Courses area (course-detail): so both areas, or the login would make a course it can't open.
+  const manager = MANAGER_PLUS.includes(session.role) && session.areas.includes('pipeline') && session.areas.includes('courses');
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
