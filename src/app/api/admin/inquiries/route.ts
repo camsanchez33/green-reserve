@@ -11,7 +11,7 @@ import {
 } from '@/lib/inquiry-status';
 import { stillNeed } from '@/lib/inquiry-needs';
 import { randomBytes } from 'crypto';
-import bcrypt from 'bcryptjs';
+import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 import { sendDashboardSetupEmail, sendDetailsRequestEmail, sendCourseLiveOrientationEmail, sendInquiryDeclinedEmail } from '@/lib/email';
 import { generateTeeTimes } from '@/lib/tee-sheet-engine';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, MANAGER_PLUS, SUPPORT_PLUS, VIEWER_PLUS, type AdminSession, areaGate } from '@/lib/admin-session';
@@ -20,13 +20,11 @@ import { validateAnswers, flatSummaries, parseCallAnswers, toSheetPrefill, callR
 import { sendCallInvite, issueCallInvite } from '@/lib/call-invite';
 import { calcomBookingUrl, calcomEmbedUrl } from '@/lib/calcom';
 import { rateLimit } from '@/lib/rate-limit';
-import { firstCheckInAfterGoLive } from '@/lib/course-checkin';
 import { sendCallScheduledEmail, sendCallRecapEmail, sendInquiryReply } from '@/lib/email';
 import { REPLY_EVENT_PREFIX } from '@/lib/inquiry-status';
 import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS } from '@/lib/operator-setup';
 import { encodeChangeAddressed, encodeRequestReReview } from '@/lib/change-requests';
-import { computeStripeGoLiveCheck } from '@/lib/go-live-preflight';
-import { hasAcceptedAgreement } from '@/lib/agreement-gate';
+import { goLive } from '@/lib/course-golive';
 import { deleteInquiryOrPair } from '@/lib/lifecycle';
 import { withAudit, needReason, reasonOf, auditAdmin } from '@/lib/admin-audit';
 import { ciEquals } from '@/lib/like-exact';
@@ -660,24 +658,10 @@ async function handleAction(
       // preflight modal reads (GET /api/admin/courses?statusOf=) — if the
       // modal shows either missing, the "Go Live" button is disabled there
       // too; this refusal is the backstop, not the only guard.
-      const [stripeCheck, agreementOk] = await Promise.all([
-        computeStripeGoLiveCheck(inquiry.builtCourseId),
-        hasAcceptedAgreement(inquiry.builtCourseId),
-      ]);
-      if (stripeCheck && !stripeCheck.ok) {
-        return NextResponse.json({ error: 'Stripe must be connected before this course can go live — no exceptions.', missing: 'stripe' }, { status: 400 });
-      }
-      if (!agreementOk) {
-        return NextResponse.json({ error: 'The operator must accept the Operator Agreement before this course can go live — no exceptions.', missing: 'agreement' }, { status: 400 });
-      }
-
-      await prisma.course.update({ where: { id: inquiry.builtCourseId }, data: { active: true, liveStatus: 'live' } });
+      // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
       const now = new Date();
-      // CS-1 go-live hook: the first check-in call lands 14 days out. Only
-      // when nothing is set — a re-activation never moves a planned date.
-      await prisma.course.updateMany({ where: { id: inquiry.builtCourseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
-      // MP-5e part 3: the first time only — a re-activation is not a first go-live.
-      await prisma.course.updateMany({ where: { id: inquiry.builtCourseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
+      const live = await goLive(inquiry.builtCourseId, { kind: 'admin', adminId: session?.adminId ?? '', name: adminName }, now);
+      if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
       const from = inquiry.status;
       await prisma.courseInquiry.update({ where: { id: inquiryId }, data: { status: 'live', wentLiveAt: now } });
       await logEvent(inquiryId, from, 'live', 'admin', adminName);
@@ -990,10 +974,7 @@ async function handleAction(
         ? `[BUILD NOTES]\n${needsReview.map(n => `• ${n}`).join('\n')}`
         : '';
 
-      const baseSlug = inquiry.courseName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      let slug = baseSlug;
-      const slugExists = await prisma.course.findUnique({ where: { slug } });
-      if (slugExists) slug = `${baseSlug}-${randomBytes(3).toString('hex')}`;
+      const slug = await uniqueCourseSlug(slugFromName(inquiry.courseName));
 
       const courseFields = {
         slug, name: inquiry.courseName, type: inquiry.courseType,
@@ -1064,7 +1045,7 @@ async function handleAction(
         builtCourseId = newCourse.id;
       } else {
         // A random password nobody is told — the owner chooses theirs from the setup link.
-        const hashed = await bcrypt.hash(randomBytes(24).toString('hex'), 12);
+        const hashed = await unusablePasswordHash();
         const verificationToken = randomBytes(32).toString('hex');
         const operator = await prisma.courseOperator.create({
           data: {

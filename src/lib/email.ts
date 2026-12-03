@@ -24,6 +24,7 @@ import {
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminDigestEmail, adminTwoFactorEmail, adminPasswordResetEmail,
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
+  setupLinkEmail, setupReminderEmail, courseWentLiveAdminEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -417,6 +418,21 @@ export async function sendDashboardSetupEmail(data: {
 }) {
   // Emails redo: one email for dashboard access (merged with the old "page ready in your dashboard").
   await getResend().emails.send({ meta: { kind: data.setupUrl ? 'operator_setup_email' : 'operator_page_ready_email' }, from: FROM_ADMIN, to: data.operatorEmail, ...mail(dashboardAccessEmail(data)) });
+}
+
+/** Onboarding v2: the setup link (lib/setup-link), from admin@ like the dashboard setup email above. */
+export async function sendSetupLinkEmail(data: { to: string; courseName: string; setupUrl: string | null; linkDays: number; courseId: string }) {
+  await getResend().emails.send({ meta: { kind: 'setup_link_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupLinkEmail(data)) });
+}
+
+/** Onboarding v2: admin's "Email them a reminder" of the step the owner is on. */
+export async function sendSetupReminderEmail(data: { to: string; courseName: string; nextStep: string; url: string; linkDays: number | null; courseId: string }) {
+  await getResend().emails.send({ meta: { kind: 'setup_reminder_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupReminderEmail(data)) });
+}
+
+/** Onboarding v2: tells admin@ an owner set their course live (the same inbox a new inquiry goes to). */
+export async function sendCourseWentLiveAlert(data: { courseName: string; courseId: string; ownerName: string }) {
+  await getResend().emails.send({ meta: { kind: 'course_went_live_alert', courseId: data.courseId }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(courseWentLiveAdminEmail(data)) });
 }
 
 export async function sendTwoFactorCodeEmail(data: {

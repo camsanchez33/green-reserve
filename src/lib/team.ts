@@ -561,6 +561,8 @@ export async function setActive(ctx: TeamCtx, id: unknown, active: boolean): Pro
   const who = await actorName(ctx.operatorId);
   await prisma.$transaction(async tx => {
     await tx.courseStaff.update({ where: { id: p.id }, data: { active, disabledAt: active ? null : new Date(), ...(active ? { failedLoginAttempts: 0, lockoutUntil: null } : { sessionVersion: { increment: 1 } }) } });
+    // Onboarding v2: a setup link to someone turned off stops working with their sign-in (lib/setup-link).
+    if (!active) await tx.setupLink.updateMany({ where: { staffId: p.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     await audit(tx, ctx, who, { action: active ? 'enable' : 'disable', targetType: 'person', targetId: p.id, targetName: p.name });
   });
   await signInEvent(ctx, p, active ? 'staff login turned back on' : 'staff login turned off');
@@ -574,6 +576,7 @@ export async function removePerson(ctx: TeamCtx, id: unknown): Promise<TeamResul
   const who = await actorName(ctx.operatorId);
   await prisma.$transaction(async tx => {
     await tx.courseStaff.update({ where: { id: p.id }, data: { email: removedEmail(p.email, p.id), removedAt: new Date(), active: false, disabledAt: p.disabledAt ?? new Date(), sessionVersion: { increment: 1 } } });
+    await tx.setupLink.updateMany({ where: { staffId: p.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     await audit(tx, ctx, who, { action: 'remove', targetType: 'person', targetId: p.id, targetName: p.name, before: resolveMemberPermissions(p) });
   });
   await signInEvent(ctx, p, 'staff login removed');

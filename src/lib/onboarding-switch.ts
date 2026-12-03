@@ -5,3 +5,7 @@
 // Its own file so pages, routes and crons can all read it without importing anything else.
 // Plan: lanes/build.md "Onboarding v2 — build plan".
 export const SETUP_V2_ON = false;
+
+/** What routes read instead of the constant, so a test can turn v2 on for itself without flipping SETUP_V2_ON
+ *  (scripts/setup-link-db-test.ts sets `setupV2Switch.isOn`). Production code never assigns it. */
+export const setupV2Switch: { isOn: () => boolean } = { isOn: () => SETUP_V2_ON };

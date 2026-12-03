@@ -3,7 +3,7 @@ import { switchOnWherePriced } from '@/lib/pricing-switch';
 import { prisma } from '@/lib/prisma';
 import { dollarsToCents, dollarsToCentsOr0 } from '@/lib/money';
 import { randomBytes } from 'crypto';
-import bcrypt from 'bcryptjs';
+import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 import { sendDashboardSetupEmail } from '@/lib/email';
 import { issueSetupLink, SETUP_LINK_DAYS } from '@/lib/operator-setup';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, areaGate } from '@/lib/admin-session';
@@ -63,11 +63,9 @@ async function createCourse(req: NextRequest) {
 
     const baseSlug = requestedSlug
       ? String(requestedSlug).toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/^-|-$/g, '') ||
-        courseName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-      : courseName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    let slug = baseSlug;
-    const slugExists = await prisma.course.findUnique({ where: { slug }, select: { id: true } });
-    if (slugExists) slug = `${baseSlug}-${randomBytes(3).toString('hex')}`;
+        slugFromName(courseName)
+      : slugFromName(courseName);
+    const slug = await uniqueCourseSlug(baseSlug);
 
     // Build description: use sheet description first, then any notes overflow
     const notesLines: string[] = [];
@@ -84,7 +82,7 @@ async function createCourse(req: NextRequest) {
         : '';
 
     // A random password nobody is told — the owner chooses theirs from the setup link (lib/operator-setup).
-    const hashed = await bcrypt.hash(randomBytes(24).toString('hex'), 12);
+    const hashed = await unusablePasswordHash();
     const verificationToken = randomBytes(32).toString('hex');
 
     const operator = await prisma.courseOperator.create({

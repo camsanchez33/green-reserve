@@ -6,6 +6,7 @@ import { sendPasswordChangedNotification } from '@/lib/email';
 import { verifyStaffResetToken, signToken } from '@/lib/auth';
 import { securityEvent, linkRefusalEvent } from '@/lib/security-events';
 import { hashToken } from '@/lib/token-hash';
+import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
 
 // Audit 2026-11-24 M9: an owner's reset or setup link is looked up by its SHA-256; the column never holds the token.
 
@@ -59,9 +60,15 @@ export async function POST(req: NextRequest) {
     // simultaneous submits of one link cannot both land — the loser matches
     // zero rows and is told the link is spent.
     // Team (Cam 2026-11-17): the first password set ends "Invited" (passwordSetAt).
-    const { count } = await prisma.courseStaff.updateMany({
-      where: { id: staff.id, password: staff.password },
-      data: { password: await bcrypt.hash(password, 12), failedLoginAttempts: 0, lockoutUntil: null, passwordSetAt: new Date(), sessionVersion: { increment: 1 } },
+    // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
+    const newHash = await bcrypt.hash(password, 12);
+    const count = await prisma.$transaction(async tx => {
+      const r = await tx.courseStaff.updateMany({
+        where: { id: staff.id, password: staff.password },
+        data: { password: newHash, failedLoginAttempts: 0, lockoutUntil: null, passwordSetAt: new Date(), sessionVersion: { increment: 1 } },
+      });
+      if (r.count === 1) await revokeLinksOnPasswordChange(tx, { staffId: staff.id });
+      return r.count;
     });
     if (count === 0) {
       await linkRefusalEvent(req, { surface: 'course', email: staff.email, accountId: staff.id, detail: 'staff reset password, link used by another submit at the same moment' });
@@ -99,14 +106,19 @@ export async function POST(req: NextRequest) {
   const signIn = isSetup && !operator.lastLoginAt && !(operator.twoFactorMethod === 'sms' && operator.phone);
   const hashed = await bcrypt.hash(password, 12);
   // Conditional on the token still being there, so two submits of one link can't both land.
-  const { count } = await prisma.courseOperator.updateMany({
-    where: { id: operator.id, resetToken: hashToken(token) },
-    // SD-5: a reset signs every existing session out.
-    data: {
-      password: hashed, resetToken: null, resetTokenExpiry: null, sessionVersion: { increment: 1 },
-      ...(isSetup ? { emailVerified: true, verificationToken: null, onboardingStep: Math.max(operator.onboardingStep, 1) } : {}),
-      ...(signIn ? { lastLoginAt: new Date(), failedLoginAttempts: 0, lockoutUntil: null } : {}),
-    },
+  // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
+  const count = await prisma.$transaction(async tx => {
+    const r = await tx.courseOperator.updateMany({
+      where: { id: operator.id, resetToken: hashToken(token) },
+      // SD-5: a reset signs every existing session out.
+      data: {
+        password: hashed, resetToken: null, resetTokenExpiry: null, sessionVersion: { increment: 1 },
+        ...(isSetup ? { emailVerified: true, verificationToken: null, onboardingStep: Math.max(operator.onboardingStep, 1) } : {}),
+        ...(signIn ? { lastLoginAt: new Date(), failedLoginAttempts: 0, lockoutUntil: null } : {}),
+      },
+    });
+    if (r.count === 1) await revokeLinksOnPasswordChange(tx, { operatorId: operator.id });
+    return r.count;
   });
   if (count === 0) {
     await linkRefusalEvent(req, { surface: 'course', email: operator.email, accountId: operator.id, detail: 'owner reset password, link used by another submit at the same moment' });
