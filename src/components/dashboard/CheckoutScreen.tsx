@@ -9,6 +9,9 @@ import { createPortal } from 'react-dom';
 import { useScrollLock } from '@/components/ui/Scrim';
 
 export const CHECKOUT_STEPS = ['Who’s here', 'Add-ons', 'Pay'] as const;
+/** The register's Charge (Cam 2026-12-03: "the same full-screen checkout as the tee sheet's check-in"): how they pay, then
+ *  taking it; the finish screen is step 0 (no pills). */
+export const REGISTER_STEPS = ['How they pay', 'Take payment'] as const;
 /** On account's total line: who and where, never a figure — the sheet can't know a booking fee already paid, so any
  *  amount here could differ from the charge. The finish screen shows the server's real amount. */
 export const accountLine = (players: number) => `All ${players} player${players === 1 ? '' : 's'} · goes on the member’s account you pick`;
@@ -24,15 +27,19 @@ export const tileCls = (on: boolean, centre = false) =>
   'min-h-[76px] w-full rounded-[10px] border px-4 py-3 ' + (centre ? 'text-center' : 'text-left') + ' text-[16px] font-semibold text-ink transition-colors disabled:opacity-50 '
   + (on ? 'border-ink bg-[var(--op-sel)] shadow-[0_0_0_1px_var(--color-ink)]' : 'border-line bg-white hover:border-line-strong');
 
-export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, children }: {
-  /** The tee time, e.g. "7:00 AM" (EB Garamond, the screen's one headline face besides the step's question). */
+export function CheckoutScreen({ time, meta, who, step, steps = CHECKOUT_STEPS, label = 'Check in', busy, blocked, onExit, children }: {
+  /** The tee time, e.g. "7:00 AM", or "Register" at the pro shop. */
   time: string;
   /** "Wed, Dec 2 · 18 holes". */
   meta: string;
   /** Whose group and how they booked. */
   who: React.ReactNode;
-  /** 1–3 while checking in; 0 on the finish screen (no step pills). */
+  /** 1–3 while checking in (1 to steps.length); 0 on the finish screen (no step pills). */
   step: number;
+  /** The step names: the tee sheet's check-in by default, REGISTER_STEPS on the register. */
+  steps?: readonly string[];
+  /** What the screen is, for screen readers ("Check in · 7:00 AM", "Register · …"). */
+  label?: string;
   /** A payment (or a send) is in flight: Exit and Esc wait. */
   busy: boolean;
   /** Another window is on top (the card form, the text-consent ask): Esc is theirs, not ours. */
@@ -65,7 +72,7 @@ export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, c
   }, [host]);
   if (!host) return null;
   return createPortal(
-    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Check in · ${time}`} data-checkout-screen=""
+    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`${label} · ${time}`} data-checkout-screen=""
       className="h-full fixed inset-0 z-[45] flex flex-col bg-page text-ink outline-none">
       <div className="shrink-0 flex items-center gap-4 px-4 sm:px-6 py-3 border-b border-line bg-white">
         <div className="min-w-0">
@@ -75,7 +82,7 @@ export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, c
         <div className="hidden sm:block min-w-0 text-[14px] text-ink-soft truncate">{who}</div>
         {step > 0 && (
           <ol className="ml-auto hidden md:flex items-center gap-4 text-[13px]" aria-label="Steps">
-            {CHECKOUT_STEPS.map((l, i) => {
+            {steps.map((l, i) => {
               const n = i + 1;
               return (
                 <li key={l} aria-current={n === step ? 'step' : undefined}
@@ -86,7 +93,7 @@ export function CheckoutScreen({ time, meta, who, step, busy, blocked, onExit, c
             })}
           </ol>
         )}
-        {step > 0 && <p className="ml-auto md:hidden text-[13px] text-ink-muted whitespace-nowrap">Step {step} of 3</p>}
+        {step > 0 && <p className="ml-auto md:hidden text-[13px] text-ink-muted whitespace-nowrap">Step {step} of {steps.length}</p>}
         <button type="button" onClick={onExit} disabled={busy} className={QUIET_BTN + (step > 0 ? '' : ' ml-auto')}>{step > 0 ? 'Exit' : 'Close'}</button>
       </div>
       <div className="sm:hidden shrink-0 px-4 py-2 border-b border-line text-[13px] text-ink-soft truncate">{who}</div>

@@ -25,6 +25,7 @@ import { CalendarDays, Search } from 'lucide-react';
 import { ShopMenu } from '@/components/dashboard/shop/ShopMenu';
 import { OpenRegister } from '@/components/dashboard/OpenRegister';
 import { SaleReceiptPanel } from '@/components/dashboard/shop/SaleReceiptPanel';
+import { CheckoutScreen, CheckoutStage, REGISTER_STEPS, CashKeypad, TenderText, PAY_BTN, QUIET_BTN, tileCls, type TenderKey } from '@/components/dashboard/CheckoutScreen';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -90,6 +91,9 @@ const LINK = 'text-[12.5px] text-pine font-medium hover:underline disabled:opaci
 // POS-4: the big choice buttons in the Charge steps (how they pay, the receipt).
 const CHOICE = 'min-h-[56px] rounded-[7px] border px-3 text-[14px] font-medium text-ink text-center transition-colors disabled:opacity-50 ';
 const PAY_WORDS: Record<string, string> = { cash: 'Cash', reader: 'Card reader', account: 'On account', sms: 'Text a pay link', email: 'Email a pay link' };
+// CHECKOUT-FS on the register: each way to pay as the full-screen checkout's tender tile (its name and one quiet line).
+const TENDER_OF: Record<'reader' | 'account' | 'sms' | 'email', TenderKey> = { reader: 'reader', account: 'account', sms: 'text', email: 'email' };
+const QUIET_BAD = QUIET_BTN.replace('text-ink', 'text-bad');
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'neutral' }> = {
   paid_cash: { label: 'Paid in cash', tone: 'ok' },
@@ -99,6 +103,32 @@ const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'neutral' }>
   paying: { label: 'Paying now', tone: 'warn' },
   void: { label: 'Voided', tone: 'neutral' },
 };
+
+/** The full-screen checkout's sale, read only: each line, then the totals under the ticket's own labels. */
+function OrderLines({ rows, subtotal, discountCents, discountNote, taxCents, total, feeCents }: {
+  rows: { key: string; name: string; quantity: number; cents: number }[];
+  subtotal: string; discountCents: number; discountNote: string; taxCents: number; total: string; feeCents: number;
+}) {
+  return (
+    <>
+      <ul className="divide-y divide-line">
+        {rows.map(r => (
+          <li key={r.key} className="flex items-baseline justify-between gap-3 py-2.5 text-[15px]">
+            <span className="min-w-0 truncate text-ink">{r.name}{r.quantity > 1 ? <span className="text-ink-muted"> ×{r.quantity}</span> : null}</span>
+            <span className="shrink-0 tabular-nums text-ink">{usd(r.cents)}</span>
+          </li>
+        ))}
+      </ul>
+      <dl className="border-t border-line py-3 text-[14px] space-y-1">
+        <div className="flex justify-between text-ink-soft"><dt>Subtotal</dt><dd className="tabular-nums">{subtotal}</dd></div>
+        {discountCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Discount{discountNote ? ` (${discountNote})` : ''}</dt><dd className="tabular-nums">−{usd(discountCents)}</dd></div>}
+        {taxCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Sales tax</dt><dd className="tabular-nums">{usd(taxCents)}</dd></div>}
+        <div className="flex items-baseline justify-between pt-2 text-ink"><dt className="text-[16px] font-semibold">Total</dt><dd className="text-[28px] leading-none font-semibold tabular-nums">{total}</dd></div>
+        {feeCents > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(feeCents)}</dd></div>}
+      </dl>
+    </>
+  );
+}
 
 /** How a sale reads on the Sales tab (Cam 2026-11-12 mockup): how it was paid, refunded, waiting or voided. */
 function saleState(s: Sale): { label: string; tone: 'ok' | 'warn' | 'neutral' } {
@@ -278,6 +308,9 @@ export default function ShopPage() {
 
   // A scanner types the code and presses Enter: an exact SKU goes straight into the sale.
   function scan(code: string) {
+    // The full-screen checkout covers the register: a scan there would show lines that are not in the sale being
+    // charged (final review 2026-12-03). The sale is fixed once Charge opens it; scan the next sale after.
+    if (step !== null) return true;
     const hit = bySku(items ?? [], code);
     if (hit) { setQ(''); setError(''); if (tryAdd(hit.id)) setNote(`Added ${hit.name}.`); else setNote(''); return true; }
     // Two items with one code: say so instead of adding nothing silently.
@@ -525,7 +558,7 @@ export default function ShopPage() {
             {view === 'register' && regStatus === 'open' && (
             // Cam 2026-11-12 (approved Register): with nothing in the sale the items take the whole width; the sale opens
             // beside them on the first tap (and stays while it is being charged).
-            <div className={'mt-5 grid gap-4 lg:items-start ' + (saleOpen ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : '')}>
+            <div inert={step !== null} className={'mt-5 grid gap-4 lg:items-start ' + (saleOpen ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : '')}>
               <Card className="p-4 relative z-10">
                 {!items && !loadError && <ShopTilesSkeleton />}
                 {items && items.length === 0 && (
@@ -599,239 +632,265 @@ export default function ShopPage() {
 
               {/* POS-6 (Cam 2026-11-09): the ticket is only as tall as the sale — Charge sits under the items. */}
               {saleOpen && <Card className="lg:sticky lg:top-6 flex flex-col">
-                {step === null ? (
-                  <>
-                    <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-line">
-                      <h2 className="text-[15px] font-semibold text-ink">This sale</h2>
-                      {!empty && <button type="button" onClick={() => { setCart({}); setCustoms([]); setDiscount(null); setTendered(''); setError(''); setOutOk(new Set()); setOutAsk(null); }} className="text-[12.5px] text-ink-soft hover:text-ink">Clear</button>}
-                    </div>
-                    <div className="flex-1 px-5 py-2">
-                      {empty ? <p className="text-sm text-ink-soft py-2">Tap or scan items.</p> : (
-                        <ul className="divide-y divide-line-soft">
-                          {lines.map(l => (
-                            <li key={l.item.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-                              {/* Cam 2026-11-12: a 36px picture beside each line (the photo, or the item's initials). */}
-                              <span className="flex items-center gap-2.5 min-w-0">
-                                {(() => { const ph = l.item.photoUrl || (items ?? []).find(x => x.id === l.item.parentId)?.photoUrl; return ph
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  ? <img src={ph} alt="" loading="lazy" className="w-9 h-9 shrink-0 rounded-[8px] object-cover bg-page op-well" />
-                                  : <span aria-hidden="true" className="flex w-9 h-9 shrink-0 rounded-[8px] bg-page op-well items-center justify-center text-[12px] font-bold text-ink-soft">{initials(l.item.name)}</span>; })()}
-                                <span className="min-w-0 truncate text-ink">{l.item.name}</span>
-                              </span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <button onClick={() => add(l.item.id, -1)} aria-label={`One fewer ${l.item.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">−</button>
-                                <span className="w-6 text-center tabular-nums">{l.quantity}</span>
-                                <button onClick={() => tryAdd(l.item.id)} aria-label={`One more ${l.item.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">+</button>
-                                <span className="w-16 text-right tabular-nums text-ink">{usd(l.item.priceCents * l.quantity)}</span>
-                              </span>
-                            </li>
-                          ))}
-                          {customs.map(c => (
-                            <li key={c.key} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-                              <span className="flex items-center gap-2.5 min-w-0">
-                                <span aria-hidden="true" className="flex w-9 h-9 shrink-0 rounded-[8px] bg-page op-well items-center justify-center text-[12px] font-bold text-ink-soft">{initials(c.name) || '$'}</span>
-                                <span className="min-w-0 truncate text-ink">{c.name}</span>
-                              </span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <button onClick={() => addCustom(c.key, -1)} aria-label={`One fewer ${c.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">−</button>
-                                <span className="w-6 text-center tabular-nums">{c.quantity}</span>
-                                <button onClick={() => addCustom(c.key, 1)} aria-label={`One more ${c.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">+</button>
-                                <span className="w-16 text-right tabular-nums text-ink">{usd(c.priceCents * c.quantity)}</span>
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {!itemsEmpty && canDiscount && (
-                        discount === null
-                          ? <button type="button" onClick={() => setDiscount({ mode: 'percent', value: '', note: '' })} className={LINK + ' mt-3'}>Add a discount</button>
-                          : (
-                            <div className="mt-3 bg-paper/70 rounded-md p-3 space-y-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex gap-1" role="group" aria-label="Discount as">
-                                  {(['percent', 'amount'] as const).map(m => (
-                                    <button key={m} type="button" aria-pressed={discount.mode === m} onClick={() => setDiscount({ ...discount, mode: m })}
-                                      className={'px-2.5 py-1 rounded-md border text-[12.5px] ' + (discount.mode === m ? 'border-pine/40 bg-white text-ink font-medium' : 'border-line bg-white text-ink-soft')}>{m === 'percent' ? '% off' : '$ off'}</button>
+                <>
+                  <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-line">
+                    <h2 className="text-[15px] font-semibold text-ink">This sale</h2>
+                    {!empty && <button type="button" onClick={() => { setCart({}); setCustoms([]); setDiscount(null); setTendered(''); setError(''); setOutOk(new Set()); setOutAsk(null); }} className="text-[12.5px] text-ink-soft hover:text-ink">Clear</button>}
+                  </div>
+                  <div className="flex-1 px-5 py-2">
+                    {empty ? <p className="text-sm text-ink-soft py-2">Tap or scan items.</p> : (
+                      <ul className="divide-y divide-line-soft">
+                        {lines.map(l => (
+                          <li key={l.item.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                            {/* Cam 2026-11-12: a 36px picture beside each line (the photo, or the item's initials). */}
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              {(() => { const ph = l.item.photoUrl || (items ?? []).find(x => x.id === l.item.parentId)?.photoUrl; return ph
+                                // eslint-disable-next-line @next/next/no-img-element
+                                ? <img src={ph} alt="" loading="lazy" className="w-9 h-9 shrink-0 rounded-[8px] object-cover bg-page op-well" />
+                                : <span aria-hidden="true" className="flex w-9 h-9 shrink-0 rounded-[8px] bg-page op-well items-center justify-center text-[12px] font-bold text-ink-soft">{initials(l.item.name)}</span>; })()}
+                              <span className="min-w-0 truncate text-ink">{l.item.name}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              <button onClick={() => add(l.item.id, -1)} aria-label={`One fewer ${l.item.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">−</button>
+                              <span className="w-6 text-center tabular-nums">{l.quantity}</span>
+                              <button onClick={() => tryAdd(l.item.id)} aria-label={`One more ${l.item.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">+</button>
+                              <span className="w-16 text-right tabular-nums text-ink">{usd(l.item.priceCents * l.quantity)}</span>
+                            </span>
+                          </li>
+                        ))}
+                        {customs.map(c => (
+                          <li key={c.key} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <span aria-hidden="true" className="flex w-9 h-9 shrink-0 rounded-[8px] bg-page op-well items-center justify-center text-[12px] font-bold text-ink-soft">{initials(c.name) || '$'}</span>
+                              <span className="min-w-0 truncate text-ink">{c.name}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              <button onClick={() => addCustom(c.key, -1)} aria-label={`One fewer ${c.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">−</button>
+                              <span className="w-6 text-center tabular-nums">{c.quantity}</span>
+                              <button onClick={() => addCustom(c.key, 1)} aria-label={`One more ${c.name}`} className="w-8 h-8 rounded-[7px] border border-line bg-white text-ink-soft hover:text-ink">+</button>
+                              <span className="w-16 text-right tabular-nums text-ink">{usd(c.priceCents * c.quantity)}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!itemsEmpty && canDiscount && (
+                      discount === null
+                        ? <button type="button" onClick={() => setDiscount({ mode: 'percent', value: '', note: '' })} className={LINK + ' mt-3'}>Add a discount</button>
+                        : (
+                          <div className="mt-3 bg-paper/70 rounded-md p-3 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex gap-1" role="group" aria-label="Discount as">
+                                {(['percent', 'amount'] as const).map(m => (
+                                  <button key={m} type="button" aria-pressed={discount.mode === m} onClick={() => setDiscount({ ...discount, mode: m })}
+                                    className={'px-2.5 py-1 rounded-md border text-[12.5px] ' + (discount.mode === m ? 'border-pine/40 bg-white text-ink font-medium' : 'border-line bg-white text-ink-soft')}>{m === 'percent' ? '% off' : '$ off'}</button>
+                                ))}
+                              </div>
+                              <input value={discount.value} onChange={e => setDiscount({ ...discount, value: e.target.value })} inputMode="decimal" aria-label={discount.mode === 'percent' ? 'Percent off' : 'Dollars off'} placeholder={discount.mode === 'percent' ? '10' : '5.00'} className={INPUT + ' w-20'} />
+                              <button type="button" onClick={() => setDiscount(null)} className="text-[12.5px] text-ink-soft hover:text-ink underline underline-offset-2">Remove</button>
+                            </div>
+                            <input value={discount.note} onChange={e => setDiscount({ ...discount, note: e.target.value })} maxLength={120} placeholder="Reason (shown on the receipt)" aria-label="Discount reason" className={INPUT + ' w-full'} />
+                          </div>
+                        )
+                    )}
+                  </div>
+                  <div className="px-5 pt-3 pb-5 border-t border-line">
+                    {!empty && (
+                      <dl className="text-[13.5px] space-y-1 mb-3">
+                        <div className="flex justify-between text-ink-soft"><dt>Subtotal</dt><dd className="tabular-nums">{usd(subtotal)}</dd></div>
+                        {priced && priced.discountCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Discount{discount?.note.trim() ? ` (${discount.note.trim()})` : ''}</dt><dd className="tabular-nums">−{usd(priced.discountCents)}</dd></div>}
+                        {priced && priced.taxCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Sales tax</dt><dd className="tabular-nums">{usd(priced.taxCents)}</dd></div>}
+                        <div className="flex items-baseline justify-between pt-2 text-ink"><dt className="text-[16px] font-semibold">Total</dt><dd className="text-[24px] font-bold tabular-nums">{cashNoQuote ? <span className="text-ink-muted font-normal text-base">—</span> : priced ? usd(due) : <span className="text-ink-muted font-normal text-sm">Working it out…</span>}</dd></div>
+                        {priced && (priced.cardFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(priced.cardFeeCents ?? 0)}</dd></div>}
+                      </dl>
+                    )}
+                    {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — cash or on account only. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
+                    {quoteError && <p className="text-[13px] text-bad mb-2" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
+                    <button type="button" onClick={() => { setError(''); setNote(''); setStep('pay'); }} disabled={empty || (!priced && !(quoteDown && canCash)) || payChoices.length === 0}
+                      className="w-full min-h-[56px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[17px] disabled:opacity-50">{chargeLabel}</button>
+                    {step === null && error && <p className="mt-3 text-[13px] text-bad" role="alert">{error}</p>}
+                    {step === null && note && <p className="mt-3 text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
+                  </div>
+                </>
+              </Card>}
+              {/* CHECKOUT-FS on the register (Cam 2026-12-03: "the same full-screen checkout as the tee sheet's check-in"):
+                  Charge's steps fill the screen. LOOK ONLY — every button below is the one the sale panel had, with its old
+                  condition, handler and amount. Exit and Esc do what "Back to sale" did (the sale stays on the ticket), wait
+                  while a payment or send is in flight, and wait while the card reader is waiting (cancel it on the reader). */}
+              {step !== null && (
+                <CheckoutScreen time="Register" meta={new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                  who={<b className="font-semibold text-ink tabular-nums">{step === 'done' ? (linkSent ? 'Sent' : 'Paid') : onReader ? `Charge ${usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}` : chargeLabel}</b>}
+                  step={step === 'pay' ? 1 : step === 'take' ? 2 : 0} steps={REGISTER_STEPS} label="Checkout"
+                  busy={!!busy || onReader?.state === 'waiting'} onExit={step === 'done' ? newSale : () => { setStep(null); setOnReader(null); }}>
+
+                  {(step === 'pay' || step === 'take') && (
+                    <div className="min-h-full flex flex-col md:grid md:grid-cols-[58fr_42fr]">
+                      {/* The sale, on the left (on top on a phone): the ticket's lines, or the sale on the reader as the server rang it up. */}
+                      <div className="min-w-0 px-4 sm:px-6 py-5 md:border-r border-line">
+                        <p className="text-[13px] font-semibold text-ink-muted">This sale</p>
+                        <div className="mt-2 rounded-[10px] bg-white border border-line px-4 py-1">
+                          {onReader ? (
+                            <OrderLines rows={onReader.sale.lines.map(l => ({ key: l.id, name: l.name, quantity: l.quantity, cents: l.unitPriceCents * l.quantity }))}
+                              subtotal={usd(onReader.sale.lines.reduce((t, l) => t + l.unitPriceCents * l.quantity, 0))} discountCents={onReader.sale.discountCents} discountNote={onReader.sale.discountNote}
+                              taxCents={onReader.sale.taxCents} total={usd(onReader.sale.totalCents)} feeCents={onReader.sale.serviceFeeCents ?? 0} />
+                          ) : (
+                            <OrderLines rows={[...lines.map(l => ({ key: l.item.id, name: l.item.name, quantity: l.quantity, cents: l.item.priceCents * l.quantity })), ...customs.map(c => ({ key: c.key, name: c.name, quantity: c.quantity, cents: c.priceCents * c.quantity }))]}
+                              subtotal={usd(subtotal)} discountCents={priced?.discountCents ?? 0} discountNote={discount?.note.trim() ?? ''} taxCents={priced?.taxCents ?? 0}
+                              total={cashNoQuote ? '—' : priced ? usd(due) : 'Working it out…'} feeCents={priced?.cardFeeCents ?? 0} />
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-w-0 flex flex-col gap-4 px-4 sm:px-6 pt-5">
+                        {step === 'pay' && (
+                          <>
+                            {/* Cam 2026-11-12 (approved Register): cash first with its amounts — Exact, the next notes up, Other —
+                                then one tile each for the reader, a texted or emailed pay link and the member's account. */}
+                            <h2 className="font-serif !text-[30px] sm:!text-[38px] !leading-[1.1] text-ink">How are they paying?</h2>
+                            <div role="group" aria-label="How they pay" className="space-y-2.5 pb-6">
+                              {payChoices.includes('cash') && (
+                                <div className="rounded-[10px] bg-white border border-line px-4 py-3">
+                                  <p className="text-[16px] font-semibold text-ink"><TenderText k="cash" /></p>
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    {(quoteDown ? [] : quickCash).map(n => (
+                                      <button key={n} type="button" onClick={() => { setPay('cash'); setTendered((n / 100).toFixed(2)); setError(''); setStep('take'); }}
+                                        className={QUIET_BTN + ' flex-1 tabular-nums'}>{n === due ? 'Exact' : usd(n).replace(/\.00$/, '')}</button>
+                                    ))}
+                                    <button type="button" onClick={() => { setPay('cash'); setTendered(''); setError(''); setStep('take'); }}
+                                      className={QUIET_BTN + ' flex-1'}>{quoteDown ? 'Take cash' : 'Other'}</button>
+                                  </div>
+                                </div>
+                              )}
+                              <div className="grid grid-cols-2 gap-2.5">
+                                {payChoices.filter(k => k !== 'cash').map(k => {
+                                  const off = quoteDown || (k !== 'account' && noTax);
+                                  return (
+                                    <button key={k} type="button" disabled={off} onClick={() => { setPay(k); setError(''); setStep('take'); }} className={tileCls(false)}>
+                                      <TenderText k={TENDER_OF[k]} />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        {step === 'take' && (
+                          <>
+                            <h2 className="font-serif !text-[30px] sm:!text-[38px] !leading-[1.1] text-ink">{PAY_WORDS[pay]}</h2>
+                            {pay === 'cash' && !cashNoQuote && due > 0 && (
+                              <div className="rounded-[10px] bg-white border border-line px-4 py-4 space-y-3">
+                                <div className="grid grid-cols-4 gap-2">
+                                  {quickCash.map(n => (
+                                    <button key={n} type="button" onClick={() => setTendered((n / 100).toFixed(2))} aria-pressed={tenderedCents === n}
+                                      className={tileCls(tenderedCents === n, true) + ' tabular-nums'}>{n === due ? 'Exact' : usd(n)}</button>
                                   ))}
                                 </div>
-                                <input value={discount.value} onChange={e => setDiscount({ ...discount, value: e.target.value })} inputMode="decimal" aria-label={discount.mode === 'percent' ? 'Percent off' : 'Dollars off'} placeholder={discount.mode === 'percent' ? '10' : '5.00'} className={INPUT + ' w-20'} />
-                                <button type="button" onClick={() => setDiscount(null)} className="text-[12.5px] text-ink-soft hover:text-ink underline underline-offset-2">Remove</button>
-                              </div>
-                              <input value={discount.note} onChange={e => setDiscount({ ...discount, note: e.target.value })} maxLength={120} placeholder="Reason (shown on the receipt)" aria-label="Discount reason" className={INPUT + ' w-full'} />
-                            </div>
-                          )
-                      )}
-                    </div>
-                    <div className="px-5 pt-3 pb-5 border-t border-line">
-                      {!empty && (
-                        <dl className="text-[13.5px] space-y-1 mb-3">
-                          <div className="flex justify-between text-ink-soft"><dt>Subtotal</dt><dd className="tabular-nums">{usd(subtotal)}</dd></div>
-                          {priced && priced.discountCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Discount{discount?.note.trim() ? ` (${discount.note.trim()})` : ''}</dt><dd className="tabular-nums">−{usd(priced.discountCents)}</dd></div>}
-                          {priced && priced.taxCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Sales tax</dt><dd className="tabular-nums">{usd(priced.taxCents)}</dd></div>}
-                          <div className="flex items-baseline justify-between pt-2 text-ink"><dt className="text-[16px] font-semibold">Total</dt><dd className="text-[24px] font-bold tabular-nums">{cashNoQuote ? <span className="text-ink-muted font-normal text-base">—</span> : priced ? usd(due) : <span className="text-ink-muted font-normal text-sm">Working it out…</span>}</dd></div>
-                          {priced && (priced.cardFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(priced.cardFeeCents ?? 0)}</dd></div>}
-                        </dl>
-                      )}
-                      {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — cash or on account only. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
-                      {quoteError && <p className="text-[13px] text-bad mb-2" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
-                      <button type="button" onClick={() => { setError(''); setNote(''); setStep('pay'); }} disabled={empty || (!priced && !(quoteDown && canCash)) || payChoices.length === 0}
-                        className="w-full min-h-[56px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[17px] disabled:opacity-50">{chargeLabel}</button>
-                      {error && <p className="mt-3 text-[13px] text-bad" role="alert">{error}</p>}
-                      {note && <p className="mt-3 text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-line">
-                      <h2 className="text-[15px] font-semibold text-ink tabular-nums">{step === 'done' ? (linkSent ? 'Sent' : 'Paid') : onReader ? `Charge ${usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}` : chargeLabel}</h2>
-                      {step !== 'done' && onReader?.state !== 'waiting' && <button type="button" onClick={() => { setStep(null); setOnReader(null); }} className={LINK}>Back to sale</button>}
-                    </div>
-                    <div className="px-5 py-4 space-y-3 flex-1">
-                      {step === 'pay' && (
-                        <>
-                          {/* Cam 2026-11-12 (approved Register): cash first with its amounts — Exact, the next notes up, Other —
-                              then one row each for the reader, a texted or emailed pay link and the member's account. */}
-                          <h3 className="text-[15px] font-semibold text-ink">How are they paying?</h3>
-                          <div role="group" aria-label="How they pay">
-                            {payChoices.includes('cash') && (
-                              <div className="flex flex-wrap items-center gap-1.5 py-2.5">
-                                <span className="mr-auto text-[14px] font-semibold text-ink">Cash</span>
-                                {(quoteDown ? [] : quickCash).map(n => (
-                                  <button key={n} type="button" onClick={() => { setPay('cash'); setTendered((n / 100).toFixed(2)); setError(''); setStep('take'); }}
-                                    className="min-h-[36px] px-2.5 rounded-[8px] border border-line text-[13px] font-semibold text-ink tabular-nums hover:bg-page">{n === due ? 'Exact' : usd(n).replace(/\.00$/, '')}</button>
-                                ))}
-                                <button type="button" onClick={() => { setPay('cash'); setTendered(''); setError(''); setStep('take'); }}
-                                  className="min-h-[36px] px-2.5 rounded-[8px] border border-line text-[13px] font-semibold text-ink hover:bg-page">{quoteDown ? 'Take cash' : 'Other'}</button>
+                                <label className="flex items-center justify-between gap-3">
+                                  <span className="text-[14px] text-ink-muted">Cash given (optional)</span>
+                                  <span className="relative w-40"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-ink-muted">$</span>
+                                    <input value={tendered} onChange={e => setTendered(e.target.value)} inputMode="decimal" aria-label="Cash handed over" className="w-full bg-white border border-line rounded-[8px] pl-7 pr-3 py-2 text-right text-[24px] font-semibold tabular-nums text-ink" /></span>
+                                </label>
+                                {tenderedCents > 0 && (tenderedCents >= due
+                                  ? <p className="flex items-baseline justify-between gap-3 text-[15px]"><span className="text-ink-muted">Change</span><b className="font-semibold tabular-nums text-ink" aria-live="polite">{usd(tenderedCents - due)}</b></p>
+                                  : <p className="text-[13.5px] text-bad">That’s {usd(due - tenderedCents)} short.</p>)}
+                                <CashKeypad dollars={tendered} onChange={setTendered} />
                               </div>
                             )}
-                            {payChoices.filter(k => k !== 'cash').map(k => {
-                              const off = quoteDown || (k !== 'account' && noTax);
-                              return (
-                                <button key={k} type="button" disabled={off} onClick={() => { setPay(k); setError(''); setStep('take'); }}
-                                  className="w-full flex items-center justify-between gap-3 py-3 border-t border-line text-[14px] text-ink text-left hover:bg-page disabled:opacity-50">
-                                  <span>{k === 'account' ? 'On their account' : PAY_WORDS[k]}</span><span aria-hidden="true" className="text-ink-muted">›</span>
+                            {pay === 'cash' && cashNoQuote && <p className="text-[14px] text-ink-soft">The total with tax is worked out when you take it — the next screen says what to collect.</p>}
+                            {pay === 'reader' && readers.length > 1 && (
+                              <select value={readerId} onChange={e => setReaderId(e.target.value)} aria-label="Card reader" className={INPUT + ' w-full min-h-[48px] text-[15px]'}>
+                                {readers.map(x => <option key={x.id} value={x.id}>{x.label}{x.online ? '' : ' (offline)'}</option>)}
+                              </select>
+                            )}
+                            {pay === 'account' && <AccountPicker picked={accountMember} onPick={setAccountMember} className={INPUT + ' min-h-[48px] text-[15px]'} />}
+                            {(pay === 'sms' || pay === 'email') && (
+                              <div className="space-y-2.5">
+                                <input value={customer.name} onChange={e => setCustomer(c => ({ ...c, name: e.target.value }))} placeholder="Name (optional)" aria-label="Customer name" className={INPUT + ' w-full min-h-[48px] text-[15px]'} />
+                                {pay === 'sms'
+                                  ? <input value={customer.phone} onChange={e => { setCustomer(c => ({ ...c, phone: e.target.value })); setSmsYes(false); }} placeholder="Mobile number" type="tel" aria-label="Mobile number" className={INPUT + ' w-full min-h-[48px] text-[15px]'} />
+                                  : <input value={customer.email} onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} placeholder="Email address" type="email" aria-label="Email address" className={INPUT + ' w-full min-h-[48px] text-[15px]'} />}
+                                {pay === 'sms' && customer.phone.replace(/\D/g, '').length >= 10 && <SmsConsentAsk courseName="" checked={smsYes} onChange={setSmsYes} />}
+                              </div>
+                            )}
+                            {onReader && (
+                              <div className="rounded-[10px] bg-white border border-line px-4 py-4 space-y-3" role="status" aria-live="polite">
+                                <p className="text-[16px] font-semibold text-ink flex items-baseline gap-2">
+                                  <StatusDot status={onReader.state === 'waiting' ? 'warn' : 'bad'} />
+                                  {onReader.state === 'waiting'
+                                    ? <span><span className="tabular-nums">{usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}</span> on {readerName(onReader.readerId)} — waiting for the card.</span>
+                                    : <span><span className="tabular-nums">{usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}</span> not paid. {onReader.message}</span>}
+                                </p>
+                                {onReader.state === 'waiting' && onReader.message && <p className="text-[13.5px] text-ink-muted">{onReader.message}</p>}
+                                <div className="flex flex-wrap gap-2">
+                                  {onReader.state === 'waiting'
+                                    ? <button type="button" onClick={() => readerAct('reader_cancel')} disabled={busy === 'reader'} className={QUIET_BAD}>Cancel on the reader</button>
+                                    : <button type="button" onClick={() => readerAct('reader_start')} disabled={busy === 'reader'} className={QUIET_BTN}>Try the reader again</button>}
+                                  {onReader.state === 'waiting' && testMode && readers.find(x => x.id === onReader.readerId)?.simulated && (
+                                    <>
+                                      <button type="button" onClick={() => readerAct('reader_simulate', 'ok')} disabled={busy === 'reader'} className={QUIET_BTN}>Simulate a tap</button>
+                                      <button type="button" onClick={() => readerAct('reader_simulate', 'declined')} disabled={busy === 'reader'} className={QUIET_BTN}>Simulate a decline</button>
+                                    </>
+                                  )}
+                                  {onReader.state !== 'waiting' && canCash && <button type="button" onClick={async () => { await act(onReader.sale, 'paid_cash'); setStep(null); }} disabled={!!busy} className={QUIET_BTN}>Took cash instead</button>}
+                                  {onReader.state !== 'waiting' && <button type="button" onClick={async () => { await act(onReader.sale, 'void'); setStep(null); }} disabled={!!busy} className={QUIET_BAD}>Void</button>}
+                                </div>
+                              </div>
+                            )}
+                            {noTax && (pay === 'cash' || pay === 'account') && <p className="text-[13.5px] text-warn" role="status">No sales tax right now — taken without it.</p>}
+                            {quoteError && <p className="text-[13.5px] text-bad" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
+                            {error && <p className="text-[13.5px] text-bad" role="alert">{error}</p>}
+                            {/* One pay button, sticky at the bottom on a phone; the arrow goes back to how they pay. */}
+                            {!onReader && (
+                              <div className="mt-auto sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-page border-t border-line md:border-0 flex gap-2">
+                                <button type="button" aria-label="Back" title="Back" onClick={() => { setStep('pay'); setError(''); }} className={QUIET_BTN + ' min-h-[64px] px-6'}><span aria-hidden="true" className="text-[22px] leading-none">←</span></button>
+                                <button type="button" onClick={ringUp} disabled={takeDisabled} className={PAY_BTN}>
+                                  {busy === 'sale' ? 'Saving…' : pay === 'cash' ? (cashNoQuote ? 'Take cash' : `Take ${usd(due)} cash`) : pay === 'account' ? `Put ${usd(due)} on account` : pay === 'reader' ? `Send ${usd(due)} to the reader` : `Send ${usd(due)} pay link`}
                                 </button>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                      {step === 'take' && (
-                        <>
-                          <h3 className="text-[15px] font-semibold text-ink">{PAY_WORDS[pay]}</h3>
-                          {pay === 'cash' && !cashNoQuote && due > 0 && (
-                            <div className="space-y-2">
-                              <div className="grid grid-cols-4 gap-1.5">
-                                {quickCash.map(n => (
-                                  <button key={n} type="button" onClick={() => setTendered((n / 100).toFixed(2))} aria-pressed={tenderedCents === n}
-                                    className={'min-h-[44px] rounded-[7px] text-[13.5px] font-medium tabular-nums ' + (tenderedCents === n ? 'bg-ink text-white' : 'bg-page text-ink hover:bg-line')}>{n === due ? 'Exact' : usd(n)}</button>
-                                ))}
                               </div>
-                              <label className="flex items-center justify-between gap-3 rounded-[7px] border border-line px-3 min-h-[52px]">
-                                <span className="text-[14px] font-medium text-ink">Cash given <span className="font-normal text-ink-muted">(optional)</span></span>
-                                <span className="relative w-28"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted">$</span>
-                                  <input value={tendered} onChange={e => setTendered(e.target.value)} inputMode="decimal" aria-label="Cash handed over" className={INPUT + ' w-full pl-6 text-right text-[16px] font-semibold tabular-nums'} /></span>
-                              </label>
-                              {tenderedCents > 0 && (tenderedCents >= due
-                                ? <p className="flex justify-between rounded-[7px] bg-ok/10 px-3 py-3 text-[15px] text-ink"><span>Change</span><b className="tabular-nums">{usd(tenderedCents - due)}</b></p>
-                                : <p className="text-[13px] text-bad">That’s {usd(due - tenderedCents)} short.</p>)}
-                            </div>
-                          )}
-                          {pay === 'cash' && cashNoQuote && <p className="text-[13px] text-ink-soft">The total with tax is worked out when you take it — the next screen says what to collect.</p>}
-                          {pay === 'reader' && readers.length > 1 && (
-                            <select value={readerId} onChange={e => setReaderId(e.target.value)} aria-label="Card reader" className={INPUT + ' w-full'}>
-                              {readers.map(x => <option key={x.id} value={x.id}>{x.label}{x.online ? '' : ' (offline)'}</option>)}
-                            </select>
-                          )}
-                          {pay === 'account' && <AccountPicker picked={accountMember} onPick={setAccountMember} className={INPUT} />}
-                          {(pay === 'sms' || pay === 'email') && (
-                            <div className="space-y-2">
-                              <input value={customer.name} onChange={e => setCustomer(c => ({ ...c, name: e.target.value }))} placeholder="Name (optional)" aria-label="Customer name" className={INPUT + ' w-full'} />
-                              {pay === 'sms'
-                                ? <input value={customer.phone} onChange={e => { setCustomer(c => ({ ...c, phone: e.target.value })); setSmsYes(false); }} placeholder="Mobile number" type="tel" aria-label="Mobile number" className={INPUT + ' w-full'} />
-                                : <input value={customer.email} onChange={e => setCustomer(c => ({ ...c, email: e.target.value }))} placeholder="Email address" type="email" aria-label="Email address" className={INPUT + ' w-full'} />}
-                              {pay === 'sms' && customer.phone.replace(/\D/g, '').length >= 10 && <SmsConsentAsk courseName="" checked={smsYes} onChange={setSmsYes} />}
-                            </div>
-                          )}
-                          {onReader && (
-                            <div className={'border-l-[3px] pl-3 space-y-2 ' + (onReader.state === 'waiting' ? 'border-warn' : 'border-bad')} role="status" aria-live="polite">
-                              <p className="text-[14px] text-ink">
-                                {onReader.state === 'waiting'
-                                  ? <><span className="font-semibold tabular-nums">{usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}</span> on {readerName(onReader.readerId)} — waiting for the card.</>
-                                  : <><span className="font-semibold tabular-nums">{usd(onReader.sale.totalCents + (onReader.sale.serviceFeeCents ?? 0))}</span> not paid. {onReader.message}</>}
-                              </p>
-                              {onReader.state === 'waiting' && onReader.message && <p className="text-[12.5px] text-ink-muted">{onReader.message}</p>}
-                              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                                {onReader.state === 'waiting'
-                                  ? <button type="button" onClick={() => readerAct('reader_cancel')} disabled={busy === 'reader'} className="text-[12.5px] text-bad hover:underline disabled:opacity-50">Cancel on the reader</button>
-                                  : <button type="button" onClick={() => readerAct('reader_start')} disabled={busy === 'reader'} className={LINK}>Try the reader again</button>}
-                                {onReader.state === 'waiting' && testMode && readers.find(x => x.id === onReader.readerId)?.simulated && (
-                                  <>
-                                    <button type="button" onClick={() => readerAct('reader_simulate', 'ok')} disabled={busy === 'reader'} className={LINK}>Simulate a tap</button>
-                                    <button type="button" onClick={() => readerAct('reader_simulate', 'declined')} disabled={busy === 'reader'} className={LINK}>Simulate a decline</button>
-                                  </>
-                                )}
-                                {onReader.state !== 'waiting' && canCash && <button type="button" onClick={async () => { await act(onReader.sale, 'paid_cash'); setStep(null); }} disabled={!!busy} className={LINK}>Took cash instead</button>}
-                                {onReader.state !== 'waiting' && <button type="button" onClick={async () => { await act(onReader.sale, 'void'); setStep(null); }} disabled={!!busy} className="text-[12.5px] text-bad hover:underline disabled:opacity-50">Void</button>}
-                              </div>
-                            </div>
-                          )}
-                          {noTax && (pay === 'cash' || pay === 'account') && <p className="text-[13px] text-warn" role="status">No sales tax right now — taken without it.</p>}
-                          {quoteError && <p className="text-[13px] text-bad" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
-                          {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
-                          {!onReader && (
-                            <div className="flex gap-2 pt-1">
-                              <button type="button" onClick={() => { setStep('pay'); setError(''); }} className="px-5 min-h-[52px] rounded-[7px] border border-line bg-white text-[14px] font-medium text-ink hover:bg-paper">Back</button>
-                              <button type="button" onClick={ringUp} disabled={takeDisabled}
-                                className="flex-1 min-h-[52px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[15px] disabled:opacity-50">
-                                {busy === 'sale' ? 'Saving…' : pay === 'cash' ? (cashNoQuote ? 'Take cash' : `Take ${usd(due)} cash`) : pay === 'account' ? `Put ${usd(due)} on account` : pay === 'reader' ? `Send ${usd(due)} to the reader` : `Send ${usd(due)} pay link`}
-                              </button>
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {step === 'done' && (
-                        <>
-                          {justPaid ? (
-                            <div className="text-center pt-2">
-                              <p className="text-[30px] font-bold tabular-nums text-ink">{usd(justPaid.totalCents + (justPaid.serviceFeeCents ?? 0))}</p>
-                              <p className="text-[13.5px] text-ok font-medium mt-1">
-                                {justPaid.status === 'paid_card' ? 'Paid by card' : justPaid.status === 'paid_account' ? 'On their account' : 'Paid in cash'}
-                                {justPaid.cashTenderedCents != null && justPaid.cashTenderedCents > justPaid.totalCents && <> · change <span className="tabular-nums">{usd(justPaid.cashTenderedCents - justPaid.totalCents)}</span></>}
-                              </p>
-                              {justNoQuote && <p className="text-[14px] font-semibold text-ink mt-2">Collect {usd(justPaid.totalCents)}.</p>}
-                            </div>
-                          ) : <p className="text-[14px] text-ink flex items-center gap-1.5"><StatusDot status="ok" />{linkSent}</p>}
-                          {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
-                          {note && <p className="text-[13px] text-ok">{note}</p>}
-                          {justPaid && receipt?.id === justPaid.id && (
-                            <div className="pt-2 space-y-2">
-                              <h3 className="text-[15px] font-semibold text-ink">Receipt?</h3>
-                              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Receipt">
-                                {(['sms', 'email'] as const).map(v => (
-                                  <button key={v} type="button" aria-pressed={rcptOpen && receipt.via === v} onClick={() => { setReceipt({ ...receipt, via: v, to: v === 'email' ? justPaid.customerEmail || '' : justPaid.customerPhone || '' }); setRcptOpen(true); }}
-                                    className={CHOICE + (rcptOpen && receipt.via === v ? 'border-pine border-2' : 'border-line hover:border-line-strong')}>{v === 'sms' ? 'Text' : 'Email'}</button>
-                                ))}
-                                <button type="button" onClick={newSale} className={CHOICE + 'border-line hover:border-line-strong'}>No receipt</button>
-                              </div>
-                              {rcptOpen && (
-                                <form className="flex gap-2" onSubmit={e => { e.preventDefault(); sendReceipt(); }}>
-                                  <input value={receipt.to} onChange={e => setReceipt({ ...receipt, to: e.target.value })} type={receipt.via === 'email' ? 'email' : 'tel'} required autoFocus
-                                    placeholder={receipt.via === 'email' ? 'Their email' : 'Their mobile'} aria-label={receipt.via === 'email' ? 'Receipt email' : 'Receipt mobile number'} className={INPUT + ' flex-1 min-h-[48px]'} />
-                                  <button type="submit" disabled={busy === 'receipt' + justPaid.id} className="px-4 min-h-[48px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[14px] disabled:opacity-50">{busy === 'receipt' + justPaid.id ? 'Sending…' : 'Send'}</button>
-                                </form>
-                              )}
-                            </div>
-                          )}
-                          {(!justPaid || receipt?.id !== justPaid.id) && (
-                            <button type="button" onClick={newSale} className="w-full min-h-[52px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[15px]">New sale</button>
-                          )}
-                        </>
-                      )}
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </>
-                )}
-              </Card>}
+                  )}
+
+                  {step === 'done' && (
+                    <CheckoutStage title={justPaid ? (justPaid.status === 'paid_account' ? 'On their account' : 'Paid') : 'Sent'}
+                      hint={justPaid ? (
+                        <span className="inline-flex items-baseline gap-2"><StatusDot status="ok" />
+                          {justPaid.status === 'paid_card' ? 'Paid by card' : justPaid.status === 'paid_account' ? 'On their account' : 'Paid in cash'}
+                          {justPaid.cashTenderedCents != null && justPaid.cashTenderedCents > justPaid.totalCents && <> · change <span className="tabular-nums">{usd(justPaid.cashTenderedCents - justPaid.totalCents)}</span></>}
+                        </span>
+                      ) : <span className="inline-flex items-baseline gap-2"><StatusDot status="ok" />{linkSent}</span>}
+                      footer={(!justPaid || receipt?.id !== justPaid.id) ? <button type="button" onClick={newSale} className={PAY_BTN + ' sm:max-w-[420px]'}>New sale</button> : null}>
+                      {justPaid && <p className="text-[44px] leading-none font-semibold tabular-nums text-ink">{usd(justPaid.totalCents + (justPaid.serviceFeeCents ?? 0))}</p>}
+                      {justPaid && justNoQuote && <p className="text-[16px] font-semibold text-ink">Collect {usd(justPaid.totalCents)}.</p>}
+                      {error && <p className="text-[14px] text-bad" role="alert">{error}</p>}
+                      {note && <p className="text-[14px] text-ok">{note}</p>}
+                      {justPaid && receipt?.id === justPaid.id && (
+                        <div className="w-full mt-4 flex flex-col items-center gap-3">
+                          <p className="text-[13px] font-semibold text-ink-muted">Receipt</p>
+                          <div className="w-full grid grid-cols-3 gap-2.5" role="group" aria-label="Receipt">
+                            {(['sms', 'email'] as const).map(v => (
+                              <button key={v} type="button" aria-pressed={rcptOpen && receipt.via === v} onClick={() => { setReceipt({ ...receipt, via: v, to: v === 'email' ? justPaid.customerEmail || '' : justPaid.customerPhone || '' }); setRcptOpen(true); }}
+                                className={tileCls(rcptOpen && receipt.via === v, true)}>{v === 'sms' ? 'Text' : 'Email'}</button>
+                            ))}
+                            <button type="button" onClick={newSale} className={tileCls(false, true)}>No receipt</button>
+                          </div>
+                          {rcptOpen && (
+                            <form className="w-full max-w-[520px] flex items-center gap-2" onSubmit={e => { e.preventDefault(); sendReceipt(); }}>
+                              <input value={receipt.to} onChange={e => setReceipt({ ...receipt, to: e.target.value })} type={receipt.via === 'email' ? 'email' : 'tel'} required autoFocus
+                                placeholder={receipt.via === 'email' ? 'Their email' : 'Their mobile'} aria-label={receipt.via === 'email' ? 'Receipt email' : 'Receipt mobile number'} className="flex-1 min-w-0 h-12 bg-white border border-line rounded-[8px] px-3 text-[15px] text-ink" />
+                              <button type="submit" disabled={busy === 'receipt' + justPaid.id} className="h-12 px-5 rounded-[8px] bg-pine hover:bg-pine-hover text-white text-[15px] font-semibold disabled:opacity-50">{busy === 'receipt' + justPaid.id ? 'Sending…' : 'Send'}</button>
+                            </form>
+                          )}
+                        </div>
+                      )}
+                    </CheckoutStage>
+                  )}
+                </CheckoutScreen>
+              )}
             </div>
             )}
 
