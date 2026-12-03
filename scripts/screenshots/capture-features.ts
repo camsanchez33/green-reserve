@@ -285,50 +285,30 @@ async function main() {
     await ctx.close();
   }
 
-  // The full-screen checkout (CHECKOUT-FS), on a phone: a walk-in or phone group on the tee sheet, Check in, the add-ons step, then the pay step.
-  // A phone because the order panel of the laptop layout is too wide for a film's phone close-up to read. A walk-in group has no booking fee line.
-  // Nothing is paid: the pictures stop before Take payment, and the hot dog and range bucket added for the picture are taken off again.
+  // The register's full-screen checkout (CHECKOUT-FS, PR #612), on a laptop: a sale of a large range bucket and a hot dog, Charge,
+  // "How are they paying?" (pro-shop-5), then Cash, "Take payment" (pro-shop-6). Nothing is paid: the pictures stop before the
+  // Take button, and Exit (Esc) leaves the sale on the ticket, which is cleared again at the end.
   if (want('pro-shop-5', 'pro-shop-6')) {
-    const ctx = await phone({ name: 'gr_operator', value: token }); const p = await ctx.newPage();
-    await onTime(p);
-    await p.goto(`${BASE}/dashboard`, { waitUntil: 'load', timeout: LONG });
-    const row = p.getByText(payFor.golferName, { exact: false }).first();
-    await row.waitFor({ timeout: 120000 });
-    await clean(p);
-    await p.waitForTimeout(1500);
-    await row.evaluate((el: Element) => el.scrollIntoView({ block: 'center' }));
-    await row.click();
-    await p.getByRole('dialog').getByText('Check in', { exact: true }).click();
+    const ctx = await laptop(); const p = await ctx.newPage();
+    await openPage(p, '/dashboard/shop', 'Logo cap');
+    await p.getByText('Range balls, large bucket').first().click();
+    await p.getByText('Hot dog').first().click();
+    await p.getByText('Charge $15.00').first().waitFor({ timeout: 60000 });
+    await p.getByText('Working it out').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+    await p.getByRole('button', { name: /^Charge \$/ }).click();
     const screen = p.locator('[data-checkout-screen]');
-    // A group of one skips "How many are here?" and opens on the add-ons.
-    await screen.getByText(/How many are here\?|Anything to add\?/).first().waitFor({ timeout: 60000 });
-    if (await screen.getByText('How many are here?').count()) await screen.getByRole('button', { name: 'Next' }).click();
-    await screen.getByText('Anything to add?').waitFor({ timeout: 60000 });
-    await screen.getByText('Hot dog', { exact: false }).first().waitFor({ timeout: 60000 });
-    await screen.getByText('Hot dog', { exact: false }).first().click();
-    await screen.getByText('Adding…').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
-    await p.waitForTimeout(1200);
-    const bucket = screen.locator('div', { hasText: /^Range balls, large bucket/ }).last();
-    await bucket.getByRole('button').last().click();
-    await p.waitForTimeout(1500);
-    if (want('pro-shop-5')) {
-      await screen.getByText('Hot dog', { exact: false }).last().waitFor({ timeout: 30000 });
-      await screen.locator('.overflow-y-auto').first().evaluate((el: Element) => { el.scrollTop = el.scrollHeight; });   // the order and its total in view
-      await p.waitForTimeout(700);
-      await shot(p, 'pro-shop-5');
-    }
-    await screen.getByRole('button', { name: 'Continue to payment' }).click();
     await screen.getByText('How are they paying?').waitFor({ timeout: 60000 });
-    await p.waitForTimeout(900);
-    if (want('pro-shop-6')) await shot(p, 'pro-shop-6');
-    // Put the group back as it was: back to the add-ons, then the hot dog and the bucket taken off.
-    await screen.getByRole('button', { name: 'Back' }).first().click();
-    await screen.getByText('Anything to add?').waitFor({ timeout: 60000 });
-    await screen.locator('div', { hasText: /^Hot dog/ }).last().getByRole('button').first().click();
-    await p.waitForTimeout(1500);
-    await screen.locator('div', { hasText: /^Range balls, large bucket/ }).last().getByRole('button').first().click();
-    await p.waitForTimeout(1500);
-    await screen.getByText('$208.00').first().waitFor({ timeout: 30000 }).catch(() => console.warn('The group did not return to its green fee alone; reseed before retaking payments-3.'));
+    await p.waitForTimeout(1200);
+    if (want('pro-shop-5')) await shot(p, 'pro-shop-5');
+    if (want('pro-shop-6')) {
+      await screen.getByRole('button', { name: 'Other' }).click();
+      await screen.getByRole('heading', { name: 'Cash' }).waitFor({ timeout: 30000 });
+      await screen.getByRole('button', { name: 'Exact' }).first().click();
+      await p.waitForTimeout(900);
+      await shot(p, 'pro-shop-6');
+    }
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(500);
     await ctx.close();
   }
 

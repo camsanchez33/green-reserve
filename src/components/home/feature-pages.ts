@@ -54,8 +54,8 @@ export const SHOTS: Record<string, ShotInfo> = {
   'pro-shop-1': L("The pro shop register with item tiles and a sale of a large range bucket and a hot dog"),
   'pro-shop-2': L("The Stock tab listing items with how many are in stock, and one item open to add stock, its cost and a low-stock reminder"),
   'pro-shop-3': L("The Close out tab counting the register in bills and coins, with what should be in it left blank until the count is saved"),
-  'pro-shop-5': P("The full-screen checkout, step 2 of 3: shop items and range balls added to a group’s order, with the total"),
-  'pro-shop-6': P("The full-screen checkout, step 3 of 3: the order, the total due and the ways to pay, card reader, card, cash, split or a pay link"),
+  'pro-shop-5': L("The register’s full-screen checkout, step 1 of 2, How they pay: the sale of a large range bucket and a hot dog on the left, and on the right cash amounts and the choice of a text or email pay link"),
+  'pro-shop-6': L("The register’s full-screen checkout, step 2 of 2, Take payment: the same sale, cash chosen, the amount given, the change and a Take cash button"),
   'pro-shop-4': P("The booking page with the golfer’s details, cart choice and range buckets"),
   'memberships-1': L("The Memberships page with Full Member, Senior and Junior, the residents list and member pricing"),
   'memberships-2': L("The Full Member page listing members with their dues status"),
@@ -127,12 +127,12 @@ export const FEATURE_PAGES: FeaturePage[] = [
     strip: { h: "Ways to take payment", items: ['Card', 'Apple Pay', 'Google Pay', 'Pay link by text', 'Stripe card reader', 'Cash', 'Pay at the course', 'Member account'],
       note: "Apple Pay and Google Pay show on golfers’ phones that have one set up. Card payments go through your own Stripe account." },
     scenes: [
-      { h: "Sell from one register.", p: "Tap items, add a discount, and take cash, a card reader or a pay link.", steps: [{ ...st('pro-shop-1', [[1450, 236, 2108, 945]], [1779, 848]), m: { regions: [[1470, 330, 2108, 900]], cursor: [1779, 848] } }] },
+      { h: "Sell from one register.", p: "Tap items to build the sale and add a discount. Then press Charge.", steps: [{ ...st('pro-shop-1', [[1450, 236, 2108, 945]], [1779, 848]), m: { regions: [[1470, 330, 2108, 900]], cursor: [1779, 848] } }] },
       { h: "Range balls, sold at booking.", p: "Golfers can add a bucket when they book, if you turn it on, and the same buckets sell at the register.", steps: [{ ...st('pro-shop-4', [[50, 975, 1125, 1455]]), clip: [0, 920, 1170, 1480] }], still: ['pro-shop-4-crop'] },
-      { h: "Check in and sell on one screen.", p: "Open a group, say who is here, add range balls or shop items, and take payment by card, card reader, cash or pay link. The receipt goes by text, email, both, print or none.", steps: [
-        st('pro-shop-5', [[45, 850, 1128, 1700]]),
-        st('pro-shop-5', [[45, 1700, 1128, 2262]]),
-        st('pro-shop-6', [[48, 1195, 1128, 2275]]),
+      { h: "Charge opens a full-screen checkout.", p: "Press Charge and the sale fills the screen. Pick how they pay, then take the payment.", steps: [
+        { ...st('pro-shop-5', [[1296, 178, 2117, 664]], [1396, 441]), m: { regions: [[1300, 178, 2064, 664]], cursor: [1396, 441] } },
+        { ...st('pro-shop-6', [[1296, 275, 2117, 1123]]), m: { regions: [[1300, 275, 2064, 700]] } },
+        { ...st('pro-shop-6', [[1439, 1207, 2117, 1320]], [1777, 1264]), m: { regions: [[1300, 1000, 2064, 1330]], cursor: [1777, 1264] } },
       ] },
       { h: "Manage your inventory.", p: "Set prices, enter what each item cost you, and get an email when stock runs low. Count the register at close if you want to.", steps: [
         { ...st('pro-shop-2', [[1515, 965, 2090, 1095]]), m: { regions: [[1515, 520, 2090, 1095]] } },
