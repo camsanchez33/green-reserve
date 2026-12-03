@@ -75,8 +75,8 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
 
   return (
     <Card className="px-1.5 pt-1.5 pb-2.5">
-      <CardHead title="Closed days" line={canEdit ? 'Tap a day to close it, or a closed day to open it again.' : undefined}>
-        <span className="flex items-center gap-1">
+      <CardHead stackOnPhone title="Closed days" line={canEdit ? 'Tap a day to close it, or a closed day to open it again.' : undefined}>
+        <span className="flex items-center gap-1 max-md:justify-between">
           <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">‹</button>
           <b className="text-[14px] font-semibold text-ink w-36 text-center">{m.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>
           <button type="button" onClick={() => shift(1)} aria-label="Next month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">›</button>

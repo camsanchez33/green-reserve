@@ -42,9 +42,9 @@ export function TeeSheetTab({ d, money }: { d: Data; money: boolean }) {
       x && { label: `Busiest, ${pct(x.busiest.v)} full`, value: `${DAY_NAME[x.busiest.dow]} ${hourLong(x.busiest.hour)}` },
       x && { label: `Quietest, ${pct(x.quietest.v)} full`, value: `${DAY_NAME[x.quietest.dow]} ${hourLong(x.quietest.hour)}` },
     ]} />
-    <Block title="Busiest and quietest hours">
+    <div className="max-md:hidden"><Block title="Busiest and quietest hours">
       {h.hours.length ? <Heatmap hours={h.hours} rows={rows} label="How full each hour was, Monday to Sunday, in this period" /> : <Note>No tee times in these dates.</Note>}
-    </Block>
+    </Block></div>
     <Ahead d={d} money={money} range={d.range} />
   </>);
 }

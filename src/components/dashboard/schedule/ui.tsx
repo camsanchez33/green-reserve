@@ -29,9 +29,9 @@ export function PenButton({ label, onClick }: { label: string; onClick: () => vo
 }
 
 /** A card's heading row: title, a line under it, and its plus or other control on the right. */
-export function CardHead({ title, line, children }: { title: string; line?: string; children?: ReactNode }) {
+export function CardHead({ title, line, children, stackOnPhone }: { title: string; line?: string; children?: ReactNode; stackOnPhone?: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-3 pt-2.5 pb-1.5">
+    <div className={'flex items-center justify-between gap-3 px-3 pt-2.5 pb-1.5' + (stackOnPhone ? ' max-md:flex-col max-md:items-stretch' : '')}>
       <div className="min-w-0">
         <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
         {line && <p className="text-[12.5px] text-ink-muted mt-0.5">{line}</p>}

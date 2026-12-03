@@ -181,7 +181,7 @@ const HEAT = ['', '16%', '38%', '66%', '95%'];
 export function WeekAheadCard({ week, canDeal }: { week: WeekAhead; canDeal: boolean }) {
   if (week.hours.length === 0) return <Card className="px-5 py-4"><h2 className="text-[15px] font-semibold text-ink">Week ahead</h2><p className="mt-2 text-[14px] text-ink-muted">No tee times in the next seven days.</p></Card>;
   return (
-    <Card className="px-5 py-4 min-w-0" aria-label="Week ahead">
+    <Card className="px-5 py-4 min-w-0 max-md:hidden" aria-label="Week ahead">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3"><h2 className="text-[15px] font-semibold text-ink">Week ahead</h2>
         <span className="ml-auto text-[12.5px] text-ink-muted">How full each hour is</span></div>
       <div className="overflow-x-auto">

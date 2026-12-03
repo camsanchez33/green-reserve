@@ -53,6 +53,7 @@ import { useCourseAlertClick } from '@/components/dashboard/shell-context';
 import { sharedRead } from '@/components/dashboard/shared-reads';
 import { initialMoneyReads, onDayPicked, onRows, onAnswer } from '@/components/dashboard/day-money-reads';
 import { Scrim } from '@/components/ui/Scrim';
+import { Modal } from '@/components/ui/Modal';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 // SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
@@ -96,7 +97,13 @@ type TeeTime = {
 type SheetView = 'grid' | 'list' | 'calendar';
 // Cam 2026-11-09: the sheet bar's two icon buttons, named for screen readers and on hover.
 const WX_LABEL = 'Weather delay or cancel';
+const STARTER_LABEL = 'Starter’s sheet';
+const MORE_LABEL = 'More';
+const FIND_LABEL = 'Find golfer';
+const lateLabel = (n: number) => `${n} not checked in`;
 const msgLabel = (isToday: boolean) => (isToday ? 'Message today’s golfers' : 'Message this day’s golfers');
+// PHONE-TIDY: the day numbers on a phone — two across, labels whole (these win over the shared phone strip rule).
+const PHONE_STATS =' max-md:!grid-cols-2 max-md:!gap-3 max-md:[&>*]:!px-4 max-md:[&>*]:!py-3 max-md:[&>*>div]:!whitespace-normal max-md:[&>*>div]:!overflow-visible max-md:[&>*>div:first-child]:!text-[12.5px] max-md:[&>*>div:nth-child(2)]:!text-[20px] max-md:[&>*>div:nth-child(2)_span]:!text-[13px] max-md:[&>*>div:nth-child(3)]:!text-[12px]';
 const SHEET_VIEWS: { id: SheetView; label: string }[] = [{ id: 'grid', label: 'Grid' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }];
 
 type Booking = {
@@ -220,7 +227,14 @@ function DashboardPageInner() {
   useEffect(() => { setFlow(null); setMoreFor(null); }, [panelId]);
   // VIEWS-1 (Cam 2026-11-03): Grid (seat rows), List (one line per group) or Calendar (the month).
   // Remembered per browser; the grid is the default and always works without it.
-  const [sheetView, setSheetViewState] = useState<SheetView>('grid');
+  const [savedView, setSheetViewState] = useState<SheetView>('grid');
+  // PHONE-TIDY (Cam 2026-12-03): under 768px the sheet is the List only; the saved choice stays for the desktop.
+  const [isPhone, setIsPhone] = useState(false);
+  useEffect(() => { const m = window.matchMedia('(max-width: 767px)'); const on = () => setIsPhone(m.matches); on(); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, []);
+  const sheetView: SheetView = isPhone ? 'list' : savedView;
+  const refreshBtn = useRef<HTMLButtonElement | null>(null);
+  const [barMenuOpen, setBarMenuOpen] = useState(false);
+  const [lateOpen, setLateOpen] = useState(false);
   // UI-STYLE (Cam 2026-11-26): on a phone the sheet opens in its List view unless this browser picked a view before.
   useEffect(() => { try { const v = localStorage.getItem('gr_sheet_view'); if (v === 'list' || v === 'calendar' || v === 'grid') setSheetViewState(v); else if (window.matchMedia('(max-width: 767px)').matches) setSheetViewState('list'); } catch {} }, []);
   const setSheetView = (v: SheetView) => { setSheetViewState(v); try { localStorage.setItem('gr_sheet_view', v); } catch {} };
@@ -1592,7 +1606,7 @@ function DashboardPageInner() {
               {teeTimes.length > 0 && (
                 // SHEET-3 (Cam 2026-11-06: "paid and unpaid should make more sense, like all metrics"; the groups-booked count
                 // moves up from under the sheet): every number the same shape — label, value, one line under it — spread across the row.
-                <div className={'grid gap-3 grid-cols-2 sm:grid-cols-3 ' + (dayMoney && dayMoney.date === selectedDate ? (selectedDate <= today() ? 'lg:grid-cols-5' : 'lg:grid-cols-4') : 'lg:grid-cols-3') + ' ui-stats mb-4'} role="group" aria-label="The day">
+                <div className={'grid gap-3 grid-cols-2 sm:grid-cols-3 ' + (dayMoney && dayMoney.date === selectedDate ? (selectedDate <= today() ? 'lg:grid-cols-5' : 'lg:grid-cols-4') : 'lg:grid-cols-3') + ' ui-stats mb-4' + PHONE_STATS} role="group" aria-label="The day">
                   <div className={CARD + ' px-4 py-3'}><div className="text-[12.5px] text-ink-soft">Players</div><div className="text-[20px] font-semibold text-ink tabular-nums leading-tight">{livePlayers}<span className="text-[13px] font-normal text-ink-muted"> of {spotsOffered}</span></div><div className="text-[12px] text-ink-muted">spots booked</div></div>
                   {/* ONCOURSE-1 (Cam 2026-11-06, "rounds on the course now"): today, who is out playing; another day, the groups booked. */}
                   {selectedDate === today() ? (
@@ -1618,7 +1632,7 @@ function DashboardPageInner() {
                   Status columns, check-in on the row, and a count underneath. */}
               {/* No overflow-hidden: it would clip the date picker's popover. */}
               <div className={CARD}>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 border-b border-line">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 border-b border-line max-md:flex-nowrap max-md:justify-between">
                   <div className="flex items-center gap-2 text-[13.5px] text-ink">
                     {/* SD-3: back is never clamped — yesterday's sheet must stay reachable. */}
                     <button onClick={() => setSelectedDate(addDays(selectedDate, -1))} aria-label="Previous day"
@@ -1639,18 +1653,18 @@ function DashboardPageInner() {
                       refresh is a small icon beside it instead of a button. */}
                   <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                     {/* POS-7 (Cam 2026-11-09, "use it on other tab bars"): the underline slides to the view picked. */}
-                    <SlidingTabs label="Sheet view" value={sheetView} onChange={setSheetView} className="mr-1 !gap-3 !border-b-0" tabClassName="!pb-1 !pt-0.5 !text-[13px]"
+                    <SlidingTabs label="Sheet view" value={sheetView} onChange={setSheetView} className="mr-1 !gap-3 !border-b-0 max-md:hidden" tabClassName="!pb-1 !pt-0.5 !text-[13px]"
                       tabs={SHEET_VIEWS.map(v => [v.id, v.label] as const)} />
-                    <label className="sr-only" htmlFor="sheet-search">Find golfer</label>
-                    <div className="relative">
+                    <label className="sr-only" htmlFor="sheet-search">{FIND_LABEL}</label>
+                    <div className="relative max-md:hidden">
                       <Search aria-hidden="true" className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-faint pointer-events-none" />
                       <input id="sheet-search" type="search" value={sheetView === 'calendar' ? '' : search} onChange={e => setSearch(e.target.value)}
                         // Search reads one day's sheet; the month has nothing to search (Cam 2026-11-06).
-                        disabled={sheetView === 'calendar'} placeholder={sheetView === 'calendar' ? 'Pick a day to search' : 'Find golfer'}
+                        disabled={sheetView === 'calendar'} placeholder={sheetView === 'calendar' ? 'Pick a day to search' : FIND_LABEL}
                         className="ui-search w-32 sm:w-56 disabled:opacity-70 disabled:cursor-not-allowed bg-paper op-well rounded-md pl-8 pr-2.5 py-1.5 text-[13px] text-ink placeholder-ink-faint border border-transparent focus:bg-white focus:border-pine/40 focus:ring-2 focus:ring-pine/10 outline-none transition-colors"/>
                     </div>
-                    <button onClick={() => loadTimes(selectedDate)} aria-label="Refresh the sheet" title="Refresh the sheet"
-                      className="w-8 h-8 rounded-md inline-flex items-center justify-center text-[16px] leading-none text-ink-muted hover:text-ink hover:bg-paper transition-colors">
+                    <button onClick={() => loadTimes(selectedDate)} ref={refreshBtn} aria-label="Refresh the sheet" title="Refresh the sheet"
+                      className="max-md:hidden w-8 h-8 rounded-md inline-flex items-center justify-center text-[16px] leading-none text-ink-muted hover:text-ink hover:bg-paper transition-colors">
                       <span aria-hidden="true">↻</span>
                     </button>
                     {/* Cam 2026-11-09 ("this should just be like a little message bubble"): the day's two actions are icon
@@ -1658,15 +1672,17 @@ function DashboardPageInner() {
                         day's golfers. Each keeps its old permission. */}
                     {selectedDate >= today() && wxTabs.length > 0 && (
                       <button type="button" aria-label={WX_LABEL} title={WX_LABEL} onClick={() => { setFrostOpen(true); setWxMode(wxTabs[0][0]); setWxSpan(selectedDate === today() ? 'rest' : 'day'); setFrostPlan(null); setFrostPlanKey(''); setFrostErr(''); setFrostApplyErr(''); setFrostResult(null); setWxPlan(null); setWxPlanKey(''); setWxErr(''); setWxApplyErr(''); setWxResult(null); }}
-                        className="w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><Cloud className="w-4 h-4" aria-hidden="true" /></button>
+                        className="max-md:hidden w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><Cloud className="w-4 h-4" aria-hidden="true" /></button>
                     )}
                     {/* CART-4: the starter's day sheet for this date, in the columns the course picked. */}
-                    <a href={`/dashboard/starter?date=${selectedDate}`} target="_blank" rel="noreferrer" aria-label="Starter’s sheet" title="Starter’s sheet"
-                      className="w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><Printer className="w-4 h-4" aria-hidden="true" /></a>
+                    <a href={`/dashboard/starter?date=${selectedDate}`} target="_blank" rel="noreferrer" aria-label={STARTER_LABEL} title={STARTER_LABEL}
+                      className="max-md:hidden w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><Printer className="w-4 h-4" aria-hidden="true" /></a>
                     {access.can('sheet.message_golfers') && (
                       <button type="button" aria-label={msgLabel(selectedDate === today())} title={msgLabel(selectedDate === today())} onClick={() => setMessageOpen(true)}
-                        className="w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><MessageCircle className="w-4 h-4" aria-hidden="true" /></button>
+                        className="max-md:hidden w-8 h-8 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><MessageCircle className="w-4 h-4" aria-hidden="true" /></button>
                     )}
+                    <button type="button" aria-label={MORE_LABEL} title={MORE_LABEL} onClick={() => setBarMenuOpen(true)}
+                      className="md:hidden w-11 h-11 rounded-md inline-flex items-center justify-center text-ink-muted hover:text-ink hover:bg-paper transition-colors"><span aria-hidden="true" className="text-[18px] leading-none">…</span></button>
                     {access.can('sheet.edit_times') && (
                       <button type="button" onClick={() => setShowAddModal(true)} className="ui-fab whitespace-nowrap px-2.5 py-1.5 rounded-md text-[13px] font-semibold text-pine hover:bg-paper transition-colors">+ Time</button>
                     )}
@@ -1679,8 +1695,12 @@ function DashboardPageInner() {
                 <div className={'flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 border-b border-line text-[12.5px] ' + (sheetView === 'calendar' ? 'hidden' : 'flex')}>
                   {lateGroups.length > 0 ? (
                     // SHEET-3 (Cam 2026-11-06, "more clean"): one line — the count, then the groups as plain links.
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
-                      <StatusDot status="warn" label={`${lateGroups.length} not checked in`} />
+                    <>
+                    <button type="button" onClick={() => setLateOpen(true)} className="md:hidden inline-flex items-center text-ink">
+                      <StatusDot status="warn" label={lateLabel(lateGroups.length)} />
+                    </button>
+                    <div className="max-md:hidden flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+                      <StatusDot status="warn" label={lateLabel(lateGroups.length)} />
                       {lateGroups.slice(0, 4).map(({ tt, b, ago }, i) => (
                         <span key={b.id} className="inline-flex items-center">
                           <span aria-hidden="true" className="text-ink-faint mr-1.5">{i === 0 ? '·' : ','}</span>
@@ -1691,6 +1711,7 @@ function DashboardPageInner() {
                       ))}
                       {lateGroups.length > 4 && <span className="text-ink-muted">and {lateGroups.length - 4} more</span>}
                     </div>
+                    </>
                   ) : (
                     <span className="text-ink-soft">{selectedDate === today() ? 'All on time' : ''}</span>
                   )}
@@ -1724,7 +1745,7 @@ function DashboardPageInner() {
                   {access.can('sheet.edit_times') && <button onClick={() => setShowAddModal(true)} className="bg-pine hover:bg-pine-hover text-white px-5 py-2.5 rounded-md text-[12.5px] font-medium transition-colors">Add tee time</button>}
                 </div>
               ) : (
-                <div className="bg-paper/70 p-3 sm:p-4 rounded-b-lg">
+                <div className="bg-paper/70 p-3 sm:p-4 rounded-b-lg max-md:pb-28">
                   {q && visibleTimes.length === 0 && <p className="text-center py-6 text-ink-muted text-sm">No bookings match &quot;{search}&quot; on this date.</p>}
                   {sheetView === 'list' ? (
                     <TeeSheetList
@@ -1759,6 +1780,42 @@ function DashboardPageInner() {
       </main>
 
       {/* ── MSG-1: message the day's golfers ── */}
+      {barMenuOpen && (
+        <Modal title={MORE_LABEL} onClose={() => setBarMenuOpen(false)} size="sm">
+          <div className="flex flex-col gap-1">
+            <label className="sr-only" htmlFor="sheet-search-phone">{FIND_LABEL}</label>
+            <div className="relative mb-2">
+              <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
+              <input id="sheet-search-phone" type="search" value={search} onChange={e => setSearch(e.target.value)}
+                className="ui-search w-full bg-paper op-well rounded-md pl-9 pr-3 py-2 text-[14px] text-ink border border-transparent focus:border-pine/40 outline-none" />
+            </div>
+            {selectedDate >= today() && wxTabs.length > 0 && (
+              <button type="button" onClick={() => { setBarMenuOpen(false); setFrostOpen(true); setWxMode(wxTabs[0][0]); setWxSpan(selectedDate === today() ? 'rest' : 'day'); setFrostPlan(null); setFrostPlanKey(''); setFrostErr(''); setFrostApplyErr(''); setFrostResult(null); setWxPlan(null); setWxPlanKey(''); setWxErr(''); setWxApplyErr(''); setWxResult(null); }}
+                className="w-full min-h-[44px] px-2 flex items-center text-left text-[14px] text-ink rounded-md hover:bg-paper">{WX_LABEL}</button>
+            )}
+            <a href={`/dashboard/starter?date=${selectedDate}`} target="_blank" rel="noreferrer" onClick={() => setBarMenuOpen(false)}
+              className="w-full min-h-[44px] px-2 flex items-center text-[14px] text-ink rounded-md hover:bg-paper">{STARTER_LABEL}</a>
+            <button type="button" onClick={() => { setBarMenuOpen(false); refreshBtn.current?.click(); }}
+              className="w-full min-h-[44px] px-2 flex items-center text-left text-[14px] text-ink rounded-md hover:bg-paper">Refresh the sheet</button>
+            {access.can('sheet.message_golfers') && (
+              <button type="button" onClick={() => { setBarMenuOpen(false); setMessageOpen(true); }}
+                className="w-full min-h-[44px] px-2 flex items-center text-left text-[14px] text-ink rounded-md hover:bg-paper">{msgLabel(selectedDate === today())}</button>
+            )}
+          </div>
+        </Modal>
+      )}
+      {lateOpen && (
+        <Modal title={lateLabel(lateGroups.length)} onClose={() => setLateOpen(false)} size="sm">
+          <div className="flex flex-col">
+            {lateGroups.map(({ tt, b, ago }) => (
+              <button key={b.id} type="button" onClick={() => { setLateOpen(false); setPanelId(tt.id); }}
+                className="w-full min-h-[44px] py-2 flex items-baseline justify-between gap-3 text-left text-[14px] text-ink border-b border-line last:border-b-0">
+                <span>{fmtTime(tt.time)} {b.golferName}</span><span className="text-ink-muted tabular-nums">{ago < 60 ? `${ago}m` : `${Math.floor(ago / 60)}h`}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
       {messageOpen && <GolferMessageModal date={selectedDate} onClose={() => setMessageOpen(false)} />}
 
       {/* ── TT-CARD (Cam 2026-10-19, "do your idea"): the time's card. On a

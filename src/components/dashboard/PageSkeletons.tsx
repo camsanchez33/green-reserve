@@ -49,7 +49,7 @@ function SkTabs({ widths, h = 41 }: { widths: number[]; h?: number }) {
 /** The day strip: Players, On the course, Checked in, and (money.payments) Paid and Not paid yet. 86px cards. */
 export function TeeSheetStatsSkeleton({ n = 3 }: { n?: number }) {
   return (
-    <div aria-hidden="true" className={`grid gap-3 grid-cols-2 sm:grid-cols-3 ${n >= 5 ? 'lg:grid-cols-5' : n === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} ui-stats mb-4`}>
+    <div aria-hidden="true" className={`grid gap-3 grid-cols-2 sm:grid-cols-3 ${n >= 5 ? 'lg:grid-cols-5' : n === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} ui-stats mb-4 max-md:!grid-cols-2 max-md:!gap-3 max-md:[&>*]:!px-4 max-md:[&>*]:!py-3`}>
       {range(n).map(i => (
         <Card key={i} className="px-4 py-3"><Slot h={19} w="45%" bar={12} /><Slot h={25} w="40%" bar={20} /><Slot h={18} w="60%" bar={11} /></Card>
       ))}
