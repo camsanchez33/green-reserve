@@ -13,9 +13,10 @@ import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
 // when the link replaced a password they already had, so this route must not send it again.
 //
 // On success: { ok: true, redirect } — /dashboard/setup when they are signed in, else /dashboard/login (an owner
-// whose sign-in codes go by text, or one who has signed in before, signs in normally). An owner signed in here
-// is pointed at this link's course (the course switcher's cookie, same options), so an owner of two courses lands
-// on the one being set up; the link already proved that course is theirs. The token is never logged.
+// whose sign-in codes go by text, or one who has signed in before, signs in normally). An owner is pointed at
+// this link's course (the course switcher's cookie, same options) whether signed in here or sent to sign in, so an
+// owner of two courses lands on the one being set up. The cookie is only a preference: resolveDashboardSession
+// re-checks on every request that the course is theirs (and the link already proved it). The token is never logged.
 
 export const dynamic = 'force-dynamic';
 
@@ -26,11 +27,9 @@ export async function POST(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   const signedIn = r.signedIn && !!r.session;
   const res = NextResponse.json({ ok: true, redirect: signedIn ? '/dashboard/setup' : '/dashboard/login' });
-  if (signedIn && r.session) {
-    setDashboardSessionCookie(res, r.session);
-    if (r.role === 'owner') {
-      res.cookies.set(ACTIVE_COURSE_COOKIE, r.courseId, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
-    }
+  if (signedIn && r.session) setDashboardSessionCookie(res, r.session);
+  if (r.role === 'owner') {
+    res.cookies.set(ACTIVE_COURSE_COOKIE, r.courseId, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   }
   return res;
 }
