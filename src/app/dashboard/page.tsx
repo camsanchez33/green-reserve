@@ -1653,7 +1653,7 @@ function DashboardPageInner() {
                       refresh is a small icon beside it instead of a button. */}
                   <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                     {/* POS-7 (Cam 2026-11-09, "use it on other tab bars"): the underline slides to the view picked. */}
-                    <SlidingTabs label="Sheet view" value={sheetView} onChange={setSheetView} className="mr-1 !gap-3 !border-b-0 max-md:hidden" tabClassName="!pb-1 !pt-0.5 !text-[13px]"
+                    <SlidingTabs label="Sheet view" value={sheetView} onChange={setSheetView} className="mr-1 !gap-3 !border-b-0 max-md:hidden" tabClassName="!pb-1 !pt-0.5 !text-[13px] md:!h-10"
                       tabs={SHEET_VIEWS.map(v => [v.id, v.label] as const)} />
                     <label className="sr-only" htmlFor="sheet-search">{FIND_LABEL}</label>
                     <div className="relative max-md:hidden">
