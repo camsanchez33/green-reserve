@@ -16,12 +16,16 @@ import { ContactTab } from './_parts/ContactTab';
 import { TestCourseCard } from '@/components/admin/TestDataTools';
 import { useAdminSession } from '@/lib/admin-session-context';
 import { AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
+import { useSetupV2 } from './_parts/useSetupV2';
 
 // AW-7 (Cam 2026-10-21): four tabs — Bookings · Money · Setup · Contact &
 // notes — opening on the one with a problem (lib/admin-course-tabs.ts).
 
 export default function CourseDetailPage() {
   const s = useCourseDetail();
+  // Onboarding v2 (PR 6): the Setup tab's tracker when GET /api/admin/course-setup answers 200; off, nothing changes.
+  const setupV2 = useSetupV2(s.courseId);
+  const v2On = setupV2.mode === 'on';
   const isOwnerView = useAdminSession().role === 'owner';
   const { router, adminReady, detail, loading, loadError, tab, setTab, sendingPreview, previewMsg, setPreviewMsg, setShowPreviewConfirm, requestingReReview, dangerOpen, setDangerOpen, archiveBusy, liveToggleBusy, setClosureError, liveBlockReason, setLiveBlockReason, liveBlockMissing, setLiveBlockMissing, reminderNudgeBusy, reminderNudgeSent, setReminderNudgeSent, reminderNudgeError, setReminderNudgeError, loadDetail, toggleActive, sendGoLiveReminder, archiveCourse, restoreCourse, selectTab, requestReReview, c } = s;
 
@@ -65,7 +69,7 @@ export default function CourseDetailPage() {
   }
 
   return (
-    <CourseDetailContext.Provider value={{ ...s, detail, c }}>
+    <CourseDetailContext.Provider value={{ ...s, detail, c, setupV2 }}>
     <div className="min-h-screen bg-paper flex">
       <AdminSidebar active="courses" />
       <div className="admin-content flex-1 flex flex-col min-h-screen">
@@ -96,7 +100,7 @@ export default function CourseDetailPage() {
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {!c.active && c.operator && detail?.approval.status === 'approved' && (
+              {!v2On && !c.active && c.operator && detail?.approval.status === 'approved' && (
                 <>
                   <span className="px-3 py-1.5 rounded-md text-xs font-medium border bg-ok/5 text-ok border-ok/20 flex items-center gap-1.5">
                     <StatusDot status="ok" />
@@ -112,7 +116,7 @@ export default function CourseDetailPage() {
                   </button>
                 </>
               )}
-              {!c.active && c.operator && detail?.approval.status !== 'approved' && (
+              {!v2On && !c.active && c.operator && detail?.approval.status !== 'approved' && (
                 <button
                   onClick={() => setShowPreviewConfirm(true)}
                   disabled={sendingPreview}
@@ -265,7 +269,7 @@ export default function CourseDetailPage() {
 
           {(() => {
             const problems = courseTabProblems(detail);
-            const setupDone = courseSetupChecks(detail).every(x => x.done);
+            const setupDone = v2On && setupV2.data ? setupV2.data.live || setupV2.data.progress.done === setupV2.data.progress.total : courseSetupChecks(detail).every(x => x.done);
             return (
               <div role="tablist" className="flex items-center gap-6 mt-5 -mb-5 overflow-x-auto">
                 {COURSE_TABS.filter(t => t.key !== 'money' || detail.money).map(t => (

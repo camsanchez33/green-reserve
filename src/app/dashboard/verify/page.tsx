@@ -5,6 +5,14 @@ import { Loader2 } from 'lucide-react';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
+/** Where a confirmed owner goes next: the old onboarding, or (onboarding v2, behind SETUP_V2_ON; /api/operator/profile's
+ *  setupLanding, lib/setup-landing) the setup frame for a v2 course not yet live, the dashboard for one past it. */
+function afterVerify(profile: { setupLanding?: string | null } | null): string {
+  if (profile?.setupLanding === 'setup') return '/dashboard/setup';
+  if (profile?.setupLanding === 'dashboard') return '/dashboard';
+  return '/dashboard/onboarding';
+}
+
 function VerifyContent() {
   const router = useRouter();
   const params = useSearchParams();
@@ -29,7 +37,7 @@ function VerifyContent() {
       const profileRes = await fetch('/api/operator/profile');
       if (profileRes.status === 401) { router.push('/dashboard/login'); return; }
       const profile = await profileRes.json();
-      if (profile?.emailVerified) { router.push('/dashboard/onboarding'); return; }
+      if (profile?.emailVerified) { router.push(afterVerify(profile)); return; }
       setEmail(profile?.email || '');
 
       const courseRes = await fetch('/api/operator/courses');
@@ -55,7 +63,10 @@ function VerifyContent() {
       if (res.ok) {
         setStatus('done');
         const me = await fetch('/api/auth/me');
-        if (me.ok) { setTimeout(() => router.push('/dashboard/onboarding'), 1500); }
+        if (me.ok) {
+          const profile = await fetch('/api/operator/profile').then(r => (r.ok ? r.json() : null)).catch(() => null);
+          setTimeout(() => router.push(afterVerify(profile)), 1500);
+        }
         else { setTimeout(() => router.push('/dashboard/login?verified=1'), 1500); }
       } else { setStatus('error'); }
     } catch { setStatus('error'); }

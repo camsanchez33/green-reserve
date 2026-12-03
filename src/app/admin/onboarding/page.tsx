@@ -10,6 +10,8 @@ import { SESSION_ENDED, loadFailed, NO_CONTACT } from '../courses/terms';
 import { overdueTitle, ACTION_FAILED, NO_CAL_LINK, FOOT_PIPELINE, FOOT_CSV, LAUNCH_TITLE, LAUNCH_SAVED, LAUNCH_CLEARED } from './terms';
 import { launchTone, launchDay } from './launch';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
+import { setupV2On } from '../setup-v2';
+import { SetupIndex } from './SetupIndex';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Page 3").
 // No cards on top: one list of every course in onboarding, sorted by what it needs (overdue, then call or email,
@@ -237,8 +239,12 @@ function ProfilePanel({ rowKey, support, onLaunch }: { rowKey: string; support: 
   );
 }
 
-function OnboardingContent() {
-  const [d, setD] = useState<List | null>(null);
+// v2: onboarding v2 is on (OnboardingPage's probe): the setups index (SetupIndex) goes first, and today's list below
+// leaves out the courses it shows, so a course in the old flow stays visible during the changeover.
+function OnboardingContent({ v2 = false }: { v2?: boolean }) {
+  const [raw, setD] = useState<List | null>(null);
+  const [v2Ids, setV2Ids] = useState<string[]>([]);
+  const d = useMemo(() => (raw && v2Ids.length ? { ...raw, rows: raw.rows.filter(r => !r.courseId || !v2Ids.includes(r.courseId)) } : raw), [raw, v2Ids]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
@@ -284,6 +290,8 @@ function OnboardingContent() {
         <div className={g.head}>
           <h1>Onboarding</h1>
         </div>
+
+        {v2 && <SetupIndex onIds={setV2Ids} />}
 
         {error && (
           <div className={`${g.glass} ${g.note}`} role="alert">
@@ -346,10 +354,15 @@ function OnboardingContent() {
   );
 }
 
+// Onboarding v2 (PR 6): once /api/admin/course-setup is on (GET ?probe=1, asked once), the index of setups
+// (SetupIndex) above today's list; until the probe answers, the sidebar alone; off, today's page unchanged.
 export default function OnboardingPage() {
+  const [v2, setV2] = useState<boolean | null>(null);
+  useEffect(() => { setupV2On().then(setV2); }, []);
+  if (v2 === null) return <><AdminSidebar active="inquiries" /><main className={g.main} aria-busy="true" /></>;
   return (
     <Suspense fallback={null}>
-      <OnboardingContent />
+      <OnboardingContent v2={v2} />
     </Suspense>
   );
 }

@@ -18,6 +18,7 @@
 // The owner's press is the first go-live only: an archived course, or one that has been live before, is set live
 // again by admin. The owner's tenant check runs before every other check.
 import { prisma } from './prisma';
+import type { Prisma } from '@prisma/client';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
 import { firstCheckInAfterGoLive } from './course-checkin';
@@ -82,16 +83,7 @@ export type SetupFacts = {
  * the owner's details (the owner API reads it from Stripe, lib/setup-owner); it only changes Get paid's state.
  */
 export async function setupFacts(courseId: string, known?: { agreementsSigned: boolean; stripeActive: boolean }, extra?: { stripeStarted?: boolean }): Promise<SetupFacts | null> {
-  const course = await prisma.course.findUnique({
-    where: { id: courseId },
-    select: {
-      active: true, operatorId: true, logoUrl: true,
-      cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
-      noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
-      setup: true,
-      schedules: { select: { active: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, productId: true, product: { select: { active: true } } } },
-    },
-  });
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: SETUP_FACTS_SELECT });
   if (!course) return null;
   const ratesReal = course.schedules.some(isBookableSchedule);
   const cancelReal = isSavedCancelPolicy(course);
@@ -100,14 +92,32 @@ export async function setupFacts(courseId: string, known?: { agreementsSigned: b
   const [agreementsSigned, stripeActive] = known
     ? [known.agreementsSigned, known.stripeActive]
     : await Promise.all([hasAcceptedAgreement(courseId), computeStripeGoLiveCheck(courseId).then(c => !!c?.ok)]);
+  const progress = setupProgressFor({ ...course, setup: course.setup }, { agreementsSigned, stripeActive, stripeStarted: !!extra?.stripeStarted });
+  return { ...base, progress };
+}
+
+/** What setupFacts reads of a course (the /api/admin/course-setup index reads the same, for every v2 course at once). */
+export const SETUP_FACTS_SELECT = {
+  active: true, operatorId: true, logoUrl: true,
+  cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
+  noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
+  setup: true,
+  schedules: { select: { active: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, productId: true, product: { select: { active: true } } } },
+} as const;
+type SetupFactsCourse = Prisma.CourseGetPayload<{ select: typeof SETUP_FACTS_SELECT }>;
+
+/** Pure: the setup progress of a course read with SETUP_FACTS_SELECT, given the two gate facts. Rates and
+ *  Cancellations count only when stamped AND real; "Logo added" reads the real logo. */
+export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable<SetupFactsCourse['setup']> }, f: { agreementsSigned: boolean; stripeActive: boolean; stripeStarted?: boolean }): SetupProgress {
+  const ratesReal = course.schedules.some(isBookableSchedule);
+  const cancelReal = isSavedCancelPolicy(course);
   const s = course.setup;
-  const progress = setupV2Progress({
+  return setupV2Progress({
     setup: { ...s, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
-    agreementsSigned, stripeActive, stripeStarted: !!extra?.stripeStarted, live: course.active, countersBuilt: false,
+    agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: false,
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
   });
-  return { ...base, progress };
 }
 
 export type GoLiveActor =
