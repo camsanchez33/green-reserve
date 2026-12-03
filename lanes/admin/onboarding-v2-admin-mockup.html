@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Admin onboarding v2</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&family=Libre+Franklin:wght@400;500;600&display=swap">
+<!-- MOCKUP ONLY (2026-12-03). Admin side of onboarding v2: an inquiry says yes -> one action -> Onboarding list -> one course's
+     page -> Set live. Mirrors the owner's seven steps and Go live checklist (lanes/dashboard/onboarding-mockup.html,
+     src/lib/setup-steps.ts). No app code reads this file. -->
+<style>
+/* LAYOUT the admin shell (48px top bar, 232px menu, the page beside it) in dark green glass. A dashed strip on top holds
+   the mockup's own controls, outside the product. Three screens share the page area: the Onboarding list, one course,
+   and the inquiry that said yes. Every colour is a token on :root, so the look is one block to swap.
+   Colour only with meaning: green = done or good, amber = waiting, red = a problem or blocking. Everything else is neutral. */
+:root{
+  --bg:#0D1F19;--blob1:#1E6B4A;--blob2:#123B2E;--blob3:#3B5E3A;
+  --panel:rgba(22,52,42,.48);--panel-solid:#14302A;--edge:rgba(160,230,195,.14);
+  --ink:#E8F2EC;--soft:#BFD2C7;--muted:#8FA79A;--line:rgba(200,240,220,.10);--line-strong:rgba(200,240,220,.24);
+  --rail:rgba(14,36,29,.45);--hover:rgba(60,140,100,.16);--active:rgba(120,210,160,.18);--field:rgba(200,240,220,.07);
+  --shadow:0 1px 0 rgba(200,255,225,.08) inset,0 10px 34px rgba(0,0,0,.30);
+  --brand:#4CC183;--brand-ink:#0B1F16;--focus:#7FE0A8;
+  --ok:#6DD39A;--warn:#E3B05C;--bad:#F08C78;--rain:#8EC5FF;
+  --scrim:rgba(4,12,9,.62);
+  --serif:"EB Garamond",Georgia,"Times New Roman",serif;
+  --sans:"Libre Franklin",-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  --gl:max(16px,env(safe-area-inset-left,0px));--gr:max(16px,env(safe-area-inset-right,0px));
+  color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}*{min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit;-webkit-tap-highlight-color:transparent}
+a{color:inherit}
+p,h1,h2,h3{margin:0}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.muted{color:var(--muted)}.soft{color:var(--soft)}
+.w6{font-weight:600}
+
+/* what the glass frosts: plain blurred shapes, fixed behind everything (not a page gradient) */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.6}
+.bg .b1{width:520px;height:520px;background:var(--blob1);left:-140px;top:-120px}
+.bg .b2{width:600px;height:600px;background:var(--blob2);right:-180px;top:160px}
+.bg .b3{width:440px;height:440px;background:var(--blob3);left:36%;bottom:-220px}
+.glass{background:var(--panel);-webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3);border:1px solid var(--edge);border-radius:10px;box-shadow:var(--shadow)}
+@media (prefers-reduced-transparency:reduce){.glass,.top,.rail,.tabbar{background:var(--panel-solid)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+
+/* mockup controls: outside the product */
+.mock{border-bottom:1px dashed var(--line-strong);padding:8px var(--gr) 8px var(--gl);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:12.5px;color:var(--muted);background:rgba(8,20,16,.6)}
+.mock>b{font-weight:600;color:var(--soft)}
+.mseg{display:flex;flex-wrap:wrap;border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}
+.mseg button{padding:6px 11px;min-height:32px;color:var(--muted);font-weight:500}
+.mseg button+button{border-left:1px solid var(--line)}
+.mseg button[aria-pressed=true]{background:var(--active);color:var(--ink);font-weight:600}
+.mlink{color:var(--soft);text-decoration:underline;text-underline-offset:3px;text-decoration-style:dashed;margin-left:auto}
+
+/* shell */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);grid-template-rows:48px minmax(0,1fr);min-height:100svh}
+.top{grid-column:1/-1;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding-right:var(--gr);background:rgba(9,24,19,.72);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.brand{width:232px;flex:none;padding-left:16px;display:flex;align-items:center;gap:9px;font-weight:600}
+.mark{width:24px;height:24px;border-radius:6px;background:#2E8F5E;color:#F1FBF5;display:grid;place-items:center;font-size:10px;font-weight:600;flex:none}
+.tsearch{margin-left:24px;width:min(300px,100%);height:34px;border-radius:8px;background:var(--field);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--muted)}
+.tsearch input{flex:1;background:none;border:0;outline:0;color:var(--ink);font-size:13px}
+.tsearch kbd{font:11.5px var(--sans);color:var(--muted)}
+.tsearch:focus-within{outline:2px solid var(--focus);outline-offset:1px}
+.bell{margin-left:auto;width:40px;height:40px;display:grid;place-items:center;color:var(--ink);position:relative;border-radius:8px}
+.bell i{position:absolute;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--bad)}
+.rail{background:var(--rail);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column;gap:18px;position:sticky;top:48px;height:calc(100svh - 48px);overflow-y:auto}
+.rg{display:flex;flex-direction:column;gap:1px}
+.rgl{padding:0 10px 6px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:0 10px;border-radius:8px;color:var(--soft);font-weight:500;width:100%;cursor:default}
+button.nav{cursor:pointer}
+button.nav:hover{background:var(--hover);color:var(--ink)}
+.nav[aria-current]{background:var(--active);color:var(--ink);font-weight:600}
+.nav .cnt{font-size:12px;font-weight:600;color:var(--warn)}
+.rfoot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;font-size:12.5px;color:var(--muted)}
+.main{padding:26px 24px 72px;display:flex;flex-direction:column;gap:16px;max-width:1300px;width:100%}
+.tabbar{display:none}
+@media (max-width:899px){
+  .app{display:block;min-height:0}
+  .rail{display:none}
+  .top{padding-left:var(--gl)}
+  .brand{width:auto;padding-left:0}
+  .tsearch{display:none}
+  .main{padding:20px var(--gr) 104px var(--gl)}
+  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(9,24,19,.86);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .tabbar>*{flex:1;min-height:54px;display:grid;place-items:center;font-size:12px;font-weight:500;color:var(--muted);cursor:default;text-align:center}
+  .tabbar button{cursor:pointer}
+  .tabbar [aria-current]{color:var(--ink);font-weight:600;box-shadow:inset 0 2px 0 var(--brand)}
+}
+
+/* type and small parts */
+h1.pt{font:600 34px/1.05 var(--serif);letter-spacing:-.005em}
+h2.ch{font:600 20px/1.2 var(--serif)}
+.sub{font-size:13px;color:var(--muted);margin-top:6px}
+.back{align-self:flex-start;font-size:13px;font-weight:500;color:var(--soft);min-height:32px;margin-bottom:-8px}
+.back:hover{color:var(--ink)}
+.back span{font-size:17px;line-height:1;margin-right:2px}
+.st{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--soft)}
+.st i{width:8px;height:8px;border-radius:50%;flex:none;border:1.5px solid var(--muted)}
+.st.ok{color:var(--ok)}.st.ok i{background:var(--ok);border-color:var(--ok)}
+.st.warn{color:var(--warn)}.st.warn i{background:var(--warn);border-color:var(--warn)}
+.st.bad{color:var(--bad)}.st.bad i{background:var(--bad);border-color:var(--bad)}
+.st.wrap{white-space:normal;align-items:flex-start}.st.wrap i{margin-top:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:8px;background:var(--brand);color:var(--brand-ink);font-size:13.5px;font-weight:600;white-space:nowrap;transition:filter .12s}
+.btn:hover{filter:brightness(1.08)}
+.btn[disabled]{opacity:.4;cursor:default;filter:none}
+.btn.sm{min-height:34px;padding:0 13px;font-size:13px}
+.ghost{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:8px;border:1px solid var(--line-strong);font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap}
+.ghost:hover{background:var(--hover)}
+.ghost[disabled]{opacity:.45;cursor:default;background:none}
+.lnk{font-size:13px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted);white-space:nowrap}
+.lnk:hover{text-decoration-color:var(--ink)}
+.lnk.red{color:var(--bad);text-decoration-color:var(--bad)}
+.ib{width:36px;height:36px;display:grid;place-items:center;border-radius:8px;color:var(--ink)}
+.ib:hover{background:var(--hover)}
+
+/* list */
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
+.tools{display:flex;align-items:center;gap:8px;position:relative}
+.find{height:36px;width:200px;display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--muted);border-radius:8px}
+.find input{flex:1;background:none;border:0;outline:0;color:var(--ink);font-size:13px;width:100%}
+.find:focus-within{outline:2px solid var(--focus);outline-offset:1px}
+.fbtn{height:36px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;border-radius:8px}
+.fbtn:hover{background:var(--hover)}
+.fmenu{position:absolute;right:44px;top:42px;z-index:6;min-width:230px;padding:6px;display:flex;flex-direction:column;background:var(--panel-solid)}
+.fmenu button{display:flex;justify-content:space-between;gap:16px;padding:9px 12px;border-radius:6px;font-size:13.5px;font-weight:500}
+.fmenu button:hover{background:var(--hover)}
+.fmenu button[aria-pressed=true]{background:var(--active);font-weight:600}
+.fmenu b{font-weight:500;color:var(--muted)}
+.lrow,.lhd{--cols:minmax(0,1.45fr) minmax(0,1.5fr) minmax(0,1.05fr) minmax(0,1.15fr) minmax(0,.9fr) 58px 104px;display:grid;grid-template-columns:var(--cols);gap:4px 14px;padding:0 18px}
+.lhd{font-size:12px;color:var(--muted);margin-bottom:-8px}
+.lhd span:nth-child(6){text-align:right}
+.grp{overflow:hidden}
+.gh{display:flex;align-items:baseline;gap:6px 10px;flex-wrap:wrap;padding:13px 18px 11px}
+.gh b{font-size:14px;font-weight:600}
+.gh .n{font-size:13px;color:var(--muted)}
+.gh .hint{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.lrow{position:relative;align-items:center;padding-block:11px;border-top:1px solid var(--line)}
+.lrow:hover{background:var(--hover)}
+.lrow .nm{font-weight:600;font-size:14px;text-decoration:none;display:block}
+.lrow .nm::after{content:"";position:absolute;inset:0}
+.lrow .nm:focus-visible{outline:0}
+.lrow:has(.nm:focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
+.lrow small{display:block;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.cell b{display:block;font-weight:500;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell .st{font-size:13.5px;font-weight:500;max-width:100%}
+.cell .st span{overflow:hidden;text-overflow:ellipsis}
+.cell .k{display:none}
+.meta{display:contents}
+.launch{text-align:right}
+.act{display:flex;justify-content:flex-end;position:relative;z-index:1}
+.strip{display:inline-flex;gap:3px;vertical-align:middle;margin-bottom:5px}
+.strip i{width:16px;height:5px;border-radius:2px;background:rgba(200,240,220,.16)}
+.strip i.dn{background:var(--ok)}
+.strip i.cu{background:var(--warn)}
+.strip i.lt{background:none;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.lfoot{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12.5px;color:var(--muted);align-items:center}
+.lfoot .lg{display:inline-flex;align-items:center;gap:6px}
+.lfoot .lg .strip{margin:0}
+.empty{padding:18px;color:var(--muted)}
+@media (max-width:1179px){
+  .lhd{display:none}
+  .lrow{grid-template-columns:minmax(0,1.1fr) minmax(0,1.2fr) 112px;grid-template-areas:"name step act" "meta meta meta"}
+  .lrow>.name{grid-area:name}.lrow>.step{grid-area:step}.lrow>.act{grid-area:act}
+  .meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 22px;padding-top:4px}
+  .meta .cell{display:flex;gap:6px;align-items:baseline;font-size:12.5px}
+  .meta .cell .k{display:inline;color:var(--muted);font-size:12.5px}
+  .meta .cell b,.meta .cell .st{font-size:12.5px}
+  .meta .cell small{display:none}
+  .launch{text-align:left}
+}
+@media (max-width:639px){
+  .lrow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name act" "step step" "meta meta";gap:8px 12px;padding-block:13px}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;padding-top:0}
+  .gh .hint{margin-left:0;flex-basis:100%}
+  .find{width:auto;flex:1}
+  .head .tools{flex:1 1 100%}
+  .fmenu{right:0;left:0}
+}
+
+/* one course */
+.dh{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 20px;flex-wrap:wrap}
+.nextp{display:flex;align-items:center;gap:14px 20px;padding:16px 18px;flex-wrap:wrap}
+.nextp .tx{flex:1 1 320px;position:relative;padding-left:24px}
+.nextp .tx b{display:block;font-size:15.5px;font-weight:600}
+.nextp .tx p{font-size:13.5px;color:var(--soft);margin-top:3px;max-width:72ch}
+.nextp .ax{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.nextp .dotl{position:absolute;left:0;top:6px;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--muted)}
+.nextp .dotl.ok{background:var(--ok);border-color:var(--ok)}.nextp .dotl.warn{background:var(--warn);border-color:var(--warn)}.nextp .dotl.bad{background:var(--bad);border-color:var(--bad)}
+.cols{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:16px;align-items:start}
+.colL,.colR{display:flex;flex-direction:column;gap:16px}
+.card{overflow:hidden}
+.chd{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:15px 18px 12px}
+.chd .sum{font-size:13px;color:var(--soft);display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chd .sum .strip{margin:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:11px 18px;border-top:1px solid var(--line);font-size:13.5px}
+.row .rl{font-weight:500;display:block;overflow-wrap:anywhere}
+.row .rn{display:block;font-size:12.5px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}
+.row .rv{text-align:right;color:var(--soft);overflow-wrap:anywhere}
+.row .rv a{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.srow{grid-template-columns:24px minmax(0,1fr) auto;gap:4px 12px}
+.sn{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--muted);display:grid;place-items:center;font-size:11.5px;font-weight:600;color:var(--muted)}
+.sn.dn{background:var(--ok);border-color:var(--ok);color:var(--brand-ink)}
+.sn.cu{border-color:var(--warn);color:var(--warn)}
+.sn.lt{border-style:dashed}
+.srow.cur .rl{font-weight:600}
+.srow .rv{display:flex;align-items:center;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.prow{padding:7px 18px 7px 54px;border-top:0;font-size:13px}
+.prow .rl{font-weight:400;color:var(--soft)}
+.prow .st{font-size:12.5px}
+.prow+.srow{margin-top:5px}
+.cfoot{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:13px 18px;border-top:1px solid var(--line)}
+.cfoot .note{font-size:12.5px;color:var(--muted);flex:1 1 220px}
+.to{padding:0 18px 12px;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.log .row{grid-template-columns:86px minmax(0,1fr);align-items:baseline}
+.log .row>span:first-child{font-size:12.5px;color:var(--muted)}
+.nlist{padding:2px 18px 12px;display:flex;flex-direction:column;gap:8px}
+.nlist p{font-size:13.5px;color:var(--soft);border-left:2px solid var(--line-strong);padding-left:10px}
+.nlist p small{display:block;font-size:12px;color:var(--muted)}
+.addn{display:flex;gap:8px;padding:0 18px 14px}
+.in{width:100%;min-height:40px;background:var(--field);border:1px solid transparent;border-radius:8px;padding:8px 12px;font-size:14px;color:var(--ink);outline:0}
+.in:hover{background:rgba(200,240,220,.10)}
+.in:focus{border-color:var(--focus)}
+.in.date{width:auto;min-height:34px;padding:4px 10px;font-size:13px}
+.pfoot{font-size:12.5px;color:var(--muted);display:flex;gap:6px 20px;flex-wrap:wrap}
+@media (max-width:1019px){
+  .cols{display:flex;flex-direction:column;align-items:stretch}
+  .colL,.colR{display:contents}
+  .o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}
+}
+@media (max-width:639px){
+  h1.pt{font-size:29px}
+  .nextp .ax{flex:1 1 100%}
+  .nextp .ax .btn{flex:1}
+  .srow .rv .btn{order:2}
+  .log .row{grid-template-columns:64px minmax(0,1fr)}
+  .prow{padding-left:54px}
+}
+
+/* dialogs and toast */
+#scrim{position:fixed;inset:0;z-index:50;background:var(--scrim);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto}
+.pop{width:100%;max-width:520px;margin:auto;background:var(--panel-solid);border:1px solid var(--edge);border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.45);padding:22px 24px;display:flex;flex-direction:column;gap:14px}
+.pop h3{font:600 23px/1.15 var(--serif)}
+.pop p{font-size:13.5px;color:var(--soft)}
+.pop .chk{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.pop .chk .row{padding:10px 14px}
+.pop .chk .row:first-child{border-top:0}
+.pop .pf{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-top:4px;flex-wrap:wrap}
+.fl{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--soft);font-weight:500}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:12px}
+.what{display:flex;flex-direction:column;gap:6px;margin:0;padding:0 0 0 18px;font-size:13.5px;color:var(--soft)}
+.err{color:var(--bad);font-size:13px}
+@media (max-width:600px){
+  #scrim{align-items:flex-end;padding:0}
+  .pop{max-width:none;margin:auto 0 0;border-radius:10px 10px 0 0;border-bottom:0;padding:20px var(--gr) calc(20px + env(safe-area-inset-bottom,0px)) var(--gl);max-height:92svh;overflow-y:auto}
+  .pop .pf>*{flex:1}
+}
+#toast{position:fixed;top:60px;right:var(--gr);z-index:60;max-width:calc(100vw - 32px);background:var(--panel-solid);border:1px solid var(--edge);border-left:3px solid var(--ok);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.4);padding:11px 16px;font-size:13.5px;font-weight:500}
+#toast:empty{display:none}
+@media (prefers-reduced-motion:no-preference){
+  .pop{animation:rise .18s ease-out}#scrim{animation:fade .15s}
+  @keyframes rise{from{transform:translateY(10px);opacity:0}}@keyframes fade{from{opacity:0}}
+}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+
+<div class="mock" id="mock"></div>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">GR</span><span>GreenReserve</span></div>
+    <label class="tsearch"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Search courses, bookings and pages</span><input type="search"><kbd>Ctrl K</kbd></label>
+    <button class="bell" type="button" aria-label="Alerts: 2 open"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg><i></i></button>
+  </header>
+  <aside class="rail" aria-label="Admin menu"><nav id="rail" style="display:flex;flex-direction:column;gap:18px"></nav><div class="rfoot">Cam · Owner</div></aside>
+  <main class="main" id="main"></main>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Admin sections"></nav>
+<div id="dlg"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+"use strict";
+/* ───────── time ───────── */
+const NOW=new Date(2026,11,3,14,10);           // Thu Dec 3, 2026, 2:10 PM
+const D=(m,d,h,mi)=>new Date(2026,m-1,d,h===undefined?9:h,mi||0);
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const day=d=>MON[d.getMonth()]+' '+d.getDate();
+const time=d=>{let h=d.getHours();const m=d.getMinutes(),ap=h<12?'AM':'PM';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
+const sod=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const daysAgo=d=>Math.round((sod(NOW)-sod(d))/864e5);
+const ago=d=>{const n=daysAgo(d);return n===0?'Today':n===1?'Yesterday':n+' days ago'};
+const on=d=>{const n=daysAgo(d);return n===0?'today':n===1?'yesterday':day(d)};          // "sent today", "sent Nov 23"
+const onAt=d=>{const n=daysAgo(d);return (n===0?'today':n===1?'yesterday':day(d))+' at '+time(d)};
+const plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,d.getHours(),d.getMinutes());
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=s=>document.querySelector(s);
+const LINK_DAYS=7, IDLE_DAYS=5, LIVE_LIST_DAYS=7;
+
+/* ───────── the owner's seven steps and pages (src/lib/setup-steps.ts) ───────── */
+const STEPS=['Agreements','Set up your course','Get paid','Your counters','Managers and counter PINs','Set up your devices','Go live'];
+const PAGES=[['basics','Course basics',0],['rates','Rates and tee times',1],['cancel','Cancellations and no-shows',1],['look','Logo and photos',0],['extras','Memberships and events',0]]; // [key,label,blocks go live]
+
+/* ───────── example courses ───────── */
+const lk=(sentAt,o)=>Object.assign({id:'l'+Math.random().toString(36).slice(2,8),role:'owner',sentAt,by:'Cam',openedAt:null,usedAt:null,expiresAt:plus(sentAt,LINK_DAYS),revokedAt:null,why:null},o||{});
+let COURSES, INQ;
+function seed(){
+COURSES=[
+ {id:'wrenfield',name:'Wrenfield Golf Club',town:'Asheboro, NC',slug:'wrenfield-golf-club',
+  owner:{name:'Dale Whitfield',first:'Dale',email:'dale@wrenfieldgolf.example',phone:'(336) 555-0118',lastLogin:D(12,2,16,5)},
+  started:D(11,22,10,5),agree:D(11,23,8,40),pages:{basics:D(11,23),rates:D(11,27),cancel:D(11,27),look:D(11,30),extras:D(11,30)},
+  stripe:{state:'active',at:D(12,2,11,20)},ratesNote:'2 schedules · from $32',cancelNote:'Free until 24 hours before the round',app:false,
+  readyAt:D(12,2,16,12),live:null,launch:'2026-12-05',
+  links:[lk(D(11,22,10,5),{openedAt:D(11,22,19,12),usedAt:D(11,23,8,31)})],
+  staff:[{name:'Priya Nair',role:'Manager',email:'priya@wrenfieldgolf.example',sent:D(12,1),state:'sent'}],
+  rem:{count:2,last:D(11,29),paused:null},last:{at:D(12,2,16,12),what:'Said they’re ready'},
+  from:{src:'Outreach',yes:D(11,21),calls:2},notes:[{at:D(11,21),text:'Wants to be live before the weekend of Dec 5. Two counters: pro shop and the grill.'}],
+  log:[[D(12,2,16,12),'Dale pressed We’re ready to go live'],[D(12,2,11,20),'Stripe connected: can take payments'],[D(11,30),'Finished Set up your course'],[D(11,29),'Reminder 2 sent (automatic)'],[D(11,27),'Finished Rates and tee times, Cancellations and no-shows'],[D(11,25),'Reminder 1 sent (automatic)'],[D(11,23,8,40),'Signed the agreements'],[D(11,23,8,31),'Used the setup link and set a password'],[D(11,22,10,5),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'sandyrun',name:'Sandy Run Golf Course',town:'Carthage, NC',slug:'sandy-run-golf-course',
+  owner:{name:'Marcy Oduya',first:'Marcy',email:'marcy@sandyrungolf.example',phone:'(910) 555-0142',lastLogin:D(11,24,15,2)},
+  started:D(11,18,14,0),agree:D(11,19,9,15),pages:{basics:D(11,19),rates:D(11,22),cancel:D(11,22),look:D(11,24),extras:D(11,24)},
+  stripe:{state:'started',at:D(11,24,15,10)},ratesNote:'1 schedule · from $28',cancelNote:'Free until 12 hours before the round',app:false,
+  readyAt:null,live:null,launch:'2026-12-01',
+  links:[lk(D(11,18,14,0),{openedAt:D(11,19,9,2),usedAt:D(11,19,9,8)})],staff:[],
+  rem:{count:3,last:D(12,2),paused:null},last:{at:D(11,24,15,10),what:'Opened Stripe, didn’t finish'},
+  from:{src:'Outreach',yes:D(11,17),calls:1},notes:[{at:D(11,17),text:'Marcy does the books herself in the evenings. Best reached by phone before 10 AM.'}],
+  log:[[D(12,2),'Reminder 3 sent (automatic)'],[D(11,25),'Reminder 2 sent (automatic)'],[D(11,24,15,10),'Opened Stripe, didn’t finish'],[D(11,24),'Finished Set up your course'],[D(11,22),'Finished Rates and tee times, Cancellations and no-shows'],[D(11,21),'Reminder 1 sent (automatic)'],[D(11,19,9,15),'Signed the agreements'],[D(11,19,9,8),'Used the setup link and set a password'],[D(11,18,14,0),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'pinehollow',name:'Pine Hollow Golf Club',town:'Seagrove, NC',slug:'pine-hollow-golf-club',
+  owner:{name:'Ray Castellanos',first:'Ray',email:'ray@pinehollowgc.example',phone:'(336) 555-0177',lastLogin:null},
+  started:D(11,23,15,30),agree:null,pages:{basics:null,rates:null,cancel:null,look:null,extras:null},
+  stripe:{state:'none',at:null},app:false,readyAt:null,live:null,launch:null,
+  links:[lk(D(11,23,15,30))],staff:[],
+  rem:{count:0,last:null,paused:{at:D(11,24),by:'Cam'}},last:null,
+  from:{src:'Outreach',yes:D(11,23),calls:1},notes:[{at:D(11,24),text:'Ray is away until Dec 2 and asked us to hold the emails. Reminders paused.'}],
+  log:[[D(11,30,15,30),'Setup link expired, never opened'],[D(11,24),'Automatic reminders paused by Cam'],[D(11,23,15,30),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'copperridge',name:'Copper Ridge Golf Club',town:'Mebane, NC',slug:'copper-ridge-golf-club',
+  owner:{name:'Ana Beltran',first:'Ana',email:'ana@copperridgegolf.example',phone:'(919) 555-0109',lastLogin:D(12,3,9,4)},
+  started:D(11,28,11,0),agree:D(11,29,10,0),pages:{basics:D(11,29),rates:D(12,3,9,20),cancel:null,look:null,extras:null},
+  stripe:{state:'none',at:null},ratesNote:'3 schedules · from $41',app:false,readyAt:null,live:null,launch:'2026-12-15',
+  links:[lk(D(11,28,11,0),{openedAt:D(11,28,17,45),usedAt:D(11,29,9,52)})],
+  staff:[{name:'Jo Tran',role:'Manager',email:'jo@copperridgegolf.example',sent:D(12,1),state:'sent'}],
+  rem:{count:1,last:D(12,1),paused:null},last:{at:D(12,3,9,20),what:'Finished Rates and tee times'},
+  from:{src:'Demo booking',yes:D(11,27),calls:1},notes:[],
+  log:[[D(12,3,9,20),'Finished Rates and tee times'],[D(12,1),'Reminder 1 sent (automatic)'],[D(11,29,10,0),'Signed the agreements. Finished Course basics'],[D(11,29,9,52),'Used the setup link and set a password'],[D(11,28,11,0),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'heronpoint',name:'Heron Point Golf Course',town:'Edenton, NC',slug:'heron-point-golf-course',
+  owner:{name:'Walt Greer',first:'Walt',email:'walt@heronpointgolf.example',phone:'(252) 555-0131',lastLogin:D(12,1,13,30)},
+  started:D(11,27,9,30),agree:D(11,27,16,0),pages:{basics:D(11,27),rates:D(11,29),cancel:D(11,29),look:D(11,30),extras:D(11,30)},
+  stripe:{state:'review',at:D(12,1,13,40)},ratesNote:'2 schedules · from $36',cancelNote:'Free until 24 hours before the round',app:true,
+  readyAt:null,live:null,launch:'2026-12-10',
+  links:[lk(D(11,27,9,30),{openedAt:D(11,27,15,48),usedAt:D(11,27,15,55)})],staff:[],
+  rem:{count:1,last:D(11,30),paused:null},last:{at:D(12,1,13,40),what:'Sent details to Stripe'},
+  from:{src:'Inbound form',yes:D(11,26),calls:1},notes:[],
+  log:[[D(12,1,13,40),'Sent their details to Stripe. Stripe is reviewing'],[D(11,30),'Finished Set up your course'],[D(11,30),'Reminder 1 sent (automatic)'],[D(11,29),'Finished Rates and tee times, Cancellations and no-shows'],[D(11,27,16,0),'Signed the agreements'],[D(11,27,15,55),'Used the setup link and set a password'],[D(11,27,9,30),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'larkspur',name:'Larkspur Links',town:'Pittsboro, NC',slug:'larkspur-links',
+  owner:{name:'Tom Abernathy',first:'Tom',email:'tom@larkspurlinks.example',phone:'(919) 555-0164',lastLogin:null},
+  started:D(12,3,10,42),agree:null,pages:{basics:null,rates:null,cancel:null,look:null,extras:null},
+  stripe:{state:'none',at:null},app:false,readyAt:null,live:null,launch:'2026-12-18',
+  links:[lk(D(12,3,10,42))],staff:[],rem:{count:0,last:null,paused:null},last:null,
+  from:{src:'Inbound form',yes:D(12,3),calls:1},notes:[{at:D(12,3),text:'Said yes on this morning’s call. Tom will do setup himself this weekend.'}],
+  log:[[D(12,3,10,42),'Course created from the inquiry. Setup link sent by Cam']]},
+ {id:'blackcreek',name:'Black Creek Golf Club',town:'Wilson, NC',slug:'black-creek-golf-club',
+  owner:{name:'Nia Okafor',first:'Nia',email:'nia@blackcreekgolf.example',phone:'(252) 555-0186',lastLogin:D(12,2,8,15)},
+  started:D(11,16,13,0),agree:D(11,16,18,20),pages:{basics:D(11,17),rates:D(11,20),cancel:D(11,20),look:D(11,24),extras:D(11,24)},
+  stripe:{state:'active',at:D(11,27,10,0)},ratesNote:'2 schedules · from $30',cancelNote:'Free until 24 hours before the round',app:true,
+  readyAt:D(11,29,17,40),live:{at:D(12,1,9,5),by:'Cam'},launch:'2026-12-01',
+  links:[lk(D(11,16,13,0),{openedAt:D(11,16,18,2),usedAt:D(11,16,18,9)})],staff:[],
+  rem:{count:2,last:D(11,23),paused:null},last:{at:D(12,1,9,5),what:'Set live by Cam'},
+  from:{src:'Outreach',yes:D(11,15),calls:2},notes:[],
+  log:[[D(12,1,9,5),'Set live by Cam. Nia was emailed'],[D(11,29,17,40),'Nia pressed We’re ready to go live'],[D(11,27,10,0),'Stripe connected: can take payments'],[D(11,24),'Finished Set up your course'],[D(11,23),'Reminder 2 sent (automatic)'],[D(11,19),'Reminder 1 sent (automatic)'],[D(11,16,18,20),'Signed the agreements'],[D(11,16,18,9),'Used the setup link and set a password'],[D(11,16,13,0),'Course created from the inquiry. Setup link sent by Cam']]}
+];
+INQ={name:'Tall Pines Golf Club',town:'Sanford',state:'NC',facts:'18 holes · takes bookings by phone today',
+  contact:{name:'Glenn Mabry',role:'Owner',email:'glenn@tallpinesgolf.example',phone:'(919) 555-0153'},
+  hist:[[D(12,2,13,0),'Call, 30 min. Said yes. Wants to be live before Christmas'],[D(11,24),'Replied to email 2 and booked a call'],[D(11,20),'Email 2 sent'],[D(11,13),'Email 1 sent'],[D(11,12),'Added as a target']],
+  note:'Glenn runs the pro shop himself. Two seasonal staff. No memberships.',courseId:null};
+}
+seed();
+const byId=id=>COURSES.find(c=>c.id===id);
+
+/* ───────── what the page works out (all from data the product has or could derive; see the hand-off notes) ───────── */
+const pagesDone=c=>PAGES.filter(p=>c.pages[p[0]]).length;
+const stepDone=(c,i)=>i===0?!!c.agree:i===1?pagesDone(c)===5:i===2?c.stripe.state==='active':i===6?!!c.live:false;
+const later=i=>i>2&&i<6;                                             // steps 4 to 6 wait for counter mode
+const curStep=c=>{if(c.live)return -1;for(const i of [0,1,2])if(!stepDone(c,i))return i;return 6};
+const checks=c=>[                                                    // the four Set live needs
+  {label:'Agreements signed',ok:!!c.agree,detail:c.agree?'Signed by '+c.owner.name+' · '+day(c.agree):'Not signed'},
+  {label:'Stripe connected',ok:c.stripe.state==='active',detail:{active:'Can take payments',review:'Stripe is still reviewing',started:'Opened, not finished',none:'Not started'}[c.stripe.state]},
+  {label:'Rates and tee times set',ok:!!c.pages.rates,detail:c.pages.rates?c.ratesNote:'Not set'},
+  {label:'Cancellation policy set',ok:!!c.pages.cancel,detail:c.pages.cancel?c.cancelNote:'Not set'}];   // policy words come from describePolicy()
+const blocking=c=>checks(c).filter(x=>!x.ok);
+const ownerLinks=c=>c.links.filter(l=>l.role==='owner');             // newest first
+const lstate=l=>l.usedAt?'used':l.revokedAt?'revoked':l.expiresAt<=NOW?'expired':l.openedAt?'opened':'sent';
+const everUsed=c=>ownerLinks(c).some(l=>l.usedAt);
+const working=c=>{const l=ownerLinks(c)[0];return l&&['sent','opened'].includes(lstate(l))?l:null};
+const dead=c=>!c.live&&!everUsed(c)&&!working(c);                    // the owner has no way in
+const idleFrom=c=>c.last?c.last.at:(ownerLinks(c)[0]||{sentAt:c.started}).sentAt;
+const idle=c=>daysAgo(idleFrom(c));
+const group=c=>c.live?'live':c.readyAt?'ready':(dead(c)||idle(c)>=IDLE_DAYS)?'stuck':'progress';
+const waitingOn=c=>c.live?null:c.readyAt?'you':(curStep(c)===2&&c.stripe.state==='review')?'Stripe':c.owner.first;
+const nextAuto=c=>c.rem.count<3?plus(sod(c.started),[3,7,14][c.rem.count]):plus(sod(c.rem.last),7);   // day 3, 7, 14, then weekly
+function remindBlock(c){
+  if(c.live)return 'Stopped when the course went live.';
+  if(c.readyAt)return 'Nothing left for '+c.owner.first+' to do.';
+  if(waitingOn(c)==='Stripe')return 'Nothing for '+c.owner.first+' to do while Stripe reviews.';
+  if(c.rem.last&&NOW-c.rem.last<864e5){const n=plus(c.rem.last,1);return 'Reminder sent '+on(c.rem.last)+'. Another can go after '+day(n)+', '+time(n)+'.'}
+  return null}
+function linkWord(l,short){const s=lstate(l);
+  return s==='used'?['ok','Used '+day(l.usedAt)]:s==='opened'?['ok','Opened '+on(l.openedAt)]:s==='sent'?['warn','Not opened']
+    :s==='expired'?['bad','Expired '+day(l.expiresAt)+(l.openedAt||short?'':', never opened')]
+    :[l.why==='replaced'?'':'bad','Turned off '+on(l.revokedAt)+(l.why==='replaced'?' (replaced)':'')]}
+const launchTone=c=>{if(!c.launch||c.live)return '';const d=new Date(c.launch+'T12:00:00'),n=-daysAgo(d);return n<0?'bad':n<=7?'warn':''};
+const launchDay=c=>c.launch?day(new Date(c.launch+'T12:00:00')):'Not set';
+
+/* ───────── small parts ───────── */
+const st=(tone,text,cls)=>`<span class="st ${tone||''} ${cls||''}"><i></i><span>${text}</span></span>`;
+const CHECK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+function strip(c){const cur=curStep(c);
+  return `<span class="strip" role="img" aria-label="${c.live?'Live: all steps done':'On step '+(cur+1)+' of 7: '+STEPS[cur]}">`+STEPS.map((_,i)=>`<i class="${later(i)?'lt':(c.live||stepDone(c,i))?'dn':i===cur?'cu':''}"></i>`).join('')+'</span>'}
+
+/* ───────── 1. the Onboarding list ───────── */
+const GROUPS=[
+ ['ready','Ready to go live','ok','The owner says they’re ready. Check and set live.'],
+ ['stuck','Stuck or idle','bad','No working link, or nothing for '+IDLE_DAYS+' days or more.'],
+ ['progress','In progress','','Moving. Nothing for you to do.'],
+ ['live','Live this week','ok','Leaves this list '+LIVE_LIST_DAYS+' days after going live. Then it’s on Golf courses.']];
+const S={filter:'all',q:'',fopen:false};
+const listed=()=>COURSES.filter(c=>!c.live||daysAgo(c.live.at)<LIVE_LIST_DAYS);
+const sortIn={ready:(a,b)=>a.readyAt-b.readyAt,stuck:(a,b)=>idle(b)-idle(a),progress:(a,b)=>idle(b)-idle(a),live:(a,b)=>b.live.at-a.live.at};
+function lrow(c){
+  const g=group(c),cur=curStep(c),w=waitingOn(c),l=ownerLinks(c)[0],lw=linkWord(l,1),isDead=dead(c);
+  const stepMain=c.live?'Live':'Step '+(cur+1)+' · '+STEPS[cur];
+  const stepSub=c.live?'Since '+day(c.live.at)+' · set live by '+c.live.by:w==='you'?'Waiting on you':cur===1?pagesDone(c)+' of 5 pages · waiting on '+w:'Waiting on '+w;
+  const actMain=c.last?ago(c.last.at):'None yet';
+  const actSub=c.last?c.last.what:'Created '+on(c.started);
+  const actTone=!c.live&&!c.readyAt&&idle(c)>=IDLE_DAYS?'warn w6':'';
+  const ls=lstate(l),lsub=ls==='sent'?'Sent '+on(l.sentAt):ls==='opened'?'Not used yet':ls==='expired'&&!l.openedAt?'Never opened':'Sent '+on(l.sentAt);
+  const rem=c.live?['Stopped',c.rem.count+' sent','']:c.rem.paused?['Paused',c.rem.count?c.rem.count+' sent':'None sent','warn']:c.rem.count?[c.rem.count+' sent','Last '+day(c.rem.last),'']:['None yet','First '+day(nextAuto(c)),''];
+  const act=g==='ready'?`<button class="btn sm" data-a="setlive" data-v="${c.id}">Set live</button>`
+    :g==='stuck'&&isDead?`<button class="lnk" data-a="resend" data-v="${c.id}">Send new link</button>`
+    :g==='stuck'&&!remindBlock(c)?`<button class="lnk" data-a="remind" data-v="${c.id}">Remind now</button>`:'';
+  return `<div class="lrow">
+    <div class="name"><a class="nm" href="#course/${c.id}">${esc(c.name)}</a><small>${esc(c.town)}</small></div>
+    <div class="step cell">${strip(c)}<b>${stepMain}</b><small>${stepSub}</small></div>
+    <div class="meta">
+      <div class="cell"><span class="k">Last activity</span><b class="${actTone}">${actMain}</b><small>${actSub}</small></div>
+      <div class="cell"><span class="k">Link</span>${st(lw[0],lw[1])}<small>${lsub}</small></div>
+      <div class="cell"><span class="k">Reminders</span><b class="${rem[2]}">${rem[0]}</b><small>${rem[1]}</small></div>
+      <div class="cell launch"><span class="k">Launch</span><b class="num ${launchTone(c)}" title="The day the course expects to go live. Red once it has passed, amber within 7 days">${launchDay(c)}</b></div>
+    </div>
+    <div class="act">${act}</div>
+  </div>`}
+function listBody(){
+  const q=S.q.trim().toLowerCase();
+  const rows=listed().filter(c=>!q||[c.name,c.town,c.owner.name].some(x=>x.toLowerCase().includes(q)));
+  const out=GROUPS.filter(g=>S.filter==='all'||S.filter===g[0]).map(g=>{
+    const r=rows.filter(c=>group(c)===g[0]).sort(sortIn[g[0]]);
+    if(!r.length)return '';
+    return `<section class="glass grp" aria-label="${g[1]}"><div class="gh">${st(g[2],'<b>'+g[1]+'</b>')}<span class="n num">${r.length}</span><span class="hint">${g[3]}</span></div>${r.map(lrow).join('')}</section>`}).join('');
+  return out||'<section class="glass grp"><p class="empty">Nothing matches.</p></section>'}
+function vList(){
+  const all=listed(),n=k=>all.filter(c=>group(c)===k).length;
+  const fl=[['all','Everything',all.length]].concat(GROUPS.map(g=>[g[0],g[1],n(g[0])]));
+  const cur=fl.find(f=>f[0]===S.filter);
+  return `<div class="head"><h1 class="pt">Onboarding</h1>
+    <div class="tools">
+      <label class="glass find"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Find a course or owner</span><input type="search" id="q" value="${esc(S.q)}"></label>
+      <button class="glass fbtn" data-a="ftoggle" aria-haspopup="true" aria-expanded="${S.fopen}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>${S.filter==='all'?'Filter':'Filter: '+cur[1]}</button>
+      ${S.fopen?`<div class="glass fmenu" role="group" aria-label="Show">${fl.map(f=>`<button data-a="filter" data-v="${f[0]}" aria-pressed="${S.filter===f[0]}"><span>${f[1]}</span><b class="num">${f[2]}</b></button>`).join('')}</div>`:''}
+      <button class="ib" data-a="create" data-v="blank" aria-label="Add a course without an inquiry" title="Add a course without an inquiry"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div></div>
+  <div class="lhd" aria-hidden="true"><span>Course</span><span>Step</span><span>Last activity</span><span>Setup link</span><span>Reminders</span><span>Launch</span><span></span></div>
+  <div id="lbody" style="display:flex;flex-direction:column;gap:16px">${listBody()}</div>
+  <p class="lfoot"><span class="lg"><span class="strip"><i class="dn"></i></span>Done</span><span class="lg"><span class="strip"><i class="cu"></i></span>On this step</span><span class="lg"><span class="strip"><i></i></span>To do</span><span class="lg"><span class="strip"><i class="lt"></i></span>Can wait (counter mode)</span>
+    <span style="margin-left:auto">A course arrives here when its inquiry says yes. <button class="lnk" data-a="go" data-v="inquiry">Open Inquiries ›</button></span></p>`}
+
+/* ───────── 2. one course ───────── */
+function nextPanel(c){
+  const g=group(c),o=c.owner.first,cur=curStep(c),w=waitingOn(c);let tone='',b,p,ax='';
+  if(c.live){tone='ok';b='Live since '+day(c.live.at)+'.';
+    p='Set live by '+c.live.by+' at '+time(c.live.at)+', after '+o+' said they were ready on '+day(c.readyAt)+'. It leaves Onboarding on '+day(plus(c.live.at,LIVE_LIST_DAYS))+'.';
+    ax=`<button class="lnk" data-a="say" data-v="Opens ${esc(c.name)} on Golf courses.">Course page ›</button>`}
+  else if(c.readyAt){const bl=blocking(c);
+    if(bl.length){tone='bad';b=o+' asked to go live, but something is blocking.';p=bl.map(x=>x.label).join(', ')+'.'}
+    else{tone='ok';b=o+' says they’re ready to go live.';p='Asked '+onAt(c.readyAt)+'. Nothing is blocking. Counters, PINs and devices can wait.';ax=`<button class="btn" data-a="setlive" data-v="${c.id}">Set live</button>`}}
+  else if(dead(c)){const l=ownerLinks(c)[0],s=lstate(l);tone='bad';
+    b=o+' can’t get in. '+(s==='expired'?'The setup link expired '+day(l.expiresAt)+(l.openedAt?'.':' and was never opened.'):'The setup link was turned off '+on(l.revokedAt)+'.');
+    p=c.rem.paused?'Automatic reminders are paused, so no new link has gone out.':'Send a new link to get them started.';
+    ax=`<button class="btn" data-a="resend" data-v="${c.id}">Send a new link</button><a class="lnk" href="tel:${c.owner.phone.replace(/\D/g,'')}">Call ${c.owner.phone}</a>`}
+  else if(g==='stuck'){tone='warn';b='Nothing from '+o+' for '+idle(c)+' days.';
+    p='They’re on step '+(cur+1)+', '+STEPS[cur]+'. Last activity, '+day(c.last.at)+': '+c.last.what+'. '+(c.rem.count?c.rem.count+' reminder'+(c.rem.count>1?'s':'')+' sent, the last on '+day(c.rem.last)+'.':'No reminders sent yet.');
+    ax=(remindBlock(c)?'':`<button class="btn" data-a="remind" data-v="${c.id}">Remind now</button>`)+`<a class="lnk" href="tel:${c.owner.phone.replace(/\D/g,'')}">Call ${c.owner.phone}</a>`}
+  else if(w==='Stripe'){tone='warn';b='Waiting on Stripe.';p='Stripe is reviewing the details '+o+' sent on '+day(c.stripe.at)+'. Nothing for you or '+o+' to do.'}
+  else if(!c.last){const l=ownerLinks(c)[0];b='Setup link sent '+onAt(l.sentAt)+'. Not opened yet.';p=c.rem.paused?'Automatic reminders are paused.':'The first automatic reminder goes '+day(nextAuto(c))+'. Nothing for you to do.'}
+  else if(cur===6){tone='warn';b='Nothing is blocking. Waiting on '+o+' to press We’re ready to go live.';p='Last activity, '+ago(c.last.at).toLowerCase()+': '+c.last.what+'.'}
+  else{b='Moving. Nothing for you to do.';p=o+' is on step '+(cur+1)+', '+STEPS[cur]+'. Last activity, '+ago(c.last.at).toLowerCase()+': '+c.last.what+'.'}
+  return `<section class="glass nextp" aria-label="What’s next"><div class="tx"><span class="dotl ${tone}" aria-hidden="true"></span><b>${b}</b><p>${p}</p></div>${ax?`<div class="ax">${ax}</div>`:''}</section>`}
+
+function cardSetup(c){
+  const cur=curStep(c),o=c.owner.first,w=waitingOn(c),bl=blocking(c);
+  const wait=i=>cur===i&&w?` · <span class="warn w6">waiting on ${w}</span>`:'';
+  const DONE=d=>st('ok','Done'+(d?' · '+day(d):'')),BLOCK=st('bad','Blocking'),CANWAIT=st('','Can wait');
+  const num=(i,done)=>`<span class="sn ${done?'dn':later(i)?'lt':i===cur?'cu':''}">${done?CHECK:i+1}</span>`;
+  const srow=(i,done,note,right)=>`<div class="row srow${i===cur?' cur':''}">${num(i,done)}<span><span class="rl">${STEPS[i]}</span>${note?`<span class="rn">${note}</span>`:''}</span><span class="rv">${right}</span></div>`;
+  const pd=pagesDone(c),lastPage=PAGES.map(p=>c.pages[p[0]]).filter(Boolean).sort((a,b)=>b-a)[0];
+  const stripeNote={none:'Stripe not started',started:'Opened Stripe, didn’t finish',review:'Stripe is reviewing their details, sent '+(c.stripe.at?day(c.stripe.at):''),active:'Can take payments'}[c.stripe.state];
+  let h=srow(0,!!c.agree,c.agree?'Signed by '+esc(c.owner.name):'Not signed'+wait(0),c.agree?DONE(c.agree):BLOCK);
+  h+=srow(1,pd===5,(pd===5?'All 5 pages':pd+' of 5 pages')+wait(1),pd===5?DONE(lastPage):(c.pages.rates&&c.pages.cancel)?CANWAIT:BLOCK);
+  if(pd<5)h+=PAGES.map(p=>`<div class="row prow"><span class="rl">${p[1]}</span><span class="rv">${c.pages[p[0]]?DONE(c.pages[p[0]]):p[2]?BLOCK:CANWAIT}</span></div>`).join('');
+  h+=srow(2,c.stripe.state==='active',stripeNote+wait(2),c.stripe.state==='active'?DONE(c.stripe.at):BLOCK);
+  for(const i of [3,4,5])h+=srow(i,false,'Comes with counter mode',CANWAIT);
+  h+=c.live?srow(6,true,'Set live by '+c.live.by,st('ok','Live · '+day(c.live.at)))
+    :c.readyAt&&!bl.length?srow(6,false,o+' pressed We’re ready to go live · '+onAt(c.readyAt),st('ok','Ready'))
+    :c.readyAt?srow(6,false,o+' asked '+on(c.readyAt)+', but '+bl.length+' blocking',st('bad','Blocked'))
+    :!bl.length?srow(6,false,'Nothing blocking'+wait(6)+' to press We’re ready to go live',st('warn','Waiting on '+o))
+    :srow(6,false,'Opens for '+o+' when nothing is blocking',st('','Not yet'));
+  const sum=c.live?st('ok','Live'):`<span>On step ${cur+1} of 7</span>`+(bl.length?st('bad',bl.length+' blocking'):st('ok','Nothing blocking'));
+  return `<section class="glass card o1" aria-label="Setup"><div class="chd"><h2 class="ch">Setup</h2><span class="sum">${strip(c)}${sum}</span></div>${h}</section>`}
+
+function cardLink(c){
+  const ls=ownerLinks(c),l=ls[0],lw=linkWord(l),used=everUsed(c),w=working(c),o=c.owner.first;
+  const rows=ls.map(x=>{const xw=linkWord(x);return `<div class="row"><span><span class="rl">Sent ${day(x.sentAt)}, ${time(x.sentAt)}</span><span class="rn">${x.via==='reminder'?'With a reminder · by ':'By '}${x.by}${['sent','opened'].includes(lstate(x))?' · works until '+day(x.expiresAt):''}${x.openedAt&&lstate(x)!=='opened'?' · opened '+day(x.openedAt):''}</span></span><span class="rv">${st(xw[0],xw[1],'wrap')}</span></div>`}).join('');
+  const staff=c.staff.map((s,i)=>`<div class="row"><span><span class="rl">${esc(s.name)} · ${s.role}</span><span class="rn">${esc(s.email)} · sent ${s.by?'by '+s.by:'by the owner'} ${on(s.sent)}</span></span><span class="rv" style="display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap">${st('warn','Not opened')}<button class="lnk" data-a="resendstaff" data-v="${c.id}:${i}">Resend</button></span></div>`).join('');
+  const foot=used?`<span class="note">${o} set a password on ${day(ls.find(x=>x.usedAt).usedAt)} and signs in at greenreserve.app now. No link needed.</span>`
+    :w?`<button class="ghost" data-a="resend" data-v="${c.id}">Resend</button><button class="lnk red" data-a="revoke" data-v="${c.id}">Revoke</button><span class="note">Resending turns off this link and sends a new one.</span>`
+    :`<button class="ghost" data-a="resend" data-v="${c.id}">Send a new link</button><span class="note">No working link. ${o} can’t start until a new one goes out.</span>`;
+  return `<section class="glass card o2" aria-label="Setup link"><div class="chd"><h2 class="ch">Setup link</h2><span class="sum">${used?st('ok','Signs in with a password'):w?st(w.openedAt?'ok':'warn','Works until '+day(w.expiresAt)):st('bad','No working link')}</span></div>
+    <p class="to">To ${esc(c.owner.name)} · ${esc(c.owner.email)}</p>${rows}${staff}<div class="cfoot">${foot}</div></section>`}
+
+function cardRem(c){
+  const blk=remindBlock(c),o=c.owner.first,cur=curStep(c),stopped=c.live||c.readyAt,held=!stopped&&waitingOn(c)==='Stripe';
+  const auto=stopped?st('','Stopped'):c.rem.paused?st('warn','Paused '+on(c.rem.paused.at)+' by '+c.rem.paused.by):st('ok','On');
+  const next=stopped||c.rem.paused?'None':held?'Held while Stripe reviews':day(nextAuto(c));
+  const note=blk||(everUsed(c)?'Emails '+o+' the step they’re on: '+STEPS[cur]+'.':o+' hasn’t used a link yet, so the reminder carries a fresh one and the old link stops working.');
+  return `<section class="glass card o3" aria-label="Reminders"><div class="chd"><h2 class="ch">Reminders</h2><span class="sum">${c.rem.count} sent</span></div>
+    <div class="row"><span><span class="rl">Automatic reminders</span><span class="rn">Day 3, 7 and 14, then weekly, until live</span></span><span class="rv" style="display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap">${auto}${stopped?'':`<button class="lnk" data-a="pause" data-v="${c.id}">${c.rem.paused?'Turn back on':'Pause'}</button>`}</span></div>
+    <div class="row"><span class="rl">Last reminder</span><span class="rv num">${c.rem.last?day(c.rem.last):'None yet'}</span></div>
+    <div class="row"><span class="rl">Next automatic</span><span class="rv num">${next}</span></div>
+    <div class="cfoot"><button class="ghost" data-a="remind" data-v="${c.id}" ${blk?'disabled':''}>Remind now</button><span class="note">${note}</span></div></section>`}
+
+function cardOwner(c){const o=c.owner,tel=o.phone.replace(/\D/g,'');
+  return `<section class="glass card o4" aria-label="Owner"><div class="chd"><h2 class="ch">Owner</h2></div>
+    <div class="row"><span class="rl">Name</span><span class="rv">${esc(o.name)}</span></div>
+    <div class="row"><span class="rl">Email</span><span class="rv"><a href="mailto:${esc(o.email)}">${esc(o.email)}</a></span></div>
+    <div class="row"><span class="rl">Phone</span><span class="rv num"><a href="tel:${tel}">${o.phone}</a></span></div>
+    <div class="row"><span class="rl">Last signed in</span><span class="rv num">${o.lastLogin?day(o.lastLogin)+', '+time(o.lastLogin):'Never'}</span></div></section>`}
+
+function cardLog(c){
+  return `<section class="glass card log o5" aria-label="Activity"><div class="chd"><h2 class="ch">Activity</h2><span class="sum">${c.last?'Last from '+c.owner.first+': '+ago(c.last.at).toLowerCase():'Nothing from '+c.owner.first+' yet'}</span></div>
+    ${c.log.map(e=>`<div class="row"><span class="num">${day(e[0])}</span><span>${e[1]}</span></div>`).join('')}</section>`}
+
+function cardInq(c){
+  return `<section class="glass card o6" aria-label="From the inquiry"><div class="chd"><h2 class="ch">From the inquiry</h2><span class="sum">Closed</span></div>
+    <div class="row"><span class="rl">Came from</span><span class="rv">${c.from.src}</span></div>
+    <div class="row"><span class="rl">Said yes</span><span class="rv num">${day(c.from.yes)} · ${c.from.calls} call${c.from.calls===1?'':'s'}</span></div>
+    <div class="row"><span><span class="rl">Expected launch</span>${launchTone(c)?`<span class="rn ${launchTone(c)}">${launchTone(c)==='bad'?'Passed':'Within 7 days'}</span>`:''}</span><span class="rv"><input class="in date" type="date" aria-label="Expected launch" value="${c.launch||''}" data-launch="${c.id}"></span></div>
+    <div class="row" style="border-bottom:0"><span class="rl">Notes</span><span class="rv">${c.notes.length||'None'}</span></div>
+    ${c.notes.length?`<div class="nlist">${c.notes.map(n=>`<p>${esc(n.text)}<small>${day(n.at)} · ${n.by||'Cam'}</small></p>`).join('')}</div>`:''}
+    <div class="addn"><input class="in" type="text" aria-label="Add a note" id="note-${c.id}" maxlength="400"><button class="ghost" data-a="note" data-v="${c.id}">Add note</button></div>
+    <div class="cfoot"><span class="note">The inquiry closed when the course was created. Its contact, calls and notes are kept here.</span><button class="lnk" data-a="say" data-v="Opens the closed inquiry, read only.">Inquiry record ›</button></div></section>`}
+
+function vCourse(c){
+  return `<button class="back" data-a="go" data-v="onboarding"><span aria-hidden="true">‹</span> Onboarding</button>
+  <div class="dh"><div><h1 class="pt">${esc(c.name)}</h1><p class="sub">${esc(c.town)} · started ${day(c.started)}${c.live?'':' · day '+(daysAgo(c.started)+1)}</p></div></div>
+  ${nextPanel(c)}
+  <div class="cols"><div class="colL">${cardSetup(c)}${cardLog(c)}</div><div class="colR">${cardLink(c)}${cardRem(c)}${cardOwner(c)}${cardInq(c)}</div></div>
+  <p class="pfoot"><span>Everything for setup is on this page. Rates, policy and the tee sheet are edited by the owner in their setup.</span></p>`}
+
+/* ───────── 3. the inquiry that said yes ───────── */
+function vInquiry(){
+  const q=INQ,k=q.contact,made=q.courseId?byId(q.courseId):null,tel=k.phone.replace(/\D/g,'');
+  const panel=made
+    ?`<section class="glass nextp"><div class="tx"><span class="dotl ok" aria-hidden="true"></span><b>Said yes ${on(made.started)}. ${esc(made.name)} is in Onboarding now.</b><p>This inquiry is closed and left the Outreach list. Its contact, calls and notes show on the course’s onboarding page.</p></div><div class="ax"><button class="btn" data-a="go" data-v="course/${made.id}">Open onboarding ›</button></div></section>`
+    :`<section class="glass nextp"><div class="tx"><span class="dotl warn" aria-hidden="true"></span><b>${k.name.split(' ')[0]} said yes on yesterday’s call.</b><p>One step makes the course, emails ${k.name.split(' ')[0]} the setup link and closes this inquiry.</p></div><div class="ax"><button class="btn" data-a="create" data-v="inq">Create course and send setup link</button></div></section>`;
+  return `<span class="back" style="cursor:default"><span aria-hidden="true">‹</span> Inquiries</span>
+  <div class="dh"><div><h1 class="pt">${esc(q.name)}</h1><p class="sub">${q.town}, ${q.state} · ${q.facts}</p></div><span>${made?st('ok','Closed · said yes'):st('warn','Call done · said yes')}</span></div>
+  ${panel}
+  <div class="cols"><div class="colL">
+    <section class="glass card log o2"><div class="chd"><h2 class="ch">Outreach history</h2></div>
+      ${made?`<div class="row"><span class="num">${day(made.started)}</span><span>Course created and setup link sent by Cam. Inquiry closed</span></div>`:''}
+      ${q.hist.map(e=>`<div class="row"><span class="num">${day(e[0])}</span><span>${e[1]}</span></div>`).join('')}</section></div>
+   <div class="colR">
+    <section class="glass card o1"><div class="chd"><h2 class="ch">Contact</h2><span class="sum">Decides</span></div>
+      <div class="row"><span class="rl">Name</span><span class="rv">${k.name} · ${k.role}</span></div>
+      <div class="row"><span class="rl">Email</span><span class="rv"><a href="mailto:${k.email}">${k.email}</a></span></div>
+      <div class="row"><span class="rl">Phone</span><span class="rv num"><a href="tel:${tel}">${k.phone}</a></span></div></section>
+    <section class="glass card o3"><div class="chd"><h2 class="ch">Notes</h2></div><div class="nlist"><p>${q.note}<small>${day(D(12,2))} · Cam</small></p></div></section></div></div>`}
+
+/* ───────── dialogs ───────── */
+let POP=null,lastFocus=null;
+function openPop(html,after){lastFocus=document.activeElement;POP=true;
+  $('#dlg').innerHTML=`<div id="scrim"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="pop-t">${html}</div></div>`;
+  const f=$('#dlg [data-first]')||$('#dlg button');if(f)f.focus();if(after)after()}
+function closePop(){POP=null;$('#dlg').innerHTML='';if(lastFocus&&document.contains(lastFocus))lastFocus.focus()}
+let toastT;function toast(t){const el=$('#toast');el.textContent=t;clearTimeout(toastT);toastT=setTimeout(()=>{el.textContent=''},4200)}
+
+function dSetLive(c){const ck=checks(c),ok=ck.every(x=>x.ok),o=c.owner.first;
+  const wait=['counters, PINs and devices (counter mode isn’t built yet)'].concat(c.pages.look?[]:['logo']).concat(c.app?[]:[o+'’s phone doesn’t have the app']);
+  openPop(`<h3 id="pop-t">Set ${esc(c.name)} live?</h3>
+   <p>Golfers can book at greenreserve.app/courses/${c.slug} as soon as you confirm.</p>
+   <div class="chk">${ck.map(x=>`<div class="row"><span><span class="rl">${x.label}</span><span class="rn">${x.detail}</span></span><span class="rv">${x.ok?st('ok','Ready'):st('bad','Blocking')}</span></div>`).join('')}</div>
+   <p class="muted" style="font-size:12.5px">Can wait: ${wait.join(' · ')}.</p>
+   ${ok?`<p>${o} gets the email that says they’re live, and the course moves to Golf courses.</p>`:`<p class="err">It can’t go live until every check above is ready.</p>`}
+   <div class="pf"><button class="ghost" data-a="close">Cancel</button><button class="btn" data-a="golive" data-v="${c.id}" ${ok?'data-first':'disabled'}>Set live</button></div>`)}
+function dResend(c){const w=working(c),o=c.owner;
+  openPop(`<h3 id="pop-t">Send ${o.first} a new setup link?</h3>
+   <p>It goes to ${esc(o.email)} and works for ${LINK_DAYS} days.</p>
+   <p>${w?'The link sent '+on(w.sentAt)+' stops working as soon as the new one is sent.':'The old link already doesn’t work.'}</p>
+   <div class="pf"><button class="ghost" data-a="close">Cancel</button><button class="btn" data-a="doresend" data-v="${c.id}" data-first>Send new link</button></div>`)}
+function dRevoke(c){const o=c.owner.first;
+  openPop(`<h3 id="pop-t">Turn off ${o}’s setup link?</h3>
+   <p>${o} won’t be able to open setup until you send a new link. Nothing they’ve saved is lost.</p>
+   <div class="pf"><button class="ghost" data-a="close" data-first>Cancel</button><button class="ghost" style="color:var(--bad);border-color:var(--bad)" data-a="dorevoke" data-v="${c.id}">Revoke link</button></div>`)}
+function dCreate(from){const q=from==='inq'?INQ:null,k=q?q.contact:null,v=x=>x?esc(x):'';
+  openPop(`<h3 id="pop-t">Create course and send setup link</h3>
+   ${q?'':'<p>For a course that came to you directly, with no inquiry.</p>'}
+   <label class="fl">Course name<input class="in" id="f-name" value="${v(q&&q.name)}" maxlength="120" data-first></label>
+   <div class="g2"><label class="fl">Town<input class="in" id="f-town" value="${v(q&&q.town)}" maxlength="80"></label><label class="fl">State<input class="in" id="f-state" value="${v(q&&q.state)}" maxlength="2"></label></div>
+   <label class="fl">Owner name<input class="in" id="f-owner" value="${v(k&&k.name)}" maxlength="120"></label>
+   <label class="fl">Owner email<input class="in" id="f-email" type="email" value="${v(k&&k.email)}" maxlength="200"></label>
+   <ol class="what"><li>The course is created. It is not live.</li><li>The owner gets the setup link by email. It works for ${LINK_DAYS} days.</li><li>${q?'This inquiry closes and the course shows in Onboarding.':'The course shows in Onboarding.'}</li></ol>
+   <p class="err" id="f-err" role="alert" hidden></p>
+   <div class="pf"><button class="ghost" data-a="close">Cancel</button><button class="btn" data-a="docreate" data-v="${from}">Create and send</button></div>`)}
+
+/* ───────── actions ───────── */
+const log=(c,t)=>c.log.unshift([NOW,t]);
+function newLink(c,via){const w=working(c);if(w){w.revokedAt=NOW;w.why='replaced'}
+  c.links.unshift(lk(NOW,via?{via}:{}))}
+const ACT={
+  go:d=>{location.hash=d.v},
+  close:closePop,
+  say:d=>toast(d.v),
+  reset:()=>{seed();S.filter='all';S.q='';closePop();if(location.hash&&location.hash!=='#onboarding')location.hash='onboarding';else render()},
+  ftoggle:()=>{S.fopen=!S.fopen;render()},
+  filter:d=>{S.filter=d.v;S.fopen=false;render()},
+  setlive:d=>dSetLive(byId(d.v)),
+  golive:d=>{const c=byId(d.v);c.live={at:NOW,by:'Cam'};c.last={at:NOW,what:'Set live by Cam'};log(c,'Set live by Cam. '+c.owner.first+' was emailed');closePop();render();toast(c.name+' is live. '+c.owner.first+' has been emailed.')},
+  remind:d=>{const c=byId(d.v);if(remindBlock(c))return;c.rem.count++;c.rem.last=NOW;const fresh=!everUsed(c);if(fresh)newLink(c,'reminder');
+    log(c,'Reminder '+c.rem.count+' sent by Cam'+(fresh?', with a new setup link':''));render();toast('Reminder sent to '+c.owner.email+'.')},
+  resend:d=>dResend(byId(d.v)),
+  doresend:d=>{const c=byId(d.v);newLink(c);log(c,'New setup link sent by Cam. The old one was turned off');closePop();render();toast('New setup link sent to '+c.owner.email+'.')},
+  resendstaff:d=>{const p=d.v.split(':'),c=byId(p[0]),s=c.staff[+p[1]];s.sent=NOW;s.by='Cam';log(c,'New setup link sent to '+s.name+' by Cam');render();toast('New setup link sent to '+s.email+'.')},
+  revoke:d=>dRevoke(byId(d.v)),
+  dorevoke:d=>{const c=byId(d.v),w=working(c);if(w){w.revokedAt=NOW;w.why='revoked'}log(c,'Setup link turned off by Cam');closePop();render();toast('Link turned off. '+c.owner.first+' can’t use it now.')},
+  pause:d=>{const c=byId(d.v);c.rem.paused=c.rem.paused?null:{at:NOW,by:'Cam'};log(c,'Automatic reminders '+(c.rem.paused?'paused':'turned back on')+' by Cam');render();toast(c.rem.paused?'Automatic reminders paused.':'Automatic reminders are back on.')},
+  note:d=>{const c=byId(d.v),el=$('#note-'+c.id),t=el.value.trim();if(!t){el.focus();return}c.notes.unshift({at:NOW,text:t});render();toast('Note added.')},
+  create:d=>dCreate(d.v),
+  docreate:d=>{const g=id=>$('#'+id).value.trim(),name=g('f-name'),town=g('f-town'),state=g('f-state').toUpperCase(),owner=g('f-owner'),email=g('f-email').toLowerCase(),err=$('#f-err');
+    const bad=!name||!town||!state||!owner||!email?'Course name, town, state, owner name and owner email are all needed.':!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?'That email doesn’t look right.':COURSES.some(c=>c.owner.email===email)?'An owner with this email already has a course.':'';
+    if(bad){err.textContent=bad;err.hidden=false;return}
+    const id='c'+Date.now().toString(36),inq=d.v==='inq';
+    COURSES.push({id,name,town:town+', '+state,slug:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),
+      owner:{name:owner,first:owner.split(/\s+/)[0],email,phone:inq?INQ.contact.phone:'Not on file',lastLogin:null},
+      started:NOW,agree:null,pages:{basics:null,rates:null,cancel:null,look:null,extras:null},stripe:{state:'none',at:null},app:false,readyAt:null,live:null,launch:null,
+      links:[lk(NOW)],staff:[],rem:{count:0,last:null,paused:null},last:null,
+      from:{src:inq?'Outreach':'Added by hand',yes:inq?D(12,2):NOW,calls:inq?1:0},notes:inq?[{at:D(12,2),text:INQ.note}]:[],
+      log:[[NOW,(inq?'Course created from the inquiry':'Course created by hand')+'. Setup link sent by Cam']]});
+    if(inq)INQ.courseId=id;closePop();location.hash='course/'+id;toast('Course created. Setup link sent to '+email+'.')}
+};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');
+  if(b){if(b.disabled)return;const f=ACT[b.dataset.a];if(f){e.preventDefault();f(b.dataset)}return}
+  if(e.target.id==='scrim'){closePop();return}
+  if(S.fopen&&!e.target.closest('.tools')){S.fopen=false;render()}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(POP)closePop();else if(S.fopen){S.fopen=false;render()}}
+  if(e.key==='Enter'&&e.target.id&&e.target.id.startsWith('note-')){ACT.note({v:e.target.id.slice(5)})}
+  if(e.key==='Tab'&&POP){const f=[...document.querySelectorAll('#dlg button:not([disabled]),#dlg input')];if(!f.length)return;const a=f[0],z=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;$('#lbody').innerHTML=listBody()}});
+document.addEventListener('change',e=>{const id=e.target.dataset&&e.target.dataset.launch;if(id){byId(id).launch=e.target.value||null;render();toast(e.target.value?'Launch date saved.':'Launch date cleared.')}});
+
+/* ───────── frame and routing ───────── */
+function route(){const h=location.hash.replace(/^#/,'');
+  if(h==='inquiry')return {v:'inquiry'};
+  if(h.startsWith('course/')){const c=byId(h.slice(7));if(c)return {v:'course',c}}
+  return {v:'list'}}
+function render(){
+  const r=route(),needs=listed().filter(c=>['ready','stuck'].includes(group(c))).length,inOnb=r.v!=='inquiry';
+  const m=(v,t,on)=>`<button data-a="go" data-v="${v}" aria-pressed="${on}">${t}</button>`;
+  $('#mock').innerHTML=`<b>Mockup</b><span>Example courses. Today is Thu, Dec 3.</span><span class="mseg">${m('inquiry','An inquiry says yes',r.v==='inquiry')}${m('onboarding','Onboarding list',r.v==='list')}${m('course/'+(r.v==='course'?r.c.id:'wrenfield'),'One course',r.v==='course')}</span><button class="mlink" data-a="reset">Reset the examples</button>`;
+  const nv=(t,cur,go,cnt)=>go?`<button class="nav" data-a="go" data-v="${go}"${cur?' aria-current="page"':''}><span>${t}</span>${cnt?`<span class="cnt num" title="${cnt} need you">${cnt}</span>`:''}</button>`:`<span class="nav">${t}</span>`;
+  $('#rail').innerHTML=`<div class="rg"><div class="rgl">Workspace</div>${nv('Overview')}${nv('Golf courses')}${nv('Inquiries',!inOnb,'inquiry')}${nv('Onboarding',inOnb,'onboarding',needs)}${nv('Bookings')}${nv('Golfers')}</div>
+   <div class="rg"><div class="rgl">Financials</div>${nv('Revenue')}${nv('Expenses')}${nv('Financial analytics')}</div>
+   <div class="rg"><div class="rgl">Management</div>${nv('Business analytics')}${nv('Course support')}${nv('Platform activity')}${nv('Settings')}</div>`;
+  $('#tabbar').innerHTML=`<span>Overview</span><span>Courses</span><button data-a="go" data-v="inquiry"${!inOnb?' aria-current="page"':''}>Inquiries</button><button data-a="go" data-v="onboarding"${inOnb?' aria-current="page"':''}>Onboarding</button>`;
+  $('#main').innerHTML=r.v==='inquiry'?vInquiry():r.v==='course'?vCourse(r.c):vList();
+  document.title=(r.v==='course'?r.c.name+' · Onboarding':r.v==='inquiry'?INQ.name+' · Inquiries':'Onboarding')+' · GreenReserve admin (mockup)';
+}
+window.addEventListener('hashchange',()=>{S.fopen=false;render();window.scrollTo(0,0)});
+render();
+})();
+</script>
+</body></html>
