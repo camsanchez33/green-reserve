@@ -84,7 +84,8 @@ const assigns = walk('src').filter(f => f !== join('src', 'lib', 'onboarding-swi
   return /setupV2Switch\s*(\.\s*isOn|\[[^\]]*\])\s*=(?!=)/.test(src) || /Object\.(assign|defineProperty)\(\s*setupV2Switch/.test(src) || /SETUP_V2_ON\s*=\s*true/.test(src);
 });
 ok('nothing in src (outside the switch file) assigns setupV2Switch or sets SETUP_V2_ON', assigns.length === 0, assigns);
-ok('…and the switch is one plain constant (on since Cam 2026-12-03)', /export const SETUP_V2_ON = (true|false);/.test(readFileSync('src/lib/onboarding-switch.ts', 'utf8')));
+const sw = readFileSync('src/lib/onboarding-switch.ts', 'utf8');
+ok('…and the switch is one plain constant read by setupV2Switch (on since Cam 2026-12-03)', /export const SETUP_V2_ON = (true|false);/.test(sw) && sw.includes('{ isOn: () => SETUP_V2_ON }'));
 
 if (failed) { console.error(`setup-link: ${failed} failed`); process.exit(1); }
 console.log('setup-link: all passed');

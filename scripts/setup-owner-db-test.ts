@@ -108,6 +108,7 @@ async function cleanup() {
   // ---------- 1. Switch off ----------
   const tok0 = tokOf((await issueSetupLinkV2(course.id, { operatorId: owner.id })).url);
   jar = {};
+  setupV2Switch.isOn = () => false;
   const offs = [await open({ token: tok0 }), await use({ token: tok0, password: PW }), await sGet(), await sPost({ action: 'go_live' })];
   ok('switch off: open, use, GET and POST setup all 404 (no session needed to see it)', offs.every(r => r.status === 404), offs.map(r => r.status));
   await asOwner();
