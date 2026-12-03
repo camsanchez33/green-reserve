@@ -45,6 +45,8 @@ export type FrameView = {
   runsEvents: boolean | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
+  /** The owner pressed We're ready to go live and admin has not set the course live yet. */
+  waitingForApproval: boolean;
 };
 
 export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(s => s.key === step)?.state ?? 'todo';
@@ -88,5 +90,7 @@ export async function continuePage(id: FramePageId, deps: {
   return continueAction(id) ? deps.markDone(id) : null;
 }
 
-/** Only the owner presses Go live; a manager sees the checklist and no button. */
-export const showGoLiveButton = (isOwner: boolean, live: boolean) => isOwner && !live;
+/** Only the owner presses We're ready to go live (Cam 2026-12-03: GreenReserve then sets the course live); a
+ *  manager sees the checklist and no button, and nobody sees it once it was pressed or the course is live. */
+export const showGoLiveButton = (isOwner: boolean, live: boolean, waiting = false) => isOwner && !live && !waiting;
+export const READY_LABEL = 'We’re ready to go live';

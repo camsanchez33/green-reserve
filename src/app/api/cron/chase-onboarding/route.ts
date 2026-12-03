@@ -53,12 +53,13 @@ function isDue(events: Awaited<ReturnType<typeof getCourseTimeline>>, createdAt:
   return { due: true, nextThreshold };
 }
 
-type V2Setup = { startedAt: Date; reminderCount: number; lastReminderAt: Date | null };
+type V2Setup = { startedAt: Date; reminderCount: number; lastReminderAt: Date | null; readyAt: Date | null };
 
-/** One v2 course: never live, linked to an inquiry, not paused, due by the cadence, not reminded in the last 24
- *  hours, then the shared reminder. */
+/** One v2 course: never live, not waiting on GreenReserve (the owner pressed We're ready to go live), linked to an
+ *  inquiry, not paused, due by the cadence, not reminded in the last 24 hours, then the shared reminder. */
 async function chaseV2(courseId: string, setup: V2Setup, firstWentLiveAt: Date | null, now: Date): Promise<{ courseId: string; sent: boolean; reason: string }> {
   if (firstWentLiveAt) return { courseId, sent: false, reason: 'was live' };
+  if (setup.readyAt) return { courseId, sent: false, reason: 'ready to go live' };
   const events = await getCourseTimeline(courseId);
   if (!events) return { courseId, sent: false, reason: 'no linked inquiry' };
   if (isRemindersPaused(events)) return { courseId, sent: false, reason: 'paused' };
@@ -87,7 +88,7 @@ export const GET = cronRoute('chase-onboarding', async (req: NextRequest) => {
     include: {
       operator: { select: { name: true, email: true, emailVerified: true } },
       schedules: { select: { id: true }, take: 1 },
-      setup: { select: { startedAt: true, reminderCount: true, lastReminderAt: true } },
+      setup: { select: { startedAt: true, reminderCount: true, lastReminderAt: true, readyAt: true } },
     },
   });
 

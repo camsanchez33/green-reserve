@@ -107,16 +107,20 @@ export type OwnerSetupView = {
   runsEvents: boolean | null;
   /** The page each Go live row's Fix opens, keyed by the row. */
   fix: Record<GoLiveRowKey, FixTarget>;
-  /** Only the owner presses Go live (a manager sees the checklist), and only for the first go-live of a course
-   *  that is not archived (goLive's own owner refusals). */
+  /** Only the owner presses We're ready to go live (a manager sees the checklist), only for the first go-live of
+   *  a course that is not archived (askToGoLive's own refusals), and only until they have pressed it. */
   canPressGoLive: boolean;
+  /** The owner pressed We're ready to go live and admin has not set the course live yet (Cam 2026-12-03). */
+  waitingForApproval: boolean;
+  /** When the owner pressed it (ISO), or null. */
+  readyAt: string | null;
 };
 
 /** The owner's frame's state for one course, or null when it is not a v2 course (no CourseSetup row). */
 export async function ownerSetupView(courseId: string, opts: { isOwner: boolean }): Promise<OwnerSetupView | null> {
   const [course, setup] = await Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, firstWentLiveAt: true, archivedAt: true } }),
-    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true } }),
+    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true, readyAt: true } }),
   ]);
   if (!course || !setup) return null;
   const stripeStarted = await stripeStartedFor(course);
@@ -132,7 +136,9 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     hasMemberships: setup.hasMemberships,
     runsEvents: setup.runsEvents,
     fix: FIX_PAGE,
-    // goLive's owner refusals: an archived course, or one live before, is set live again only by admin.
-    canPressGoLive: opts.isOwner && facts.progress.canGoLive && !course.firstWentLiveAt && !course.archivedAt,
+    // askToGoLive's refusals: an archived course, or one live before, is set live again only by admin.
+    canPressGoLive: opts.isOwner && facts.progress.canGoLive && !course.firstWentLiveAt && !course.archivedAt && !setup.readyAt,
+    waitingForApproval: !!setup.readyAt && !facts.live,
+    readyAt: setup.readyAt?.toISOString() ?? null,
   };
 }

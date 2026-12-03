@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, type ResolvedSession } from '@/lib/session';
 import { setupV2Switch } from '@/lib/onboarding-switch';
-import { goLive, type GoLiveRefusal } from '@/lib/course-golive';
+import { askToGoLive, type GoLiveRefusal } from '@/lib/course-golive';
 import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SELECT, COMES_WITH_COUNTER_MODE, type SetupPageNow } from '@/lib/setup-owner';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 3: the owner's setup API, read
@@ -14,7 +14,8 @@ import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SE
 // no CourseSetup row (not a v2 course) answers 404.
 //
 // GET   the frame's state (lib/setup-owner ownerSetupView): progress from real facts, per page done, the two
-//       switches, the page each Go live row's Fix opens, and whether this login may press Go live.
+//       switches, the page each Go live row's Fix opens, whether this login may press We're ready to go live,
+//       and whether the owner already has (waitingForApproval).
 // POST { action }:
 //   page_done { page }  stamps <page>DoneAt when pageDataMissing allows it: basics, rates and extras need their
 //                       data saved. cancel needs a whole stored policy and records that the owner reviewed and
@@ -23,10 +24,11 @@ import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SE
 //                       works there; "Logo added" reads the real logo). rates also needs 'schedule.edit'.
 //                       counters, tabs, pins, devices: 409 for now.
 //   extras { hasMemberships, runsEvents }  saves both answers (booleans) and stamps extrasDoneAt.
-//   go_live             the owner only (a manager gets 403): goLive(courseId, { kind: 'owner' }). goLive sends the
-//                       email and the admin alert; this route sends nothing.
+//   ready               the owner only (a manager gets 403): askToGoLive(). The owner never sets the course live
+//                       (Cam 2026-12-03: admin approves first); it stamps CourseSetup.readyAt once and tells admin@,
+//                       and admin's Set live is the approval. This route sends nothing of its own.
 // Every write is recorded as a CourseSettingChange row (field 'setup.<page>Done', 'setup.hasMemberships',
-// 'setup.runsEvents'), as the neighbouring settings routes record theirs; go_live's row is goLive's own.
+// 'setup.runsEvents'), as the neighbouring settings routes record theirs; ready's row is askToGoLive's own.
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +66,7 @@ export async function GET() {
   return view(g.session);
 }
 
-/** goLive's refusal in the owner's words; `fix` is where the frame sends them. */
+/** askToGoLive's refusal in the owner's words; `fix` is where the frame sends them. */
 function goLiveAnswer(r: GoLiveRefusal): NextResponse {
   switch (r.missing) {
     case 'stripe': return NextResponse.json({ error: 'Connect Stripe before you go live.', missing: r.missing, fix: 'paid' }, { status: r.status });
@@ -133,10 +135,10 @@ export async function POST(req: NextRequest) {
     return view(session);
   }
 
-  if (action === 'go_live') {
-    if (session.isStaff || !session.operatorId) return OWNER_ONLY('set the course live');
+  if (action === 'ready') {
+    if (session.isStaff || !session.operatorId) return OWNER_ONLY('tell GreenReserve the course is ready to go live');
     const actor = await actorOf(session);
-    const r = await goLive(courseId, { kind: 'owner', operatorId: session.operatorId, name: actor.name });
+    const r = await askToGoLive(courseId, { operatorId: session.operatorId, name: actor.name });
     if (!r.ok) return goLiveAnswer(r);
     return view(session);
   }

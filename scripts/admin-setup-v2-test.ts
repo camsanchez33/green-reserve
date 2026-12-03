@@ -6,7 +6,7 @@ import { readFileSync } from 'fs';
 import { setupV2Progress, type SetupFields } from '../src/lib/setup-steps';
 import {
   loadSetupV2, setupV2On, canCreateFrom, createBody, createOutcome, setupSummary, stepRows, waitingOn, reminderBlocked,
-  linkRows, daysSince, loadSetupList, indexWaiting, SETUP_FROM_STATUSES, INBOUND_SOURCES, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
+  linkRows, daysSince, loadSetupList, indexWaiting, indexSetup, isReadyToGoLive, SETUP_FROM_STATUSES, INBOUND_SOURCES, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
 } from '../src/app/admin/setup-v2';
 
 let failed = 0;
@@ -123,6 +123,18 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   check('list: GET ?list=1, { courses } (lib/setup-index rows)', listed === `${SETUP_API}?list=1` && got?.length === 1 && got[0].courseId === 'c1', listed);
   check('list: no courses key → null; 404 / error → null', (await loadSetupList(fake(200, [lr]))) === null && (await loadSetupList(fake(404))) === null && (await loadSetupList(async () => { throw new Error('x'); })) === null);
   check('index "Waiting on" is the API\'s (first name or Stripe), nothing when live', indexWaiting(lr) === 'Dale' && indexWaiting({ ...lr, waitingOn: 'Stripe' }) === 'Stripe' && indexWaiting({ ...lr, waitingOn: 'Owner' }) === 'Owner' && indexWaiting({ ...lr, live: true }) === null && indexWaiting({ ...lr, waitingOn: null }) === null);
+
+  // Go live needs admin approval (Cam 2026-12-03): the owner's We're ready to go live shows as Ready to go live
+  const rs = status({ setup: allCourse, agreementsSigned: true, stripeActive: true });
+  const readyS = { ...rs, setup: { ...rs.setup, readyAt: '2026-12-03T15:00:00Z' } };
+  const liveRow = stepRows(readyS, 'Dale Ruiz').find(r => r.key === 'live')!;
+  check('ready: the Go live row waits on GreenReserve with the day, amber, no reminder', liveRow.word === 'Waiting' && liveRow.tone === 'warn' && liveRow.note === 'Ready to go live since Dec 3' && liveRow.current === false, liveRow);
+  check('ready: the summary says Ready to go live; live wins', setupSummary(readyS) === 'Ready to go live' && setupSummary({ ...readyS, live: true }) === 'Live');
+  check('not ready: the Go live row is as before', stepRows(rs, 'Dale').find(r => r.key === 'live')!.note !== 'Ready to go live since Dec 3');
+  check('index: Ready to go live, Live, else x of 7', indexSetup({ ...lr, readyAt: '2026-12-03T15:00:00Z' }) === 'Ready to go live' && indexSetup({ ...lr, readyAt: '2026-12-03T15:00:00Z', live: true }) === 'Live' && indexSetup(lr) === '2 of 7' && !isReadyToGoLive(lr));
+  check('index page uses indexSetup', idx.includes('<td>{indexSetup(r)}</td>'));
+  const tr = read('src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx');
+  check('tracker: Set live only when ready, not live, Courses area + manager, through the course page\'s toggleActive(true)', tr.includes("st.key === 'live' && !d.live && d.setup.readyAt && canSetLive") && tr.includes("const canSetLive = canAct && admin.areas.includes('courses');") && tr.includes('await toggleActive(true);') && tr.includes('await v2.reload();') && !/fetch\(/.test(tr));
 
   // Design bans in the new files
   const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/CreateCourseButton.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];

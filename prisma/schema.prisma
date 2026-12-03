@@ -2794,6 +2794,8 @@ model CourseSetup {
   devicesDoneAt  DateTime?
   hasMemberships Boolean?
   runsEvents     Boolean?
+  /// The owner pressed We're ready to go live (Cam 2026-12-03: admin approves by setting the course live).
+  readyAt        DateTime?
   lastReminderAt DateTime?
   reminderCount  Int       @default(0)
   createdAt      DateTime  @default(now())
