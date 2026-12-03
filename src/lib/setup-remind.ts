@@ -26,10 +26,13 @@ export type RemindResult =
 /** `sentBy`: the admin who pressed it, or null for the cron. */
 export async function sendSetupReminder(courseId: unknown, opts: { sentBy: string | null }): Promise<RemindResult> {
   if (typeof courseId !== 'string' || !courseId) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
-  const course = await prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, operator: { select: { email: true, lastLoginAt: true } } } });
+  const course = await prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, operator: { select: { email: true, lastLoginAt: true } }, setup: { select: { readyAt: true } } } });
   if (!course) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
   if (!course.operatorId || !course.operator) return { ok: false, reason: 'no_owner', status: 400, error: 'This course has no owner login' };
   const facts = await setupFacts(course.id);
+  // The owner pressed We're ready to go live and nothing blocks: the next move is GreenReserve's Set live, not
+  // theirs (Cam 2026-12-03). If something broke since the press, they are reminded as usual (review).
+  if (course.setup?.readyAt && facts?.progress?.canGoLive && !facts.live) return { ok: false, reason: 'nothing_left', status: 400, error: 'They are ready to go live. Nothing is left for them to do.' };
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return { ok: false, reason: 'nothing_left', status: 400, error: 'Nothing is left for them to do.' };
   const operatorId = course.operatorId;

@@ -18,7 +18,7 @@ export type SetupLinkRow = {
 export type SetupV2Status = {
   courseId: string; live: boolean; progress: SetupProgress;
   checks: { ratesReal: boolean; cancelReal: boolean };
-  setup: { startedAt: string; reminderCount: number; lastReminderAt: string | null; hasMemberships: boolean | null; runsEvents: boolean | null };
+  setup: { startedAt: string; reminderCount: number; lastReminderAt: string | null; hasMemberships: boolean | null; runsEvents: boolean | null; readyAt?: string | null };
   links: SetupLinkRow[];
 };
 
@@ -45,7 +45,7 @@ export async function setupV2On(f: Fetcher = fetch): Promise<boolean> {
 
 /** One row of GET ?list=1 (lib/setup-index SetupIndexRow): a course with a v2 setup. waitingOn is the owner's first
  *  name (support+), 'Owner' (a viewer), 'Stripe', or null (live, or nothing left to wait on). */
-export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean };
+export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean; readyAt?: string | null };
 
 /** The v2 setups (GET ?list=1 answers { courses }), or null when the list can't be read. */
 export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] | null> {
@@ -58,8 +58,16 @@ export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] 
   } catch { return null; }
 }
 
-/** The index's "Waiting on": the API's first name or 'Stripe'; nothing when live or nothing is left. */
+/** The index's "Waiting on": the API's first name, 'Stripe' or 'GreenReserve'; nothing when live or nothing is left. */
 export const indexWaiting = (r: SetupListRow) => (r.live ? null : r.waitingOn || null);
+
+/** The owner pressed We're ready to go live and the course is not live yet: admin's Set live is the approval
+ *  (Cam 2026-12-03). The index and the Setup tab both say "Ready to go live". */
+export const isReadyToGoLive = (r: { live: boolean; readyAt?: string | null }) => !r.live && !!r.readyAt;
+export const READY_WORD = 'Ready to go live';
+
+/** The index's Setup column: Live, Ready to go live, or "x of 7". */
+export const indexSetup = (r: SetupListRow) => (r.live ? 'Live' : isReadyToGoLive(r) ? READY_WORD : `${r.done} of ${r.total}`);
 
 // The route's own lists (api/admin/course-setup SETUP_FROM_STATUSES / INBOUND_SOURCES); the test pins they match.
 export const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'details_submitted'];
@@ -78,8 +86,9 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { 
 const when = (d: Date) => d.toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 /** "x of 7 · next: <step>", or Live. */
-export function setupSummary(s: Pick<SetupV2Status, 'live' | 'progress'>): string {
+export function setupSummary(s: Pick<SetupV2Status, 'live' | 'progress'> & { setup?: { readyAt?: string | null } }): string {
   if (s.live) return 'Live';
+  if (s.setup?.readyAt) return READY_WORD;
   const p = s.progress;
   return p.next ? `${p.done} of ${p.total} · next: ${p.next.label}` : `${p.done} of ${p.total}`;
 }
@@ -96,10 +105,13 @@ export type StepRow = { n: number; key: StepKey; label: string; word: 'Done' | '
 
 /** The mockup's rows: Done; the current step Waiting (on whom under it); a step that comes with counter mode Can
  *  wait; every other step To do. */
-export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'>, owner: string | null | undefined): StepRow[] {
+export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'> & { setup?: { readyAt?: string | null } }, owner: string | null | undefined): StepRow[] {
   const p = s.progress;
   const who = waitingOn(p, owner);
+  const ready = !s.live && s.setup?.readyAt ? s.setup.readyAt : null;
   return p.steps.map(st => {
+    // Go live once the owner pressed We're ready to go live: waiting on GreenReserve's Set live (Cam 2026-12-03).
+    if (st.key === 'live' && ready) return { n: st.n, key: st.key, label: st.label, word: 'Waiting', tone: 'warn', note: `${READY_WORD} since ${day(ready)}`, current: false };
     const done = st.state === 'done' || (st.key === 'live' && s.live);
     const current = !done && !s.live && p.next?.n === st.n;
     if (done) return { n: st.n, key: st.key, label: st.label, word: 'Done', tone: 'ok', note: null, current: false };

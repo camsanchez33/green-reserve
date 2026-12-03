@@ -626,12 +626,12 @@ export function setupReminderEmail(d: { courseName: string; nextStep: string; ur
   });
 }
 
-/** To admin@: an owner pressed Go live in their setup and the course is now bookable. */
-export function courseWentLiveAdminEmail(d: { courseName: string; courseId: string; ownerName: string }): BuiltEmail {
-  return gr(`${d.courseName} went live`, {
-    line: `${d.courseName} went live.`,
-    paragraphs: [`${d.ownerName || 'The owner'} pressed Go live in their setup.`],
-    button: { label: 'Open the course', url: adminUrl(`/admin/courses/${encodeURIComponent(d.courseId)}`) },
+/** To admin@: an owner pressed We're ready to go live in their setup. The course is NOT live until admin sets it live. */
+export function courseReadyToGoLiveAdminEmail(d: { courseName: string; courseId: string; ownerName: string }): BuiltEmail {
+  return gr(`${d.courseName} is ready to go live`, {
+    line: `${d.courseName} is ready to go live.`,
+    paragraphs: [`${d.ownerName || 'The owner'} finished their setup and pressed We're ready to go live. Check the course, then press Set live on its Setup tab.`],
+    button: { label: 'Open the course', url: adminUrl(`/admin/courses/${encodeURIComponent(d.courseId)}?tab=setup`) },
   });
 }
 

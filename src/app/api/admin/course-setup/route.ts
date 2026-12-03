@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
   const [facts, setup, links] = await Promise.all([
     setupFacts(courseId),
-    prisma.courseSetup.findUnique({ where: { courseId }, select: { startedAt: true, reminderCount: true, lastReminderAt: true, hasMemberships: true, runsEvents: true } }),
+    prisma.courseSetup.findUnique({ where: { courseId }, select: { startedAt: true, reminderCount: true, lastReminderAt: true, hasMemberships: true, runsEvents: true, readyAt: true } }),
     prisma.setupLink.findMany({ where: { courseId }, orderBy: { sentAt: 'desc' }, take: 20, select: { id: true, role: true, email: true, operatorId: true, staffId: true, sentAt: true, sentBy: true, openedAt: true, usedAt: true, expiresAt: true, revokedAt: true } }),
   ]);
   if (!facts?.progress || !setup) return notFound();
@@ -102,6 +102,9 @@ export async function GET(req: NextRequest) {
     setup: {
       startedAt: setup.startedAt.toISOString(), reminderCount: setup.reminderCount,
       lastReminderAt: setup.lastReminderAt?.toISOString() ?? null, hasMemberships: setup.hasMemberships, runsEvents: setup.runsEvents,
+      // The owner pressed We're ready to go live; admin's Set live is the approval (Cam 2026-12-03).
+      // Ready only while nothing blocks (review), so the tab never offers a Set live that would be refused.
+      readyAt: setup.readyAt && facts.progress.canGoLive && !facts.live ? setup.readyAt.toISOString() : null,
     },
     links: links.map(l => ({
       id: l.id, role: l.role, email: seesContact ? l.email : null, staffId: l.staffId,

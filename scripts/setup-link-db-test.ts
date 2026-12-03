@@ -7,7 +7,8 @@
 //     each writes a security event; an address with too many failures is refused before any lookup.
 //  5. Team's disable and remove revoke a manager's links.
 //  6. goLive refuses a v2 course with no bookable rates or no whole policy even with both pages stamped done;
-//     the owner's press sets it live once, writes the settings audit row, moves the inquiry and tells admin@.
+//     the owner's We're ready to go live never sets it live: it stamps readyAt once, audits and tells admin@ once;
+//     admin's Set live (course-detail) is the approval: live, inquiry moved, the go-live email once (Cam 2026-12-03).
 //  7. mark_live and course-detail's Set live behave exactly as before for a course with no CourseSetup row.
 //  8. resend, remind (once per 24 hours) and revoke.
 // Real database; Resend is stubbed (every email is captured, nothing is sent).
@@ -38,13 +39,14 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sen
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
+import { setupIndex } from '../src/lib/setup-index';
 import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
 import { hashToken } from '../src/lib/token-hash';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, revokeEarlierSetupLinks, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
 import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
 import { POST as changePwPOST } from '../src/app/api/operator/change-password/route';
-import { goLive, setupFacts } from '../src/lib/course-golive';
+import { goLive, askToGoLive, setupFacts } from '../src/lib/course-golive';
 import { currentVersion } from '../src/lib/agreements';
 import { setActive, removePerson } from '../src/lib/team';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/admin/course-setup/route';
@@ -239,19 +241,47 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const facts = await setupFacts(courseId);
   ok('setupFacts: agreements, Stripe, rates and policy read as done from real data; counters can wait', !!facts?.progress?.canGoLive && facts.ratesReal && facts.cancelReal, facts?.progress?.goLive);
 
-  const wrongOwner = await goLive(courseId, { kind: 'owner', operatorId: otherOp.id, name: 'Other' });
-  ok('the owner’s press is refused for someone who isn’t the course’s owner', !wrongOwner.ok && wrongOwner.status === 403);
+  const wrongOwner = await askToGoLive(courseId, { operatorId: otherOp.id, name: 'Other' });
+  ok('the owner’s ready is refused for someone who isn’t the course’s owner', !wrongOwner.ok && wrongOwner.status === 403);
   sent.length = 0;
   const [p1, p2] = await Promise.all([
-    goLive(courseId, { kind: 'owner', operatorId: course.operatorId!, name: 'Jo Park' }),
-    goLive(courseId, { kind: 'owner', operatorId: course.operatorId!, name: 'Jo Park' }),
+    askToGoLive(courseId, { operatorId: course.operatorId!, name: 'Jo Park' }),
+    askToGoLive(courseId, { operatorId: course.operatorId!, name: 'Jo Park' }),
   ]);
+  const asked = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, include: { setup: true } });
+  ok('the owner’s ready never sets the course live (admin approves)', p1.ok && p2.ok && !asked.active && asked.liveStatus !== 'live' && !asked.firstWentLiveAt, [p1, p2]);
+  ok('…stamps readyAt once, with one settings audit row', !!asked.setup?.readyAt && (await prisma.courseSettingChange.count({ where: { courseId, field: 'setup.readyToGoLive', actorId: course.operatorId! } })) === 1 && (await prisma.courseSettingChange.count({ where: { courseId, field: 'active' } })) === 0);
+  ok('…tells admin@ once and sends the owner nothing', sent.filter(m => m.to === 'admin@greenreserve.app' && m.subject === `${TAG} Pine Hollow is ready to go live`).length === 1 && sent.filter(m => m.to === MAIL('owner')).length === 0 && !asked.welcomeEmailSentAt, sent.map(m => `${m.to}: ${m.subject}`));
+  const inqAsked = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
+  ok('…and leaves the inquiry where it is', inqAsked.status !== 'live');
+  sent.length = 0;
+  ok('a third press later: ok, nothing more sent, readyAt kept', (await askToGoLive(courseId, { operatorId: course.operatorId!, name: 'Jo Park' })).ok && sent.length === 0 && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId } })).readyAt?.getTime() === asked.setup?.readyAt?.getTime());
+  const getReady = await (await getStatus(courseId)).json();
+  ok('admin GET shows readyAt', getReady.setup.readyAt === asked.setup?.readyAt?.toISOString(), getReady.setup);
+  const idxRow = async () => (await setupIndex({ seesNames: true })).find(r => r.courseId === courseId);
+  const readyRow = await idxRow();
+  ok('index: ready, waiting on GreenReserve', readyRow?.readyAt === asked.setup?.readyAt?.toISOString() && readyRow?.waitingOn === 'GreenReserve', readyRow);
+  // Something breaks after the press (review): admin is not shown "ready", so it never offers a Set live goLive refuses.
+  await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: false } });
+  const brokeGet = await (await getStatus(courseId)).json();
+  const brokeRow = await idxRow();
+  ok('rates turned off after the press: admin GET and the index say not ready', brokeGet.setup.readyAt === null && brokeRow?.readyAt === null && brokeRow?.waitingOn !== 'GreenReserve', { get: brokeGet.setup.readyAt, row: brokeRow });
+  await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: true } });
+  ok('…fixed: ready again with the same request', (await (await getStatus(courseId)).json()).setup.readyAt === asked.setup?.readyAt?.toISOString() && (await idxRow())?.waitingOn === 'GreenReserve');
+
+  const remindReady = await post({ action: 'remind', courseId });
+  ok('admin’s reminder on a ready course is refused (nothing left for them to do)', remindReady.status === 400 && (await remindReady.json()).error === 'They are ready to go live. Nothing is left for them to do.');
+  // Admin approves: course-detail's Set live, through goLive's gate.
+  sent.length = 0;
+  const approve = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true }) }));
   const live = await prisma.course.findUniqueOrThrow({ where: { id: courseId } });
-  ok('the owner’s Go live sets the course live once (a double press is refused)', [p1, p2].filter(p => p.ok).length === 1 && [p1, p2].some(p => !p.ok && p.missing === 'live') && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt && !!live.nextCheckInAt, [p1, p2]);
-  ok('…writes one settings audit row for it', (await prisma.courseSettingChange.count({ where: { courseId, field: 'active', after: 'true', actorId: course.operatorId! } })) === 1);
+  ok('admin’s Set live after ready sets the course live once', approve.status === 200 && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt && !!live.nextCheckInAt, approve.status);
+  ok('…and clears readyAt (the request is answered)', (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId } })).readyAt === null);
   const inqLive = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { events: true } });
   ok('…moves the inquiry to live', inqLive.status === 'live' && !!inqLive.wentLiveAt && inqLive.events.some(e => e.toStatus === 'live'));
-  ok('…sends the go-live email once and tells admin@', sent.filter(s => s.to === MAIL('owner')).length === 1 && !!live.welcomeEmailSentAt && sent.filter(s => s.to === 'admin@greenreserve.app' && s.subject === `${TAG} Pine Hollow went live`).length === 1, sent.map(s => `${s.to}: ${s.subject}`));
+  ok('…sends the owner the go-live email once and audits course_go_live', sent.filter(m => m.to === MAIL('owner')).length === 1 && !!live.welcomeEmailSentAt && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'course_go_live', courseId } })) === 1, sent.map(m => `${m.to}: ${m.subject}`));
+  const onLive = await askToGoLive(courseId, { operatorId: course.operatorId!, name: 'Jo Park' });
+  ok('the owner’s ready on a live course → 409 already live', !onLive.ok && onLive.status === 409 && onLive.error === 'This course is already live.', onLive);
 
   // ---------- 7. The old paths, for a course with no CourseSetup row ----------
   const oldOp = await prisma.courseOperator.create({ data: { name: 'Old Owner', email: MAIL('old'), password: 'x' } });
@@ -346,7 +376,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const afterMix = await liveLinks(r1c.id);
   ok('R1: Send again overlapping a reminder leaves exactly the newest link working', o3.status === 200 && o4.status === 200 && afterMix.length === 1 && afterMix[0].id === await newest(r1c.id), { s: [o3.status, o4.status], afterMix });
 
-  // R2. The owner's press is the first go-live only.
+  // R2. The owner's ready is for the first go-live only, and never with a Blocking row.
   const r2op = await prisma.courseOperator.create({ data: { name: 'Gone Owner', email: MAIL('gone'), password: 'x' } });
   const readyV2 = async (slug: string, extra: Record<string, unknown> = {}) => {
     const c = await prisma.course.create({ data: { name: `R ${slug}`, slug: `${TAG}-${slug}`, operatorId: r2op.id, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } }, ...extra } });
@@ -354,40 +384,36 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
     await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: c.id } });
     return c;
   };
+  const owner2 = { operatorId: r2op.id, name: 'Gone Owner' };
   const archived = await readyV2('arch', { archivedAt: new Date() });
-  const arch = await goLive(archived.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
-  ok('R2: the owner cannot set an archived course live (409)', !arch.ok && arch.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: archived.id } })).active, arch);
+  const arch = await askToGoLive(archived.id, owner2);
+  ok('R2: the owner cannot ask for an archived course (409), nothing stamped', !arch.ok && arch.status === 409 && !(await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: archived.id } })).readyAt, arch);
   const offline = await readyV2('offline', { firstWentLiveAt: new Date(Date.now() - 86_400_000) });
-  const off = await goLive(offline.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
-  ok('R2: the owner cannot set live again a course admin took offline (409)', !off.ok && off.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: offline.id } })).active, off);
+  const off = await askToGoLive(offline.id, owner2);
+  ok('R2: the owner cannot ask for a course admin took offline (409, ask GreenReserve)', !off.ok && off.status === 409 && /Ask GreenReserve to set it live again/.test(off.error) && !(await prisma.course.findUniqueOrThrow({ where: { id: offline.id } })).active, off);
   ok('R2: admin still can', (await goLive(offline.id, { kind: 'admin', adminId: admin.id, name: admin.name })).ok);
+  const blockedC = await prisma.course.create({ data: { name: 'R blocked', slug: `${TAG}-blocked`, operatorId: r2op.id, setup: { create: { cancelDoneAt: new Date() } } } });
+  await makeReady(blockedC.id);
+  sent.length = 0;
+  const bl = await askToGoLive(blockedC.id, owner2);
+  ok('R2: ready is refused while a Blocking row remains (no rates), nothing stamped or sent', !bl.ok && bl.status === 400 && bl.missing === 'setup' && !!bl.blocking?.length && !(await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: blockedC.id } })).readyAt && sent.length === 0, bl);
 
-  // R9 (re-review). Two owner presses a moment apart, with a slow email: exactly one "You're live".
+  // R9. Two presses a moment apart, with a slow email: exactly one admin alert, and still not live.
   const slow = await readyV2('slow');
   sent.length = 0;
   sendDelay = 400;
-  const pA = goLive(slow.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  const pA = askToGoLive(slow.id, owner2);
   await new Promise(r => setTimeout(r, 150));
-  const pB = goLive(slow.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  const pB = askToGoLive(slow.id, owner2);
   const [rA, rB] = await Promise.all([pA, pB]);
   sendDelay = 0;
-  ok('R9: two presses 150ms apart with a 400ms email send one go-live email', rA.ok && !rB.ok && sent.filter(s => s.to === MAIL('gone') && /live/i.test(s.subject)).length === 1 && !!(await prisma.course.findUniqueOrThrow({ where: { id: slow.id } })).welcomeEmailSentAt, sent.map(s => `${s.to}: ${s.subject}`));
+  ok('R9: two presses 150ms apart with a 400ms email send one ready alert and leave it not live', rA.ok && rB.ok && sent.filter(m => /is ready to go live/.test(m.subject)).length === 1 && sent.length === 1 && !(await prisma.course.findUniqueOrThrow({ where: { id: slow.id } })).active, sent.map(m => `${m.to}: ${m.subject}`));
 
   // R4. The owner's tenant check comes first: another owner's course and a made-up one look the same.
   const theirs = await prisma.course.create({ data: { name: 'Theirs GC', slug: `${TAG}-theirs`, operatorId: r1op.id, setup: { create: {} } } });
-  const t4a = await goLive(theirs.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
-  const t4b = await goLive('no-such-course', { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  const t4a = await askToGoLive(theirs.id, owner2);
+  const t4b = await askToGoLive('no-such-course', owner2);
   ok('R4: another owner’s course (no Stripe) and a missing course both get the same 403, nothing about Stripe', JSON.stringify(t4a) === JSON.stringify(t4b) && !t4a.ok && t4a.status === 403, { t4a, t4b });
-
-  // R6. A press after a go-live whose email never went (a crash after the commit) sends it.
-  const crashed = await readyV2('crash');
-  await prisma.course.update({ where: { id: crashed.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
-  sent.length = 0;
-  const again6 = await goLive(crashed.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
-  ok('R6: the retry is refused (already live) but sends the go-live email once and stamps it', !again6.ok && again6.status === 409 && sent.filter(s => s.to === MAIL('gone')).length === 1 && !!(await prisma.course.findUniqueOrThrow({ where: { id: crashed.id } })).welcomeEmailSentAt, sent.map(s => s.subject));
-  sent.length = 0;
-  await goLive(crashed.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
-  ok('R6: …and never twice', sent.length === 0);
 
   // R5. course-detail checks the body before Set live.
   const r5 = await readyV2('badbody');

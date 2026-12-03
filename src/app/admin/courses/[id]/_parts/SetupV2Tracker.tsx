@@ -4,6 +4,9 @@
 // admin tracker"), shown on the Setup tab instead of the four checks, Going live and the build findings when the
 // course has a v2 setup. Setup link (each person, sent / opened / used, Send again); Setup ("x of 7 · next: …",
 // each step Done / Waiting / To do, Email them a reminder on the current step); Counters and devices.
+// Go live needs admin approval (Cam 2026-12-03): once the owner presses We're ready to go live, the Go live row reads
+// "Ready to go live since <day>" and a Courses-area manager gets Set live — the course page's own Set live
+// (course-detail PATCH through toggleActive, step-up and all), whose refusal shows in the page's banner.
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Card } from '@/components/ui/Card';
 import { useAdminSession } from '@/lib/admin-session-context';
@@ -17,8 +20,11 @@ const head = 'flex items-center justify-between gap-3 px-5 py-3';
 const row = 'flex items-center gap-3 px-5 py-3';
 
 export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
-  const { c, detail } = useCourse();
-  const canAct = MANAGER_PLUS.includes(useAdminSession().role);
+  const { c, detail, toggleActive, liveToggleBusy } = useCourse();
+  const admin = useAdminSession();
+  const canAct = MANAGER_PLUS.includes(admin.role);
+  // Set live is the course-detail PATCH: Courses area and manager or above, as the route checks.
+  const canSetLive = canAct && admin.areas.includes('courses');
   const d = v2.data;
   if (!d) return null;
   const owner = c.operator ? { name: c.operator.name, email: c.operator.email } : null;
@@ -62,10 +68,20 @@ export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
               <span className="block text-sm text-ink">{st.label}</span>
               {st.note && <span className="block text-xs text-ink-muted">{st.note}</span>}
             </span>
-            {st.current && canAct && onOwner && blocked && <span className="text-xs text-ink-muted">{blocked}</span>}
-            {st.current && canAct && onOwner && (
+            {st.current && canAct && onOwner && !d.setup.readyAt && blocked && <span className="text-xs text-ink-muted">{blocked}</span>}
+            {st.current && canAct && onOwner && !d.setup.readyAt && (
               <button type="button" className={linkBtn} disabled={v2.remindBusy || !!blocked} title={blocked ?? undefined} onClick={v2.remind}>
                 {v2.remindBusy ? 'Sending…' : 'Email them a reminder'}
+              </button>
+            )}
+            {st.key === 'live' && !d.live && d.setup.readyAt && canSetLive && (
+              <button type="button" className={linkBtn} disabled={liveToggleBusy}
+                onClick={async () => {
+                  if (!confirm(`Set "${c.name}" live? Golfers will be able to book immediately.`)) return;
+                  await toggleActive(true);
+                  await v2.reload();
+                }}>
+                {liveToggleBusy ? 'Working…' : 'Set live'}
               </button>
             )}
             <StatusDot status={st.tone} label={st.word} />

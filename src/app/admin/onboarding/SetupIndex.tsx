@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import g from '../admin-glass.module.css';
 import s from '../courses/courses.module.css';
-import { loadSetupList, indexWaiting, daysSince, type SetupListRow } from '../setup-v2';
+import { loadSetupList, indexWaiting, indexSetup, daysSince, type SetupListRow } from '../setup-v2';
 
 /** Calls back with the v2 courses' ids once read, so today's list below leaves them out. */
 export function SetupIndex({ onIds }: { onIds: (ids: string[]) => void }) {
@@ -43,7 +43,7 @@ export function SetupIndex({ onIds }: { onIds: (ids: string[]) => void }) {
               <tr key={r.courseId} className={s.row} tabIndex={0} onClick={() => router.push(href(r.courseId))}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(href(r.courseId)); } }}>
                 <td><Link className={s.cname} href={href(r.courseId)} onClick={e => e.stopPropagation()}>{r.courseName}</Link></td>
-                <td>{r.live ? 'Live' : `${r.done} of ${r.total}`}</td>
+                <td>{indexSetup(r)}</td>
                 <td className={indexWaiting(r) ? undefined : s.muted}>{indexWaiting(r) ?? '—'}</td>
                 <td className={s.n}>{daysSince(r.startedAt)}</td>
               </tr>

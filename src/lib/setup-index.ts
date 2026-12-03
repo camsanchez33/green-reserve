@@ -23,10 +23,13 @@ export type SetupIndexRow = {
   done: number;
   total: number;
   nextStep: string | null;
-  /** The owner's first name (or 'Owner' when the viewer may not see names), 'Stripe', or null (nothing to wait on). */
+  /** The owner's first name (or 'Owner' when the viewer may not see names), 'Stripe', 'GreenReserve' (the owner is
+   *  ready to go live), or null (nothing to wait on). */
   waitingOn: string | null;
   startedAt: string;
   live: boolean;
+  /** The owner pressed We're ready to go live (ISO), or null; admin approves by setting it live (Cam 2026-12-03). */
+  readyAt: string | null;
 };
 
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || 'Owner';
@@ -67,11 +70,14 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
     const p = rows[i];
     const nextState = p.next ? p.steps.find(s => s.key === p.next!.key)?.state : null;
     const waitingOn = c.active || !p.next ? null
+      : c.setup!.readyAt && p.canGoLive ? 'GreenReserve'
       : p.next.key === 'paid' && nextState === 'waiting' ? 'Stripe'
       : opts.seesNames && c.operator ? firstName(c.operator.name) : 'Owner';
     return {
       courseId: c.id, courseName: c.name, done: p.done, total: p.total, nextStep: p.next?.label ?? null,
       waitingOn, startedAt: c.setup!.startedAt.toISOString(), live: c.active,
+      // Ready only while nothing blocks (review): a request that something broke after is not shown as ready.
+      readyAt: c.setup!.readyAt && p.canGoLive && !c.active ? c.setup!.readyAt.toISOString() : null,
     };
   });
 }

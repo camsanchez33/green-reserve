@@ -55,8 +55,7 @@ function isDue(events: Awaited<ReturnType<typeof getCourseTimeline>>, createdAt:
 
 type V2Setup = { startedAt: Date; reminderCount: number; lastReminderAt: Date | null };
 
-/** One v2 course: never live, linked to an inquiry, not paused, due by the cadence, not reminded in the last 24
- *  hours, then the shared reminder. */
+/** One v2 course: never live, linked to an inquiry, not paused, due by the cadence, not reminded in the last 24 hours, then the shared reminder. */
 async function chaseV2(courseId: string, setup: V2Setup, firstWentLiveAt: Date | null, now: Date): Promise<{ courseId: string; sent: boolean; reason: string }> {
   if (firstWentLiveAt) return { courseId, sent: false, reason: 'was live' };
   const events = await getCourseTimeline(courseId);
@@ -66,6 +65,7 @@ async function chaseV2(courseId: string, setup: V2Setup, firstWentLiveAt: Date |
   const nextThreshold = thresholdFor(setup.reminderCount);
   const day = daysBetween(now, setup.startedAt);
   if (day < nextThreshold) return { courseId, sent: false, reason: `not due (day ${day.toFixed(1)} of ${nextThreshold})` };
+  // A course whose owner pressed We're ready to go live (and nothing blocks) is refused there as nothing_left.
   const r = await sendSetupReminder(courseId, { sentBy: null });
   if (r.ok) return { courseId, sent: true, reason: `setup day${nextThreshold}: ${r.nextStep}${r.newLink ? ', new link' : ''}` };
   if (r.reason === 'send_failed') console.error('chase-onboarding setup reminder failed for', courseId, r.error);

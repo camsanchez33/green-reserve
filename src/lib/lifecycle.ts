@@ -28,6 +28,8 @@ export async function archivePair(courseId: string, adminName: string): Promise<
 
   const ops: TxOp[] = [
     prisma.course.update({ where: { id: courseId }, data: { archivedAt: now, archivedBy: adminName, active: false, liveStatus: 'draft' } }),
+    // An archived course is not "ready to go live" (onboarding v2's request; the audit row keeps the record).
+    prisma.courseSetup.updateMany({ where: { courseId, readyAt: { not: null } }, data: { readyAt: null } }),
   ];
   if (inquiry && PIPELINE_STATUSES.includes(inquiry.status)) {
     ops.push(

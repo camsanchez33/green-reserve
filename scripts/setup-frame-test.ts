@@ -8,7 +8,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { SETUP_V2_STEPS } from '../src/lib/setup-steps';
 import { SETUP_V2_ON } from '../src/lib/onboarding-switch';
-import { FRAME_PAGES, STEP_LABELS, COURSE_PAGES, continuePage, continueAction, showGoLiveButton, startPage, type FrameView } from '../src/components/dashboard/setup/setup-pages';
+import { FRAME_PAGES, STEP_LABELS, COURSE_PAGES, continuePage, continueAction, showGoLiveButton, startPage, READY_LABEL, type FrameView } from '../src/components/dashboard/setup/setup-pages';
 import { FIX_PAGE } from '../src/lib/setup-owner';
 import { shellPathKey } from '../src/components/dashboard/shell-paths';
 
@@ -74,14 +74,16 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('the frame stamps page_done from the schedule\'s onSaved and from a settings save that succeeded', frame.includes('onSaved={savedOn}') && /if \(!e\) \{.*savedOn\(\);/.test(frame) && frame.includes("{ action: 'page_done', page: id }"));
   check('the 409 shows inline at the button', frame.includes('<p role="alert" className="flex-1 text-[13px] text-bad">{err}</p>'));
 
-  // ── Go live is the owner's ──
-  check('Go live button: owner only, never once live', showGoLiveButton(true, false) && !showGoLiveButton(false, false) && !showGoLiveButton(true, true));
-  check('the frame decides the button from the login (owner = not staff) and posts go_live', frame.includes('showGoLiveButton(owner, view.live)') && frame.includes('const owner = access.loaded && !access.isStaff;') && frame.includes("action: 'go_live'"));
-  check('Go live\'s refusal shows inline', /action: 'go_live'[\s\S]{0,200}if \(!r\.ok\) \{ setErr\(r\.error\)/.test(frame));
+  // ── We're ready to go live is the owner's; GreenReserve sets the course live (Cam 2026-12-03) ──
+  check('ready button: owner only, never once live, never once pressed', showGoLiveButton(true, false) && !showGoLiveButton(false, false) && !showGoLiveButton(true, true) && !showGoLiveButton(true, false, true));
+  check('the frame decides the button from the login (owner = not staff) and posts ready, never go_live', frame.includes('showGoLiveButton(owner, view.live, view.waitingForApproval)') && frame.includes('const owner = access.loaded && !access.isStaff;') && frame.includes("action: 'ready'") && !frame.includes("'go_live'"));
+  check('the button reads We’re ready to go live, never Go live', READY_LABEL === 'We’re ready to go live' && frame.includes("{isLive ? READY_LABEL : 'Continue'}") && !frame.includes("'Go live' : 'Continue'"));
+  check('ready\'s refusal shows inline', /action: 'ready'[\s\S]{0,200}if \(!r\.ok\) \{ setErr\(r\.error\)/.test(frame));
+  check('once pressed, the page says it went to GreenReserve, with a StatusDot word and no button', other.includes('if (view.waitingForApproval) return (') && other.includes('<StateWord tone="neutral">Waiting for GreenReserve</StateWord>') && other.includes('Sent to GreenReserve. We’ll check everything and set you live.') && !other.includes('within a day'));
   check('the checklist reads Ready / Blocking / Can wait from the API with a Fix link', other.includes('view.progress.goLive.map') && other.includes('<StateWord tone={lineTone(r.line)}>{r.line}</StateWord>') && other.includes('>Fix</button>'));
   check('states are <StatusDot> plus plain text, never a pill: Ready green, Blocking red, Can wait neutral (amber is soon/close)', other.includes("(line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral')") && other.includes("neutral: 'text-ink-muted'") && other.includes('<StatusDot status={tone} />') && !/<StatusDot[^>]*label=/.test(other + rail + frame) && !/status="warn"|text-warn/.test(other + rail));
   check('the rail\'s Can wait is the same neutral', rail.includes('text-ink-muted whitespace-nowrap">Can wait</span>'));
-  check('Go live is pressable only when the server says so (canPressGoLive: first go-live, nothing Blocking)', frame.includes('const disabled = isLive && !view.canPressGoLive;'));
+  check('the ready button is pressable only when the server says so (canPressGoLive: first go-live, nothing Blocking, not pressed)', frame.includes('const disabled = isLive && !view.canPressGoLive;'));
   check('Logo and photos\' Continue stamps its page (no override)', !frame.includes("id === 'look' ? null"));
 
   // ── Reachable only when the API says so ──

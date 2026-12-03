@@ -7,7 +7,7 @@ import { join } from 'path';
 import { newSetupToken, setupLinkUrl, looksLikeSetupToken, linkRefusal, SETUP_LINK_FAILED, type LinkRow, type RecipientFacts } from '../src/lib/setup-link';
 import { hashToken, tokenMatches } from '../src/lib/token-hash';
 import { isBookableSchedule, isSavedCancelPolicy } from '../src/lib/course-golive';
-import { setupLinkEmail, setupReminderEmail, courseWentLiveAdminEmail } from '../src/lib/email-staff';
+import { setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail } from '../src/lib/email-staff';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
@@ -73,8 +73,8 @@ ok('setup email: subject and one button "Set up <course>"', e.subject === 'Set u
 ok('…a plain-text version with the link', e.text.includes('Set up Pine Hollow') && e.text.includes('https://greenreserve.app/setup?t=TOKEN') && e.text.includes('7 days'));
 const r = setupReminderEmail({ courseName: 'Pine Hollow', nextStep: 'Get paid', url: 'https://greenreserve.app/dashboard/setup', linkDays: null });
 ok('reminder: names the step, one button, no expiry line without a link', r.subject === 'Pine Hollow: next, Get paid' && r.text.includes('Next for Pine Hollow: Get paid.') && !r.text.includes('expires'), r.text);
-const a = courseWentLiveAdminEmail({ courseName: 'Pine Hollow', courseId: 'c1', ownerName: 'Jo Park' });
-ok('admin alert: who pressed it and the course link', a.subject === 'Pine Hollow went live' && a.text.includes('Jo Park pressed Go live') && a.text.includes('/admin/courses/c1'), a.text);
+const a = courseReadyToGoLiveAdminEmail({ courseName: 'Pine Hollow', courseId: 'c1', ownerName: 'Jo Park' });
+ok('admin alert: ready to go live, who pressed it and the course link', a.subject === 'Pine Hollow is ready to go live' && a.text.includes("Jo Park finished their setup and pressed We're ready to go live") && a.text.includes('/admin/courses/c1'), a.text);
 
 // ---------- The switch is never flipped by code ----------
 // setupV2Switch exists only so tests can turn v2 on for themselves; nothing in src may assign it.

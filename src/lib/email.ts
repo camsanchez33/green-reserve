@@ -24,7 +24,7 @@ import {
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminDigestEmail, adminTwoFactorEmail, adminPasswordResetEmail,
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
-  setupLinkEmail, setupReminderEmail, courseWentLiveAdminEmail,
+  setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -430,9 +430,10 @@ export async function sendSetupReminderEmail(data: { to: string; courseName: str
   await getResend().emails.send({ meta: { kind: 'setup_reminder_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupReminderEmail(data)) });
 }
 
-/** Onboarding v2: tells admin@ an owner set their course live (the same inbox a new inquiry goes to). */
-export async function sendCourseWentLiveAlert(data: { courseName: string; courseId: string; ownerName: string }) {
-  await getResend().emails.send({ meta: { kind: 'course_went_live_alert', courseId: data.courseId }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(courseWentLiveAdminEmail(data)) });
+/** Onboarding v2: tells admin@ an owner pressed We're ready to go live (the same inbox a new inquiry goes to).
+ *  Admin approves by setting the course live (Cam 2026-12-03). */
+export async function sendCourseReadyToGoLiveAlert(data: { courseName: string; courseId: string; ownerName: string }) {
+  await getResend().emails.send({ meta: { kind: 'course_ready_to_go_live_alert', courseId: data.courseId }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(courseReadyToGoLiveAdminEmail(data)) });
 }
 
 export async function sendTwoFactorCodeEmail(data: {

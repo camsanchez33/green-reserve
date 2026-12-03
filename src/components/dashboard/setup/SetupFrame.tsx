@@ -20,7 +20,7 @@ import { CoursePage } from './CoursePages';
 import { PaidPage, LaterPage, GoLivePage } from './OtherPages';
 import { SetupBand, SetupRail, SetupStrip, StepList, type RailStep } from './SetupRail';
 import {
-  FRAME_PAGES, continuePage, isCoursePage, nextPage, pageDone, pageIndex, pageOf, prevPage, showGoLiveButton, startPage, stepState,
+  FRAME_PAGES, continuePage, isCoursePage, nextPage, pageDone, pageIndex, pageOf, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
   type FrameView, type FramePageId,
 } from './setup-pages';
 
@@ -126,7 +126,7 @@ export default function SetupFrame() {
     if (page === 'rates' && schedDirty && access.can('schedule.edit')) { setErr('Review and save your schedule first.'); fb.fail(); return; }
     if (page === 'live') {
       setBusy(true);
-      const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify({ action: 'go_live' }) });
+      const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify({ action: 'ready' }) });
       setBusy(false);
       if (!r.ok) { setErr(r.error); fb.fail(); load(); return; }
       setView(r.data); fb.ok(); window.scrollTo({ top: 0 });
@@ -176,9 +176,10 @@ export default function SetupFrame() {
   };
   const isLive = page === 'live';
   const title = isLive && view.live ? `${name} is live` : cur.label;
-  // Agreements has its own Sign and continue (SignAgreements); Go live is the owner's alone and not once live.
-  const showButton = page !== 'agreements' && (!isLive || showGoLiveButton(owner, view.live));
-  // The server's answer: the owner, nothing Blocking, and the course's first go-live (never once live or archived).
+  // Agreements has its own Sign and continue (SignAgreements); We're ready to go live is the owner's alone, once,
+  // and GreenReserve then sets the course live (Cam 2026-12-03).
+  const showButton = page !== 'agreements' && (!isLive || showGoLiveButton(owner, view.live, view.waitingForApproval));
+  // The server's answer: the owner, nothing Blocking, the course's first go-live, not pressed yet.
   const disabled = isLive && !view.canPressGoLive;
 
   let body: React.ReactNode;
@@ -212,7 +213,7 @@ export default function SetupFrame() {
           {err ? <p role="alert" className="flex-1 text-[13px] text-bad">{err}</p> : <span className="flex-1 text-[12.5px] text-ink-muted">Your progress is saved as you go.</span>}
           {showButton && (
             <SaveButton holdWhileSaved type="button" onClick={cont} busy={busy} state={fb.state} disabled={disabled}
-              className={PRIMARY + ' min-w-[120px] md:min-w-[150px] min-h-[44px] !text-[14px] px-[18px]'}>{isLive ? 'Go live' : 'Continue'}</SaveButton>
+              className={PRIMARY + ' min-w-[120px] md:min-w-[150px] min-h-[44px] !text-[14px] px-[18px]'}>{isLive ? READY_LABEL : 'Continue'}</SaveButton>
           )}
         </footer>
       </main>

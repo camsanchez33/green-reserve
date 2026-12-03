@@ -10,8 +10,9 @@
 //     "Logo added" reads the real logo; rates needs schedule.edit; counter-mode
 //     pages answer 409; cancel is the owner's alone; every stamp is audited.
 //  5. extras saves both answers and stamps.
-//  6. go_live: a manager gets 403; refusals mapped to the owner's words; success flips live once and goLive sends
-//     the email; a second press is refused and sends nothing.
+//  6. ready (We're ready to go live, Cam 2026-12-03: admin approves): a manager gets 403; refusals mapped to the
+//     owner's words; success never sets the course live, stamps readyAt once and tells admin@ once; the frame then
+//     shows waitingForApproval and no button; admin's goLive sets it live.
 //  7. Stripe connect and callback: from=setup returns to /dashboard/setup?step=paid; an unknown from is the default.
 //  8. Tenant isolation: an owner of course A can neither read nor write course B.
 // Real database; Resend and Stripe are stubbed. Run: npx tsx scripts/setup-owner-db-test.ts
@@ -39,6 +40,8 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 
+import { goLive } from '../src/lib/course-golive';
+import { sendSetupReminder } from '../src/lib/setup-remind';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { signToken, signStaffToken } from '../src/lib/auth';
@@ -109,7 +112,7 @@ async function cleanup() {
   const tok0 = tokOf((await issueSetupLinkV2(course.id, { operatorId: owner.id })).url);
   jar = {};
   setupV2Switch.isOn = () => false;
-  const offs = [await open({ token: tok0 }), await use({ token: tok0, password: PW }), await sGet(), await sPost({ action: 'go_live' })];
+  const offs = [await open({ token: tok0 }), await use({ token: tok0, password: PW }), await sGet(), await sPost({ action: 'ready' })];
   ok('switch off: open, use, GET and POST setup all 404 (no session needed to see it)', offs.every(r => r.status === 404), offs.map(r => r.status));
   await asOwner();
   const offsSigned = [await sGet(), await sPost({ action: 'extras', hasMemberships: true, runsEvents: true })];
@@ -267,36 +270,58 @@ async function cleanup() {
   ok('…audited per answer, as the manager', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: { in: ['setup.hasMemberships', 'setup.runsEvents'] }, actorType: 'staff', actorId: manager.id } })) === 2);
   ok('page_done extras now that both are answered → 200', (await sPost({ action: 'page_done', page: 'extras' })).status === 200);
 
-  // ---------- 6. go_live ----------
-  const gm = await sPost({ action: 'go_live' });
-  ok('go_live by a manager → 403', gm.status === 403 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
+  // ---------- 6. ready (admin approves) ----------
+  const gm = await sPost({ action: 'ready' });
+  ok('ready by a manager → 403', gm.status === 403 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
   await asOwner();
-  const gl1 = await sPost({ action: 'go_live' });
+  const gl1 = await sPost({ action: 'ready' });
   const gl1j = await gl1.json();
-  ok('go_live without Stripe → "Connect Stripe before you go live.", fix paid', gl1.status === 400 && gl1j.error === 'Connect Stripe before you go live.' && gl1j.fix === 'paid' && gl1j.missing === 'stripe', gl1j);
+  ok('ready without Stripe → "Connect Stripe before you go live.", fix paid', gl1.status === 400 && gl1j.error === 'Connect Stripe before you go live.' && gl1j.fix === 'paid' && gl1j.missing === 'stripe', gl1j);
   await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: true } });
-  const gl2j = await (await sPost({ action: 'go_live' })).json();
-  ok('go_live without the agreement → "Sign the agreements before you go live.", fix agreements', gl2j.error === 'Sign the agreements before you go live.' && gl2j.fix === 'agreements', gl2j);
+  const gl2j = await (await sPost({ action: 'ready' })).json();
+  ok('ready without the agreement → "Sign the agreements before you go live.", fix agreements', gl2j.error === 'Sign the agreements before you go live.' && gl2j.fix === 'agreements', gl2j);
   await prisma.agreementAcceptance.create({ data: { courseId: course.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Jo', signerTitle: 'Owner', signerEmail: MAIL('sig') } });
   await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: false } });
-  const gl3 = await sPost({ action: 'go_live' });
+  const gl3 = await sPost({ action: 'ready' });
   const gl3j = await gl3.json();
-  ok('go_live with no bookable rates (stamp or not) → 400 naming the blocking row', gl3.status === 400 && gl3j.missing === 'setup' && JSON.stringify(gl3j.blocking) === JSON.stringify(['Rates and tee times set']) && gl3j.error === 'Finish these before you go live: Rates and tee times set.', gl3j);
+  ok('ready with no bookable rates (stamp or not) → 400 naming the blocking row', gl3.status === 400 && gl3j.missing === 'setup' && JSON.stringify(gl3j.blocking) === JSON.stringify(['Rates and tee times set']) && gl3j.error === 'Finish these before you go live: Rates and tee times set.', gl3j);
   await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: true } });
   const ready = await (await sGet()).json();
-  ok('GET now: the owner can press Go live', ready.canPressGoLive === true && ready.progress.canGoLive === true, ready.progress.goLive);
+  ok('GET now: the owner can press We’re ready to go live', ready.canPressGoLive === true && ready.progress.canGoLive === true, ready.progress.goLive);
   sent.length = 0;
-  const gl4 = await sPost({ action: 'go_live' });
+  const gl4 = await sPost({ action: 'ready' });
   const gl4j = await gl4.json();
-  const live = await prisma.course.findUniqueOrThrow({ where: { id: course.id } });
-  ok('go_live: the course goes live and the answer is the new state', gl4.status === 200 && gl4j.live === true && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt, gl4j);
-  ok('…goLive sends the go-live email once and tells admin@ (the route sends nothing of its own)', sent.filter(m => m.to === MAIL('owner')).length === 1 && sent.filter(m => m.to === 'admin@greenreserve.app').length === 1 && sent.length === 2, sent.map(m => `${m.to}: ${m.subject}`));
-  ok('…the settings audit row is goLive\'s', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'active', after: 'true', actorId: owner.id } })) === 1);
+  const asked = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, include: { setup: true } });
+  ok('ready: the owner cannot set the course live; readyAt stamped, the answer says waiting', gl4.status === 200 && gl4j.live === false && gl4j.waitingForApproval === true && gl4j.canPressGoLive === false && !!gl4j.readyAt && !asked.active && !asked.firstWentLiveAt && !!asked.setup?.readyAt, gl4j);
+  ok('…tells admin@ once, sends the owner nothing (the route sends nothing of its own)', sent.filter(m => m.to === 'admin@greenreserve.app' && /is ready to go live$/.test(m.subject)).length === 1 && sent.length === 1, sent.map(m => `${m.to}: ${m.subject}`));
+  ok('…the settings audit row is askToGoLive\'s', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'setup.readyToGoLive', actorId: owner.id } })) === 1 && (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'active' } })) === 0);
   sent.length = 0;
-  const gl5 = await sPost({ action: 'go_live' });
-  ok('go_live again → 409 "already live", no second email', gl5.status === 409 && (await gl5.json()).error === 'This course is already live.' && sent.length === 0);
+  const gl5 = await sPost({ action: 'ready' });
+  ok('ready again → 200, nothing more sent', gl5.status === 200 && sent.length === 0);
+  // Something breaks after the press (review): not "waiting" any more, the checklist is back, reminders go again.
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: false } });
+  const broke = await (await sGet()).json();
+  ok('ready, then rates turned off: not waiting, checklist back (no readyAt shown), no button', broke.waitingForApproval === false && broke.readyAt === null && broke.progress.canGoLive === false && broke.canPressGoLive === false, { w: broke.waitingForApproval, r: broke.readyAt });
+  await prisma.courseSetup.update({ where: { courseId: course.id }, data: { lastReminderAt: null } });
+  const rem = await sendSetupReminder(course.id, { sentBy: null });
+  ok('…and a reminder is not refused as "nothing left"', rem.ok || rem.reason !== 'nothing_left', rem);
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: true } });
+  sent.length = 0;
+  const fixed = await (await sGet()).json();
+  ok('…fixed: waiting again with the same request, nothing sent', fixed.waitingForApproval === true && fixed.readyAt === gl4j.readyAt && sent.length === 0, { w: fixed.waitingForApproval });
+  const rem2 = await sendSetupReminder(course.id, { sentBy: null });
+  ok('…and now a reminder is refused (nothing left for them)', !rem2.ok && rem2.reason === 'nothing_left', rem2);
+  ok('go_live is gone (400 Unknown action), and the course is still not live', (await sPost({ action: 'go_live' })).status === 400 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
+  // Admin approves.
+  const approved = await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const live = await (await sGet()).json();
+  ok('admin\'s goLive sets it live; the frame then shows live, not waiting', approved.ok && live.live === true && live.waitingForApproval === false && live.canPressGoLive === false, live);
+  const gl6 = await sPost({ action: 'ready' });
+  ok('ready once live → 409 "already live"', gl6.status === 409 && (await gl6.json()).error === 'This course is already live.');
   // Taken offline by admin: the checklist is clear, but the owner's press would be refused (live before), so no button.
+  ok('…and clears readyAt', (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).readyAt === null);
   await prisma.course.update({ where: { id: course.id }, data: { active: false, liveStatus: 'offline' } });
+  ok('taken offline after approval: not waiting', (await (await sGet()).json()).waitingForApproval === false);
   const off = await (await sGet()).json();
   ok('canPressGoLive: false for a course that has been live before, though the checklist is clear', off.progress.canGoLive === true && off.canPressGoLive === false, { canGoLive: off.progress.canGoLive, canPress: off.canPressGoLive });
   const wentLive = (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).firstWentLiveAt;
@@ -304,6 +329,9 @@ async function cleanup() {
   ok('canPressGoLive: false for an archived course', (await (await sGet()).json()).canPressGoLive === false);
   await prisma.course.update({ where: { id: course.id }, data: { archivedAt: null } });
   ok('canPressGoLive: true again once neither applies (control)', (await (await sGet()).json()).canPressGoLive === true);
+  await prisma.courseSetup.update({ where: { courseId: course.id }, data: { readyAt: new Date() } });
+  const waiting = await (await sGet()).json();
+  ok('canPressGoLive: false once pressed; waitingForApproval true', waiting.canPressGoLive === false && waiting.waitingForApproval === true);
   await prisma.course.update({ where: { id: course.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: wentLive } });
 
   // ---------- 7. Stripe from=setup ----------
@@ -340,8 +368,8 @@ async function cleanup() {
   const aj = await aw.json();
   const bAfter = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: courseB.id } });
   ok('an owner of A writing with courseId B in the body and cookie changes A only', aj.courseId === course.id && bAfter.hasMemberships === bBefore.hasMemberships && bAfter.extrasDoneAt === null && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).runsEvents === true);
-  const ag = await sPost({ action: 'go_live', courseId: courseB.id });
-  ok('…and go_live with B in the body acts on A (already live → 409), B untouched', ag.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: courseB.id } })).active);
+  const ag = await sPost({ action: 'ready', courseId: courseB.id });
+  ok('…and ready with B in the body acts on A (already live → 409), B untouched', ag.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: courseB.id } })).active);
   ok('no B setting change was written by A', (await prisma.courseSettingChange.count({ where: { courseId: courseB.id } })) === 0);
 
   await cleanup();
