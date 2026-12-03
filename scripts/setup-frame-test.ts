@@ -78,7 +78,11 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('Go live button: owner only, never once live', showGoLiveButton(true, false) && !showGoLiveButton(false, false) && !showGoLiveButton(true, true));
   check('the frame decides the button from the login (owner = not staff) and posts go_live', frame.includes('showGoLiveButton(owner, view.live)') && frame.includes('const owner = access.loaded && !access.isStaff;') && frame.includes("action: 'go_live'"));
   check('Go live\'s refusal shows inline', /action: 'go_live'[\s\S]{0,200}if \(!r\.ok\) \{ setErr\(r\.error\)/.test(frame));
-  check('the checklist reads Ready / Blocking / Can wait from the API with a Fix link', other.includes('view.progress.goLive.map') && other.includes("r.line === 'Ready' ? 'ok' : r.line === 'Blocking' ? 'bad' : 'warn'") && other.includes('>Fix</button>'));
+  check('the checklist reads Ready / Blocking / Can wait from the API with a Fix link', other.includes('view.progress.goLive.map') && other.includes('<StateWord tone={lineTone(r.line)}>{r.line}</StateWord>') && other.includes('>Fix</button>'));
+  check('states are <StatusDot> plus plain text, never a pill: Ready green, Blocking red, Can wait neutral (amber is soon/close)', other.includes("(line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral')") && other.includes("neutral: 'text-ink-muted'") && other.includes('<StatusDot status={tone} />') && !/<StatusDot[^>]*label=/.test(other + rail + frame) && !/status="warn"|text-warn/.test(other + rail));
+  check('the rail\'s Can wait is the same neutral', rail.includes('text-ink-muted whitespace-nowrap">Can wait</span>'));
+  check('Go live is pressable only when the server says so (canPressGoLive: first go-live, nothing Blocking)', frame.includes('const disabled = isLive && !view.canPressGoLive;'));
+  check('Logo and photos\' Continue stamps its page (no override)', !frame.includes("id === 'look' ? null"));
 
   // ── Reachable only when the API says so ──
   check('the frame goes to /dashboard when the setup API answers 404', frame.includes("if (r.status === 404) { router.replace('/dashboard'); return null; }"));

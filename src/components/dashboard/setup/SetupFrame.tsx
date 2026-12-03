@@ -106,15 +106,9 @@ export default function SetupFrame() {
       return;
     }
     setBusy(true);
-    // Logo and photos can wait (its Go live row reads the real logo), so Continue there always moves on. Continue on
-    // Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves on.
-    const e = await continuePage(page, {
-      markDone: async id => {
-        if (id === 'cancel' && !owner) return null;
-        const m = await markDone(id);
-        return id === 'look' ? null : m;
-      },
-    });
+    // Continue on Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves
+    // on. Logo and photos' page_done always stamps (its Go live row reads the real logo), so its Continue ticks it.
+    const e = await continuePage(page, { markDone: id => (id === 'cancel' && !owner ? Promise.resolve(null) : markDone(id)) });
     setBusy(false);
     if (e) { setErr(e); fb.fail(); return; }
     const next = nextPage(page);
@@ -153,7 +147,8 @@ export default function SetupFrame() {
   const title = isLive && view.live ? `${name} is live` : cur.label;
   // Agreements has its own Sign and continue (SignAgreements); Go live is the owner's alone and not once live.
   const showButton = page !== 'agreements' && (!isLive || showGoLiveButton(owner, view.live));
-  const disabled = isLive && !view.progress.canGoLive;
+  // The server's answer: the owner, nothing Blocking, and the course's first go-live (never once live or archived).
+  const disabled = isLive && !view.canPressGoLive;
 
   let body: React.ReactNode;
   if (page === 'agreements') body = <div className="max-w-[860px]"><SignAgreements onSigned={async () => { await load(); go(nextPage('agreements')!); }} /></div>;
