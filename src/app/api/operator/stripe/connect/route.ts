@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
+import { stripeFrom, stripeReturnUrl } from '@/lib/stripe-return';
 
 const CAPABILITIES = {
   card_payments: { requested: true },
@@ -10,7 +11,8 @@ const CAPABILITIES = {
 
 export async function GET(req: NextRequest) {
   try {
-    const from = req.nextUrl.searchParams.get('from') === 'onboarding' ? 'onboarding' : 'settings';
+    // Allow-listed (lib/stripe-return): onboarding, setup (onboarding v2's frame), else settings.
+    const from = stripeFrom(req.nextUrl.searchParams.get('from'));
     // SD-9: this was findFirst over the operator's courses with no ordering.
     // Settings resolves the ACTIVE course from the switcher cookie, so a
     // two-course operator clicking Connect on course B could attach the Stripe
@@ -52,11 +54,10 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // SD-8: as above — an abandoned onboarding returns to Money, not Settings.
-    const refreshPage = from === 'onboarding' ? '/dashboard/onboarding' : '/dashboard/money?tab=payouts';
+    // SD-8: as above — an abandoned onboarding returns to Money, not Settings (or to the setup frame it came from).
     const accountLink = await stripe.accountLinks.create({
       account: accountId,
-      refresh_url: `${process.env.NEXT_PUBLIC_URL}${refreshPage}${refreshPage.includes('?') ? '&' : '?'}stripe=refresh`,
+      refresh_url: stripeReturnUrl(process.env.NEXT_PUBLIC_URL, from, 'refresh'),
       return_url: `${process.env.NEXT_PUBLIC_URL}/api/operator/stripe/callback?accountId=${accountId}&from=${from}`,
       type: 'account_onboarding',
     });

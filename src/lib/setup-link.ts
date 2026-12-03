@@ -252,14 +252,15 @@ async function check(req: Request, token: unknown, door: 'open' | 'use', now: Da
  * Opening the link (/setup?t=…): checks it and stamps openedAt the first time. It does not spend it. The
  * answer names who it is for, so the frame can say whose password is being set; only a working link gets it.
  */
-export async function redeemSetupLink(req: Request, token: unknown, now = new Date()): Promise<{ ok: true; courseId: string; email: string; role: SetupRole } | LinkFailure> {
+export async function redeemSetupLink(req: Request, token: unknown, now = new Date()): Promise<{ ok: true; courseId: string; email: string; role: SetupRole; recipient: SetupRecipient } | LinkFailure> {
   const c = await check(req, token, 'open', now);
   if (!c.ok) return c;
   const { link } = c;
   if (!link.openedAt) await prisma.setupLink.updateMany({ where: { id: link.id, openedAt: null }, data: { openedAt: now } });
   const role: SetupRole = link.operatorId ? 'owner' : 'manager';
   await securityEvent(req, { kind: 'setup_link_opened', surface: 'course', email: link.email, accountId: link.operatorId ?? link.staffId, detail: `${role}, setup link` });
-  return { ok: true, courseId: link.courseId, email: link.email, role };
+  const recipient: SetupRecipient = link.operatorId ? { operatorId: link.operatorId } : { staffId: link.staffId! };
+  return { ok: true, courseId: link.courseId, email: link.email, role, recipient };
 }
 
 class LinkRace extends Error {}

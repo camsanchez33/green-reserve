@@ -1,0 +1,319 @@
+// Onboarding v2 PR 3 (Build 2026-12-03): the owner-side API, through the real route handlers.
+//  1. Switch off: every new route answers 404, before any session check.
+//  2. /api/setup/open and /api/setup/use: only course name, first name and first-password on open; one generic
+//     failure for every bad link (no enumeration); weak passwords refused with the password rule; a signed-in
+//     owner goes to /dashboard/setup with gr_operator (and the active course) set; a text-code owner goes to
+//     /dashboard/login with no cookie; replacing a password sends the changed notice exactly once.
+//  3. GET /api/operator/setup: progress from real facts for a v2 course; 404 for a non-v2 course; managers read,
+//     staff without settings.edit get 403; stripeStarted read from Stripe (stubbed), errors as not started.
+//  4. page_done refuses without real data and stamps with it (rates, cancel, basics, look, extras); counter-mode
+//     pages answer 409; cancel is the owner's alone; every stamp is audited.
+//  5. extras saves both answers and stamps.
+//  6. go_live: a manager gets 403; refusals mapped to the owner's words; success flips live once and goLive sends
+//     the email; a second press is refused and sends nothing.
+//  7. Stripe connect and callback: from=setup returns to /dashboard/setup?step=paid; an unknown from is the default.
+//  8. Tenant isolation: an owner of course A can neither read nor write course B.
+// Real database; Resend and Stripe are stubbed. Run: npx tsx scripts/setup-owner-db-test.ts
+import { NextRequest } from 'next/server';
+import bcrypt from 'bcryptjs';
+
+let jar: Record<string, string> = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
+nextHeaders.cookies = async () => ({
+  get: (n: string) => (jar[n] ? { name: n, value: jar[n] } : undefined),
+  getAll: () => Object.entries(jar).map(([name, value]) => ({ name, value })),
+  has: (n: string) => n in jar,
+  set: () => {},
+});
+const afterTasks: Promise<unknown>[] = [];
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextServer = require('next/server');
+nextServer.after = (task: unknown) => { afterTasks.push(Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {})); };
+type Sent = { to: string; subject: string; html: string; text: string };
+const sent: Sent[] = [];
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
+
+process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
+
+import { prisma } from '../src/lib/prisma';
+import { stripe } from '../src/lib/stripe';
+import { signToken, signStaffToken } from '../src/lib/auth';
+import { setupV2Switch } from '../src/lib/onboarding-switch';
+import { issueSetupLinkV2, SETUP_LINK_FAILED } from '../src/lib/setup-link';
+import { currentVersion } from '../src/lib/agreements';
+import { ALL_KEYS } from '../src/lib/staff-permissions';
+import { POST as openPOST } from '../src/app/api/setup/open/route';
+import { POST as usePOST } from '../src/app/api/setup/use/route';
+import { GET as setupGET, POST as setupPOST } from '../src/app/api/operator/setup/route';
+import { GET as connectGET } from '../src/app/api/operator/stripe/connect/route';
+import { GET as callbackGET } from '../src/app/api/operator/stripe/callback/route';
+
+const TAG = 'setupownerv2';
+const MAIL = (n: string) => `${TAG}+${n}@t.local`;
+const PW = 'Correct-Horse-9-Battery';
+let failed = 0;
+const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+let ipN = 0;
+const ip = () => `203.0.113.${(ipN++ % 250) + 1}`;
+const jpost = (url: string, body: unknown, raw = false) => new NextRequest(url, { method: 'POST', body: raw ? String(body) : JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-real-ip': ip(), 'user-agent': 'test-browser' } });
+const open = (b: unknown, raw = false) => openPOST(jpost('http://localhost/api/setup/open', b, raw));
+const use = (b: unknown) => usePOST(jpost('http://localhost/api/setup/use', b));
+const sGet = () => setupGET();
+const sPost = (b: unknown) => setupPOST(jpost('http://localhost/api/operator/setup', b));
+const tokOf = (url: string) => new URL(url).searchParams.get('t')!;
+
+// Stripe, stubbed.
+let retrieveCalls = 0;
+let account: Record<string, unknown> | Error = { details_submitted: false, charges_enabled: false };
+let linkParams: Record<string, string> | null = null;
+const s = stripe as unknown as Record<string, Record<string, unknown>>;
+s.accounts.retrieve = async () => { retrieveCalls++; if (account instanceof Error) throw account; return account; };
+s.accounts.create = async () => ({ id: `acct_${TAG}_new` });
+s.accounts.update = async () => ({});
+s.accountLinks.create = async (p: Record<string, string>) => { linkParams = p; return { url: 'https://connect.stripe.test/x' }; };
+
+const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTime: '07:00', endTime: '17:00', intervalMinutes: 10, greenFeeWeekdayCents: 4000, greenFeeWeekendCents: 5000 };
+
+async function cleanup() {
+  const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
+  await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { userAgent: 'test-browser' }] } }).catch(() => {});
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'setup-link:' } } }).catch(() => {});
+  await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
+  await prisma.courseSettingChange.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTimeSchedule.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+(async () => {
+  await cleanup();
+  const owner = await prisma.courseOperator.create({ data: { name: 'Jo Park', email: MAIL('owner'), password: 'x' } });
+  const course = await prisma.course.create({ data: { name: `${TAG} Pine Hollow`, slug: `${TAG}-a`, operatorId: owner.id, setup: { create: {} } } });
+  const ownerB = await prisma.courseOperator.create({ data: { name: 'Bea Other', email: MAIL('ownerb'), password: 'x' } });
+  const courseB = await prisma.course.create({ data: { name: `${TAG} Other`, slug: `${TAG}-b`, operatorId: ownerB.id, setup: { create: {} } } });
+  const oldOp = await prisma.courseOperator.create({ data: { name: 'Old Owner', email: MAIL('old'), password: 'x' } });
+  await prisma.course.create({ data: { name: `${TAG} Old`, slug: `${TAG}-old`, operatorId: oldOp.id } });
+  const manager = await prisma.courseStaff.create({ data: { courseId: course.id, email: MAIL('mgr'), password: 'x', name: 'Mo Manager', preset: 'manager', permissions: ALL_KEYS.filter(k => k !== 'money.refund_rounds'), permissionsSetAt: new Date() } });
+  const starter = await prisma.courseStaff.create({ data: { courseId: course.id, email: MAIL('starter'), password: 'x', name: 'Sam Starter', preset: 'starter', permissions: ['sheet.view', 'sheet.checkin'], permissionsSetAt: new Date() } });
+  const asOwner = async (op = owner) => { jar = { gr_operator: await signToken({ operatorId: op.id, email: op.email, sv: (await prisma.courseOperator.findUniqueOrThrow({ where: { id: op.id } })).sessionVersion }) }; };
+  const asStaff = async (st: { id: string; courseId: string; email: string }) => { jar = { gr_operator: await signStaffToken({ staffId: st.id, courseId: st.courseId, email: st.email, sv: 0 }) }; };
+
+  // ---------- 1. Switch off ----------
+  const tok0 = tokOf((await issueSetupLinkV2(course.id, { operatorId: owner.id })).url);
+  jar = {};
+  const offs = [await open({ token: tok0 }), await use({ token: tok0, password: PW }), await sGet(), await sPost({ action: 'go_live' })];
+  ok('switch off: open, use, GET and POST setup all 404 (no session needed to see it)', offs.every(r => r.status === 404), offs.map(r => r.status));
+  await asOwner();
+  const offsSigned = [await sGet(), await sPost({ action: 'extras', hasMemberships: true, runsEvents: true })];
+  ok('switch off: a signed-in owner gets 404 too, and nothing is written', offsSigned.every(r => r.status === 404) && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).hasMemberships === null);
+  ok('switch off: the link was not opened or spent', !(await prisma.setupLink.findFirstOrThrow({ where: { courseId: course.id } })).openedAt);
+  setupV2Switch.isOn = () => true;
+
+  // ---------- 2. open / use through the routes ----------
+  const o1 = await open({ token: tok0 });
+  const oj = await o1.json();
+  ok('open: a working link answers only course name, first name and first-password', o1.status === 200 && JSON.stringify(Object.keys(oj).sort()) === JSON.stringify(['courseName', 'firstName', 'firstPassword']) && oj.courseName === `${TAG} Pine Hollow` && oj.firstName === 'Jo' && oj.firstPassword === true, oj);
+  ok('…no email, course id or token in it', !JSON.stringify(oj).includes(MAIL('owner')) && !JSON.stringify(oj).includes(course.id) && !JSON.stringify(oj).includes(tok0));
+  const generic = JSON.stringify({ error: SETUP_LINK_FAILED });
+  const fails = [await open({ token: 'A'.repeat(43) }), await open({ token: 'garbage' }), await open({}), await open('not json', true), await open({ token: 42 })];
+  const bodies = await Promise.all(fails.map(r => r.text()));
+  ok('open: made-up, malformed, missing and non-JSON tokens all get the one 400 answer', fails.every(r => r.status === 400) && bodies.every(b => b === generic), bodies);
+  const weak = await use({ token: tok0, password: 'short' });
+  ok('use: a weak password is refused with the password rule (as reset-password), link unspent', weak.status === 400 && (await weak.json()).error.startsWith('Password must') && !(await prisma.setupLink.findFirstOrThrow({ where: { courseId: course.id } })).usedAt);
+  const missingPw = await use({ token: tok0 });
+  ok('use: no password is "Missing fields", as reset-password', missingPw.status === 400 && (await missingPw.json()).error === 'Missing fields');
+  sent.length = 0;
+  const u1 = await use({ token: tok0, password: PW });
+  const uj = await u1.json();
+  const cookies = u1.headers.get('set-cookie') ?? '';
+  ok('use: a first-time owner is signed in and sent to /dashboard/setup', u1.status === 200 && uj.ok === true && uj.redirect === '/dashboard/setup' && /gr_operator=[^;]+;/.test(cookies), { uj, cookies: cookies.replace(/=[^;]{20,}/g, '=…') });
+  ok('…pointed at this course (active course cookie)', cookies.includes(`gr_active_course=${course.id}`));
+  ok('…no token in the answer', !JSON.stringify(uj).includes(tok0));
+  await Promise.all(afterTasks);
+  ok('…a first password sends no "password changed" notice', sent.filter(m => m.to === MAIL('owner')).length === 0, sent.map(m => m.subject));
+  const u2 = await use({ token: tok0, password: PW });
+  ok('use: the spent link gets the one generic answer', u2.status === 400 && (await u2.text()) === generic);
+  const unknownUse = await use({ token: 'C'.repeat(43), password: PW });
+  ok('use: a made-up token gets the same answer (no enumeration)', unknownUse.status === 400 && (await unknownUse.text()) === generic);
+
+  // An owner who already signed in: open says not first, use replaces the password, notice once, normal sign-in.
+  const tok1 = tokOf((await issueSetupLinkV2(course.id, { operatorId: owner.id })).url);
+  const o2 = await (await open({ token: tok1 })).json();
+  ok('open: an owner with a password of their own → firstPassword false', o2.firstPassword === false, o2);
+  sent.length = 0; afterTasks.length = 0;
+  const u3 = await use({ token: tok1, password: PW + 'x' });
+  const u3j = await u3.json();
+  await Promise.all(afterTasks);
+  ok('use: replacing a password sends them to /dashboard/login with no session cookie', u3.status === 200 && u3j.redirect === '/dashboard/login' && !(u3.headers.get('set-cookie') ?? '').includes('gr_operator='), u3j);
+  ok('…and the "password changed" notice goes exactly once (from useSetupLink, not the route)', sent.filter(m => m.to === MAIL('owner')).length === 1, sent.map(m => `${m.to} ${m.subject}`));
+  ok('…the new password is set', await bcrypt.compare(PW + 'x', (await prisma.courseOperator.findUniqueOrThrow({ where: { id: owner.id } })).password));
+
+  // A text-code owner sets the password but signs in normally.
+  const smsOp = await prisma.courseOperator.create({ data: { name: 'Text Owner', email: MAIL('sms'), password: 'x', twoFactorMethod: 'sms', phone: '+15185550142' } });
+  const smsCourse = await prisma.course.create({ data: { name: `${TAG} Sms`, slug: `${TAG}-sms`, operatorId: smsOp.id, setup: { create: {} } } });
+  const u4 = await use({ token: tokOf((await issueSetupLinkV2(smsCourse.id, { operatorId: smsOp.id })).url), password: PW });
+  ok('use: an owner with text codes → /dashboard/login, no cookie', u4.status === 200 && (await u4.json()).redirect === '/dashboard/login' && !(u4.headers.get('set-cookie') ?? '').includes('gr_operator='));
+  // A manager's link signs them in (staff session), with no active-course cookie.
+  const invited = await prisma.courseStaff.create({ data: { courseId: course.id, email: MAIL('inv'), password: 'x', name: 'Ivy Invited', invitedAt: new Date() } });
+  const mTok = tokOf((await issueSetupLinkV2(course.id, { staffId: invited.id })).url);
+  const mo = await (await open({ token: mTok })).json();
+  const mu = await use({ token: mTok, password: PW });
+  const muCookies = mu.headers.get('set-cookie') ?? '';
+  ok('a manager\'s link: open says Ivy, first password; use signs them in to /dashboard/setup', mo.firstName === 'Ivy' && mo.firstPassword === true && mu.status === 200 && (await mu.json()).redirect === '/dashboard/setup' && muCookies.includes('gr_operator=') && !muCookies.includes('gr_active_course'), mo);
+
+  // ---------- 3. GET progress ----------
+  await asOwner();
+  const g1 = await sGet();
+  const gj = await g1.json();
+  ok('GET: a v2 course answers its progress (0 of 7, next Agreements)', g1.status === 200 && gj.courseId === course.id && gj.progress.total === 7 && gj.progress.done === 0 && gj.progress.next.key === 'agreements', gj.progress?.next);
+  ok('…per page done, the two switches, and each Fix target', gj.pages.rates === false && gj.pages.basics === false && gj.hasMemberships === null && gj.runsEvents === null && gj.fix.agreements === 'agreements' && gj.fix.stripe === 'paid' && gj.fix.rates === 'rates' && gj.fix.cancel === 'cancel' && gj.fix.logo === 'look' && gj.fix.counters === 'counters' && gj.fix.devices === 'devices' && gj.fix.ownerApp === 'devices', gj.fix);
+  ok('…cannot press Go live yet', gj.canPressGoLive === false);
+  ok('…Stripe not read when there is no connected account', retrieveCalls === 0);
+  const paidState = async () => (await (await sGet()).json()).progress.steps.find((x: { key: string }) => x.key === 'paid').state;
+  await prisma.course.update({ where: { id: course.id }, data: { stripeAccountId: `acct_${TAG}_a` } });
+  account = { details_submitted: false, charges_enabled: false };
+  ok('stripeStarted: an account id alone (nothing submitted) is not started → Get paid To do', (await paidState()) === 'todo' && retrieveCalls === 1);
+  account = { details_submitted: true, charges_enabled: false };
+  ok('stripeStarted: details submitted, charges not enabled → Get paid Waiting', (await paidState()) === 'waiting');
+  account = new Error('Stripe is down');
+  ok('stripeStarted: a Stripe error reads as not started → To do, no 500', (await paidState()) === 'todo');
+  account = { details_submitted: true, charges_enabled: false };
+  jar = {};
+  ok('GET: no session → 401', (await sGet()).status === 401);
+  await asStaff(manager);
+  const mg = await sGet();
+  const mgj = await mg.json();
+  ok('GET: a manager (settings.edit) reads it, but may not press Go live', mg.status === 200 && mgj.courseId === course.id && mgj.canPressGoLive === false);
+  await asStaff(starter);
+  const sg = await sGet();
+  ok('GET: staff without settings.edit → 403 naming the key', sg.status === 403 && (await sg.json()).permission === 'settings.edit');
+  await asOwner(oldOp);
+  ok('GET: a course with no CourseSetup row (not v2) → 404', (await sGet()).status === 404);
+  ok('POST: and every action 404s for it', (await sPost({ action: 'extras', hasMemberships: true, runsEvents: false })).status === 404);
+
+  // ---------- 4. page_done ----------
+  await asOwner();
+  const stamp = async (page: string) => prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } }).then(x => (x as unknown as Record<string, Date | null>)[`${page}DoneAt`]);
+  const r1 = await sPost({ action: 'page_done', page: 'rates' });
+  ok('page_done rates without a bookable schedule → 409, not stamped', r1.status === 409 && !(await stamp('rates')), await r1.json());
+  await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: course.id, greenFeeWeekdayCents: 0, greenFeeWeekendCents: 0 } });
+  ok('…a $0 schedule is not enough', (await sPost({ action: 'page_done', page: 'rates' })).status === 409 && !(await stamp('rates')));
+  const sched = await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: course.id } });
+  const r2 = await sPost({ action: 'page_done', page: 'rates' });
+  const r2j = await r2.json();
+  ok('…with a bookable priced schedule it stamps and answers the new progress', r2.status === 200 && !!(await stamp('rates')) && r2j.pages.rates === true, r2j.pages);
+  ok('…audited as a settings change by the owner', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'setup.ratesDone', actorType: 'operator', actorId: owner.id } })) === 1);
+  const firstStamp = await stamp('rates');
+  await sPost({ action: 'page_done', page: 'rates' });
+  ok('…a second press keeps the first stamp and writes no second audit row', (await stamp('rates'))?.getTime() === firstStamp?.getTime() && (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'setup.ratesDone' } })) === 1);
+
+  await asStaff(manager);
+  const mc = await sPost({ action: 'page_done', page: 'cancel' });
+  ok('page_done cancel by a manager → 403 (the policy is the owner\'s), not stamped', mc.status === 403 && !(await stamp('cancel')));
+  await asOwner();
+  await prisma.course.update({ where: { id: course.id }, data: { lateFeeTiming: 'whenever' } });
+  ok('page_done cancel with a policy that isn\'t whole → 409', (await sPost({ action: 'page_done', page: 'cancel' })).status === 409 && !(await stamp('cancel')));
+  await prisma.course.update({ where: { id: course.id }, data: { lateFeeTiming: 'hold_at_cutoff' } });
+  ok('…with a valid stored policy it stamps', (await sPost({ action: 'page_done', page: 'cancel' })).status === 200 && !!(await stamp('cancel')));
+
+  await prisma.course.update({ where: { id: course.id }, data: { address: '', city: 'Hollow', state: 'VT', zipCode: '' } });
+  ok('page_done basics without an address and zip → 409', (await sPost({ action: 'page_done', page: 'basics' })).status === 409 && !(await stamp('basics')));
+  await prisma.course.update({ where: { id: course.id }, data: { address: '1 Fairway Rd', zipCode: '05001' } });
+  ok('…with name, address, city, state and zip it stamps', (await sPost({ action: 'page_done', page: 'basics' })).status === 200 && !!(await stamp('basics')));
+
+  ok('page_done look with no look saved and no logo → 409', (await sPost({ action: 'page_done', page: 'look' })).status === 409 && !(await stamp('look')));
+  await prisma.course.update({ where: { id: course.id }, data: { logoUrl: 'https://cdn.test/logo.png' } });
+  ok('…with a logo uploaded it stamps', (await sPost({ action: 'page_done', page: 'look' })).status === 200 && !!(await stamp('look')));
+  await prisma.courseSetup.update({ where: { courseId: course.id }, data: { lookDoneAt: null } });
+  await prisma.course.update({ where: { id: course.id }, data: { logoUrl: '', bookingAccent: 'green' } });
+  ok('…or with the booking look saved', (await sPost({ action: 'page_done', page: 'look' })).status === 200 && !!(await stamp('look')));
+
+  ok('page_done extras before both switches are answered → 409', (await sPost({ action: 'page_done', page: 'extras' })).status === 409);
+  const cm = await sPost({ action: 'page_done', page: 'counters' });
+  ok('page_done counters/tabs/pins/devices → 409 "Comes with counter mode"', cm.status === 409 && (await cm.json()).error === 'Comes with counter mode' && (await Promise.all(['tabs', 'pins', 'devices'].map(p => sPost({ action: 'page_done', page: p })))).every(r => r.status === 409));
+  ok('page_done of an unknown page → 400', (await sPost({ action: 'page_done', page: 'everything' })).status === 400);
+  await asStaff(starter);
+  ok('page_done by staff without settings.edit → 403', (await sPost({ action: 'page_done', page: 'basics' })).status === 403);
+
+  // ---------- 5. extras ----------
+  await asStaff(manager);
+  ok('extras with a non-boolean answer → 400', (await sPost({ action: 'extras', hasMemberships: 'yes', runsEvents: false })).status === 400);
+  const ex = await sPost({ action: 'extras', hasMemberships: true, runsEvents: false });
+  const exj = await ex.json();
+  const setupRow = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } });
+  ok('extras saves both answers and stamps extrasDoneAt (a manager may)', ex.status === 200 && setupRow.hasMemberships === true && setupRow.runsEvents === false && !!setupRow.extrasDoneAt && exj.hasMemberships === true && exj.pages.extras === true);
+  ok('…audited per answer, as the manager', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: { in: ['setup.hasMemberships', 'setup.runsEvents'] }, actorType: 'staff', actorId: manager.id } })) === 2);
+  ok('page_done extras now that both are answered → 200', (await sPost({ action: 'page_done', page: 'extras' })).status === 200);
+
+  // ---------- 6. go_live ----------
+  const gm = await sPost({ action: 'go_live' });
+  ok('go_live by a manager → 403', gm.status === 403 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
+  await asOwner();
+  const gl1 = await sPost({ action: 'go_live' });
+  const gl1j = await gl1.json();
+  ok('go_live without Stripe → "Connect Stripe before you go live.", fix paid', gl1.status === 400 && gl1j.error === 'Connect Stripe before you go live.' && gl1j.fix === 'paid' && gl1j.missing === 'stripe', gl1j);
+  await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: true } });
+  const gl2j = await (await sPost({ action: 'go_live' })).json();
+  ok('go_live without the agreement → "Sign the agreements before you go live.", fix agreements', gl2j.error === 'Sign the agreements before you go live.' && gl2j.fix === 'agreements', gl2j);
+  await prisma.agreementAcceptance.create({ data: { courseId: course.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Jo', signerTitle: 'Owner', signerEmail: MAIL('sig') } });
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: false } });
+  const gl3 = await sPost({ action: 'go_live' });
+  const gl3j = await gl3.json();
+  ok('go_live with no bookable rates (stamp or not) → 400 naming the blocking row', gl3.status === 400 && gl3j.missing === 'setup' && JSON.stringify(gl3j.blocking) === JSON.stringify(['Rates and tee times set']) && gl3j.error === 'Finish these before you go live: Rates and tee times set.', gl3j);
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: true } });
+  const ready = await (await sGet()).json();
+  ok('GET now: the owner can press Go live', ready.canPressGoLive === true && ready.progress.canGoLive === true, ready.progress.goLive);
+  sent.length = 0;
+  const gl4 = await sPost({ action: 'go_live' });
+  const gl4j = await gl4.json();
+  const live = await prisma.course.findUniqueOrThrow({ where: { id: course.id } });
+  ok('go_live: the course goes live and the answer is the new state', gl4.status === 200 && gl4j.live === true && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt, gl4j);
+  ok('…goLive sends the go-live email once and tells admin@ (the route sends nothing of its own)', sent.filter(m => m.to === MAIL('owner')).length === 1 && sent.filter(m => m.to === 'admin@greenreserve.app').length === 1 && sent.length === 2, sent.map(m => `${m.to}: ${m.subject}`));
+  ok('…the settings audit row is goLive\'s', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'active', after: 'true', actorId: owner.id } })) === 1);
+  sent.length = 0;
+  const gl5 = await sPost({ action: 'go_live' });
+  ok('go_live again → 409 "already live", no second email', gl5.status === 409 && (await gl5.json()).error === 'This course is already live.' && sent.length === 0);
+
+  // ---------- 7. Stripe from=setup ----------
+  await asOwner(ownerB);
+  await prisma.course.update({ where: { id: courseB.id }, data: { stripeAccountId: `acct_${TAG}_b` } });
+  account = { details_submitted: false, charges_enabled: false, payouts_enabled: false, capabilities: {} };
+  const conn = async (from: string) => { linkParams = null; await connectGET(new NextRequest(`http://localhost/api/operator/stripe/connect${from}`)); return linkParams as Record<string, string> | null; };
+  const lp1 = await conn('?from=setup');
+  ok('connect from=setup: Stripe returns to the callback with from=setup and refreshes to the setup frame', lp1?.return_url === `https://greenreserve.test/api/operator/stripe/callback?accountId=acct_${TAG}_b&from=setup` && lp1?.refresh_url === 'https://greenreserve.test/dashboard/setup?step=paid&stripe=refresh', lp1);
+  const lp2 = await conn('?from=https%3A%2F%2Fevil.test');
+  ok('connect with an unknown from: the default (settings / Money), never the given URL', lp2?.return_url.endsWith('&from=settings') === true && lp2?.refresh_url === 'https://greenreserve.test/dashboard/money?tab=payouts&stripe=refresh' && !JSON.stringify(lp2).includes('evil'), lp2);
+  const lp3 = await conn('?from=onboarding');
+  const lp4 = await conn('');
+  ok('connect from=onboarding and no from are unchanged', lp3?.refresh_url === 'https://greenreserve.test/dashboard/onboarding?stripe=refresh' && lp3?.return_url.endsWith('&from=onboarding') && lp4?.refresh_url === 'https://greenreserve.test/dashboard/money?tab=payouts&stripe=refresh' && lp4?.return_url.endsWith('&from=settings') === true, [lp3, lp4]);
+  const cb = async (q: string) => (await callbackGET(new NextRequest(`http://localhost/api/operator/stripe/callback?accountId=acct_${TAG}_b${q}`))).headers.get('location');
+  ok('callback from=setup lands on /dashboard/setup?step=paid', (await cb('&from=setup')) === 'https://greenreserve.test/dashboard/setup?step=paid&stripe=pending');
+  ok('callback with an unknown from lands on Money', (await cb('&from=%2F%2Fevil.test')) === 'https://greenreserve.test/dashboard/money?tab=payouts&stripe=pending');
+  ok('callback from=onboarding unchanged', (await cb('&from=onboarding')) === 'https://greenreserve.test/dashboard/onboarding?stripe=pending');
+
+  // ---------- 8. Tenant isolation ----------
+  const bBefore = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: courseB.id } });
+  await asOwner(ownerB);
+  jar.gr_active_course = course.id; // someone else's course in the switcher cookie is ignored
+  const bg = await (await sGet()).json();
+  ok('an owner of B reads B, even with A in the active-course cookie', bg.courseId === courseB.id && bg.hasMemberships === null);
+  await asOwner();
+  jar.gr_active_course = courseB.id;
+  const aw = await sPost({ action: 'extras', hasMemberships: false, runsEvents: true, courseId: courseB.id });
+  const aj = await aw.json();
+  const bAfter = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: courseB.id } });
+  ok('an owner of A writing with courseId B in the body and cookie changes A only', aj.courseId === course.id && bAfter.hasMemberships === bBefore.hasMemberships && bAfter.extrasDoneAt === null && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).runsEvents === true);
+  const ag = await sPost({ action: 'go_live', courseId: courseB.id });
+  ok('…and go_live with B in the body acts on A (already live → 409), B untouched', ag.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: courseB.id } })).active);
+  ok('no B setting change was written by A', (await prisma.courseSettingChange.count({ where: { courseId: courseB.id } })) === 0);
+
+  await cleanup();
+  await prisma.$disconnect();
+  if (failed) { console.log(`setup-owner-db: ${failed} FAILED`); process.exit(1); }
+  console.log('setup-owner-db: all passed');
+})().catch(async e => { console.error(e); await prisma.$disconnect(); process.exit(1); });
