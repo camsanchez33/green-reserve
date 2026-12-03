@@ -61,7 +61,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
 
   const cents = toCents(amount);
   async function send(action: 'open' | 'fix') {
-    if (cents === null) { setError('Enter the starting cash as an amount (0 if the drawer is empty).'); return; }
+    if (cents === null) { setError('Enter the starting cash as an amount (0 if the register is empty).'); return; }
     setBusy(true); setError('');
     const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify({ action, startingCashCents: cents, reason }) });
     setBusy(false);
@@ -118,7 +118,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
       <p className="text-[14px] font-semibold text-ink">{title}</p>
       {h ? (
         <div className="mt-1 text-[13px] text-ink">
-          <p><b className="tabular-nums">{usd(h.leaveInCents)}</b> left in the drawer <span className="text-ink-muted">· {h.closedBy || 'staff'}, {h.day === data.day ? `today ${at(h.at)}` : dayWord(h.day)}</span></p>
+          <p><b className="tabular-nums">{usd(h.leaveInCents)}</b> left in the register <span className="text-ink-muted">· {h.closedBy || 'staff'}, {h.day === data.day ? `today ${at(h.at)}` : dayWord(h.day)}</span></p>
           {h.note && <p className="mt-0.5 text-ink-soft">“{h.note}”</p>}
         </div>
       ) : data.notClosed ? (
@@ -127,16 +127,16 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
       <form className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2" onSubmit={e => {
         e.preventDefault();
         if (step === 'type') {
-          if (cents === null) { setError('Enter the cash in the drawer (0 if it is empty).'); return; }
+          if (cents === null) { setError('Enter the cash in the register (0 if it is empty).'); return; }
           if (differs && !reason.trim()) { setError('The count isn’t what was left — say why.'); return; }
           setError(''); setStep('confirm');
         } else send('open');
       }}>
         {step === 'type' ? (
           <>
-            <label className="text-[13px] text-ink">Cash in the drawer</label>
+            <label className="text-[13px] text-ink">Cash in the register</label>
             <div className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
-              <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Cash in the drawer" className={INPUT + ' w-full pl-6'} /></div>
+              <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Cash in the register" className={INPUT + ' w-full pl-6'} /></div>
             {differs && <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder={`Why it isn’t ${usd(h!.leaveInCents)}`} aria-label="Why the count is different" aria-invalid={!reason.trim()} className={INPUT + ' flex-1 min-w-[12rem]' + (!reason.trim() ? ' border-bad' : '')} />}
             <button type="submit" disabled={cents === null || (differs && !reason.trim())} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">Next</button>
           </>
