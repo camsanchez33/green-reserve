@@ -8,13 +8,16 @@
 // No (they don't sell range balls): the online switch goes off (owner), and with no bucket on sale the course has no
 // range for golfers (hasDrivingRange false). Buckets already on sale are never hidden here: they stay on the register,
 // only not online, and the section says so. An answer shows only once its save went through.
+// No reads the bucket list again first, so a bucket added a moment ago is never hidden. Only the owner can take buckets
+// off the booking page: a manager's No while they are online changes nothing and says so. A course that hasn't
+// answered (no range, nothing on sale) shows neither answer chosen.
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { RangeBuckets } from '@/components/dashboard/settings/RangeBuckets';
 import { SetupSwitch } from './SetupSwitch';
 
-type Flags = { hasDrivingRange: boolean; rangeBallsFree: boolean; sellRangeOnline: boolean; ownerLogin: boolean; buckets: { active: boolean }[] };
+export type Flags = { hasDrivingRange: boolean; rangeBallsFree: boolean; sellRangeOnline: boolean; ownerLogin: boolean; buckets: { active: boolean }[] };
 
 /** What an answer saves. Yes: a range whose balls are sold, offered online when the owner answers. No: not online
  *  (owner), and no range at all only when no bucket is on sale. */
@@ -22,6 +25,29 @@ export function answerBody(yes: boolean, f: Flags): Record<string, unknown> {
   if (yes) return { hasDrivingRange: true, rangeBallsFree: false, ...(f.ownerLogin ? { sellRangeOnline: true } : {}) };
   return { ...(f.ownerLogin && f.sellRangeOnline ? { sellRangeOnline: false } : {}), ...(f.buckets.some(b => b.active) ? {} : { hasDrivingRange: false }) };
 }
+
+/** Buckets are on the booking page now (lib/range-buckets onlineRangeOn's three facts). */
+export const onlineNow = (f: Pick<Flags, 'hasDrivingRange' | 'sellRangeOnline' | 'rangeBallsFree'>) => f.hasDrivingRange && f.sellRangeOnline && !f.rangeBallsFree;
+export const OWNER_ONLY_OFFLINE = 'Only the owner can take them off your booking page.';
+
+/** What No does, from the list as it is now: a manager can't take online buckets offline (nothing is saved and Yes
+ *  stays); otherwise answerBody(false). */
+export function planNo(f: Flags): { blocked: true } | { blocked: false; body: Record<string, unknown> } {
+  if (!f.ownerLogin && onlineNow(f)) return { blocked: true };
+  return { blocked: false, body: answerBody(false, f) };
+}
+
+/** No, against a fresh read of the bucket list (never the one loaded with the page). */
+export async function answerNo(read: () => Promise<Flags | string>): Promise<{ error: string } | { fresh: Flags; plan: ReturnType<typeof planNo> }> {
+  const fresh = await read();
+  if (typeof fresh === 'string') return { error: fresh };
+  return { fresh, plan: planNo(fresh) };
+}
+
+/** The answer the saved course gives: Yes for a range whose balls are sold, No for balls included with a round, and
+ *  none yet for a course with no range. */
+export const initialAnswer = (f: Pick<Flags, 'hasDrivingRange' | 'rangeBallsFree'>): boolean | null =>
+  sellsRangeBalls(f) ? true : f.hasDrivingRange && f.rangeBallsFree ? false : null;
 
 const pick = (on: boolean) => 'min-h-[44px] px-5 rounded-[8px] text-[13.5px] ' + (on ? 'bg-[var(--op-sel)] text-ink font-semibold' : 'text-ink-soft');
 
@@ -33,11 +59,12 @@ export function RangeBallsSetup({ onSaved }: { onSaved?: (fields: Record<string,
   const [sells, setSells] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
   useEffect(() => {
     dfetch<Flags>('/api/operator/range-buckets').then(r => {
       if (!r.ok) { setErr(r.error); return; }
       setF(r.data);
-      setSells(sellsRangeBalls(r.data));
+      setSells(initialAnswer(r.data));
     });
   }, []);
 
@@ -51,9 +78,20 @@ export function RangeBallsSetup({ onSaved }: { onSaved?: (fields: Record<string,
   }
   async function answer(yes: boolean) {
     if (!f || busy || sells === yes) return;
-    const body = answerBody(yes, f);
+    setNote(''); setErr('');
+    let cur = f, body: Record<string, unknown>;
+    if (yes) body = answerBody(true, f);
+    else {
+      setBusy(true);
+      const r = await answerNo(async () => { const x = await dfetch<Flags>('/api/operator/range-buckets'); return x.ok ? x.data : x.error; });
+      setBusy(false);
+      if ('error' in r) { setErr(r.error); return; }
+      cur = r.fresh; setF(r.fresh);
+      if (r.plan.blocked) { setNote(OWNER_ONLY_OFFLINE); return; } // nothing saved, the answer stays as it was
+      body = r.plan.body;
+    }
     if (Object.keys(body).length && !(await save(body))) return; // nothing changes on screen when the save failed
-    setF({ ...f, ...body });
+    setF({ ...cur, ...body });
     setSells(yes);
   }
   async function flipOnline(next: boolean) {
@@ -83,6 +121,7 @@ export function RangeBallsSetup({ onSaved }: { onSaved?: (fields: Record<string,
         </>
       )}
       {sells === false && f?.buckets.some(b => b.active) && <p className="px-3 py-[11px] border-t border-line text-[13px] text-ink-soft">Your buckets stay on the register. They aren’t offered online.</p>}
+      {note && <p className="px-3 py-[11px] border-t border-line text-[13px] text-ink-soft">{note}</p>}
       {err && <p role="alert" className="px-3 pb-2 text-[12.5px] text-bad">{err}</p>}
     </Card>
   );

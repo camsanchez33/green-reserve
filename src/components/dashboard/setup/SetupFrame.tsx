@@ -65,14 +65,19 @@ export default function SetupFrame() {
     setLoadErr(''); setView(r.data);
     return r.data;
   }, [router]);
+  // Only the newest read of the course lands: a reply to an older request, or one sent before a save was merged in,
+  // is dropped, so a slow read can't put back what a save just changed.
+  const formSeq = useRef(0);
   const loadForm = useCallback(async () => {
+    const seq = ++formSeq.current;
     const r = await dfetch<Course>('/api/operator/settings');
+    if (seq !== formSeq.current) return;
     if (r.ok && r.data) { setForm(r.data); setFormLoaded(true); setFormErr(''); }
     else if (!r.ok) setFormErr(r.error);
   }, []);
   /** A save made outside the settings ctx (Range balls): its fields go into the frame's copy, so no later page
    *  (Course basics' Amenities) saves the old values back over it. */
-  const mergeSaved = useCallback((p: Course) => { setForm(f => ({ ...f, ...p })); }, []);
+  const mergeSaved = useCallback((p: Course) => { formSeq.current++; setForm(f => ({ ...f, ...p })); }, []);
   useEffect(() => {
     load().then(v => {
       if (!v) return;
@@ -118,7 +123,7 @@ export default function SetupFrame() {
   async function cont() {
     if (!page || busy) return;
     setErr('');
-    if (page === 'rates' && schedDirty) { setErr('Review and save your schedule first.'); fb.fail(); return; }
+    if (page === 'rates' && schedDirty && access.can('schedule.edit')) { setErr('Review and save your schedule first.'); fb.fail(); return; }
     if (page === 'live') {
       setBusy(true);
       const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify({ action: 'go_live' }) });
@@ -196,6 +201,8 @@ export default function SetupFrame() {
       </SetupStrip>
       <main className="flex-1 flex flex-col gap-4 px-4 md:px-6 pt-5 md:pt-7 min-w-0">
         <h1 className="font-serif text-[30px] md:text-[34px] font-semibold leading-none text-ink">{title}</h1>
+        {/* Who this login is decides Go live and which pages it stamps: if that didn't load, say so rather than hide. */}
+        {access.failed && <FormError message="Your login’s access didn’t load." onRetry={() => window.location.reload()} />}
         <div className="flex-1 flex flex-col gap-3.5 w-full max-w-[980px] min-w-0">{body}</div>
         <footer className="sticky bottom-0 z-[12] -mx-4 md:-mx-6 mt-2.5 px-4 md:px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] bg-page border-t border-line flex items-center gap-3.5">
           {pageIndex(page) > 0 && (

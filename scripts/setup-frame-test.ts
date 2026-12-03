@@ -95,19 +95,34 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('no "drawer" on the new pages', !/drawer/i.test(frame + rail + course + other + range + pw));
 
   // ── Review of e0be0b964 ──
-  check('Range balls saves reach the frame\'s copy of the course (CoursePage passes the frame\'s callback through)', frame.includes('onSettingsSaved={mergeSaved}') && frame.includes('const mergeSaved = useCallback((p: Course) => { setForm(f => ({ ...f, ...p })); }, []);') && course.includes('<RangeBallsSetup onSaved={onSettingsSaved} />') && range.includes('onSaved?.(body);'));
+  check('Range balls saves reach the frame\'s copy of the course (CoursePage passes the frame\'s callback through)', frame.includes('onSettingsSaved={mergeSaved}') && frame.includes('const mergeSaved = useCallback((p: Course) => { formSeq.current++; setForm(f => ({ ...f, ...p })); }, []);') && course.includes('<RangeBallsSetup onSaved={onSettingsSaved} />') && range.includes('onSaved?.(body);'));
   check('every page change reloads the course, so no page opens on a stale copy', /const go = useCallback\(\(id: FramePageId\) => \{[\s\S]*?loadForm\(\);\n  \}, \[router, fb, loadForm\]\);/.test(frame));
   const { sellsRangeBalls, answerBody } = await import('../src/components/dashboard/setup/RangeBallsSetup');
   check('Range balls shows Yes only for a range whose balls are sold, not because a bucket exists', sellsRangeBalls({ hasDrivingRange: true, rangeBallsFree: false }) && !sellsRangeBalls({ hasDrivingRange: true, rangeBallsFree: true }) && !sellsRangeBalls({ hasDrivingRange: false, rangeBallsFree: false }) && !range.includes('buckets.some(b => b.active) ? true'));
   const fl = (o: Partial<{ hasDrivingRange: boolean; rangeBallsFree: boolean; sellRangeOnline: boolean; ownerLogin: boolean; active: boolean }>) => ({ hasDrivingRange: false, rangeBallsFree: true, sellRangeOnline: false, ownerLogin: true, buckets: o.active ? [{ active: true }] : [], ...o });
   check('Yes saves a selling range, online for the owner', JSON.stringify(answerBody(true, fl({}))) === JSON.stringify({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true }) && !('sellRangeOnline' in answerBody(true, fl({ ownerLogin: false }))));
   check('No: off online, and no range only when no bucket is on sale (buckets on sale are never hidden)', JSON.stringify(answerBody(false, fl({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true }))) === JSON.stringify({ sellRangeOnline: false, hasDrivingRange: false }) && JSON.stringify(answerBody(false, fl({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true, active: true }))) === JSON.stringify({ sellRangeOnline: false }));
-  check('an answer shows only after its save went through; the chosen answer again does nothing', range.includes('if (!f || busy || sells === yes) return;') && range.includes('if (Object.keys(body).length && !(await save(body))) return;') && /return;[^\n]*\n\s*setF\(\{ \.\.\.f, \.\.\.body \}\);\n\s*setSells\(yes\);/.test(range));
+  check('an answer shows only after its save went through; the chosen answer again does nothing', range.includes('if (!f || busy || sells === yes) return;') && range.includes('if (Object.keys(body).length && !(await save(body))) return;') && /return;[^\n]*\n\s*setF\(\{ \.\.\.cur, \.\.\.body \}\);\n\s*setSells\(yes\);/.test(range));
   check('/setup: no serif course line above the title; the course is in the h1', !pw.includes('font-serif text-[15px]') && pw.includes('`Choose a password for ${name}`'));
   check('Cancellations is stamped only by Continue (not by a save)', frame.includes("id !== 'extras' && id !== 'cancel' && stampsPage(id)"));
   check('a manager moves past Cancellations, and past Rates without schedule.edit, without page_done', frame.includes("!(id === 'cancel' && !owner) && !(id === 'rates' && !access.can('schedule.edit'))") && frame.includes('markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null))'));
   check('the two switches send one answer at a time (busy guard, switches disabled meanwhile, rolled back on failure)', frame.includes('if (extrasBusy) return;') && frame.includes('if (e) { setErr(e); setExtras(was); }') && course.includes('disabled={!canEdit || busy}'));
   check('a failed settings load shows the error with Try again, not a skeleton forever', frame.includes('formErr ? <FormError message={formErr} onRetry={loadForm} />') && frame.includes('>Try again</button>'));
+
+  // ── Re-review of 80378e46b ──
+  const R = await import('../src/components/dashboard/setup/RangeBallsSetup');
+  const flags = (o: Partial<import('../src/components/dashboard/setup/RangeBallsSetup').Flags> = {}) => ({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true, ownerLogin: true, buckets: [] as { active: boolean }[], ...o });
+  check('a manager\'s No while buckets are online: nothing saved, Yes stays, the owner line shows', R.planNo(flags({ ownerLogin: false, buckets: [{ active: true }] })).blocked === true && R.OWNER_ONLY_OFFLINE === 'Only the owner can take them off your booking page.' && range.includes('if (r.plan.blocked) { setNote(OWNER_ONLY_OFFLINE); return; }') && range.includes('{note && <p'));
+  check('a manager\'s No with nothing online is allowed', R.planNo(flags({ ownerLogin: false, sellRangeOnline: false })).blocked === false);
+  const added = await R.answerNo(async () => flags({ buckets: [{ active: true }] }));
+  check('No reads the list again: a bucket added after the page loaded keeps hasDrivingRange', !('error' in added) && !added.plan.blocked && !('hasDrivingRange' in added.plan.body) && added.plan.body.sellRangeOnline === false);
+  check('No uses that fresh read in the component (not the list from mount)', range.includes("const r = await answerNo(async () => { const x = await dfetch<Flags>('/api/operator/range-buckets');"));
+  const failedRead = await R.answerNo(async () => 'Network error');
+  check('a failed re-read saves nothing and says why', 'error' in failedRead && failedRead.error === 'Network error');
+  check('a course that hasn\'t answered shows neither Yes nor No', R.initialAnswer({ hasDrivingRange: false, rangeBallsFree: true }) === null && R.initialAnswer({ hasDrivingRange: false, rangeBallsFree: false }) === null && R.initialAnswer({ hasDrivingRange: true, rangeBallsFree: true }) === false && R.initialAnswer({ hasDrivingRange: true, rangeBallsFree: false }) === true && range.includes('setSells(initialAnswer(r.data));'));
+  check('Rates asks for Review and save only of a login that can edit the schedule', frame.includes("if (page === 'rates' && schedDirty && access.can('schedule.edit'))"));
+  check('a failed access load shows an error with Try again', frame.includes('{access.failed && <FormError message='));
+  check('loadForm keeps only the newest read; a merged save outdates reads in flight', frame.includes('const seq = ++formSeq.current;') && frame.includes('if (seq !== formSeq.current) return;') && frame.includes('formSeq.current++; setForm(f => ({ ...f, ...p }));'));
 
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);
