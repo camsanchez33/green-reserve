@@ -1722,7 +1722,7 @@ function DashboardPageInner() {
                     </Link>
                   ))}
                   {/* SHEET-3 / FILL-1 (Cam 2026-11-06, "more understandable", "fully filled"): the colour of a group is the money; In, M and R say who they are. */}
-                  <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-soft">
+                  <div className="ml-auto max-md:hidden flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-soft">
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-paid-fill shadow-[0_0_0_1px_var(--color-line)]" />Paid</span>
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-owes-fill shadow-[0_0_0_1px_var(--color-line)]" />Owes</span>
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3.5 h-3.5 rounded-sm bg-bad-fill shadow-[0_0_0_1px_var(--color-line)]" />Declined or no-show</span>
