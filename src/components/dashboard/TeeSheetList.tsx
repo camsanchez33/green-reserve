@@ -29,7 +29,7 @@ export default function TeeSheetList({ slots, litIds, isPast, selectedId, showMo
   if (!lines.length) return <p className="py-10 text-center text-[13.5px] text-ink-muted">No groups booked this day</p>;
   const manyTees = new Set(slots.map(s => s.tee ?? '')).size > 1;
   // A phone folds players, round, how and rate under the name, so a line never scrolls sideways.
-  const cols = 'grid-cols-[3.75rem_minmax(0,1fr)_4.75rem] sm:grid-cols-[4.5rem_minmax(0,12rem)_minmax(0,1fr)_6rem_minmax(0,9rem)_3.5rem_7rem]';
+  const cols = 'grid-cols-[4.5rem_minmax(0,1fr)_4.75rem] sm:grid-cols-[4.5rem_minmax(0,12rem)_minmax(0,1fr)_6rem_minmax(0,9rem)_3.5rem_7rem]';
   return (
     <div>
       <div aria-hidden="true" className={'grid gap-2 sm:gap-3 px-2 sm:px-3 pb-2 text-[12px] text-ink-muted ' + cols}>
@@ -53,7 +53,7 @@ export default function TeeSheetList({ slots, litIds, isPast, selectedId, showMo
             aria-label={`${[formatTeeTime(s.time), playing, g.golferName].filter(Boolean).join(', ')}, ${g.players} player${g.players === 1 ? '' : 's'}, ${how}${rate ? `, ${rate}` : ''}, ${state}. Open`}
             className={(litIds?.has(g.id) ? 'sig-lit ' : '') + 'w-full grid gap-2 sm:gap-3 items-center px-2 sm:px-3 py-2 text-left text-[13.5px] border-t border-line-soft hover:bg-paper/70 transition-colors '
               + cols + (selectedId === s.id ? ' bg-paper/70' : '') + (isPast(s) && g.status !== 'confirmed' ? ' opacity-60' : '')}>
-            <span className="tabular-nums font-semibold text-ink">{formatTeeTime(s.time)}</span>
+            <span className="tabular-nums font-semibold text-ink whitespace-nowrap">{formatTeeTime(s.time)}</span>
             <span className="hidden sm:block min-w-0 truncate text-ink-soft">{playing}</span>
             <span className="min-w-0">
               <span className={'inline-flex max-w-full items-center gap-1.5 rounded-[5px] px-2 py-1 ' + FILL[t] + ' ' + EDGE[t]}>

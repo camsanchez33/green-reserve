@@ -103,7 +103,7 @@ const FIND_LABEL = 'Find golfer';
 const lateLabel = (n: number) => `${n} not checked in`;
 const msgLabel = (isToday: boolean) => (isToday ? 'Message today’s golfers' : 'Message this day’s golfers');
 // PHONE-TIDY: the day numbers on a phone — two across, labels whole (these win over the shared phone strip rule).
-const PHONE_STATS =' max-md:!grid-cols-2 max-md:!gap-3 max-md:[&>*]:!px-4 max-md:[&>*]:!py-3 max-md:[&>*>div]:!whitespace-normal max-md:[&>*>div]:!overflow-visible max-md:[&>*>div:first-child]:!text-[12.5px] max-md:[&>*>div:nth-child(2)]:!text-[20px] max-md:[&>*>div:nth-child(2)_span]:!text-[13px] max-md:[&>*>div:nth-child(3)]:!text-[12px]';
+const PHONE_STATS =' max-md:!grid-cols-2 max-md:!gap-3 max-md:[&>*]:!px-4 max-md:[&>*]:!py-3 max-md:[&>*>div]:!whitespace-normal max-md:[&>*>div]:!overflow-visible max-md:[&>*>div:first-child]:!text-[12.5px] max-md:[&>*>div:nth-child(2)]:!text-[20px] max-md:[&>*>div:nth-child(2)_span]:!text-[13px] max-md:[&>*>div:nth-child(3)]:!text-[12px] max-md:[&>*:last-child:nth-child(odd)]:col-span-2';
 const SHEET_VIEWS: { id: SheetView; label: string }[] = [{ id: 'grid', label: 'Grid' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }];
 
 type Booking = {
