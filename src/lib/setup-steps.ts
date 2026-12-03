@@ -1,25 +1,31 @@
 // Onboarding v2 (Build 2026-12-03, behind SETUP_V2_ON in lib/onboarding-switch): THE one step list for setting
 // up a course. The owner's frame (/dashboard/setup), the admin course page's Setup tab, the /admin/onboarding
 // index and the reminder email all read it, so the owner and admin never see two different lists. It replaces,
-// once the switch is flipped, lib/course-setup (SETUP_STEPS), api/admin/onboarding/plan (STEPS), the course
+// once the switch is flipped, lib/course-setup (its SETUP_STEPS), api/admin/onboarding/plan (STEPS), the course
 // page's setupChecks (lib/admin-course-tabs) and the chase cron's own list.
 //
-// The seven steps and their pages are the approved spec's, word for word (lanes/build.md "Course onboarding and
-// counter mode — APPROVED"; mockup lanes/dashboard/onboarding-mockup.html v9). Pure: no database, no server
-// imports. The caller reads the facts (agreements signed, Stripe active, live) from where the product already
-// keeps them and passes a plain snapshot; nothing here is ticked by hand except a page's doneAt.
+// The seven steps, their pages and the Go live checklist are the approved mockup's, word for word
+// (lanes/dashboard/onboarding-mockup.html v9: STEPN, PAGES and checks(); lanes/build.md "Course onboarding and
+// counter mode — APPROVED"). Pure: no database, no server imports. The caller reads the facts (agreements signed,
+// Stripe, live) from where the product already keeps them and passes a plain snapshot; nothing here is ticked by
+// hand except a page's doneAt.
 //
-// States: 'done'; 'todo' (the owner can do it now); 'waiting' (nothing for the owner to do on it yet: Stripe is
-// checking their details, or Go live waits on a step that blocks it); 'later' (Your counters, Managers and counter
-// PINs, Set up your devices while counter mode is not built — they never block going live).
+// Step states: 'done'; 'todo' (the owner can do it now); 'waiting' (nothing for the owner to do on it yet: Stripe
+// is reviewing their details, or Go live waits on a Blocking row); 'later' (Your counters, Managers and counter
+// PINs, Set up your devices while counter mode is not built).
 //
-// The Go live gate is today's, exactly: the agreements and Stripe block, NOTHING else does, with no override
-// (the admin mark_live route's "exactly two absolutes"). Everything else not done "Can wait".
+// The Go live gate (the mockup's checks(); blocking is per checklist row, not per step). Blocking until ready:
+// Agreements signed, Stripe connected, Rates and tee times set, Cancellation policy set, Counters and PINs set,
+// Every counter's device is ready. Can wait: Logo added, Your own phone has the app. Build's interim decision
+// (2026-12-03): while counter mode is not built (countersBuilt false) "Counters and PINs set" and "Every counter's
+// device is ready" are Can wait, or no course could go live before counter mode ships; once it is built they
+// block. The owner's Go live can be pressed only when no Blocking row is unready and the course is not live.
 
 export type StepKey = 'agreements' | 'course' | 'paid' | 'counters' | 'pins' | 'devices' | 'live';
 export type PageKey = 'basics' | 'rates' | 'cancel' | 'look' | 'extras' | 'counters' | 'tabs' | 'pins' | 'devices';
 export type StepState = 'done' | 'waiting' | 'todo' | 'later';
 export type GoLiveLine = 'Ready' | 'Blocking' | 'Can wait';
+export type GoLiveRowKey = 'agreements' | 'stripe' | 'rates' | 'cancel' | 'counters' | 'devices' | 'logo' | 'ownerApp';
 
 /** The CourseSetup fields this list reads (a Prisma CourseSetup row fits it). */
 export type SetupFields = { [K in PageKey as `${K}DoneAt`]: Date | string | null } & {
@@ -30,43 +36,49 @@ export type SetupFields = { [K in PageKey as `${K}DoneAt`]: Date | string | null
 export type SetupSnapshot = {
   /** The course's CourseSetup row; null when it has none (a course from before onboarding v2). */
   setup: SetupFields | null;
-  /** Every signable agreement signed (as today's go-live gate: hasAcceptedAgreement). */
+  /** Exactly today's go-live gate: hasAcceptedAgreement(courseId) (src/lib/agreement-gate.ts). Never a looser
+   *  check of its own, so the gate does not change. */
   agreementsSigned: boolean;
-  /** Stripe can take payments (as today's go-live gate: computeStripeGoLiveCheck). */
+  /** Stripe can take payments: today's go-live gate (computeStripeGoLiveCheck, src/lib/go-live-preflight.ts). */
   stripeActive: boolean;
-  /** Stripe started (an account exists) but not active yet: Get paid is waiting on Stripe, not on the owner. */
+  /** The owner has submitted their details to Stripe and Stripe is reviewing them (Get paid is waiting on Stripe,
+   *  not on the owner). A bare stripeAccountId must NOT be passed as started: the connect route saves it the
+   *  moment the owner clicks Connect, before they have filled anything in. */
   stripeStarted?: boolean;
   /** The course is live (active and liveStatus 'live'). */
   live: boolean;
-  /** Counter mode is built. Until it is, steps 4–6 are 'later' and never count against Go live. */
+  /** Counter mode is built. Until it is, steps 4–6 are 'later' and their Go live rows Can wait. */
   countersBuilt: boolean;
+  /** The course has a logo ("Logo added"). Omitted: read from the Logo and photos page's doneAt. */
+  logoAdded?: boolean;
+  /** The owner's own phone has the app installed ("Your own phone has the app"). Omitted: not yet. */
+  ownerAppInstalled?: boolean;
 };
 
 export type SetupPage = { key: PageKey; label: string };
-export type SetupStepDef = { n: number; key: StepKey; label: string; pages: SetupPage[]; blocksGoLive: boolean; needsCounters: boolean };
+export type SetupStepDef = { n: number; key: StepKey; label: string; pages: SetupPage[]; needsCounters: boolean };
 
 /** The seven owner steps, in order, with the pages each one walks through. */
-export const SETUP_STEPS: readonly SetupStepDef[] = [
-  { n: 1, key: 'agreements', label: 'Agreements', pages: [], blocksGoLive: true, needsCounters: false },
-  { n: 2, key: 'course', label: 'Set up your course', blocksGoLive: false, needsCounters: false, pages: [
+export const SETUP_V2_STEPS: readonly SetupStepDef[] = [
+  { n: 1, key: 'agreements', label: 'Agreements', pages: [], needsCounters: false },
+  { n: 2, key: 'course', label: 'Set up your course', needsCounters: false, pages: [
     { key: 'basics', label: 'Course basics' },
     { key: 'rates', label: 'Rates and tee times' },
     { key: 'cancel', label: 'Cancellations and no-shows' },
     { key: 'look', label: 'Logo and photos' },
     { key: 'extras', label: 'Memberships and events' },
   ] },
-  { n: 3, key: 'paid', label: 'Get paid', pages: [], blocksGoLive: true, needsCounters: false },
-  // The spec names this step's second page only by what it does ("which rail tabs each counter shows").
-  { n: 4, key: 'counters', label: 'Your counters', blocksGoLive: false, needsCounters: true, pages: [
+  { n: 3, key: 'paid', label: 'Get paid', pages: [], needsCounters: false },
+  { n: 4, key: 'counters', label: 'Your counters', needsCounters: true, pages: [
     { key: 'counters', label: 'Your counters' },
-    { key: 'tabs', label: 'Tabs at each counter' },
+    { key: 'tabs', label: 'What each counter shows' },
   ] },
-  { n: 5, key: 'pins', label: 'Managers and counter PINs', pages: [{ key: 'pins', label: 'Managers and counter PINs' }], blocksGoLive: false, needsCounters: true },
-  { n: 6, key: 'devices', label: 'Set up your devices', pages: [{ key: 'devices', label: 'Set up your devices' }], blocksGoLive: false, needsCounters: true },
-  { n: 7, key: 'live', label: 'Go live', pages: [], blocksGoLive: false, needsCounters: false },
-] as const;
+  { n: 5, key: 'pins', label: 'Managers and counter PINs', pages: [{ key: 'pins', label: 'Managers and counter PINs' }], needsCounters: true },
+  { n: 6, key: 'devices', label: 'Set up your devices', pages: [{ key: 'devices', label: 'Set up your devices' }], needsCounters: true },
+  { n: 7, key: 'live', label: 'Go live', pages: [], needsCounters: false },
+];
 
-export const SETUP_TOTAL = SETUP_STEPS.length;
+export const SETUP_V2_TOTAL = SETUP_V2_STEPS.length;
 
 export type StepStatus = {
   n: number;
@@ -77,56 +89,69 @@ export type StepStatus = {
   pages: { key: PageKey; label: string; done: boolean }[];
 };
 
-export type GoLiveCheck = { key: StepKey; label: string; line: GoLiveLine };
+/** One row of Go live's "Before golfers can book". `step` is where its Fix goes. */
+export type GoLiveCheck = { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; line: GoLiveLine };
 
 export type SetupProgress = {
   steps: StepStatus[];
-  /** Steps done, of SETUP_TOTAL (7). A 'later' step is not done. */
+  /** Steps done, of SETUP_V2_TOTAL (7). A 'later' step is not done. */
   done: number;
   total: number;
   /** The first step the owner can do now ('todo'); else the first 'waiting' one; null when nothing is left to do. */
   next: { n: number; key: StepKey; label: string } | null;
-  /** Go live's checklist: steps 1–6, each Ready / Blocking / Can wait. */
+  /** Go live's checklist, in the mockup's order. */
   goLive: GoLiveCheck[];
-  /** True when nothing blocks and the course is not live yet: the owner's Go live button may be pressed. */
+  /** True when no Blocking row is unready and the course is not live yet: the owner's Go live may be pressed. */
   canGoLive: boolean;
 };
 
 const isDone = (v: Date | string | null | undefined) => v != null && v !== '';
 
 /** Whether one page of the setup is done. */
-export function pageDone(setup: SetupFields | null, page: PageKey): boolean {
+export function setupV2PageDone(setup: SetupFields | null, page: PageKey): boolean {
   return !!setup && isDone(setup[`${page}DoneAt`]);
 }
 
-export function setupProgress(s: SetupSnapshot): SetupProgress {
-  const factDone: Partial<Record<StepKey, boolean>> = { agreements: s.agreementsSigned, paid: s.stripeActive, live: s.live };
-  const blockersDone = SETUP_STEPS.every(d => !d.blocksGoLive || !!factDone[d.key]);
+/** The Go live checklist: label, whether it is ready, and whether an unready row blocks. */
+function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
+  const pd = (p: PageKey) => setupV2PageDone(s.setup, p);
+  const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean }[] = [
+    { key: 'agreements', label: 'Agreements signed', step: 'agreements', ready: s.agreementsSigned, blocks: true },
+    { key: 'stripe', label: 'Stripe connected', step: 'paid', ready: s.stripeActive, blocks: true },
+    { key: 'rates', label: 'Rates and tee times set', step: 'course', ready: pd('rates'), blocks: true },
+    { key: 'cancel', label: 'Cancellation policy set', step: 'course', ready: pd('cancel'), blocks: true },
+    { key: 'counters', label: 'Counters and PINs set', step: 'counters', ready: pd('counters') && pd('pins'), blocks: s.countersBuilt },
+    { key: 'devices', label: 'Every counter’s device is ready', step: 'devices', ready: pd('devices'), blocks: s.countersBuilt },
+    { key: 'logo', label: 'Logo added', step: 'course', ready: s.logoAdded ?? pd('look'), blocks: false },
+    { key: 'ownerApp', label: 'Your own phone has the app', step: 'devices', ready: !!s.ownerAppInstalled, blocks: false },
+  ];
+  return rows.map(r => ({ key: r.key, label: r.label, step: r.step, ready: r.ready, line: r.ready ? 'Ready' : r.blocks ? 'Blocking' : 'Can wait' }));
+}
 
-  const steps: StepStatus[] = SETUP_STEPS.map(d => {
-    const pages = d.pages.map(p => ({ key: p.key, label: p.label, done: pageDone(s.setup, p.key) }));
+export function setupV2Progress(s: SetupSnapshot): SetupProgress {
+  const goLive = goLiveRows(s);
+  const blocked = goLive.some(r => r.line === 'Blocking');
+  const factDone: Partial<Record<StepKey, boolean>> = { agreements: s.agreementsSigned, paid: s.stripeActive, live: s.live };
+
+  const steps: StepStatus[] = SETUP_V2_STEPS.map(d => {
+    const pages = d.pages.map(p => ({ key: p.key, label: p.label, done: setupV2PageDone(s.setup, p.key) }));
     const done = d.key in factDone ? !!factDone[d.key] : pages.every(p => p.done);
     let state: StepState;
     if (done) state = 'done';
     else if (d.needsCounters && !s.countersBuilt) state = 'later';
     else if (d.key === 'paid' && s.stripeStarted) state = 'waiting';
-    else if (d.key === 'live' && !blockersDone) state = 'waiting';
+    else if (d.key === 'live' && blocked) state = 'waiting';
     else state = 'todo';
     return { n: d.n, key: d.key, label: d.label, state, pages };
-  });
-
-  const goLive: GoLiveCheck[] = SETUP_STEPS.filter(d => d.key !== 'live').map(d => {
-    const st = steps.find(x => x.key === d.key)!;
-    return { key: d.key, label: d.label, line: st.state === 'done' ? 'Ready' : d.blocksGoLive ? 'Blocking' : 'Can wait' };
   });
 
   const pick = steps.find(x => x.state === 'todo') ?? steps.find(x => x.state === 'waiting') ?? null;
   return {
     steps,
     done: steps.filter(x => x.state === 'done').length,
-    total: SETUP_TOTAL,
+    total: SETUP_V2_TOTAL,
     next: pick ? { n: pick.n, key: pick.key, label: pick.label } : null,
     goLive,
-    canGoLive: !s.live && !goLive.some(l => l.line === 'Blocking'),
+    canGoLive: !s.live && !blocked,
   };
 }
