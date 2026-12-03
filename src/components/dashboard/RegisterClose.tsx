@@ -156,7 +156,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   if (!open) return (
     <Card className="mt-5 px-5 py-4 flex items-center justify-between gap-3">
       <h2 className="text-[15px] font-semibold text-ink">Close out the day</h2>
-      <button type="button" onClick={() => { setOpen(true); load(); }} className="text-[13px] text-pine font-medium hover:underline">Count the drawer</button>
+      <button type="button" onClick={() => { setOpen(true); load(); }} className="text-[13px] text-pine font-medium hover:underline">Count the register</button>
     </Card>
   );
   return (
@@ -167,7 +167,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">
             <div className="flex flex-wrap items-center gap-3 mb-3">
-              <h2 className="text-[15px] font-semibold text-ink mr-auto">Count the drawer</h2>
+              <h2 className="text-[15px] font-semibold text-ink mr-auto">Count the register</h2>
               <input type="date" aria-label="Day" value={day ?? summary.day} min={addDaysStr(summary.today, -13)} max={summary.today}
                 onChange={e => { if (e.target.value) { setSaved(null); setNotes({}); setTouched(false); load(e.target.value); } }} className={INPUT} />
             </div>
@@ -201,7 +201,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
               ))}
             </div>}
             {showCount && <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>}
-            <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the drawer</h3>
+            <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the register</h3>
             {row('Starting cash', show(floatCents))}
             {row('Shop sales in cash', show(summary.cashSales?.itemsCents ?? 0))}
             {row('Rounds paid in cash', show(summary.cashSales?.roundsCents ?? 0))}
@@ -239,8 +239,8 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
             <h2 className="text-[15px] font-semibold text-ink mb-2">Close out the day</h2>
             {showCount && <>
             {/* DRAWER-1: what stays for the next opening, and what comes out to deposit. */}
-            <div className="text-[12.5px] text-ink-muted mb-1.5">Leave in the drawer</div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Leave in the drawer">
+            <div className="text-[12.5px] text-ink-muted mb-1.5">Leave in the register</div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Leave in the register">
               {leaveChips.map(c => (
                 <button key={c} type="button" aria-pressed={!leaveOther && toCents(leave) === c} onClick={() => { setLeaveOther(false); setLeave((c / 100).toFixed(2)); }}
                   className={'px-3 min-h-[34px] rounded-[9px] border text-[13px] tabular-nums ' + (!leaveOther && toCents(leave) === c ? 'bg-ink text-white border-transparent font-semibold' : 'border-line text-ink-soft hover:text-ink')}>{usd(c).replace('.00', '')}</button>
@@ -250,7 +250,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
             </div>
             {(leaveOther || leaveChips.length === 0 || !leaveChips.includes(toCents(leave) ?? -1)) && (
               <span className="relative block w-36 mt-2"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
-                <input value={leave} onChange={e => setLeave(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Leave in the drawer" aria-invalid={leaveTooMuch} autoFocus={leaveOther}
+                <input value={leave} onChange={e => setLeave(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Leave in the register" aria-invalid={leaveTooMuch} autoFocus={leaveOther}
                   className={INPUT + ' w-full pl-6 text-right tabular-nums' + (leaveTooMuch || leaveCents === null ? ' border-bad' : '')} /></span>
             )}
             <div className="mt-3 flex justify-between gap-3 py-2 border-t border-line text-[13.5px]">
@@ -265,7 +265,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
               className="mt-3 w-full min-h-[48px] bg-pine hover:bg-pine-hover text-white font-bold rounded-[10px] text-[15px] disabled:opacity-50">
               {busy ? 'Saving…' : standing ? 'Save this recount' : summary.day === summary.today ? 'Close the register' : `Close out ${dayLabel(summary.day)}`}
             </button>
-            {countedCents === null && <p className="mt-1.5 text-[12.5px] text-ink-muted">Count the drawer first.</p>}
+            {countedCents === null && <p className="mt-1.5 text-[12.5px] text-ink-muted">Count the register first.</p>}
             {recounting && <button type="button" onClick={() => { setRecounting(false); setNotes({}); setTouched(false); setError(''); }} className="mt-2 text-[13px] text-ink-soft hover:text-ink">Cancel</button>}
             </>}
             {error && <p className="mt-2 text-[13px] text-bad" role="alert">{error}</p>}
@@ -308,7 +308,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
                           {d.sessions.map(({ close: c, earlier }) => (
                             <dl key={c.id} className="rounded-[8px] bg-page px-3 py-1 text-[13px]">
                               {!one && <div className="flex justify-between gap-3 py-1.5 border-b border-line-soft"><dt className="text-ink font-semibold">Closed {at(c.createdAt)}{c.closedBy ? ` · ${c.closedBy}` : ''}</dt><dd className={'font-semibold tabular-nums ' + TONE[overShort(c.differenceCents).tone]}>{overShort(c.differenceCents).label}</dd></div>}
-                              {([['Expected', usd(c.expectedCashCents)], ['Counted', usd(c.countedCashCents)], ['Left in the drawer', c.leaveInCents == null ? '—' : usd(c.leaveInCents)], ['Deposit', c.depositCents == null ? '—' : usd(c.depositCents)]] as const).map(([l, v]) => (
+                              {([['Expected', usd(c.expectedCashCents)], ['Counted', usd(c.countedCashCents)], ['Left in the register', c.leaveInCents == null ? '—' : usd(c.leaveInCents)], ['Deposit', c.depositCents == null ? '—' : usd(c.depositCents)]] as const).map(([l, v]) => (
                                 <div key={l} className="flex justify-between gap-3 py-1.5 border-b border-line-soft last:border-b-0"><dt className="text-ink-soft">{l}</dt><dd className="font-semibold tabular-nums text-ink">{v}</dd></div>
                               ))}
                               {c.note && <div className="py-1.5 border-t border-line-soft"><dt className="text-ink-soft">Note</dt><dd className="text-ink whitespace-pre-wrap">{c.note}</dd></div>}

@@ -224,7 +224,7 @@ export function PaymentsArea({ ctx }: { ctx: Ctx }) {
         <div className="w-full grid grid-cols-[minmax(0,1fr)_auto] gap-4 items-start px-3 py-[11px] border-t border-line text-[13.5px]" id="r-register-cash">
           <span className="min-w-0">
             <span className="block font-medium text-ink">Takes cash</span>
-            <small className="block mt-0.5 text-[12.5px] leading-snug text-ink-soft">{cash ? 'On: you open and count the drawer each day, and staff can take cash.' : 'Off: cash is refused everywhere; card and pay links only.'}</small>
+            <small className="block mt-0.5 text-[12.5px] leading-snug text-ink-soft">{cash ? 'On: you open and count the register each day, and staff can take cash.' : 'Off: cash is refused everywhere; card and pay links only.'}</small>
           </span>
           <Switch on={cash} onChange={flipCash} label="Takes cash" disabled={!ctx.owner || cashBusy} />
         </div>
