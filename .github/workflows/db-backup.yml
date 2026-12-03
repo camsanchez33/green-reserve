@@ -158,7 +158,8 @@ jobs:
           node scripts/backup-blobs.mjs blob-backup
           code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          # Exit 3 = no store token is set, so nothing was copied and there is nothing to keep.
+          # Exit 3 = no store token is set: nothing was copied, nothing to keep, and the run
+          # stays green with a warning (a standing red run would hide a real database failure).
           if [ "$code" = 3 ]; then echo "keep=no" >> "$GITHUB_OUTPUT"; else echo "keep=yes" >> "$GITHUB_OUTPUT"; fi
           exit 0
 
@@ -190,10 +191,11 @@ jobs:
         run: rm -rf blob-backup files.tar.gz
 
       - name: Fail if any file was missed
-        # Last on purpose: whatever was copied is already kept. A missed file or a store
-        # with no token still turns the run red, so the Admin System page never shows the
-        # backup as done while the files are not backed up.
-        if: steps.copy.outputs.code != '0'
+        # Last on purpose: whatever was copied is already kept. Note the Admin System page
+        # reads only the latest run, and the 20:17 run has no files job, so a red morning
+        # files copy shows there only until the afternoon run; GitHub's failure email is the
+        # alert that lasts.
+        if: steps.copy.outputs.code != '0' && steps.copy.outputs.code != '3'
         run: |
           echo "::error::The files backup is incomplete (see the copy step). Whatever could be copied was kept."
           exit 1

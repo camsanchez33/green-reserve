@@ -11,9 +11,13 @@
 //
 // Exit codes, read by the workflow:
 //   0  every file in every store was copied
-//   1  something was missed (a store with no token, or a file that would not download);
-//      whatever was copied is on disk and should still be kept
-//   3  no store token is set at all, so nothing was copied
+//   1  something was missed (one store's token set but not the other's, a store that
+//      would not list, a file that would not download, or many files "deleted" during
+//      the run); whatever was copied is on disk and should still be kept
+//   3  no store token is set at all, so nothing was copied (a warning, not a failure)
+//
+// The log is public (the repo is public): it never prints file names or counts, only
+// whether each store was copied in full. The encrypted manifest holds the detail.
 import { list, get } from '@vercel/blob';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,6 +29,8 @@ const STORES = [
   { name: 'private', env: 'BLOB_PRIVATE_READ_WRITE_TOKEN', access: 'private' },
 ];
 const TRIES = 3;
+// A few files replaced mid-run is normal; a store where most files 404 is a broken backup.
+const GONE_CAP = (listed) => Math.max(5, Math.ceil(listed * 0.02));
 
 class Gone extends Error {}
 
@@ -81,7 +87,7 @@ let present = 0;
 for (const store of STORES) {
   const token = process.env[store.env];
   if (!token) {
-    console.log(`::error::${store.env} is not set, so the ${store.name} file store was not backed up.`);
+    console.log(`::warning::${store.env} is not set, so the ${store.name} file store was not backed up.`);
     manifest.stores[store.name] = { skipped: `${store.env} not set` };
     missed.push(`${store.name}: whole store (no token)`);
     continue;
@@ -92,8 +98,18 @@ for (const store of STORES) {
   const goneSinceListing = [];
   const failed = [];
   let cursor;
+  let listed = 0;
+  let listError = null;
   do {
-    const page = await list({ token, limit: 1000, cursor });
+    let page;
+    try {
+      page = await list({ token, limit: 1000, cursor });
+    } catch (e) {
+      // One store failing to list must not stop the other (the private one holds the agreements).
+      listError = msg(e);
+      break;
+    }
+    listed += page.blobs.length;
     for (const blob of page.blobs) {
       try {
         const body = await download(blob, store, token);
@@ -111,26 +127,31 @@ for (const store of STORES) {
         if (e instanceof Gone) { goneSinceListing.push(blob.pathname); continue; }
         // The pathname is a storage path, not a secret; the token never appears here.
         failed.push({ pathname: blob.pathname, error: msg(e) });
-        missed.push(`${store.name}: ${blob.pathname}: ${msg(e)}`);
+        missed.push(`${store.name}: a file would not download`);
       }
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
+  if (listError) missed.push(`${store.name}: listing failed`);
+  if (goneSinceListing.length > GONE_CAP(listed)) {
+    missed.push(`${store.name}: too many files vanished during the run`);
+  }
   const bytes = files.reduce((n, f) => n + f.size, 0);
-  manifest.stores[store.name] = { files: files.length, bytes, list: files, goneSinceListing, failed };
-  console.log(`${store.name}: ${files.length} files, ${(bytes / 1e6).toFixed(1)} MB` +
-    (goneSinceListing.length ? `, ${goneSinceListing.length} deleted during the run` : ''));
+  manifest.stores[store.name] = { files: files.length, bytes, list: files, goneSinceListing, failed, listError };
+  const ok = !listError && failed.length === 0 && goneSinceListing.length <= GONE_CAP(listed);
+  console.log(`${store.name}: ${ok ? 'copied in full' : 'INCOMPLETE'}`);
 }
 
 await mkdir(outDir, { recursive: true });
 await writeFile(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
 if (present === 0) {
-  console.log('::error::No file store token is set; nothing was backed up.');
+  console.log('::warning::No file store token is set; the files were not backed up.');
   process.exit(3);
 }
 if (missed.length) {
-  console.log(`::error::${missed.length} item(s) were not copied:`);
-  for (const m of missed) console.log(`  ${m}`);
+  // Kinds of problem only, deduplicated: no paths (a public-store path is a working URL).
+  console.log('::error::The files backup is incomplete; the encrypted manifest lists what was missed.');
+  for (const m of [...new Set(missed)]) console.log(`  ${m}`);
   process.exit(1);
 }
