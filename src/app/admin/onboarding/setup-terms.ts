@@ -1,0 +1,58 @@
+// Onboarding v2, admin pages: the sentences behind the labels (DENSE: wording that changes with the course's state,
+// the notes under an action and the words of each confirm box live here, not on the page), as courses/terms.ts and
+// ./terms.ts do. Pure.
+
+/** A setup link works this many days (lib/setup-link SETUP_V2_LINK_DAYS; that file is server-only). */
+export const LINK_DAYS = 7;
+
+export const T = {
+  missing: 'This course has no setup to show here. It may not exist, it may be in the old setup, or your login can’t open it.',
+  stepsFoot: (live: boolean) => `${live ? 'Every check passed when it went live.' : 'Set live needs every Blocking check under step 7 to be ready.'} Counters, PINs and devices come with counter mode and can wait.`,
+  // Who's setting it up
+  usedNote: (first: string, on: string) => `${first} set a password on ${on} and signs in at greenreserve.app now. No link needed.`,
+  linkNeedsManager: 'Sending or turning off a link needs a manager login.',
+  resendNote: 'Resending turns off this link and sends a new one.',
+  noLinkNote: (first: string) => `No working link. ${first} can’t start until a new one goes out.`,
+  ownerNeedsArea: 'Owner details need the Courses area (support or above).',
+  ownerNotLoaded: 'Owner details didn’t load.',
+  // Reminders
+  remindLive: 'Stopped when the course went live.',
+  remindNothingLeft: (first: string) => `Nothing left for ${first} to do.`,
+  remindStripe: (first: string) => `Nothing for ${first} to do while Stripe reviews.`,
+  remindUsed: (first: string, step: string) => `Emails ${first} the step they’re on: ${step}.`,
+  remindFresh: (first: string) => `${first} hasn’t used a link yet, so the reminder carries a fresh one and the old link stops working.`,
+  remindNeedsManager: 'Sending a reminder needs a manager login.',
+  reminded: (to: string, newLink: boolean) => `Reminder sent to ${to}${newLink ? ', with a new setup link' : ''}.`,
+  autoRule: 'Day 3, 7 and 14, then weekly, until live',
+  autoNoInquiry: 'The daily reminder skips a course with no inquiry. Remind now still works.',
+  heldForStripe: 'Held while Stripe reviews',
+  paused: 'Automatic reminders paused.',
+  unpaused: 'Automatic reminders are back on.',
+  // Notes and inquiry
+  inquiryFoot: 'Notes and the launch date are kept on the inquiry this course came from.',
+  // GAP: notes and the expected launch live on an inquiry; a course added by hand, or one whose inquiry this login can't read, has neither here.
+  noInquiry: 'Notes and a launch date are kept on an inquiry, and none is linked to this course (or your login can’t open Inquiries).',
+  notesRole: 'Your role doesn’t include notes.',
+  noteSaved: 'Note saved.',
+  // Activity
+  activityNeedsArea: 'Notes, messages and calls show here for a login with the Courses area.',
+  pageFoot: 'Rates, policy and the tee sheet are edited by the owner in their setup.',
+  wentLive: (name: string, first: string) => `${name} is live. ${first} has been emailed.`,
+} as const;
+
+/** The confirm boxes. */
+export const D = {
+  networkError: 'Network error. Nothing was changed.',
+  failed: (status: number) => `Something went wrong (${status}).`,
+  liveBook: (slug: string | null) => (slug ? `Golfers can book at greenreserve.app/courses/${slug} as soon as you confirm.` : 'Golfers can book as soon as you confirm.'),
+  liveThen: (who: string) => `${who} gets the email that says they’re live, and the course moves to Golf courses.`,
+  liveBlocked: 'It can’t go live until every check above is ready.',
+  resendTo: (email: string | null) => (email ? `It goes to ${email} and works for ${LINK_DAYS} days.` : `It goes to the email on their login and works for ${LINK_DAYS} days.`),
+  resendOld: (since: string | null) => (since ? `The link sent ${since} stops working as soon as the new one is sent.` : 'The old link already doesn’t work.'),
+  resent: (to: string, alreadySetUp: boolean) => (alreadySetUp ? `They already chose a password, so ${to} got a sign-in email instead.` : `New setup link sent to ${to}.`),
+  revokeBody: (who: string) => `${who} won’t be able to open setup until you send a new link. Nothing they’ve saved is lost.`,
+  revoked: (who: string, n: number) => (n > 0 ? `Link turned off. ${who} can’t use it now.` : 'That link had already stopped working.'),
+  createLead: 'For a course that came to you directly, with no inquiry.',
+  createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows in Onboarding.'],
+  createdNoEmail: (why: string) => `The course is made, but the email didn’t send (${why}). Open it and send the link again.`,
+} as const;

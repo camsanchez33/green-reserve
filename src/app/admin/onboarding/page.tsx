@@ -12,6 +12,7 @@ import { launchTone, launchDay } from './launch';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { setupV2On } from '../setup-v2';
 import { SetupIndex } from './SetupIndex';
+import x from './setup.module.css';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Page 3").
 // No cards on top: one list of every course in onboarding, sorted by what it needs (overdue, then call or email,
@@ -268,6 +269,8 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
   }, [menuOpen]);
 
+  // v2 on: today's list (its Filter, table and profile) shows only while a course is still in the old flow.
+  const oldShown = !v2 || (d?.rows.length ?? 0) > 0;
   const match = FILTERS.find(f => f.v === filter)!.match;
   // The route sends the rows already in order (what each needs, then the longest wait).
   const rows = useMemo(() => (d?.rows ?? []).filter(match), [d, match]);
@@ -287,11 +290,16 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
     <>
       <AdminSidebar active="inquiries" />
       <main className={g.main}>
-        <div className={g.head}>
-          <h1>Onboarding</h1>
-        </div>
+        {/* v2: the list (SetupIndex) carries the page title, its search, Filter and status line. */}
+        {!v2 && (
+          <div className={g.head}>
+            <h1>Onboarding</h1>
+          </div>
+        )}
 
         {v2 && <SetupIndex onIds={setV2Ids} />}
+        {/* Today's list stays below only while it still has a course in the old flow. */}
+        {v2 && oldShown && <h2 className={x.h2}>Still in the old setup</h2>}
 
         {error && (
           <div className={`${g.glass} ${g.note}`} role="alert">
@@ -300,7 +308,7 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
           </div>
         )}
 
-        <div className={s.fwrap} ref={menuRef}>
+        {oldShown && <div className={s.fwrap} ref={menuRef}>
           <button type="button" className={`${g.glass} ${s.fbtn}`} aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
             {filter === 'all' ? 'Filter' : `Filter: ${FILTERS.find(f => f.v === filter)!.label}`}
@@ -315,11 +323,11 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
-        {!d && !error && <div className={`${g.glass} ${s.skel}`} aria-busy="true" aria-label="Loading onboarding" />}
+        {!d && !error && !v2 && <div className={`${g.glass} ${s.skel}`} aria-busy="true" aria-label="Loading onboarding" />}
 
-        {d && (
+        {d && oldShown && (
           <div className={s.split}>
             <section className={`${g.glass} ${s.dir}`} aria-label="Courses in onboarding">
               {rows.length === 0 ? (
