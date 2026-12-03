@@ -91,7 +91,7 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('/setup goes only where the server says, inside the dashboard', pw.includes("data.redirect.startsWith('/dashboard/')"));
   check('the frame draws its own rail: /dashboard/setup is not a shell page', shellPathKey('/dashboard/setup') === null);
   check('the login redirect into the frame is not wired here (PR 7)', !read('src/middleware.ts').includes('/dashboard/setup'));
-  check('SETUP_V2_ON is still off', SETUP_V2_ON === false);
+  check('SETUP_V2_ON is a boolean (on since Cam 2026-12-03)', typeof SETUP_V2_ON === 'boolean');
   check('no "drawer" on the new pages', !/drawer/i.test(frame + rail + course + other + range + pw));
 
   // ── Review of e0be0b964 ──
