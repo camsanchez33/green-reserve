@@ -10,6 +10,7 @@ import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupL
 import { LEAD_STATUS } from '@/lib/inquiry-status';
 import { sendSetupLinkEmail } from '@/lib/email';
 import { sendSetupReminder } from '@/lib/setup-remind';
+import { setupIndex } from '@/lib/setup-index';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 2: the admin side of the setup
@@ -18,10 +19,14 @@ import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/cour
 //
 // Gate: the Pipeline area (as /api/admin/onboarding and /api/admin/create-course) OR the Courses area (the Setup
 // tab lives on the course page, /admin/courses/[id]?tab=setup; PR 7). A login with neither gets areaGate's usual
-// refusal, naming Pipeline. GET viewer+ (the recipient's email only for support+, Golf Courses' rule); POST
-// manager+ (create-course's role). No answer ever carries a setup token or its hash: the link exists only in the
+// refusal, naming Pipeline. create_and_send makes a course, which is Pipeline's alone: it gates on 'pipeline'
+// again. GET viewer+ (the recipient's email only for support+, Golf Courses' rule); POST manager+ (create-course's
+// role). No answer ever carries a setup token or its hash: the link exists only in the
 // email (lib/setup-link).
 //
+// GET ?probe=1    { on: true } (the Setup tab's check that v2 is on; off, the route is a 404 like everything else).
+// GET ?list=1     the /admin/onboarding index: every v2 course with x of 7, next step, who it waits on (the owner's
+//                 first name for support+, 'Owner' for a viewer; 'Stripe'; or null), startedAt, live (lib/setup-index).
 // GET ?courseId=  the course's setup: progress (lib/setup-steps, built from real data by lib/course-golive's
 //                 setupFacts), reminders, and each link with when it was sent, opened, used, expires or was revoked.
 // POST { action }:
@@ -75,6 +80,10 @@ export async function GET(req: NextRequest) {
   const g = await gate(VIEWER_PLUS);
   if ('res' in g) return g.res;
   const seesContact = requireRole(g.session, SUPPORT_PLUS);
+  // The Setup tab asks whether v2 is on; while it is off the route stays a 404 (above), never {on:false}.
+  if (req.nextUrl.searchParams.get('probe') === '1') return NextResponse.json({ on: true });
+  // The /admin/onboarding index: every v2 course (lib/setup-index). Owner names follow the contact rule above.
+  if (req.nextUrl.searchParams.get('list') === '1') return NextResponse.json({ courses: await setupIndex({ seesNames: seesContact }) });
   const courseId = req.nextUrl.searchParams.get('courseId') || '';
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
   const [facts, setup, links] = await Promise.all([
@@ -259,8 +268,14 @@ async function postSetup(req: NextRequest): Promise<NextResponse> {
   const g = await gate(MANAGER_PLUS);
   if ('res' in g) return g.res;
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (body.action === 'create_and_send') {
+    // Making a course is Pipeline's work: a Courses-only login (let in above for the Setup tab) is refused here.
+    const { session } = g;
+    const noArea = areaGate(session, 'pipeline');
+    if (noArea) return noArea;
+    return createAndSend(body, session);
+  }
   switch (body.action) {
-    case 'create_and_send': return createAndSend(body, g.session);
     case 'resend': return resend(body, g.session);
     case 'remind': return remind(body, g.session);
     case 'revoke': return revoke(body);

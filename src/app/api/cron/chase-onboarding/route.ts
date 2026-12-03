@@ -25,9 +25,11 @@ import { sendSetupReminder, REMIND_EVERY_MS } from '@/lib/setup-remind';
 // chased through lib/setup-remind's sendSetupReminder, the one path admin's "Email them a reminder" uses: the step
 // named is setupV2Progress's next (from real data), at most one reminder per 24 hours across admin and cron (the
 // CourseSetup claim), and a fresh setup link only for an owner who has never used one. The same cadence as
-// below, counted from CourseSetup.startedAt and reminderCount (admin's presses count too), and the same pause
-// marker (a course with no linked inquiry has no timeline, so it can't be paused and is still chased). Every
-// other course is chased exactly as before.
+// below, counted from CourseSetup.startedAt and reminderCount (admin's presses count too), the same pause marker,
+// and, like the old rule, no chase for a course with no linked inquiry (it has no timeline, so it couldn't be
+// paused; admin's own "Email them a reminder" still works for it). A course that has been live before (taken
+// offline since) is never chased. One course failing is logged and the run goes on. Every other course is chased
+// exactly as before.
 const THRESHOLDS_DAYS = [3, 7, 14]; // index = reminders already sent
 
 /** The day (since the start) the next reminder is due on, given how many have gone. */
@@ -53,10 +55,13 @@ function isDue(events: Awaited<ReturnType<typeof getCourseTimeline>>, createdAt:
 
 type V2Setup = { startedAt: Date; reminderCount: number; lastReminderAt: Date | null };
 
-/** One v2 course: due by the cadence, not paused, not reminded in the last 24 hours, then the shared reminder. */
-async function chaseV2(courseId: string, setup: V2Setup, now: Date): Promise<{ courseId: string; sent: boolean; reason: string }> {
+/** One v2 course: never live, linked to an inquiry, not paused, due by the cadence, not reminded in the last 24
+ *  hours, then the shared reminder. */
+async function chaseV2(courseId: string, setup: V2Setup, firstWentLiveAt: Date | null, now: Date): Promise<{ courseId: string; sent: boolean; reason: string }> {
+  if (firstWentLiveAt) return { courseId, sent: false, reason: 'was live' };
   const events = await getCourseTimeline(courseId);
-  if (events && isRemindersPaused(events)) return { courseId, sent: false, reason: 'paused' };
+  if (!events) return { courseId, sent: false, reason: 'no linked inquiry' };
+  if (isRemindersPaused(events)) return { courseId, sent: false, reason: 'paused' };
   if (setup.lastReminderAt && now.getTime() - setup.lastReminderAt.getTime() < REMIND_EVERY_MS) return { courseId, sent: false, reason: 'sent today' };
   const nextThreshold = thresholdFor(setup.reminderCount);
   const day = daysBetween(now, setup.startedAt);
@@ -88,7 +93,15 @@ export const GET = cronRoute('chase-onboarding', async (req: NextRequest) => {
 
   for (const course of preLive) {
     if (!course.operator) continue;
-    if (v2On && course.setup) { results.push(await chaseV2(course.id, course.setup, now)); continue; }
+    if (v2On && course.setup) {
+      try {
+        results.push(await chaseV2(course.id, course.setup, course.firstWentLiveAt, now));
+      } catch (e) {
+        console.error('chase-onboarding setup reminder failed for', course.id, e);
+        results.push({ courseId: course.id, sent: false, reason: 'failed' });
+      }
+      continue;
+    }
     const events = await getCourseTimeline(course.id);
     const status = isDue(events, course.createdAt, now);
     if (!status.due) { results.push({ courseId: course.id, sent: false, reason: status.reason }); continue; }

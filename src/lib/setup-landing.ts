@@ -5,7 +5,7 @@
 //
 // The rule, only while the switch is on and only for a course that has a CourseSetup row (a v2 course):
 //   - not live (Course.active false) and never live (firstWentLiveAt null): the setup frame, /dashboard/setup;
-//   - otherwise: /dashboard, whatever the old onboardingStep says (goLive() never moves it, so a v2 owner would
+//   - archived, or live, or once live: /dashboard, whatever the old onboardingStep says (goLive() never moves it, so a v2 owner would
 //     otherwise be sent to the old onboarding after going live).
 // Anything else (switch off, a course with no CourseSetup row, a staff login without 'settings.edit') answers null:
 // the caller keeps exactly today's rule. With the switch off nothing here reads the database.
@@ -23,13 +23,13 @@ export const SETUP_V2_HOME = '/dashboard/setup';
 export type SetupLanding = 'setup' | 'dashboard';
 
 /** Pure: the landing for a course, or null when the old rule applies. */
-export function setupLandingFor(isOn: boolean, course: { active: boolean; firstWentLiveAt: Date | null; setup: unknown } | null): SetupLanding | null {
+export function setupLandingFor(isOn: boolean, course: { active: boolean; firstWentLiveAt: Date | null; archivedAt?: Date | null; setup: unknown } | null): SetupLanding | null {
   if (!isOn || !course || !course.setup) return null;
-  return !course.active && !course.firstWentLiveAt ? 'setup' : 'dashboard';
+  return !course.archivedAt && !course.active && !course.firstWentLiveAt ? 'setup' : 'dashboard';
 }
 
 async function courseLanding(courseId: string): Promise<SetupLanding | null> {
-  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, firstWentLiveAt: true, setup: { select: { id: true } } } });
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, firstWentLiveAt: true, archivedAt: true, setup: { select: { id: true } } } });
   return setupLandingFor(true, course);
 }
 
@@ -56,6 +56,15 @@ export async function sessionSetupLanding(s: { courseId: string; isStaff: boolea
   if (!setupV2Switch.isOn()) return null;
   if (s.isStaff && !s.permissions.includes('settings.edit')) return null;
   return courseLanding(s.courseId);
+}
+
+/** For a sign-in route, after the password or code has been spent: a failed lookup must never fail the sign-in,
+ *  so it is logged and the old rule applies (null). */
+export async function landingOrNull(p: Promise<SetupLanding | null>): Promise<SetupLanding | null> {
+  try { return await p; } catch (e) {
+    console.error('[setup-landing] lookup failed, using the old landing:', e instanceof Error ? e.message : String(e));
+    return null;
+  }
 }
 
 /** The path for a landing, or `fallback` (today's rule) when there is none. */
