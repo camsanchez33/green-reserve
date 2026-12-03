@@ -193,7 +193,7 @@ ok('status words: the word in its colour, no dot beside it, a soft red fill for 
 const toastSrc = readFileSync('src/components/dashboard/Toast.tsx', 'utf8');
 ok('the toast: top-right glass with a coloured left edge', toastSrc.includes('fixed z-[60] top-16 right-4') && toastSrc.includes('op-glass') && toastSrc.includes('border-l-[3px]') && toastSrc.includes('border-l-ok') && toastSrc.includes('border-l-bad'));
 const tabsSrc = readFileSync('src/components/dashboard/SlidingTabs.tsx', 'utf8');
-ok('tabs: an underline, 2px green, a 40px tab', tabsSrc.includes('h-0.5 bg-[var(--op-focus,var(--color-fairway))]') && tabsSrc.includes('h-10 px-4'));
+ok('tabs: an underline, 2px green, a 44px tab (phone tap targets, 2026-12-03)', tabsSrc.includes('h-0.5 bg-[var(--op-focus,var(--color-fairway))]') && tabsSrc.includes('h-11 px-4'));
 ok('the admin is the dashboard\'s look: the ribbon across the top, the rail below it', adminCss.includes('background: #1E1E1E;') && adminCss.includes('.rail { top: var(--admin-topbar-h); }') && css.includes('--admin-topbar-h: 3rem'));
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
