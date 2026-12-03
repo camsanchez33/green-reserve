@@ -8,9 +8,11 @@
 import { attachFilmInput, scrollToCall } from './film-input';
 
 type Src = 'online' | 'phone' | 'walk_in';
-type Grp = { name: string; n: number; src: Src; done?: boolean; bad?: boolean };
+type Grp = { name: string; n: number; src: Src; done?: boolean; bad?: boolean; /** What the checkout took for the group, and its add-ons within that. */ amt?: number; extra?: number };
 type Row = { t: string; g: Grp[]; blocked?: boolean };
 type St = { rows: Row[]; sel: { t: string; gi: number } | null; open: string | null; find: string; drag: { t: string; gi: number } | null; landed?: string | null; glow?: string | null };
+/** The full-screen checkout's own state: which group, which step (4 is the receipt), who is here, the add-ons, how they pay. */
+type Co = { t: string; gi: number; step: number; here: number; qty: Record<string, number>; tender: string; cash: number; rcpt: string; scroll: number; before: Row[]; paid: boolean };
 type Rc = { x: number; y: number; w: number; h: number };
 type Cam = { fx: number; fy: number; s: number; sx: number; sy: number; rx: number; ry: number; e: number; pa: number; o: number; drift: number; ml0: number; ml1: number; mr0: number; mr1: number };
 type Cursor = { el: HTMLElement; x: number; y: number };
@@ -46,7 +48,7 @@ const booked = (r: Row) => r.g.reduce((a, g) => a + g.n, 0);
 const openSeats = (r: Row) => CAP - booked(r);
 const past = (r: Row) => r.t <= NOW;
 const canTake = (r: Row, from: string, n: number) => r.t !== from && !r.blocked && !past(r) && openSeats(r) >= n;
-const cardAmount = (g: Grp) => g.done && g.src === 'online' ? g.n * (RATE + FEE) : g.n * RATE;
+const cardAmount = (g: Grp) => g.amt ?? (g.done && g.src === 'online' ? g.n * (RATE + FEE) : g.n * RATE);
 const hourOf = (t: string) => +t.slice(0, 2);
 const bezier = (x1: number, y1: number, x2: number, y2: number) => (t: number) => {
   if (t <= 0) return 0; if (t >= 1) return 1;
@@ -82,6 +84,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   const q = <T extends HTMLElement>(sel: string) => host.querySelector(sel) as T;
   const FINE = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   let S: St = { rows: clone(INIT), sel: null, open: null, find: '', drag: null };
+  let C: Co | null = null;   // the full-screen checkout, when it is open
 
   /* ── build the app (one live DOM tee sheet: pinned, expanded and try-it are the same element) ── */
   const app = document.createElement('div');
@@ -100,7 +103,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     '<div class="bd" id="bd"></div></div></div>' +
     '<div class="spot"></div><div class="spot"></div><div class="spot"></div><div class="spot"></div>' +
     '<div class="pnl" id="pnl" role="dialog" aria-label="Tee time" hidden></div><div id="popHost"></div>' +
-    '<div class="ov" id="ov" hidden></div><div class="toasts"><div class="toast" id="toast" role="status" hidden></div></div>';
+    '<div class="co" id="co" role="dialog" aria-modal="true" aria-label="Check in" hidden></div><div class="ov" id="ov" hidden></div><div class="toasts"><div class="toast" id="toast" role="status" hidden></div></div>';
   const dev = q('.dev'), camEl = q('.cam'), bez = q('.bez'), phWrap = q('.phWrap'), bgl = q('.bgl'), vig = q('.vig'), lbT = q('.lbT'), lbB = q('.lbB'), tbar = q('.tbar'), dotsEl = q('.dots');
   const txs = Array.from(host.querySelectorAll<HTMLElement>('.tx'));
   const bd = app.querySelector('#bd') as HTMLElement, pnl = app.querySelector('#pnl') as HTMLElement, popHost = app.querySelector('#popHost') as HTMLElement & { _ret?: HTMLElement | null };
@@ -115,7 +118,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   let idx = 0, busy = true, liveNow = false, runTok = 0, refocus = false, dead = false, visible = true, raf = 0, booted = false;
   const CANCEL = { cancelled: true };
   const cam: Cam = { fx: 0, fy: 0, s: 1, sx: 0, sy: 0, rx: 0, ry: 0, e: 0, pa: 0, o: 0, drift: 1, ml0: -999, ml1: -900, mr0: 99999, mr1: 99999 };
-  let MW = { top: 0, bot: 0, c: 0 }, MWS: { top: number; bot: number; c: number }[] = [], SCH: number[] = [], CFG: Cam[] = [], LIVE: Cam, REG: Rc[][] = [[], [], [], []], PH = { x: 0, y: 0, s: 1 };
+  let COCAM: Cam, MW = { top: 0, bot: 0, c: 0 }, MWS: { top: number; bot: number; c: number }[] = [], SCH: number[] = [], CFG: Cam[] = [], LIVE: Cam, REG: Rc[][] = [[], [], [], []], PH = { x: 0, y: 0, s: 1 };
   let phIn = 0, tw: null | { from: Cam; to: Cam; dur: number; t0: number; done?: () => void } = null, swing = 0, swDir = 1, phFade = 1, phFadeT = 1, lastMask = '';
   const timers: number[] = [];
   const later = (fn: () => void, ms: number) => { timers.push(window.setTimeout(fn, ms)); };
@@ -241,6 +244,126 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   }
   function closeConfirm() { ov.hidden = true; ov.innerHTML = ''; ov._c = null; }
 
+  /* ── the full-screen checkout (a copy of the dashboard's CheckoutScreen look, CHECKOUT-FS): who is here, add-ons, how they pay, then the receipt.
+        Fictional prices; nothing is sent or charged. Paying marks the group paid and checked in, and the toast's Undo takes it back. ── */
+  const SHOP: [string, string, number][] = [['ball', 'Ball marker', 5], ['glove', 'Glove', 16], ['tees', 'Tees, bag of 50', 4], ['cap', 'Logo cap', 28], ['polo', 'Logo polo', 55], ['hot', 'Hot dog', 5], ['sport', 'Sports drink', 3.5], ['water', 'Water', 2.5]];
+  const TENDERS: [string, string, string][] = [['reader', 'Card reader', 'Tap, insert or swipe'], ['typed', 'Type a card', 'Number by hand'], ['cash', 'Cash', 'Counts the change'], ['split', 'Split', 'Each pays their own'], ['text', 'Text a pay link', 'On their phone'], ['email', 'Email a pay link', 'From their email']];
+  const RECEIPTS: [string, string][] = [['text', 'Text'], ['email', 'Email'], ['both', 'Both'], ['print', 'Print'], ['none', 'No receipt']];
+  const STEP_NAMES = ['Who’s here', 'Add-ons', 'Pay'];
+  const ARROW = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
+  const coEl = app.querySelector('#co') as HTMLElement;
+  const underCo = ['.rail', '.main', '#pnl', '#popHost'].map(s => app.querySelector(s) as HTMLElement);
+  const coGrp = () => (C ? rowAt(C.t).g[C.gi] : null);
+  const coItems = () => SHOP.reduce((a, s) => a + ((C as Co).qty[s[0]] || 0) * s[2], 0);
+  const coFee = (g: Grp) => (g.src === 'online' ? (C as Co).here * FEE : 0);
+  const coBase = () => (C as Co).here * RATE + coItems();
+  const coDue = (g: Grp) => ((C as Co).tender && (C as Co).tender !== 'cash' ? coBase() + coFee(g) : coBase());
+  const coOrder = (edit: boolean) => {
+    const c = C as Co;
+    let h = '<p class="coCap">Order · ' + plural(c.here, 'player') + '</p><div class="coBox"><div class="coLn"><span>Green fee</span><span class="dim">' + plural(c.here, 'player') + '</span><b>' + money(c.here * RATE) + '</b></div>';
+    SHOP.forEach(s => {
+      const q = c.qty[s[0]] || 0; if (!q) return;
+      h += '<div class="coLn"><span>' + s[1] + '</span>' + (edit
+        ? '<span class="coQ"><button type="button" data-co="dec" data-v="' + s[0] + '" data-k="dec' + s[0] + '" aria-label="One fewer ' + s[1] + '">−</button><b aria-live="polite">' + q + '</b><button type="button" data-co="inc" data-v="' + s[0] + '" data-k="inc' + s[0] + '" aria-label="One more ' + s[1] + '">+</button></span>'
+        : '<span class="dim">' + q + ' ×</span>') + '<b>' + money(q * s[2]) + '</b></div>';
+    });
+    if (edit) h += '<div class="coLn coTot"><span>Total</span><b>' + money(coBase()) + '</b></div>';
+    return h + '</div>';
+  };
+  function renderCo() {
+    const g = coGrp(), c = C;
+    if (!c || !g) { closeCo(true); return; }
+    const prev = document.activeElement as HTMLElement | null, key = prev && coEl.contains(prev) ? prev.dataset.k : '';
+    const how = g.src === 'phone' ? 'Phone booking' : g.src === 'walk_in' ? 'Walk-in' : 'Booked online';
+    let h = '<div class="coTop"><button type="button" class="coX" data-co="exit" data-k="exit" aria-label="' + (c.step === 4 ? 'Close, back to the tee sheet' : 'Back to the tee sheet') + '">' + ARROW + '</button>' +
+      '<div class="coTime"><b>' + fmt(c.t) + '</b><span>Sat, Nov 28 · 18 holes</span></div><div class="coWho"><b>' + esc(g.name) + '</b> · ' + how + ' · no card saved</div>' +
+      (c.step < 4 ? '<ol class="coSteps" aria-label="Steps">' + STEP_NAMES.map((n, i) => '<li' + (i + 1 === c.step ? ' aria-current="step"' : '') + '>' + (i + 1) + '. ' + n + '</li>').join('') + '</ol><p class="coStepN">Step ' + c.step + ' of 3</p>' : '') + '</div>';
+    const back = (to: number) => '<button type="button" class="coBk" data-co="back" data-k="back" aria-label="Back to ' + STEP_NAMES[to - 1] + '">' + ARROW + '</button>';
+    if (c.step === 1) {
+      h += '<div class="coBody coStage"><h2 id="coH" tabindex="-1">How many are here?</h2><p class="coHint">' + esc(g.name) + '’s group · booked ' + g.n + '</p>' +
+        '<div class="coStep" role="group" aria-label="Players here"><button type="button" data-co="less" data-k="less" aria-label="One fewer"' + (c.here <= 1 ? ' disabled' : '') + '>−</button><span aria-live="polite"><b>' + c.here + '</b> of ' + g.n + '</span><button type="button" data-co="more" data-k="more" aria-label="One more"' + (c.here >= g.n ? ' disabled' : '') + '>+</button></div></div>' +
+        '<div class="coFoot"><button type="button" class="coPay" data-co="next" data-k="next">Next</button></div>';
+    } else if (c.step === 2) {
+      h += '<div class="coBody"><div class="coGrid"><div><h2 id="coH" tabindex="-1">Anything to add?</h2><div class="coTiles">' +
+        SHOP.map(s => '<button type="button" class="coTile" data-co="add" data-v="' + s[0] + '" data-k="add' + s[0] + '">' + s[1] + '<small>' + money(s[2]) + '</small></button>').join('') +
+        '</div><p class="coHint">Charged with the round.</p></div><div>' + coOrder(true) + '</div></div></div>' +
+        '<div class="coFoot">' + (g.n > 1 ? back(1) : '') + '<button type="button" class="coPay" data-co="next" data-k="next">Continue to payment</button></div>';
+    } else if (c.step === 3) {
+      const due = coDue(g), cash = c.tender === 'cash', fee = coFee(g);
+      const ups = Array.from(new Set([Math.ceil(due / 10) * 10, Math.ceil(due / 50) * 50, Math.ceil(due / 100) * 100])).filter(v => v > due).slice(0, 3);
+      h += '<div class="coBody"><div class="coGrid coPayG"><div><h2 id="coH" tabindex="-1" class="coSr">Pay</h2>' + coOrder(false) + '<div class="coBkRow">' + back(2) + '</div></div><div>' +
+        '<div class="coBox coDue"><span>Due now<span class="dim"> · ' + plural(c.here, 'player') + '</span></span><b>' + money(due) + '</b>' + (fee && !c.tender ? '<small class="dim">' + money(coBase() + fee) + ' with booking fee</small>' : '') + '</div>' +
+        '<p class="coCap" id="coHow">How are they paying?</p><div class="coTiles two" role="group" aria-labelledby="coHow">' + TENDERS.map(t => '<button type="button" class="coTile" data-co="tender" data-v="' + t[0] + '" data-k="t' + t[0] + '" aria-pressed="' + (c.tender === t[0]) + '">' + t[1] + '<small>' + t[2] + '</small></button>').join('') + '</div>' +
+        (cash ? '<div class="coBox coCash"><div class="coLn"><span id="coCl">Cash received</span><b>' + (c.cash ? money(c.cash) : '$0.00') + '</b></div><div class="coQuick" role="group" aria-labelledby="coCl"><button type="button" data-co="cash" data-v="' + due + '" data-k="cx">Exact</button>' + ups.map(v => '<button type="button" data-co="cash" data-v="' + v + '" data-k="c' + v + '">$' + v + '</button>').join('') + '</div><div class="coLn"><span class="dim">Change</span><b>' + (c.cash >= due ? (c.cash - due < .005 ? 'Exact' : money(c.cash - due)) : '—') + '</b></div></div>' : '') +
+        '</div></div></div><div class="coFoot"><button type="button" class="coPay" data-co="pay" data-k="pay"' + (!c.tender || (cash && c.cash < due) ? ' disabled' : '') + '>' + (c.tender ? 'Take ' + money(due) + (cash ? ' cash' : '') : 'Take payment') + '</button></div>';
+    } else {
+      h += '<div class="coBody coStage"><h2 id="coH" tabindex="-1">Checked in and paid</h2><p class="coHint">' + esc(g.name) + ' · ' + plural(g.n, 'player') + ' · ' + money(g.amt || 0) + '</p><p class="coCap" id="coRc">Receipt</p>' +
+        '<div class="coRc" role="group" aria-labelledby="coRc">' + RECEIPTS.map(r => '<button type="button" class="coTile ctr' + (r[0] === 'none' ? ' last' : '') + '" data-co="rcpt" data-v="' + r[0] + '" data-k="r' + r[0] + '" aria-pressed="' + (c.rcpt === r[0]) + '">' + r[1] + '</button>').join('') + '</div>' +
+        '<p role="status" class="coSt' + (c.rcpt ? ' on' : '') + '">' + (c.rcpt === 'none' ? 'No receipt.' : c.rcpt === 'print' ? 'Receipt opened to print. (A demo: nothing is printed.)' : c.rcpt ? 'Receipt sent by ' + (c.rcpt === 'both' ? 'text and email' : c.rcpt) + '. (A demo: nothing is sent.)' : 'Texts only go to golfers who agreed to texts.') + '</p></div>' +
+        '<div class="coFoot"><button type="button" class="coPay" data-co="done" data-k="done">Done</button></div>';
+    }
+    coEl.innerHTML = h; coEl.hidden = false; coEl.setAttribute('aria-label', 'Check in · ' + fmt(c.t));
+    app.classList.add('hasCo'); underCo.forEach(el => setInert(el, true));
+    const nb = coEl.querySelector('.coBody') as HTMLElement | null; if (nb) nb.scrollTop = c.scroll;
+    if (key) { const f = coEl.querySelector('[data-k="' + key + '"]:not([disabled])') as HTMLElement | null; if (f) f.focus({ preventScroll: true }); }
+  }
+  const focusCoHead = () => { if (isLive()) (coEl.querySelector('#coH') as HTMLElement | null)?.focus({ preventScroll: true }); };
+  function coGo(step: number) { if (!C) return; C.step = step; C.scroll = 0; renderCo(); focusCoHead(); }
+  function openCheckout(t: string, gi: number) {
+    closePop();
+    const g = rowAt(t).g[gi];
+    C = { t, gi, step: g.n > 1 ? 1 : 2, here: g.n, qty: {}, tender: '', cash: 0, rcpt: '', scroll: 0, before: snap(), paid: false };
+    renderCo(); focusCoHead();
+  }
+  /** Leaves the checkout. `keep` leaves the tee time's card as it was (Esc or the arrow before paying). */
+  function closeCo(keep?: boolean) {
+    const c = C; C = null;
+    coEl.hidden = true; coEl.innerHTML = ''; app.classList.remove('hasCo'); underCo.forEach(el => setInert(el, false));
+    if (!c) return;
+    if (!keep) { S.open = null; S.sel = null; }
+    render();
+    if (isLive()) { const back = (bd.querySelector('.seat[data-g="' + c.t + '|' + c.gi + '"]') || bd.querySelector('.rw[data-t="' + c.t + '"] [data-row]')) as HTMLElement | null; if (back) back.focus({ preventScroll: true }); }
+  }
+  function finishCo() {
+    const c = C; if (!c) return;
+    if (!c.paid) { closeCo(true); return; }
+    const g = rowAt(c.t).g[c.gi], before = c.before, name = g.name, amt = g.amt || 0;
+    closeCo(); S.glow = c.t; render();
+    toast(name + ' is checked in · ' + money(amt) + ' paid.', () => { S.rows = before; render(); });
+  }
+  function payCo() {
+    const c = C, g = coGrp(); if (!c || !g || !c.tender || c.paid) return;
+    g.amt = coDue(g); g.extra = coItems(); g.n = c.here; g.done = true; c.paid = true;
+    c.step = 4; c.scroll = 0; render(); renderCo(); focusCoHead();
+  }
+  coEl.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest('[data-co]') as HTMLElement | null, c = C, g = coGrp();
+    if (!b || !c || !g || (b as HTMLButtonElement).disabled) return;
+    const a = b.dataset.co as string, v = b.dataset.v as string, body = coEl.querySelector('.coBody') as HTMLElement | null;
+    if (body) c.scroll = body.scrollTop;
+    if (a === 'exit') { if (c.paid) finishCo(); else closeCo(true); }
+    else if (a === 'done') finishCo();
+    else if (a === 'less') { c.here = Math.max(1, c.here - 1); renderCo(); }
+    else if (a === 'more') { c.here = Math.min(g.n, c.here + 1); renderCo(); }
+    else if (a === 'add' || a === 'inc') { c.qty[v] = (c.qty[v] || 0) + 1; renderCo(); }
+    else if (a === 'dec') { c.qty[v] = Math.max(0, (c.qty[v] || 0) - 1); renderCo(); }
+    else if (a === 'next') coGo(c.step + 1);
+    else if (a === 'back') coGo(c.step - 1);
+    else if (a === 'tender') { c.tender = v; c.cash = 0; renderCo(); }
+    else if (a === 'cash') { c.cash = +v; renderCo(); }
+    else if (a === 'pay') payCo();
+    else if (a === 'rcpt') { c.rcpt = v; renderCo(); }
+  });
+  // Tab stays inside the checkout (a modal dialog).
+  coEl.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const bs = Array.from(coEl.querySelectorAll<HTMLElement>('button:not([disabled])'));
+    if (!bs.length) return;
+    const first = bs[0], last = bs[bs.length - 1], at = document.activeElement;
+    if (e.shiftKey && (at === first || !coEl.contains(at) || at === coEl.querySelector('#coH'))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+  });
+
   /* ── actions ── */
   function moveTo(from: string, gi: number, to: string) {
     const g = rowAt(from).g[gi], target = rowAt(to);
@@ -271,9 +394,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     const t = S.open as string;
     if (a === 'close') { S.open = null; S.sel = null; render(); }
     else if (a === 'in') {
-      const g = rowAt(t).g[gi as number]; g.done = true;
-      S.glow = t; S.sel = null; render();
-      toast(g.name + ' is checked in · ' + money(cardAmount(g)) + ' paid.');
+      openCheckout(t, gi as number);   // Check in opens the full-screen checkout; paying there marks the group paid and checked in
     }
     else if (a === 'cancel') openConfirm(t, gi as number);
     else if (a === 'add') openPop(t, pnl.querySelector('[data-act="add"]') as HTMLElement);
@@ -319,7 +440,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   bd.addEventListener('dragover', e => { const rw = (e.target as HTMLElement).closest('.rw'); if (S.drag && rw && rw.classList.contains('dropOk') && e.dataTransfer) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
   bd.addEventListener('drop', e => { const rw = (e.target as HTMLElement).closest('.rw') as HTMLElement | null; e.preventDefault(); if (S.drag && rw) { const d = S.drag; S.drag = null; moveTo(d.t, d.gi, rw.dataset.t as string); } });
   bd.addEventListener('dragend', () => { S.drag = null; bd.querySelectorAll('.rw').forEach(rw => rw.classList.remove('dropOk', 'dropNo')); });
-  (tbar.querySelector('#reset') as HTMLElement).addEventListener('click', () => { closePop(); closeConfirm(); S = { rows: clone(INIT), sel: null, open: null, find: '', drag: null }; findEl.value = ''; render(); bd.scrollTop = 0; toast('Demo reset.'); });
+  (tbar.querySelector('#reset') as HTMLElement).addEventListener('click', () => { closePop(); closeConfirm(); closeCo(true); S = { rows: clone(INIT), sel: null, open: null, find: '', drag: null }; findEl.value = ''; render(); bd.scrollTop = 0; toast('Demo reset.'); });
 
   /* ══ scenes, a camera on its own clock, and acted moments ══════════════ */
 
@@ -384,6 +505,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   /* ── state of the demo between scenes ── */
   function baseState() {
     closePop(); closeConfirm(); clearTimeout(tT);
+    if (C) { C = null; coEl.hidden = true; coEl.innerHTML = ''; app.classList.remove('hasCo'); underCo.forEach(el => setInert(el, false)); }
     S = { rows: clone(INIT), sel: null, open: null, find: '', drag: null };
     findEl.value = ''; toastEl.hidden = true; app.classList.remove('lowPnl');
     app.querySelectorAll('.ghost').forEach(g => g.remove());
@@ -430,11 +552,11 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     const st = strip, r815 = P(rwEl('08:15')), r730 = P(rwEl('07:30')), seat0 = P(rwEl('08:15').children[2] as HTMLElement);
     LIVE = mk({ fx: 0, fy: 0, s: 1, sx: 0, sy: BAR, e: 1, drift: 0 });
     const t0 = q('.tx0'), tb = t0.offsetTop + t0.offsetHeight;
-    let c: Cam[];
+    let c: Cam[], sCo = 1;
     if (!mob) {
       const aR = { x0: pad, x1: vw - pad - tww - gap }, aL = { x0: pad + tww + gap, x1: vw - pad };
       const top = tb + 40, bot = vh - LB + 40, s0 = Math.min(clamp((bot - top) / H, .3, .64), vw * .74 / W);
-      const s1 = Math.min((aR.x1 - aR.x0) / W, (vh - LTOP - LB - 70) / H);
+      const s1 = Math.min((aR.x1 - aR.x0) / W, (vh - LTOP - LB - 70) / H); sCo = s1;
       const sph = Math.min(.95, (vh - LTOP - LB - 44) / 720), phW = 352 * sph;
       PH = { x: aL.x0 + phW / 2, y: vh / 2, s: sph };
       const s3 = .82, s4 = .8, fx4 = 900;
@@ -462,6 +584,8 @@ export function mountTeeFilm(host: HTMLElement): () => void {
         mc(3, H - winH / 2), mc(4, P(st).y + P(st).h / 2 + 90),
       ];
     }
+    // The checkout (scene 3): the whole screen in the sheet's place, so the full-screen checkout reads at once.
+    COCAM = { ...c[3], fx: W / 2, fy: H / 2, s: mob ? clamp((MWS[3].bot - LTOP - 4) / H, .3, 1) : sCo, ...(mob ? { sy: MWS[3].c } : {}) };
     // Book a call: the sheet slips away and the words stay.
     c.push({ ...c[4], o: 0, s: c[4].s * .6, pa: 0, ml0: -999, ml1: -900, mr0: vw + 900, mr1: vw + 999, sx: vw / 2 });
     CFG = c.concat([LIVE]);
@@ -559,7 +683,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
 
   /* the full-screen demo: the page behind goes inert, scrolling it is stopped, and Esc or Exit comes back */
   let inerted: Element[] = [];
-  const lockWheel = (e: WheelEvent) => { if (!(e.target as HTMLElement).closest('.bd, .pnl')) e.preventDefault(); };
+  const lockWheel = (e: WheelEvent) => { if (!(e.target as HTMLElement).closest('.bd, .pnl') && !(e.target as HTMLElement).closest('.coBody')) e.preventDefault(); };
   const lockKeys = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return;
     const tag = (e.target as HTMLElement).tagName;
@@ -571,7 +695,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   const lockTouchStart = (e: TouchEvent) => { ty0 = e.touches[0] ? e.touches[0].clientY : 0; };
   const lockTouch = (e: TouchEvent) => {
     if (e.touches.length > 1) { if (e.cancelable) e.preventDefault(); return; }
-    const sc = (e.target as HTMLElement).closest?.('.bd, .pnl') as HTMLElement | null, dy = (e.touches[0] ? e.touches[0].clientY : ty0) - ty0;
+    const sc = ((e.target as HTMLElement).closest?.('.bd, .pnl') || (e.target as HTMLElement).closest?.('.coBody')) as HTMLElement | null, dy = (e.touches[0] ? e.touches[0].clientY : ty0) - ty0;
     const atTop = !sc || sc.scrollTop <= 0, atEnd = !sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
     if (!sc || (dy > 0 && atTop) || (dy < 0 && atEnd)) { if (e.cancelable) e.preventDefault(); }
   };
@@ -655,8 +779,25 @@ export function mountTeeFilm(host: HTMLElement): () => void {
     const btn = pnl.querySelector('.ciWide') as HTMLElement, b = P(btn);
     await curMove(curApp, b.x + b.w * .5, b.y + b.h / 2, 1000, tok);
     curTap(curApp); await sleep(240, tok);
-    act('in', 0);
-    await sleep(1500, tok); curHide(curApp);
+    act('in', 0);   // Check in opens the full-screen checkout; the camera pulls back to take in the whole screen
+    tweenCam(COCAM, 1300); await sleep(1700, tok);
+    // The checkout, step by step, as a person would tap through it.
+    const hit = async (sel: string, wait: number) => {
+      const t = coEl.querySelector(sel) as HTMLElement | null; if (!t) return;
+      const r = P(t);
+      await curMove(curApp, r.x + r.w * .5, r.y + r.h * .5, 850, tok);
+      curTap(curApp); await sleep(220, tok); t.click(); await sleep(wait, tok);
+    };
+    await sleep(500, tok);
+    await hit('[data-co="next"]', 1100);
+    await hit('[data-co="add"][data-v="hot"]', 900);
+    await hit('[data-co="next"]', 1100);
+    await hit('[data-co="tender"][data-v="reader"]', 900);
+    await hit('[data-co="pay"]', 1300);
+    await hit('[data-co="rcpt"][data-v="text"]', 1100);
+    await hit('[data-co="done"]', 500);
+    tweenCam(CFG[3], 1300);
+    await sleep(1800, tok); curHide(curApp);
     S.open = null; S.sel = null; render();
     strip.querySelectorAll('div').forEach((d, i) => { if (i >= 2) d.classList.add('glow'); });
     if (mob) { await sleep(500, tok); nudge(sp.y + sp.h / 2 + 60, 1300); }
@@ -683,7 +824,8 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   const stopInput = attachFilmInput(box, host, { count: NS, index: () => idx, busy: () => busy, go, locked: () => idx === TRY || liveNow });
   const onEsc = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !isLive()) return;
-    if (!ov.hidden) closeConfirm();
+    if (C) { if (C.paid) finishCo(); else closeCo(true); }
+    else if (!ov.hidden) closeConfirm();
     else if (popHost.firstChild) closePop();
     else if (S.open || S.sel) { S.open = null; S.sel = null; render(); }
     else exitDemo();

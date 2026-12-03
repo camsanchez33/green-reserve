@@ -50,7 +50,7 @@ async function main() {
     include: { teeTime: { select: { time: true } } }, orderBy: { teeTime: { time: 'asc' } },
   });
   const phoneGroups = unpaid.filter(b => b.source !== 'online');
-  if (phoneGroups.length < 2) throw new Error('The seed left too few unpaid phone groups this afternoon — reseed.');
+  if (phoneGroups.length < 1) throw new Error('The seed left no unpaid phone or walk-in group this afternoon — reseed.');
   const payFor = phoneGroups[0];
   const payOnline = unpaid.find(b => b.source === 'online' && b.accessFeeTotal > 0);
   if (!payOnline) throw new Error('The seed left no unpaid online group this afternoon — reseed.');
@@ -251,6 +251,11 @@ async function main() {
     await p.getByText('Charge $15.00').first().waitFor({ timeout: 60000 });
     await p.getByText('Working it out').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
     await p.locator('h1').first().evaluate((el: Element) => el.scrollIntoView({ block: 'start' }));
+    await p.evaluate(() => {   // the heading clear of the top bar (the page scrolls inside its own container)
+      let e: Element | null = document.querySelector('h1');
+      while (e && e.scrollTop <= 0) e = e.parentElement;
+      (e ?? document.scrollingElement)?.scrollBy(0, -70);
+    });
     await p.waitForTimeout(800);
     await shot(p, 'pro-shop-1');
     await ctx.close();
@@ -280,6 +285,53 @@ async function main() {
     await ctx.close();
   }
 
+  // The full-screen checkout (CHECKOUT-FS), on a phone: a walk-in or phone group on the tee sheet, Check in, the add-ons step, then the pay step.
+  // A phone because the order panel of the laptop layout is too wide for a film's phone close-up to read. A walk-in group has no booking fee line.
+  // Nothing is paid: the pictures stop before Take payment, and the hot dog and range bucket added for the picture are taken off again.
+  if (want('pro-shop-5', 'pro-shop-6')) {
+    const ctx = await phone({ name: 'gr_operator', value: token }); const p = await ctx.newPage();
+    await onTime(p);
+    await p.goto(`${BASE}/dashboard`, { waitUntil: 'load', timeout: LONG });
+    const row = p.getByText(payFor.golferName, { exact: false }).first();
+    await row.waitFor({ timeout: 120000 });
+    await clean(p);
+    await p.waitForTimeout(1500);
+    await row.evaluate((el: Element) => el.scrollIntoView({ block: 'center' }));
+    await row.click();
+    await p.getByRole('dialog').getByText('Check in', { exact: true }).click();
+    const screen = p.locator('[data-checkout-screen]');
+    // A group of one skips "How many are here?" and opens on the add-ons.
+    await screen.getByText(/How many are here\?|Anything to add\?/).first().waitFor({ timeout: 60000 });
+    if (await screen.getByText('How many are here?').count()) await screen.getByRole('button', { name: 'Next' }).click();
+    await screen.getByText('Anything to add?').waitFor({ timeout: 60000 });
+    await screen.getByText('Hot dog', { exact: false }).first().waitFor({ timeout: 60000 });
+    await screen.getByText('Hot dog', { exact: false }).first().click();
+    await screen.getByText('Adding…').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+    await p.waitForTimeout(1200);
+    const bucket = screen.locator('div', { hasText: /^Range balls, large bucket/ }).last();
+    await bucket.getByRole('button').last().click();
+    await p.waitForTimeout(1500);
+    if (want('pro-shop-5')) {
+      await screen.getByText('Hot dog', { exact: false }).last().waitFor({ timeout: 30000 });
+      await screen.locator('.overflow-y-auto').first().evaluate((el: Element) => { el.scrollTop = el.scrollHeight; });   // the order and its total in view
+      await p.waitForTimeout(700);
+      await shot(p, 'pro-shop-5');
+    }
+    await screen.getByRole('button', { name: 'Continue to payment' }).click();
+    await screen.getByText('How are they paying?').waitFor({ timeout: 60000 });
+    await p.waitForTimeout(900);
+    if (want('pro-shop-6')) await shot(p, 'pro-shop-6');
+    // Put the group back as it was: back to the add-ons, then the hot dog and the bucket taken off.
+    await screen.getByRole('button', { name: 'Back' }).first().click();
+    await screen.getByText('Anything to add?').waitFor({ timeout: 60000 });
+    await screen.locator('div', { hasText: /^Hot dog/ }).last().getByRole('button').first().click();
+    await p.waitForTimeout(1500);
+    await screen.locator('div', { hasText: /^Range balls, large bucket/ }).last().getByRole('button').first().click();
+    await p.waitForTimeout(1500);
+    await screen.getByText('$208.00').first().waitFor({ timeout: 30000 }).catch(() => console.warn('The group did not return to its green fee alone; reseed before retaking payments-3.'));
+    await ctx.close();
+  }
+
   // ── Memberships ──
   if (want('memberships-1')) {
     const ctx = await laptop(); const p = await ctx.newPage();
@@ -299,10 +351,20 @@ async function main() {
     await ctx.close();
   }
   if (want('memberships-3')) {
+    // The code step of Log in (GOLFER-LOGIN-1): a member's email typed, "Send code" pressed, a 6-digit code typed in. The send is answered here
+    // (nothing is emailed from a screenshot); the page itself is the real one. The code is made up and is never checked.
+    const m = await prisma.courseMembership.findFirstOrThrow({ where: { courseId: course.id, membershipType: 'Senior', paymentStatus: 'paid' } });
     const ctx = await phone(); const p = await ctx.newPage();
+    await p.route('**/api/member/*/send-code', (route: { fulfill: (o: object) => Promise<void> }) => route.fulfill({ json: { ok: true } }));
     await p.goto(`${BASE}/courses/${SLUG}/login`, { waitUntil: 'load', timeout: LONG });
-    await p.getByText(/log in/i).first().waitFor({ timeout: 120000 });
+    await p.getByLabel('Email').waitFor({ timeout: 120000 });
     await clean(p);
+    await p.getByLabel('Email').fill(m.inviteEmail);
+    await p.getByRole('button', { name: 'Send code' }).click();
+    await p.getByLabel('6-digit code').waitFor({ timeout: 60000 });
+    await p.getByLabel('6-digit code').pressSequentially('482915', { delay: 40 });
+    await p.getByRole('heading', { level: 2 }).first().evaluate((el: Element) => el.scrollIntoView({ block: 'start' }));
+    await p.evaluate(() => window.scrollBy(0, -40));
     await p.waitForTimeout(1200);
     await shot(p, 'memberships-3');
     await ctx.close();
