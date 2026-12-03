@@ -16,8 +16,12 @@ import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SE
 // GET   the frame's state (lib/setup-owner ownerSetupView): progress from real facts, per page done, the two
 //       switches, the page each Go live row's Fix opens, and whether this login may press Go live.
 // POST { action }:
-//   page_done { page }  stamps <page>DoneAt only when the page's data is really saved (pageDataMissing). Cancel
-//                       is the owner's alone (the policy is, SP-A). counters, tabs, pins, devices: 409 for now.
+//   page_done { page }  stamps <page>DoneAt when pageDataMissing allows it: basics, rates and extras need their
+//                       data saved. cancel needs a whole stored policy and records that the owner reviewed and
+//                       accepted the policy shown (describePolicy()) by pressing Continue, defaults included, not
+//                       that they edited it; owner only (the policy is, SP-A). look always stamps (Continue always
+//                       works there; "Logo added" reads the real logo). rates also needs 'schedule.edit'.
+//                       counters, tabs, pins, devices: 409 for now.
 //   extras { hasMemberships, runsEvents }  saves both answers (booleans) and stamps extrasDoneAt.
 //   go_live             the owner only (a manager gets 403): goLive(courseId, { kind: 'owner' }). goLive sends the
 //                       email and the admin alert; this route sends nothing.
@@ -89,8 +93,10 @@ export async function POST(req: NextRequest) {
     const page = body.page;
     if (isPageLater(page)) return NextResponse.json({ error: COMES_WITH_COUNTER_MODE }, { status: 409 });
     if (!isPageNow(page)) return NextResponse.json({ error: 'Unknown page' }, { status: 400 });
-    // SP-A: the cancellation policy is the owner's alone, so only the owner's save marks its page done.
+    // SP-A: the cancellation policy is the owner's alone, so only the owner accepts it for setup.
     if (page === 'cancel' && session.isStaff) return OWNER_ONLY('set the cancellation policy');
+    // Rates and tee times is the Schedule page: marking it done needs the key that edits it.
+    if (page === 'rates') { const denied = requirePermission(session, 'schedule.edit'); if (denied) return denied; }
     const course = await prisma.course.findUnique({ where: { id: courseId }, select: PAGE_COURSE_SELECT });
     if (!course) return notFound();
     const missing = pageDataMissing(page as SetupPageNow, course, setup);

@@ -5,15 +5,17 @@
 //
 // What is added here:
 //   - stripeStarted: the owner has submitted their details and Stripe is reviewing them. Read from Stripe itself
-//     (accounts.retrieve on the connected account: details_submitted && !charges_enabled). A bare stripeAccountId
+//     (accounts.retrieve on the connected account: details_submitted && not fully active, where fully active is
+//     the callback's own test that sets stripeAccountActive, lib/stripe-return isStripeFullyActive). A bare stripeAccountId
 //     is never "started" (the connect route saves it the moment Connect is clicked), and a Stripe error reads as
 //     not started, so a Stripe outage can only show Get paid as To do, never block anything.
-//   - pageDataMissing: a page may be stamped done only when what it saves really is saved (page_done).
+//   - pageDataMissing: when a page may be stamped done (page_done); see its comment for each page.
 //   - FIX_PAGE: the page each Go live row's Fix opens (the mockup's checks(), 4th column).
 import { prisma } from './prisma';
 import { stripe } from './stripe';
 import { isBookableSchedule, isSavedCancelPolicy, setupFacts, type SetupFacts } from './course-golive';
 import type { GoLiveRowKey, PageKey } from './setup-steps';
+import { isStripeFullyActive } from './stripe-return';
 
 /** Where a Go live row's Fix goes: a page of step 2, a counter-mode page, or the one-fact steps. */
 export type FixTarget = PageKey | 'agreements' | 'paid';
@@ -44,13 +46,14 @@ export type PageSetup = { hasMemberships: boolean | null; runsEvents: boolean | 
 const filled = (v: string | null | undefined) => typeof v === 'string' && v.trim() !== '';
 
 /**
- * Pure: why this page can't be marked done yet (the owner-facing reason), or null when its data is really saved.
+ * Pure: why this page can't be marked done yet (the owner-facing reason), or null when it can.
  *   basics: name, address, city, state and zip are all set.
  *   rates:  a bookable priced schedule exists (goLive's own isBookableSchedule).
- *   cancel: the stored policy is whole and valid (goLive's own isSavedCancelPolicy). That the owner saved it in
- *           setup is the stamp itself: only the page calls page_done, after its own save succeeded.
- *   look:   the booking look has been saved at least once (bookingAccent is null until the first save) or a logo
- *           is uploaded.
+ *   cancel: the stored policy is whole and valid (goLive's own isSavedCancelPolicy). The stamp records that the
+ *           owner reviewed and accepted the policy shown to them (worded by describePolicy()) by pressing Continue,
+ *           as in the mockup, defaults included. It does NOT prove they edited or saved anything.
+ *   look:   always passes. As in the mockup, Continue on Logo and photos always succeeds, even with nothing saved:
+ *           "Logo added" is a Can wait row and reads the real logo (Course.logoUrl, in setupFacts), not this stamp.
  *   extras: both switches are answered.
  */
 export function pageDataMissing(page: SetupPageNow, c: PageCourse, s: PageSetup): string | null {
@@ -62,15 +65,15 @@ export function pageDataMissing(page: SetupPageNow, c: PageCourse, s: PageSetup)
     case 'cancel':
       return isSavedCancelPolicy(c) ? null : 'Save your cancellation policy first.';
     case 'look':
-      return c.bookingAccent != null || filled(c.logoUrl) ? null : 'Choose your booking page look or upload a logo first.';
+      return null;
     case 'extras':
       return s.hasMemberships != null && s.runsEvents != null ? null : 'Answer both questions first.';
   }
 }
 
 /** Pure: the Stripe account object says the owner submitted their details and Stripe is reviewing them. */
-export function stripeAccountUnderReview(a: { details_submitted?: boolean | null; charges_enabled?: boolean | null } | null | undefined): boolean {
-  return !!a && a.details_submitted === true && a.charges_enabled !== true;
+export function stripeAccountUnderReview(a: (Parameters<typeof isStripeFullyActive>[0] & { details_submitted?: boolean | null }) | null | undefined): boolean {
+  return !!a && a.details_submitted === true && !isStripeFullyActive(a);
 }
 
 /**
@@ -104,14 +107,15 @@ export type OwnerSetupView = {
   runsEvents: boolean | null;
   /** The page each Go live row's Fix opens, keyed by the row. */
   fix: Record<GoLiveRowKey, FixTarget>;
-  /** Only the owner presses Go live (a manager sees the checklist). */
+  /** Only the owner presses Go live (a manager sees the checklist), and only for the first go-live of a course
+   *  that is not archived (goLive's own owner refusals). */
   canPressGoLive: boolean;
 };
 
 /** The owner's frame's state for one course, or null when it is not a v2 course (no CourseSetup row). */
 export async function ownerSetupView(courseId: string, opts: { isOwner: boolean }): Promise<OwnerSetupView | null> {
   const [course, setup] = await Promise.all([
-    prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true } }),
+    prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, firstWentLiveAt: true, archivedAt: true } }),
     prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true } }),
   ]);
   if (!course || !setup) return null;
@@ -128,6 +132,7 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     hasMemberships: setup.hasMemberships,
     runsEvents: setup.runsEvents,
     fix: FIX_PAGE,
-    canPressGoLive: opts.isOwner && facts.progress.canGoLive,
+    // goLive's owner refusals: an archived course, or one live before, is set live again only by admin.
+    canPressGoLive: opts.isOwner && facts.progress.canGoLive && !course.firstWentLiveAt && !course.archivedAt,
   };
 }
