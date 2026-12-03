@@ -297,6 +297,9 @@ model Course {
   demandPrices               DemandPrice[]
   memberCharges              MemberCharge[]
   memberStatements           MemberStatement[]
+  /// Onboarding v2: the owner's setup progress (one row) and the setup links sent for it.
+  setup                      CourseSetup?
+  setupLinks                 SetupLink[]
 
   @@index([operatorId])
   @@index([groupId])
@@ -2768,4 +2771,56 @@ model CourseBrief {
   builtAt  DateTime @default(now())
 
   @@unique([courseId, audience])
+}
+
+/// Onboarding v2 (Build 2026-12-03, behind SETUP_V2_ON): one row per course, made with the course and its first
+/// setup link. Each *DoneAt is when the owner finished that page of the setup frame (lib/setup-steps names the
+/// pages); null = not yet. Facts the product already keeps (agreements signed, Stripe active, live) are read from
+/// their own tables, never copied here. hasMemberships / runsEvents: the "Memberships and events" page's two
+/// switches; null = not answered. lastReminderAt / reminderCount: the admin tracker's "Email them a reminder".
+model CourseSetup {
+  id             String    @id @default(cuid())
+  courseId       String    @unique
+  course         Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  startedAt      DateTime  @default(now())
+  basicsDoneAt   DateTime?
+  ratesDoneAt    DateTime?
+  cancelDoneAt   DateTime?
+  lookDoneAt     DateTime?
+  extrasDoneAt   DateTime?
+  countersDoneAt DateTime?
+  tabsDoneAt     DateTime?
+  pinsDoneAt     DateTime?
+  devicesDoneAt  DateTime?
+  hasMemberships Boolean?
+  runsEvents     Boolean?
+  lastReminderAt DateTime?
+  reminderCount  Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+/// Onboarding v2: a setup link emailed to an owner or manager. Like OwnerDevice and the operator setup link
+/// (lib/operator-setup), only the SHA-256 of the random token is stored (lib/token-hash), never the token.
+/// The recipient is operatorId or staffId; at least one is set, enforced in code. role 'owner' | 'manager'.
+/// sentBy = the admin who sent it (null when the system did). A link works while usedAt and revokedAt are null and
+/// expiresAt is in the future.
+model SetupLink {
+  id         String    @id @default(cuid())
+  courseId   String
+  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  operatorId String?
+  staffId    String?
+  email      String
+  role       String
+  tokenHash  String    @unique
+  sentAt     DateTime  @default(now())
+  sentBy     String?
+  openedAt   DateTime?
+  usedAt     DateTime?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([courseId])
 }
