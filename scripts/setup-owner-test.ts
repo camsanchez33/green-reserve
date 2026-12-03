@@ -35,6 +35,7 @@ ok('stripe started: submitted and not charging → true', stripeAccountUnderRevi
 ok('stripe started: submitted, charging but not fully active (no payouts, or card_payments pending) → true', stripeAccountUnderReview({ details_submitted: true, ...FULL, payouts_enabled: false }) && stripeAccountUnderReview({ details_submitted: true, ...FULL, capabilities: { card_payments: 'pending' } }));
 ok('stripe started: not submitted, fully active, or no account → false', !stripeAccountUnderReview({ details_submitted: false, charges_enabled: false }) && !stripeAccountUnderReview({ details_submitted: true, ...FULL }) && !stripeAccountUnderReview(null) && !stripeAccountUnderReview({}));
 
+setupV2Switch.isOn = () => false;
 ok('stripe from: while onboarding v2 is off, setup is settings (onboarding still passes)', stripeFrom('setup') === 'settings' && stripeFrom('onboarding') === 'onboarding');
 setupV2Switch.isOn = () => true;
 ok('stripe from: setup and onboarding pass, anything else is settings', stripeFrom('setup') === 'setup' && stripeFrom('onboarding') === 'onboarding' && ['https://evil.test', '//evil.test', '', null, undefined, 'Setup', 'setup ', 'settings'].every(v => stripeFrom(v) === 'settings'));

@@ -79,12 +79,13 @@ ok('admin alert: who pressed it and the course link', a.subject === 'Pine Hollow
 // ---------- The switch is never flipped by code ----------
 // setupV2Switch exists only so tests can turn v2 on for themselves; nothing in src may assign it.
 const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(d, e.name)) : /\.(ts|tsx|js|mjs)$/.test(e.name) ? [join(d, e.name)] : []);
-const assigns = walk('src').filter(f => {
+const assigns = walk('src').filter(f => f !== join('src', 'lib', 'onboarding-switch.ts')).filter(f => {
   const src = readFileSync(f, 'utf8');
   return /setupV2Switch\s*(\.\s*isOn|\[[^\]]*\])\s*=(?!=)/.test(src) || /Object\.(assign|defineProperty)\(\s*setupV2Switch/.test(src) || /SETUP_V2_ON\s*=\s*true/.test(src);
 });
-ok('nothing in src assigns setupV2Switch or turns SETUP_V2_ON on', assigns.length === 0, assigns);
-ok('…and the switch is still off', /export const SETUP_V2_ON = false;/.test(readFileSync('src/lib/onboarding-switch.ts', 'utf8')));
+ok('nothing in src (outside the switch file) assigns setupV2Switch or sets SETUP_V2_ON', assigns.length === 0, assigns);
+const sw = readFileSync('src/lib/onboarding-switch.ts', 'utf8');
+ok('…and the switch is one plain constant read by setupV2Switch (on since Cam 2026-12-03)', /export const SETUP_V2_ON = (true|false);/.test(sw) && sw.includes('{ isOn: () => SETUP_V2_ON }'));
 
 if (failed) { console.error(`setup-link: ${failed} failed`); process.exit(1); }
 console.log('setup-link: all passed');

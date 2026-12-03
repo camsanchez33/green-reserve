@@ -96,6 +96,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };
 
   // ---------- 1. Switch off ----------
+  setupV2Switch.isOn = () => false;
   const offPost = await post({ action: 'create_and_send', courseName: `${TAG} Off`, city: 'Town', state: 'NY', ownerName: 'Off Owner', ownerEmail: MAIL('off') });
   const offGet = await getStatus('anything');
   ok('switch off: POST answers 404 and makes nothing', offPost.status === 404 && (await prisma.courseOperator.count({ where: { email: MAIL('off') } })) === 0);

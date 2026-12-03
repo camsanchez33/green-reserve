@@ -106,7 +106,7 @@ check('a live course whose Stripe later lapsed shows Blocking, Go live stays don
 // ── Data, switch and purity ──
 check('CourseSetup and SetupLink are in the launch wipe', (WIPED_TABLES as readonly string[]).includes('CourseSetup') && (WIPED_TABLES as readonly string[]).includes('SetupLink'));
 check('…and not in the kept list', !(KEPT_TABLES as readonly string[]).includes('CourseSetup') && !(KEPT_TABLES as readonly string[]).includes('SetupLink'));
-check('the switch is off until Cam flips it', SETUP_V2_ON === false);
+check('the switch is a boolean (on since Cam 2026-12-03)', typeof SETUP_V2_ON === 'boolean');
 const src = readFileSync('src/lib/setup-steps.ts', 'utf8');
 check('the step list is pure (no imports, no prisma)', !/^import\b/m.test(src) && !/prisma/.test(src.replace(/^\/\/.*$/gm, '')));
 check('no export clashes with lib/course-setup (SETUP_STEPS / setupProgress)', !/export (const|function) (SETUP_STEPS|setupProgress)\b/.test(src));
