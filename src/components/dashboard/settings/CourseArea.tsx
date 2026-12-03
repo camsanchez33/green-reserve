@@ -271,8 +271,15 @@ function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   );
 }
 
-export function CourseArea({ ctx }: { ctx: Ctx }) {
+/** Onboarding v2's setup frame (/dashboard/setup) shows two pages of this area: Course basics (Name and location,
+ *  Facilities) and Logo and photos (Booking Page), as the approved mockup draws them. In setup no group carries its
+ *  intro note, Name and location drops the Status row, and Booking Page drops Course type, Year opened and Gift cards.
+ *  Every row and popup is this area's own. */
+export type CourseSetupPage = 'basics' | 'look';
+
+export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }) {
   const f = ctx.form;
+  const show = (g: 'identity' | 'page' | 'facilities') => !setup || (setup === 'look' ? g === 'page' : g !== 'page');
   const [pop, setPop] = useState<Pop>('');
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [tees, setTees] = useState<{ name: string; yardage?: number | null }[] | null>(null);
@@ -299,15 +306,15 @@ export function CourseArea({ ctx }: { ctx: Ctx }) {
 
   return (
     <>
-      <Group id="identity" title="Name and location" note="GreenReserve checks the name and address before they change, because golfers search by them.">
+      {show('identity') && <Group id="identity" title="Name and location" note={setup ? undefined : 'GreenReserve checks the name and address before they change, because golfers search by them.'}>
         <Row id="identity-name" label="Name" note="On your booking page, receipts and every email." value={s(f.name) || notSet} onOpen={edit('ask')} />
         <Row id="identity-address" label="Address" note="Used for directions and to find courses near a golfer." value={address || notSet} onOpen={edit('ask')} />
-        <Row id="identity-status" label="Status" note="GreenReserve puts your page live once it's approved and payments are connected." value={s(f.liveStatus) === 'live' ? 'Live to golfers' : 'Not live yet'} />
+        {!setup && <Row id="identity-status" label="Status" note="GreenReserve puts your page live once it's approved and payments are connected." value={s(f.liveStatus) === 'live' ? 'Live to golfers' : 'Not live yet'} />}
         <Row id="identity-tz" label="Time zone" note={ownerNote('Every tee time, report and email uses this clock.')} value={tz ? tz.label : s(f.timezone)} onOpen={ownerEdit('tz')} />
         <Row id="identity-phone" setup="phone" label="Phone" note="Shown to golfers who need to call you." value={s(f.phone) || notSet} onOpen={edit('phone')} />
-      </Group>
+      </Group>}
 
-      <Group id="page" title="Booking Page">
+      {show('page') && <Group id="page" title="Booking Page">
         <Row id="page-look" setup="logo" label="Logo and colour" note="Receipts, emails, your dashboard; your booking page until its look is set."
           value={<span className="inline-flex items-center gap-2">
             {f.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s(f.logoUrl)} alt="" className="w-6 h-6 rounded-[7px] object-cover" /> : <Muted>No logo</Muted>}
@@ -318,20 +325,20 @@ export function CourseArea({ ctx }: { ctx: Ctx }) {
         <Row id="page-hero" setup="hero" label="Banner photo" note="The wide photo behind your name." value={f.heroImageUrl ? 'Added' : notSet} onOpen={edit('hero')} />
         <Row id="page-photos" setup="gallery" label="Photos" note="Up to 8, in the Photos part of your booking page." value={photos ? plural(photos.length, 'photo') : '…'} onOpen={edit('photos')} />
         <Row id="page-desc" setup="description" label="Description" note="The paragraph under your name." value={s(f.description).trim() ? <span className="line-clamp-2 font-normal">{s(f.description)}</span> : notSet} onOpen={edit('desc')} />
-        <Row id="page-type" label="Course type" note={ownerNote('Shown under your name. Private turns off online booking.')} value={types.find(t => t[0] === (s(f.type) || 'public'))?.[1] ?? s(f.type)} onOpen={ownerEdit('type')} />
-        <Row id="page-year" label="Year opened" note="Optional; shown under your name." value={s(f.establishedYear) || notSet} onOpen={edit('year')} />
+        {!setup && <Row id="page-type" label="Course type" note={ownerNote('Shown under your name. Private turns off online booking.')} value={types.find(t => t[0] === (s(f.type) || 'public'))?.[1] ?? s(f.type)} onOpen={ownerEdit('type')} />}
+        {!setup && <Row id="page-year" label="Year opened" note="Optional; shown under your name." value={s(f.establishedYear) || notSet} onOpen={edit('year')} />}
         <Row id="page-web" label="Website" note="Linked from your booking page." value={s(f.website) || notSet} onOpen={edit('web')} />
-        <Row id="page-gift" label="Gift cards" note="Adds a Gift cards link to your booking page." value={s(f.giftCardUrl) || notSet} onOpen={edit('gift')} />
+        {!setup && <Row id="page-gift" label="Gift cards" note="Adds a Gift cards link to your booking page." value={s(f.giftCardUrl) || notSet} onOpen={edit('gift')} />}
         <Row id="page-dress" label="Dress code" note="One rule per line, listed on your booking page." value={dress.length ? dress.join(', ') : <Muted>None</Muted>} onOpen={edit('dress')} />
-      </Group>
+      </Group>}
 
-      <Group id="facilities" title="Facilities">
+      {show('facilities') && <Group id="facilities" title="Facilities">
         <Row id="fac-nines" setup="holes" label="Holes and nines" note={ownerNote('Decides which rounds you can sell on Schedule and where groups start.')}
           value={f.holes ? `${f.holes} holes${f.par ? ` · par ${f.par}` : ''}` : notSet} onOpen={() => setPop('layout')} />
         <Row id="fac-tees" setup="teesets" label="Tees" note="Listed on your booking page with yardage, rating and slope."
           value={tees === null ? '…' : tees.length ? tees.map(t => t.yardage ? `${t.name} ${t.yardage.toLocaleString('en-US')}` : t.name).join(' · ') : notSet} onOpen={() => setPop('layout')} />
         <Row id="fac-amen" label="Amenities" note="Listed on your booking page so golfers know what to expect." value={facilities.length ? facilities.join(' · ') : <Muted>None ticked</Muted>} onOpen={edit('amen')} />
-      </Group>
+      </Group>}
 
       {pop === 'ask' && <AskPopup onClose={close} />}
       {pop === 'tz' && <SelectPopup ctx={ctx} field="timezone" title="Time zone" hint="Your tee sheet's today, and the check-in and cancellation clocks, all run on this." options={US_TIMEZONES.map(z => [z.id, `${z.label} — ${z.id}`])} onClose={close} />}

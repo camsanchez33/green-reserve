@@ -48,7 +48,10 @@ function Row({ b, onSaved }: { b: Bucket; onSaved: (b: Bucket) => void }) {
   );
 }
 
-export function RangeBuckets() {
+/** `setup`: onboarding v2's Range balls section (Rates and tee times in /dashboard/setup) shows the same list and
+ *  add row without this heading and line, and without the online checkbox: the setup frame draws that switch itself
+ *  ("Offer them on your booking page with tee times", Course.sellRangeOnline). Saves are this component's own. */
+export function RangeBuckets({ setup }: { setup?: boolean } = {}) {
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
   const [add, setAdd] = useState({ name: '', balls: '', price: '' });
@@ -80,9 +83,9 @@ export function RangeBuckets() {
   }
 
   return (
-    <div className="mt-3">
-      <h4 className="text-[13px] font-semibold text-ink">Range buckets</h4>
-      <p className="text-[12.5px] text-ink-muted">One price for each bucket, online, at checkout and at the register.</p>
+    <div className={setup ? '' : 'mt-3'}>
+      {!setup && <h4 className="text-[13px] font-semibold text-ink">Range buckets</h4>}
+      {!setup && <p className="text-[12.5px] text-ink-muted">One price for each bucket, online, at checkout and at the register.</p>}
       <ul className="divide-y divide-line-soft">
         {data.buckets.map(b => <Row key={b.id} b={b} onSaved={put} />)}
       </ul>
@@ -93,12 +96,12 @@ export function RangeBuckets() {
         <input value={add.price} onChange={e => setAdd({ ...add, price: e.target.value })} aria-label="New bucket price" inputMode="decimal" className={FIELD + ' !w-24'} />
         <button type="button" disabled={busy || !add.name.trim() || !add.balls || !add.price} onClick={addBucket} className={BTN}>Add bucket</button>
       </div>
-      <label className="flex items-center gap-2 py-1 text-[14px] text-ink">
+      {!setup && <label className="flex items-center gap-2 py-1 text-[14px] text-ink">
         <input type="checkbox" checked={data.sellRangeOnline} disabled={!data.ownerLogin || busy || data.rangeBallsFree} onChange={flipOnline} className="accent-pine" />
         Sell range balls with tee times
-      </label>
-      {data.rangeBallsFree && <p className="text-[12.5px] text-ink-muted">Balls come with a round, so golfers aren’t offered buckets online. Checkout adds them at $0.</p>}
-      {!data.ownerLogin && <p className="text-[12.5px] text-ink-muted">Only the course owner can change this switch.</p>}
+      </label>}
+      {!setup && data.rangeBallsFree && <p className="text-[12.5px] text-ink-muted">Balls come with a round, so golfers aren’t offered buckets online. Checkout adds them at $0.</p>}
+      {!setup && !data.ownerLogin && <p className="text-[12.5px] text-ink-muted">Only the course owner can change this switch.</p>}
       {error && <p role="alert" className="mt-1 text-[12.5px] text-bad">{error}</p>}
     </div>
   );

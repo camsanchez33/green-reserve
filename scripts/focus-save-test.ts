@@ -123,7 +123,7 @@ const WIRED: [string, string][] = [
   ['src/components/dashboard/events/EventSetup.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} className={PRIMARY} busy={saving} state={fb.state}'],
   ['src/components/dashboard/team/RolePopup.tsx', "<SaveButton holdWhileSaved type=\"submit\" className={PRIMARY} busy={busy === 'save'} state={fb.state}"],
   ['src/components/dashboard/schedule/Promotions.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY}>'],
-  ['src/app/dashboard/schedules/page.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state}'],
+  ['src/components/dashboard/schedule/ScheduleEditor.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state}'],
   ['src/components/dashboard/members/MembershipSetup.tsx', '<SaveButton holdWhileSaved type="button" className={PRIMARY} busy={saving} state={fb.state} onClick={save}>'],
   ['src/components/dashboard/ItemForm.tsx', '<SaveButton holdWhileSaved type="submit" busy={busy} state={fb.state}'],
   ['src/components/dashboard/CourseLayoutTab.tsx', "<SaveButton holdWhileSaved onClick={save} busy={busy === 'save'} state={fb.state}"],

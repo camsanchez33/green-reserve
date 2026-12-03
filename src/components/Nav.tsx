@@ -29,7 +29,8 @@ export default function Nav() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [isHome]);
 
-  if (pathname.startsWith('/admin') || pathname.startsWith('/dashboard') || pathname.startsWith('/cam')) return null;
+  // Onboarding v2's setup-link landing (/setup) wears the setup frame, not the site's header.
+  if (pathname.startsWith('/admin') || pathname.startsWith('/dashboard') || pathname.startsWith('/cam') || pathname === '/setup') return null;
   // /for-courses + /for-courses/details have their own pine hero (with a
   // link home + back link baked in) — stacking the white marketing Nav on
   // top of it was a double logo, not clean.

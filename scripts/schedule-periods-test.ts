@@ -44,7 +44,7 @@ check('…checked against the course\'s other schedules', svc.includes('const ot
 check('…then the window is rebuilt', /saveSchedulePlan[\s\S]*await regenerateUpcoming\(courseId\);/.test(svc));
 const route = readFileSync('src/app/api/operator/schedule/route.ts', 'utf8');
 check('PUT needs schedule.edit and a current agreement', /export async function PUT[\s\S]{0,400}requirePermission\(session, 'schedule\.edit'\)[\s\S]{0,200}requireAgreementCurrent/.test(route));
-const page = readFileSync('src/app/dashboard/schedules/page.tsx', 'utf8');
+const page = readFileSync('src/components/dashboard/schedule/ScheduleEditor.tsx', 'utf8');
 check('the page adds time-of-day prices and saves with PUT', readFileSync('src/components/dashboard/schedule/HoursPrices.tsx', 'utf8').includes('Add a time-of-day price') && page.includes("method: 'PUT'"));
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);
