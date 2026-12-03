@@ -43,16 +43,17 @@ export async function setupV2On(f: Fetcher = fetch): Promise<boolean> {
   } catch { return false; }
 }
 
-/** One row of GET ?list=1: a course with a v2 setup. */
-export type SetupListRow = { courseId: string; name: string; done: number; total: number; next: string | { label: string } | null; waitingOn: string | null; startedAt: string; live: boolean };
+/** One row of GET ?list=1 (lib/setup-index SetupIndexRow): a course with a v2 setup. waitingOn is the owner's first
+ *  name (support+), 'Owner' (a viewer), 'Stripe', or null (live, or nothing left to wait on). */
+export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean };
 
-/** The v2 setups (GET ?list=1), or null when the list can't be read. Takes a bare array or { rows }. */
+/** The v2 setups (GET ?list=1 answers { courses }), or null when the list can't be read. */
 export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] | null> {
   try {
     const r = await f(`${SETUP_API}?list=1`, { cache: 'no-store' });
     if (r.status !== 200) return null;
-    const b = (await r.json()) as SetupListRow[] | { rows?: SetupListRow[] } | null;
-    const rows = Array.isArray(b) ? b : b?.rows;
+    const b = (await r.json()) as { courses?: SetupListRow[] } | null;
+    const rows = b?.courses;
     return Array.isArray(rows) ? rows : null;
   } catch { return null; }
 }

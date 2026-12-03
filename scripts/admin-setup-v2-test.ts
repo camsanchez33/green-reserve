@@ -118,11 +118,11 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   const idx = read('src/app/admin/onboarding/SetupIndex.tsx');
   check('the index reads GET ?list=1 only: no per-course GETs, no directory lookups, no actions', idx.includes('loadSetupList()') && !idx.includes('loadSetupV2') && !idx.includes('directory') && !/method:\s*'(POST|PATCH|DELETE)'/.test(idx) && idx.includes('?tab=setup'));
   let listed = '';
-  const lr = { courseId: 'c1', name: 'Wrenfield', done: 2, total: 7, next: 'Get paid', waitingOn: 'Dale', startedAt: '2026-11-30T15:00:00Z', live: false };
-  const got = await loadSetupList(async (u: string) => { listed = u; return { status: 200, json: async () => [lr] }; });
-  check('list: GET ?list=1, a bare array', listed === `${SETUP_API}?list=1` && got?.length === 1 && got[0].courseId === 'c1', listed);
-  check('list: { rows } also read; 404 / error → null', (await loadSetupList(fake(200, { rows: [lr] })))?.length === 1 && (await loadSetupList(fake(404))) === null && (await loadSetupList(async () => { throw new Error('x'); })) === null);
-  check('index "Waiting on" is the API\'s (first name or Stripe), nothing when live', indexWaiting(lr) === 'Dale' && indexWaiting({ ...lr, waitingOn: 'Stripe' }) === 'Stripe' && indexWaiting({ ...lr, live: true }) === null && indexWaiting({ ...lr, waitingOn: null }) === null);
+  const lr = { courseId: 'c1', courseName: 'Wrenfield', done: 2, total: 7, nextStep: 'Get paid', waitingOn: 'Dale', startedAt: '2026-11-30T15:00:00Z', live: false };
+  const got = await loadSetupList(async (u: string) => { listed = u; return { status: 200, json: async () => ({ courses: [lr] }) }; });
+  check('list: GET ?list=1, { courses } (lib/setup-index rows)', listed === `${SETUP_API}?list=1` && got?.length === 1 && got[0].courseId === 'c1', listed);
+  check('list: no courses key → null; 404 / error → null', (await loadSetupList(fake(200, [lr]))) === null && (await loadSetupList(fake(404))) === null && (await loadSetupList(async () => { throw new Error('x'); })) === null);
+  check('index "Waiting on" is the API\'s (first name or Stripe), nothing when live', indexWaiting(lr) === 'Dale' && indexWaiting({ ...lr, waitingOn: 'Stripe' }) === 'Stripe' && indexWaiting({ ...lr, waitingOn: 'Owner' }) === 'Owner' && indexWaiting({ ...lr, live: true }) === null && indexWaiting({ ...lr, waitingOn: null }) === null);
 
   // Design bans in the new files
   const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/CreateCourseButton.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];

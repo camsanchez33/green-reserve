@@ -42,7 +42,7 @@ export function SetupIndex({ onIds }: { onIds: (ids: string[]) => void }) {
             {rows.map(r => (
               <tr key={r.courseId} className={s.row} tabIndex={0} onClick={() => router.push(href(r.courseId))}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(href(r.courseId)); } }}>
-                <td><Link className={s.cname} href={href(r.courseId)} onClick={e => e.stopPropagation()}>{r.name}</Link></td>
+                <td><Link className={s.cname} href={href(r.courseId)} onClick={e => e.stopPropagation()}>{r.courseName}</Link></td>
                 <td>{r.live ? 'Live' : `${r.done} of ${r.total}`}</td>
                 <td className={indexWaiting(r) ? undefined : s.muted}>{indexWaiting(r) ?? '—'}</td>
                 <td className={s.n}>{daysSince(r.startedAt)}</td>
