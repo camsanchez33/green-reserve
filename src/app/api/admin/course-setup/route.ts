@@ -103,7 +103,8 @@ export async function GET(req: NextRequest) {
       startedAt: setup.startedAt.toISOString(), reminderCount: setup.reminderCount,
       lastReminderAt: setup.lastReminderAt?.toISOString() ?? null, hasMemberships: setup.hasMemberships, runsEvents: setup.runsEvents,
       // The owner pressed We're ready to go live; admin's Set live is the approval (Cam 2026-12-03).
-      readyAt: setup.readyAt?.toISOString() ?? null,
+      // Ready only while nothing blocks (review), so the tab never offers a Set live that would be refused.
+      readyAt: setup.readyAt && facts.progress.canGoLive && !facts.live ? setup.readyAt.toISOString() : null,
     },
     links: links.map(l => ({
       id: l.id, role: l.role, email: seesContact ? l.email : null, staffId: l.staffId,

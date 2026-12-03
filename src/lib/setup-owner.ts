@@ -137,8 +137,10 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     runsEvents: setup.runsEvents,
     fix: FIX_PAGE,
     // askToGoLive's refusals: an archived course, or one live before, is set live again only by admin.
+    // Waiting only while the request stands AND nothing blocks (review): if something breaks after the press, the
+    // owner sees the checklist again; once fixed, the request stands again with no second press or email.
     canPressGoLive: opts.isOwner && facts.progress.canGoLive && !course.firstWentLiveAt && !course.archivedAt && !setup.readyAt,
-    waitingForApproval: !!setup.readyAt && !facts.live,
-    readyAt: setup.readyAt?.toISOString() ?? null,
+    waitingForApproval: !!setup.readyAt && !facts.live && facts.progress.canGoLive,
+    readyAt: setup.readyAt && facts.progress.canGoLive ? setup.readyAt.toISOString() : null,
   };
 }

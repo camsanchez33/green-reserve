@@ -70,13 +70,14 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
     const p = rows[i];
     const nextState = p.next ? p.steps.find(s => s.key === p.next!.key)?.state : null;
     const waitingOn = c.active || !p.next ? null
-      : c.setup!.readyAt ? 'GreenReserve'
+      : c.setup!.readyAt && p.canGoLive ? 'GreenReserve'
       : p.next.key === 'paid' && nextState === 'waiting' ? 'Stripe'
       : opts.seesNames && c.operator ? firstName(c.operator.name) : 'Owner';
     return {
       courseId: c.id, courseName: c.name, done: p.done, total: p.total, nextStep: p.next?.label ?? null,
       waitingOn, startedAt: c.setup!.startedAt.toISOString(), live: c.active,
-      readyAt: c.setup!.readyAt?.toISOString() ?? null,
+      // Ready only while nothing blocks (review): a request that something broke after is not shown as ready.
+      readyAt: c.setup!.readyAt && p.canGoLive && !c.active ? c.setup!.readyAt.toISOString() : null,
     };
   });
 }

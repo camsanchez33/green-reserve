@@ -68,8 +68,8 @@ export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
               <span className="block text-sm text-ink">{st.label}</span>
               {st.note && <span className="block text-xs text-ink-muted">{st.note}</span>}
             </span>
-            {st.current && canAct && onOwner && blocked && <span className="text-xs text-ink-muted">{blocked}</span>}
-            {st.current && canAct && onOwner && (
+            {st.current && canAct && onOwner && !d.setup.readyAt && blocked && <span className="text-xs text-ink-muted">{blocked}</span>}
+            {st.current && canAct && onOwner && !d.setup.readyAt && (
               <button type="button" className={linkBtn} disabled={v2.remindBusy || !!blocked} title={blocked ?? undefined} onClick={v2.remind}>
                 {v2.remindBusy ? 'Sending…' : 'Email them a reminder'}
               </button>

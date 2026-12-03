@@ -187,12 +187,24 @@ export async function askToGoLive(courseId: string, owner: { operatorId: string;
   if (state.firstWentLiveAt) return { ok: false, status: 409, error: 'This course has been live before. Ask GreenReserve to set it live again.', missing: 'live' };
 
   const stamped = await prisma.$transaction(async tx => {
-    const r = await tx.courseSetup.updateMany({ where: { courseId, readyAt: null }, data: { readyAt: now } });
+    // The first-go-live conditions are in the write too (review): a Set live or an archive landing between the
+    // read above and here must not leave a request (and an email) on a course that is live or archived.
+    const r = await tx.courseSetup.updateMany({
+      where: { courseId, readyAt: null, course: { is: { operatorId: owner.operatorId, active: false, archivedAt: null, firstWentLiveAt: null } } },
+      data: { readyAt: now },
+    });
     if (r.count !== 1) return false;
     await tx.courseSettingChange.create({ data: { courseId, actorType: 'operator', actorId: owner.operatorId, actorName: owner.name.slice(0, 120), field: 'setup.readyToGoLive', before: '', after: now.toISOString(), createdAt: now } });
     return true;
   });
-  if (!stamped) return { ok: true };
+  if (!stamped) {
+    // Already asked (a second press: ok, nothing sent), or the course changed under us: answer as the read would.
+    const again = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { active: true, archivedAt: true, firstWentLiveAt: true } });
+    if (again.archivedAt) return { ok: false, status: 409, error: 'This course is archived. Ask GreenReserve to bring it back.', missing: 'live' };
+    if (again.active) return { ok: false, status: 409, error: 'This course is already live.', missing: 'live' };
+    if (again.firstWentLiveAt) return { ok: false, status: 409, error: 'This course has been live before. Ask GreenReserve to set it live again.', missing: 'live' };
+    return { ok: true };
+  }
 
   // After the commit, never inside it. Awaited; a failure never undoes the request.
   try {

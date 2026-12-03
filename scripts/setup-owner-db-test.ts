@@ -41,6 +41,7 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 
 import { goLive } from '../src/lib/course-golive';
+import { sendSetupReminder } from '../src/lib/setup-remind';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { signToken, signStaffToken } from '../src/lib/auth';
@@ -297,6 +298,19 @@ async function cleanup() {
   sent.length = 0;
   const gl5 = await sPost({ action: 'ready' });
   ok('ready again → 200, nothing more sent', gl5.status === 200 && sent.length === 0);
+  // Something breaks after the press (review): not "waiting" any more, the checklist is back, reminders go again.
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: false } });
+  const broke = await (await sGet()).json();
+  ok('ready, then rates turned off: not waiting, checklist back (no readyAt shown), no button', broke.waitingForApproval === false && broke.readyAt === null && broke.progress.canGoLive === false && broke.canPressGoLive === false, { w: broke.waitingForApproval, r: broke.readyAt });
+  await prisma.courseSetup.update({ where: { courseId: course.id }, data: { lastReminderAt: null } });
+  const rem = await sendSetupReminder(course.id, { sentBy: null });
+  ok('…and a reminder is not refused as "nothing left"', rem.ok || rem.reason !== 'nothing_left', rem);
+  await prisma.teeTimeSchedule.update({ where: { id: sched.id }, data: { active: true } });
+  sent.length = 0;
+  const fixed = await (await sGet()).json();
+  ok('…fixed: waiting again with the same request, nothing sent', fixed.waitingForApproval === true && fixed.readyAt === gl4j.readyAt && sent.length === 0, { w: fixed.waitingForApproval });
+  const rem2 = await sendSetupReminder(course.id, { sentBy: null });
+  ok('…and now a reminder is refused (nothing left for them)', !rem2.ok && rem2.reason === 'nothing_left', rem2);
   ok('go_live is gone (400 Unknown action), and the course is still not live', (await sPost({ action: 'go_live' })).status === 400 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
   // Admin approves.
   const approved = await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });

@@ -251,7 +251,9 @@ const resultFor = (r: { results: { courseId: string; sent: boolean; reason: stri
   ok('cron: a v2 course before its first threshold (day 3) gets none', resultFor(run1, young.courseId)?.sent === false && /^not due/.test(resultFor(run1, young.courseId)?.reason ?? ''), resultFor(run1, young.courseId));
   ok('cron: a v2 course with no linked inquiry is not chased (the old rule)', resultFor(run1, byHand.courseId)?.reason === 'no linked inquiry' && !sent.some(s => s.to === MAIL('chase-byhand')), resultFor(run1, byHand.courseId));
   ok('cron: a v2 course that has been live before is not chased', resultFor(run1, wasLive.courseId)?.reason === 'was live' && !sent.some(s => s.to === MAIL('chase-waslive')), resultFor(run1, wasLive.courseId));
-  ok('cron: a v2 course whose owner pressed We’re ready to go live is not chased (waiting on GreenReserve)', resultFor(run1, readyC.courseId)?.reason === 'ready to go live' && !sent.some(s => s.to === MAIL('chase-ready')) && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: readyC.courseId } })).reminderCount === 0, resultFor(run1, readyC.courseId));
+  // readyC pressed ready but its setup is not finished (something blocks), so it is chased like any other (review);
+  // a ready course with nothing blocking is refused in sendSetupReminder (setup-owner-db-test).
+  ok('cron: a v2 course that asked to go live but has something blocking is still chased', resultFor(run1, readyC.courseId)?.sent === true && sent.some(s => s.to === MAIL('chase-ready')), resultFor(run1, readyC.courseId));
   ok('cron: one course failing is recorded and the rest of the run still ran', resultFor(run1, boom.courseId)?.reason === 'failed' && !!r1?.sent, resultFor(run1, boom.courseId));
   ok('cron, switch on: an old course (no CourseSetup) is chased the old way (no linked inquiry → not due)', resultFor(run1, oldC.courseId)?.reason === 'no linked inquiry' && !sent.some(s => s.to === MAIL('chase-old')), resultFor(run1, oldC.courseId));
 

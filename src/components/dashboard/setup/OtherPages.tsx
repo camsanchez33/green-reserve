@@ -88,7 +88,7 @@ export function GoLivePage({ view, slug, onFix }: { view: FrameView; slug: strin
   // The owner pressed We're ready to go live; GreenReserve sets the course live (Cam 2026-12-03).
   if (view.waitingForApproval) return (
     <Box title="Your booking page" status={<StateWord tone="neutral">Waiting for GreenReserve</StateWord>}>
-      <div className={LINE}><span className="text-ink-soft">Sent to GreenReserve. We’ll check everything and set you live, usually within a day.</span></div>
+      <div className={LINE}><span className="text-ink-soft">Sent to GreenReserve. We’ll check everything and set you live.</span></div>
     </Box>
   );
   return (
