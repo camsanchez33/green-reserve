@@ -47,7 +47,9 @@ function OnboardingInner() {
     }).then(data => {
       if (!data) return;
       if (!data.emailVerified) { router.push('/dashboard/verify'); return; }
-      if (data.onboardingStep >= 3) { router.push('/dashboard'); return; }
+      // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a v2 course never uses this page.
+      if (data.setupLanding === 'setup') { router.push('/dashboard/setup'); return; }
+      if (data.onboardingStep >= 3 || data.setupLanding === 'dashboard') { router.push('/dashboard'); return; }
       setProfileStep(data.onboardingStep);
     }).catch(() => setLoadError('Network error loading your account.')); // SD-10: was a spinner forever
     fetch('/api/operator/courses').then(r => r.json()).then(c => {

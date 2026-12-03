@@ -2,25 +2,31 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, VIEWER_PLUS, SUPPORT_PLUS, MANAGER_PLUS, areaGate, type AdminSession } from '@/lib/admin-session';
+import { hasArea } from '@/lib/admin-areas';
 import { withAudit, auditAdmin } from '@/lib/admin-audit';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { setupFacts } from '@/lib/course-golive';
 import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SetupLinkRecipientError, SETUP_V2_LINK_DAYS } from '@/lib/setup-link';
 import { LEAD_STATUS } from '@/lib/inquiry-status';
-import { sendSetupLinkEmail, sendSetupReminderEmail } from '@/lib/email';
-import { emailSite } from '@/lib/email-layout';
+import { sendSetupLinkEmail } from '@/lib/email';
+import { sendSetupReminder } from '@/lib/setup-remind';
+import { setupIndex } from '@/lib/setup-index';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 2: the admin side of the setup
 // link. Answers 404 to everything while SETUP_V2_ON is off (lib/onboarding-switch), so nothing changes until Cam
 // flips it. No page reads it yet (the course page's Setup tab is PR 6).
 //
-// Gate: the Pipeline area, as /api/admin/onboarding and /api/admin/create-course. GET viewer+ (the recipient's
-// email only for support+, Golf Courses' rule); POST manager+ (create-course's role). No answer ever carries a
-// setup token or its hash: the link exists only in the email (lib/setup-link).
-// NOTE for PR 6: the Setup tab lands on the course page (/admin/courses/[id]?tab=setup), which is the Courses
-// area. This route gates on 'pipeline' only today; PR 6 must let a login with the 'courses' area in too.
+// Gate: the Pipeline area (as /api/admin/onboarding and /api/admin/create-course) OR the Courses area (the Setup
+// tab lives on the course page, /admin/courses/[id]?tab=setup; PR 7). A login with neither gets areaGate's usual
+// refusal, naming Pipeline. create_and_send makes a course, which is Pipeline's alone: it gates on 'pipeline'
+// again. GET viewer+ (the recipient's email only for support+, Golf Courses' rule); POST manager+ (create-course's
+// role). No answer ever carries a setup token or its hash: the link exists only in the
+// email (lib/setup-link).
 //
+// GET ?probe=1    { on: true } (the Setup tab's check that v2 is on; off, the route is a 404 like everything else).
+// GET ?list=1     the /admin/onboarding index: every v2 course with x of 7, next step, who it waits on (the owner's
+//                 first name for support+, 'Owner' for a viewer; 'Stripe'; or null), startedAt, live (lib/setup-index).
 // GET ?courseId=  the course's setup: progress (lib/setup-steps, built from real data by lib/course-golive's
 //                 setupFacts), reminders, and each link with when it was sent, opened, used, expires or was revoked.
 // POST { action }:
@@ -36,7 +42,8 @@ import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/cour
 //   resend           { courseId, staffId? } — a new link to the owner (or that manager); the old one stops working
 //                    once the email has gone. Someone who already has a password of their own gets no link (it
 //                    would only reset it): the email tells them to sign in instead (alreadySetUp: true).
-//   remind           { courseId } — emails the owner the step they are on; at most once per 24 hours.
+//   remind           { courseId } — emails the owner the step they are on; at most once per 24 hours
+//                    (lib/setup-remind, the same path the chase cron uses).
 //   revoke           { courseId, linkId? } — that link, or every unused link of the course, stops working.
 
 /** Inquiry statuses a course can be created from: it said yes (Said yes moves a lead to in_review) or wrote in. */
@@ -44,7 +51,6 @@ const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'detai
 /** Sources that mean the course came to us, so even a lead row is not cold outreach. */
 const INBOUND_SOURCES = ['Inbound form', 'Demo booking'];
 const STAFF_HREF = (courseId: string) => `/admin/courses/${encodeURIComponent(courseId)}?tab=setup`;
-const REMIND_EVERY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 });
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
@@ -53,8 +59,11 @@ type Gate = { session: AdminSession } | { res: NextResponse };
 async function gate(roles: string[]): Promise<Gate> {
   const session = await resolveAdminSession();
   if (!session) return { res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  const noArea = areaGate(session, 'pipeline');
-  if (noArea) return { res: noArea };
+  // Pipeline OR Courses: a Courses login passes here; anyone else must have Pipeline (areaGate's refusal).
+  if (!hasArea(session, 'courses')) {
+    const noArea = areaGate(session, 'pipeline');
+    if (noArea) return { res: noArea };
+  }
   if (!requireRole(session, roles)) return { res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   return { session };
 }
@@ -71,6 +80,10 @@ export async function GET(req: NextRequest) {
   const g = await gate(VIEWER_PLUS);
   if ('res' in g) return g.res;
   const seesContact = requireRole(g.session, SUPPORT_PLUS);
+  // The Setup tab asks whether v2 is on; while it is off the route stays a 404 (above), never {on:false}.
+  if (req.nextUrl.searchParams.get('probe') === '1') return NextResponse.json({ on: true });
+  // The /admin/onboarding index: every v2 course (lib/setup-index). Owner names follow the contact rule above.
+  if (req.nextUrl.searchParams.get('list') === '1') return NextResponse.json({ courses: await setupIndex({ seesNames: seesContact }) });
   const courseId = req.nextUrl.searchParams.get('courseId') || '';
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
   const [facts, setup, links] = await Promise.all([
@@ -235,49 +248,11 @@ async function resend(body: Record<string, unknown>, session: AdminSession): Pro
   return NextResponse.json({ success: true, sentTo: link.email, alreadySetUp: false, revoked });
 }
 
+// The one reminder path (lib/setup-remind), shared with the chase cron.
 async function remind(body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
-  const course = await v2Course(body.courseId);
-  if (!course) return notFound();
-  if (!course.operatorId || !course.operator) return NextResponse.json({ error: 'This course has no owner login' }, { status: 400 });
-  const facts = await setupFacts(course.id);
-  const next = facts?.progress?.next;
-  if (!facts?.progress || facts.live || !next) return NextResponse.json({ error: 'Nothing is left for them to do.' }, { status: 400 });
-  const operatorId = course.operatorId;
-  const operator = course.operator;
-  const recipient = { operatorId };
-
-  // Claimed before sending, so two presses at once send one reminder. An owner who has never used a link gets a
-  // fresh one (a stored link can't be re-sent: only its hash is kept).
-  const now = new Date();
-  type Claim = { ok: false } | { ok: true; before: Date | null; link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null };
-  const claim: Claim = await withSetupLinkLock(course.id, recipient, async tx => {
-    const before = (await tx.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true } })).lastReminderAt;
-    const c = await tx.courseSetup.updateMany({
-      where: { courseId: course.id, OR: [{ lastReminderAt: null }, { lastReminderAt: { lte: new Date(now.getTime() - REMIND_EVERY_MS) } }] },
-      data: { lastReminderAt: now, reminderCount: { increment: 1 } },
-    });
-    if (c.count !== 1) return { ok: false };
-    const usedOne = !!operator.lastLoginAt || (await recipientHasPassword(course.id, recipient, tx));
-    const link = usedOne ? null : await issueSetupLinkV2(course.id, recipient, { sentBy: session.adminId, revokeEarlier: false, now, db: tx });
-    return { ok: true, before, link };
-  });
-  if (!claim.ok) return NextResponse.json({ error: 'A reminder already went in the last 24 hours.' }, { status: 429 });
-  const { link } = claim;
-  try {
-    await sendSetupReminderEmail({
-      to: operator.email, courseName: course.name, nextStep: next.label,
-      url: link ? link.url : `${emailSite()}/dashboard/setup`, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
-    });
-  } catch (err) {
-    // Not sent: the reminder is not counted, and a link minted for it never works.
-    await withSetupLinkLock(course.id, recipient, async tx => {
-      await tx.courseSetup.updateMany({ where: { courseId: course.id, lastReminderAt: now }, data: { lastReminderAt: claim.before, reminderCount: { decrement: 1 } } });
-      if (link) await revokeSetupLinks({ id: link.linkId, courseId: course.id }, new Date(), tx);
-    });
-    return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
-  }
-  if (link) await withSetupLinkLock(course.id, recipient, tx => revokeEarlierSetupLinks(link.linkId, now, tx));
-  return NextResponse.json({ success: true, sentTo: operator.email, nextStep: next.label, newLink: !!link });
+  const r = await sendSetupReminder(body.courseId, { sentBy: session.adminId });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  return NextResponse.json({ success: true, sentTo: r.sentTo, nextStep: r.nextStep, newLink: r.newLink });
 }
 
 async function revoke(body: Record<string, unknown>): Promise<NextResponse> {
@@ -293,8 +268,14 @@ async function postSetup(req: NextRequest): Promise<NextResponse> {
   const g = await gate(MANAGER_PLUS);
   if ('res' in g) return g.res;
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (body.action === 'create_and_send') {
+    // Making a course is Pipeline's work: a Courses-only login (let in above for the Setup tab) is refused here.
+    const { session } = g;
+    const noArea = areaGate(session, 'pipeline');
+    if (noArea) return noArea;
+    return createAndSend(body, session);
+  }
   switch (body.action) {
-    case 'create_and_send': return createAndSend(body, g.session);
     case 'resend': return resend(body, g.session);
     case 'remind': return remind(body, g.session);
     case 'revoke': return revoke(body);

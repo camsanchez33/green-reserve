@@ -858,7 +858,10 @@ function DashboardPageInner() {
     fetch('/api/operator/profile').then(r => r.ok ? r.json() : null).then(p => {
       if (!p) { setStatusError(true); return; } // could not load — never guess at a redirect from an error body
       if (!p.emailVerified) { router.push('/dashboard/verify'); return; }
-      if (p.onboardingStep < 3)   { router.push('/dashboard/onboarding'); return; }
+      // Onboarding v2 (behind SETUP_V2_ON; /api/operator/profile's setupLanding, lib/setup-landing): a v2 course not
+      // yet live goes to the setup frame; a v2 course past it stays here whatever onboardingStep says.
+      if (p.setupLanding === 'setup') { router.push('/dashboard/setup'); return; }
+      if (p.onboardingStep < 3 && p.setupLanding !== 'dashboard') { router.push('/dashboard/onboarding'); return; }
       setEmailVerified(!!p.emailVerified);
       setOnboardingStepNum(p.onboardingStep);
     }).catch(() => setStatusError(true));

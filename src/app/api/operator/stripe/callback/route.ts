@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession } from '@/lib/session';
-import { stripeFrom, stripeReturnUrl } from '@/lib/stripe-return';
+import { stripeFrom, stripeReturnUrl, isStripeFullyActive } from '@/lib/stripe-return';
 
 // SD-11 (from the SD review): this was unauthenticated and un-try/caught — any
 // visitor could make it call stripe.accounts.retrieve with a junk id (a 500
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     const account = await stripe.accounts.retrieve(accountId);
     // card_payments capability must be active — charges_enabled/payouts_enabled alone
     // is not sufficient; without card_payments the account cannot accept card charges.
-    const isActive = !!(account.charges_enabled && account.payouts_enabled && account.capabilities?.card_payments === 'active');
+    const isActive = isStripeFullyActive(account);
     await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: isActive } });
     return NextResponse.redirect(back(isActive ? 'success' : 'pending'));
   } catch (err) {

@@ -7,6 +7,8 @@ import { verifyStaffResetToken, signToken } from '@/lib/auth';
 import { securityEvent, linkRefusalEvent } from '@/lib/security-events';
 import { hashToken } from '@/lib/token-hash';
 import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
+import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
+import { ownerSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
 
 // Audit 2026-11-24 M9: an owner's reset or setup link is looked up by its SHA-256; the column never holds the token.
 
@@ -135,7 +137,8 @@ export async function POST(req: NextRequest) {
 
   await securityEvent(req, { kind: 'signin_ok', surface: 'course', email: operator.email, accountId: operator.id, detail: 'owner, set-your-password link' });
   const session = await signToken({ operatorId: operator.id, email: operator.email, sv: operator.sessionVersion + 1 });
-  const redirect = operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard';
+  // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a v2 course not yet live lands in the setup frame.
+  const redirect = landingPath(await landingOrNull(ownerSetupLanding(operator.id, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value)), operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard');
   const res = NextResponse.json({ success: true, signedIn: true, redirect });
   res.cookies.set('gr_operator', session, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   return res;
