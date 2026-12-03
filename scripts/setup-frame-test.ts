@@ -43,7 +43,7 @@ check('Back is an arrow with a label, not a word', frame.includes('aria-label="B
 check('Course basics = CourseArea setup="basics"', course.includes("from '@/components/dashboard/settings/CourseArea'") && course.includes('<CourseArea ctx={ctx} setup="basics" />'));
 check('Logo and photos = CourseArea setup="look"', course.includes('<CourseArea ctx={ctx} setup="look" />'));
 check('Cancellations and no-shows = PaymentsArea setup', course.includes("from '@/components/dashboard/settings/PaymentsArea'") && course.includes('<PaymentsArea ctx={ctx} setup />'));
-check('Rates and tee times = the Schedule editor in setup mode, with Range balls under it', course.includes("from '@/components/dashboard/schedule/ScheduleEditor'") && course.includes('<ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />') && course.includes('<RangeBallsSetup />'));
+check('Rates and tee times = the Schedule editor in setup mode, with Range balls under it', course.includes("from '@/components/dashboard/schedule/ScheduleEditor'") && course.includes('<ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />') && course.includes('<RangeBallsSetup onSaved={onSettingsSaved} />'));
 check('Range balls = the real RangeBuckets in setup mode, plus the sellRangeOnline switch', range.includes("from '@/components/dashboard/settings/RangeBuckets'") && range.includes('<RangeBuckets setup />') && range.includes('Offer them on your booking page with tee times') && range.includes('sellRangeOnline: true'));
 check('the Schedule page renders the same editor (no fork)', read('src/app/dashboard/schedules/page.tsx').includes('<ScheduleEditor />') && existsSync('src/components/dashboard/schedule/ScheduleEditor.tsx'));
 check('no forked copies: the setup files define none of the real components', !/function (CourseArea|PaymentsArea|RangeBuckets|ScheduleEditor|SignAgreements)\b/.test(course + other + range + frame));
@@ -93,6 +93,21 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('the login redirect into the frame is not wired here (PR 7)', !read('src/middleware.ts').includes('/dashboard/setup'));
   check('SETUP_V2_ON is still off', SETUP_V2_ON === false);
   check('no "drawer" on the new pages', !/drawer/i.test(frame + rail + course + other + range + pw));
+
+  // ── Review of e0be0b964 ──
+  check('Range balls saves reach the frame\'s copy of the course (CoursePage passes the frame\'s callback through)', frame.includes('onSettingsSaved={mergeSaved}') && frame.includes('const mergeSaved = useCallback((p: Course) => { setForm(f => ({ ...f, ...p })); }, []);') && course.includes('<RangeBallsSetup onSaved={onSettingsSaved} />') && range.includes('onSaved?.(body);'));
+  check('every page change reloads the course, so no page opens on a stale copy', /const go = useCallback\(\(id: FramePageId\) => \{[\s\S]*?loadForm\(\);\n  \}, \[router, fb, loadForm\]\);/.test(frame));
+  const { sellsRangeBalls, answerBody } = await import('../src/components/dashboard/setup/RangeBallsSetup');
+  check('Range balls shows Yes only for a range whose balls are sold, not because a bucket exists', sellsRangeBalls({ hasDrivingRange: true, rangeBallsFree: false }) && !sellsRangeBalls({ hasDrivingRange: true, rangeBallsFree: true }) && !sellsRangeBalls({ hasDrivingRange: false, rangeBallsFree: false }) && !range.includes('buckets.some(b => b.active) ? true'));
+  const fl = (o: Partial<{ hasDrivingRange: boolean; rangeBallsFree: boolean; sellRangeOnline: boolean; ownerLogin: boolean; active: boolean }>) => ({ hasDrivingRange: false, rangeBallsFree: true, sellRangeOnline: false, ownerLogin: true, buckets: o.active ? [{ active: true }] : [], ...o });
+  check('Yes saves a selling range, online for the owner', JSON.stringify(answerBody(true, fl({}))) === JSON.stringify({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true }) && !('sellRangeOnline' in answerBody(true, fl({ ownerLogin: false }))));
+  check('No: off online, and no range only when no bucket is on sale (buckets on sale are never hidden)', JSON.stringify(answerBody(false, fl({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true }))) === JSON.stringify({ sellRangeOnline: false, hasDrivingRange: false }) && JSON.stringify(answerBody(false, fl({ hasDrivingRange: true, rangeBallsFree: false, sellRangeOnline: true, active: true }))) === JSON.stringify({ sellRangeOnline: false }));
+  check('an answer shows only after its save went through; the chosen answer again does nothing', range.includes('if (!f || busy || sells === yes) return;') && range.includes('if (Object.keys(body).length && !(await save(body))) return;') && /return;[^\n]*\n\s*setF\(\{ \.\.\.f, \.\.\.body \}\);\n\s*setSells\(yes\);/.test(range));
+  check('/setup: no serif course line above the title; the course is in the h1', !pw.includes('font-serif text-[15px]') && pw.includes('`Choose a password for ${name}`'));
+  check('Cancellations is stamped only by Continue (not by a save)', frame.includes("id !== 'extras' && id !== 'cancel' && stampsPage(id)"));
+  check('a manager moves past Cancellations, and past Rates without schedule.edit, without page_done', frame.includes("!(id === 'cancel' && !owner) && !(id === 'rates' && !access.can('schedule.edit'))") && frame.includes('markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null))'));
+  check('the two switches send one answer at a time (busy guard, switches disabled meanwhile, rolled back on failure)', frame.includes('if (extrasBusy) return;') && frame.includes('if (e) { setErr(e); setExtras(was); }') && course.includes('disabled={!canEdit || busy}'));
+  check('a failed settings load shows the error with Try again, not a skeleton forever', frame.includes('formErr ? <FormError message={formErr} onRetry={loadForm} />') && frame.includes('>Try again</button>'));
 
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);

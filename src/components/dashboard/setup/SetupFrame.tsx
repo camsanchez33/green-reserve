@@ -14,7 +14,7 @@ import { SettingsAreaSkeleton } from '@/components/dashboard/PageSkeletons';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
-import { saveSettings, PRIMARY, type Course, type Ctx } from '@/components/dashboard/settings/ui';
+import { saveSettings, PRIMARY, LINK, type Course, type Ctx } from '@/components/dashboard/settings/ui';
 import { SETUP_V2_STEPS } from '@/lib/setup-steps';
 import { CoursePage } from './CoursePages';
 import { PaidPage, LaterPage, GoLivePage } from './OtherPages';
@@ -23,6 +23,16 @@ import {
   FRAME_PAGES, continuePage, isCoursePage, nextPage, pageDone, pageIndex, pageOf, prevPage, showGoLiveButton, startPage, stepState,
   type FrameView, type FramePageId,
 } from './setup-pages';
+
+/** The course's settings didn't load: say so, with Try again, never a skeleton that stays. */
+function FormError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="max-w-[780px] flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-[10px] border border-line text-[13.5px] text-bad">
+      <span>{message}</span>
+      <button type="button" onClick={onRetry} className={LINK + ' min-h-[44px]'}>Try again</button>
+    </div>
+  );
+}
 
 const ArrowLeft = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>;
 
@@ -36,6 +46,8 @@ export default function SetupFrame() {
   const [loadErr, setLoadErr] = useState('');
   const [form, setForm] = useState<Course>({});
   const [formLoaded, setFormLoaded] = useState(false);
+  const [formErr, setFormErr] = useState('');
+  const [extrasBusy, setExtrasBusy] = useState(false);
   const [page, setPage] = useState<FramePageId | null>(null);
   const [mopen, setMopen] = useState(false);
   const [err, setErr] = useState('');
@@ -55,8 +67,12 @@ export default function SetupFrame() {
   }, [router]);
   const loadForm = useCallback(async () => {
     const r = await dfetch<Course>('/api/operator/settings');
-    if (r.ok && r.data) { setForm(r.data); setFormLoaded(true); }
+    if (r.ok && r.data) { setForm(r.data); setFormLoaded(true); setFormErr(''); }
+    else if (!r.ok) setFormErr(r.error);
   }, []);
+  /** A save made outside the settings ctx (Range balls): its fields go into the frame's copy, so no later page
+   *  (Course basics' Amenities) saves the old values back over it. */
+  const mergeSaved = useCallback((p: Course) => { setForm(f => ({ ...f, ...p })); }, []);
   useEffect(() => {
     load().then(v => {
       if (!v) return;
@@ -70,7 +86,9 @@ export default function SetupFrame() {
     setPage(id); setErr(''); setMopen(false); fb.reset();
     router.replace(`/dashboard/setup?step=${id}`, { scroll: false });
     window.scrollTo({ top: 0 });
-  }, [router, fb]);
+    // Every page opens on the course as it is saved now, never on a copy another page has since changed.
+    loadForm();
+  }, [router, fb, loadForm]);
 
   /** page_done for step 2's pages (the switches page sends its answers); the server's refusal comes back as text. */
   const markDone = useCallback(async (id: FramePageId, answers = extras): Promise<string | null> => {
@@ -80,11 +98,15 @@ export default function SetupFrame() {
     setView(r.data);
     return null;
   }, [extras]);
-  /** After a page's own save succeeds: stamp it quietly (a 409 only means more is needed; Continue says so). */
+  /** Whether this login's page_done would be refused by the route, so Continue moves on without stamping: the
+   *  cancellation policy is the owner's (SP-A), and Rates also needs schedule.edit. A manager reads those pages. */
+  const stampsPage = useCallback((id: FramePageId) => !(id === 'cancel' && !owner) && !(id === 'rates' && !access.can('schedule.edit')), [owner, access]);
+  /** After a page's own save succeeds: stamp it quietly (a 409 only means more is needed; Continue says so).
+   *  Cancellations is stamped only by Continue: seeing describePolicy()'s wording and moving on is the acceptance. */
   const savedOn = useCallback(() => {
     const id = pageRef.current;
-    if (id && isCoursePage(id) && id !== 'extras') markDone(id);
-  }, [markDone]);
+    if (id && isCoursePage(id) && id !== 'extras' && id !== 'cancel' && stampsPage(id)) markDone(id);
+  }, [markDone, stampsPage]);
 
   const ctx: Ctx = {
     form,
@@ -107,8 +129,8 @@ export default function SetupFrame() {
     }
     setBusy(true);
     // Continue on Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves
-    // on. Logo and photos' page_done always stamps (its Go live row reads the real logo), so its Continue ticks it.
-    const e = await continuePage(page, { markDone: id => (id === 'cancel' && !owner ? Promise.resolve(null) : markDone(id)) });
+    // on (so does a manager without schedule.edit on Rates). Logo and photos' page_done always stamps.
+    const e = await continuePage(page, { markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });
     setBusy(false);
     if (e) { setErr(e); fb.fail(); return; }
     const next = nextPage(page);
@@ -116,10 +138,14 @@ export default function SetupFrame() {
     if (next && await fb.pause()) go(next);
   }
 
+  // One answer at a time: a second tap waits for the first POST, so an older answer can't land last.
   const onExtras = async (mem: boolean, ev: boolean) => {
-    setExtras({ mem, ev }); setErr('');
+    if (extrasBusy) return;
+    const was = extras;
+    setExtras({ mem, ev }); setErr(''); setExtrasBusy(true);
     const e = await markDone('extras', { mem, ev });
-    if (e) setErr(e);
+    setExtrasBusy(false);
+    if (e) { setErr(e); setExtras(was); }
   };
 
   const name = String(form.name ?? '');
@@ -153,8 +179,8 @@ export default function SetupFrame() {
   let body: React.ReactNode;
   if (page === 'agreements') body = <div className="max-w-[860px]"><SignAgreements onSigned={async () => { await load(); go(nextPage('agreements')!); }} /></div>;
   else if (isCoursePage(page)) body = page === 'rates' || page === 'extras' || formLoaded
-    ? <CoursePage page={page} ctx={ctx} extras={{ ...extras, onChange: onExtras }} onSaved={savedOn} onScheduleDirty={setSchedDirty} />
-    : <SettingsAreaSkeleton />;
+    ? <CoursePage page={page} ctx={ctx} extras={{ ...extras, onChange: onExtras, busy: extrasBusy }} onSaved={savedOn} onSettingsSaved={mergeSaved} onScheduleDirty={setSchedDirty} />
+    : formErr ? <FormError message={formErr} onRetry={loadForm} /> : <SettingsAreaSkeleton />;
   else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} owner={owner} stripeParam={params.get('stripe')} />;
   else if (page === 'live') body = <GoLivePage view={view} slug={String(form.slug ?? '')} onFix={go} />;
   else body = <LaterPage page={page} />;

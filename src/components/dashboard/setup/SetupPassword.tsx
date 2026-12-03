@@ -71,8 +71,7 @@ export default function SetupPassword() {
       <SetupBand name={name || 'GreenReserve'} />
       <SetupRail total={SETUP_V2_STEPS.length} />
       <form className="flex-1 flex flex-col gap-4 px-4 md:px-6 pt-5 md:pt-7 min-w-0" onSubmit={e => { e.preventDefault(); save(); }}>
-        {name && <p className="md:hidden font-serif text-[15px] font-semibold text-ink -mb-1">{name}</p>}
-        <h1 className="font-serif text-[30px] md:text-[34px] font-semibold leading-none text-ink">{st.k === 'bad' ? 'Your setup link' : 'Choose a password'}</h1>
+        <h1 className="font-serif text-[30px] md:text-[34px] font-semibold leading-tight md:leading-none text-ink">{st.k === 'bad' ? 'Your setup link' : name ? `Choose a password for ${name}` : 'Choose a password'}</h1>
         <div className="flex-1 w-full max-w-[560px]">
           {st.k === 'checking' && <Card className="h-[220px] op-well" aria-busy="true" />}
           {st.k === 'bad' && (

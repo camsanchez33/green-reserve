@@ -38,11 +38,11 @@ function Basics({ ctx }: { ctx: Ctx }) {
 }
 
 /** Memberships and events: two switches. Each answer saves straight away (the server stamps the page). */
-function Extras({ mem, ev, onChange, canEdit }: { mem: boolean; ev: boolean; onChange: (mem: boolean, ev: boolean) => void; canEdit: boolean }) {
+function Extras({ mem, ev, onChange, canEdit, busy }: { mem: boolean; ev: boolean; onChange: (mem: boolean, ev: boolean) => void; canEdit: boolean; busy: boolean }) {
   const row = (id: string, label: string, note: string, on: boolean, flip: (v: boolean) => void, top: boolean) => (
     <div className={'grid grid-cols-[minmax(0,1fr)_auto] gap-4 items-center px-3 py-[11px] text-[13.5px] ' + (top ? '' : 'border-t border-line')}>
       <span className="min-w-0"><span id={id} className="block font-medium text-ink">{label}</span><small className="block mt-0.5 text-[12.5px] leading-snug text-ink-soft">{note}</small></span>
-      <SetupSwitch on={on} onChange={flip} labelledBy={id} disabled={!canEdit} />
+      <SetupSwitch on={on} onChange={flip} labelledBy={id} disabled={!canEdit || busy} />
     </div>
   );
   return (
@@ -53,9 +53,11 @@ function Extras({ mem, ev, onChange, canEdit }: { mem: boolean; ev: boolean; onC
   );
 }
 
-export function CoursePage({ page, ctx, extras, onSaved, onScheduleDirty }: {
+export function CoursePage({ page, ctx, extras, onSaved, onSettingsSaved, onScheduleDirty }: {
   page: CoursePageId; ctx: Ctx;
-  extras: { mem: boolean; ev: boolean; onChange: (mem: boolean, ev: boolean) => void };
+  extras: { mem: boolean; ev: boolean; onChange: (mem: boolean, ev: boolean) => void; busy: boolean };
+  /** Course fields saved outside ctx.save (Range balls): the frame merges them into its copy of the course. */
+  onSettingsSaved: (fields: Record<string, unknown>) => void;
   /** A save on this page went through: the frame stamps page_done. */
   onSaved: () => void;
   onScheduleDirty: (dirty: boolean) => void;
@@ -64,10 +66,10 @@ export function CoursePage({ page, ctx, extras, onSaved, onScheduleDirty }: {
   if (page === 'rates') return (
     <>
       <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />
-      <RangeBallsSetup />
+      <RangeBallsSetup onSaved={onSettingsSaved} />
     </>
   );
   if (page === 'cancel') return <div className="flex flex-col gap-3.5 max-w-[780px]"><PaymentsArea ctx={ctx} setup /></div>;
   if (page === 'look') return <div className="flex flex-col gap-3.5 max-w-[780px]"><CourseArea ctx={ctx} setup="look" /></div>;
-  return <Extras mem={extras.mem} ev={extras.ev} onChange={extras.onChange} canEdit={ctx.canEdit} />;
+  return <Extras mem={extras.mem} ev={extras.ev} onChange={extras.onChange} canEdit={ctx.canEdit} busy={extras.busy} />;
 }
