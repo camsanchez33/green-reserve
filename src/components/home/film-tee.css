@@ -387,3 +387,86 @@
   .gr-tee.live .app.narrow .toasts { top: 8px; bottom: auto; }
   .gr-tee.live .app.narrow.hasPop .toasts { top: auto; bottom: 10px; }
 }
+
+/* The full-screen checkout (a copy of the dashboard's CheckoutScreen, CHECKOUT-FS) inside the demo's screen: who is here, add-ons, how they pay,
+   then the receipt. The same Charcoal tokens as the sheet, EB Garamond for the one question, Libre Franklin for everything else, a hairline
+   and a ring (no colour but the pay button's green). Back buttons are arrows. The fade runs only when motion is welcome. */
+.gr-tee .co { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--page); color: var(--ink); }
+.gr-tee .co[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .gr-tee .co { animation: gr-fadeIn 200ms ease both; } }
+.gr-tee .hasCo .spot { opacity: 0 !important; }
+.gr-tee .coTop { flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); box-shadow: 0 1px 0 var(--line); }
+.gr-tee .coX, .gr-tee .coBk { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); }
+.gr-tee .coX:hover, .gr-tee .coBk:hover { background: rgb(255 255 255 / .08); }
+.gr-tee .coX .ico, .gr-tee .coBk .ico { width: 20px; height: 20px; }
+.gr-tee .coTime { flex: none; }
+.gr-tee .coTime b { display: block; font: 600 24px/1 var(--sans); }
+.gr-tee .coTime span { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.gr-tee .coWho { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--soft); }
+.gr-tee .coWho b { font-weight: 600; color: var(--ink); }
+.gr-tee .coSteps { margin: 0 0 0 auto; padding: 0; display: flex; gap: 16px; list-style: none; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.gr-tee .coSteps [aria-current="step"] { font-weight: 600; color: var(--ink); }
+.gr-tee .coStepN { display: none; margin: 0 0 0 auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.gr-tee .coBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gr-tee .coStage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; }
+.gr-tee .co h2 { margin: 0; font: 500 44px/1.1 var(--serif); letter-spacing: -.01em; outline: none; }
+.gr-tee .coHint { margin: 0; font-size: 14px; color: var(--muted); }
+.gr-tee .coCap { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gr-tee .coStage .coCap { margin: 10px 0 -6px; }
+.gr-tee .coSr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gr-tee .coStep { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
+.gr-tee .coStep button { width: 72px; height: 72px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 30px; color: var(--ink); }
+.gr-tee .coStep button:not(:disabled):hover { background: rgb(255 255 255 / .08); }
+.gr-tee .coStep button:disabled { opacity: .35; cursor: default; }
+.gr-tee .coStep span { min-width: 8rem; font-size: 17px; color: var(--muted); }
+.gr-tee .coStep b { font-size: 44px; font-weight: 600; line-height: 1; color: var(--ink); }
+.gr-tee .coGrid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; max-width: 1120px; margin: 0 auto; padding: 24px; align-items: start; }
+.gr-tee .coPayG { grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); }
+.gr-tee .coTiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.gr-tee .coTiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
+.gr-tee .coTile { min-height: 76px; padding: 12px 16px; border: 0; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); text-align: left; font-size: 16px; font-weight: 600; color: var(--ink); }
+.gr-tee .coTile small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.gr-tee .coTile:hover { box-shadow: 0 0 0 1px var(--soft); }
+.gr-tee .coTile[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.gr-tee .coTile.ctr { text-align: center; }
+.gr-tee .coBox { padding: 4px 16px; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
+.gr-tee .coLn { display: flex; align-items: center; gap: 12px; padding: 10px 0; font-size: 15px; }
+.gr-tee .coLn + .coLn { border-top: 1px solid var(--line); }
+.gr-tee .coLn > :first-child { flex: 1; min-width: 0; }
+.gr-tee .coLn b { font-weight: 600; }
+.gr-tee .dim { color: var(--muted); }
+.gr-tee .coTot { padding: 12px 0; }
+.gr-tee .coTot b { font-size: 28px; }
+.gr-tee .coQ { display: inline-flex; align-items: center; gap: 6px; }
+.gr-tee .coQ button { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--edge); font-size: 18px; color: var(--ink); }
+.gr-tee .coQ b { min-width: 1.4em; text-align: center; }
+.gr-tee .coDue { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin-bottom: 18px; padding: 16px; font-size: 15px; }
+.gr-tee .coDue b { font-size: 36px; font-weight: 600; line-height: 1; }
+.gr-tee .coDue small { flex: 1 0 100%; margin-top: 8px; font-size: 13px; }
+.gr-tee .coCash { margin-top: 12px; }
+.gr-tee .coQuick { display: flex; gap: 8px; padding: 4px 0 10px; }
+.gr-tee .coQuick button { flex: 1; min-height: 48px; border: 0; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--edge); font-weight: 600; color: var(--ink); }
+.gr-tee .coBkRow { margin-top: 16px; }
+.gr-tee .coRc { width: 100%; max-width: 760px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.gr-tee .coSt { margin: 0; font-size: 14px; color: var(--muted); }
+.gr-tee .coSt.on { color: var(--ink); }
+.gr-tee .coFoot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1120px; width: 100%; margin: 0 auto; padding: 12px 24px 16px; box-shadow: 0 -1px 0 var(--line); }
+.gr-tee .coFoot .coBk { width: 64px; height: 64px; }
+.gr-tee .coStage + .coFoot { justify-content: center; }
+.gr-tee .coPay { flex: 1 1 auto; max-width: 400px; min-height: 64px; margin-left: auto; padding: 0 20px; border: 0; border-radius: 10px; background: var(--acc); color: #fff; font-size: 18px; font-weight: 600; }
+.gr-tee .coPay:hover:not(:disabled) { background: #247a50; }
+.gr-tee .coPay:disabled { opacity: .5; cursor: default; }
+.gr-tee .coStage + .coFoot .coPay { margin-left: 0; }
+.gr-tee .app.narrow .coTop { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+.gr-tee .app.narrow .coTime b { font-size: 22px; }
+.gr-tee .app.narrow .coWho { order: 5; flex: 1 0 100%; }
+.gr-tee .app.narrow .coSteps { display: none; }
+.gr-tee .app.narrow .coStepN { display: block; }
+.gr-tee .app.narrow .co h2 { font-size: 34px; }
+.gr-tee .app.narrow .coGrid, .gr-tee .app.narrow .coPayG { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+.gr-tee .app.narrow .coTiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gr-tee .app.narrow .coRc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gr-tee .app.narrow .coRc .last { grid-column: span 2; }
+.gr-tee .app.narrow .coFoot { padding: 10px 12px 12px; }
+.gr-tee .app.narrow .coStep button { width: 60px; height: 60px; }
+@media (max-width: 900px) { .gr-tee .coSteps { display: none; } .gr-tee .coStepN { display: block; } }
