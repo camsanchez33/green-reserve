@@ -5,7 +5,8 @@ import { resolveAdminSession, requireRole, VIEWER_PLUS, SUPPORT_PLUS, MANAGER_PL
 import { withAudit, auditAdmin } from '@/lib/admin-audit';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { setupFacts } from '@/lib/course-golive';
-import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, SetupLinkRecipientError, SETUP_V2_LINK_DAYS } from '@/lib/setup-link';
+import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SetupLinkRecipientError, SETUP_V2_LINK_DAYS } from '@/lib/setup-link';
+import { LEAD_STATUS } from '@/lib/inquiry-status';
 import { sendSetupLinkEmail, sendSetupReminderEmail } from '@/lib/email';
 import { emailSite } from '@/lib/email-layout';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
@@ -17,21 +18,31 @@ import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/cour
 // Gate: the Pipeline area, as /api/admin/onboarding and /api/admin/create-course. GET viewer+ (the recipient's
 // email only for support+, Golf Courses' rule); POST manager+ (create-course's role). No answer ever carries a
 // setup token or its hash: the link exists only in the email (lib/setup-link).
+// NOTE for PR 6: the Setup tab lands on the course page (/admin/courses/[id]?tab=setup), which is the Courses
+// area. This route gates on 'pipeline' only today; PR 6 must let a login with the 'courses' area in too.
 //
 // GET ?courseId=  the course's setup: progress (lib/setup-steps, built from real data by lib/course-golive's
 //                 setupFacts), reminders, and each link with when it was sent, opened, used, expires or was revoked.
 // POST { action }:
 //   create_and_send  { inquiryId?, courseName, city, state, ownerName, ownerEmail } — with an inquiry, a field left
-//                    out is taken from it. Makes the owner login and the course the way the inquiry build does
+//                    out is taken from it. The inquiry must have said yes: SETUP_FROM_STATUSES (pending, in_review,
+//                    details_requested, details_submitted). A lead (status 'lead', a course still in outreach) is
+//                    refused unless its source is inbound (INBOUND_SOURCES: 'Inbound form', 'Demo booking').
+//                    building, live, rejected and archived are refused. Makes the owner login and the course the way the inquiry build does
 //                    (lib/course-create; a random password nobody is told, email unconfirmed until they set theirs),
 //                    a CourseSetup row and a setup link, and emails it. Links the inquiry (builtCourseId) and moves
 //                    it to building with a status event, as build_course does. A second press for the same owner
 //                    email (a double click) finds what the first made and sends nothing.
 //   resend           { courseId, staffId? } — a new link to the owner (or that manager); the old one stops working
-//                    once the email has gone.
+//                    once the email has gone. Someone who already has a password of their own gets no link (it
+//                    would only reset it): the email tells them to sign in instead (alreadySetUp: true).
 //   remind           { courseId } — emails the owner the step they are on; at most once per 24 hours.
 //   revoke           { courseId, linkId? } — that link, or every unused link of the course, stops working.
 
+/** Inquiry statuses a course can be created from: it said yes (Said yes moves a lead to in_review) or wrote in. */
+const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'details_submitted'];
+/** Sources that mean the course came to us, so even a lead row is not cold outreach. */
+const INBOUND_SOURCES = ['Inbound form', 'Demo booking'];
 const STAFF_HREF = (courseId: string) => `/admin/courses/${encodeURIComponent(courseId)}?tab=setup`;
 const REMIND_EVERY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -93,6 +104,12 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
   const inquiryId = typeof body.inquiryId === 'string' && body.inquiryId ? body.inquiryId : null;
   const inquiry = inquiryId ? await prisma.courseInquiry.findUnique({ where: { id: inquiryId } }) : null;
   if (inquiryId && !inquiry) return notFound();
+  if (inquiry && !inquiry.builtCourseId) {
+    const inbound = inquiry.status === LEAD_STATUS && INBOUND_SOURCES.includes(inquiry.source ?? '');
+    if (!SETUP_FROM_STATUSES.includes(inquiry.status) && !inbound) {
+      return NextResponse.json({ error: inquiry.status === LEAD_STATUS ? 'This course is still in outreach. Mark it Said yes first.' : 'This inquiry can’t be set up from where it is now.' }, { status: 409 });
+    }
+  }
   const courseName = clean(body.courseName, 120) || clean(inquiry?.courseName, 120);
   const city = clean(body.city, 80) || clean(inquiry?.city, 80);
   const state = clean(body.state, 40) || clean(inquiry?.state, 40);
@@ -173,21 +190,39 @@ async function resend(body: Record<string, unknown>, session: AdminSession): Pro
   if (!course) return notFound();
   const staffId = typeof body.staffId === 'string' && body.staffId ? body.staffId : null;
   if (!staffId && !course.operatorId) return NextResponse.json({ error: 'This course has no owner login' }, { status: 400 });
-  let link: Awaited<ReturnType<typeof issueSetupLinkV2>>;
-  try {
-    link = await issueSetupLinkV2(course.id, staffId ? { staffId } : { operatorId: course.operatorId! }, { sentBy: session.adminId, revokeEarlier: false });
-  } catch (e) {
-    if (e instanceof SetupLinkRecipientError) return NextResponse.json({ error: e.message }, { status: 400 });
-    throw e;
-  }
-  try {
-    await sendSetupLinkEmail({ to: link.email, courseName: course.name, setupUrl: link.url, linkDays: SETUP_V2_LINK_DAYS, courseId: course.id });
-  } catch (err) {
-    await revokeSetupLinks({ id: link.linkId, courseId: course.id });
-    return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Their earlier link still works — try again.` }, { status: 502 });
-  }
-  const revoked = await revokeEarlierSetupLinks(link.linkId);
-  return NextResponse.json({ success: true, sentTo: link.email, revoked });
+  const recipient = staffId ? { staffId } : { operatorId: course.operatorId! };
+  // One press at a time per recipient: mint → send → revoke the older links (lib/setup-link).
+  return withSetupLinkLock(course.id, recipient, async () => {
+    if (await recipientHasPassword(course.id, recipient)) {
+      // They already chose a password: a setup link would only reset it. As inquiries' resend for an owner who
+      // already signs in, the email carries no link and sends them to sign in; their sign-in is not touched.
+      const to = staffId
+        ? (await prisma.courseStaff.findFirst({ where: { id: staffId, courseId: course.id, active: true, removedAt: null }, select: { email: true } }))?.email
+        : course.operator?.email;
+      if (!to) return NextResponse.json({ error: 'That person is not on this course’s team' }, { status: 400 });
+      try {
+        await sendSetupLinkEmail({ to, courseName: course.name, setupUrl: null, linkDays: 0, courseId: course.id });
+      } catch (err) {
+        return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
+      }
+      return NextResponse.json({ success: true, sentTo: to, alreadySetUp: true, revoked: 0 });
+    }
+    let link: Awaited<ReturnType<typeof issueSetupLinkV2>>;
+    try {
+      link = await issueSetupLinkV2(course.id, recipient, { sentBy: session.adminId, revokeEarlier: false });
+    } catch (e) {
+      if (e instanceof SetupLinkRecipientError) return NextResponse.json({ error: e.message }, { status: 400 });
+      throw e;
+    }
+    try {
+      await sendSetupLinkEmail({ to: link.email, courseName: course.name, setupUrl: link.url, linkDays: SETUP_V2_LINK_DAYS, courseId: course.id });
+    } catch (err) {
+      await revokeSetupLinks({ id: link.linkId, courseId: course.id });
+      return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Their earlier link still works — try again.` }, { status: 502 });
+    }
+    const revoked = await revokeEarlierSetupLinks(link.linkId);
+    return NextResponse.json({ success: true, sentTo: link.email, alreadySetUp: false, revoked });
+  });
 }
 
 async function remind(body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
@@ -198,6 +233,15 @@ async function remind(body: Record<string, unknown>, session: AdminSession): Pro
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return NextResponse.json({ error: 'Nothing is left for them to do.' }, { status: 400 });
 
+  const operatorId = course.operatorId;
+  const operator = course.operator;
+  return withSetupLinkLock(course.id, { operatorId }, () => remindLocked(course, operatorId, operator, next, session));
+}
+
+async function remindLocked(
+  course: { id: string; name: string }, operatorId: string, operator: { email: string; lastLoginAt: Date | null },
+  next: { label: string }, session: AdminSession,
+): Promise<NextResponse> {
   // Claimed before sending, so two presses at once send one reminder.
   const now = new Date();
   const before = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true } });
@@ -208,12 +252,12 @@ async function remind(body: Record<string, unknown>, session: AdminSession): Pro
   if (claim.count !== 1) return NextResponse.json({ error: 'A reminder already went in the last 24 hours.' }, { status: 429 });
 
   // An owner who has never used a link gets a fresh one (a stored link can't be re-sent: only its hash is kept).
-  const usedOne = !!course.operator.lastLoginAt || (await prisma.setupLink.count({ where: { courseId: course.id, operatorId: course.operatorId, usedAt: { not: null } } })) > 0;
+  const usedOne = !!operator.lastLoginAt || (await recipientHasPassword(course.id, { operatorId }));
   let link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null = null;
   try {
-    if (!usedOne) link = await issueSetupLinkV2(course.id, { operatorId: course.operatorId }, { sentBy: session.adminId, revokeEarlier: false, now });
+    if (!usedOne) link = await issueSetupLinkV2(course.id, { operatorId }, { sentBy: session.adminId, revokeEarlier: false, now });
     await sendSetupReminderEmail({
-      to: course.operator.email, courseName: course.name, nextStep: next.label,
+      to: operator.email, courseName: course.name, nextStep: next.label,
       url: link ? link.url : `${emailSite()}/dashboard/setup`, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
     });
   } catch (err) {
@@ -223,7 +267,7 @@ async function remind(body: Record<string, unknown>, session: AdminSession): Pro
     return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
   }
   if (link) await revokeEarlierSetupLinks(link.linkId, now);
-  return NextResponse.json({ success: true, sentTo: course.operator.email, nextStep: next.label, newLink: !!link });
+  return NextResponse.json({ success: true, sentTo: operator.email, nextStep: next.label, newLink: !!link });
 }
 
 async function revoke(body: Record<string, unknown>): Promise<NextResponse> {

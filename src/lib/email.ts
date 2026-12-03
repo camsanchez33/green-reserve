@@ -421,7 +421,7 @@ export async function sendDashboardSetupEmail(data: {
 }
 
 /** Onboarding v2: the setup link (lib/setup-link), from admin@ like the dashboard setup email above. */
-export async function sendSetupLinkEmail(data: { to: string; courseName: string; setupUrl: string; linkDays: number; courseId: string }) {
+export async function sendSetupLinkEmail(data: { to: string; courseName: string; setupUrl: string | null; linkDays: number; courseId: string }) {
   await getResend().emails.send({ meta: { kind: 'setup_link_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupLinkEmail(data)) });
 }
 

@@ -37,10 +37,12 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
-import { verifyToken } from '../src/lib/auth';
+import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
 import { hashToken } from '../src/lib/token-hash';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
-import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
+import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, revokeEarlierSetupLinks, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
+import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
+import { POST as changePwPOST } from '../src/app/api/operator/change-password/route';
 import { goLive, setupFacts } from '../src/lib/course-golive';
 import { currentVersion } from '../src/lib/agreements';
 import { setActive, removePerson } from '../src/lib/team';
@@ -67,7 +69,7 @@ async function cleanup() {
   await prisma.inquiryStatusEvent.deleteMany({ where: { inquiryId: { in: inqs.map(i => i.id) } } });
   await prisma.courseInquiry.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { userAgent: 'test-browser' }] } }).catch(() => {});
-  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'setup-link:' } } }).catch(() => {});
+  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { startsWith: 'setup-link:' } }, { key: { startsWith: 'change-pw:' } }] } }).catch(() => {});
   await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
   await prisma.courseSettingChange.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teamChange.deleteMany({ where: { courseId: { in: ids } } }).catch(() => {});
@@ -100,7 +102,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   setupV2Switch.isOn = () => true;
 
   // ---------- 2. create_and_send ----------
-  const inquiry = await prisma.courseInquiry.create({ data: { contactName: 'Jo Park', email: MAIL('inq'), courseName: `${TAG} Pine Hollow`, ...INQ, city: 'Hollow', state: 'VT', status: 'talking' } });
+  const inquiry = await prisma.courseInquiry.create({ data: { contactName: 'Jo Park', email: MAIL('inq'), courseName: `${TAG} Pine Hollow`, ...INQ, city: 'Hollow', state: 'VT', status: 'in_review' } });
   const body = { action: 'create_and_send', inquiryId: inquiry.id, ownerEmail: MAIL('owner') };
   sent.length = 0;
   const [r1, r2] = await Promise.all([post(body), post(body)]);
@@ -115,7 +117,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('…exactly one link, to the owner, 7 days, hashed', course.setupLinks.length === 1 && course.setupLinks[0].role === 'owner' && course.setupLinks[0].operatorId === course.operatorId && /^[0-9a-f]{64}$/.test(course.setupLinks[0].tokenHash) && Math.abs(course.setupLinks[0].expiresAt.getTime() - Date.now() - 7 * 86_400_000) < 60_000);
   ok('…and one email, to the owner, with the button and the link', sent.length === 1 && sent[0].to === MAIL('owner') && sent[0].subject === `Set up ${TAG} Pine Hollow on GreenReserve` && sent[0].html.includes(`Set up ${TAG} Pine Hollow`) && !!tokenIn(sent[0]) && sent[0].text.length > 0, sent.map(s => s.subject));
   const inqAfter = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { events: true } });
-  ok('…the inquiry is linked and moved to building with an event', inqAfter.builtCourseId === courseId && inqAfter.status === 'building' && inqAfter.events.some(e => e.fromStatus === 'talking' && e.toStatus === 'building' && e.actorName === admin.name));
+  ok('…the inquiry is linked and moved to building with an event', inqAfter.builtCourseId === courseId && inqAfter.status === 'building' && inqAfter.events.some(e => e.fromStatus === 'in_review' && e.toStatus === 'building' && e.actorName === admin.name));
   ok('…recorded in the admin audit with the course', (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'setup_create_and_send', courseId } })) === 1);
   const firstToken = tokenIn(sent[0]);
   const hash = course.setupLinks[0].tokenHash;
@@ -318,9 +320,128 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const rm3 = await post({ action: 'remind', courseId: c2.id });
   ok('…after 24 hours it goes again; an owner who has used a link gets the setup frame, no new link', rm3.status === 200 && sent.length === 1 && sent[0].text.includes('/dashboard/setup') && !tokenIn(sent[0]));
 
-  await post({ action: 'resend', courseId: c2.id });
+  await issueSetupLinkV2(c2.id, { operatorId: second.id });
   const rv = await post({ action: 'revoke', courseId: c2.id });
   ok('revoke: every unused link of the course stops working', rv.status === 200 && (await rv.json()).revoked === 1 && (await prisma.setupLink.count({ where: { courseId: c2.id, usedAt: null, revokedAt: null } })) === 0);
+
+  // ---------- Review fixes (final-reviewer on 84f66fca) ----------
+  const tick = () => new Promise(r => setTimeout(r, 100));
+  const liveLinks = (cid: string) => prisma.setupLink.findMany({ where: { courseId: cid, usedAt: null, revokedAt: null }, select: { id: true } });
+  const newest = async (cid: string) => (await prisma.setupLink.findFirst({ where: { courseId: cid }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } }))!.id;
+
+  // R1. A late older press never kills a newer link; overlapping presses leave exactly the newest.
+  const r1op = await prisma.courseOperator.create({ data: { name: 'Race Owner', email: MAIL('race'), password: 'x' } });
+  const r1c = await prisma.course.create({ data: { name: 'Race GC', slug: `${TAG}-race`, operatorId: r1op.id, setup: { create: {} } } });
+  const la = await issueSetupLinkV2(r1c.id, { operatorId: r1op.id }, { revokeEarlier: false });
+  const lb = await issueSetupLinkV2(r1c.id, { operatorId: r1op.id }, { revokeEarlier: false });
+  await revokeEarlierSetupLinks(la.linkId);
+  ok('R1: revoking the links before an older one leaves the newer one working', (await liveLinks(r1c.id)).some(l => l.id === lb.linkId));
+  await revokeEarlierSetupLinks(lb.linkId);
+  const [o1, o2] = await Promise.all([post({ action: 'resend', courseId: r1c.id }), post({ action: 'resend', courseId: r1c.id })]);
+  const afterTwo = await liveLinks(r1c.id);
+  ok('R1: two Send again presses at once leave exactly the newest link working', o1.status === 200 && o2.status === 200 && afterTwo.length === 1 && afterTwo[0].id === await newest(r1c.id), afterTwo);
+  const [o3, o4] = await Promise.all([post({ action: 'resend', courseId: r1c.id }), post({ action: 'remind', courseId: r1c.id })]);
+  const afterMix = await liveLinks(r1c.id);
+  ok('R1: Send again overlapping a reminder leaves exactly the newest link working', o3.status === 200 && o4.status === 200 && afterMix.length === 1 && afterMix[0].id === await newest(r1c.id), { s: [o3.status, o4.status], afterMix });
+
+  // R2. The owner's press is the first go-live only.
+  const r2op = await prisma.courseOperator.create({ data: { name: 'Gone Owner', email: MAIL('gone'), password: 'x' } });
+  const readyV2 = async (slug: string, extra: Record<string, unknown> = {}) => {
+    const c = await prisma.course.create({ data: { name: `R ${slug}`, slug: `${TAG}-${slug}`, operatorId: r2op.id, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } }, ...extra } });
+    await makeReady(c.id);
+    await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: c.id } });
+    return c;
+  };
+  const archived = await readyV2('arch', { archivedAt: new Date() });
+  const arch = await goLive(archived.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  ok('R2: the owner cannot set an archived course live (409)', !arch.ok && arch.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: archived.id } })).active, arch);
+  const offline = await readyV2('offline', { firstWentLiveAt: new Date(Date.now() - 86_400_000) });
+  const off = await goLive(offline.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  ok('R2: the owner cannot set live again a course admin took offline (409)', !off.ok && off.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: offline.id } })).active, off);
+  ok('R2: admin still can', (await goLive(offline.id, { kind: 'admin', adminId: admin.id, name: admin.name })).ok);
+
+  // R4. The owner's tenant check comes first: another owner's course and a made-up one look the same.
+  const theirs = await prisma.course.create({ data: { name: 'Theirs GC', slug: `${TAG}-theirs`, operatorId: r1op.id, setup: { create: {} } } });
+  const t4a = await goLive(theirs.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  const t4b = await goLive('no-such-course', { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  ok('R4: another owner’s course (no Stripe) and a missing course both get the same 403, nothing about Stripe', JSON.stringify(t4a) === JSON.stringify(t4b) && !t4a.ok && t4a.status === 403, { t4a, t4b });
+
+  // R6. A press after a go-live whose email never went (a crash after the commit) sends it.
+  const crashed = await readyV2('crash');
+  await prisma.course.update({ where: { id: crashed.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
+  sent.length = 0;
+  const again6 = await goLive(crashed.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  ok('R6: the retry is refused (already live) but sends the go-live email once and stamps it', !again6.ok && again6.status === 409 && sent.filter(s => s.to === MAIL('gone')).length === 1 && !!(await prisma.course.findUniqueOrThrow({ where: { id: crashed.id } })).welcomeEmailSentAt, sent.map(s => s.subject));
+  sent.length = 0;
+  await goLive(crashed.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  ok('R6: …and never twice', sent.length === 0);
+
+  // R5. course-detail checks the body before Set live.
+  const r5 = await readyV2('badbody');
+  let r5status = 0;
+  try { r5status = (await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId: r5.id, active: true, featured: 'yes' }) }))).status; } catch { r5status = -1; }
+  ok('R5: a bad featured is refused (400) and the course is not left live', r5status === 400 && !(await prisma.course.findUniqueOrThrow({ where: { id: r5.id } })).active, r5status);
+
+  // R3. No setup link for someone who already has a password; a replaced password is told by email.
+  const r3op = await prisma.courseOperator.create({ data: { name: 'Back Owner', email: MAIL('back'), password: 'x', lastLoginAt: new Date() } });
+  const r3c = await prisma.course.create({ data: { name: 'Back GC', slug: `${TAG}-back`, operatorId: r3op.id, setup: { create: {} } } });
+  sent.length = 0;
+  const r3 = await post({ action: 'resend', courseId: r3c.id });
+  const r3j = await r3.json();
+  ok('R3: Send again to an owner who already signs in mints no link and emails a sign-in note', r3.status === 200 && r3j.alreadySetUp === true && (await prisma.setupLink.count({ where: { courseId: r3c.id } })) === 0 && sent.length === 1 && !tokenIn(sent[0]) && sent[0].text.includes('/dashboard/login'), { r3j, text: sent[0]?.text });
+  const r3staff = await prisma.courseStaff.create({ data: { courseId: r3c.id, email: MAIL('mgr2'), password: 'x', name: 'Max Mgr', passwordSetAt: new Date() } });
+  sent.length = 0;
+  const r3s = await post({ action: 'resend', courseId: r3c.id, staffId: r3staff.id });
+  ok('R3: …and to a manager who already set theirs', r3s.status === 200 && (await r3s.json()).alreadySetUp === true && (await prisma.setupLink.count({ where: { staffId: r3staff.id } })) === 0 && !tokenIn(sent[0]));
+  // A link minted before they had a password (an old one), used afterwards: it is a change, so they are told.
+  sent.length = 0;
+  const oldTok = new URL((await issueSetupLinkV2(r3c.id, { operatorId: r3op.id })).url).searchParams.get('t')!;
+  const u3 = await useSetupLink(req(), oldTok, PW);
+  await tick();
+  ok('R3: using a link over an existing password is not a first password, and sends “password changed”', u3.ok && u3.firstPassword === false && sent.filter(s => s.to === MAIL('back') && /password was changed/.test(s.subject)).length === 1, { u3, sent: sent.map(s => s.subject) });
+  sent.length = 0;
+  const sTok = new URL((await issueSetupLinkV2(r3c.id, { staffId: r3staff.id })).url).searchParams.get('t')!;
+  const u3s = await useSetupLink(req(), sTok, PW);
+  await tick();
+  ok('R3: …a manager’s too', u3s.ok && u3s.firstPassword === false && sent.filter(s => s.to === MAIL('mgr2') && /password was changed/.test(s.subject)).length === 1);
+  const r3new = await prisma.courseOperator.create({ data: { name: 'New Owner', email: MAIL('newb'), password: 'x' } });
+  const r3nc = await prisma.course.create({ data: { name: 'New GC', slug: `${TAG}-newb`, operatorId: r3new.id, setup: { create: {} } } });
+  sent.length = 0;
+  const u3n = await useSetupLink(req(), new URL((await issueSetupLinkV2(r3nc.id, { operatorId: r3new.id })).url).searchParams.get('t')!, PW);
+  await tick();
+  ok('R3: a first password sends no “password changed”', u3n.ok && u3n.firstPassword === true && sent.length === 0);
+
+  // R7. A password changed anywhere else revokes the person's unused links.
+  const r7op = await prisma.courseOperator.create({ data: { name: 'Reset Owner', email: MAIL('reset'), password: await bcrypt.hash(PW, 4) } });
+  const r7c = await prisma.course.create({ data: { name: 'Reset GC', slug: `${TAG}-reset`, operatorId: r7op.id, setup: { create: {} } } });
+  const resetPost = (b: unknown) => resetPOST(new NextRequest('http://localhost/api/auth/reset-password', { method: 'POST', body: JSON.stringify(b), headers: { 'content-type': 'application/json', 'x-real-ip': freshIp() } }));
+  const r7tok = await tokOf(r7c.id, { operatorId: r7op.id });
+  await prisma.courseOperator.update({ where: { id: r7op.id }, data: { resetToken: hashToken('e'.repeat(64)), resetTokenExpiry: new Date(Date.now() + 3_600_000) } });
+  const rr = await resetPost({ token: 'e'.repeat(64), password: PW });
+  ok('R7: an owner’s reset-password revokes their unused setup link', rr.status === 200 && !(await redeemSetupLink(req(), r7tok)).ok, rr.status);
+  const r7tok2 = await tokOf(r7c.id, { operatorId: r7op.id });
+  const r7live = await prisma.courseOperator.findUniqueOrThrow({ where: { id: r7op.id } });
+  jar = { gr_operator: await signToken({ operatorId: r7op.id, email: r7op.email, sv: r7live.sessionVersion }) };
+  const cp = await changePwPOST(new NextRequest('http://localhost/api/operator/change-password', { method: 'POST', body: JSON.stringify({ currentPassword: PW, newPassword: 'Another-Good-Pass-7' }), headers: { 'content-type': 'application/json' } }));
+  ok('R7: changing it in Settings revokes it too', cp.status === 200 && !(await redeemSetupLink(req(), r7tok2)).ok, cp.status);
+  const r7staff = await prisma.courseStaff.create({ data: { courseId: r7c.id, email: MAIL('rstaff'), password: await bcrypt.hash('x', 4), name: 'Rae Staff' } });
+  const r7stok = await tokOf(r7c.id, { staffId: r7staff.id });
+  const staffReset = await signStaffResetToken({ id: r7staff.id, password: r7staff.password });
+  const sr = await resetPost({ token: staffReset, password: PW });
+  ok('R7: a staff reset-password revokes their unused setup link', sr.status === 200 && !(await redeemSetupLink(req(), r7stok)).ok, sr.status);
+  jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };
+
+  // R8. Create from an inquiry only once it said yes, or when it came to us.
+  const mkInq = (n: string, status: string, source: string | null) => prisma.courseInquiry.create({ data: { contactName: 'In Q', email: MAIL(n), courseName: `${TAG} ${n}`, ...INQ, city: 'Q', state: 'NY', status, source } });
+  const cold = await mkInq('cold', 'lead', 'Cold outreach');
+  const coldRes = await post({ action: 'create_and_send', inquiryId: cold.id, ownerEmail: MAIL('coldowner') });
+  ok('R8: a lead still in outreach is refused (409), nothing made', coldRes.status === 409 && (await prisma.courseOperator.count({ where: { email: MAIL('coldowner') } })) === 0);
+  const rej = await mkInq('rej', 'rejected', null);
+  ok('R8: a rejected inquiry is refused', (await post({ action: 'create_and_send', inquiryId: rej.id, ownerEmail: MAIL('rejowner') })).status === 409);
+  const inb = await mkInq('inb', 'lead', 'Inbound form');
+  ok('R8: a lead row that came in through the form is accepted', (await post({ action: 'create_and_send', inquiryId: inb.id, ownerEmail: MAIL('inbowner') })).status === 200);
+  const pend = await mkInq('pend', 'pending', null);
+  ok('R8: a new inbound inquiry (pending) is accepted', (await post({ action: 'create_and_send', inquiryId: pend.id, ownerEmail: MAIL('pendowner') })).status === 200);
 
   // Gate: a viewer can read the status, but not act.
   jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'viewer', mfa: true, sv: 0 }) };

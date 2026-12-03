@@ -7,6 +7,7 @@ import { changePasswordTryAllowed, CHANGE_PASSWORD_LIMITED } from '@/lib/passwor
 import { validatePasswordStrength } from '@/lib/password';
 import { sendPasswordChangedNotification } from '@/lib/email';
 import bcrypt from 'bcryptjs';
+import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
 
 export async function POST(req: NextRequest) {
   // Audit 2026-11-24 M4: a cookie killed by a password reset no longer reaches this door. It did, and a
@@ -40,7 +41,12 @@ export async function POST(req: NextRequest) {
   const hashed = await bcrypt.hash(newPassword, 12);
   // SD-5: every other device's session dies with the old password; this one
   // gets a fresh token with the new version so the operator is not bounced.
-  const updated = await prisma.courseOperator.update({ where: { id: operator.id }, data: { password: hashed, sessionVersion: { increment: 1 } }, select: { sessionVersion: true } });
+  // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
+  const updated = await prisma.$transaction(async tx => {
+    const u = await tx.courseOperator.update({ where: { id: operator.id }, data: { password: hashed, sessionVersion: { increment: 1 } }, select: { sessionVersion: true } });
+    await revokeLinksOnPasswordChange(tx, { operatorId: operator.id });
+    return u;
+  });
 
   await securityEvent(req, { kind: 'password_changed', surface: 'course', email: operator.email, accountId: operator.id, detail: 'changed in Settings' });
   after(sendPasswordChangedNotification({ operatorName: operator.name, operatorEmail: operator.email })

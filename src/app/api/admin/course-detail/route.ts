@@ -227,6 +227,11 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json();
   const { courseId, active, featured, cancelBookings } = body;
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
+  // Checked before anything is written (review of onboarding v2 PR 2): a bad field used to throw at the final
+  // update, after Set live had already gone through goLive(), leaving the course live with no audit entry.
+  if (typeof courseId !== 'string') return NextResponse.json({ error: 'Invalid courseId' }, { status: 400 });
+  if (active !== undefined && typeof active !== 'boolean') return NextResponse.json({ error: 'Invalid active' }, { status: 400 });
+  if (featured !== undefined && typeof featured !== 'boolean') return NextResponse.json({ error: 'Invalid featured' }, { status: 400 });
   // BRAIN-1a: taking a course offline cancels and refunds its bookings — say why.
   if (active === false) { const nr = needReason('course_offline', body); if (nr) return nr; }
 

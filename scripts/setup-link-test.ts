@@ -2,6 +2,8 @@
 // stored link is refused (expiry, revocation, use, a recipient who left); goLive()'s two real-data checks
 // (a bookable schedule, a whole saved cancellation policy); the setup emails' wording.
 // Pure: no database. Run: npx tsx scripts/setup-link-test.ts
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
 import { newSetupToken, setupLinkUrl, looksLikeSetupToken, linkRefusal, SETUP_LINK_FAILED, type LinkRow, type RecipientFacts } from '../src/lib/setup-link';
 import { hashToken, tokenMatches } from '../src/lib/token-hash';
 import { isBookableSchedule, isSavedCancelPolicy } from '../src/lib/course-golive';
@@ -73,6 +75,16 @@ const r = setupReminderEmail({ courseName: 'Pine Hollow', nextStep: 'Get paid', 
 ok('reminder: names the step, one button, no expiry line without a link', r.subject === 'Pine Hollow: next, Get paid' && r.text.includes('Next for Pine Hollow: Get paid.') && !r.text.includes('expires'), r.text);
 const a = courseWentLiveAdminEmail({ courseName: 'Pine Hollow', courseId: 'c1', ownerName: 'Jo Park' });
 ok('admin alert: who pressed it and the course link', a.subject === 'Pine Hollow went live' && a.text.includes('Jo Park pressed Go live') && a.text.includes('/admin/courses/c1'), a.text);
+
+// ---------- The switch is never flipped by code ----------
+// setupV2Switch exists only so tests can turn v2 on for themselves; nothing in src may assign it.
+const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(d, e.name)) : /\.(ts|tsx|js|mjs)$/.test(e.name) ? [join(d, e.name)] : []);
+const assigns = walk('src').filter(f => {
+  const src = readFileSync(f, 'utf8');
+  return /setupV2Switch\s*(\.\s*isOn|\[[^\]]*\])\s*=(?!=)/.test(src) || /Object\.(assign|defineProperty)\(\s*setupV2Switch/.test(src) || /SETUP_V2_ON\s*=\s*true/.test(src);
+});
+ok('nothing in src assigns setupV2Switch or turns SETUP_V2_ON on', assigns.length === 0, assigns);
+ok('…and the switch is still off', /export const SETUP_V2_ON = false;/.test(readFileSync('src/lib/onboarding-switch.ts', 'utf8')));
 
 if (failed) { console.error(`setup-link: ${failed} failed`); process.exit(1); }
 console.log('setup-link: all passed');

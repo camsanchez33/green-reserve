@@ -15,6 +15,8 @@
 // unset. An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
 // so neither admin path changes behaviour. The owner's press (actor 'owner') also writes the course's settings
 // audit row, moves a linked inquiry from building to live, sends the go-live email once, and tells admin@.
+// The owner's press is the first go-live only: an archived course, or one that has been live before, is set live
+// again by admin. The owner's tenant check runs before every other check.
 import { prisma } from './prisma';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
@@ -119,6 +121,12 @@ const blockingRows = (p: SetupProgress): GoLiveCheck[] => p.goLive.filter(r => r
  * route answers them as `{ error, missing }` with `status`. `now`: the moment the hooks are stamped with.
  */
 export async function goLive(courseId: string, actor: GoLiveActor, now: Date = new Date()): Promise<GoLiveResult> {
+  // The owner's tenant check comes first, before anything that would tell them about a course that isn't theirs:
+  // a course that doesn't exist and one that belongs to someone else get the same answer.
+  if (actor.kind === 'owner') {
+    const own = await prisma.course.findUnique({ where: { id: courseId }, select: { operatorId: true } });
+    if (!own || own.operatorId !== actor.operatorId) return { ok: false, status: 403, error: 'Forbidden', missing: 'owner' };
+  }
   const [stripeCheck, agreementOk] = await Promise.all([
     computeStripeGoLiveCheck(courseId),
     hasAcceptedAgreement(courseId),
@@ -130,47 +138,51 @@ export async function goLive(courseId: string, actor: GoLiveActor, now: Date = n
   if (hasSetup || actor.kind === 'owner') {
     const facts = await setupFacts(courseId, { agreementsSigned: agreementOk, stripeActive: !!stripeCheck?.ok });
     if (!facts?.progress) return { ok: false, status: 404, error: 'Not found', missing: 'setup' };
-    if (actor.kind === 'owner' && facts.operatorId !== actor.operatorId) return { ok: false, status: 403, error: 'Forbidden', missing: 'owner' };
     const blocking = blockingRows(facts.progress);
     if (blocking.length) {
       return { ok: false, status: 400, missing: 'setup', blocking: blocking.map(r => r.label), error: `Before this course can go live: ${blocking.map(r => r.label.toLowerCase()).join(', ')}.` };
     }
-    // The owner's button is for a course that is not live yet (setupV2Progress().canGoLive); an admin re-pressing
-    // Set live on a live course stays the no-op it is today.
-    if (actor.kind === 'owner' && facts.live) return { ok: false, status: 409, error: 'This course is already live.', missing: 'live' };
   }
 
   if (actor.kind === 'admin') {
     await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live' } });
-    await firstGoLiveHooks(courseId, now);
+    await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
+    await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
     return { ok: true };
   }
 
-  // The owner's press. Conditional on the course not being live, so a double press goes live once.
+  // The owner's press is the FIRST go-live only (review of PR 2): a course admin archived, or one that has been
+  // live before (admin took it offline), is set live again only by admin. The same conditions are in the write,
+  // so a press racing an archive or a second press can't slip through. Everything the go-live changes in the
+  // database (live, firstWentLiveAt, the first check-in, the settings audit row, the inquiry's move) is one
+  // transaction, so a crash can't leave half of it.
+  const state = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { active: true, archivedAt: true, firstWentLiveAt: true } });
+  if (state.archivedAt) return { ok: false, status: 409, error: 'This course is archived. Ask GreenReserve to bring it back.', missing: 'live' };
+  if (state.firstWentLiveAt || state.active) {
+    // A press after a go-live whose email never went (a crash between the two) sends it now; guarded as always.
+    if (state.active) await goLiveEmailOnce(courseId);
+    return { ok: false, status: 409, error: state.active ? 'This course is already live.' : 'This course has been live before. Ask GreenReserve to set it live again.', missing: 'live' };
+  }
   const flipped = await prisma.$transaction(async tx => {
-    const r = await tx.course.updateMany({ where: { id: courseId, active: false }, data: { active: true, liveStatus: 'live' } });
+    const r = await tx.course.updateMany({
+      where: { id: courseId, operatorId: actor.operatorId, active: false, archivedAt: null, firstWentLiveAt: null },
+      data: { active: true, liveStatus: 'live', firstWentLiveAt: now },
+    });
     if (r.count !== 1) return false;
+    await tx.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
     await tx.courseSettingChange.create({ data: { courseId, actorType: 'operator', actorId: actor.operatorId, actorName: actor.name.slice(0, 120), field: 'active', before: 'false', after: 'true', createdAt: now } });
+    const linked = await tx.courseInquiry.findFirst({ where: { builtCourseId: courseId, status: 'building' }, select: { id: true } });
+    if (linked) {
+      await tx.courseInquiry.update({ where: { id: linked.id }, data: { status: 'live', wentLiveAt: now } });
+      await tx.inquiryStatusEvent.create({ data: { inquiryId: linked.id, fromStatus: 'building', toStatus: 'live', trigger: 'system', actorName: 'Owner went live from setup' } });
+    }
     return true;
   });
   if (!flipped) return { ok: false, status: 409, error: 'This course is already live.', missing: 'live' };
-  await firstGoLiveHooks(courseId, now);
 
-  const linked = await prisma.courseInquiry.findFirst({ where: { builtCourseId: courseId, status: 'building' }, select: { id: true } });
-  if (linked) {
-    await prisma.courseInquiry.update({ where: { id: linked.id }, data: { status: 'live', wentLiveAt: now } });
-    await prisma.inquiryStatusEvent.create({ data: { inquiryId: linked.id, fromStatus: 'building', toStatus: 'live', trigger: 'system', actorName: 'Owner went live from setup' } });
-  }
-  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } });
-  // The go-live email once only (welcomeEmailSentAt), as course-detail sends it. Awaited; a failure never undoes the go-live.
-  if (!course.welcomeEmailSentAt && course.operator) {
-    try {
-      await sendCourseLiveOrientationEmail({ operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug });
-      await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
-    } catch (e) {
-      console.error('Go-live orientation email (owner go-live) failed:', e instanceof Error ? e.message : String(e));
-    }
-  }
+  // Emails after the commit, never inside it. Awaited; a failure never undoes the go-live.
+  await goLiveEmailOnce(courseId);
+  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { name: true } });
   try {
     await sendCourseWentLiveAlert({ courseName: course.name, courseId, ownerName: actor.name });
   } catch (e) {
@@ -179,8 +191,14 @@ export async function goLive(courseId: string, actor: GoLiveActor, now: Date = n
   return { ok: true };
 }
 
-/** CS-1: the first check-in call 14 days out; MP-5e: the first go-live. Each only when unset, so a re-activation moves neither. */
-async function firstGoLiveHooks(courseId: string, now: Date) {
-  await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
-  await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
+/** The go-live email, once only (welcomeEmailSentAt), as course-detail sends it. Never throws. */
+async function goLiveEmailOnce(courseId: string) {
+  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } });
+  if (course.welcomeEmailSentAt || !course.operator) return;
+  try {
+    await sendCourseLiveOrientationEmail({ operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug });
+    await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
+  } catch (e) {
+    console.error('Go-live orientation email (owner go-live) failed:', e instanceof Error ? e.message : String(e));
+  }
 }

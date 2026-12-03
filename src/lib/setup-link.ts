@@ -25,7 +25,8 @@
 // gr_operator cookie (setDashboardSessionCookie, the login route's options).
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
-import type { NextResponse } from 'next/server';
+import { after, type NextResponse } from 'next/server';
+import { sendPasswordChangedNotification } from './email';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { emailSite } from './email-layout';
@@ -135,12 +136,51 @@ export async function issueSetupLinkV2(courseId: string, recipient: SetupRecipie
   return { url: setupLinkUrl(token), linkId: link.id, email, role };
 }
 
-/** After a new link's email went: every other unused link to the same person for the same course stops working. */
+/**
+ * After a new link's email went: every unused link to the same person for the same course made BEFORE it stops
+ * working (created earlier, or at the same instant with a smaller id). A link made after it is never touched, so
+ * an older press finishing late can't kill the newer link (review of PR 2).
+ */
 export async function revokeEarlierSetupLinks(linkId: string, now = new Date()): Promise<number> {
-  const l = await prisma.setupLink.findUnique({ where: { id: linkId }, select: { courseId: true, operatorId: true, staffId: true } });
+  const l = await prisma.setupLink.findUnique({ where: { id: linkId }, select: { courseId: true, operatorId: true, staffId: true, createdAt: true } });
   if (!l) return 0;
   const who = l.operatorId ? { operatorId: l.operatorId } : { staffId: l.staffId ?? '' };
-  const r = await prisma.setupLink.updateMany({ where: { courseId: l.courseId, ...who, id: { not: linkId }, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+  const r = await prisma.setupLink.updateMany({
+    where: { courseId: l.courseId, ...who, usedAt: null, revokedAt: null, OR: [{ createdAt: { lt: l.createdAt } }, { createdAt: l.createdAt, id: { lt: linkId } }] },
+    data: { revokedAt: now },
+  });
+  return r.count;
+}
+
+/**
+ * Admin's Send again and Email them a reminder each mint a link, send it, then revoke the older ones. Run inside
+ * this lock (one per course and recipient, held for the whole mint → send → revoke), two presses at once go one
+ * after the other and leave exactly the newest link working.
+ */
+export async function withSetupLinkLock<T>(courseId: string, recipient: SetupRecipient, fn: () => Promise<T>): Promise<T> {
+  const key = `setup-link:${courseId}:${'operatorId' in recipient ? `op:${recipient.operatorId}` : `st:${recipient.staffId}`}`;
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    return fn();
+  }, { maxWait: 15_000, timeout: 60_000 });
+}
+
+/** Has this person already chosen a password (so a setup link would only reset it)? Owner: signed in before or
+ *  used a setup link; manager: passwordSetAt. */
+export async function recipientHasPassword(courseId: string, recipient: SetupRecipient): Promise<boolean> {
+  if ('operatorId' in recipient) {
+    const op = await prisma.courseOperator.findUnique({ where: { id: recipient.operatorId }, select: { lastLoginAt: true } });
+    if (op?.lastLoginAt) return true;
+    return (await prisma.setupLink.count({ where: { operatorId: recipient.operatorId, usedAt: { not: null } } })) > 0;
+  }
+  const st = await prisma.courseStaff.findUnique({ where: { id: recipient.staffId }, select: { passwordSetAt: true } });
+  return !!st?.passwordSetAt;
+}
+
+/** A password set anywhere else (reset link, Settings): the person's unused setup links stop working. Call it in
+ *  the same transaction as the password write. */
+export async function revokeLinksOnPasswordChange(tx: Pick<typeof prisma, 'setupLink'>, who: { operatorId: string } | { staffId: string }, now = new Date()): Promise<number> {
+  const r = await tx.setupLink.updateMany({ where: { ...who, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
   return r.count;
 }
 
@@ -208,7 +248,9 @@ export async function redeemSetupLink(req: Request, token: unknown, now = new Da
 
 class LinkRace extends Error {}
 
-export type UsedLink = { ok: true; courseId: string; role: SetupRole; signedIn: boolean; session: string | null; redirect: string };
+/** `firstPassword` false: they already had a password of their own, so this was a change and they are told by email
+ *  (as reset-password tells them). */
+export type UsedLink = { ok: true; courseId: string; role: SetupRole; signedIn: boolean; session: string | null; redirect: string; firstPassword: boolean };
 
 /**
  * Using the link: sets the recipient's password, spends the link, and signs them in (see the header for when).
@@ -227,6 +269,7 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
     const op = await prisma.courseOperator.findUniqueOrThrow({ where: { id: link.operatorId } });
     // As reset-password's setup mode: only a first setup, and never past a phone second factor.
     const signIn = !op.lastLoginAt && !(op.twoFactorMethod === 'sms' && op.phone);
+    const firstPassword = !op.lastLoginAt && (await prisma.setupLink.count({ where: { operatorId: op.id, usedAt: { not: null }, id: { not: link.id } } })) === 0;
     try {
       await prisma.$transaction(async tx => {
         const claim = await tx.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now, openedAt: link.openedAt ?? now } });
@@ -243,13 +286,17 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
       throw e;
     }
     await securityEvent(req, { kind: 'password_changed', surface: 'course', email: op.email, accountId: op.id, detail: 'owner, onboarding setup link' });
-    if (!signIn) return { ok: true, courseId: link.courseId, role: 'owner', signedIn: false, session: null, redirect: '/dashboard/login' };
+    // As reset-password: choosing a first password is not a "your password was changed" moment; replacing one is.
+    if (!firstPassword) passwordChangedNotice(op.name, op.email);
+    if (!signIn) return { ok: true, courseId: link.courseId, role: 'owner', signedIn: false, session: null, redirect: '/dashboard/login', firstPassword };
     await securityEvent(req, { kind: 'signin_ok', surface: 'course', email: op.email, accountId: op.id, detail: 'owner, onboarding setup link' });
     const session = await signToken({ operatorId: op.id, email: op.email, sv: op.sessionVersion + 1 });
-    return { ok: true, courseId: link.courseId, role: 'owner', signedIn: true, session, redirect: '/dashboard/setup' };
+    return { ok: true, courseId: link.courseId, role: 'owner', signedIn: true, session, redirect: '/dashboard/setup', firstPassword };
   }
 
   const st = c.facts.staff!;
+  const staffRow = await prisma.courseStaff.findUniqueOrThrow({ where: { id: st.id }, select: { name: true, passwordSetAt: true } });
+  const firstPassword = !staffRow.passwordSetAt;
   let sv = 0;
   try {
     await prisma.$transaction(async tx => {
@@ -267,9 +314,16 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
     throw e;
   }
   await securityEvent(req, { kind: 'password_changed', surface: 'course', email: st.email, accountId: st.id, detail: 'manager, onboarding setup link' });
+  if (!firstPassword) passwordChangedNotice(staffRow.name, st.email);
   await securityEvent(req, { kind: 'signin_ok', surface: 'course', email: st.email, accountId: st.id, detail: 'manager, onboarding setup link' });
   const session = await signStaffToken({ staffId: st.id, courseId: st.courseId, email: st.email, sv });
-  return { ok: true, courseId: link.courseId, role: 'manager', signedIn: true, session, redirect: '/dashboard/setup' };
+  return { ok: true, courseId: link.courseId, role: 'manager', signedIn: true, session, redirect: '/dashboard/setup', firstPassword };
+}
+
+/** Exactly as /api/auth/reset-password sends it: after the response (after()), a failure logged. */
+function passwordChangedNotice(name: string, email: string) {
+  after(sendPasswordChangedNotification({ operatorName: name, operatorEmail: email })
+    .catch(err => console.error('Password-changed notification failed:', err)));
 }
 
 /** The dashboard session cookie, with exactly the options /api/auth/login sets it with. */

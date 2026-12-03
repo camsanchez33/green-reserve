@@ -599,8 +599,17 @@ export function dashboardAccessEmail(d: { operatorName: string; operatorEmail: s
 // setup link an owner or manager gets, the reminder of the step they are on, and the admin's note when an owner
 // presses Go live. Cam's style: one line, one button, no explainer paragraphs.
 
-/** The setup link (lib/setup-link). It opens /setup, where they choose a password and carry on in one frame. */
-export function setupLinkEmail(d: { courseName: string; setupUrl: string; linkDays: number }): BuiltEmail {
+/** The setup link (lib/setup-link). It opens /setup, where they choose a password and carry on in one frame.
+ *  setupUrl null: they already have a password, so no link (it would only reset it) — they sign in instead. */
+export function setupLinkEmail(d: { courseName: string; setupUrl: string | null; linkDays: number }): BuiltEmail {
+  if (!d.setupUrl) {
+    return gr(`Set up ${d.courseName} on GreenReserve`, {
+      line: `You’re already set up for ${d.courseName}.`,
+      paragraphs: ['Sign in with your own password to carry on.'],
+      button: { label: 'Sign in', url: `${site()}/dashboard/login` },
+      after: ['Forgot it? Use “Forgot password” on the sign-in page.'],
+    });
+  }
   return gr(`Set up ${d.courseName} on GreenReserve`, {
     line: `Set up ${d.courseName} on GreenReserve.`,
     button: { label: `Set up ${d.courseName}`, url: d.setupUrl },
