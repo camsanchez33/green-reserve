@@ -78,7 +78,8 @@ psql "postgresql://user:pass@host/neondb?sslmode=require" \
 The database only holds links to files; the files live in Vercel Blob (a public store for photos, a
 private store for signed agreement PDFs and company and course documents). The morning backup run
 copies both into `files-backup-YYYY-MM-DD-HHMM` (needs the GitHub secrets `BLOB_READ_WRITE_TOKEN`
-and `BLOB_PRIVATE_READ_WRITE_TOKEN`; without them the run goes red).
+and `BLOB_PRIVATE_READ_WRITE_TOKEN`). With neither secret set the run stays green with a warning
+and no files are backed up; with only one set, the run goes red.
 
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 \

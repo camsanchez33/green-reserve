@@ -107,6 +107,8 @@ for (const store of STORES) {
     } catch (e) {
       // One store failing to list must not stop the other (the private one holds the agreements).
       listError = msg(e);
+      // The client's message carries no token or path ("Access denied, please provide a valid token").
+      console.log(`::error::The ${store.name} file store would not list: ${listError}`);
       break;
     }
     listed += page.blobs.length;
@@ -136,9 +138,13 @@ for (const store of STORES) {
   if (goneSinceListing.length > GONE_CAP(listed)) {
     missed.push(`${store.name}: too many files vanished during the run`);
   }
+  // A store that listed files but yielded none is a broken backup, however small it is.
+  if (listed > 0 && files.length === 0) missed.push(`${store.name}: listed files but copied none`);
+  if (!listError && listed === 0) console.log(`::warning::The ${store.name} file store listed no files.`);
   const bytes = files.reduce((n, f) => n + f.size, 0);
   manifest.stores[store.name] = { files: files.length, bytes, list: files, goneSinceListing, failed, listError };
-  const ok = !listError && failed.length === 0 && goneSinceListing.length <= GONE_CAP(listed);
+  const ok = !listError && failed.length === 0 && goneSinceListing.length <= GONE_CAP(listed) &&
+    !(listed > 0 && files.length === 0);
   console.log(`${store.name}: ${ok ? 'copied in full' : 'INCOMPLETE'}`);
 }
 
