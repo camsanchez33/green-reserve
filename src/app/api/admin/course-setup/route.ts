@@ -185,44 +185,54 @@ async function v2Course(courseId: unknown) {
   return prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, archivedAt: true, operator: { select: { email: true, lastLoginAt: true } } } });
 }
 
+// Send again and remind: the database steps run under withSetupLinkLock on its transaction client only (lib/setup-link,
+// CONNECTIONS); the email goes between the locked steps. Overlapping presses mint one after the other, and each
+// revokes only the links older than its own, so the newest link that was sent is the one left working.
 async function resend(body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
   const course = await v2Course(body.courseId);
   if (!course) return notFound();
   const staffId = typeof body.staffId === 'string' && body.staffId ? body.staffId : null;
   if (!staffId && !course.operatorId) return NextResponse.json({ error: 'This course has no owner login' }, { status: 400 });
   const recipient = staffId ? { staffId } : { operatorId: course.operatorId! };
-  // One press at a time per recipient: mint → send → revoke the older links (lib/setup-link).
-  return withSetupLinkLock(course.id, recipient, async () => {
-    if (await recipientHasPassword(course.id, recipient)) {
-      // They already chose a password: a setup link would only reset it. As inquiries' resend for an owner who
-      // already signs in, the email carries no link and sends them to sign in; their sign-in is not touched.
+
+  type Step = { kind: 'already'; to: string | null } | { kind: 'link'; link: Awaited<ReturnType<typeof issueSetupLinkV2>> } | { kind: 'refused'; error: string };
+  const step: Step = await withSetupLinkLock(course.id, recipient, async tx => {
+    if (await recipientHasPassword(course.id, recipient, tx)) {
       const to = staffId
-        ? (await prisma.courseStaff.findFirst({ where: { id: staffId, courseId: course.id, active: true, removedAt: null }, select: { email: true } }))?.email
-        : course.operator?.email;
-      if (!to) return NextResponse.json({ error: 'That person is not on this course’s team' }, { status: 400 });
-      try {
-        await sendSetupLinkEmail({ to, courseName: course.name, setupUrl: null, linkDays: 0, courseId: course.id });
-      } catch (err) {
-        return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
-      }
-      return NextResponse.json({ success: true, sentTo: to, alreadySetUp: true, revoked: 0 });
+        ? (await tx.courseStaff.findFirst({ where: { id: staffId, courseId: course.id, active: true, removedAt: null }, select: { email: true } }))?.email ?? null
+        : course.operator?.email ?? null;
+      return { kind: 'already', to };
     }
-    let link: Awaited<ReturnType<typeof issueSetupLinkV2>>;
     try {
-      link = await issueSetupLinkV2(course.id, recipient, { sentBy: session.adminId, revokeEarlier: false });
+      return { kind: 'link', link: await issueSetupLinkV2(course.id, recipient, { sentBy: session.adminId, revokeEarlier: false, db: tx }) };
     } catch (e) {
-      if (e instanceof SetupLinkRecipientError) return NextResponse.json({ error: e.message }, { status: 400 });
+      if (e instanceof SetupLinkRecipientError) return { kind: 'refused', error: e.message };
       throw e;
     }
-    try {
-      await sendSetupLinkEmail({ to: link.email, courseName: course.name, setupUrl: link.url, linkDays: SETUP_V2_LINK_DAYS, courseId: course.id });
-    } catch (err) {
-      await revokeSetupLinks({ id: link.linkId, courseId: course.id });
-      return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Their earlier link still works — try again.` }, { status: 502 });
-    }
-    const revoked = await revokeEarlierSetupLinks(link.linkId);
-    return NextResponse.json({ success: true, sentTo: link.email, alreadySetUp: false, revoked });
   });
+  if (step.kind === 'refused') return NextResponse.json({ error: step.error }, { status: 400 });
+
+  if (step.kind === 'already') {
+    // They already chose a password: a setup link would only reset it. As inquiries' resend for an owner who
+    // already signs in, the email carries no link and sends them to sign in; their sign-in is not touched.
+    if (!step.to) return NextResponse.json({ error: 'That person is not on this course’s team' }, { status: 400 });
+    try {
+      await sendSetupLinkEmail({ to: step.to, courseName: course.name, setupUrl: null, linkDays: 0, courseId: course.id });
+    } catch (err) {
+      return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
+    }
+    return NextResponse.json({ success: true, sentTo: step.to, alreadySetUp: true, revoked: 0 });
+  }
+
+  const { link } = step;
+  try {
+    await sendSetupLinkEmail({ to: link.email, courseName: course.name, setupUrl: link.url, linkDays: SETUP_V2_LINK_DAYS, courseId: course.id });
+  } catch (err) {
+    await revokeSetupLinks({ id: link.linkId, courseId: course.id });
+    return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Their earlier link still works — try again.` }, { status: 502 });
+  }
+  const revoked = await withSetupLinkLock(course.id, recipient, tx => revokeEarlierSetupLinks(link.linkId, new Date(), tx));
+  return NextResponse.json({ success: true, sentTo: link.email, alreadySetUp: false, revoked });
 }
 
 async function remind(body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
@@ -232,41 +242,41 @@ async function remind(body: Record<string, unknown>, session: AdminSession): Pro
   const facts = await setupFacts(course.id);
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return NextResponse.json({ error: 'Nothing is left for them to do.' }, { status: 400 });
-
   const operatorId = course.operatorId;
   const operator = course.operator;
-  return withSetupLinkLock(course.id, { operatorId }, () => remindLocked(course, operatorId, operator, next, session));
-}
+  const recipient = { operatorId };
 
-async function remindLocked(
-  course: { id: string; name: string }, operatorId: string, operator: { email: string; lastLoginAt: Date | null },
-  next: { label: string }, session: AdminSession,
-): Promise<NextResponse> {
-  // Claimed before sending, so two presses at once send one reminder.
+  // Claimed before sending, so two presses at once send one reminder. An owner who has never used a link gets a
+  // fresh one (a stored link can't be re-sent: only its hash is kept).
   const now = new Date();
-  const before = await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true } });
-  const claim = await prisma.courseSetup.updateMany({
-    where: { courseId: course.id, OR: [{ lastReminderAt: null }, { lastReminderAt: { lte: new Date(now.getTime() - REMIND_EVERY_MS) } }] },
-    data: { lastReminderAt: now, reminderCount: { increment: 1 } },
+  type Claim = { ok: false } | { ok: true; before: Date | null; link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null };
+  const claim: Claim = await withSetupLinkLock(course.id, recipient, async tx => {
+    const before = (await tx.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true } })).lastReminderAt;
+    const c = await tx.courseSetup.updateMany({
+      where: { courseId: course.id, OR: [{ lastReminderAt: null }, { lastReminderAt: { lte: new Date(now.getTime() - REMIND_EVERY_MS) } }] },
+      data: { lastReminderAt: now, reminderCount: { increment: 1 } },
+    });
+    if (c.count !== 1) return { ok: false };
+    const usedOne = !!operator.lastLoginAt || (await recipientHasPassword(course.id, recipient, tx));
+    const link = usedOne ? null : await issueSetupLinkV2(course.id, recipient, { sentBy: session.adminId, revokeEarlier: false, now, db: tx });
+    return { ok: true, before, link };
   });
-  if (claim.count !== 1) return NextResponse.json({ error: 'A reminder already went in the last 24 hours.' }, { status: 429 });
-
-  // An owner who has never used a link gets a fresh one (a stored link can't be re-sent: only its hash is kept).
-  const usedOne = !!operator.lastLoginAt || (await recipientHasPassword(course.id, { operatorId }));
-  let link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null = null;
+  if (!claim.ok) return NextResponse.json({ error: 'A reminder already went in the last 24 hours.' }, { status: 429 });
+  const { link } = claim;
   try {
-    if (!usedOne) link = await issueSetupLinkV2(course.id, { operatorId }, { sentBy: session.adminId, revokeEarlier: false, now });
     await sendSetupReminderEmail({
       to: operator.email, courseName: course.name, nextStep: next.label,
       url: link ? link.url : `${emailSite()}/dashboard/setup`, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
     });
   } catch (err) {
     // Not sent: the reminder is not counted, and a link minted for it never works.
-    await prisma.courseSetup.updateMany({ where: { courseId: course.id, lastReminderAt: now }, data: { lastReminderAt: before.lastReminderAt, reminderCount: { decrement: 1 } } });
-    if (link) await revokeSetupLinks({ id: link.linkId, courseId: course.id });
+    await withSetupLinkLock(course.id, recipient, async tx => {
+      await tx.courseSetup.updateMany({ where: { courseId: course.id, lastReminderAt: now }, data: { lastReminderAt: claim.before, reminderCount: { decrement: 1 } } });
+      if (link) await revokeSetupLinks({ id: link.linkId, courseId: course.id }, new Date(), tx);
+    });
     return NextResponse.json({ error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
   }
-  if (link) await revokeEarlierSetupLinks(link.linkId, now);
+  if (link) await withSetupLinkLock(course.id, recipient, tx => revokeEarlierSetupLinks(link.linkId, now, tx));
   return NextResponse.json({ success: true, sentTo: operator.email, nextStep: next.label, newLink: !!link });
 }
 

@@ -191,14 +191,21 @@ export async function goLive(courseId: string, actor: GoLiveActor, now: Date = n
   return { ok: true };
 }
 
-/** The go-live email, once only (welcomeEmailSentAt), as course-detail sends it. Never throws. */
+/**
+ * The go-live email, once only. The send is CLAIMED first (welcomeEmailSentAt set while still null), so two presses
+ * a moment apart send one email; if the send fails the claim is put back, so a later press can send it.
+ * Never throws.
+ */
 async function goLiveEmailOnce(courseId: string) {
-  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } });
-  if (course.welcomeEmailSentAt || !course.operator) return;
+  const claimedAt = new Date();
+  const claim = await prisma.course.updateMany({ where: { id: courseId, welcomeEmailSentAt: null }, data: { welcomeEmailSentAt: claimedAt } });
+  if (claim.count !== 1) return;
+  const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { name: true, slug: true, operator: { select: { name: true, email: true } } } });
   try {
+    if (!course.operator) throw new Error('no owner login');
     await sendCourseLiveOrientationEmail({ operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug });
-    await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
   } catch (e) {
+    await prisma.course.updateMany({ where: { id: courseId, welcomeEmailSentAt: claimedAt }, data: { welcomeEmailSentAt: null } });
     console.error('Go-live orientation email (owner go-live) failed:', e instanceof Error ? e.message : String(e));
   }
 }

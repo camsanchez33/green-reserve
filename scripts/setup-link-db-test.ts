@@ -32,8 +32,9 @@ nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'fu
 // Resend, stubbed: every send is captured here and none leaves.
 type Sent = { to: string; subject: string; html: string; text: string };
 const sent: Sent[] = [];
+let sendDelay = 0; // ms each stubbed send takes, for overlap tests
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
+require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sendDelay) await new Promise(r => setTimeout(r, sendDelay)); sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
@@ -360,6 +361,17 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('R2: the owner cannot set live again a course admin took offline (409)', !off.ok && off.status === 409 && !(await prisma.course.findUniqueOrThrow({ where: { id: offline.id } })).active, off);
   ok('R2: admin still can', (await goLive(offline.id, { kind: 'admin', adminId: admin.id, name: admin.name })).ok);
 
+  // R9 (re-review). Two owner presses a moment apart, with a slow email: exactly one "You're live".
+  const slow = await readyV2('slow');
+  sent.length = 0;
+  sendDelay = 400;
+  const pA = goLive(slow.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  await new Promise(r => setTimeout(r, 150));
+  const pB = goLive(slow.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
+  const [rA, rB] = await Promise.all([pA, pB]);
+  sendDelay = 0;
+  ok('R9: two presses 150ms apart with a 400ms email send one go-live email', rA.ok && !rB.ok && sent.filter(s => s.to === MAIL('gone') && /live/i.test(s.subject)).length === 1 && !!(await prisma.course.findUniqueOrThrow({ where: { id: slow.id } })).welcomeEmailSentAt, sent.map(s => `${s.to}: ${s.subject}`));
+
   // R4. The owner's tenant check comes first: another owner's course and a made-up one look the same.
   const theirs = await prisma.course.create({ data: { name: 'Theirs GC', slug: `${TAG}-theirs`, operatorId: r1op.id, setup: { create: {} } } });
   const t4a = await goLive(theirs.id, { kind: 'owner', operatorId: r2op.id, name: 'Gone Owner' });
@@ -410,6 +422,25 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const u3n = await useSetupLink(req(), new URL((await issueSetupLinkV2(r3nc.id, { operatorId: r3new.id })).url).searchParams.get('t')!, PW);
   await tick();
   ok('R3: a first password sends no “password changed”', u3n.ok && u3n.firstPassword === true && sent.length === 0);
+
+  // R10 (re-review). Staff "first password" is reset-password's rule: invited and not yet set.
+  const legacy = await prisma.courseStaff.create({ data: { courseId: r3c.id, email: MAIL('legacy'), password: 'x', name: 'Lee Legacy' } });
+  sent.length = 0;
+  const r10a = await post({ action: 'resend', courseId: r3c.id, staffId: legacy.id });
+  ok('R10: a staff login made before invites (no invitedAt) already has a password: no link', r10a.status === 200 && (await r10a.json()).alreadySetUp === true && (await prisma.setupLink.count({ where: { staffId: legacy.id } })) === 0);
+  sent.length = 0;
+  const u10a = await useSetupLink(req(), new URL((await issueSetupLinkV2(r3c.id, { staffId: legacy.id })).url).searchParams.get('t')!, PW);
+  await tick();
+  ok('R10: …and a link used over it is a change, with the notice', u10a.ok && u10a.firstPassword === false && sent.filter(s => s.to === MAIL('legacy') && /password was changed/.test(s.subject)).length === 1);
+  const invited = await prisma.courseStaff.create({ data: { courseId: r3c.id, email: MAIL('invited'), password: 'x', name: 'Ivy Invited', invitedAt: new Date() } });
+  sent.length = 0;
+  const r10b = await post({ action: 'resend', courseId: r3c.id, staffId: invited.id });
+  const t10 = tokenIn(sent[0]);
+  ok('R10: an invited manager who never set one gets a link', r10b.status === 200 && (await r10b.json()).alreadySetUp === false && !!t10);
+  sent.length = 0;
+  const u10b = await useSetupLink(req(), t10, PW);
+  await tick();
+  ok('R10: …and using it is a first password, no notice', u10b.ok && u10b.firstPassword === true && sent.length === 0);
 
   // R7. A password changed anywhere else revokes the person's unused links.
   const r7op = await prisma.courseOperator.create({ data: { name: 'Reset Owner', email: MAIL('reset'), password: await bcrypt.hash(PW, 4) } });

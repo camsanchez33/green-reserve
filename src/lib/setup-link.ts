@@ -27,6 +27,7 @@ import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { after, type NextResponse } from 'next/server';
 import { sendPasswordChangedNotification } from './email';
+import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { emailSite } from './email-layout';
@@ -102,50 +103,57 @@ export class SetupLinkRecipientError extends Error {
   constructor(msg: string) { super(msg); this.name = 'SetupLinkRecipientError'; }
 }
 
+/** A database handle: the global client, or the transaction client inside withSetupLinkLock. */
+export type SetupDb = Prisma.TransactionClient;
+
 /**
  * A new setup link for the course's owner (or one of its managers). Earlier links to the same person for the same
  * course that are still unused are revoked in the same step, so only the newest works; with `revokeEarlier: false`
  * the caller revokes them itself once the email has gone (revokeEarlierSetupLinks), so a failed send leaves the
  * old link working. Returns the URL for the email only: the caller never logs it or returns it.
+ * `db`: run every statement on this transaction client (inside withSetupLinkLock), never on another connection.
  */
-export async function issueSetupLinkV2(courseId: string, recipient: SetupRecipient, opts: { sentBy?: string | null; now?: Date; revokeEarlier?: boolean } = {}): Promise<{ url: string; linkId: string; email: string; role: SetupRole }> {
+export async function issueSetupLinkV2(courseId: string, recipient: SetupRecipient, opts: { sentBy?: string | null; now?: Date; revokeEarlier?: boolean; db?: SetupDb } = {}): Promise<{ url: string; linkId: string; email: string; role: SetupRole }> {
   const now = opts.now ?? new Date();
-  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { operatorId: true, archivedAt: true } });
+  const db: SetupDb = opts.db ?? prisma;
+  const course = await db.course.findUnique({ where: { id: courseId }, select: { operatorId: true, archivedAt: true } });
   if (!course || course.archivedAt) throw new SetupLinkRecipientError('Course not found');
   let email: string;
   let role: SetupRole;
   if ('operatorId' in recipient) {
     if (course.operatorId !== recipient.operatorId) throw new SetupLinkRecipientError('That person is not this course’s owner');
-    const op = await prisma.courseOperator.findUnique({ where: { id: recipient.operatorId }, select: { email: true } });
+    const op = await db.courseOperator.findUnique({ where: { id: recipient.operatorId }, select: { email: true } });
     if (!op) throw new SetupLinkRecipientError('Owner not found');
     email = op.email; role = 'owner';
   } else {
-    const st = await prisma.courseStaff.findUnique({ where: { id: recipient.staffId }, select: { courseId: true, email: true, active: true, removedAt: true, disabledAt: true } });
+    const st = await db.courseStaff.findUnique({ where: { id: recipient.staffId }, select: { courseId: true, email: true, active: true, removedAt: true, disabledAt: true } });
     if (!st || st.courseId !== courseId || !st.active || st.removedAt || st.disabledAt) throw new SetupLinkRecipientError('That person is not on this course’s team');
     email = st.email; role = 'manager';
   }
   const token = newSetupToken();
   const who = 'operatorId' in recipient ? { operatorId: recipient.operatorId } : { staffId: recipient.staffId };
-  const link = await prisma.$transaction(async tx => {
+  const write = async (tx: SetupDb) => {
     if (opts.revokeEarlier !== false) await tx.setupLink.updateMany({ where: { courseId, ...who, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     return tx.setupLink.create({ data: {
       courseId, ...who, email, role, tokenHash: hashToken(token), sentAt: now, sentBy: opts.sentBy ?? null,
       expiresAt: new Date(now.getTime() + SETUP_V2_LINK_DAYS * 86_400_000),
     } });
-  });
+  };
+  const link = opts.db ? await write(opts.db) : await prisma.$transaction(write);
   return { url: setupLinkUrl(token), linkId: link.id, email, role };
 }
 
 /**
  * After a new link's email went: every unused link to the same person for the same course made BEFORE it stops
  * working (created earlier, or at the same instant with a smaller id). A link made after it is never touched, so
- * an older press finishing late can't kill the newer link (review of PR 2).
+ * an older press finishing late can't kill the newer link (review of PR 2): whatever order overlapping presses
+ * finish in, the newest link that was actually sent is the one left working.
  */
-export async function revokeEarlierSetupLinks(linkId: string, now = new Date()): Promise<number> {
-  const l = await prisma.setupLink.findUnique({ where: { id: linkId }, select: { courseId: true, operatorId: true, staffId: true, createdAt: true } });
+export async function revokeEarlierSetupLinks(linkId: string, now = new Date(), db: SetupDb = prisma): Promise<number> {
+  const l = await db.setupLink.findUnique({ where: { id: linkId }, select: { courseId: true, operatorId: true, staffId: true, createdAt: true } });
   if (!l) return 0;
   const who = l.operatorId ? { operatorId: l.operatorId } : { staffId: l.staffId ?? '' };
-  const r = await prisma.setupLink.updateMany({
+  const r = await db.setupLink.updateMany({
     where: { courseId: l.courseId, ...who, usedAt: null, revokedAt: null, OR: [{ createdAt: { lt: l.createdAt } }, { createdAt: l.createdAt, id: { lt: linkId } }] },
     data: { revokedAt: now },
   });
@@ -153,28 +161,36 @@ export async function revokeEarlierSetupLinks(linkId: string, now = new Date()):
 }
 
 /**
- * Admin's Send again and Email them a reminder each mint a link, send it, then revoke the older ones. Run inside
- * this lock (one per course and recipient, held for the whole mint → send → revoke), two presses at once go one
- * after the other and leave exactly the newest link working.
+ * Admin's Send again and Email them a reminder: the database steps of one press (check, claim, mint; then revoke)
+ * run inside this lock, one per course and recipient, so overlapping presses take turns. The email is sent
+ * BETWEEN two locked steps, never inside one: the send writes its own SentMessage row on the global client.
+ *
+ * CONNECTIONS: the lock is a transaction holding one connection; `fn` must do ALL its database work on the `tx`
+ * it is given. A statement on the global client inside `fn` needs a second connection, and with
+ * ?connection_limit=1 (see src/lib/prisma.ts) that waits for the one the lock holds until the pool times out
+ * (P2024). scripts/setup-link-onecon-db-test.ts runs the admin route on a one-connection client to pin this.
  */
-export async function withSetupLinkLock<T>(courseId: string, recipient: SetupRecipient, fn: () => Promise<T>): Promise<T> {
+export async function withSetupLinkLock<T>(courseId: string, recipient: SetupRecipient, fn: (tx: SetupDb) => Promise<T>): Promise<T> {
   const key = `setup-link:${courseId}:${'operatorId' in recipient ? `op:${recipient.operatorId}` : `st:${recipient.staffId}`}`;
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
-    return fn();
-  }, { maxWait: 15_000, timeout: 60_000 });
+    return fn(tx);
+  }, { maxWait: 15_000, timeout: 30_000 });
 }
 
-/** Has this person already chosen a password (so a setup link would only reset it)? Owner: signed in before or
- *  used a setup link; manager: passwordSetAt. */
-export async function recipientHasPassword(courseId: string, recipient: SetupRecipient): Promise<boolean> {
+/** Staff: the same "first password" rule as /api/auth/reset-password (invited by email, no password set yet). */
+export const staffChoosingFirstPassword = (s: { invitedAt: Date | null; passwordSetAt: Date | null }) => !!s.invitedAt && !s.passwordSetAt;
+
+/** Has this person already got a password of their own (so a setup link would only reset it)? Owner: signed in
+ *  before or used a setup link. Manager: anything but invited-and-not-yet-set (staffChoosingFirstPassword). */
+export async function recipientHasPassword(courseId: string, recipient: SetupRecipient, db: SetupDb = prisma): Promise<boolean> {
   if ('operatorId' in recipient) {
-    const op = await prisma.courseOperator.findUnique({ where: { id: recipient.operatorId }, select: { lastLoginAt: true } });
+    const op = await db.courseOperator.findUnique({ where: { id: recipient.operatorId }, select: { lastLoginAt: true } });
     if (op?.lastLoginAt) return true;
-    return (await prisma.setupLink.count({ where: { operatorId: recipient.operatorId, usedAt: { not: null } } })) > 0;
+    return (await db.setupLink.count({ where: { operatorId: recipient.operatorId, usedAt: { not: null } } })) > 0;
   }
-  const st = await prisma.courseStaff.findUnique({ where: { id: recipient.staffId }, select: { passwordSetAt: true } });
-  return !!st?.passwordSetAt;
+  const st = await db.courseStaff.findUnique({ where: { id: recipient.staffId }, select: { invitedAt: true, passwordSetAt: true } });
+  return !!st && !staffChoosingFirstPassword(st);
 }
 
 /** A password set anywhere else (reset link, Settings): the person's unused setup links stop working. Call it in
@@ -185,8 +201,8 @@ export async function revokeLinksOnPasswordChange(tx: Pick<typeof prisma, 'setup
 }
 
 /** Revoke every unused link of a course (admin's Revoke), or of one staff member (Team's disable and remove). */
-export async function revokeSetupLinks(where: { courseId: string } | { staffId: string } | { id: string; courseId: string }, now = new Date()): Promise<number> {
-  const r = await prisma.setupLink.updateMany({ where: { ...where, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+export async function revokeSetupLinks(where: { courseId: string } | { staffId: string } | { id: string; courseId: string }, now = new Date(), db: SetupDb = prisma): Promise<number> {
+  const r = await db.setupLink.updateMany({ where: { ...where, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
   return r.count;
 }
 
@@ -255,6 +271,10 @@ export type UsedLink = { ok: true; courseId: string; role: SetupRole; signedIn: 
 /**
  * Using the link: sets the recipient's password, spends the link, and signs them in (see the header for when).
  * `session` is the gr_operator token to set with setDashboardSessionCookie; null when they sign in normally.
+ *
+ * NOTE for PR 3 (the owner route): when the link replaced a password they already had (firstPassword false), this
+ * sends the "your password was changed" email ITSELF, with after(), as /api/auth/reset-password does. So its
+ * caller must be a route handler (after() needs a request) and must NOT send that notice again.
  */
 export async function useSetupLink(req: Request, token: unknown, newPassword: unknown, now = new Date()): Promise<UsedLink | LinkFailure> {
   if (typeof newPassword !== 'string' || !newPassword) return { ok: false, status: 400, error: 'Missing fields' };
@@ -295,8 +315,8 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
   }
 
   const st = c.facts.staff!;
-  const staffRow = await prisma.courseStaff.findUniqueOrThrow({ where: { id: st.id }, select: { name: true, passwordSetAt: true } });
-  const firstPassword = !staffRow.passwordSetAt;
+  const staffRow = await prisma.courseStaff.findUniqueOrThrow({ where: { id: st.id }, select: { name: true, invitedAt: true, passwordSetAt: true } });
+  const firstPassword = staffChoosingFirstPassword(staffRow);
   let sv = 0;
   try {
     await prisma.$transaction(async tx => {
