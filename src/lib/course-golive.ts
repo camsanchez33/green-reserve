@@ -77,14 +77,15 @@ export type SetupFacts = {
 /**
  * The setup snapshot built from real data, for goLive() and the admin Setup tab: agreements = today's
  * hasAcceptedAgreement, Stripe = today's go-live check, Rates and Cancellations count as done only when their
- * doneAt is stamped AND the course really has them, live = Course.active. null when the course does not exist.
- * `known` passes the two gate facts when the caller has just read them.
+ * doneAt is stamped AND the course really has them, Logo added = a logo is uploaded, live = Course.active. null when the course does not exist.
+ * `known` passes the two gate facts when the caller has just read them. `extra.stripeStarted`: Stripe is reviewing
+ * the owner's details (the owner API reads it from Stripe, lib/setup-owner); it only changes Get paid's state.
  */
-export async function setupFacts(courseId: string, known?: { agreementsSigned: boolean; stripeActive: boolean }): Promise<SetupFacts | null> {
+export async function setupFacts(courseId: string, known?: { agreementsSigned: boolean; stripeActive: boolean }, extra?: { stripeStarted?: boolean }): Promise<SetupFacts | null> {
   const course = await prisma.course.findUnique({
     where: { id: courseId },
     select: {
-      active: true, operatorId: true,
+      active: true, operatorId: true, logoUrl: true,
       cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
       noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
       setup: true,
@@ -102,7 +103,9 @@ export async function setupFacts(courseId: string, known?: { agreementsSigned: b
   const s = course.setup;
   const progress = setupV2Progress({
     setup: { ...s, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
-    agreementsSigned, stripeActive, live: course.active, countersBuilt: false,
+    agreementsSigned, stripeActive, stripeStarted: !!extra?.stripeStarted, live: course.active, countersBuilt: false,
+    // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
+    logoAdded: course.logoUrl.trim() !== '',
   });
   return { ...base, progress };
 }

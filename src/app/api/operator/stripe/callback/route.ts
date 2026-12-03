@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession } from '@/lib/session';
+import { stripeFrom, stripeReturnUrl, isStripeFullyActive } from '@/lib/stripe-return';
 
 // SD-11 (from the SD review): this was unauthenticated and un-try/caught — any
 // visitor could make it call stripe.accounts.retrieve with a junk id (a 500
@@ -15,9 +16,10 @@ export async function GET(req: NextRequest) {
   // SD-8: Payouts moved to /dashboard/money, so a settled operator returns
   // there instead of to Settings (which only bounced them on again, costing a
   // second page load and a flash of the settings form). Onboarding still owns
-  // its own Stripe step. `page` can now carry a query, so join with & not ?.
-  const page = req.nextUrl.searchParams.get('from') === 'onboarding' ? '/dashboard/onboarding' : '/dashboard/money?tab=payouts';
-  const back = (state: string) => `${base}${page}${page.includes('?') ? '&' : '?'}stripe=${state}`;
+  // its own Stripe step, and onboarding v2's setup frame its Get paid step. `from` is allow-listed
+  // (lib/stripe-return), so it can never send anyone off-site.
+  const from = stripeFrom(req.nextUrl.searchParams.get('from'));
+  const back = (state: string) => stripeReturnUrl(base, from, state);
   if (!accountId) return NextResponse.redirect(back('error'));
 
   const session = await resolveDashboardSession();
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
     const account = await stripe.accounts.retrieve(accountId);
     // card_payments capability must be active — charges_enabled/payouts_enabled alone
     // is not sufficient; without card_payments the account cannot accept card charges.
-    const isActive = !!(account.charges_enabled && account.payouts_enabled && account.capabilities?.card_payments === 'active');
+    const isActive = isStripeFullyActive(account);
     await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: isActive } });
     return NextResponse.redirect(back(isActive ? 'success' : 'pending'));
   } catch (err) {
