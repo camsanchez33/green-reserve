@@ -55,7 +55,7 @@ export const SHOTS: Record<string, ShotInfo> = {
   'pro-shop-2': L("The Stock tab listing items with how many are in stock, and one item open to add stock, its cost and a low-stock reminder"),
   'pro-shop-3': L("The Close out tab counting the register in bills and coins, with what should be in it left blank until the count is saved"),
   'pro-shop-5': L("The register’s full-screen checkout, step 1 of 2, How they pay: the sale of a large range bucket and a hot dog on the left, and on the right cash amounts and the choice of a text or email pay link"),
-  'pro-shop-6': L("The register’s full-screen checkout, step 2 of 2, Take payment: the same sale, cash chosen, the amount given, the change and a Take $15.00 cash button"),
+  'pro-shop-6': L("The register’s full-screen checkout, step 2 of 2, Take payment: the same sale, cash chosen, the amount given, the change and button to take the cash"),
   'pro-shop-4': P("The booking page with the golfer’s details, cart choice and range buckets"),
   'memberships-1': L("The Memberships page with Full Member, Senior and Junior, the residents list and member pricing"),
   'memberships-2': L("The Full Member page listing members with their dues status"),
