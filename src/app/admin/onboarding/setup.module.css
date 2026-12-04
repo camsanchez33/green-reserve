@@ -170,7 +170,7 @@
 .err { margin: 10px 0 0; font-size: 13px; color: var(--g-down); }
 .what { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 0; padding: 0 0 0 18px; font-size: 13.5px; color: var(--g-ink-soft); }
 .g2 { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--g-panel-solid); border: 1px solid var(--g-edge); padding: 10px 16px; border-radius: 12px; font-size: 13.5px; color: var(--g-ink); z-index: 45; width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--g-panel-solid); border: 1px solid var(--g-edge); padding: 10px 16px; border-radius: var(--g-radius-s); font-size: 13.5px; color: var(--g-ink); z-index: 45; width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
 @media (max-width: 899px) { .toast { bottom: calc(68px + env(safe-area-inset-bottom)); } }
 
 /* One Filter button with a short menu and counts (Golf courses' pattern), opening under the header's right edge. */

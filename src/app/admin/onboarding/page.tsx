@@ -312,7 +312,8 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
           </div>
         )}
 
-        {oldShown && <div className={s.fwrap} ref={menuRef}>
+        {/* One Filter button on the page: with v2 on it is the list's own (SetupIndex); the old rows below show unfiltered. */}
+        {!v2 && <div className={s.fwrap} ref={menuRef}>
           <button type="button" className={`${g.glass} ${s.fbtn}`} aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
             {filter === 'all' ? 'Filter' : `Filter: ${FILTERS.find(f => f.v === filter)!.label}`}

@@ -36,7 +36,7 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
   const un = <span className={x.muted}>Not known</span>;
   return (
     <Card title="Brief" sum={missing.length ? <StatusDot status="warn" label={`${missing.length} of ${BASICS.length} basics missing`} /> : <StatusDot status="ok" label="Basics known" />}
-      foot={missing.length > 0 || onEdit ? <>
+      foot={missing.length > 0 || (canWrite && onEdit) ? <>
         {canWrite && onEdit && <button type="button" className={x.ghost} onClick={onEdit}>{missing.length ? 'Fill in the basics' : 'Edit the course'}</button>}
         {missing.length > 0 && <p className={x.note}>{P.briefMissing(missing)}</p>}
       </> : undefined}>

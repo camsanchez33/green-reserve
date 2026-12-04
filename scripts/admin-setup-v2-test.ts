@@ -114,6 +114,7 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   // /admin/onboarding: the index only when the route is on
   const ob = read('src/app/admin/onboarding/page.tsx');
   check('/admin/onboarding: today\'s page always, with the index first only when on', ob.includes('<OnboardingContent v2={v2} />') && ob.includes('{v2 && <SetupIndex onIds={setV2Ids} />}') && ob.includes('setupV2On().then(setV2)'));
+  check('one Filter button on Onboarding: with v2 on the old list\'s own Filter is not drawn', ob.includes('{!v2 && <div className={s.fwrap} ref={menuRef}>') && !ob.includes('{oldShown && <div className={s.fwrap}'));
   check('with v2 on, today\'s list keeps only the old setup: courses built the old way and inquiries mid-way through the old sheet', ob.includes("raw.rows.filter(r => (r.courseId ? !v2Ids.includes(r.courseId) : OLD_SHEET_STATUSES.includes(r.status ?? '')))"));
   const idx = read('src/app/admin/onboarding/SetupIndex.tsx');
   check('the index reads GET ?list=1 only: no per-course GETs, no directory lookups, no actions', idx.includes('loadSetupList()') && !idx.includes('loadSetupV2') && !idx.includes('directory') && !/method:\s*'(POST|PATCH|DELETE)'/.test(idx) && idx.includes('?tab=setup'));
