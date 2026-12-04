@@ -24,7 +24,7 @@ export const P = {
   stageHint: { lead: 'First contact', call: 'On the calendar', followup: 'After the call', yes: 'Create the course', setup: 'Seven steps', live: 'Taking bookings' } as Record<PathStage, string>,
   // The brief
   briefMissing: (labels: string[]) => `Not known yet: ${labels.join(', ')}.`,
-  briefNoResearch: 'No outreach research on this course: it came to us.',
+  briefNoResearch: (cameToUs: boolean) => (cameToUs ? 'No outreach research on this course: it came to us.' : 'No outreach research recorded yet.'),
   wroteNothing: 'They wrote nothing with it.',
   wroteNeedsRole: 'What they wrote shows for support and up.',
   contactNeedsRole: 'Your role doesn’t include contact details.',
