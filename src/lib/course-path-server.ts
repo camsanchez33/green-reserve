@@ -14,7 +14,8 @@
 //   timeline      status events, outreach touches, calls, emails and notes, newest first
 // Contact emails and phones, notes, call notes and email bodies go to support+ only (Onboarding's rule).
 import { prisma } from './prisma';
-import { LEAD_STATUS, STATUS_LABEL, ACTIVE_STATUSES, CALL_STATUSES } from './inquiry-status';
+import { LEAD_STATUS, STATUS_LABEL, ACTIVE_STATUSES, CALL_STATUSES, REPLY_EVENT_PREFIX } from './inquiry-status';
+import { describeChangeEvent } from './change-requests';
 import { AGENDA } from './inquiry-call';
 import { parseCallAnswers, summarize } from './call-answers';
 import { calcomUidOf, calcomManageLinks } from './calcom';
@@ -42,6 +43,28 @@ const EMAIL_KIND: Record<string, string> = {
   inquiry_reply: 'Reply sent', inquiry_confirmation: 'Inquiry confirmation sent', call_scheduled_email: 'Call confirmation sent', call_invite: 'Call invite sent',
   call_recap_email: 'Call recap sent', call_followup_email: 'Call follow-up sent',
 };
+
+/**
+ * One status event as a timeline line, or null to leave it out. Onboarding's rule (api/admin/onboarding/plan
+ * historyLine): below support a viewer gets stage moves only, with no detail, because a marker's text can carry an
+ * email address, a name or a free-text reason. Machine markers ("SOMETHING::…") are never shown raw.
+ */
+export function eventLine(e: { fromStatus: string; toStatus: string; actorName: string | null }, full: boolean): { text: string; detail: string | null } | null {
+  const raw = (e.actorName ?? '').trim();
+  if (e.fromStatus !== e.toStatus) {
+    if (e.toStatus === 'contact_updated') return full ? { text: 'Contact details updated', detail: null } : null;
+    const actor = raw.split('::')[0].trim().slice(0, 160);
+    return { text: `Moved ${STATUS_LABEL[e.fromStatus] ?? e.fromStatus} → ${STATUS_LABEL[e.toStatus] ?? e.toStatus}`, detail: full && actor ? actor : null };
+  }
+  if (!full || !raw) return null;
+  // A logged call is on the timeline as the call itself (with what was covered), so its status note is not repeated.
+  if (raw.startsWith('Call logged')) return null;
+  const change = describeChangeEvent(raw);
+  if (change) return { text: change, detail: null };
+  if (/^[A-Z][A-Z_]+::/.test(raw)) return null;
+  if (raw.startsWith(REPLY_EVENT_PREFIX)) return { text: REPLY_EVENT_PREFIX, detail: raw.slice(REPLY_EVENT_PREFIX.length).trim() || null };
+  return { text: raw.slice(0, 200), detail: null };
+}
 
 /** Everything the one page shows for a course, by its inquiry or (a course added by hand) by the course. null = not found. */
 export async function coursePath(ref: { inquiryId?: string | null; courseId?: string | null }, viewer: Viewer, now: Date = new Date()): Promise<CoursePath | null> {
@@ -137,11 +160,10 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
 
   const timeline: TimelineItem[] = [
     { at: inq.createdAt.toISOString(), kind: 'inquiry' as const, text: inq.status === LEAD_STATUS || inq.source === 'Outreach' ? 'Added to outreach' : 'Inquiry received', detail: full && inq.source ? `From ${inq.source}` : null },
-    // A logged call is on the timeline as the call itself (with what was covered), so its status note is not repeated.
-    ...inq.events.filter(e => !(e.fromStatus === e.toStatus && (e.actorName ?? '').startsWith('Call logged'))).map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'status', text: e.fromStatus !== e.toStatus ? `Moved ${STATUS_LABEL[e.fromStatus] ?? e.fromStatus} → ${STATUS_LABEL[e.toStatus] ?? e.toStatus}` : (e.actorName ?? 'Updated'), detail: e.fromStatus !== e.toStatus ? e.actorName : null })),
-    ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: t.adminName })),
+    ...inq.events.flatMap((e): TimelineItem[] => { const l = eventLine(e, full); return l ? [{ at: e.createdAt.toISOString(), kind: 'status', ...l }] : []; }),
+    ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: full ? t.adminName : null })),
     ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: c.agenda.filter(a => a.note.trim()).map(a => `${a.short}: ${a.note}`) })),
-    ...inq.pipelineEmails.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'email', text: `Email sent: ${e.subject}`, detail: full ? e.body : null, by: e.sentByName })),
+    ...inq.pipelineEmails.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'email', text: full ? `Email sent: ${e.subject}` : 'Email sent', detail: full ? e.body : null, by: full ? e.sentByName : null })),
     ...sent.map((m): TimelineItem => ({ at: m.createdAt.toISOString(), kind: 'email', text: EMAIL_KIND[m.kind] ?? `Email sent (${m.kind.replace(/_/g, ' ')})` })),
     ...(full ? inq.pipelineNotes.map((n): TimelineItem => ({ at: n.createdAt.toISOString(), kind: 'note', text: 'Note', detail: n.body, by: n.authorName })) : []),
   ].sort(byNewest);
@@ -151,7 +173,8 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     stage, status: inq.status, statusLabel: STATUS_LABEL[inq.status] ?? inq.status, closed, inOutreach: inq.status === LEAD_STATUS, byHand: false,
     brief: {
       course: { ...briefCourse, kind: courseKind(inq.ownerType, inq.holes), ownerType: inq.ownerType, coursePhone: inq.coursePhone, address: inq.address, currentSoftware: inq.currentSoftware, softwareContractEnds: inq.softwareContractEnds, roundsPerYear: inq.roundsPerYear, season: inq.season, hasResidentPricing: inq.hasResidentPricing, hasProShop: inq.hasProShop, hasRange: inq.hasRange },
-      contacts, source: inq.source, wrote: inq.additionalNotes?.trim() || null, lookingFor: inq.lookingFor, booked: booked?.actorName ?? null,
+      // What they wrote is their own free text (it can carry a name, a number or an address): support and up.
+      contacts, source: inq.source, wrote: full ? inq.additionalNotes?.trim() || null : null, lookingFor: inq.lookingFor, booked: full ? booked?.actorName ?? null : null,
       fitTags: inq.fitTags, missing: missingBasics(briefCourse),
     },
     calls, nextCallId: nextCall?.id ?? null, followUp, saidYesAt: iso(saidYesAt),

@@ -26,6 +26,7 @@ export const P = {
   briefMissing: (labels: string[]) => `Not known yet: ${labels.join(', ')}.`,
   briefNoResearch: 'No outreach research on this course: it came to us.',
   wroteNothing: 'They wrote nothing with it.',
+  wroteNeedsRole: 'What they wrote shows for support and up.',
   contactNeedsRole: 'Your role doesn’t include contact details.',
   // The call guide
   showEmail: 'Read the email',

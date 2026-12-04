@@ -10,7 +10,7 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sen
 process.env.RESEND_API_KEY ||= 're_test';
 
 import { PrismaClient } from '@prisma/client';
-import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, sendPathEmail } from '../src/lib/course-path-server';
+import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, sendPathEmail, eventLine } from '../src/lib/course-path-server';
 import { addCourse, logOutreachCall, saveCallNotes, listOutreach } from '../src/lib/outreach-server';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 import { withNewSetup, isNewSetup } from '../src/lib/new-setup';
@@ -91,7 +91,11 @@ async function main() {
 
   // ── What a viewer does not see ──
   const v = (await coursePath({ inquiryId: inq.id }, viewerOnly))!;
-  check('viewer: the stage and the brief, but no email address, notes, call notes, email words or draft', v.stage === 'call' && v.brief!.contacts[0].email === '' && v.notes === null && v.emails.length === 0 && v.followUp === null && v.calls.every(c => c.agenda.every(a => a.note === '') && c.notes === '') && v.timeline.every(t => !t.detail || t.kind === 'status'), v.timeline.filter(t => t.detail));
+  check('viewer: the stage and the brief, but no email address, notes, call notes, email words or draft', v.stage === 'call' && v.brief!.contacts[0].email === '' && v.notes === null && v.emails.length === 0 && v.followUp === null && v.calls.every(c => c.agenda.every(a => a.note === '') && c.notes === '') && v.timeline.every(t => !t.detail && !t.by), v.timeline.filter(t => t.detail || t.by));
+  check('viewer: the timeline has no email subject, no marker text, and not what they wrote', v.timeline.some(t => t.text === 'Email sent') && !v.timeline.some(t => t.text.startsWith('Email sent:')) && v.timeline.filter(t => t.kind === 'status').every(t => t.text.startsWith('Moved ')) && !JSON.stringify(v.timeline).includes('Call booked for') && v.brief!.wrote === null, v.timeline.map(t => t.text));
+  check('support and up: the same timeline names the email and the booking', p.timeline.some(t => t.text.startsWith('Email sent: ')) && p.timeline.some(t => t.text.startsWith('Call booked for')) && !!p.brief!.wrote);
+  check('event line: a viewer gets a stage move with no detail, and nothing for a marker', eventLine({ fromStatus: 'pending', toStatus: 'building', actorName: 'Cam' }, false)?.detail === null && eventLine({ fromStatus: 'pending', toStatus: 'building', actorName: 'Cam' }, false)!.text.startsWith('Moved ') && eventLine({ fromStatus: 'pending', toStatus: 'building', actorName: 'Cam' }, true)?.detail === 'Cam');
+  check('event line: markers are never shown raw, and a contact change says so without the details', eventLine({ fromStatus: 'pending', toStatus: 'pending', actorName: 'SETTINGS_CHANGED::{"a":1}' }, true) === null && eventLine({ fromStatus: 'pending', toStatus: 'pending', actorName: 'Link sent to a@b.co by Cam' }, false) === null && eventLine({ fromStatus: 'pending', toStatus: 'contact_updated', actorName: 'a@b.co' }, true)?.text === 'Contact details updated' && eventLine({ fromStatus: 'pending', toStatus: 'contact_updated', actorName: 'a@b.co' }, false) === null);
 
   // ── Said yes ──
   const yes = await markSaidYes(inq.id, ADMIN.name);

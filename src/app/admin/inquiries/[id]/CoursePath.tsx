@@ -53,7 +53,7 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
         </Row>
       ))}
       <Row k="Found us through">{b.source ?? un}</Row>
-      <Row k="They wrote" className={x.wide}><span className={x.pre}>{b.wrote ?? P.wroteNothing}</span>{b.lookingFor.length > 0 && <><br /><small>Looking for: {b.lookingFor.join(', ')}</small></>}</Row>
+      <Row k="They wrote" className={x.wide}><span className={x.pre}>{path.seesContact ? b.wrote ?? P.wroteNothing : P.wroteNeedsRole}</span>{b.lookingFor.length > 0 && <><br /><small>Looking for: {b.lookingFor.join(', ')}</small></>}</Row>
       <Row k="Why it fits" className={x.wide}>{b.fitTags.length ? <span className={x.tags}>{b.fitTags.map(t => <span key={t}>{t}</span>)}</span> : <span className={x.muted}>{P.briefNoResearch}</span>}</Row>
     </Card>
   );
