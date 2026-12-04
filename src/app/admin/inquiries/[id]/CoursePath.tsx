@@ -169,6 +169,7 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
   const hasEmail = !!path.owner?.email;
 
   const callOn = !!nextCall?.due;
+  const toGuide = () => document.querySelector('section[aria-label="Call guide"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const guide = open && path.stage === 'call' && nextCall ? <CallGuide key={nextCall.id} call={nextCall} canWrite={canWrite} onDone={done} /> : null;
   const email = open && path.followUp && canWrite ? <EmailComposer key={path.followUp.callId} inquiryId={path.id!} callId={path.followUp.callId} to={path.followUp.to} draft={path.followUp} title="Follow-up email" lead={P.emailLead} onSent={done} /> : null;
   const create = open && path.stage === 'yes' ? <YesAndCreate path={path} saidYes onDone={done} /> : null;
@@ -195,9 +196,11 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
       {create}
       {email}
       {!callOn && guide}
-      {open && path.inOutreach && oc && path.stage === 'lead' && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} />}
+      {/* A course still in outreach keeps its outreach actions (Said yes, Not now, Snooze, logging a touch, contacts) at
+          every stage before yes, not only before its first call. */}
+      {open && path.inOutreach && oc && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} onOpenCall={toGuide} />}
       {open && canWrite && (path.stage === 'lead' || path.stage === 'followup') && <BookCall inquiryId={path.id!} hasEmail={hasEmail && !path.inOutreach} title={path.stage === 'lead' ? 'Book a call' : 'Book the next call'} onDone={done} />}
-      {open && preYes && !path.inOutreach && <YesAndCreate path={path} saidYes={false} onDone={done} />}
+      {open && preYes && <YesAndCreate path={path} saidYes={false} onDone={done} />}
       {path.course && path.course.hasSetup && (
         <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} launch={path.launch} today={path.today} onLaunch={onLaunch} onLoaded={onLoaded} onLive={load} />
       )}

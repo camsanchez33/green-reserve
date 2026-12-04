@@ -80,7 +80,8 @@ export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes,
 
   const firstThree = new Set(c.touches.filter(t => t.channel === 'email' && t.direction === 'out').sort((a, z) => a.at.localeCompare(z.at)).slice(0, 3).map(t => t.id));
   const history = [
-    ...c.calls.map(k => ({ at: k.scheduledAt, el: (
+    // On the course's own page the calls are on its timeline and in its call guide, so they are not repeated here.
+    ...(embedded ? [] : c.calls).map(k => ({ at: k.scheduledAt, el: (
       <Link key={'c' + k.id} href={`/admin/inquiries/${c.id}`} className={iq.h}><b>Call</b>
         <span>{whenLabel(k.scheduledAt)} · {k.outcome === 'scheduled' ? 'upcoming' : k.resultLabel ?? k.outcome.replace(/_/g, ' ')}{k.nextStep ? ` · ${k.nextStep}` : ''}</span><em>Open</em></Link>
     ) })),

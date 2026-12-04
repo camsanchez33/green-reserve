@@ -141,6 +141,20 @@ async function main() {
     check('…and the follow-up draft says the link comes next', !!after.followUp && after.followUp.body.includes('Next I’ll send your setup link.'));
   }
 
+  // ── A course in outreach keeps Said yes after its first logged call (it stays a lead until it says yes) ──
+  const lead2 = await addCourse({ facts: { courseName: `${TAG} Quarry Hill`, city: 'Ossining', state: 'NY' }, contact: { name: 'Dana Voss', role: 'Owner' } }, ADMIN.name);
+  if (!lead2.ok) throw new Error('cannot add the second lead');
+  const b2 = await scheduleCall(lead2.id, { scheduledAt: new Date(Date.now() - 60_000).toISOString() }, ADMIN.name);
+  if (!b2.ok) throw new Error('cannot book the second lead’s call');
+  const l2 = await logOutreachCall(b2.callId, { result: 'follow_up', followUpAt: new Date(Date.now() + 5 * 86_400_000).toISOString() }, ADMIN.name);
+  let q = (await coursePath({ inquiryId: lead2.id }, full))!;
+  check('outreach: after a call logged Follow up it is at Follow-up and still in outreach', l2.ok && q.stage === 'followup' && q.inOutreach && q.status === 'lead', { stage: q.stage, status: q.status });
+  const noMail = await markSaidYes(lead2.id, ADMIN.name);
+  check('outreach: Said yes from the page with no email on file asks for one', !noMail.ok && noMail.status === 400 && (noMail as { code?: string }).code === 'email_needed', noMail);
+  const y2 = await markSaidYes(lead2.id, ADMIN.name, `${TAG}+dana@t.local`);
+  q = (await coursePath({ inquiryId: lead2.id }, full))!;
+  check('outreach: Said yes from the page hands it over: Said yes, out of outreach, with the email', y2.ok && q.stage === 'yes' && !q.inOutreach && q.status === 'in_review' && !!q.saidYesAt && q.owner?.email === `${TAG}+dana@t.local`, { stage: q.stage, status: q.status });
+
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 }
