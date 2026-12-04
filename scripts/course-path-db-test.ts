@@ -119,9 +119,18 @@ async function main() {
   check('a course with no setup opened by its id is not this page’s', (await coursePath({ courseId: 'nope' }, full)) === null);
 
   // ── Which inquiries are of the new setup (the old sheet paths are retired for them) ──
-  const flagged = await withNewSetup([{ id: 'a', builtCourseId: course.id }, { id: 'b', builtCourseId: oldCourse.id }, { id: 'c', builtCourseId: null }]);
+  const flagged = await withNewSetup([{ status: 'building', builtCourseId: course.id }, { status: 'building', builtCourseId: oldCourse.id }, { status: 'pending', builtCourseId: null }, { status: 'details_requested', builtCourseId: null }, { status: 'details_submitted', builtCourseId: null }]);
   check('new setup: a course with a CourseSetup, and an inquiry with no course yet; not a course built the old way', flagged[0].newSetup && !flagged[1].newSetup && flagged[2].newSetup);
-  check('…with the switch off, only a course that has a setup', isNewSetup({ builtCourseId: null }, new Set(), false) === false && isNewSetup({ builtCourseId: 'x' }, new Set(['x']), false));
+  check('…and not an inquiry mid-way through the old sheet (sheet out, or back and waiting to be built)', !flagged[3].newSetup && !flagged[4].newSetup);
+  check('…with the switch off, only a course that has a setup', isNewSetup({ status: 'pending', builtCourseId: null }, new Set(), false) === false && isNewSetup({ status: 'building', builtCourseId: 'x' }, new Set(['x']), false));
+  // An inquiry whose old sheet is out, with no course built: it keeps the old record and Onboarding's old list.
+  const sheetOut = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Sheet Owner', email: `${TAG}+sheet@t.local`, courseName: `${TAG} Sheet Out`, city: 'Cary', state: 'NC', status: 'details_requested' } });
+  check('sheet out, no course: the old record, not this page', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'old');
+  check('…and not on the Inquiries open list', !(await openInquiries(full)).some(r => r.id === sheetOut.id));
+  await prisma.courseInquiry.update({ where: { id: sheetOut.id }, data: { status: 'details_submitted' } });
+  check('sheet back, no course: still the old record', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'old' && !(await openInquiries(full)).some(r => r.id === sheetOut.id));
+  await prisma.courseInquiry.update({ where: { id: sheetOut.id }, data: { status: 'rejected' } });
+  check('…until it is closed: then it is this page’s again (closed)', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'v2');
 
   // ── A course still in outreach ──
   const lead = await addCourse({ facts: { courseName: `${TAG} Marrow Brook`, city: 'Goshen', state: 'NY', holes: 18, greenFeeRange: '$38 weekdays', fitTags: ['Phone-only booking'] }, contact: { name: 'Renee Albright', role: 'Parks director', email: `${TAG}+renee@t.local`, decisionMaker: true } }, ADMIN.name);

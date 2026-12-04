@@ -1,7 +1,7 @@
 // One page per course (Cam 2026-12-04): the pure rules in lib/course-path — the stage a course is at, the brief's
 // missing basics and the after-call email draft. No database.
 //   npx tsx scripts/course-path-test.ts
-import { pathStage, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX } from '../src/lib/course-path';
+import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX } from '../src/lib/course-path';
 import { nextStep } from '../src/lib/inquiry-board';
 import { queueSignal } from '../src/lib/inquiry-status';
 import { buildInquiryQueueRows } from '../src/lib/inquiry-action-queue';
@@ -49,6 +49,10 @@ check('send: a subject and a body are both needed', 'error' in validateEmail({ s
 check('send: an over-long body is refused', 'error' in validateEmail({ subject: 'x', body: 'y'.repeat(EMAIL_BODY_MAX + 1) }));
 const ok = validateEmail({ subject: '  Hello   there ', body: 'a\r\nb ' });
 check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.subject === 'Hello there' && ok.body === 'a\nb');
+
+// ── Which setup an inquiry belongs to ──
+check('era: a built course decides (with a setup → new, without → old), whatever the status', setupEra({ status: 'building', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'details_submitted', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'building', course: { hasSetup: false } }) === 'old');
+check('era: no course yet → new, unless its old sheet is out or back', setupEra({ status: 'pending', course: null }) === 'v2' && setupEra({ status: 'in_review', course: null }) === 'v2' && setupEra({ status: 'details_requested', course: null }) === 'old' && setupEra({ status: 'details_submitted', course: null }) === 'old' && setupEra({ status: 'rejected', course: null }) === 'v2');
 
 // ── The old sheet paths are retired for a course of the new setup (decision 2) ──
 const days = (n: number) => new Date(Date.now() - n * 86_400_000);

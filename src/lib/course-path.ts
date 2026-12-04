@@ -47,6 +47,16 @@ export function stageStates(now: PathStage): { key: PathStage; label: string; st
   return PATH_STAGES.map((s, i) => ({ key: s.key, label: s.label, state: i < at || now === 'live' ? 'done' : i === at ? 'now' : 'todo' }));
 }
 
+/** Mid-way through the OLD setup sheet with no course built yet: the sheet is out, or back and waiting to be built.
+ *  Such an inquiry is of the old setup until its course is built or it is closed: it keeps the old record, which is
+ *  the only place its sheet can be read, resent and built from. */
+export const OLD_SHEET_STATUSES = ['details_requested', 'details_submitted'];
+/** Pure: which setup an inquiry belongs to. A built course decides (it has a CourseSetup or it does not). */
+export function setupEra(i: { status: string; course: { hasSetup: boolean } | null }): 'v2' | 'old' {
+  if (i.course) return i.course.hasSetup ? 'v2' : 'old';
+  return OLD_SHEET_STATUSES.includes(i.status) ? 'old' : 'v2';
+}
+
 /** The inquiry is out of the pipeline (rejected, archived or Not now). */
 export const CLOSED_STATUSES = ['rejected', 'archived'];
 

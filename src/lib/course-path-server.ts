@@ -23,7 +23,7 @@ import { saidYes, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
 import {
-  pathStage, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
+  pathStage, setupEra, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
   type PathStage, type TimelineItem,
 } from './course-path';
 
@@ -86,8 +86,9 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     // setup itself, with when each link was opened and used.)
     prisma.sentMessage.findMany({ where: { inquiryId, status: 'sent', kind: { not: 'pipeline_email' } }, orderBy: { createdAt: 'desc' }, take: 50, select: { kind: true, createdAt: true } }),
   ]);
-  // The old setup: its course was built by us from their sheet. That inquiry keeps the old record.
-  const era: 'v2' | 'old' = course && !course.setup ? 'old' : 'v2';
+  // The old setup: its course was built by us from their sheet, or its sheet is out or back with no course built yet.
+  // That inquiry keeps the old record.
+  const era = setupEra({ status: inq.status, course: course ? { hasSetup: !!course.setup } : null });
   const yesEvent = inq.events.find(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT));
   const yesCall = inq.calls.find(c => c.result === 'said_yes');
   const saidYesAt = inq.saidYesAt ?? yesEvent?.createdAt ?? yesCall?.completedAt ?? null;
@@ -166,10 +167,12 @@ type InquiryPath = NonNullable<Awaited<ReturnType<typeof inquiryPath>>>;
 export type CoursePath = Omit<InquiryPath, 'id' | 'brief' | 'status' | 'statusLabel'> & { id: string | null; brief: InquiryPath['brief'] | null; status: string | null; statusLabel: string | null };
 
 /** The Inquiries list's first group: every open inquiry that wrote in, booked a demo or said yes, and has no course
- *  yet. (Courses still in outreach are the outreach list's; courses in setup are Onboarding's.) */
+ *  yet. (Courses still in outreach are the outreach list's; courses in setup, and inquiries mid-way through the
+ *  old setup sheet, are Onboarding's.) */
 export async function openInquiries(viewer: Viewer, now: Date = new Date()) {
   const rows = await prisma.courseInquiry.findMany({
-    where: { status: { in: ACTIVE_STATUSES }, builtCourseId: null },
+    // Not one mid-way through the old setup sheet: that one is on Onboarding's old list, with its record.
+    where: { status: { in: ACTIVE_STATUSES.filter(s => !OLD_SHEET_STATUSES.includes(s)) }, builtCourseId: null },
     orderBy: { createdAt: 'desc' }, take: 300,
     select: {
       id: true, courseName: true, city: true, state: true, source: true, createdAt: true, saidYesAt: true, contactName: true, nextFollowUpAt: true,

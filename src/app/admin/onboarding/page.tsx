@@ -13,6 +13,7 @@ import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { setupV2On } from '../setup-v2';
 import { SetupIndex } from './SetupIndex';
 import x from './setup.module.css';
+import { OLD_SHEET_STATUSES } from '@/lib/course-path';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md "Page 3").
 // No cards on top: one list of every course in onboarding, sorted by what it needs (overdue, then call or email,
@@ -246,8 +247,9 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
   const [raw, setD] = useState<List | null>(null);
   const [v2Ids, setV2Ids] = useState<string[]>([]);
   // One page per course (Cam 2026-12-04): with v2 on, a course with no course built yet (it wrote in, booked a demo or
-  // said yes) is on Inquiries, so today's list keeps only courses built the old way.
-  const d = useMemo(() => (raw && v2 ? { ...raw, rows: raw.rows.filter(r => !!r.courseId && !v2Ids.includes(r.courseId)) } : raw), [raw, v2Ids, v2]);
+  // said yes) is on Inquiries, so today's list keeps only the old setup: courses built the old way, and inquiries
+  // mid-way through the old sheet (sheet out, or back and waiting to be built).
+  const d = useMemo(() => (raw && v2 ? { ...raw, rows: raw.rows.filter(r => (r.courseId ? !v2Ids.includes(r.courseId) : OLD_SHEET_STATUSES.includes(r.status ?? ''))) } : raw), [raw, v2Ids, v2]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
