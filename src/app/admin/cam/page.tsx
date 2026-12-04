@@ -2,7 +2,8 @@
 // AW-1 (Cam 2026-10-20): the owner's sign-in — the only one. Password, then an
 // approved device (a new one is approved from an emailed link), then a second
 // factor. Nothing here says "owner": /admin/cam is linked from nowhere.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useOptionalAdminSession } from '@/lib/admin-session-context';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Card } from '@/components/ui/Card';
@@ -12,6 +13,14 @@ const iCls = `${INPUT} w-full`;
 const lCls = 'block text-[13px] font-semibold text-ink mb-1.5';
 
 export default function CamSignInPage() {
+  // OWNER-DOOR-IN-APP (review): the installed owner app opens here (start_url ?source=app). With a live owner session
+  // it goes straight in instead of asking for a sign-in every launch. Only from the app's launch, so a deliberate
+  // visit (the two-factor setup's "sign in again within 5 minutes") still shows the form. A hard launch always carries
+  // a freshly resolved session, so this can't loop with a stale one.
+  const signedIn = useOptionalAdminSession();
+  useEffect(() => {
+    if (signedIn?.role === 'owner' && new URLSearchParams(window.location.search).get('source') === 'app') window.location.replace('/admin');
+  }, [signedIn]);
   const router = useRouter();
   const [step, setStep] = useState<'credentials' | 'device' | 'passkey' | 'verify'>('credentials');
   // AW-1b: the passkey prompt's options, and whether the authenticator app is there as the backup.

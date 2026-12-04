@@ -83,6 +83,11 @@ export function AdminSessionProvider({ session, unavailable, signedOutHref, chil
   return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
 }
 
+/** The session the layout resolved, or null — for the sign-in pages, which render without the guard. */
+export function useOptionalAdminSession(): AdminSessionView | null {
+  return useContext(Ctx);
+}
+
 /** The signed-in admin. Only call from pages inside the guard — never on an auth page. */
 export function useAdminSession(): AdminSessionView {
   const s = useContext(Ctx);

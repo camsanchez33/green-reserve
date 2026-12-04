@@ -64,8 +64,9 @@ export async function isApprovedOwnerDevice(): Promise<boolean> {
   const raw = await deviceTokenFromCookie();
   if (!raw) return false;
   try {
-    const d = await prisma.ownerDevice.findUnique({ where: { tokenHash: sha256(raw) }, select: { approvedAt: true, revokedAt: true } });
-    return !!d?.approvedAt && !d.revokedAt;
+    const d = await prisma.ownerDevice.findUnique({ where: { tokenHash: sha256(raw) }, select: { approvedAt: true, revokedAt: true, admin: { select: { role: true, active: true } } } });
+    // Still an active owner (review): a demoted owner's old device must not keep them from the employee login.
+    return !!d?.approvedAt && !d.revokedAt && d.admin.role === 'owner' && d.admin.active;
   } catch {
     return false;
   }

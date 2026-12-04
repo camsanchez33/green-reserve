@@ -3,7 +3,7 @@
   "name": "GreenReserve Admin",
   "short_name": "Admin",
   "description": "GreenReserve admin.",
-  "start_url": "/admin/cam",
+  "start_url": "/admin/cam?source=app",
   "scope": "/admin",
   "display": "standalone",
   "background_color": "#0C1C17",

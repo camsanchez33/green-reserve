@@ -15,7 +15,9 @@ check('the owner at the employee login is sent on (stale owner session or approv
 const layout = read('src/app/admin/layout.tsx');
 check('signedOutHref only for a signed-out, APPROVED owner device (looked up, not just present)', /const signedOutHref = !session && !unavailable && \(await isApprovedOwnerDevice\(\)\) \? '\/admin\/cam' : undefined;/.test(layout) && /signedOutHref=\{signedOutHref\}/.test(layout));
 const sess = read('src/lib/owner-session.ts');
-check('isApprovedOwnerDevice requires approvedAt and no revokedAt, and a failed read is false', /return !!d\?\.approvedAt && !d\.revokedAt;/.test(sess) && /catch \{\s*return false;/.test(sess));
+check('isApprovedOwnerDevice requires approved, not revoked, and still an active owner; a failed read is false', /return !!d\?\.approvedAt && !d\.revokedAt && d\.admin\.role === 'owner' && d\.admin\.active;/.test(sess) && /catch \{\s*return false;/.test(sess));
+const camPage = read('src/app/admin/cam/page.tsx');
+check('the app launch goes straight in with a live owner session (only with ?source=app)', /signedIn\?\.role === 'owner' && new URLSearchParams\(window\.location\.search\)\.get\('source'\) === 'app'\) window\.location\.replace\('\/admin'\)/.test(camPage));
 check("the owner manifest reaches the layout's HTML only for the owner", /const manifest = session\?\.role === 'owner' \? PWA_APPS\.adminOwner\.manifest : PWA_APPS\.admin\.manifest;/.test(layout) && /manifest=\{manifest\}/.test(layout));
 check('the layout passes no other owner prop (nothing for an employee page to serialise)', !/ownerManifest|ownerDevice|admin-owner/.test(layout));
 
@@ -24,7 +26,7 @@ check('the owner manifest on /admin/cam pages, chosen in the client (no prop)', 
 
 const om = JSON.parse(read('public/admin-owner.webmanifest'));
 const am = JSON.parse(read('public/admin.webmanifest'));
-check('owner manifest: opens at /admin/cam, admin scope, its own id', om.start_url === '/admin/cam' && om.scope === '/admin' && om.id === '/admin/cam' && am.id === '/admin' && am.start_url === '/admin');
+check('owner manifest: opens at /admin/cam, admin scope, its own id', om.start_url === '/admin/cam?source=app' && om.scope === '/admin' && om.id === '/admin/cam' && am.id === '/admin' && am.start_url === '/admin');
 
 check("the owner's Sign out goes to the owner sign-in", /window\.location\.assign\(role === 'owner' \? '\/admin\/cam' : '\/admin\/login'\)/.test(read('src/components/admin/AdminSidebar.tsx')));
 

@@ -13,7 +13,8 @@ registers the service worker (scope /admin) through `PwaRegister`; My profile sh
 only when the browser can install. OWNER-DOOR-IN-APP (Cam 2026-12-04): the owner signs in at /admin/cam, inside the
 app; /admin/cam links its own manifest (`admin-owner.webmanifest`, opens at /admin/cam), a signed-out approved owner
 device is sent there, and the owner's Sign out goes there. Verify once on the iPhone/iPad app: the
-device approval and the Stripe onboarding return from the installed app.
+device approval and the Stripe onboarding return from the installed app. On a browser the owner has approved, a signed-out visit goes to the owner's sign-in, not the employee one;
+My profile's "Remove this device" releases it. The owner app opens straight in while the owner's session is live.
 
 ## Done (merged)
 Overview (problems now in Needs attention, no take/assign/snooze) · Golf courses · Onboarding (+ launch date) ·
