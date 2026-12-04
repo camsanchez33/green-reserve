@@ -24,7 +24,7 @@ import {
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminDigestEmail, adminTwoFactorEmail, adminPasswordResetEmail,
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
-  setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail,
+  setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -501,6 +501,13 @@ export async function sendInquiryReply(data: {
   body: string; question?: string | null; adminName: string;
 }) {
   await getResend().emails.send({ meta: { kind: 'inquiry_reply', inquiryId: data.inquiryId }, from: FROM_ADMIN, to: data.email, ...mail(inquiryReplyEmail(data)) });
+}
+
+/** One page per course: the email admin wrote on the course's page (lib/course-path-server sendPathEmail). Throws
+ *  when Resend refuses it, so the caller records nothing. */
+export async function sendPipelineEmail(data: { inquiryId: string; to: string; subject: string; body: string; adminName: string }) {
+  const r = await getResend().emails.send({ meta: { kind: 'pipeline_email', inquiryId: data.inquiryId }, from: FROM_ADMIN, to: data.to, ...mail(pipelineEmail(data)) });
+  if (r?.error) throw new Error(r.error.message);
 }
 
 // IF-1 §3 / SC-2 §1: the confirmation points at picking a call — the

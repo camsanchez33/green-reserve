@@ -344,6 +344,15 @@ export function inquiryReplyEmail(d: { contactName: string; courseName: string; 
   };
 }
 
+/** One page per course (Cam 2026-12-04): an email admin wrote on a course's page and sent, usually the after-call
+ *  follow-up (drafted by lib/course-path draftFollowUp, then edited). The words are admin's own; this only lays them out. */
+export function pipelineEmail(d: { subject: string; body: string; adminName: string }): BuiltEmail {
+  return {
+    subject: subjectLine(d.subject),
+    ...plainEmail({ paragraphs: d.body.trim().split(/\n{2,}/).map(x => x.trim()).filter(Boolean), signature: signature(d.adminName) }),
+  };
+}
+
 /** Declined. Deliberately doesn't name the internal close reason, and leaves the door open. */
 export function inquiryDeclinedEmail(d: { contactName: string; courseName: string }): BuiltEmail {
   return {

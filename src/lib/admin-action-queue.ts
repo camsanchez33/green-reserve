@@ -7,6 +7,7 @@ import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
 import { ACTIVE_STATUSES } from './inquiry-status';
 import { threadSignal, longestWaiting } from './thread-signal';
 import { buildInquiryQueueRows } from './inquiry-action-queue';
+import { withNewSetup } from './new-setup';
 import { buildCourseCheckInRows } from './course-action-queue';
 import { agreementOverdueCourses } from './agreement-required';
 import { FAILED_CHARGE_WHERE } from './money-problems';
@@ -33,8 +34,10 @@ export async function buildActionQueue(now = new Date()): Promise<{ rows: Action
       orderBy: { createdAt: 'desc' }, take: 100,
     }),
     prisma.course.findMany({ where: { active: true, stripeAccountActive: false, archivedAt: null, ...REAL_COURSE }, select: { id: true, name: true }, take: 20 }),
-    prisma.course.findMany({ where: { active: false, archivedAt: null, createdAt: { lt: twoDaysAgo }, ...REAL_COURSE }, select: { id: true, name: true, createdAt: true }, orderBy: { createdAt: 'asc' }, take: 20 }),
-    prisma.course.count({ where: { active: false, archivedAt: null, createdAt: { lt: twoDaysAgo }, ...REAL_COURSE } }),
+    // "Draft not yet live" is the old setup's to-do (we built it and never finished). A course of the new setup
+    // (it has a CourseSetup row) is set up by its owner and tracked on Onboarding, so it is not a draft of ours.
+    prisma.course.findMany({ where: { active: false, archivedAt: null, createdAt: { lt: twoDaysAgo }, setup: { is: null }, ...REAL_COURSE }, select: { id: true, name: true, createdAt: true }, orderBy: { createdAt: 'asc' }, take: 20 }),
+    prisma.course.count({ where: { active: false, archivedAt: null, createdAt: { lt: twoDaysAgo }, setup: { is: null }, ...REAL_COURSE } }),
     prisma.messageThread.findMany({
       where: { closedAt: null, ...ON_REAL_COURSE }, // MP-7b: a closed conversation is not unanswered
       // SUPPORT (final review): per chat, so a reply in one chat never hides another left unanswered — enough recent
@@ -45,7 +48,7 @@ export async function buildActionQueue(now = new Date()): Promise<{ rows: Action
     prisma.courseInquiry.findMany({
       where: { status: { in: ACTIVE_STATUSES } },
       select: {
-        id: true, courseName: true, status: true, createdAt: true,
+        id: true, courseName: true, status: true, createdAt: true, builtCourseId: true,
         snoozeUntil: true, nextFollowUpAt: true, callInviteSentAt: true,
         calls: { select: { scheduledAt: true, outcome: true }, where: { kind: 'discovery' } },
         events: { select: { fromStatus: true, toStatus: true, actorName: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
@@ -83,7 +86,8 @@ export async function buildActionQueue(now = new Date()): Promise<{ rows: Action
   const redCount = failedByCourse.size + noStripe.length;
 
   // MP-4d: one row per inquiry, from the same derivation the Inquiries list uses.
-  const pipelineRows: ActionRow[] = buildInquiryQueueRows(activePipeline, now).map(r => ({ ...r, severity: 'warn' }));
+  // One page per course: an inquiry of the new setup is never asked for a sheet or a preview (lib/new-setup).
+  const pipelineRows: ActionRow[] = buildInquiryQueueRows(await withNewSetup(activePipeline), now).map(r => ({ ...r, severity: 'warn' }));
   const draftRows: ActionRow[] = draftsAmber.map(c => ({
     id: `dr-${c.id}`, courseId: c.id, who: c.name, severity: 'warn', why: 'Draft not yet live',
     doThis: 'Course was built but setup was never finished — complete it and go live from its Overview tab.',

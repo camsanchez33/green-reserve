@@ -1,6 +1,6 @@
 'use client';
 // Inquiries → one course in outreach (Cam approved the mockup 2026-11-17). One Next button plus a ⋯ menu (Snooze, Copy
-// the Cal.com link, Log a call or visit, Said yes → Onboarding, Not now). Contacts first (decision maker marked),
+// the Cal.com link, Log a call or visit, Said yes, Not now). Contacts first (decision maker marked),
 // editable course facts with why-it-fits tags, the outreach history (emails 1–3, calls, touches) and notes.
 // Sending the emails waits for the Outreach lane (Gmail), so the Next button for an email LOGS it as sent; nothing on
 // this page sends anything. Writes are manager and up (the routes enforce it). Data: /api/admin/outreach/[id] (+
@@ -34,7 +34,10 @@ const ownerLabel = (k: string | null) => OWNER_TYPES.find(o => o.key === k)?.lab
 
 type Pop = null | 'snooze' | 'touch' | 'notnow' | 'saidyes' | 'note' | 'facts' | 'calcom' | { contact: Contact | 'new' };
 
-export function OutreachCourse({ course: c, reload }: { course: Course; reload: () => void }) {
+// `embedded` (one page per course, Cam 2026-12-04): the course's page shows this inside its Lead stage. The page has its
+// own title, brief and notes list, so only the Next box, the outreach history and the contacts show; Said yes and a
+// call open on that same page instead of navigating away.
+export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes, onOpenCall }: { course: Course; reload: () => void; embedded?: boolean; onSaidYes?: () => void; onOpenCall?: (callId: string) => void }) {
   const router = useRouter();
   const canWrite = useCanWrite();
   const [pop, setPop] = useState<Pop>(null);
@@ -71,14 +74,15 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
     } }
     : n.key === 'call_them' ? { label: 'Log the call', run: () => logTouch('call', 'out') }
     : n.key === 'answer_reply' ? { label: 'Log your reply', run: () => logTouch('email', 'out') }
-    : (n.key === 'discovery_call' || n.key === 'log_call') && upcomingCall ? { label: n.key === 'log_call' ? 'Log the call' : 'Open the call', run: () => router.push(`/admin/inquiries/calls/${upcomingCall.id}`) }
+    : (n.key === 'discovery_call' || n.key === 'log_call') && upcomingCall ? { label: n.key === 'log_call' ? 'Log the call' : 'Open the call', run: () => (onOpenCall ? onOpenCall(upcomingCall.id) : router.push(`/admin/inquiries/calls/${upcomingCall.id}`)) }
     : n.key === 'close_no_reply' ? { label: 'Not now', run: () => setPop('notnow') }
     : { label: 'Log a call or visit', run: () => logTouch('call', 'out') };
 
   const firstThree = new Set(c.touches.filter(t => t.channel === 'email' && t.direction === 'out').sort((a, z) => a.at.localeCompare(z.at)).slice(0, 3).map(t => t.id));
   const history = [
-    ...c.calls.map(k => ({ at: k.scheduledAt, el: (
-      <Link key={'c' + k.id} href={`/admin/inquiries/calls/${k.id}`} className={iq.h}><b>Call</b>
+    // On the course's own page the calls are on its timeline and in its call guide, so they are not repeated here.
+    ...(embedded ? [] : c.calls).map(k => ({ at: k.scheduledAt, el: (
+      <Link key={'c' + k.id} href={`/admin/inquiries/${c.id}`} className={iq.h}><b>Call</b>
         <span>{whenLabel(k.scheduledAt)} · {k.outcome === 'scheduled' ? 'upcoming' : k.resultLabel ?? k.outcome.replace(/_/g, ' ')}{k.nextStep ? ` · ${k.nextStep}` : ''}</span><em>Open</em></Link>
     ) })),
     // Emails 1–3 have their own rows; any other email we sent, or one logged with a note, shows here too.
@@ -90,9 +94,11 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
 
   return (
     <>
-      <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Inquiries</Link>
-      <div className={iq.title}><h2>{c.courseName}</h2><span><i className={`${iq.dot} ${STAGE_DOT[c.stage ?? ''] ?? ''}`} aria-hidden="true" />{c.statusLabel}</span></div>
-      <p className={iq.sub}>{[c.town, c.kind].filter(Boolean).join(' · ') || 'Town not known'}</p>
+      {!embedded && <>
+        <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Inquiries</Link>
+        <div className={iq.title}><h2>{c.courseName}</h2><span><i className={`${iq.dot} ${STAGE_DOT[c.stage ?? ''] ?? ''}`} aria-hidden="true" />{c.statusLabel}</span></div>
+        <p className={iq.sub}>{[c.town, c.kind].filter(Boolean).join(' · ') || 'Town not known'}</p>
+      </>}
 
       {n && (
         <section className={`${g.glass} ${iq.sec} ${iq.nextbox}`} aria-label="Next">
@@ -107,7 +113,7 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
                     <button type="button" role="menuitem" onClick={() => { setMenu(false); setPop('snooze'); }}>Snooze</button>
                     <button type="button" role="menuitem" onClick={() => { setMenu(false); setPop('calcom'); }}>Copy the Cal.com link</button>
                     <button type="button" role="menuitem" onClick={() => { setMenu(false); logTouch('call', 'out'); }}>Log a call or visit</button>
-                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setPop('saidyes'); }}>Said yes → Onboarding</button>
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setPop('saidyes'); }}>Said yes</button>
                     <button type="button" role="menuitem" className={iq.bad} onClick={() => { setMenu(false); setPop('notnow'); }}>Not now</button>
                   </span>
                 )}
@@ -128,11 +134,11 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
             ))}
             {history.map(h => h.el)}
           </section>
-          <section className={`${g.glass} ${iq.sec}`} aria-label="Notes">
+          {!embedded && <section className={`${g.glass} ${iq.sec}`} aria-label="Notes">
             <div className={iq.st}><b>Notes</b>{canWrite && c.notes !== null && <button type="button" className={`${s.lnk} ${iq.right}`} onClick={() => setPop('note')}>Add</button>}</div>
             {c.notes === null ? <p className={iq.notes} style={{ color: 'var(--g-muted)' }}>Notes show for support and up.</p>
               : <p className={iq.notes}>{c.notes.trim() || 'No notes yet.'}</p>}
-          </section>
+          </section>}
         </div>
         <div className={iq.side}>
           <section className={`${g.glass} ${iq.sec}`} aria-label="Contacts">
@@ -148,7 +154,7 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
               </div>
             ))}
           </section>
-          <section className={`${g.glass} ${iq.sec}`} aria-label="About the course">
+          {!embedded && <section className={`${g.glass} ${iq.sec}`} aria-label="About the course">
             <div className={iq.st}><b>About the course</b>{canWrite && <button type="button" className={`${s.lnk} ${iq.right}`} onClick={() => setPop('facts')}>Edit</button>}</div>
             {([
               ['Owner', ownerLabel(c.ownerType)],
@@ -163,14 +169,14 @@ export function OutreachCourse({ course: c, reload }: { course: Course; reload: 
               ['Season', c.season ?? ''],
             ] as [string, React.ReactNode][]).map(([k, v]) => <div key={k} className={iq.kv}><span>{k}</span><b>{v || 'Not known'}</b></div>)}
             {c.fitTags.length > 0 && <div className={iq.tags}>{c.fitTags.map(t => <span key={t}>{t}</span>)}</div>}
-          </section>
+          </section>}
         </div>
       </div>
 
       {pop === 'snooze' && <Snooze id={c.id} onClose={() => setPop(null)} onDone={done} />}
       {pop === 'touch' && <LogTouch id={c.id} preset={touchPreset} title={touchPreset.channel === 'email' ? 'Log your reply' : 'Log a call or visit'} onClose={() => setPop(null)} onDone={done} />}
       {pop === 'notnow' && <NotNow id={c.id} onClose={() => setPop(null)} onDone={() => { setPop(null); router.push('/admin/inquiries'); }} />}
-      {pop === 'saidyes' && <SaidYes id={c.id} name={c.courseName} onClose={() => setPop(null)} onDone={href => { setPop(null); router.push(href); }} />}
+      {pop === 'saidyes' && <SaidYes id={c.id} name={c.courseName} onClose={() => setPop(null)} onDone={href => { setPop(null); if (onSaidYes) onSaidYes(); else router.push(href); }} />}
       {pop === 'note' && <AddNote id={c.id} onClose={() => setPop(null)} onDone={done} />}
       {pop === 'calcom' && <CalcomLink id={c.id} onClose={() => setPop(null)} />}
       {pop === 'facts' && <EditFacts c={c} onClose={() => setPop(null)} onDone={done} />}
@@ -273,9 +279,9 @@ function SaidYes({ id, name, onClose, onDone }: { id: string; name: string; onCl
   return (
     <Dialog labelId="iq-sy-t" onClose={onClose} busy={p.busy}>
       <h4 id="iq-sy-t">{name} said yes</h4>
-      <p>It moves to Onboarding, which takes it from here. Inquiries stops tracking it.</p>
+      <p>Outreach stops here. Next: create the course and send the setup link.</p>
       {needEmail && <label className={iq.f}>Their email (Onboarding needs one)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
-      <Foot {...p} onClose={onClose} label="Move to Onboarding" ok={async () => {
+      <Foot {...p} onClose={onClose} label="Mark said yes" ok={async () => {
         if (needEmail && !email.trim()) { p.setErr('Add their email first.'); return; }
         const r = await p.run<{ onboarding: string }>(`/api/admin/outreach/${encodeURIComponent(id)}`, 'POST', { action: 'said_yes', ...(needEmail ? { email: email.trim() } : {}) });
         if (r.ok) onDone(r.data.onboarding || '/admin/onboarding');
@@ -327,7 +333,7 @@ function CalcomLink({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-function EditFacts({ c, onClose, onDone }: { c: Course; onClose: () => void; onDone: (m: string) => void }) {
+export function EditFacts({ c, onClose, onDone }: { c: Course; onClose: () => void; onDone: (m: string) => void }) {
   const [f, setF] = useState({
     courseName: c.courseName, city: c.city, state: c.state, address: c.address, website: c.website, coursePhone: c.coursePhone ?? '',
     holes: c.holes ? String(c.holes) : '', ownerType: c.ownerType ?? '', currentBookingMethod: c.currentBookingMethod, currentSoftware: c.currentSoftware ?? '',

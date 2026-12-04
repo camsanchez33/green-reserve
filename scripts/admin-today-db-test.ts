@@ -82,6 +82,23 @@ async function main() {
   check('stuck: a fresh one is not', !mine.some(s => s.name.endsWith('Fresh')));
   check('stuck: a snoozed one is not', !mine.some(s => s.name.endsWith('Snoozed')));
   check('stuck: one with a discovery call booked is not', !mine.some(s => s.name.endsWith('Called')));
+  // One page per course: a course of the new setup that its owner is setting up is not a stall of ours; a course built
+  // the old way that sits in Building still is.
+  const built = async (name: string, withSetup: boolean) => {
+    const c = await prisma.course.create({ data: { name: `${TAG} ${name}`, slug: `${TAG}-${name.toLowerCase()}`, operatorId: op.id, address: '1 Test Dr', city: 'T', state: 'CA', zipCode: '90210', holes: 18, active: false, timezone: 'UTC', ...(withSetup ? { setup: { create: {} } } : {}) } });
+    const enteredAt = new Date(now.getTime() - (STUCK_DAYS + 3) * 86_400_000);
+    await prisma.courseInquiry.create({ data: {
+      firstName: 'T', lastName: 'T', contactName: 'T', contactTitle: 'GM', email: `${TAG}@test.local`, phone: '5550000000',
+      courseName: `${TAG} ${name}`, address: '1', city: 'T', state: 'CA', zipCode: '90210', courseType: 'public',
+      status: 'building', builtCourseId: c.id, createdAt: new Date(enteredAt.getTime() - 86_400_000),
+      events: { create: [{ fromStatus: 'in_review', toStatus: 'building', trigger: 'admin', createdAt: enteredAt }] },
+    } });
+  };
+  await built('NewSetup', true);
+  await built('OldWay', false);
+  const building = (await todayOnboarding(now)).stages.find(s => s.key === 'building')!.stuck.filter(s => s.name.startsWith(TAG));
+  check('stuck: a course its owner is setting up (new setup) is not counted', !building.some(s => s.name.endsWith('NewSetup')), JSON.stringify(building));
+  check('stuck: a course built the old way, 10 days in Building, still is', building.some(s => s.name.endsWith('OldWay')));
   check('all six stages, in order', o.stages.map(s => s.key).join(',') === 'new,in-review,sheet-sent,sheet-in,building,live');
   check('the stage count includes every inquiry in it', sent.count >= 4);
 

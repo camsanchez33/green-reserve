@@ -7,6 +7,7 @@
 // Onboarding, its emails and the Cal.com match read those columns. After Said yes the mirror stops and
 // Onboarding's "Edit contact" owns them.
 import { prisma } from './prisma';
+import { factLabels } from './course-path';
 import { REAL_COURSE } from './real-courses';
 import { LEAD_STATUS, STATUS_LABEL } from './inquiry-status';
 import { AGENDA, parseJson, easternToIso } from './inquiry-call';
@@ -238,11 +239,24 @@ export async function updateFacts(inquiryId: string, input: Record<string, unkno
   const after = await prisma.courseInquiry.update({ where: { id: inquiryId }, data: v.facts, select: FACT_SELECT });
   const changed = Object.keys(v.facts) as (keyof typeof FACT_SELECT)[];
   const pick = (o: Record<string, unknown>) => Object.fromEntries(changed.map(k => [k, o[k]]));
-  await logEvent(inquiryId, before.status, before.status, `Course facts edited (${changed.join(', ')})`);
+  await logEvent(inquiryId, before.status, before.status, `Course facts edited (${factLabels(changed).join(', ')})`);
   return { ok: true as const, facts: after, before: pick(before), after: pick(after) };
 }
 
 // ─── Said yes / Not now ──────────────────────────────────────────────────────
+
+/** When the inquiry was last closed (rejected, archived or Not now), from its status events. null = never. */
+export async function lastClosedAt(inquiryId: string): Promise<Date | null> {
+  const e = await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId, toStatus: { in: ['rejected', 'archived'] }, NOT: { fromStatus: { in: ['rejected', 'archived'] } } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+  return e?.createdAt ?? null;
+}
+
+/** Stamp the Said yes moment, once per time the inquiry is open: a stamp from before it was last closed is replaced
+ *  (closing undoes a yes; lib/course-path saidYesMoment). */
+export async function stampSaidYes(inquiryId: string): Promise<void> {
+  const closedAt = await lastClosedAt(inquiryId);
+  await prisma.courseInquiry.updateMany({ where: { id: inquiryId, OR: [{ saidYesAt: null }, ...(closedAt ? [{ saidYesAt: { lte: closedAt } }] : [])] }, data: { saidYesAt: new Date() } });
+}
 
 /** Hands the course to Onboarding: lead → in_review (the existing Move to Talking). Needs an email. */
 export async function saidYes(inquiryId: string, adminName: string, givenEmail?: unknown) {
@@ -253,7 +267,7 @@ export async function saidYes(inquiryId: string, adminName: string, givenEmail?:
   if (given && !EMAIL_RE.test(given)) return fail(400, 'That email doesn’t look right.');
   const withEmail = await prisma.courseContact.findFirst({ where: { inquiryId, email: { not: '' } }, orderBy: CONTACT_ORDER, select: { name: true, role: true, email: true, phone: true } });
   const email = given || inq.email || withEmail?.email || '';
-  if (!email) return fail(400, 'Add their email first — Onboarding emails them the setup sheet.', { code: 'email_needed' });
+  if (!email) return fail(400, 'Add their email first — the setup link is emailed to them.', { code: 'email_needed' });
   // When the email comes from a contact other than the mirrored one, Onboarding gets that person whole —
   // never one person's name with another's address.
   const person = !given && !inq.email && withEmail ? (() => {
@@ -262,7 +276,7 @@ export async function saidYes(inquiryId: string, adminName: string, givenEmail?:
   })() : {};
   // The move and its event are one write: Restore and "said yes this month" both read the event.
   const moved = await prisma.$transaction(async tx => {
-    const m = await tx.courseInquiry.updateMany({ where: { id: inquiryId, status: LEAD_STATUS }, data: { status: 'in_review', email, snoozeUntil: null, ...person } });
+    const m = await tx.courseInquiry.updateMany({ where: { id: inquiryId, status: LEAD_STATUS }, data: { status: 'in_review', email, snoozeUntil: null, saidYesAt: new Date(), ...person } });
     if (m.count) await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: LEAD_STATUS, toStatus: 'in_review', trigger: 'admin', actorName: `Said yes → Onboarding — by ${adminName}` } });
     return m;
   });
@@ -336,7 +350,12 @@ export async function listOutreach(now: Date = new Date()) {
         calls: { where: { kind: 'discovery' }, select: { scheduledAt: true, outcome: true, createdAt: true, completedAt: true } },
       },
     }),
-    prisma.inquiryStatusEvent.count({ where: { fromStatus: LEAD_STATUS, toStatus: 'in_review', createdAt: { gte: easternMonthStart(now) } } }),
+    // Every course that said yes this month: the Said yes moment (saidYesAt), or, for one from before that column, the
+    // old Said yes → Onboarding move.
+    prisma.courseInquiry.count({ where: { OR: [
+      { saidYesAt: { gte: easternMonthStart(now) } },
+      { saidYesAt: null, events: { some: { fromStatus: LEAD_STATUS, toStatus: 'in_review', createdAt: { gte: easternMonthStart(now) } } } },
+    ] } }),
     prisma.courseInquiry.findMany({
       where: { status: 'rejected', closedReason: NOT_NOW_REASON },
       select: { id: true, courseName: true, city: true, state: true, nextFollowUpAt: true },
@@ -584,7 +603,7 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
     const given = String(body.email ?? '').trim().toLowerCase();
     if (given && !EMAIL_RE.test(given)) return fail(400, 'That email doesn’t look right.');
     const dm = await prisma.courseContact.findFirst({ where: { inquiryId: call.inquiryId, email: { not: '' } }, select: { id: true } });
-    if (!given && !inq?.email && !dm) return fail(400, 'Add their email first — Onboarding emails them the setup sheet.', { code: 'email_needed' });
+    if (!given && !inq?.email && !dm) return fail(400, 'Add their email first — the setup link is emailed to them.', { code: 'email_needed' });
   }
   // Under the same row lock as saveCallNotes, re-reading the answers, so a note autosaved a moment ago is kept.
   const count = await prisma.$transaction(async tx => {
@@ -608,6 +627,9 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
   if (result === 'said_yes' && status === LEAD_STATUS) {
     const r = await saidYes(call.inquiryId, adminName, body.email);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };
+  } else if (result === 'said_yes') {
+    // One page per course (Cam 2026-12-04): the moment they said yes, for an inquiry already past outreach.
+    await stampSaidYes(call.inquiryId);
   } else if (result === 'not_now') {
     const r = await notNow(call.inquiryId, adminName, recheckRaw);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };

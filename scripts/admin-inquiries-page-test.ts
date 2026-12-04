@@ -12,12 +12,20 @@ const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const p = jo
 const opens = walk('src/app/admin').filter(f => /setRefundTarget\(\s*(?!null)[a-zA-Z]/.test(read(f)));
 check('no admin page opens the refund dialog', opens.length === 0, opens.join(', '));
 
-// One address, two pages: a course in outreach gets the outreach page; any other inquiry (or one the outreach route
-// doesn't know) keeps the full record that Onboarding, Golf courses, Messages and the emails link to.
+// One address, one page per course (Cam 2026-12-04): every course of the new setup is worked on CoursePath; an inquiry
+// whose course was built the old way (or one this route doesn't know) keeps the full record.
 const pick = read('src/app/admin/inquiries/[id]/page.tsx');
-check('/admin/inquiries/[id] shows the record for an inquiry not in outreach, or a 404 there',
-  /r\.ok && !r\.data\.inOutreach\) \|\| \(!r\.ok && r\.status === 404\)\)\) return <InquiryRecord \/>/.test(pick));
-check('…and the outreach page otherwise', /<OutreachCourse course=\{r\.data\}/.test(pick));
+check('/admin/inquiries/[id] keeps the record for a course built the old way, or a 404 there',
+  /r\.ok && r\.data\.era === 'old'\) \|\| \(!r\.ok && r\.status === 404\)\)\) return <InquiryRecord \/>/.test(pick));
+check('…and the one page otherwise', /<CoursePath key=\{id\} inquiryId=\{id\}/.test(pick));
+const path = read('src/app/admin/inquiries/[id]/CoursePath.tsx');
+check('the one page: stages, brief, the stage’s work, notes, timeline; the outreach panel embedded for a course in outreach', path.includes('stageStates(path.stage)') && path.includes('<Brief path={path}') && path.includes('<CallGuide key={nextCall.id}') && path.includes('<EmailComposer key={path.followUp.callId}') && path.includes('<SetupSection courseId={path.course.id}') && path.includes('<Notes path={path}') && path.includes('<Timeline items={timeline}') && path.includes('<OutreachCourse course={oc} reload={load} embedded'));
+check('the call page and the onboarding course page only lead to it', read('src/app/admin/inquiries/calls/[id]/page.tsx').includes('router.replace(`/admin/inquiries/${encodeURIComponent(res.data.inquiryId)}`)') && read('src/app/admin/onboarding/[courseId]/page.tsx').includes('router.replace(`/admin/inquiries/${encodeURIComponent(r.data.id)}`)'));
+check('what to do now comes first: the guide while a call is on, else Create, then the follow-up', /\{callOn && guide\}\s*\{create\}\s*\{email\}\s*\{!callOn && guide\}/.test(path) && path.includes('P.say.followUpThenCall(') && path.includes('setupLoaded?.setup.setup.readyAt ? P.say.ready : P.say.setup'));
+check('a course in outreach keeps its outreach actions and They said yes at every stage before yes', path.includes('{open && path.inOutreach && oc && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} onOpenCall={toGuide} />}') && path.includes('{open && preYes && <YesAndCreate path={path} saidYes={false} onDone={done} />}'));
+check('the brief draws no empty footer for a login that cannot edit and has nothing missing', path.includes('foot={missing.length > 0 || (canWrite && onEdit) ? <>'));
+const list = read('src/app/admin/inquiries/page.tsx');
+check('Inquiries lists the courses that came to us too, and a call row opens its course', list.includes("api<{ rows: OpenRow[] }>('/api/admin/course-path?list=open')") && !list.includes('/admin/inquiries/calls/') && (list.match(/href=\{`\/admin\/inquiries\/\$\{k\.inquiryId\}`\}/g) ?? []).length === 2);
 
 // The old board keeps its own address, and the record's Back returns to it.
 check('the old board writes /admin/inquiries/all into the address bar', read('src/app/admin/inquiries/all/page.tsx').includes("replaceState(null, '', '/admin/inquiries/all'"));
@@ -25,7 +33,7 @@ check("the record's Back goes to the old board when it came from there", read('s
 check('Overview "Waiting to onboard" opens Onboarding', /<Link href="\/admin\/onboarding" className=\{`\$\{g\.glass\} \$\{g\.kpi\}`\}>\s*<span className=\{g\.kpiL\}>Waiting to onboard/.test(read('src/app/admin/page.tsx')));
 
 // Call notes are never dropped: leaving the page sends what's waiting, one save runs at a time.
-const call = read('src/app/admin/inquiries/calls/[id]/page.tsx');
+const call = read('src/app/admin/inquiries/[id]/PathWork.tsx'); // the call guide, on the course's page
 check('call notes are sent on leaving the page (pagehide, keepalive)', call.includes("addEventListener('pagehide', leave)") && call.includes('keepalive: true'));
 check('…and when the page unmounts', /return \(\) => \{ window\.removeEventListener\('pagehide', leave\); leave\(\); \}/.test(call));
 check('…one save at a time, "Saved" only when nothing is waiting', call.includes('if (running.current || !pending()) return;') && call.includes("if (pending()) { flush(); return; }"));

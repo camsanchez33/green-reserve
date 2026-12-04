@@ -80,6 +80,9 @@ export function buildInquiryQueueRows(inquiries: QueueInquiry[], now: Date = new
         doThis = 'Sheet’s back — review their answers and build the course.';
       } else if (signal.reason.startsWith('New question')) {
         doThis = 'Reply to their question from the inquiry.';
+      } else if ((inq.status === 'pending' || inq.status === 'in_review') && inq.newSetup) {
+        // One page per course (Cam 2026-12-04): no details sheet in the new setup.
+        doThis = 'Open the course’s page: book a call, send the follow-up, or create the course once they say yes.';
       } else if (inq.status === 'pending' || inq.status === 'in_review') {
         doThis = 'Review the inquiry and either request their details sheet or reject it.';
       }
