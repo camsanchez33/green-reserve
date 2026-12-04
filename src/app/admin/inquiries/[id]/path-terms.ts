@@ -1,6 +1,7 @@
 // One page per course (Cam 2026-12-04): the sentences behind the page's labels (DENSE: wording that changes with the
 // course's stage, the notes under an action and the words of each refusal live here, not on the page). Pure.
 import type { PathStage } from '@/lib/course-path';
+import { ADMIN_EMAIL } from '@/lib/contact';
 
 export const P = {
   notFound: 'That course is not on the list any more, or your login can’t open it.',
@@ -37,8 +38,8 @@ export const P = {
   calcomCopied: 'Copied. A booking made with it lands on this page.',
   booked: (emailed: boolean | null, why: string | null) => (emailed === false ? `Call booked, but the confirmation didn’t send (${why ?? 'unknown error'}).` : emailed ? 'Call booked. Confirmation sent.' : 'Call booked.'),
   // The email
-  emailLead: 'Drafted from the call notes. Edit it, then send. It goes from admin@greenreserve.app with your name under it.',
-  messageLead: 'A plain email from admin@greenreserve.app with your name under it.',
+  emailLead: `Drafted from the call notes. Edit it, then send. It goes from ${ADMIN_EMAIL} with your name under it.`,
+  messageLead: `A plain email from ${ADMIN_EMAIL} with your name under it.`,
   emailNoAddress: 'No email address on this course. Add one in the brief first.',
   emailOutreach: 'This course is still in outreach. Outreach emails go from Gmail and are logged here as sent.',
   emailSent: (to: string) => `Sent to ${to}.`,
