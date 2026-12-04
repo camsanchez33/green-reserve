@@ -11,6 +11,7 @@ import glass from './admin-glass.module.css';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
 import { isApprovedOwnerDevice } from '@/lib/owner-session';
+import OpenSplash from '@/components/OpenSplash';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
 // its .admin-look mapping are gone). UI-STYLE (Cam 2026-11-26): neutral Apple-style glass on a flat page, no ribbons.
@@ -58,6 +59,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AdminSessionProvider session={session} unavailable={unavailable} signedOutHref={signedOutHref}>
       {/* staff-look is display:contents (a hook only), so the glass shell is its own box inside it. */}
       <div className={STAFF_LOOK_CLASS}>
+      {/* OPEN-SMOOTH: the same opening splash as the dashboard; never on the sign-in pages, nor on the way to them. */}
+      <OpenSplash area="admin" off={!session && !unavailable} />
       <div className={glass.shell} data-theme={ADMIN_THEME} data-admin-shell="">
         {children}
         {/* AW-1c: only the owner is ever asked to confirm a risky action. */}

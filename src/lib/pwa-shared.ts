@@ -21,5 +21,6 @@ export const PWA_APPS = {
   adminOwner: { manifest: '/admin-owner.webmanifest', title: 'GreenReserve Admin' },
 } as const;
 
-/** theme-color per dashboard look (the page colour of each look in globals.css) and for the admin glass. */
-export const PWA_THEME_COLOR = { dark: '#1D1E1D', light: '#E9EAE6', admin: '#0C1C17' } as const;
+/** theme-color per dashboard look (the page colour of each look in globals.css) and for the admin, which is charcoal
+ *  like the dashboard (UI-KIT-4) and opens on the same launch screen (OPEN-SMOOTH, SPLASH_BG in open-splash-art.ts). */
+export const PWA_THEME_COLOR = { dark: '#1D1E1D', light: '#E9EAE6', admin: '#1D1E1D' } as const;
