@@ -30,7 +30,8 @@ export interface AdminSessionView {
 }
 
 /** Pages that must render with NO session — they are how you get one. */
-const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password'];
+// /admin/cam: the owner's sign-in (OWNER-DOOR-IN-APP, Cam 2026-12-04), inside the app's scope so the installed app can use it.
+const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password', '/admin/cam'];
 export function isAdminAuthPath(pathname: string | null): boolean {
   return !!pathname && AUTH_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'));
 }

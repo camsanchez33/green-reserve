@@ -16,7 +16,7 @@ export default function OwnerSignOutEverywhere() {
     try {
       const r = await fetch('/api/admin/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ everywhere: true }) });
       if (!r.ok) { setError('Couldn’t sign out everywhere — try again.'); return; }
-      window.location.assign('/cam');
+      window.location.assign('/admin/cam');
     } catch { setError('Network error — nothing changed. Try again.'); }
     finally { setBusy(false); }
   }

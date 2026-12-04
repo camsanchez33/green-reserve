@@ -38,11 +38,11 @@ check('owner security only for the owner', /\{isOwner && \(/.test(page) && /<Own
 check('employee "Request a change" hidden until the contact page exists', /EMPLOYEE_CONTACT_HREF: string \| null = null/.test(page) && /!isOwner && EMPLOYEE_CONTACT_HREF/.test(page));
 check('passkeys: step-up fetch, options → add, delete', /stepUpFetch\('\/api\/admin\/passkeys'/.test(keys) && /action: 'options'/.test(keys) && /action: 'add'/.test(keys) && /call\('DELETE', \{ id: k\.id \}\)/.test(keys));
 check('passkeys: plus disabled until the app is set up', /disabled=\{!appSetUp/.test(keys) && /'Waiting for your device…'|>Waiting for your device…</.test(keys));
-check('devices: step-up fetch, removing this device signs out to /cam', /stepUpFetch\('\/api\/admin\/owner-devices'/.test(devs) && /signedOut\) \{ window\.location\.assign\('\/cam'\)/.test(devs));
+check('devices: step-up fetch, removing this device signs out to /cam', /stepUpFetch\('\/api\/admin\/owner-devices'/.test(devs) && /signedOut\) \{ window\.location\.assign\('\/admin\/cam'\)/.test(devs));
 check('removes confirm first', /if \(!await ask\(/.test(keys) && /if \(!await ask\(/.test(devs) && /if \(!await ask\(/.test(soe));
 check('two-factor: start, confirm, regenerate on the same route', /'\/api\/admin\/two-factor'/.test(tf) && /action: 'start'/.test(tf) && /action: 'confirm', enrolToken: setup\.enrolToken, code/.test(tf) && /action: 'regenerate' \}/.test(tf)); // audit 2026-11-24 M6: the Confirm-it's-you dialog asks for the factor, not a code box
 check('two-factor: links read as approved', /'Move to a new phone'/.test(tf) && /'Set up'/.test(tf) && />Make new codes</.test(tf) && /Copy all/.test(tf) && />I saved them</.test(tf));
-check('sign out everywhere: same call', /'\/api\/admin\/logout'/.test(soe) && /everywhere: true/.test(soe) && /assign\('\/cam'\)/.test(soe));
+check('sign out everywhere: same call', /'\/api\/admin\/logout'/.test(soe) && /everywhere: true/.test(soe) && /assign\('\/admin\/cam'\)/.test(soe));
 check('no browser confirm() left', ![keys, devs, soe].some(f => /[^.\w]confirm\(/.test(f)));
 
 const conf = read('src/components/admin/ProfileCard.tsx');

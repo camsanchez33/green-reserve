@@ -76,7 +76,7 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
 
   return (
     <ProfileCard title="Two-factor" labelId="pf-2fa" wide lead="The app replaces the emailed code, so holding the inbox isn’t enough.">
-      {!mfaSession && <p className={s.clr}><a href="/cam" className={s.lnk}>Sign in again</a> to manage this.</p>}
+      {!mfaSession && <p className={s.clr}><a href="/admin/cam" className={s.lnk}>Sign in again</a> to manage this.</p>}
       {mfaSession && loadError && <Msg ok={false}>{loadError} <button type="button" onClick={load} className={s.lnk}>Retry</button></Msg>}
       {mfaSession && !loadError && !status && <p className={s.clr}>Loading…</p>}
 
