@@ -262,7 +262,7 @@ export async function saidYes(inquiryId: string, adminName: string, givenEmail?:
   })() : {};
   // The move and its event are one write: Restore and "said yes this month" both read the event.
   const moved = await prisma.$transaction(async tx => {
-    const m = await tx.courseInquiry.updateMany({ where: { id: inquiryId, status: LEAD_STATUS }, data: { status: 'in_review', email, snoozeUntil: null, ...person } });
+    const m = await tx.courseInquiry.updateMany({ where: { id: inquiryId, status: LEAD_STATUS }, data: { status: 'in_review', email, snoozeUntil: null, saidYesAt: new Date(), ...person } });
     if (m.count) await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: LEAD_STATUS, toStatus: 'in_review', trigger: 'admin', actorName: `Said yes → Onboarding — by ${adminName}` } });
     return m;
   });
@@ -608,6 +608,9 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
   if (result === 'said_yes' && status === LEAD_STATUS) {
     const r = await saidYes(call.inquiryId, adminName, body.email);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };
+  } else if (result === 'said_yes') {
+    // One page per course (Cam 2026-12-04): the moment they said yes, for an inquiry already past outreach.
+    await prisma.courseInquiry.updateMany({ where: { id: call.inquiryId, saidYesAt: null }, data: { saidYesAt: new Date() } });
   } else if (result === 'not_now') {
     const r = await notNow(call.inquiryId, adminName, recheckRaw);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };

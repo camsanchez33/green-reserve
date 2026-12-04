@@ -39,6 +39,7 @@ export const KEPT_TABLES = [
   // KEEP-OUTREACH: the outreach pipeline. Every table that points at CourseInquiry belongs here
   // (scripts/data-reset-db-test.ts checks it). A course check-in call goes with its course (wipeAll).
   'CourseInquiry', 'Call', 'InquiryStatusEvent', 'OutreachTouch', 'ChangeRequest', 'CourseContact',
+  'PipelineNote', 'PipelineEmail',
 ] as const;
 
 /** Everything courses, golfers and the pipeline made — cleared by the launch wipe. */

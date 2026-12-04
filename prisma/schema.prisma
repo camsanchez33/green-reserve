@@ -1134,9 +1134,47 @@ model CourseInquiry {
   longitude            Float?
   /// Public listing it was found from, e.g. "osm:way/123" — the add-course duplicate check reads it.
   osmRef               String?
+  /// One page per course (Cam 2026-12-04): the moment the course said yes (a call logged Said yes, or the page's
+  /// own button). Null on rows from before it; the page then reads the calls and the built course instead.
+  saidYesAt            DateTime?
+  pipelineNotes        PipelineNote[]
+  pipelineEmails       PipelineEmail[]
 
   // MP-3: the orphan sweep and every lifecycle pairing filter on this.
   @@index([builtCourseId])
+}
+
+/// One page per course (Cam 2026-12-04): the ONE notes list for a course from first call to live. Dated entries,
+/// newest first, written on the course's page. The older CourseInquiry.adminNotes text is shown above them, unchanged.
+model PipelineNote {
+  id         String        @id @default(cuid())
+  inquiryId  String
+  inquiry    CourseInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  body       String
+  authorId   String?
+  authorName String        @default("")
+  createdAt  DateTime      @default(now())
+
+  @@index([inquiryId, createdAt])
+}
+
+/// One page per course (Cam 2026-12-04): an email admin wrote to a course from its page and sent — the after-call
+/// follow-up (callId set) or a plain message. Kept with its words so the page's timeline can show what was said.
+/// Sent through getResend() only; a row is written after the send succeeds.
+model PipelineEmail {
+  id         String        @id @default(cuid())
+  inquiryId  String
+  inquiry    CourseInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  /// The call this follows up (no relation: a call can be moved or removed without losing what was sent).
+  callId     String?
+  toEmail    String
+  subject    String
+  body       String
+  sentById   String?
+  sentByName String        @default("")
+  createdAt  DateTime      @default(now())
+
+  @@index([inquiryId, createdAt])
 }
 
 /// IC-1: one calls table for the whole relationship — discovery calls while it
