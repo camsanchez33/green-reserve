@@ -1,0 +1,51 @@
+// One page per course (Cam 2026-12-04): the pure rules in lib/course-path — the stage a course is at, the brief's
+// missing basics and the after-call email draft. No database.
+//   npx tsx scripts/course-path-test.ts
+import { pathStage, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX } from '../src/lib/course-path';
+
+let failed = 0;
+const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || info === undefined ? '' : `  ${JSON.stringify(info)}`}`); if (!ok) failed++; };
+
+// ── Stage ──
+check('six stages, in order', PATH_STAGES.map(s => s.label).join(' · ') === 'Lead · Call · Follow-up · Said yes · Setup · Live');
+check('nothing on record → lead', pathStage({ saidYes: false, calls: [], course: null }) === 'lead');
+check('a call on the calendar → call', pathStage({ saidYes: false, calls: [{ outcome: 'scheduled' }], course: null }) === 'call');
+check('a call logged, nothing booked → follow-up', pathStage({ saidYes: false, calls: [{ outcome: 'talked', result: 'follow_up' }], course: null }) === 'followup');
+check('no answer is a logged call too', pathStage({ saidYes: false, calls: [{ outcome: 'no_answer', result: 'no_answer' }], course: null }) === 'followup');
+check('a logged call and the next one booked → call', pathStage({ saidYes: false, calls: [{ outcome: 'talked', result: 'follow_up' }, { outcome: 'scheduled' }], course: null }) === 'call');
+check('a cancelled call alone is still a lead', pathStage({ saidYes: false, calls: [{ outcome: 'cancelled' }], course: null }) === 'lead');
+check('said yes (the stamp) → yes, even with a call booked', pathStage({ saidYes: true, calls: [{ outcome: 'scheduled' }], course: null }) === 'yes');
+check('said yes (a call logged Said yes, no stamp) → yes', pathStage({ saidYes: false, calls: [{ outcome: 'talked', result: 'said_yes' }], course: null }) === 'yes');
+check('a course in setup → setup', pathStage({ saidYes: true, calls: [], course: { hasSetup: true, live: false } }) === 'setup');
+check('a live course → live', pathStage({ saidYes: false, calls: [], course: { hasSetup: true, live: true } }) === 'live');
+const st = stageStates('followup');
+check('the strip: earlier stages done, this one now, later ones to come', st.map(s => s.state).join(',') === 'done,done,now,todo,todo,todo');
+check('live: every stage done', stageStates('live').every(s => s.state === 'done'));
+
+// ── Brief ──
+check('a demo booking is missing its basics', missingBasics({ city: '', state: '', holes: null, website: '', greenFeeRange: '', currentBookingMethod: '' }).join(',') === 'Town,State,Holes,Website,Public rates,How they take bookings today');
+check('a full brief is missing nothing', missingBasics({ city: 'Sanford', state: 'NC', holes: 18, website: 'x.example', greenFeeRange: '$38', currentBookingMethod: 'Phone only' }).length === 0);
+
+// ── The after-call email ──
+const base = { contactName: 'Glenn Mabry', courseName: 'Tall Pines Golf Club', covered: [{ topic: 'Green fees', note: '$38 weekdays,\n$46 weekends' }, { topic: 'Booking method today', note: 'Phone only' }], nextStep: 'Send the fee one-pager.', followUpAt: '2026-12-08T17:00:00Z', nextCall: null, saidYes: false, courseMade: false, linkDays: 7 };
+const d1 = draftFollowUp({ ...base, result: 'follow_up' });
+check('draft: greets by first name and lists what was covered, one line each', d1.body.startsWith('Hi Glenn,\n\nThanks for the time on our call.') && d1.body.includes('- Green fees: $38 weekdays, $46 weekends\n- Booking method today: Phone only'), d1.body);
+check('draft: no call booked → the follow-up day and the next step', d1.body.includes('I’ll follow up on Tue, Dec 8. Before then: Send the fee one-pager.') && d1.subject === 'Tall Pines Golf Club: what we covered and what’s next', d1);
+const d2 = draftFollowUp({ ...base, result: 'follow_up', nextCall: { scheduledAt: '2026-12-08T20:00:00Z', direction: 'we_call' } });
+check('draft: the next call’s time, in Eastern, replaces the follow-up day', d2.body.includes('Our next call is Tue, Dec 8 at 3:00 PM ET. I’ll call you.') && !d2.body.includes('I’ll follow up on'), d2.body);
+const d3 = draftFollowUp({ ...base, result: 'said_yes', saidYes: true, courseMade: true, nextStep: null, followUpAt: null });
+check('draft: said yes with the course made → names the setup-link email, never a link', d3.body.includes('Your setup link is in a separate email from GreenReserve, titled “Set up Tall Pines Golf Club on GreenReserve”. It works for 7 days') && !/https?:\/\//.test(d3.body), d3.body);
+const d4 = draftFollowUp({ ...base, result: 'said_yes', saidYes: true, courseMade: false, nextStep: null, followUpAt: null });
+check('draft: said yes, no course yet → the link comes next', d4.body.includes('Next I’ll send your setup link.'));
+const d5 = draftFollowUp({ ...base, result: 'no_answer', covered: [] });
+check('draft: no answer → a short sorry with the day to try again', d5.subject === 'Tall Pines Golf Club: sorry I missed you' && d5.body.includes('I’ll try you again on Tue, Dec 8.'), d5);
+const d6 = draftFollowUp({ ...base, result: 'follow_up', covered: [], nextStep: null, followUpAt: null });
+check('draft: nothing noted and nothing next → still a sendable note, no empty list', !d6.body.includes('Here is what we covered') && d6.subject === 'Tall Pines Golf Club: what we covered');
+check('draft: no price or policy words of ours, and no sign-off (the email adds it)', ![d1, d2, d3, d4, d5, d6].some(d => /\$1\.50|cancellation fee|GreenReserve ·/.test(d.body)));
+check('send: a subject and a body are both needed', 'error' in validateEmail({ subject: '', body: 'x' }) && 'error' in validateEmail({ subject: 'x', body: '  ' }));
+check('send: an over-long body is refused', 'error' in validateEmail({ subject: 'x', body: 'y'.repeat(EMAIL_BODY_MAX + 1) }));
+const ok = validateEmail({ subject: '  Hello   there ', body: 'a\r\nb ' });
+check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.subject === 'Hello there' && ok.body === 'a\nb');
+
+console.log(failed ? `\n${failed} FAILED` : '\nall passed');
+process.exit(failed ? 1 : 0);
