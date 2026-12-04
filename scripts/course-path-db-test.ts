@@ -150,6 +150,15 @@ async function main() {
     check('…and the follow-up draft says the link comes next', !!after.followUp && after.followUp.body.includes('Next I’ll send your setup link.'));
   }
 
+  // ── A lead nobody answered: no follow-up is offered, because the page may not email it yet ──
+  const lead3 = await addCourse({ facts: { courseName: `${TAG} No Answer`, city: 'Rye', state: 'NY' }, contact: { name: 'Sam Reed', role: 'Owner', email: `${TAG}+sam@t.local` } }, ADMIN.name);
+  if (!lead3.ok) throw new Error('cannot add the third lead');
+  const b3 = await scheduleCall(lead3.id, { scheduledAt: new Date(Date.now() - 60_000).toISOString() }, ADMIN.name);
+  if (!b3.ok) throw new Error('cannot book the third lead’s call');
+  const l3 = await logOutreachCall(b3.callId, { result: 'no_answer' }, ADMIN.name);
+  const na = (await coursePath({ inquiryId: lead3.id }, full))!;
+  check('outreach: after a call nobody answered there is no follow-up draft (the send would be refused)', l3.ok && na.stage === 'followup' && na.inOutreach && na.followUp === null, na.followUp);
+
   // ── A course in outreach keeps Said yes after its first logged call (it stays a lead until it says yes) ──
   const lead2 = await addCourse({ facts: { courseName: `${TAG} Quarry Hill`, city: 'Ossining', state: 'NY' }, contact: { name: 'Dana Voss', role: 'Owner' } }, ADMIN.name);
   if (!lead2.ok) throw new Error('cannot add the second lead');

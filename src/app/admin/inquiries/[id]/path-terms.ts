@@ -14,6 +14,7 @@ export const P = {
     callLate: (when: string) => `The call was ${when} and isn’t logged yet.`,
     followUpToSend: 'Call logged. Read the follow-up below, edit it and send it.',
     followUpThenCall: (when: string) => `Call logged. Read the follow-up below and send it. Next call ${when}.`,
+    followUpNone: 'Call logged. Book the next call, or mark that they said yes.',
     followUpSent: 'Follow-up sent. Book the next call, or mark that they said yes.',
     yes: 'They said yes. Create the course and send the setup link.',
     setup: 'In setup. The steps are below.',

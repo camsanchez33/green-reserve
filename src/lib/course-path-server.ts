@@ -116,7 +116,10 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
   const contactName = inq.firstName || inq.contactName || inq.contacts[0]?.name || '';
 
   // The follow-up waiting to be sent: the latest logged call with no email after it. Drafted from the call.
-  const followUp = full && lastLogged && !lastLogged.followUpSent && !closed ? {
+  // Not for a course still in outreach that has not talked to us (a call nobody answered): sendPathEmail refuses
+  // that one, so no draft is offered. Its next outreach email is logged from the outreach panel.
+  const mayEmail = inq.status !== LEAD_STATUS || inq.calls.some(c => c.outcome === 'talked');
+  const followUp = full && lastLogged && !lastLogged.followUpSent && !closed && mayEmail ? {
     callId: lastLogged.id, to: inq.email,
     ...draftFollowUp({
       contactName, courseName: inq.courseName, result: lastLogged.result,

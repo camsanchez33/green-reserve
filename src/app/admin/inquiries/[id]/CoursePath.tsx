@@ -154,7 +154,7 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
     : path.stage === 'lead' ? P.say.lead(path.inOutreach, path.brief?.missing.length ?? 0)
     : path.stage === 'call' && nextCall && !nextCall.due && !late && path.followUp ? P.say.followUpThenCall(fmtWhen(nextCall.scheduledAt))
     : path.stage === 'call' && nextCall ? (late ? P.say.callLate(fmtWhen(nextCall.scheduledAt)) : nextCall.due ? P.say.callNow : P.say.callSoon(fmtWhen(nextCall.scheduledAt)))
-    : path.stage === 'followup' ? (path.followUp ? P.say.followUpToSend : P.say.followUpSent)
+    : path.stage === 'followup' ? (path.followUp ? P.say.followUpToSend : path.calls.find(c => !c.upcoming && c.outcome !== 'cancelled')?.followUpSent ? P.say.followUpSent : P.say.followUpNone)
     : path.stage === 'yes' ? P.say.yes
     : path.stage === 'setup' ? (setupLoaded?.setup.setup.readyAt ? P.say.ready : P.say.setup) : P.say.live;
   const tone = path.closed ? 'warn' : path.stage === 'live' || (path.stage === 'setup' && setupLoaded?.setup.setup.readyAt) ? 'ok' : (path.stage === 'call' && nextCall?.due) || path.stage === 'yes' || path.followUp ? 'warn' : 'neutral';
