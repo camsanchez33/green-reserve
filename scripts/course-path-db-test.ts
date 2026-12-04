@@ -160,6 +160,24 @@ async function main() {
     check('…and the follow-up draft says the link comes next', !!after.followUp && after.followUp.body.includes('Next I’ll send your setup link.'));
   }
 
+  // ── Closing undoes a yes: a restored inquiry starts over instead of opening at Said yes ──
+  const back = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Rae Close', email: `${TAG}+rae@t.local`, courseName: `${TAG} Closed Once`, city: 'Apex', state: 'NC', status: 'in_review' } });
+  await markSaidYes(back.id, ADMIN.name);
+  check('closed-then-restored: it said yes first', (await coursePath({ inquiryId: back.id }, full))!.stage === 'yes');
+  const move = async (from: string, to: string, by: string) => { await prisma.courseInquiry.update({ where: { id: back.id }, data: { status: to } }); await prisma.inquiryStatusEvent.create({ data: { inquiryId: back.id, fromStatus: from, toStatus: to, trigger: 'admin', actorName: by } }); };
+  await new Promise(r => setTimeout(r, 15));
+  await move('in_review', 'rejected', 'Test Admin — Not a fit');
+  let cb = (await coursePath({ inquiryId: back.id }, full))!;
+  check('closed: the yes no longer counts', !!cb.closed && cb.stage !== 'yes' && cb.saidYesAt === null, { stage: cb.stage, at: cb.saidYesAt });
+  await new Promise(r => setTimeout(r, 15));
+  await move('rejected', 'in_review', 'Restored by Test Admin');
+  cb = (await coursePath({ inquiryId: back.id }, full))!;
+  check('restored: it does not open at Said yes', !cb.closed && cb.stage === 'lead' && cb.saidYesAt === null && (await openInquiries(full)).find(r => r.id === back.id)?.stage === 'lead', { stage: cb.stage, at: cb.saidYesAt });
+  await new Promise(r => setTimeout(r, 15));
+  const yesAgain = await markSaidYes(back.id, ADMIN.name);
+  cb = (await coursePath({ inquiryId: back.id }, full))!;
+  check('restored: saying yes again stamps a new moment', yesAgain.ok && cb.stage === 'yes' && !!cb.saidYesAt && (await openInquiries(full)).find(r => r.id === back.id)?.stage === 'yes', { stage: cb.stage, at: cb.saidYesAt });
+
   // ── A lead nobody answered: no follow-up is offered, because the page may not email it yet ──
   const lead3 = await addCourse({ facts: { courseName: `${TAG} No Answer`, city: 'Rye', state: 'NY' }, contact: { name: 'Sam Reed', role: 'Owner', email: `${TAG}+sam@t.local` } }, ADMIN.name);
   if (!lead3.ok) throw new Error('cannot add the third lead');

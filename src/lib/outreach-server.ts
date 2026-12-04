@@ -245,6 +245,19 @@ export async function updateFacts(inquiryId: string, input: Record<string, unkno
 
 // ─── Said yes / Not now ──────────────────────────────────────────────────────
 
+/** When the inquiry was last closed (rejected, archived or Not now), from its status events. null = never. */
+export async function lastClosedAt(inquiryId: string): Promise<Date | null> {
+  const e = await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId, toStatus: { in: ['rejected', 'archived'] }, NOT: { fromStatus: { in: ['rejected', 'archived'] } } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+  return e?.createdAt ?? null;
+}
+
+/** Stamp the Said yes moment, once per time the inquiry is open: a stamp from before it was last closed is replaced
+ *  (closing undoes a yes; lib/course-path saidYesMoment). */
+export async function stampSaidYes(inquiryId: string): Promise<void> {
+  const closedAt = await lastClosedAt(inquiryId);
+  await prisma.courseInquiry.updateMany({ where: { id: inquiryId, OR: [{ saidYesAt: null }, ...(closedAt ? [{ saidYesAt: { lte: closedAt } }] : [])] }, data: { saidYesAt: new Date() } });
+}
+
 /** Hands the course to Onboarding: lead → in_review (the existing Move to Talking). Needs an email. */
 export async function saidYes(inquiryId: string, adminName: string, givenEmail?: unknown) {
   const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true, email: true } });
@@ -616,7 +629,7 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };
   } else if (result === 'said_yes') {
     // One page per course (Cam 2026-12-04): the moment they said yes, for an inquiry already past outreach.
-    await prisma.courseInquiry.updateMany({ where: { id: call.inquiryId, saidYesAt: null }, data: { saidYesAt: new Date() } });
+    await stampSaidYes(call.inquiryId);
   } else if (result === 'not_now') {
     const r = await notNow(call.inquiryId, adminName, recheckRaw);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };

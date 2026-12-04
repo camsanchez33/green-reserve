@@ -11,7 +11,8 @@
 //   setup     the course exists with its setup (CourseSetup) and is not live
 //   live      the course is live
 // "Said yes" is CourseInquiry.saidYesAt (a call logged Said yes, or the page's button); for rows from before that
-// column, a call whose result is said_yes, or the old Said yes → Onboarding move.
+// column, a call whose result is said_yes, or the old Said yes → Onboarding move. A yes from before the inquiry was
+// last closed does not count (saidYesMoment): a restored inquiry starts over.
 
 export const PATH_STAGES = [
   { key: 'lead', label: 'Lead' },
@@ -39,6 +40,16 @@ export function pathStage(i: StageInput): PathStage {
   if (i.calls.some(c => c.outcome === 'scheduled')) return 'call';
   if (i.calls.some(c => c.outcome === 'talked' || c.outcome === 'no_answer')) return 'followup';
   return 'lead';
+}
+
+/**
+ * The Said yes moment that still counts. Closing an inquiry (rejected, archived, Not now) undoes its yes, so one that
+ * is restored later starts over instead of opening at Said yes: only evidence from AFTER it was last closed counts.
+ * `evidence`: the stamped moment, the old Said yes event, a call logged Said yes. The earliest that counts wins.
+ */
+export function saidYesMoment(evidence: (Date | null | undefined)[], lastClosedAt: Date | null): Date | null {
+  const ok = evidence.filter((d): d is Date => !!d && (!lastClosedAt || d.getTime() > lastClosedAt.getTime()));
+  return ok.length ? new Date(Math.min(...ok.map(d => d.getTime()))) : null;
 }
 
 /** Where each stage sits against the current one: done, now, or still to come. */

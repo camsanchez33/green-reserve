@@ -20,11 +20,11 @@ import { AGENDA } from './inquiry-call';
 import { parseCallAnswers, summarize } from './call-answers';
 import { calcomUidOf, calcomManageLinks } from './calcom';
 import { CALL_RESULT_LABEL, NOT_NOW_REASON, EMAIL_RE, courseKind, townLabel, type CallResult } from './outreach';
-import { saidYes, type Fail, type Viewer } from './outreach-server';
+import { saidYes, stampSaidYes, lastClosedAt, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
 import {
-  pathStage, setupEra, plainFactsEdit, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
+  pathStage, setupEra, saidYesMoment, plainFactsEdit, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
   type PathStage, type TimelineItem,
 } from './course-path';
 
@@ -112,10 +112,11 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
   // The old setup: its course was built by us from their sheet, or its sheet is out or back with no course built yet.
   // That inquiry keeps the old record.
   const era = setupEra({ status: inq.status, course: course ? { hasSetup: !!course.setup } : null });
-  const yesEvent = inq.events.find(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT));
-  const yesCall = inq.calls.find(c => c.result === 'said_yes');
-  const saidYesAt = inq.saidYesAt ?? yesEvent?.createdAt ?? yesCall?.completedAt ?? null;
-  const stage = pathStage({ saidYes: !!saidYesAt, calls: inq.calls, course: course ? { hasSetup: !!course.setup, live: course.active } : null });
+  // A yes from before the inquiry was last closed does not count: a restored one starts over (saidYesMoment).
+  const closedAt = inq.events.find(e => e.fromStatus !== e.toStatus && CLOSED_STATUSES.includes(e.toStatus))?.createdAt ?? null;
+  const yesCalls = inq.calls.filter(c => c.result === 'said_yes');
+  const saidYesAt = saidYesMoment([inq.saidYesAt, ...inq.events.filter(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT)).map(e => e.createdAt), ...yesCalls.map(c => c.completedAt ?? c.scheduledAt)], closedAt);
+  const stage = pathStage({ saidYes: !!saidYesAt, calls: inq.calls.map(c => ({ outcome: c.outcome, result: c.result === 'said_yes' && !saidYesAt ? null : c.result })), course: course ? { hasSetup: !!course.setup, live: course.active } : null });
   const closed = CLOSED_STATUSES.includes(inq.status) ? { reason: inq.closedReason === NOT_NOW_REASON ? NOT_NOW_REASON : (STATUS_LABEL[inq.status] ?? inq.status), recheckAt: iso(inq.snoozeUntil) } : null;
 
   const emailed = new Set(inq.pipelineEmails.map(e => e.callId).filter(Boolean));
@@ -203,12 +204,14 @@ export async function openInquiries(viewer: Viewer, now: Date = new Date()) {
     select: {
       id: true, courseName: true, city: true, state: true, source: true, createdAt: true, saidYesAt: true, contactName: true, nextFollowUpAt: true,
       calls: { where: { kind: 'discovery' }, select: { outcome: true, result: true, scheduledAt: true, completedAt: true } },
-      events: { where: { actorName: { startsWith: SAID_YES_EVENT } }, select: { createdAt: true }, take: 1 },
+      events: { where: { OR: [{ actorName: { startsWith: SAID_YES_EVENT } }, { toStatus: { in: CLOSED_STATUSES } }] }, select: { createdAt: true, fromStatus: true, toStatus: true, actorName: true } },
     },
   });
   const ORDER: PathStage[] = ['yes', 'followup', 'call', 'lead'];
   return rows.map(r => {
-    const stage = pathStage({ saidYes: !!r.saidYesAt || r.events.length > 0, calls: r.calls, course: null });
+    const closedAt = r.events.filter(e => e.fromStatus !== e.toStatus && CLOSED_STATUSES.includes(e.toStatus)).map(e => e.createdAt).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const yes = saidYesMoment([r.saidYesAt, ...r.events.filter(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT)).map(e => e.createdAt), ...r.calls.filter(c => c.result === 'said_yes').map(c => c.completedAt ?? c.scheduledAt)], closedAt);
+    const stage = pathStage({ saidYes: !!yes, calls: r.calls.map(c => ({ outcome: c.outcome, result: c.result === 'said_yes' && !yes ? null : c.result })), course: null });
     const next = r.calls.filter(c => c.outcome === 'scheduled').sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime())[0] ?? null;
     return {
       id: r.id, courseName: r.courseName || 'Unnamed course', town: townLabel(r.city, r.state), source: r.source, stage,
@@ -240,10 +243,14 @@ export async function markSaidYes(inquiryId: string, adminName: string, givenEma
   if (inq.status === LEAD_STATUS) {
     const r = await saidYes(inquiryId, adminName, givenEmail);
     if (!r.ok) return r;
-  } else if (!inq.saidYesAt) {
-    await logEvent(inquiryId, inq.status, `${SAID_YES_EVENT} — by ${adminName}`);
+    return { ok: true as const };
   }
-  await prisma.courseInquiry.updateMany({ where: { id: inquiryId, saidYesAt: null }, data: { saidYesAt: new Date() } });
+  // Once per time it is open: a yes stamped before the inquiry was last closed no longer counts, so it is said again.
+  const closedAt = await lastClosedAt(inquiryId);
+  if (!saidYesMoment([inq.saidYesAt], closedAt)) {
+    await logEvent(inquiryId, inq.status, `${SAID_YES_EVENT} — by ${adminName}`);
+    await stampSaidYes(inquiryId);
+  }
   return { ok: true as const };
 }
 

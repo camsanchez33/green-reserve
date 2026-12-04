@@ -1,7 +1,7 @@
 // One page per course (Cam 2026-12-04): the pure rules in lib/course-path — the stage a course is at, the brief's
 // missing basics and the after-call email draft. No database.
 //   npx tsx scripts/course-path-test.ts
-import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX, EMAIL_SUBJECT_MAX, plainFactsEdit, factLabels } from '../src/lib/course-path';
+import { pathStage, setupEra, saidYesMoment, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX, EMAIL_SUBJECT_MAX, plainFactsEdit, factLabels } from '../src/lib/course-path';
 import { subjectLine } from '../src/lib/email-layout';
 import { nextStep } from '../src/lib/inquiry-board';
 import { queueSignal } from '../src/lib/inquiry-status';
@@ -56,6 +56,12 @@ check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.s
 // ── An edit to the course's facts reads in plain words ──
 check('facts edit: field names become plain labels, once each', plainFactsEdit('Course facts edited (city, state, website, holes, currentBookingMethod, greenFeeRange)') === 'Course facts edited (Town, State, Website, Holes, How they take bookings today, Public rates)' && factLabels(['latitude', 'longitude']).join() === 'Location');
 check('facts edit: one already in plain words, and any other line, is left as it is', plainFactsEdit('Course facts edited (Town, Holes)') === 'Course facts edited (Town, Holes)' && plainFactsEdit('Call booked for Wed by Cam') === 'Call booked for Wed by Cam');
+
+// ── A yes from before the inquiry was last closed does not count ──
+const t0 = new Date('2026-11-01T12:00:00Z'), t1 = new Date('2026-11-10T12:00:00Z'), t2 = new Date('2026-11-20T12:00:00Z');
+check('said yes: never closed → the earliest evidence is the moment', saidYesMoment([t1, null, t0], null)?.getTime() === t0.getTime() && saidYesMoment([null, undefined], null) === null);
+check('said yes: closed after it → it no longer counts', saidYesMoment([t0], t1) === null && saidYesMoment([t1], t1) === null);
+check('said yes: said again after the close → the new moment counts, the old one does not', saidYesMoment([t0, t2], t1)?.getTime() === t2.getTime());
 
 // ── Which setup an inquiry belongs to ──
 check('era: a built course decides (with a setup → new, without → old), whatever the status', setupEra({ status: 'building', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'details_submitted', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'building', course: { hasSetup: false } }) === 'old');
