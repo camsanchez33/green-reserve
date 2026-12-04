@@ -7,6 +7,7 @@ import { PLATFORM_TZ } from '@/lib/admin-day';
 import { parseFinancePeriod, resolveFinancePeriod } from '@/lib/finance-period';
 import { milestones, joiningFunnel, averageFill, fillPct } from '@/lib/business-analytics';
 import { ACTIVE_STATUSES, queueSignal } from '@/lib/inquiry-status';
+import { withNewSetup } from '@/lib/new-setup';
 
 // ADMIN-REDO Business analytics (Cam 2026-11-12, ADMIN_REDO_SPEC "Business analytics: APPROVED"; decisions relayed
 // by Build 2026-11-12). Course-focused, nothing about who is golfing. Manager+ in Courses. Read-only; every figure is
@@ -192,7 +193,8 @@ export async function GET(req: NextRequest) {
     signedAt: i.builtCourseId ? signedBy.get(i.builtCourseId) ?? null : null,
   }));
   const funnel = joiningFunnel(marks, cur.start, cur.end);
-  const active = realInquiries.filter(i => (ACTIVE_STATUSES as string[]).includes(i.status));
+  // One page per course: a course of the new setup that its owner is setting up waits on them, not on us (lib/new-setup).
+  const active = await withNewSetup(realInquiries.filter(i => (ACTIVE_STATUSES as string[]).includes(i.status)));
   const waitingOnUs = active.filter(i => queueSignal(i, now).waitingOn === 'us').length;
 
   // ── Courses ──

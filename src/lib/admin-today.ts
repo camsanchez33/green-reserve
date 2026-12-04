@@ -6,6 +6,7 @@ import { cronHealth, lastStripeWebhook } from './cron-log';
 import { sumExpensesForPeriodCents } from './expenses';
 import { fetchStripeFeeWindow } from './platform-stripe';
 import { FUNNEL_SEGMENTS, ACTIVE_STATUSES, queueSignal, daysSince } from './inquiry-status';
+import { withNewSetup } from './new-setup';
 import { todayIn, addDaysStr } from './course-time';
 import type { ActionRow } from './admin-action-queue';
 import vercelConfig from '../../vercel.json';
@@ -89,19 +90,24 @@ export async function todayHealth(now: Date) {
 }
 
 export async function todayOnboarding(now: Date) {
-  const inquiries = await prisma.courseInquiry.findMany({
+  // One page per course: each inquiry knows whether it is of the new setup (lib/new-setup), so a course its owner is
+  // setting up is read as waiting on them.
+  const inquiries = await withNewSetup(await prisma.courseInquiry.findMany({
     where: { OR: [{ status: { in: ACTIVE_STATUSES } }, { status: 'live', wentLiveAt: { gte: startOfPlatformMonth(now) } }] },
     select: {
-      id: true, courseName: true, status: true, createdAt: true, snoozeUntil: true, nextFollowUpAt: true, callInviteSentAt: true,
+      id: true, courseName: true, status: true, createdAt: true, snoozeUntil: true, nextFollowUpAt: true, callInviteSentAt: true, builtCourseId: true,
       calls: { select: { scheduledAt: true, outcome: true }, where: { kind: 'discovery' } },
       events: { select: { fromStatus: true, toStatus: true, actorName: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
     },
-  });
+  }));
   const stages = FUNNEL_SEGMENTS.map(seg => {
     const here = inquiries.filter(i => (seg.statuses as readonly string[]).includes(i.status));
     const stuck = seg.key === 'live' ? [] : here
       .map(i => ({ i, s: queueSignal(i, now) }))
       .filter(({ i, s }) => s.waitingOn !== 'snoozed' && daysSince(s.enteredAt, now) >= STUCK_DAYS
+        // A course of the new setup that is in setup is its owner's to finish (its own reminders run, and Onboarding
+        // says when it is ready to go live): not a stall of ours.
+        && !(i.newSetup && i.status === 'building')
         // A discovery call on the books is progress, not a stall (the Inquiries queue reads it the same way).
         && !(i.calls ?? []).some(c => c.outcome === 'scheduled' && new Date(c.scheduledAt) > now))
       .map(({ i, s }) => ({ id: i.id, name: i.courseName, days: daysSince(s.enteredAt, now), waitingOn: s.waitingOn }))
