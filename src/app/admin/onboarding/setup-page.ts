@@ -80,7 +80,7 @@ export function statusLine(s: SetupV2Status, o: { owner: string | null; waiting:
   if (s.live) return { tone: 'ok', say: 'Live.', facts: o.liveAt ? `Went live ${day(o.liveAt)} · ${p.done} of ${p.total} steps done` : `${p.done} of ${p.total} steps done`, action: null };
   const facts = [p.next ? `Step ${p.next.n} of ${p.total}` : `${p.done} of ${p.total} done`, o.waiting ? `Waiting on ${o.waiting}` : null, `Day ${dayN} in setup`].filter(Boolean).join(' · ');
   // The owner asks (We're ready to go live); admin's Set live is the approval (Cam 2026-12-03).
-  if (s.setup.readyAt) return { tone: 'ok', say: `${who} says they’re ready to go live. Nothing is blocking.`, facts: facts.replace(/Waiting on [^·]+/, 'Waiting on you'), action: 'setlive' };
+  if (s.setup.readyAt) return { tone: 'ok', say: `${who} says they’re ready to go live. Nothing is blocking.`, facts: facts.replace(/Waiting on [^·]+?(?= ·|$)/, 'Waiting on you'), action: 'setlive' };
   if (p.canGoLive) return { tone: 'warn', say: `Nothing is blocking. Waiting on ${who === 'The owner' ? 'the owner' : who} to press We’re ready to go live.`, facts, action: null };
   if (noWayIn(s)) {
     const l = ownerLinks(s.links)[0];

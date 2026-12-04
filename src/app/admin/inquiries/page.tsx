@@ -5,6 +5,10 @@
 // Outreach (courses grouped by stage, one line each) and Calls (Cal.com bookings and calls set by hand, past ones
 // collapsed). A wordless filter icon, and a bare plus to add a course (managers and up; the routes enforce it).
 // Data: GET /api/admin/outreach and /api/admin/outreach/calls (Build's Inquiries data).
+// One page per course (Cam 2026-12-04): this is one of the two lists that open a course's page (Onboarding is the
+// other). It also lists, first, the courses that came to us (wrote in, booked a demo) or said yes and have no course
+// yet, by stage (GET /api/admin/course-path?list=open); they used to show only on Onboarding. Every row, a call's
+// too, opens /admin/inquiries/<id>.
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -15,6 +19,7 @@ import g from '../admin-glass.module.css';
 import iq from './inquiries.module.css';
 import { api, useCanWrite, LoadError, useToast, dueLabel, dateLabel, whenLabel, directionLabel, ICON, Chevron, ExtIcon, type Res } from './shared';
 import { AddCourse } from './AddCourse';
+import { OPEN_GROUPS, openNext, openWho, type OpenRow } from './open-list';
 
 type Next = { key: string; label: string; dueAt: string; due: boolean };
 type Row = { id: string; courseName: string; town: string; kind: string; stage: string; last: string; next: Next; snoozedUntil: string | null; source: string | null; booksToday: string };
@@ -46,6 +51,7 @@ function InquiriesInner() {
   const canWrite = useCanWrite();
   const [o, setO] = useState<Res<Outreach> | null>(null);
   const [c, setC] = useState<Res<Calls> | null>(null);
+  const [open, setOpen] = useState<OpenRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -56,15 +62,15 @@ function InquiriesInner() {
 
   const load = useCallback(async () => {
     setBusy(true);
-    const [a, b] = await Promise.all([api<Outreach>('/api/admin/outreach'), api<Calls>('/api/admin/outreach/calls')]);
-    setO(a); setC(b); setBusy(false);
+    const [a, b, op] = await Promise.all([api<Outreach>('/api/admin/outreach'), api<Calls>('/api/admin/outreach/calls'), api<{ rows: OpenRow[] }>('/api/admin/course-path?list=open')]);
+    setO(a); setC(b); setOpen(op.ok ? op.data.rows : []); setBusy(false);
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const setTab = (t: Tab) => { setFilter('all'); router.replace(t === 'calls' ? '/admin/inquiries?tab=calls' : '/admin/inquiries'); };
   const outreach = o?.ok ? o.data : null;
   const calls = c?.ok ? c.data : null;
-  const courseCount = outreach ? outreach.stages.reduce((n, st) => n + st.rows.length, 0) : null;
+  const courseCount = outreach ? outreach.stages.reduce((n, st) => n + st.rows.length, 0) + open.length : null;
   const err = tab === 'outreach' ? (o && !o.ok ? o : null) : (c && !c.ok ? c : null);
 
   return (
@@ -76,7 +82,7 @@ function InquiriesInner() {
           <div className={iq.head}>
             <div className={iq.seg} role="tablist" aria-label="Inquiries view">
               <i className={iq.pill} style={{ transform: tab === 'outreach' ? 'none' : 'translateX(100%)' }} aria-hidden="true" />
-              <button type="button" role="tab" aria-selected={tab === 'outreach'} onClick={() => setTab('outreach')}>Outreach{courseCount !== null && <em>{courseCount}</em>}</button>
+              <button type="button" role="tab" aria-selected={tab === 'outreach'} onClick={() => setTab('outreach')}>Courses{courseCount !== null && <em>{courseCount}</em>}</button>
               <button type="button" role="tab" aria-selected={tab === 'calls'} onClick={() => setTab('calls')}>Calls{calls && <em>{calls.upcoming.length}</em>}</button>
             </div>
             <span className={iq.tools}>
@@ -97,7 +103,19 @@ function InquiriesInner() {
             return (
               <>
                 {Date.now() < Date.parse(TEST_UNTIL) && <p className={iq.foot}>Courses added before Nov 23 are test data and get cleared.</p>}
-                {stages.length === 0 && (
+                {filter === 'all' && OPEN_GROUPS.map(gr => ({ ...gr, rows: open.filter(r => r.stage === gr.key) })).filter(gr => gr.rows.length).map(gr => (
+                  <section key={gr.key} className={`${g.glass} ${iq.sec}`} aria-label={gr.label}>
+                    <div className={iq.st} title={gr.hint}><i className={`${iq.dot} ${gr.key === 'yes' ? iq.dOk : gr.key === 'lead' ? '' : iq.dBrand}`} aria-hidden="true" /><b>{gr.label}</b><span>{gr.rows.length}</span></div>
+                    {gr.rows.map(r => (
+                      <Link key={r.id} href={`/admin/inquiries/${r.id}`} className={iq.row}>
+                        <span className={iq.n}><b>{r.courseName}</b>{r.town && <small>{r.town}</small>}</span>
+                        <span className={iq.soft}>{openWho(r)}</span>
+                        <span className={`${iq.x} ${r.stage === 'yes' || r.callDue ? iq.due : ''}`}>{openNext(r)}</span>
+                      </Link>
+                    ))}
+                  </section>
+                ))}
+                {stages.length === 0 && !(filter === 'all' && open.length) && (
                   <section className={`${g.glass} ${iq.sec}`}><p className={iq.empty} style={{ borderTop: 0 }}>
                     {filter !== 'all' ? 'Nothing matches that filter.' : canWrite ? 'No courses in outreach yet. Add one with the plus.' : 'No courses in outreach yet.'}
                   </p></section>
@@ -117,7 +135,7 @@ function InquiriesInner() {
                   </section>
                 ))}
                 <p className={iq.foot}>
-                  <span>{outreach.saidYesThisMonth === 1 ? '1 course' : `${outreach.saidYesThisMonth} courses`} said yes this month and moved to Onboarding.</span>
+                  <span>{outreach.saidYesThisMonth === 1 ? '1 course' : `${outreach.saidYesThisMonth} courses`} said yes this month.</span>
                   <Link href="/admin/onboarding">Open Onboarding ›</Link>
                   {outreach.notNow.length > 0 && <button type="button" aria-expanded={showNotNow} onClick={() => setShowNotNow(v => !v)}>Not now · {outreach.notNow.length}</button>}
                 </p>
@@ -152,7 +170,7 @@ function InquiriesInner() {
                   {up.length > 0 && <div className={`${iq.row} ${iq.calls} ${iq.hd}`} aria-hidden="true"><span>When</span><span>Course and who</span><span>Stage</span><span className={iq.x}>Prep</span></div>}
                   {up.length === 0 && <p className={iq.empty}>{filter === 'all' ? 'No calls on the calendar.' : 'Nothing matches that filter.'}</p>}
                   {up.map(k => (
-                    <Link key={k.id} href={`/admin/inquiries/calls/${k.id}`} className={`${iq.row} ${iq.calls}`}>
+                    <Link key={k.id} href={`/admin/inquiries/${k.inquiryId}`} className={`${iq.row} ${iq.calls}`}>
                       <span><b className={iq.b2}>{whenLabel(k.scheduledAt)}</b><small className={iq.s2}>{k.durationMin} min · {directionLabel(k.direction)}</small></span>
                       <span><b className={iq.b2}>{k.courseName}</b><small className={iq.s2}>{[k.who.name, k.who.role].filter(Boolean).join(' · ') || 'No name yet'}</small></span>
                       <span className={iq.soft}>{k.stage}</span>
@@ -171,7 +189,7 @@ function InquiriesInner() {
                         {past.length > 0 && <div className={`${iq.row} ${iq.calls} ${iq.hd}`} aria-hidden="true"><span>When</span><span>Course and who</span><span>Outcome</span><span className={iq.x}>Next</span></div>}
                         {past.length === 0 && <p className={iq.empty}>No past calls.</p>}
                         {past.map(k => (
-                          <Link key={k.id} href={`/admin/inquiries/calls/${k.id}`} className={`${iq.row} ${iq.calls}`}>
+                          <Link key={k.id} href={`/admin/inquiries/${k.inquiryId}`} className={`${iq.row} ${iq.calls}`}>
                             <span><b className={iq.b2}>{whenLabel(k.scheduledAt)}</b><small className={iq.s2}>{k.durationMin} min</small></span>
                             <span><b className={iq.b2}>{k.courseName}</b><small className={iq.s2}>{[k.who.name, k.who.role].filter(Boolean).join(' · ')}</small></span>
                             <span className={iq.soft}>{k.resultLabel ?? '—'}</span>

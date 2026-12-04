@@ -11,7 +11,7 @@ process.env.RESEND_API_KEY ||= 're_test';
 
 import { PrismaClient } from '@prisma/client';
 import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, sendPathEmail } from '../src/lib/course-path-server';
-import { addCourse, logOutreachCall, saveCallNotes } from '../src/lib/outreach-server';
+import { addCourse, logOutreachCall, saveCallNotes, listOutreach } from '../src/lib/outreach-server';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 
 const prisma = new PrismaClient();
@@ -95,6 +95,8 @@ async function main() {
   check('said yes again: the first moment stands', (await coursePath({ inquiryId: inq.id }, full))!.saidYesAt === stamp);
   check('the open list: at Said yes, first', (await openInquiries(full)).find(r => r.courseName.startsWith(TAG))?.id === inq.id);
 
+  check('said yes this month counts a course that came to us, once', (await listOutreach()).saidYesThisMonth >= 1 && (await prisma.courseInquiry.count({ where: { id: inq.id, saidYesAt: { not: null } } })) === 1);
+  check('a logged call is on the timeline once, as the call', p.timeline.filter(t => t.kind === 'call').length === 1 && !p.timeline.some(t => t.text.startsWith('Call logged')), p.timeline.map(t => t.text));
   // ── The course is made: Setup, then Live; opened by the course too ──
   const op = await prisma.courseOperator.create({ data: { name: 'Glenn Mabry', email: `${TAG}+op@t.local`, password: 'x' } });
   const course = await prisma.course.create({ data: { name: `${TAG} Tall Pines`, slug: `${TAG}-tp`, operatorId: op.id, city: 'Sanford', state: 'NC', active: false, setup: { create: {} } } });

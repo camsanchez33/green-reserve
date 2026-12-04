@@ -184,3 +184,41 @@
 .fbtn:focus-visible, .fmenu button:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 2px; }
 .h2 { font-family: var(--font-serif); font-weight: 600; font-size: 20px; line-height: 1.2; margin: 8px 0 0; color: var(--g-ink); }
 @media (max-width: 639px) { .fbtn { height: 44px; } }
+
+/* One page per course (Cam 2026-12-04): the stage strip, the "now" card and the page's forms. */
+.stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; }
+.stg { position: relative; padding: 10px 8px 0 0; font-size: 13px; color: var(--g-muted); border-top: 2px solid var(--g-line); }
+.stg b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stg small { display: block; font-size: 12px; color: var(--g-muted); }
+.stgDone { border-top-color: var(--g-up); color: var(--g-ink-soft); }
+.stgNow { border-top-color: var(--g-ink); color: var(--g-ink); }
+.stgNow b { font-weight: 600; }
+.now { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 14px var(--pad); overflow: visible; }
+.nowline { margin: 0; font-size: 14px; color: var(--g-ink-soft); flex: 1 1 320px; }
+.nowline b { font-weight: 600; color: var(--g-ink); margin: 0 10px 0 9px; }
+.form { display: flex; flex-direction: column; gap: 12px; padding: 4px var(--pad) 14px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.f { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--g-ink-soft); font-weight: 500; }
+.f input, .f select, .f textarea { font: inherit; font-size: 14px; font-weight: 400; width: 100%; }
+.f textarea { resize: vertical; line-height: 1.5; }
+.topic { padding: 10px var(--pad); border-top: 1px solid var(--g-line); display: flex; flex-direction: column; gap: 6px; }
+.topic b { font-size: 13.5px; font-weight: 500; color: var(--g-ink); }
+.topic textarea { font: inherit; font-size: 13.5px; width: 100%; min-height: 44px !important; resize: vertical; }
+.opts { display: flex; gap: 6px; flex-wrap: wrap; }
+.opts button { font: inherit; font-size: 13px; color: var(--g-ink-soft); background: none; border: 1px solid var(--g-line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.opts button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--g-ink) 45%, transparent); color: var(--g-ink); background: var(--g-active); font-weight: 600; }
+.opts button:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 1px; }
+.acts { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.lines { margin: 4px 0 0; padding: 0; list-style: none; color: var(--g-muted); font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--g-ink-soft); }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.more { margin-top: 4px; }
+.more summary { cursor: pointer; font-size: 12.5px; color: var(--g-ink-soft); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+.more summary:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 2px; }
+.more small { display: block; margin-top: 6px; }
+.closedline { border-left: 3px solid var(--g-warn); padding: 2px 0 2px 12px; margin: 0; font-size: 13.5px; color: var(--g-ink-soft); }
+@media (max-width: 639px) {
+  .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px; }
+  .now .pha { flex: 1 1 100%; }
+  .now .pha > * { flex: 1; }
+}

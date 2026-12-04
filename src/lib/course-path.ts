@@ -140,5 +140,6 @@ export function validateEmail(input: { subject?: unknown; body?: unknown }): { s
 
 // ── The timeline ──
 export type TimelineKind = 'inquiry' | 'email' | 'call' | 'touch' | 'status' | 'note' | 'setup';
-export type TimelineItem = { at: string; kind: TimelineKind; text: string; detail?: string | null; by?: string | null };
+/** `lines`: for a call, what was covered, one line per agenda topic that has a note. */
+export type TimelineItem = { at: string; kind: TimelineKind; text: string; detail?: string | null; by?: string | null; lines?: string[] };
 export const byNewest = (a: { at: string }, b: { at: string }) => new Date(b.at).getTime() - new Date(a.at).getTime();

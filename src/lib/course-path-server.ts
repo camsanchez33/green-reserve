@@ -40,12 +40,11 @@ const COURSE_SELECT = { id: true, name: true, slug: true, city: true, state: tru
 
 const EMAIL_KIND: Record<string, string> = {
   inquiry_reply: 'Reply sent', inquiry_confirmation: 'Inquiry confirmation sent', call_scheduled_email: 'Call confirmation sent', call_invite: 'Call invite sent',
-  call_recap_email: 'Call recap sent', call_followup_email: 'Call follow-up sent', setup_link_email: 'Setup link sent', setup_reminder_email: 'Setup reminder sent',
+  call_recap_email: 'Call recap sent', call_followup_email: 'Call follow-up sent',
 };
-const SETUP_EMAIL_KINDS = ['setup_link_email', 'setup_reminder_email'];
 
 /** Everything the one page shows for a course, by its inquiry or (a course added by hand) by the course. null = not found. */
-export async function coursePath(ref: { inquiryId?: string | null; courseId?: string | null }, viewer: Viewer, now: Date = new Date()) {
+export async function coursePath(ref: { inquiryId?: string | null; courseId?: string | null }, viewer: Viewer, now: Date = new Date()): Promise<CoursePath | null> {
   const full = viewer.canSeeContactDetails;
   let inquiryId = ref.inquiryId || null;
   if (!inquiryId && ref.courseId) {
@@ -56,14 +55,19 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
       if (!c || !c.setup) return null;
       const stage: PathStage = c.active ? 'live' : 'setup';
       return {
-        id: null, courseId: c.id, era: 'v2' as const, name: c.name, town: townLabel(c.city, c.state), stage, status: null, statusLabel: null, closed: null, inOutreach: false,
+        id: null, courseId: c.id, era: 'v2', name: c.name, town: townLabel(c.city, c.state), stage, status: null, statusLabel: null, closed: null, inOutreach: false,
         byHand: true, brief: null, calls: [], nextCallId: null, followUp: null, saidYesAt: null, notes: null, emails: [], timeline: [] as TimelineItem[],
         course: { id: c.id, name: c.name, slug: c.slug, live: c.active, hasSetup: true, firstWentLiveAt: iso(c.firstWentLiveAt) },
-        owner: full && c.operator ? { name: c.operator.name, email: c.operator.email } : null, launch: null, today: today(), seesContact: full,
+        owner: full && c.operator ? { name: c.operator.name, email: c.operator.email } : null, launch: null, today: today(), seesContact: full, messageDraft: null,
       };
     }
   }
   if (!inquiryId) return null;
+  return inquiryPath(inquiryId, viewer, now);
+}
+
+async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
+  const full = viewer.canSeeContactDetails;
   const inq = await prisma.courseInquiry.findUnique({
     where: { id: inquiryId },
     include: {
@@ -78,11 +82,9 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
   if (!inq) return null;
   const [course, sent] = await Promise.all([
     inq.builtCourseId ? prisma.course.findUnique({ where: { id: inq.builtCourseId }, select: COURSE_SELECT }) : null,
-    // Emails that name the inquiry, and the setup emails that name its course (never the course's booking mail).
-    prisma.sentMessage.findMany({
-      where: { status: 'sent', OR: [{ inquiryId, kind: { not: 'pipeline_email' } }, ...(inq.builtCourseId ? [{ courseId: inq.builtCourseId, kind: { in: SETUP_EMAIL_KINDS } }] : [])] },
-      orderBy: { createdAt: 'desc' }, take: 60, select: { kind: true, createdAt: true },
-    }),
+    // Emails that name the inquiry. (The setup link and reminders name the course: the page reads those from the
+    // setup itself, with when each link was opened and used.)
+    prisma.sentMessage.findMany({ where: { inquiryId, status: 'sent', kind: { not: 'pipeline_email' } }, orderBy: { createdAt: 'desc' }, take: 50, select: { kind: true, createdAt: true } }),
   ]);
   // The old setup: its course was built by us from their sheet. That inquiry keeps the old record.
   const era: 'v2' | 'old' = course && !course.setup ? 'old' : 'v2';
@@ -98,7 +100,7 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
     const uid = calcomUidOf(c.createdBy);
     return {
       id: c.id, scheduledAt: c.scheduledAt.toISOString(), durationMin: c.durationMin, direction: c.direction, phone: full ? c.phone : '',
-      outcome: c.outcome, result: c.result, resultLabel: c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
+      outcome: c.outcome, result: c.result, resultLabel: c.result === 'said_yes' ? 'Said yes' : c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
       upcoming: c.outcome === 'scheduled', due: c.outcome === 'scheduled' && c.scheduledAt.getTime() <= now.getTime() + 15 * 60_000,
       nextStep: full ? c.nextStep : null, followUpAt: iso(c.followUpAt), notes: full ? c.notes : '', bookedByCourse: c.bookedByCourse,
       joinUrl: full ? c.meetingUrl : null, calcom: full && uid ? calcomManageLinks(uid) : null, attendee: full ? c.attendeeName : null,
@@ -108,7 +110,7 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
     };
   });
   const scheduled = [...calls].filter(c => c.upcoming).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  const nextCall = scheduled[0] ?? null;
+  const nextCall = scheduled.length ? scheduled[0] : null;
   const lastLogged = calls.find(c => !c.upcoming && c.outcome !== 'cancelled') ?? null;
   const contactName = inq.firstName || inq.contactName || inq.contacts[0]?.name || '';
 
@@ -131,9 +133,10 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
 
   const timeline: TimelineItem[] = [
     { at: inq.createdAt.toISOString(), kind: 'inquiry' as const, text: inq.status === LEAD_STATUS || inq.source === 'Outreach' ? 'Added to outreach' : 'Inquiry received', detail: full && inq.source ? `From ${inq.source}` : null },
-    ...inq.events.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'status', text: e.fromStatus !== e.toStatus ? `Moved ${STATUS_LABEL[e.fromStatus] ?? e.fromStatus} → ${STATUS_LABEL[e.toStatus] ?? e.toStatus}` : (e.actorName ?? 'Updated'), detail: e.fromStatus !== e.toStatus ? e.actorName : null })),
+    // A logged call is on the timeline as the call itself (with what was covered), so its status note is not repeated.
+    ...inq.events.filter(e => !(e.fromStatus === e.toStatus && (e.actorName ?? '').startsWith('Call logged'))).map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'status', text: e.fromStatus !== e.toStatus ? `Moved ${STATUS_LABEL[e.fromStatus] ?? e.fromStatus} → ${STATUS_LABEL[e.toStatus] ?? e.toStatus}` : (e.actorName ?? 'Updated'), detail: e.fromStatus !== e.toStatus ? e.actorName : null })),
     ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: t.adminName })),
-    ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null })),
+    ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: c.agenda.filter(a => a.note.trim()).map(a => `${a.short}: ${a.note}`) })),
     ...inq.pipelineEmails.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'email', text: `Email sent: ${e.subject}`, detail: full ? e.body : null, by: e.sentByName })),
     ...sent.map((m): TimelineItem => ({ at: m.createdAt.toISOString(), kind: 'email', text: EMAIL_KIND[m.kind] ?? `Email sent (${m.kind.replace(/_/g, ' ')})` })),
     ...(full ? inq.pipelineNotes.map((n): TimelineItem => ({ at: n.createdAt.toISOString(), kind: 'note', text: 'Note', detail: n.body, by: n.authorName })) : []),
@@ -158,7 +161,9 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
   };
 }
 
-export type CoursePath = NonNullable<Awaited<ReturnType<typeof coursePath>>>;
+type InquiryPath = NonNullable<Awaited<ReturnType<typeof inquiryPath>>>;
+/** What the page reads. A course added by hand has no inquiry: no id, brief, status or notes list. */
+export type CoursePath = Omit<InquiryPath, 'id' | 'brief' | 'status' | 'statusLabel'> & { id: string | null; brief: InquiryPath['brief'] | null; status: string | null; statusLabel: string | null };
 
 /** The Inquiries list's first group: every open inquiry that wrote in, booked a demo or said yes, and has no course
  *  yet. (Courses still in outreach are the outreach list's; courses in setup are Onboarding's.) */

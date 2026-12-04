@@ -1,0 +1,213 @@
+'use client';
+
+// One page per course (Cam 2026-12-04): the ONE admin page a course is worked on, from first contact to live, with its
+// stage across the top: Lead, Call, Follow-up, Said yes, Setup, Live. It replaces the inquiry record, the call page and
+// the onboarding course page for every course of the new setup; Inquiries and Onboarding are two lists that open it.
+// Top to bottom: the header (name, town, one status line), the stages, the BRIEF (what we should know before a call:
+// the course, the contact and their role, how they found us, what they wrote, the outreach research), then the work of
+// the stage it is at (PathWork.tsx; the Setup stage is onboarding/SetupCourse's SetupSection), the one notes list, and
+// one timeline of every email, call and move.
+// Reads GET /api/admin/course-path (lib/course-path-server); a course still in outreach also reads
+// /api/admin/outreach/[id] for the outreach panel it embeds. Gates are the routes'.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import AdminSidebar from '@/components/admin/AdminSidebar';
+import { StatusDot } from '@/components/ui/StatusDot';
+import { stageStates, BASICS, fmtWhen, byNewest, type TimelineItem } from '@/lib/course-path';
+import type { CoursePath as PathData } from '@/lib/course-path-server';
+import g from '../../admin-glass.module.css';
+import x from '../../onboarding/setup.module.css';
+import { Card, Row, SetupSection, type SetupLoaded } from '../../onboarding/SetupCourse';
+import { setupActivity } from '../../onboarding/setup-page';
+import { T } from '../../onboarding/setup-terms';
+import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../shared';
+import { OutreachCourse, EditFacts, type Course as OutreachData } from './OutreachCourse';
+import { CallGuide, BookCall, EmailComposer, YesAndCreate } from './PathWork';
+import { P } from './path-terms';
+
+const KIND_WORD: Record<TimelineItem['kind'], string> = { inquiry: 'Start', email: 'Email', call: 'Call', touch: 'Outreach', status: 'Update', note: 'Note', setup: 'Setup' };
+const site = (w: string) => (/^https?:/.test(w) ? w : `https://${w}`);
+
+function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; onEdit: (() => void) | null }) {
+  const b = path.brief!; const c = b.course;
+  const missing = b.missing;
+  const has = [c.hasResidentPricing ? 'resident rate' : '', c.hasProShop ? 'pro shop' : '', c.hasRange ? 'range' : ''].filter(Boolean);
+  const extra = [c.currentSoftware ? `Software: ${c.currentSoftware}${c.softwareContractEnds ? `, contract ends ${c.softwareContractEnds}` : ''}` : '', c.roundsPerYear ? `${c.roundsPerYear.toLocaleString('en-US')} rounds a year` : '', c.season ? `Season: ${c.season}` : '', has.length ? `Has a ${has.join(', a ')}` : ''].filter(Boolean);
+  const un = <span className={x.muted}>Not known</span>;
+  return (
+    <Card title="Brief" sum={missing.length ? <StatusDot status="warn" label={`${missing.length} of ${BASICS.length} basics missing`} /> : <StatusDot status="ok" label="Basics known" />}
+      foot={missing.length > 0 || onEdit ? <>
+        {canWrite && onEdit && <button type="button" className={x.ghost} onClick={onEdit}>{missing.length ? 'Fill in the basics' : 'Edit the course'}</button>}
+        {missing.length > 0 && <p className={x.note}>{P.briefMissing(missing)}</p>}
+      </> : undefined}>
+      <Row k="Course">{[path.town || null, c.kind || (c.holes ? `${c.holes} holes` : null)].filter(Boolean).join(' · ') || un}</Row>
+      <Row k="Website">{c.website ? <a href={site(c.website)} target="_blank" rel="noopener noreferrer">{c.website}</a> : un}</Row>
+      <Row k="Public rates">{c.greenFeeRange || un}</Row>
+      <Row k="Books today by">{c.currentBookingMethod || un}</Row>
+      {extra.length > 0 && <Row k="Also known" className={x.wide}>{extra.join(' · ')}</Row>}
+      {b.contacts.length === 0 && <Row k="Contact">{un}</Row>}
+      {b.contacts.map((p, i) => (
+        <Row key={p.id ?? i} k={i === 0 ? 'Contact' : 'Also there'} end={p.decides ? <StatusDot status="ok" label="Decides" /> : null}>
+          {[p.name, p.role].filter(Boolean).join(' · ') || 'No name'}
+          {path.seesContact ? (p.email || p.phone) && <><br /><small>{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone ? ' · ' : ''}{p.phone}{p.bestTime ? ` · best ${p.bestTime}` : ''}</small></> : i === 0 && <><br /><small>{P.contactNeedsRole}</small></>}
+        </Row>
+      ))}
+      <Row k="Found us through">{b.source ?? un}</Row>
+      <Row k="They wrote" className={x.wide}><span className={x.pre}>{b.wrote ?? P.wroteNothing}</span>{b.lookingFor.length > 0 && <><br /><small>Looking for: {b.lookingFor.join(', ')}</small></>}</Row>
+      <Row k="Why it fits" className={x.wide}>{b.fitTags.length ? <span className={x.tags}>{b.fitTags.map(t => <span key={t}>{t}</span>)}</span> : <span className={x.muted}>{P.briefNoResearch}</span>}</Row>
+    </Card>
+  );
+}
+
+function Notes({ path, canWrite, onAdded }: { path: PathData; canWrite: boolean; onAdded: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!path.notes) return <Card title="Notes"><p className={`${x.msg} ${x.muted}`} style={{ paddingTop: 10 }}>{P.notesRole}</p></Card>;
+  const add = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true); setErr('');
+    const r = await api('/api/admin/course-path', { method: 'POST', body: { action: 'add_note', inquiryId: path.id, body: text } });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    setText(''); onAdded();
+  };
+  return (
+    <Card title="Notes" n={path.notes.list.length}>
+      {canWrite && (
+        <div className={x.form} style={{ paddingTop: 0 }}>
+          <label className={x.f}><span className="sr-only">Add a note</span><textarea rows={2} aria-label="Add a note" value={text} maxLength={4000} onChange={e => setText(e.target.value)} /></label>
+          <div className={x.acts}><button type="button" className={x.ghost} disabled={busy || !text.trim()} onClick={add}>{busy ? 'Saving…' : 'Add note'}</button>{err && <span className={x.badc} role="alert">{err}</span>}</div>
+        </div>
+      )}
+      {path.notes.list.map(n => <Row key={n.id} k={<>{dayLabel(n.createdAt)}<br /><small>{n.authorName}</small></>} className={x.wide}><span className={x.pre}>{n.body}</span></Row>)}
+      {path.notes.older && <Row k={P.olderNotes} className={x.wide}><span className={x.pre}>{path.notes.older}</span></Row>}
+      {path.notes.list.length === 0 && !path.notes.older && <p className={`${x.msg} ${x.muted}`} style={{ paddingTop: canWrite ? 0 : 10 }}>No notes yet.</p>}
+    </Card>
+  );
+}
+
+function Timeline({ items }: { items: TimelineItem[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, 8);
+  return (
+    <Card title="Timeline" n={items.length} foot={items.length > 8 ? <button type="button" className={x.lnk} aria-expanded={all} onClick={() => setAll(v => !v)}>{all ? 'Show the latest 8' : `Show all ${items.length}`}</button> : undefined}>
+      {shown.map((t, i) => (
+        <Row key={i} k={<>{dayLabel(t.at)}<br /><small>{KIND_WORD[t.kind]}</small></>} className={x.wide}>
+          {t.text}{t.by ? <small> · {t.by}</small> : null}
+          {t.lines && t.lines.length > 0 && <ul className={x.lines}>{t.lines.map(l => <li key={l}>{l}</li>)}</ul>}
+          {t.detail && (t.kind === 'email' ? <details className={x.more}><summary>{P.showEmail}</summary><small className={x.pre}>{t.detail}</small></details> : <><br /><small className={x.pre}>{t.detail}</small></>)}
+        </Row>
+      ))}
+    </Card>
+  );
+}
+
+export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: string; courseId?: string; initial?: PathData }) {
+  const canWrite = useCanWrite();
+  const [res, setRes] = useState<Res<PathData> | null>(initial ? { ok: true, data: initial } : null);
+  const [oc, setOc] = useState<OutreachData | null>(null);
+  const [editFacts, setEditFacts] = useState(false);
+  const [setupLoaded, setSetupLoaded] = useState<SetupLoaded | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const say = useCallback((m: string) => { setToast(m); if (toastT.current) clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 4200); }, []);
+  useEffect(() => () => { if (toastT.current) clearTimeout(toastT.current); }, []);
+  const q = inquiryId ? `inquiryId=${encodeURIComponent(inquiryId)}` : `courseId=${encodeURIComponent(courseId ?? '')}`;
+
+  const load = useCallback(async () => {
+    const r = await api<PathData>(`/api/admin/course-path?${q}`);
+    setRes(r);
+    // The outreach panel and the course-facts box read the outreach course (any inquiry has one).
+    if (r.ok && r.data.id) { const o = await api<OutreachData>(`/api/admin/outreach/${encodeURIComponent(r.data.id)}`); setOc(o.ok ? o.data : null); }
+  }, [q]);
+  useEffect(() => { load(); }, [load]);
+  const done = useCallback((m: string) => { say(m); load(); }, [say, load]);
+  const onLoaded = useCallback((l: SetupLoaded) => setSetupLoaded(l), []);
+  const onLaunch = useCallback((launch: string | null) => setRes(r => (r && r.ok ? { ok: true, data: { ...r.data, launch } } : r)), []);
+
+  const path = res?.ok ? res.data : null;
+  const timeline = useMemo(() => !path ? [] : [
+    ...path.timeline,
+    ...(setupLoaded ? setupActivity(setupLoaded.setup, setupLoaded.nameOf).map((a): TimelineItem => ({ at: a.at, kind: 'setup', text: a.text })) : []),
+  ].sort(byNewest), [path, setupLoaded]);
+
+  const inSetup = path ? path.stage === 'setup' || path.stage === 'live' : !!courseId;
+  const back = inSetup ? { href: '/admin/onboarding', label: 'Onboarding' } : { href: '/admin/inquiries', label: 'Inquiries' };
+  const shell = (body: React.ReactNode, busy = false) => (
+    <>
+      <AdminSidebar active={inSetup ? 'inquiries' : 'outreach'} />
+      <main className={g.main} aria-busy={busy}>
+        <div className={x.col}>
+          <Link className={x.back} href={back.href}><span aria-hidden="true">‹</span> {back.label}</Link>
+          {body}
+        </div>
+      </main>
+    </>
+  );
+  if (!res) return shell(<div className={`${g.glass} ${x.skel}`} aria-label="Loading the course" />, true);
+  if (!path) return shell(<div className={`${g.glass} ${g.note}`} role="alert"><span>{res.ok ? '' : res.status === 404 ? P.notFound : res.error}</span><button type="button" onClick={load}>Try again</button></div>);
+
+  const nextCall = path.calls.find(c => c.id === path.nextCallId) ?? null;
+  const late = nextCall && new Date(nextCall.scheduledAt).getTime() < Date.now() - 12 * 3600_000;
+  const say1 = path.closed ? P.closed(path.closed.reason, path.closed.recheckAt ? dateLabel(path.closed.recheckAt) : null)
+    : path.stage === 'lead' ? P.say.lead(path.inOutreach, path.brief?.missing.length ?? 0)
+    : path.stage === 'call' && nextCall && !nextCall.due && !late && path.followUp ? P.say.followUpThenCall(fmtWhen(nextCall.scheduledAt))
+    : path.stage === 'call' && nextCall ? (late ? P.say.callLate(fmtWhen(nextCall.scheduledAt)) : nextCall.due ? P.say.callNow : P.say.callSoon(fmtWhen(nextCall.scheduledAt)))
+    : path.stage === 'followup' ? (path.followUp ? P.say.followUpToSend : P.say.followUpSent)
+    : path.stage === 'yes' ? P.say.yes
+    : path.stage === 'setup' ? (setupLoaded?.setup.setup.readyAt ? P.say.ready : P.say.setup) : P.say.live;
+  const tone = path.closed ? 'warn' : path.stage === 'live' || (path.stage === 'setup' && setupLoaded?.setup.setup.readyAt) ? 'ok' : (path.stage === 'call' && nextCall?.due) || path.stage === 'yes' || path.followUp ? 'warn' : 'neutral';
+  const stages = stageStates(path.stage);
+  const sub: Partial<Record<string, string>> = {
+    call: nextCall ? stamp(nextCall.scheduledAt) : undefined,
+    yes: path.saidYesAt ? dayLabel(path.saidYesAt) : undefined,
+    live: path.course?.firstWentLiveAt ? dayLabel(path.course.firstWentLiveAt) : undefined,
+  };
+  const open = !path.closed && !!path.id;
+  const preYes = path.stage === 'lead' || path.stage === 'call' || path.stage === 'followup';
+  const hasEmail = !!path.owner?.email;
+
+  const callOn = !!nextCall?.due;
+  const guide = open && path.stage === 'call' && nextCall ? <CallGuide key={nextCall.id} call={nextCall} canWrite={canWrite} onDone={done} /> : null;
+  const email = open && path.followUp && canWrite ? <EmailComposer key={path.followUp.callId} inquiryId={path.id!} callId={path.followUp.callId} to={path.followUp.to} draft={path.followUp} title="Follow-up email" lead={P.emailLead} onSent={done} /> : null;
+  const create = open && path.stage === 'yes' ? <YesAndCreate path={path} saidYes onDone={done} /> : null;
+
+  return shell(
+    <>
+      <header className={x.ph}>
+        <div className={x.pht}><h1>{path.name}</h1><p className={x.town}>{[path.town || 'Town not known', path.brief?.course.kind, path.brief?.source ? `from ${path.brief.source}` : null].filter(Boolean).join(' · ')}</p></div>
+        <p className={x.status}><StatusDot status={tone} /><b>{say1}</b></p>
+      </header>
+      <ol className={x.stages} aria-label="Stage">
+        {stages.map(s => (
+          <li key={s.key} className={`${x.stg} ${s.state === 'done' ? x.stgDone : s.state === 'now' ? x.stgNow : ''}`} aria-current={s.state === 'now' ? 'step' : undefined}>
+            <b>{s.label}</b><small>{sub[s.key] ?? (s.state === 'now' ? P.stageHint[s.key] : s.state === 'done' ? 'Done' : '')}</small>
+          </li>
+        ))}
+      </ol>
+
+      {path.byHand && <p className={x.closedline}>{P.byHand}</p>}
+      {path.brief && <Brief path={path} canWrite={canWrite} onEdit={oc ? () => setEditFacts(true) : null} />}
+
+      {/* What to do now comes first: the guide while a call is on, else the follow-up (after Create once they said yes). */}
+      {callOn && guide}
+      {create}
+      {email}
+      {!callOn && guide}
+      {open && path.inOutreach && oc && path.stage === 'lead' && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} />}
+      {open && canWrite && (path.stage === 'lead' || path.stage === 'followup') && <BookCall inquiryId={path.id!} hasEmail={hasEmail && !path.inOutreach} title={path.stage === 'lead' ? 'Book a call' : 'Book the next call'} onDone={done} />}
+      {open && preYes && !path.inOutreach && <YesAndCreate path={path} saidYes={false} onDone={done} />}
+      {path.course && path.course.hasSetup && (
+        <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} launch={path.launch} today={path.today} onLaunch={onLaunch} onLoaded={onLoaded} onLive={load} />
+      )}
+
+      {path.id && <Notes path={path} canWrite={canWrite && open} onAdded={load} />}
+      {timeline.length > 0 && <Timeline items={timeline} />}
+      <p className={x.pfoot}>{inSetup ? T.pageFoot : P.pageFoot}</p>
+
+      {editFacts && oc && <EditFacts c={oc} onClose={() => setEditFacts(false)} onDone={m => { setEditFacts(false); done(m); }} />}
+      {toast && <div className={x.toast} role="status">{toast}</div>}
+    </>,
+  );
+}

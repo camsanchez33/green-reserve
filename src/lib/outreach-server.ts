@@ -336,7 +336,12 @@ export async function listOutreach(now: Date = new Date()) {
         calls: { where: { kind: 'discovery' }, select: { scheduledAt: true, outcome: true, createdAt: true, completedAt: true } },
       },
     }),
-    prisma.inquiryStatusEvent.count({ where: { fromStatus: LEAD_STATUS, toStatus: 'in_review', createdAt: { gte: easternMonthStart(now) } } }),
+    // Every course that said yes this month: the Said yes moment (saidYesAt), or, for one from before that column, the
+    // old Said yes → Onboarding move.
+    prisma.courseInquiry.count({ where: { OR: [
+      { saidYesAt: { gte: easternMonthStart(now) } },
+      { saidYesAt: null, events: { some: { fromStatus: LEAD_STATUS, toStatus: 'in_review', createdAt: { gte: easternMonthStart(now) } } } },
+    ] } }),
     prisma.courseInquiry.findMany({
       where: { status: 'rejected', closedReason: NOT_NOW_REASON },
       select: { id: true, courseName: true, city: true, state: true, nextFollowUpAt: true },
