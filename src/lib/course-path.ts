@@ -82,7 +82,8 @@ const TZ = 'America/New_York';
 export const fmtDay = (d: string | Date) => new Date(d).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' });
 export const fmtWhen = (d: string | Date) => `${fmtDay(d)} at ${new Date(d).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })} ET`;
 
-export const EMAIL_SUBJECT_MAX = 200;
+/** The same cap every email's subject is cut to (lib/email-layout subjectLine), so what is typed is what is sent. */
+export const EMAIL_SUBJECT_MAX = 140;
 export const EMAIL_BODY_MAX = 8000;
 export const NOTE_BODY_MAX = 4000;
 
@@ -103,6 +104,8 @@ export type FollowUpInput = {
   linkDays: number;
 };
 
+/** A drafted subject never starts out over the cap (a very long course name). */
+const clipSubject = (s: string) => s.slice(0, EMAIL_SUBJECT_MAX).trim();
 const firstOf = (name: string) => name.trim().split(/\s+/)[0] || 'there';
 
 /**
@@ -115,7 +118,7 @@ export function draftFollowUp(i: FollowUpInput): { subject: string; body: string
   const hi = `Hi ${firstOf(i.contactName)},`;
   if (i.result === 'no_answer') {
     const again = i.nextCall ? `I have us down for ${fmtWhen(i.nextCall.scheduledAt)}.` : i.followUpAt ? `I’ll try you again on ${fmtDay(i.followUpAt)}.` : 'Reply with a time that suits you and I’ll call then.';
-    return { subject: `${i.courseName}: sorry I missed you`, body: [hi, 'Sorry I missed you on our call today.', again].join('\n\n') };
+    return { subject: clipSubject(`${i.courseName}: sorry I missed you`), body: [hi, 'Sorry I missed you on our call today.', again].join('\n\n') };
   }
   const parts: string[] = [hi, 'Thanks for the time on our call.'];
   if (i.covered.length) parts.push(['Here is what we covered:', ...i.covered.map(c => `- ${c.topic}: ${c.note.replace(/\s+/g, ' ').trim()}`)].join('\n'));
@@ -130,12 +133,12 @@ export function draftFollowUp(i: FollowUpInput): { subject: string; body: string
   if (i.nextStep?.trim()) next.push(`Before then: ${i.nextStep.trim().replace(/\.$/, '')}.`);
   if (next.length) parts.push(next.join(' '));
   parts.push('Reply to this email with any questions.');
-  return { subject: `${i.courseName}: what we covered${next.length ? ' and what’s next' : ''}`, body: parts.join('\n\n') };
+  return { subject: clipSubject(`${i.courseName}: what we covered${next.length ? ' and what’s next' : ''}`), body: parts.join('\n\n') };
 }
 
 /** A plain message from the page that follows no call. */
 export function draftMessage(i: { contactName: string; courseName: string }): { subject: string; body: string } {
-  return { subject: `${i.courseName} and GreenReserve`, body: `Hi ${firstOf(i.contactName)},\n\n` };
+  return { subject: clipSubject(`${i.courseName} and GreenReserve`), body: `Hi ${firstOf(i.contactName)},\n\n` };
 }
 
 export function validateEmail(input: { subject?: unknown; body?: unknown }): { subject: string; body: string } | { error: string } {

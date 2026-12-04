@@ -1,7 +1,8 @@
 // One page per course (Cam 2026-12-04): the pure rules in lib/course-path — the stage a course is at, the brief's
 // missing basics and the after-call email draft. No database.
 //   npx tsx scripts/course-path-test.ts
-import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX } from '../src/lib/course-path';
+import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX, EMAIL_SUBJECT_MAX } from '../src/lib/course-path';
+import { subjectLine } from '../src/lib/email-layout';
 import { nextStep } from '../src/lib/inquiry-board';
 import { queueSignal } from '../src/lib/inquiry-status';
 import { buildInquiryQueueRows } from '../src/lib/inquiry-action-queue';
@@ -47,6 +48,8 @@ check('draft: nothing noted and nothing next → still a sendable note, no empty
 check('draft: no price or policy words of ours, and no sign-off (the email adds it)', ![d1, d2, d3, d4, d5, d6].some(d => /\$1\.50|cancellation fee|GreenReserve ·/.test(d.body)));
 check('send: a subject and a body are both needed', 'error' in validateEmail({ subject: '', body: 'x' }) && 'error' in validateEmail({ subject: 'x', body: '  ' }));
 check('send: an over-long body is refused', 'error' in validateEmail({ subject: 'x', body: 'y'.repeat(EMAIL_BODY_MAX + 1) }));
+check('send: the subject cap is the one every email is cut to, so what is typed is what is sent', EMAIL_SUBJECT_MAX === 140 && subjectLine('s'.repeat(EMAIL_SUBJECT_MAX)).length === EMAIL_SUBJECT_MAX && !('error' in validateEmail({ subject: 's'.repeat(EMAIL_SUBJECT_MAX), body: 'x' })) && 'error' in validateEmail({ subject: 's'.repeat(EMAIL_SUBJECT_MAX + 1), body: 'x' }));
+check('draft: a very long course name never drafts a subject over the cap', draftFollowUp({ contactName: 'A B', courseName: 'N'.repeat(150), result: 'follow_up', covered: [], nextStep: 'x', followUpAt: null, nextCall: null, saidYes: false, courseMade: false, linkDays: 7 }).subject.length <= EMAIL_SUBJECT_MAX);
 const ok = validateEmail({ subject: '  Hello   there ', body: 'a\r\nb ' });
 check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.subject === 'Hello there' && ok.body === 'a\nb');
 

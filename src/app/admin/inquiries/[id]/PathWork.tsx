@@ -21,6 +21,7 @@ import x from '../../onboarding/setup.module.css';
 import { Card } from '../../onboarding/SetupCourse';
 import { SETUP_API } from '../../setup-v2';
 import { api, whenLabel, directionLabel, dateInputToIso, todayInput } from '../shared';
+import { EMAIL_SUBJECT_MAX } from '@/lib/course-path';
 import { P, RESULT_OPTIONS } from './path-terms';
 
 type Call = PathData['calls'][number];
@@ -203,7 +204,7 @@ export function EmailComposer({ inquiryId, callId, to, draft, title, lead, onSen
     <Card title={title} sum={to ? <span>To {to}</span> : undefined}>
       <p className={`${x.msg} ${x.muted}`}>{to ? lead : P.emailNoAddress}</p>
       <div className={x.form}>
-        <label className={x.f}>Subject<input type="text" value={subject} maxLength={200} onChange={e => { setTouched(true); setSubject(e.target.value); }} /></label>
+        <label className={x.f}>Subject<input type="text" value={subject} maxLength={EMAIL_SUBJECT_MAX} onChange={e => { setTouched(true); setSubject(e.target.value); }} /></label>
         <label className={x.f}>Email<textarea rows={12} value={body} onChange={e => { setTouched(true); setBody(e.target.value); }} /></label>
         <div className={x.acts}><button type="button" className={PRI} disabled={busy || !to || !subject.trim() || !body.trim()} onClick={send}>{busy ? 'Sending…' : 'Send'}</button></div>
       </div>
