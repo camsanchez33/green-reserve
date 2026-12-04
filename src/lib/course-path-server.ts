@@ -160,7 +160,7 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
   const booked = inq.events.find(e => /^Booked a demo|booked a call/i.test(e.actorName ?? ''));
 
   const timeline: TimelineItem[] = [
-    { at: inq.createdAt.toISOString(), kind: 'inquiry' as const, text: inq.status === LEAD_STATUS || inq.source === 'Outreach' ? 'Added to outreach' : 'Inquiry received', detail: full && inq.source ? `From ${inq.source}` : null },
+    { at: inq.createdAt.toISOString(), kind: 'inquiry' as const, text: inq.status === LEAD_STATUS || /outreach/i.test(inq.source ?? '') ? 'Added to outreach' : 'Inquiry received', detail: full && inq.source ? `From ${inq.source}` : null },
     ...inq.events.flatMap((e): TimelineItem[] => { const l = eventLine(e, full); return l ? [{ at: e.createdAt.toISOString(), kind: 'status', ...l }] : []; }),
     ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: full ? t.adminName : null })),
     ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: c.agenda.filter(a => a.note.trim()).map(a => `${a.short}: ${a.note}`) })),
