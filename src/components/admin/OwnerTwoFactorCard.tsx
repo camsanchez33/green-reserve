@@ -83,7 +83,7 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
       {status && (
         <>
           <ProfileRow dot={enrolled ? 'ok' : 'warn'}
-            sub={enrolled ? `Set up${status.enrolledAt ? ` ${shortDay(status.enrolledAt)}` : ''} · asked for at every /cam sign-in` : 'Not set up — emailed codes in use'}
+            sub={enrolled ? `Set up${status.enrolledAt ? ` ${shortDay(status.enrolledAt)}` : ''} · asked for at every /admin/cam sign-in` : 'Not set up — emailed codes in use'}
             right={open ? undefined : <button type="button" onClick={start} disabled={busy} className={s.lnk}>{busy ? 'Working…' : enrolled ? 'Move to a new phone' : 'Set up'}</button>}>
             Authenticator app
           </ProfileRow>

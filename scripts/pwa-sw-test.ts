@@ -233,7 +233,10 @@ async function main() {
   check('worker registered only from the two layouts', registering.join() === ['src/app/admin/layout.tsx', 'src/app/dashboard/layout.tsx'].join(), registering);
   check('dashboard registers /dashboard, admin registers /admin',
     readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('scope={PWA_SCOPES.dashboard}') && readFileSync('src/app/admin/layout.tsx', 'utf8').includes('scope={PWA_SCOPES.admin}'));
-  check('/cam is left alone', walk('src/app/cam').every(f => !/pwa|webmanifest/i.test(readFileSync(f, 'utf8'))));
+  // OWNER-DOOR-IN-APP: the owner's sign-in is inside the admin app; its pages add no manifest or worker of their own
+  // (the admin layout's PwaRegister picks the owner manifest there), and the old /cam only redirects.
+  check('/admin/cam adds no manifest or worker of its own', walk('src/app/admin/cam').every(f => !/PwaRegister|webmanifest|serviceWorker/i.test(readFileSync(f, 'utf8'))));
+  check('/cam only redirects', walk('src/app/cam').every(f => !/PwaRegister|webmanifest|serviceWorker/i.test(readFileSync(f, 'utf8'))) && /redirect\('\/admin\/cam'\)/.test(readFileSync('src/app/cam/page.tsx', 'utf8')));
 
   // ---- Safari's instruction ----
   const UA = {

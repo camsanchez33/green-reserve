@@ -28,10 +28,10 @@ export async function POST(req: NextRequest) {
 
   const admin = await prisma.adminUser.findUnique({ where: { email } });
   // SEC-3 audit: no usable employee account here — none, turned off, never
-  // activated, or the owner's (who signs in at /cam only, AW-1) — answers and
+  // activated, or the owner's (who signs in at /admin/cam only, AW-1) — answers and
   // locks exactly like a real one (lib/login-guard), so nothing here says
   // whether the email exists. The owner's own lockout is never touched from
-  // this door, so nobody can lock the owner out of /cam by guessing here.
+  // this door, so nobody can lock the owner out of /admin/cam by guessing here.
   if (!admin || !admin.active || !admin.passwordHash || admin.role === 'owner') {
     const detail = !admin ? 'unknown account' : !admin.active ? 'account turned off' : admin.role === 'owner' ? 'owner account at the employee door' : 'account never activated';
     const locked = await unknownLoginLockedUntil('admin', email);

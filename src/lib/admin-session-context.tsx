@@ -31,15 +31,18 @@ export interface AdminSessionView {
 
 /** Pages that must render with NO session — they are how you get one. */
 // /admin/cam: the owner's sign-in (OWNER-DOOR-IN-APP, Cam 2026-12-04), inside the app's scope so the installed app can use it.
-const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password', '/admin/cam'];
+export const OWNER_SIGN_IN = '/admin/cam';
+const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password', OWNER_SIGN_IN];
 export function isAdminAuthPath(pathname: string | null): boolean {
   return !!pathname && AUTH_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'));
 }
 
 const Ctx = createContext<AdminSessionView | null>(null);
 
-export function AdminSessionProvider({ session, unavailable, children }: {
+export function AdminSessionProvider({ session, unavailable, ownerDevice = false, children }: {
   session: AdminSessionView | null;
+  /** Signed out on a browser that holds the owner's approved-device cookie: send it to the owner's sign-in. */
+  ownerDevice?: boolean;
   /** The DB could not be reached while resolving the session — NOT "no session". */
   unavailable: boolean;
   children: React.ReactNode;
@@ -50,8 +53,8 @@ export function AdminSessionProvider({ session, unavailable, children }: {
   const mustRedirect = !authPage && !unavailable && !session;
 
   useEffect(() => {
-    if (mustRedirect) router.replace(LOGIN_SESSION_ENDED);
-  }, [mustRedirect, router]);
+    if (mustRedirect) router.replace(ownerDevice ? OWNER_SIGN_IN : LOGIN_SESSION_ENDED);
+  }, [mustRedirect, ownerDevice, router]);
 
   if (authPage) return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
 

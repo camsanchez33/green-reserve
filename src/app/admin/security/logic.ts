@@ -59,7 +59,7 @@ export const KIND: Record<Kind, [string, Tone, string]> = {
 };
 export const kindOf = (k: string): [string, Tone, string] => KIND[k as Kind] ?? [k, 'neutral', ''];
 
-export const DOOR: Record<string, string> = { admin: 'Admin', owner: 'Owner (/cam)', course: 'Course dashboard', golfer: 'Golfer', member: 'Member' };
+export const DOOR: Record<string, string> = { admin: 'Admin', owner: 'Owner (/admin/cam)', course: 'Course dashboard', golfer: 'Golfer', member: 'Member' };
 
 export const INCIDENT_STATUS: Record<IncidentStatus, [string, Tone]> = { fixed: ['Fixed', 'ok'], watching: ['Watching', 'warn'], needs_you: ['Needs you', 'bad'] };
 export const FIXED_HOW: Record<FixedHow, string> = {

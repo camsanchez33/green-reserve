@@ -10,9 +10,10 @@ search without words, colour only with meaning, one line per item, tap opens ful
 buttons with no box. The alert bell has no box. Admin never charges, retries, refunds or cancels a golfer's booking.
 Installable app (PWA-INSTALL, Cam 2026-11-24, `docs/DECISIONS.md`): the admin layout links `admin.webmanifest` and
 registers the service worker (scope /admin) through `PwaRegister`; My profile shows an App card with "Install app"
-only when the browser can install. /cam stays outside the app. On iPad, the owner signs in with Safari; verify once.
-(An installed iPad app keeps its own cookies, so also try the /cam device approval and the Stripe onboarding return
-from the installed app once.)
+only when the browser can install. OWNER-DOOR-IN-APP (Cam 2026-12-04): the owner signs in at /admin/cam, inside the
+app; /admin/cam links its own manifest (`admin-owner.webmanifest`, opens at /admin/cam), a signed-out browser with the
+owner's device cookie is sent there, and the owner's Sign out goes there. Verify once on the iPhone/iPad app: the
+device approval and the Stripe onboarding return from the installed app.
 
 ## Done (merged)
 Overview (problems now in Needs attention, no take/assign/snooze) · Golf courses · Onboarding (+ launch date) ·
@@ -27,7 +28,7 @@ Mockup `lanes/admin/system-mockup.html` (https://claude.ai/artifact/Pmh83iVc62Gq
 Mockup `lanes/admin/profile-mockup.html` (https://claude.ai/artifact/2uRAQpAe1k1WVwxfRasS1G) is the spec; build exactly what it shows. `/admin/profile`, title "My profile", the shared top bar. Every card has the same build: a head (title, one plain line, at most one action top right as a plain underlined link or a bare plus icon, never a boxed button), rows of equal height (dot only where it means something), and a foot only where the actions need one. Two-column grid, equal heights; one column on a phone.
 - Your account: Name, Email, Role rows. The owner has NO change button. An employee has "Request a change", a link to the employee contact page, which doesn't exist yet: hide the link until that page exists (Build's default; Cam can overrule).
 - Password: closed by default. Rows "Password ••••" and "Changed <date>" (date from Build; hide the row if unknown). "Update password" link top right opens Current / New / Confirm with Update password and Cancel; it closes on success with "Password updated". Same route and the same errors as today.
-- Owner only, under the heading "Owner security" with the line "How you prove it's you at /cam, and which devices are signed in.":
+- Owner only, under the heading "Owner security" with the line "How you prove it's you at /admin/cam, and which devices are signed in.":
   - Passkeys: a bare plus top right adds one ("Name it" → Add → "Waiting for your device…"; disabled until the authenticator app is set up). Rows: name, added date and last used, with Remove (confirm).
   - Your devices: rows with "· this device" on the current one, approved date and last sign-in, with Remove (confirm; removing this device signs you out).
   - Two-factor, full width: an "Authenticator app" row (set up / not set up) with a plain link "Move to a new phone" (or "Set up"), and a "Recovery codes" row ("N of 10 left · each works once") with "Make new codes". These open the same flows as today: QR + secret + 6-digit confirm; current app code → the ten new codes, Copy all / I saved them.

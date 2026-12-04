@@ -534,7 +534,7 @@ export function ownerPasskeyChangedEmail(d: { change: 'added' | 'removed'; passk
 export function ownerTwoFactorChangedEmail(d: { change: 'set_up' | 'replaced' | 'recovery_codes'; device: string; when: string }): BuiltEmail {
   const what = d.change === 'set_up' ? 'An authenticator app was set up' : d.change === 'replaced' ? 'The authenticator app was moved to a new phone' : 'New recovery codes were made';
   const after = d.change === 'set_up'
-    ? 'From now on, signing in at /cam asks for a code from the app instead of an emailed code. Not you? Sign in, go to My profile and choose “Sign out everywhere”, set up the authenticator again, then change your password.'
+    ? 'From now on, signing in at /admin/cam asks for a code from the app instead of an emailed code. Not you? Sign in, go to My profile and choose “Sign out everywhere”, set up the authenticator again, then change your password.'
     : d.change === 'replaced'
       ? 'Your old recovery codes stopped working too. Not you? Someone is signed in as you: sign in at once with a passkey if you have one, choose “Sign out everywhere”, set up the app again and change your password. With no passkey, the account is recovered from the database (docs/RUNBOOK.md, “Owner 2FA recovery”).'
       : 'Not you? Sign in, go to My profile and choose “Sign out everywhere”, make new codes, then change your password.';

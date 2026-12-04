@@ -74,7 +74,7 @@ async function enrolGate(session: AdminSession, replacing: boolean): Promise<Nex
     return refused;
   }
   if (!stepUpRequired(session)) return null;
-  return NextResponse.json({ error: 'For your safety, set this up within 5 minutes of signing in. Sign in again at /cam, then come straight here.' }, { status: 403 });
+  return NextResponse.json({ error: 'For your safety, set this up within 5 minutes of signing in. Sign in again at /admin/cam, then come straight here.' }, { status: 403 });
 }
 
 async function gate() {

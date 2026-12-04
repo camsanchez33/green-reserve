@@ -10,6 +10,8 @@ import { ADMIN_THEME } from '@/components/admin/admin-theme';
 import glass from './admin-glass.module.css';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
+import { cookies } from 'next/headers';
+import { DEVICE_COOKIE } from '@/lib/owner-session';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
 // its .admin-look mapping are gone). UI-STYLE (Cam 2026-11-26): neutral Apple-style glass on a flat page, no ribbons.
@@ -21,6 +23,9 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export const viewport: Viewport = { themeColor: PWA_THEME_COLOR.admin };
 // Reads the session cookie on every request — never cache this shell.
 export const dynamic = 'force-dynamic';
+// The owner's own install of the admin app (OWNER-DOOR-IN-APP): linked only from the owner's sign-in page, it opens
+// at /admin/cam, so a signed-out launch lands on the owner's door. Same scope, its own id.
+const OWNER_MANIFEST = '/admin-owner.webmanifest';
 
 // MP-11a (LAW rule 2): the ONE place the admin session is resolved. Every page
 // and the sidebar read it from context; none of them fetches
@@ -47,8 +52,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (err instanceof AdminSessionUnavailable) unavailable = true;
     else throw err;
   }
+  // OWNER-DOOR-IN-APP (review): a browser holding the owner's approved-device cookie (httpOnly; set only after the
+  // owner's password on an approved device) is sent to the owner's sign-in when signed out, not the employee door,
+  // so the installed app never strands the owner. Only its presence is read; it is still checked at sign-in.
+  const ownerDevice = !session && !!(await cookies()).get(DEVICE_COOKIE)?.value;
   return (
-    <AdminSessionProvider session={session} unavailable={unavailable}>
+    <AdminSessionProvider session={session} unavailable={unavailable} ownerDevice={ownerDevice}>
       {/* staff-look is display:contents (a hook only), so the glass shell is its own box inside it. */}
       <div className={STAFF_LOOK_CLASS}>
       <div className={glass.shell} data-theme={ADMIN_THEME} data-admin-shell="">
@@ -58,7 +67,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {/* BRAIN-1a: anyone signed in may be asked why (money, access, deletes). */}
         {session && <ReasonDialog />}
       </div>
-      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} splash="admin" />
+      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} splash="admin" ownerManifest={OWNER_MANIFEST} />
       </div>
     </AdminSessionProvider>
   );

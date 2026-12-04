@@ -46,7 +46,7 @@ export default function OwnerPasskeysCard() {
       catch (e) { setError(e instanceof Error && e.name === 'NotAllowedError' ? 'Cancelled — nothing was added.' : 'This device couldn’t make a passkey. Try another device or browser.'); return; }
       const r = await call('POST', { action: 'add', response, name: name.trim() || 'Passkey' });
       if (!r.ok) { setError(r.data.error || 'Couldn’t add it — try again.'); return; }
-      setKeys(r.data.passkeys); setName(''); setAdding(false); setNote('Added. Next time you sign in at /cam, use it.');
+      setKeys(r.data.passkeys); setName(''); setAdding(false); setNote('Added. Next time you sign in at /admin/cam, use it.');
     } catch { setError('Network error — nothing was added. Try again.'); }
     finally { setBusy(''); }
   }
