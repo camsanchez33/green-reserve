@@ -253,7 +253,7 @@ export async function saidYes(inquiryId: string, adminName: string, givenEmail?:
   if (given && !EMAIL_RE.test(given)) return fail(400, 'That email doesn’t look right.');
   const withEmail = await prisma.courseContact.findFirst({ where: { inquiryId, email: { not: '' } }, orderBy: CONTACT_ORDER, select: { name: true, role: true, email: true, phone: true } });
   const email = given || inq.email || withEmail?.email || '';
-  if (!email) return fail(400, 'Add their email first — Onboarding emails them the setup sheet.', { code: 'email_needed' });
+  if (!email) return fail(400, 'Add their email first — the setup link is emailed to them.', { code: 'email_needed' });
   // When the email comes from a contact other than the mirrored one, Onboarding gets that person whole —
   // never one person's name with another's address.
   const person = !given && !inq.email && withEmail ? (() => {
@@ -589,7 +589,7 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
     const given = String(body.email ?? '').trim().toLowerCase();
     if (given && !EMAIL_RE.test(given)) return fail(400, 'That email doesn’t look right.');
     const dm = await prisma.courseContact.findFirst({ where: { inquiryId: call.inquiryId, email: { not: '' } }, select: { id: true } });
-    if (!given && !inq?.email && !dm) return fail(400, 'Add their email first — Onboarding emails them the setup sheet.', { code: 'email_needed' });
+    if (!given && !inq?.email && !dm) return fail(400, 'Add their email first — the setup link is emailed to them.', { code: 'email_needed' });
   }
   // Under the same row lock as saveCallNotes, re-reading the answers, so a note autosaved a moment ago is kept.
   const count = await prisma.$transaction(async tx => {

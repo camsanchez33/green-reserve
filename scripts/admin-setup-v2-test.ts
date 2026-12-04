@@ -114,7 +114,7 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   // /admin/onboarding: the index only when the route is on
   const ob = read('src/app/admin/onboarding/page.tsx');
   check('/admin/onboarding: today\'s page always, with the index first only when on', ob.includes('<OnboardingContent v2={v2} />') && ob.includes('{v2 && <SetupIndex onIds={setV2Ids} />}') && ob.includes('setupV2On().then(setV2)'));
-  check('today\'s list leaves out only the courses the index shows', ob.includes('raw.rows.filter(r => !r.courseId || !v2Ids.includes(r.courseId))'));
+  check('with v2 on, today\'s list keeps only courses built the old way (the rest are on Inquiries or in the index)', ob.includes('raw.rows.filter(r => !!r.courseId && !v2Ids.includes(r.courseId))'));
   const idx = read('src/app/admin/onboarding/SetupIndex.tsx');
   check('the index reads GET ?list=1 only: no per-course GETs, no directory lookups, no actions', idx.includes('loadSetupList()') && !idx.includes('loadSetupV2') && !idx.includes('directory') && !/method:\s*'(POST|PATCH|DELETE)'/.test(idx) && idx.includes('?tab=setup'));
   let listed = '';

@@ -33,7 +33,7 @@ export function boardColumn(status: string): BoardColumn | null {
 export type StepKey =
   | 'log_call' | 'call_today' | 'review_resubmit' | 'snoozed' | 'prep_call' | 'book_call' | 'send_sheet'
   | 'resend_sheet' | 'build' | 'send_preview' | 'go_live' | 'make_changes' | 'send_updated_preview' | 'resend_preview'
-  | 'start_talking' | 'reply' | 'open';
+  | 'start_talking' | 'reply' | 'open' | 'follow_up' | 'open_setup';
 export type NextStep = { key: StepKey; label: string; action: 'open' | 'resend_sheet' | 'resend_preview' | 'start_talking' } | null;
 
 export type BoardInquiry = QueueInput & {
@@ -61,6 +61,9 @@ export function nextStep(inq: BoardInquiry, signal: QueueSignal = queueSignal(in
       // Cam 2026-10-26: a new question is answered first — then the call.
       if (signal.reason.startsWith('New question') && !inq.callSkippedReason) return { key: 'reply', label: 'Reply', action: 'open' };
       if (!callDone && !inq.callSkippedReason) return { key: 'book_call', label: 'Book a call', action: 'open' };
+      // One page per course (Cam 2026-12-04): no setup sheet in the new setup. After the call the course's page
+      // has the follow-up and, once they say yes, Create course and send setup link.
+      if (inq.newSetup) return { key: 'follow_up', label: 'Follow up', action: 'open' };
       return { key: 'send_sheet', label: 'Send the setup sheet', action: 'open' };
     }
     case 'details_requested':
@@ -68,6 +71,8 @@ export function nextStep(inq: BoardInquiry, signal: QueueSignal = queueSignal(in
     case 'details_submitted':
       return { key: 'build', label: 'Build the course', action: 'open' };
     case 'building': {
+      // The new setup has no preview: the owner sets the course up, and its page shows the seven steps.
+      if (inq.newSetup) return { key: 'open_setup', label: 'Open setup', action: 'open' };
       // From the ledger, not whose-move: a follow-up date can flip that
       // without the course having seen anything.
       const events = inq.events ?? [];

@@ -13,6 +13,7 @@ import { PrismaClient } from '@prisma/client';
 import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, sendPathEmail } from '../src/lib/course-path-server';
 import { addCourse, logOutreachCall, saveCallNotes, listOutreach } from '../src/lib/outreach-server';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
+import { withNewSetup, isNewSetup } from '../src/lib/new-setup';
 
 const prisma = new PrismaClient();
 const TAG = 'coursepathdbtest';
@@ -94,9 +95,9 @@ async function main() {
   await markSaidYes(inq.id, ADMIN.name);
   check('said yes again: the first moment stands', (await coursePath({ inquiryId: inq.id }, full))!.saidYesAt === stamp);
   check('the open list: at Said yes, first', (await openInquiries(full)).find(r => r.courseName.startsWith(TAG))?.id === inq.id);
-
   check('said yes this month counts a course that came to us, once', (await listOutreach()).saidYesThisMonth >= 1 && (await prisma.courseInquiry.count({ where: { id: inq.id, saidYesAt: { not: null } } })) === 1);
   check('a logged call is on the timeline once, as the call', p.timeline.filter(t => t.kind === 'call').length === 1 && !p.timeline.some(t => t.text.startsWith('Call logged')), p.timeline.map(t => t.text));
+
   // ── The course is made: Setup, then Live; opened by the course too ──
   const op = await prisma.courseOperator.create({ data: { name: 'Glenn Mabry', email: `${TAG}+op@t.local`, password: 'x' } });
   const course = await prisma.course.create({ data: { name: `${TAG} Tall Pines`, slug: `${TAG}-tp`, operatorId: op.id, city: 'Sanford', state: 'NC', active: false, setup: { create: {} } } });
@@ -116,6 +117,11 @@ async function main() {
   const oldInq = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Old Owner', email: `${TAG}+old@t.local`, courseName: `${TAG} Old Way`, city: 'Wilson', state: 'NC', status: 'building', builtCourseId: oldCourse.id } });
   check('a course built the old way (no CourseSetup) is marked old', (await coursePath({ inquiryId: oldInq.id }, full))!.era === 'old');
   check('a course with no setup opened by its id is not this page’s', (await coursePath({ courseId: 'nope' }, full)) === null);
+
+  // ── Which inquiries are of the new setup (the old sheet paths are retired for them) ──
+  const flagged = await withNewSetup([{ id: 'a', builtCourseId: course.id }, { id: 'b', builtCourseId: oldCourse.id }, { id: 'c', builtCourseId: null }]);
+  check('new setup: a course with a CourseSetup, and an inquiry with no course yet; not a course built the old way', flagged[0].newSetup && !flagged[1].newSetup && flagged[2].newSetup);
+  check('…with the switch off, only a course that has a setup', isNewSetup({ builtCourseId: null }, new Set(), false) === false && isNewSetup({ builtCourseId: 'x' }, new Set(['x']), false));
 
   // ── A course still in outreach ──
   const lead = await addCourse({ facts: { courseName: `${TAG} Marrow Brook`, city: 'Goshen', state: 'NY', holes: 18, greenFeeRange: '$38 weekdays', fitTags: ['Phone-only booking'] }, contact: { name: 'Renee Albright', role: 'Parks director', email: `${TAG}+renee@t.local`, decisionMaker: true } }, ADMIN.name);

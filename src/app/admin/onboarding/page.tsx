@@ -245,7 +245,9 @@ function ProfilePanel({ rowKey, support, onLaunch }: { rowKey: string; support: 
 function OnboardingContent({ v2 = false }: { v2?: boolean }) {
   const [raw, setD] = useState<List | null>(null);
   const [v2Ids, setV2Ids] = useState<string[]>([]);
-  const d = useMemo(() => (raw && v2Ids.length ? { ...raw, rows: raw.rows.filter(r => !r.courseId || !v2Ids.includes(r.courseId)) } : raw), [raw, v2Ids]);
+  // One page per course (Cam 2026-12-04): with v2 on, a course with no course built yet (it wrote in, booked a demo or
+  // said yes) is on Inquiries, so today's list keeps only courses built the old way.
+  const d = useMemo(() => (raw && v2 ? { ...raw, rows: raw.rows.filter(r => !!r.courseId && !v2Ids.includes(r.courseId)) } : raw), [raw, v2Ids, v2]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');

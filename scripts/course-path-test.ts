@@ -2,6 +2,9 @@
 // missing basics and the after-call email draft. No database.
 //   npx tsx scripts/course-path-test.ts
 import { pathStage, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX } from '../src/lib/course-path';
+import { nextStep } from '../src/lib/inquiry-board';
+import { queueSignal } from '../src/lib/inquiry-status';
+import { buildInquiryQueueRows } from '../src/lib/inquiry-action-queue';
 
 let failed = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || info === undefined ? '' : `  ${JSON.stringify(info)}`}`); if (!ok) failed++; };
@@ -46,6 +49,20 @@ check('send: a subject and a body are both needed', 'error' in validateEmail({ s
 check('send: an over-long body is refused', 'error' in validateEmail({ subject: 'x', body: 'y'.repeat(EMAIL_BODY_MAX + 1) }));
 const ok = validateEmail({ subject: '  Hello   there ', body: 'a\r\nb ' });
 check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.subject === 'Hello there' && ok.body === 'a\nb');
+
+// ── The old sheet paths are retired for a course of the new setup (decision 2) ──
+const days = (n: number) => new Date(Date.now() - n * 86_400_000);
+const talked = { status: 'in_review', createdAt: days(9), id: 'i1', calls: [{ scheduledAt: days(2), outcome: 'talked' }], events: [] };
+check('board, old setup: after the call it still says Send the setup sheet', nextStep({ ...talked })?.key === 'send_sheet');
+check('board, new setup: after the call it says Follow up, never the sheet', nextStep({ ...talked, newSetup: true })?.label === 'Follow up');
+const building = { status: 'building', createdAt: days(9), id: 'i2', calls: [], events: [{ fromStatus: 'in_review', toStatus: 'building', actorName: 'Cam', createdAt: days(6) }] };
+check('board, old setup: a built course with no preview says Send the preview', nextStep({ ...building })?.key === 'send_preview');
+check('board, new setup: a course in setup says Open setup, never the preview', nextStep({ ...building, newSetup: true })?.label === 'Open setup');
+check('queue, old setup: "Draft created — no preview sent yet" is your move', queueSignal({ ...building }).yourMove && queueSignal({ ...building }).reason.includes('no preview sent yet'));
+const ns = queueSignal({ ...building, newSetup: true });
+check('queue, new setup: a course in setup waits on the owner and is not your move', !ns.yourMove && ns.waitingOn === 'them' && !/preview|sheet/i.test(ns.reason), ns);
+const row = buildInquiryQueueRows([{ id: 'i3', courseName: 'X', status: 'in_review', createdAt: days(20), events: [], calls: [{ scheduledAt: days(10), outcome: 'talked' }], newSetup: true }])[0];
+check('Overview, new setup: an inquiry that is your move is never told to request the details sheet', !!row && !/sheet/i.test(row.doThis) && row.doThis.includes('create the course once they say yes'), row);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

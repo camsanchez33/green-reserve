@@ -332,6 +332,10 @@ export type QueueInput = {
   calls?: { scheduledAt: string | Date; outcome: string; bookedByCourse?: boolean }[] | null;
   /** SC-3 §2: when the "pick a call time" link went out (null = never). */
   callInviteSentAt?: string | Date | null;
+  /** One page per course (Cam 2026-12-04): the course is of the new setup (no course built yet, or its course has a
+   *  CourseSetup row). The owner sets it up themselves, so there is no setup sheet and no preview to send:
+   *  the callers that know (lib/new-setup newSetupOf) pass it; left out, the old rules apply unchanged. */
+  newSetup?: boolean;
 };
 
 const shortDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -419,6 +423,10 @@ export function queueSignal(inq: QueueInput, now: Date = new Date()): QueueSigna
         reason: inStage < 1 ? 'Sheet just came in — review and build' : `Sheet in ${inStage}d ago — review and build` };
     }
 
+    if (status === 'building' && inq.newSetup) {
+      // The owner is setting the course up themselves; Onboarding tracks it and says when it is ready to go live.
+      return { waitingOn: 'them', yourMove: false, pressureDays: -1, reason: 'In setup — the owner is setting up their course' };
+    }
     if (status === 'building') {
       const preview = lastPreviewSent(evs);
       if (!preview) {
