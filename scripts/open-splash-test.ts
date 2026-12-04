@@ -37,6 +37,9 @@ check('no image fetch for the lockup (no next/image, no /brand/ URL)', !comp.inc
 check('one background in every look: SPLASH_BG, not the page colour', comp.includes('${SPLASH_BG}') && !comp.includes('--color-page') && !comp.includes('data-theme'));
 check('the CSS is hoisted into <head> (React precedence) so the first paint already has it', /<style href="gr-open-splash" precedence="[a-z]+">\{CSS\}<\/style>/.test(comp));
 check('body::before carries the picture until the splash fades (data-gr-opened)', comp.includes('html:not([data-gr-opened]) body::before') && comp.includes("setAttribute('data-gr-opened'"));
+check('data-gr-opened is also set in the effect cleanup (leaving the layout mid-load never leaves body::before up)', /return \(\) => \{[^}]*setAttribute\('data-gr-opened', ''\); \};/.test(comp));
+check('only the server-rendered splash ever shows (a soft navigation that mounts the layout finds none)', comp.includes('document.querySelector(`.gr-splash[data-area="${area}"]`) !== null') && comp.includes('data-area={area}'));
+check('the lockup data URL is in the CSS once, through --gr-splash-img', (comp.match(/\$\{LOGO_URL\}/g) || []).length === 1 && comp.includes('--gr-splash-img: ${LOGO_URL}') && comp.includes('var(--gr-splash-img)'));
 check('timing kept: 900ms from navigation start, 2.5s CSS fallback, reduced motion, nothing blocks once gone',
   comp.includes('const MIN_MS = 900') && comp.includes('performance.now()') && comp.includes('gr-splash-fallback .35s ease 2.5s forwards') && comp.includes('prefers-reduced-motion: reduce') && comp.includes('pointer-events: none'));
 check('one moving thing: the loading line (the only @keyframes besides the fallback)', [...comp.matchAll(/@keyframes ([a-z-]+)/g)].map(m => m[1]).sort().join() === 'gr-splash-fallback,gr-splash-line');
@@ -56,7 +59,7 @@ const same = PWA_SPLASH.dashboard.filter(d => { const a = PWA_SPLASH.admin.find(
 check('the admin launch screens are the dashboard ones, pixel for pixel', same.length === 0 && PWA_SPLASH.admin.length === PWA_SPLASH.dashboard.length, same);
 
 // 5. The colours around it agree: manifests and the browser bar.
-for (const m of ['public/dashboard.webmanifest', 'public/admin.webmanifest']) {
+for (const m of ['public/dashboard.webmanifest', 'public/admin.webmanifest', 'public/admin-owner.webmanifest']) {
   const j = JSON.parse(read(m));
   check(`${m}: background and theme colour are SPLASH_BG`, j.background_color === SPLASH_BG && j.theme_color === SPLASH_BG, [j.background_color, j.theme_color]);
 }

@@ -42,10 +42,10 @@ const LOGO_URL = `url("data:image/svg+xml,${SPLASH_LOGO_SVG.replace(/%/g, '%25')
 // from the very first paint, body::before covers the window with the charcoal and the lockup (the native launch
 // screen, continued), and .gr-splash draws the same picture on top once it is parsed, with the loading line, and is the
 // part that fades. data-gr-opened (set when the fade starts) retires body::before for the rest of the page's life; the
-// <style> is only on a page that opened on the splash.
-const PICTURE = `background: ${SPLASH_BG} ${LOGO_URL} no-repeat; background-size: var(--gr-sw) auto; background-position: 50% calc(50% - var(--gr-splash-dy, 0px));`;
+// <style> is only on a page that opened on the splash. The lockup is in the CSS once (--gr-splash-img), for both rules.
+const PICTURE = `background: ${SPLASH_BG} var(--gr-splash-img) no-repeat; background-size: var(--gr-sw) auto; background-position: 50% calc(50% - var(--gr-splash-dy, 0px));`;
 const CSS = `
-:root { --gr-sw: var(--gr-splash-w, min(${+(SPLASH_LOGO_FRACTION * 100).toFixed(2)}vmin, ${SPLASH_LOGO_MAX}px)); }
+:root { --gr-splash-img: ${LOGO_URL}; --gr-sw: var(--gr-splash-w, min(${+(SPLASH_LOGO_FRACTION * 100).toFixed(2)}vmin, ${SPLASH_LOGO_MAX}px)); }
 ${PLACES}
 html:not([data-gr-opened]) body::before { content: ""; position: fixed; inset: 0; z-index: 2147482999; pointer-events: none; ${PICTURE}
   animation: gr-splash-fallback .35s ease 2.5s forwards; }
@@ -68,8 +68,11 @@ html:not([data-gr-opened]) body::before { content: ""; position: fixed; inset: 0
 /** The opening splash for one app. `off` keeps it down (the admin with no session is about to go to sign-in). */
 export default function OpenSplash({ area, off = false }: { area: SplashArea; off?: boolean }) {
   const pathname = usePathname();
-  // Decided once, at mount: the opening page wears the shell (so the sign-in and other public pages never do).
-  const [up, setUp] = useState(() => !off && splashFor(area, pathname));
+  // Decided once, at mount: the opening page wears the shell (so the sign-in and other public pages never do), and it
+  // is a full page load. In the browser the splash is only ever the server's: hydrating, its markup is already in the
+  // document; a soft navigation that mounts this layout (from the homepage to /admin, say) finds none and shows none.
+  const [up, setUp] = useState(() => !off && splashFor(area, pathname)
+    && (typeof document === 'undefined' || document.querySelector(`.gr-splash[data-area="${area}"]`) !== null));
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
@@ -84,12 +87,13 @@ export default function OpenSplash({ area, off = false }: { area: SplashArea; of
       setLeaving(true);
       t2 = setTimeout(() => setUp(false), FADE_MS + 50);
     }, wait);
-    return () => { clearTimeout(t1); if (t2) clearTimeout(t2); };
+    // Leaving the layout mid-load (or the splash going) retires body::before too, so it never covers the next page.
+    return () => { clearTimeout(t1); if (t2) clearTimeout(t2); document.documentElement.setAttribute('data-gr-opened', ''); };
   }, [up]);
 
   if (!up) return null;
   return (
-    <div className="gr-splash" role="status" aria-label="Loading" aria-hidden={leaving ? true : undefined} data-leaving={leaving ? 'true' : undefined}>
+    <div className="gr-splash" data-area={area} role="status" aria-label="Loading" aria-hidden={leaving ? true : undefined} data-leaving={leaving ? 'true' : undefined}>
       <style href="gr-open-splash" precedence="high">{CSS}</style>
       <div className="gr-splash-line"><span /></div>
     </div>

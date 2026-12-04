@@ -92,6 +92,47 @@ async function main() {
       await ctx.close();
     }
 
+    // ---- OPEN-SMOOTH: the opening splash (src/components/OpenSplash.tsx) is only ever the server's ----
+    {
+      const ctx = await browser.newContext({ serviceWorkers: 'block' });
+      await ctx.addCookies([{ name: 'gr_operator', value: opCookie, url: BASE }, { name: 'admin_session', value: adminCookie, url: BASE }]);
+      const page = await ctx.newPage();
+      const state = () => page.evaluate(() => ({ splash: !!document.querySelector('.gr-splash'), before: getComputedStyle(document.body, '::before').content, opened: document.documentElement.hasAttribute('data-gr-opened'), path: location.pathname }));
+      const watch = () => page.evaluate(() => { (window as unknown as { __splashSeen: boolean }).__splashSeen = !!document.querySelector('.gr-splash'); new MutationObserver(() => { if (document.querySelector('.gr-splash')) (window as unknown as { __splashSeen: boolean }).__splashSeen = true; }).observe(document.documentElement, { subtree: true, childList: true }); });
+      const seen = () => page.evaluate(() => (window as unknown as { __splashSeen: boolean }).__splashSeen);
+      const push = (to: string) => page.evaluate((u: string) => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push(u), to);
+      const hydrated = () => page.waitForFunction(() => !!(window as unknown as { next?: { router?: unknown } }).next?.router, undefined, { timeout: 15000 });
+
+      // A full load of a shell page opens on it (server-rendered, with body::before), and it goes on its own.
+      await page.goto(BASE + '/admin', { waitUntil: 'commit' });
+      await page.waitForSelector('.gr-splash', { state: 'attached', timeout: 10000 }).catch(() => undefined);
+      const first = await state();
+      check('splash: a full load of /admin opens on the server-rendered splash', first.splash && first.before !== 'none', first);
+      await page.waitForTimeout(2200);
+      const after = await state();
+      check('splash: gone after the opening, body::before retired', !after.splash && after.before === 'none' && after.opened, after);
+
+      // A soft navigation that mounts the admin layout (homepage → /admin) never shows it.
+      await page.goto(BASE + '/', { waitUntil: 'load' });
+      await hydrated(); await watch();
+      await push('/admin');
+      await page.waitForURL((u: URL) => u.pathname === '/admin', { timeout: 15000 });
+      await page.waitForTimeout(1500);
+      const soft = await state();
+      check('splash: a soft navigation into the admin shows none', !(await seen()) && !soft.splash && soft.before === 'none', { ...soft, seen: await seen() });
+
+      // Leaving the dashboard mid-load (before the 900ms are up) never leaves body::before over the next page.
+      await page.goto(BASE + '/dashboard', { waitUntil: 'commit' });
+      await hydrated();
+      const early = await state();
+      await push('/');
+      await page.waitForURL((u: URL) => u.pathname === '/', { timeout: 15000 });
+      await page.waitForTimeout(300);
+      const left = await state();
+      check('splash: leaving the dashboard mid-load retires body::before (data-gr-opened set in cleanup)', early.splash && !early.opened && !left.splash && left.opened && left.before === 'none', { early, left });
+      await ctx.close();
+    }
+
     // ---- theme-color follows the look ----
     for (const [look, colour] of [['dark', '#1D1E1D'], ['light', '#E9EAE6']] as const) {
       const ctx = await browser.newContext();
