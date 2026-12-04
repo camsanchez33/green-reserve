@@ -24,7 +24,7 @@ import { saidYes, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
 import {
-  pathStage, setupEra, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
+  pathStage, setupEra, plainFactsEdit, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
   type PathStage, type TimelineItem,
 } from './course-path';
 
@@ -63,7 +63,7 @@ export function eventLine(e: { fromStatus: string; toStatus: string; actorName: 
   if (change) return { text: change, detail: null };
   if (/^[A-Z][A-Z_]+::/.test(raw)) return null;
   if (raw.startsWith(REPLY_EVENT_PREFIX)) return { text: REPLY_EVENT_PREFIX, detail: raw.slice(REPLY_EVENT_PREFIX.length).trim() || null };
-  return { text: raw.slice(0, 200), detail: null };
+  return { text: plainFactsEdit(raw).slice(0, 200), detail: null };
 }
 
 /** Everything the one page shows for a course, by its inquiry or (a course added by hand) by the course. null = not found. */

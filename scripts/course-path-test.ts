@@ -1,7 +1,7 @@
 // One page per course (Cam 2026-12-04): the pure rules in lib/course-path — the stage a course is at, the brief's
 // missing basics and the after-call email draft. No database.
 //   npx tsx scripts/course-path-test.ts
-import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX, EMAIL_SUBJECT_MAX } from '../src/lib/course-path';
+import { pathStage, setupEra, stageStates, missingBasics, draftFollowUp, validateEmail, PATH_STAGES, EMAIL_BODY_MAX, EMAIL_SUBJECT_MAX, plainFactsEdit, factLabels } from '../src/lib/course-path';
 import { subjectLine } from '../src/lib/email-layout';
 import { nextStep } from '../src/lib/inquiry-board';
 import { queueSignal } from '../src/lib/inquiry-status';
@@ -52,6 +52,10 @@ check('send: the subject cap is the one every email is cut to, so what is typed 
 check('draft: a very long course name never drafts a subject over the cap', draftFollowUp({ contactName: 'A B', courseName: 'N'.repeat(150), result: 'follow_up', covered: [], nextStep: 'x', followUpAt: null, nextCall: null, saidYes: false, courseMade: false, linkDays: 7 }).subject.length <= EMAIL_SUBJECT_MAX);
 const ok = validateEmail({ subject: '  Hello   there ', body: 'a\r\nb ' });
 check('send: trimmed, one-line subject, Unix newlines', !('error' in ok) && ok.subject === 'Hello there' && ok.body === 'a\nb');
+
+// ── An edit to the course's facts reads in plain words ──
+check('facts edit: field names become plain labels, once each', plainFactsEdit('Course facts edited (city, state, website, holes, currentBookingMethod, greenFeeRange)') === 'Course facts edited (Town, State, Website, Holes, How they take bookings today, Public rates)' && factLabels(['latitude', 'longitude']).join() === 'Location');
+check('facts edit: one already in plain words, and any other line, is left as it is', plainFactsEdit('Course facts edited (Town, Holes)') === 'Course facts edited (Town, Holes)' && plainFactsEdit('Call booked for Wed by Cam') === 'Call booked for Wed by Cam');
 
 // ── Which setup an inquiry belongs to ──
 check('era: a built course decides (with a setup → new, without → old), whatever the status', setupEra({ status: 'building', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'details_submitted', course: { hasSetup: true } }) === 'v2' && setupEra({ status: 'building', course: { hasSetup: false } }) === 'old');

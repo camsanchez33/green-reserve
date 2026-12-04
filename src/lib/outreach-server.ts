@@ -7,6 +7,7 @@
 // Onboarding, its emails and the Cal.com match read those columns. After Said yes the mirror stops and
 // Onboarding's "Edit contact" owns them.
 import { prisma } from './prisma';
+import { factLabels } from './course-path';
 import { REAL_COURSE } from './real-courses';
 import { LEAD_STATUS, STATUS_LABEL } from './inquiry-status';
 import { AGENDA, parseJson, easternToIso } from './inquiry-call';
@@ -238,7 +239,7 @@ export async function updateFacts(inquiryId: string, input: Record<string, unkno
   const after = await prisma.courseInquiry.update({ where: { id: inquiryId }, data: v.facts, select: FACT_SELECT });
   const changed = Object.keys(v.facts) as (keyof typeof FACT_SELECT)[];
   const pick = (o: Record<string, unknown>) => Object.fromEntries(changed.map(k => [k, o[k]]));
-  await logEvent(inquiryId, before.status, before.status, `Course facts edited (${changed.join(', ')})`);
+  await logEvent(inquiryId, before.status, before.status, `Course facts edited (${factLabels(changed).join(', ')})`);
   return { ok: true as const, facts: after, before: pick(before), after: pick(after) };
 }
 

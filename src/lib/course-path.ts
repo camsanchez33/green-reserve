@@ -77,6 +77,20 @@ export function missingBasics(c: BriefCourse): string[] {
   return BASICS.filter(b => { const v = c[b.key]; return v == null || String(v).trim() === ''; }).map(b => b.label);
 }
 
+/** Plain words for each course fact, for the record of an edit ("Course facts edited (Town, Holes)"). */
+export const FACT_LABEL: Record<string, string> = {
+  courseName: 'Course name', city: 'Town', state: 'State', address: 'Address', zipCode: 'ZIP', website: 'Website', coursePhone: 'Course phone',
+  holes: 'Holes', ownerType: 'Owner type', currentBookingMethod: 'How they take bookings today', currentSoftware: 'Software',
+  softwareContractEnds: 'Software contract end', greenFeeRange: 'Public rates', roundsPerYear: 'Rounds a year', hasResidentPricing: 'Resident rate',
+  hasProShop: 'Pro shop', hasRange: 'Range', season: 'Season', fitTags: 'Why it fits', latitude: 'Location', longitude: 'Location', osmRef: 'Map reference',
+};
+export const factLabels = (keys: string[]) => [...new Set(keys.map(k => FACT_LABEL[k] ?? k))];
+/** An edit recorded with field names (before the labels were written) reads in plain words too. */
+export function plainFactsEdit(text: string): string {
+  const m = /^(Course facts edited) \(([^)]*)\)(.*)$/.exec(text);
+  return m ? `${m[1]} (${factLabels(m[2].split(',').map(k => k.trim()).filter(Boolean)).join(', ')})${m[3]}` : text;
+}
+
 // ── The after-call email ──
 const TZ = 'America/New_York';
 export const fmtDay = (d: string | Date) => new Date(d).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' });
