@@ -268,7 +268,7 @@ export async function POST(req: NextRequest) {
     const origin = process.env.NEXT_PUBLIC_URL || 'https://greenreserve.app';
     let res: NextResponse;
     try {
-      await sendOwnerDeviceApproval({ email: admin.email, name: admin.name, approvalUrl: `${origin}/cam/approve?token=${approvalToken}`, device: deviceLabel(ctx.userAgent), place: ctx.place, when: when() });
+      await sendOwnerDeviceApproval({ email: admin.email, name: admin.name, approvalUrl: `${origin}/admin/cam/approve?token=${approvalToken}`, device: deviceLabel(ctx.userAgent), place: ctx.place, when: when() });
       res = NextResponse.json({ needsDeviceApproval: true });
     } catch (err) {
       console.error(JSON.stringify({ ev: 'owner.device_approval_email.fail', adminId: admin.id, error: err instanceof Error ? err.message : String(err) }));

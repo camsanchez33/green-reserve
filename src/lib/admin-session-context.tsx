@@ -30,15 +30,19 @@ export interface AdminSessionView {
 }
 
 /** Pages that must render with NO session — they are how you get one. */
-const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password'];
+// /admin/cam: the owner's sign-in (OWNER-DOOR-IN-APP, Cam 2026-12-04), inside the app's scope so the installed app can use it.
+export const OWNER_SIGN_IN = '/admin/cam';
+const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password', OWNER_SIGN_IN];
 export function isAdminAuthPath(pathname: string | null): boolean {
   return !!pathname && AUTH_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'));
 }
 
 const Ctx = createContext<AdminSessionView | null>(null);
 
-export function AdminSessionProvider({ session, unavailable, children }: {
+export function AdminSessionProvider({ session, unavailable, signedOutHref, children }: {
   session: AdminSessionView | null;
+  /** Where a signed-out visitor goes instead of the employee login (set only for an approved owner device). */
+  signedOutHref?: string;
   /** The DB could not be reached while resolving the session — NOT "no session". */
   unavailable: boolean;
   children: React.ReactNode;
@@ -47,10 +51,15 @@ export function AdminSessionProvider({ session, unavailable, children }: {
   const router = useRouter();
   const authPage = isAdminAuthPath(pathname);
   const mustRedirect = !authPage && !unavailable && !session;
+  // OWNER-DOOR-IN-APP (review): the owner never lands on the employee login, which refuses them. A page's own "Sign in"
+  // link points there; the owner (a stale owner session still in context after a soft navigation, or an approved owner
+  // device on a hard one) is sent on to the owner's sign-in. An employee on any other browser is never moved.
+  const ownerAtEmployeeDoor = !!pathname && (pathname === '/admin/login' || pathname.startsWith('/admin/login/')) && (session?.role === 'owner' || !!signedOutHref);
 
   useEffect(() => {
-    if (mustRedirect) router.replace(LOGIN_SESSION_ENDED);
-  }, [mustRedirect, router]);
+    if (mustRedirect) router.replace(signedOutHref ?? LOGIN_SESSION_ENDED);
+    else if (ownerAtEmployeeDoor) router.replace(signedOutHref ?? OWNER_SIGN_IN);
+  }, [mustRedirect, ownerAtEmployeeDoor, signedOutHref, router]);
 
   if (authPage) return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
 
@@ -72,6 +81,11 @@ export function AdminSessionProvider({ session, unavailable, children }: {
   if (!session) return null; // redirecting
 
   return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
+}
+
+/** The session the layout resolved, or null — for the sign-in pages, which render without the guard. */
+export function useOptionalAdminSession(): AdminSessionView | null {
+  return useContext(Ctx);
 }
 
 /** The signed-in admin. Only call from pages inside the guard — never on an auth page. */

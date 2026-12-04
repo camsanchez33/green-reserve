@@ -122,7 +122,7 @@ export default function ProfilePage() {
             <>
               <div className={s.ownh}>
                 <h2>Owner security</h2>
-                <p>How you prove it’s you at /cam, and which devices are signed in.</p>
+                <p>How you prove it’s you at /admin/cam, and which devices are signed in.</p>
               </div>
               <div className={s.grid}>
                 <OwnerPasskeysCard />

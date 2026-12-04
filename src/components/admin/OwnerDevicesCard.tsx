@@ -37,7 +37,7 @@ export default function OwnerDevicesCard() {
     const r = await call('DELETE', { id: d.id }).catch(() => ({ ok: false, data: { error: 'Network error — nothing was removed.' } }));
     setBusy('');
     if (!r.ok) { setError(r.data.error || 'Couldn’t remove it — try again.'); return; }
-    if (r.data.signedOut) { window.location.assign('/cam'); return; }
+    if (r.data.signedOut) { window.location.assign('/admin/cam'); return; }
     setDevices(r.data.devices);
   }
 

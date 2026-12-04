@@ -10,12 +10,14 @@ import { ADMIN_THEME } from '@/components/admin/admin-theme';
 import glass from './admin-glass.module.css';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
+import { isApprovedOwnerDevice } from '@/lib/owner-session';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
 // its .admin-look mapping are gone). UI-STYLE (Cam 2026-11-26): neutral Apple-style glass on a flat page, no ribbons.
 
-// PWA install (Cam 2026-11-24): the admin is an installable app (scope /admin). /cam is outside it on purpose: on an
-// iPad the owner signs in with Safari.
+// PWA install (Cam 2026-11-24): the admin is an installable app (scope /admin). OWNER-DOOR-IN-APP (Cam 2026-12-04):
+// the owner's sign-in is /admin/cam, inside that scope, so the installed app signs the owner in (an installed app on
+// iPhone/iPad keeps its own cookies, so a Safari sign-in at the old /cam never reached it).
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 export const viewport: Viewport = { themeColor: PWA_THEME_COLOR.admin };
 // Reads the session cookie on every request — never cache this shell.
@@ -46,8 +48,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (err instanceof AdminSessionUnavailable) unavailable = true;
     else throw err;
   }
+  // OWNER-DOOR-IN-APP (review): a signed-out browser that is an APPROVED, unrevoked owner device (looked up, not just
+  // a cookie present) is sent to the owner's sign-in, not the employee door, so the installed app never strands the
+  // owner. Only that browser's page carries the address; an employee's or a stranger's carries nothing about it.
+  const signedOutHref = !session && !unavailable && (await isApprovedOwnerDevice()) ? '/admin/cam' : undefined;
+  // The owner's own pages link the owner's manifest (opens at the owner's sign-in), so installing from My profile works.
+  const manifest = session?.role === 'owner' ? PWA_APPS.adminOwner.manifest : PWA_APPS.admin.manifest;
   return (
-    <AdminSessionProvider session={session} unavailable={unavailable}>
+    <AdminSessionProvider session={session} unavailable={unavailable} signedOutHref={signedOutHref}>
       {/* staff-look is display:contents (a hook only), so the glass shell is its own box inside it. */}
       <div className={STAFF_LOOK_CLASS}>
       <div className={glass.shell} data-theme={ADMIN_THEME} data-admin-shell="">
@@ -57,7 +65,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {/* BRAIN-1a: anyone signed in may be asked why (money, access, deletes). */}
         {session && <ReasonDialog />}
       </div>
-      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={PWA_APPS.admin.manifest} appTitle={PWA_APPS.admin.title} splash="admin" />
+      <PwaRegister scope={PWA_SCOPES.admin} killed={pwaKilled()} manifest={manifest} appTitle={PWA_APPS.admin.title} splash="admin" />
       </div>
     </AdminSessionProvider>
   );

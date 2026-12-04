@@ -105,7 +105,8 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
       // were not. Only navigate once the server confirms it cleared the cookie.
       const r = await fetch('/api/admin/logout', { method: 'POST' });
       if (!r.ok) { setSignOutError(true); return; }
-      window.location.assign('/admin/login');
+      // The owner signs back in at the owner's door (OWNER-DOOR-IN-APP), never the employee one that refuses them.
+      window.location.assign(role === 'owner' ? '/admin/cam' : '/admin/login');
     } catch {
       setSignOutError(true);
     } finally {

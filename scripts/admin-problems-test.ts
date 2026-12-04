@@ -34,7 +34,7 @@ check('a page with no gate (My profile) is open to all', canOpenAdminHref('/admi
 check('a viewer with Courses opens the list but not a course’s page', canOpenAdminHref('/admin/courses', 'viewer', ['courses'])
   && !canOpenAdminHref('/admin/courses/x', 'viewer', ['courses']) && !canOpenAdminHref('/admin/courses?courseId=x&tab=setup', 'viewer', ['courses']));
 for (const page of readdirSync('src/app/admin', { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)) {
-  if (['login', 'forgot-password', 'set-password', 'profile'].includes(page)) continue;
+  if (['login', 'forgot-password', 'set-password', 'cam', 'profile'].includes(page)) continue;
   check(`/admin/${page} has a gate (no admin page fails open)`, ADMIN_PAGE_GATES.some(([p]) => p === `/admin/${page}`));
 }
 check('who-can-open words', whoCanOpen('/admin/security') === 'Owner only' && whoCanOpen('/admin/system') === 'Managers with Company access');

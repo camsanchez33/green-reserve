@@ -76,14 +76,14 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
 
   return (
     <ProfileCard title="Two-factor" labelId="pf-2fa" wide lead="The app replaces the emailed code, so holding the inbox isn’t enough.">
-      {!mfaSession && <p className={s.clr}><a href="/cam" className={s.lnk}>Sign in again</a> to manage this.</p>}
+      {!mfaSession && <p className={s.clr}><a href="/admin/cam" className={s.lnk}>Sign in again</a> to manage this.</p>}
       {mfaSession && loadError && <Msg ok={false}>{loadError} <button type="button" onClick={load} className={s.lnk}>Retry</button></Msg>}
       {mfaSession && !loadError && !status && <p className={s.clr}>Loading…</p>}
 
       {status && (
         <>
           <ProfileRow dot={enrolled ? 'ok' : 'warn'}
-            sub={enrolled ? `Set up${status.enrolledAt ? ` ${shortDay(status.enrolledAt)}` : ''} · asked for at every /cam sign-in` : 'Not set up — emailed codes in use'}
+            sub={enrolled ? `Set up${status.enrolledAt ? ` ${shortDay(status.enrolledAt)}` : ''} · asked for at every /admin/cam sign-in` : 'Not set up — emailed codes in use'}
             right={open ? undefined : <button type="button" onClick={start} disabled={busy} className={s.lnk}>{busy ? 'Working…' : enrolled ? 'Move to a new phone' : 'Set up'}</button>}>
             Authenticator app
           </ProfileRow>

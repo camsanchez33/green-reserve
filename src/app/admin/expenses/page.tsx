@@ -350,7 +350,7 @@ export default function ExpensesPage() {
         {loadErr && (
           <div className={`${g.glass} ${g.note}`} role="alert">
             <span className={g.down}>{loadErr}</span>
-            {loadErr === SESSION_ENDED ? <Link href="/cam">Sign in</Link> : <button type="button" onClick={load} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</button>}
+            {loadErr === SESSION_ENDED ? <Link href="/admin/cam">Sign in</Link> : <button type="button" onClick={load} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</button>}
           </div>
         )}
 

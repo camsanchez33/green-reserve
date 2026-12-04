@@ -58,6 +58,20 @@ export async function deviceTokenFromCookie(): Promise<string | null> {
   return (await cookies()).get(DEVICE_COOKIE)?.value ?? null;
 }
 
+/** OWNER-DOOR-IN-APP: this browser is an approved, unrevoked owner device (signed out pages send it to the owner's
+ *  sign-in). One indexed read; a failed read is false, never an error. */
+export async function isApprovedOwnerDevice(): Promise<boolean> {
+  const raw = await deviceTokenFromCookie();
+  if (!raw) return false;
+  try {
+    const d = await prisma.ownerDevice.findUnique({ where: { tokenHash: sha256(raw) }, select: { approvedAt: true, revokedAt: true, admin: { select: { role: true, active: true } } } });
+    // Still an active owner (review): a demoted owner's old device must not keep them from the employee login.
+    return !!d?.approvedAt && !d.revokedAt && d.admin.role === 'owner' && d.admin.active;
+  } catch {
+    return false;
+  }
+}
+
 /** The approved, unrevoked device this browser is, for this owner — or null. */
 export async function trustedDevice(adminId: string, rawToken: string | null) {
   if (!rawToken) return null;

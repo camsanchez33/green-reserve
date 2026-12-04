@@ -227,13 +227,17 @@ async function main() {
   const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
   const files = walk('src').filter(f => /\.(tsx?|jsx?)$/.test(f));
   const linking = files.filter(f => /\.webmanifest|PWA_APPS\.\w+\.manifest/.test(readFileSync(f, 'utf8'))).sort();
-  check('manifests linked only from the two layouts (named in lib/pwa)', linking.join() === ['src/app/admin/layout.tsx', 'src/app/dashboard/layout.tsx', 'src/lib/pwa-shared.ts'].join(), linking);
-  check('each layout links its own manifest', readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('manifest={PWA_APPS.dashboard.manifest}') && readFileSync('src/app/admin/layout.tsx', 'utf8').includes('manifest={PWA_APPS.admin.manifest}'));
+  // PwaRegister picks the owner's manifest on /admin/cam pages (OWNER-DOOR-IN-APP).
+  check('manifests linked only from the two layouts and PwaRegister (named in lib/pwa)', linking.join() === ['src/app/admin/layout.tsx', 'src/app/dashboard/layout.tsx', 'src/components/pwa/PwaRegister.tsx', 'src/lib/pwa-shared.ts'].join(), linking);
+  check('each layout links its own manifest', readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('manifest={PWA_APPS.dashboard.manifest}') && /session\?\.role === 'owner' \? PWA_APPS\.adminOwner\.manifest : PWA_APPS\.admin\.manifest/.test(readFileSync('src/app/admin/layout.tsx', 'utf8')));
   const registering = files.filter(f => /import PwaRegister/.test(readFileSync(f, 'utf8'))).sort();
   check('worker registered only from the two layouts', registering.join() === ['src/app/admin/layout.tsx', 'src/app/dashboard/layout.tsx'].join(), registering);
   check('dashboard registers /dashboard, admin registers /admin',
     readFileSync('src/app/dashboard/layout.tsx', 'utf8').includes('scope={PWA_SCOPES.dashboard}') && readFileSync('src/app/admin/layout.tsx', 'utf8').includes('scope={PWA_SCOPES.admin}'));
-  check('/cam is left alone', walk('src/app/cam').every(f => !/pwa|webmanifest/i.test(readFileSync(f, 'utf8'))));
+  // OWNER-DOOR-IN-APP: the owner's sign-in is inside the admin app; its pages add no manifest or worker of their own
+  // (the admin layout's PwaRegister picks the owner manifest there), and the old /cam only redirects.
+  check('/admin/cam adds no manifest or worker of its own', walk('src/app/admin/cam').every(f => !/PwaRegister|webmanifest|serviceWorker/i.test(readFileSync(f, 'utf8'))));
+  check('/cam only redirects', walk('src/app/cam').every(f => !/PwaRegister|webmanifest|serviceWorker/i.test(readFileSync(f, 'utf8'))) && /redirect\('\/admin\/cam'\)/.test(readFileSync('src/app/cam/page.tsx', 'utf8')));
 
   // ---- Safari's instruction ----
   const UA = {
