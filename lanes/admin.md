@@ -11,8 +11,8 @@ buttons with no box. The alert bell has no box. Admin never charges, retries, re
 Installable app (PWA-INSTALL, Cam 2026-11-24, `docs/DECISIONS.md`): the admin layout links `admin.webmanifest` and
 registers the service worker (scope /admin) through `PwaRegister`; My profile shows an App card with "Install app"
 only when the browser can install. OWNER-DOOR-IN-APP (Cam 2026-12-04): the owner signs in at /admin/cam, inside the
-app; /admin/cam links its own manifest (`admin-owner.webmanifest`, opens at /admin/cam), a signed-out browser with the
-owner's device cookie is sent there, and the owner's Sign out goes there. Verify once on the iPhone/iPad app: the
+app; /admin/cam links its own manifest (`admin-owner.webmanifest`, opens at /admin/cam), a signed-out approved owner
+device is sent there, and the owner's Sign out goes there. Verify once on the iPhone/iPad app: the
 device approval and the Stripe onboarding return from the installed app.
 
 ## Done (merged)

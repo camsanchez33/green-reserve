@@ -8,7 +8,7 @@
 // before React hydrates is not lost) for the "Install app" button (useInstallApp).
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { PWA_CACHE_PREFIX, type PwaScope } from '@/lib/pwa-shared';
+import { PWA_CACHE_PREFIX, PWA_APPS, type PwaScope } from '@/lib/pwa-shared';
 import { captureInstallPrompt } from './install-store';
 import { PWA_SPLASH } from '@/lib/pwa-splash';
 
@@ -20,10 +20,11 @@ const EARLY_LISTENER = `window.__grInstall=window.__grInstall||null;window.addEv
  * ordinary browsers, and Chrome (and Safari's home-screen tags) only read them from <head>; React hoists these into
  * <head>. Found by the Lighthouse 11 install check (scripts/pwa-install-test.ts).
  */
-export default function PwaRegister({ scope, killed, manifest, appTitle, splash, ownerManifest }: { scope: PwaScope; killed: boolean; manifest: string; appTitle: string; splash: keyof typeof PWA_SPLASH; ownerManifest?: string }) {
-  // OWNER-DOOR-IN-APP: on the owner's sign-in pages (/admin/cam…) the owner's manifest, which opens the app there.
+export default function PwaRegister({ scope, killed, manifest, appTitle, splash }: { scope: PwaScope; killed: boolean; manifest: string; appTitle: string; splash: keyof typeof PWA_SPLASH }) {
+  // OWNER-DOOR-IN-APP: on the owner's sign-in pages (/admin/cam…) the owner's manifest, which opens the app there. The
+  // choice is made here, not passed as a prop, so no other page's HTML carries it.
   const pathname = usePathname();
-  const href = ownerManifest && pathname && (pathname === '/admin/cam' || pathname.startsWith('/admin/cam/')) ? ownerManifest : manifest;
+  const href = scope === '/admin' && pathname && (pathname === '/admin/cam' || pathname.startsWith('/admin/cam/')) ? PWA_APPS.adminOwner.manifest : manifest;
   useEffect(() => {
     captureInstallPrompt();
     if (!('serviceWorker' in navigator)) return;

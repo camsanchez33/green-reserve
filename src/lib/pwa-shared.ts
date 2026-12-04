@@ -16,6 +16,9 @@ export const PWA_OFFLINE_URL = '/gr-offline.html';
 export const PWA_APPS = {
   dashboard: { manifest: '/dashboard.webmanifest', title: 'GreenReserve' },
   admin: { manifest: '/admin.webmanifest', title: 'GreenReserve Admin' },
+  // OWNER-DOOR-IN-APP: the owner's install opens at the owner's sign-in. Served in HTML only to the owner (signed in,
+  // or on the owner's sign-in page); never in an employee's or a signed-out visitor's page.
+  adminOwner: { manifest: '/admin-owner.webmanifest', title: 'GreenReserve Admin' },
 } as const;
 
 /** theme-color per dashboard look (the page colour of each look in globals.css) and for the admin glass. */

@@ -9,14 +9,18 @@ const read = (p: string) => readFileSync(p, 'utf8');
 
 const ctx = read('src/lib/admin-session-context.tsx');
 check('the owner sign-in is an auth path the admin provider renders ungated', /OWNER_SIGN_IN = '\/admin\/cam'/.test(ctx) && /AUTH_PATHS = \[[^\]]*OWNER_SIGN_IN[^\]]*\]/.test(ctx));
-check('a signed-out browser with the owner device cookie goes to the owner sign-in', /router\.replace\(ownerDevice \? OWNER_SIGN_IN : LOGIN_SESSION_ENDED\)/.test(ctx));
+check('a signed-out approved owner device goes to the owner sign-in', /router\.replace\(signedOutHref \?\? LOGIN_SESSION_ENDED\)/.test(ctx));
+check('the owner at the employee login is sent on (stale owner session or approved device)', /ownerAtEmployeeDoor = [^;]*pathname === '\/admin\/login'[^;]*session\?\.role === 'owner' \|\| !!signedOutHref/.test(ctx) && /else if \(ownerAtEmployeeDoor\) router\.replace\(signedOutHref \?\? OWNER_SIGN_IN\)/.test(ctx));
 
 const layout = read('src/app/admin/layout.tsx');
-check('the layout reads only the owner device cookie and only when signed out', /const ownerDevice = !session && !!\(await cookies\(\)\)\.get\(DEVICE_COOKIE\)\?\.value;/.test(layout) && /ownerDevice=\{ownerDevice\}/.test(layout));
-check('the layout hands PwaRegister the owner manifest', /ownerManifest=\{OWNER_MANIFEST\}/.test(layout) && /OWNER_MANIFEST = '\/admin-owner\.webmanifest'/.test(layout));
+check('signedOutHref only for a signed-out, APPROVED owner device (looked up, not just present)', /const signedOutHref = !session && !unavailable && \(await isApprovedOwnerDevice\(\)\) \? '\/admin\/cam' : undefined;/.test(layout) && /signedOutHref=\{signedOutHref\}/.test(layout));
+const sess = read('src/lib/owner-session.ts');
+check('isApprovedOwnerDevice requires approvedAt and no revokedAt, and a failed read is false', /return !!d\?\.approvedAt && !d\.revokedAt;/.test(sess) && /catch \{\s*return false;/.test(sess));
+check("the owner manifest reaches the layout's HTML only for the owner", /const manifest = session\?\.role === 'owner' \? PWA_APPS\.adminOwner\.manifest : PWA_APPS\.admin\.manifest;/.test(layout) && /manifest=\{manifest\}/.test(layout));
+check('the layout passes no other owner prop (nothing for an employee page to serialise)', !/ownerManifest|ownerDevice|admin-owner/.test(layout));
 
 const reg = read('src/components/pwa/PwaRegister.tsx');
-check('the owner manifest only on /admin/cam pages', /pathname === '\/admin\/cam' \|\| pathname\.startsWith\('\/admin\/cam\/'\)\) \? ownerManifest : manifest/.test(reg) && /<link rel="manifest" href=\{href\} \/>/.test(reg));
+check('the owner manifest on /admin/cam pages, chosen in the client (no prop)', /pathname\.startsWith\('\/admin\/cam\/'\)\) \? PWA_APPS\.adminOwner\.manifest : manifest/.test(reg) && /<link rel="manifest" href=\{href\} \/>/.test(reg) && !/ownerManifest/.test(reg));
 
 const om = JSON.parse(read('public/admin-owner.webmanifest'));
 const am = JSON.parse(read('public/admin.webmanifest'));
