@@ -56,10 +56,13 @@ async function main() {
 
   // ── Book the next call; the draft names its time ──
   const when = new Date(Date.now() + 4 * 86_400_000);
+  const badDate = await scheduleCall(inq.id, { scheduledAt: 'nope' }, ADMIN.name);
+  check('book: a bad date → 400', !badDate.ok && badDate.status === 400, badDate);
   const booked = await scheduleCall(inq.id, { scheduledAt: when.toISOString(), emailContact: true }, ADMIN.name);
   check('book the next call: made, with the whole agenda and a confirmation email', booked.ok && booked.emailSent === true && sent.some(s => s.to === inq.email && /Your call with GreenReserve/.test(s.subject)), booked);
-  check('book: a bad date → 400', !(await scheduleCall(inq.id, { scheduledAt: 'nope' }, ADMIN.name)).ok);
   p = (await coursePath({ inquiryId: inq.id }, full))!;
+  const twice = await scheduleCall(inq.id, { scheduledAt: new Date(when.getTime() + 86_400_000).toISOString() }, ADMIN.name);
+  check('book: a second call while one is booked → 409, none made', !twice.ok && twice.status === 409 && twice.error.includes('already booked') && (await prisma.call.count({ where: { inquiryId: inq.id, outcome: 'scheduled' } })) === 1, twice);
   check('with the next call booked: back at Call, and the draft says when', p.stage === 'call' && p.calls.length === 2 && !!p.followUp && /Our next call is .* ET\. I’ll call you\./.test(p.followUp.body) && !p.followUp.body.includes('I’ll follow up on'), p.followUp?.body);
 
   // ── Send the follow-up ──
@@ -75,6 +78,9 @@ async function main() {
   check('send: goes to the contact with the edited words and admin’s sign-off', went.ok && sent.length === 1 && sent[0].to === inq.email && sent[0].subject === p.followUp!.subject && sent[0].text.includes('P.S. Carol is welcome') && sent[0].text.includes('Test Admin'), sent[0]?.text);
   p = (await coursePath({ inquiryId: inq.id }, full))!;
   check('sent: recorded with its words, on the timeline, and the draft is gone', p.emails.length === 1 && p.emails[0].callId === call.id && p.emails[0].body === edited && p.timeline.some(t => t.kind === 'email' && t.text.startsWith('Email sent: ')) && p.followUp === null && p.calls.find(c => c.id === call.id)!.followUpSent);
+  sent.length = 0;
+  const again = await sendPathEmail(inq.id, { subject: 'Again', body: 'Again', callId: call.id }, ADMIN);
+  check('send: a second follow-up for the same call → 409, nothing sent or recorded', !again.ok && again.status === 409 && sent.length === 0 && (await prisma.pipelineEmail.count({ where: { inquiryId: inq.id } })) === 1, again);
 
   // ── One notes list ──
   check('note: empty → 400', !(await addPipelineNote(inq.id, '  ', ADMIN)).ok);

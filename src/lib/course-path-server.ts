@@ -229,6 +229,9 @@ export async function scheduleCall(inquiryId: string, body: Record<string, unkno
   const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true, phone: true, email: true, contactName: true, firstName: true, courseName: true } });
   if (!inq) return fail(404, 'That course is not on the list any more.');
   if (!(CALL_STATUSES as readonly string[]).includes(inq.status)) return fail(409, 'This course is closed — restore it before booking a call.');
+  // One call on the calendar at a time: the page shows one call guide, for the next call.
+  const booked = await prisma.call.findFirst({ where: { inquiryId, kind: 'discovery', outcome: 'scheduled' }, orderBy: { scheduledAt: 'asc' }, select: { scheduledAt: true } });
+  if (booked) return fail(409, `A call is already booked for ${fmtWhen(booked.scheduledAt)}. Log it before booking the next one.`);
   const scheduledAt = new Date(String(body.scheduledAt ?? ''));
   if (Number.isNaN(scheduledAt.getTime())) return fail(400, 'Pick a date and time for the call.');
   if (scheduledAt.getTime() < Date.now() - 86_400_000 || scheduledAt.getTime() > Date.now() + 366 * 86_400_000) return fail(400, 'Pick a time in the next year.');
@@ -263,6 +266,8 @@ export async function sendPathEmail(inquiryId: string, body: Record<string, unkn
   }
   const callId = typeof body.callId === 'string' && body.callId ? body.callId : null;
   if (callId && !(await prisma.call.count({ where: { id: callId, inquiryId } }))) return fail(404, 'That call is not on this course.');
+  // One follow-up per call: a second press, or a second tab, never sends it twice.
+  if (callId && (await prisma.pipelineEmail.count({ where: { inquiryId, callId } }))) return fail(409, 'The follow-up for that call has already been sent — refresh.');
   try {
     await sendPipelineEmail({ inquiryId, to: inq.email, subject: v.subject, body: v.body, adminName: admin.name });
   } catch (err) {
