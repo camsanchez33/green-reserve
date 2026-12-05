@@ -13,6 +13,11 @@ rules, icon, updater) needs a release. `desktop/` has its own `package.json`; th
 and the Vercel build ignore it (`tsconfig.json` and `eslint.config.mjs` exclude it, `.vercelignore` lists it).
 Installing stays a step in onboarding's Devices step; there is no download page.
 
+**Windows first** (Build 2026-12-05). Releases build the Windows installers only; the Mac app is held until it has
+been checked on a real Mac (the list under "Not yet checked on a real device" below). The Mac build stays wired:
+a release that includes it is cut with a tag ending in `-all` or with platforms "all" (see "Cutting a release").
+A Windows-only release's update manifests list only the Windows platforms, so nothing changes for a Mac.
+
 ## How each app behaves
 
 - **Launch.** The window opens charcoal #1D1E1D with the cream stacked lockup (the app's own bundled page,
@@ -35,7 +40,8 @@ Installing stays a step in onboarding's Devices step; there is no download page.
     "See it on your page", the receipt print, the admin's call cards), but only when the page asking is one of this
     app's own greenreserve.app pages: the page gets a real window back, and that window follows the same rules from
     its first real page on (if that page belongs in the browser, it goes there and the blank window closes). A page
-    window still blank after 5 seconds is closed (this also covers a tab the site tries to close itself).
+    window in which no allowed page of this app has started loading within 5 seconds is closed, whatever its address
+    reads (this also covers a blank tab and one the site tries to close itself).
 - **Where the rules are applied.** On Windows the webview reports only the window's own page, so every page is
   checked before it loads. On a Mac the same hook also reports every frame inside a page and can't say which is
   which; the card fields (js.stripe.com), Stripe's helper frame and the card issuer's 3-D Secure page (any bank's
@@ -76,8 +82,15 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   developer tools in a release build. File exports go to Downloads (`report (1).csv` rather than overwriting). Drag
   and drop belongs to the page (Tauri's own file-drop handler is off), so the tee sheet's group move and the upload
   boxes work as in a browser.
-- **Not yet checked on a real device** (check on the first Windows and signed Mac builds, before installers go to
-  courses):
+- **Not yet checked on a real device** (check on the first Windows build, and on a real Mac before any Mac
+  release, before installers go to courses):
+  - Windows drag and drop: moving a group on the tee sheet, and dropping files onto the upload boxes.
+  - The three blank-window callers on Windows: onboarding's "See it on your page", the receipt print and the
+    admin's call cards.
+  - The full Stripe Connect onboarding round trip from the dashboard app: Get paid, every Stripe step, back to Money
+    / onboarding / setup with the account active. Only connect.stripe.com may be the window's page; any other
+    top-level hop Stripe makes opens in the browser, and the return then lands outside the app (widen
+    `is_connect_onboarding` in `rules.rs` if it does).
   - Printing on a Mac: pages that print (`window.print()`, the receipt print) are untested in WKWebView.
   - The blank-window path on Windows and Mac: onboarding's "See it on your page", the receipt print and the admin's
     call cards open `window.open('')` and fill it in; check each opens its page in an app window (or the browser,
@@ -135,12 +148,16 @@ Two rules follow from "latest":
 ## Cutting a release
 
 1. Pick the next version, `1.2.3` (higher than the last one, or the apps won't take it).
-2. Push a tag: `git tag desktop-v1.2.3 origin/main && git push origin desktop-v1.2.3`, or in GitHub: Actions, Desktop
-   apps, Run workflow, version `1.2.3`.
-3. The four build jobs wait for Cam's approval (the `desktop-release` environment: the run shows "Review
-   deployments"; tick them and Approve). `.github/workflows/desktop.yml` then builds four installers (both apps on
-   `windows-2025` and `macos-15`, the Mac ones universal for Apple silicon and Intel), writes `latest-dashboard.json` and `latest-admin.json`, and attaches
-   everything to a **draft** release `desktop-v1.2.3`. The run's summary says for each build whether it was signed.
+2. Windows only (the default while Mac is held): push a tag
+   `git tag desktop-v1.2.3 origin/main && git push origin desktop-v1.2.3`, or in GitHub: Actions, Desktop apps, Run
+   workflow, version `1.2.3`, platforms `windows`. Windows and Mac: tag `desktop-v1.2.3-all` (the version is still
+   1.2.3), or platforms `all`.
+3. The build jobs wait for Cam's approval (the `desktop-release` environment: the run shows "Review
+   deployments"; tick them and Approve). `.github/workflows/desktop.yml` then builds both apps on `windows-2025`
+   (and, with "all", on `macos-15`, universal for Apple silicon and Intel), writes `latest-dashboard.json` and
+   `latest-admin.json` (Windows keys only for a Windows-only release; with "all" a missing Mac build fails the run),
+   and attaches everything to a **draft** release at the tag that started it (`desktop-v1.2.3`, or
+   `desktop-v1.2.3-all`). The run's summary says what it built and whether each build was signed.
    Re-running it refreshes the draft; once a release is published the workflow refuses to touch it (bump the version).
 4. Download and try the installers from the draft.
 5. Publish the draft (Releases, the draft, Edit, Publish release). Installed apps pick it up within 6 hours or at
