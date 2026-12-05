@@ -26,6 +26,8 @@ async function hasValidToken(
   }
 }
 
+const APP_LAUNCH_HEADER = 'x-gr-app-launch';
+
 // Public paths under /dashboard that do NOT require a session
 const DASHBOARD_PUBLIC = [
   '/dashboard/login',
@@ -43,6 +45,17 @@ function isPublic(pathname: string, publicPaths: string[]): boolean {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // OWNER-DOOR-IN-APP + OPEN-SMOOTH (review): mark the owner app's launch (/admin/cam?source=app) for the admin layout,
+  // which redirects a live owner session to /admin above loading.tsx's Suspense boundary (a real 307, so no blank page
+  // before the splash). No auth decision here; a client-sent copy of the header is always dropped.
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    const headers = new Headers(req.headers);
+    headers.delete(APP_LAUNCH_HEADER);
+    const source = req.nextUrl.searchParams.getAll('source');
+    if (pathname === '/admin/cam' && source.length === 1 && source[0] === 'app') headers.set(APP_LAUNCH_HEADER, '1');
+    return NextResponse.next({ request: { headers } });
+  }
+
   if (pathname.startsWith('/dashboard') && !isPublic(pathname, DASHBOARD_PUBLIC)) {
     const valid = await hasValidToken(req, 'gr_operator', ['operator', 'staff']);
     if (!valid) {
@@ -54,5 +67,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*'],
+  matcher: ['/dashboard/:path*', '/admin/:path*'],
 };

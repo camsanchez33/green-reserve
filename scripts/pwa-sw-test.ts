@@ -208,7 +208,7 @@ async function main() {
   if (prev.sha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA; else process.env.VERCEL_GIT_COMMIT_SHA = prev.sha;
 
   // ---- Manifests and icons ----
-  for (const [file, scope, name, bg] of [['public/dashboard.webmanifest', '/dashboard', 'GreenReserve', '#1D1E1D'], ['public/admin.webmanifest', '/admin', 'GreenReserve Admin', '#0C1C17']] as const) {
+  for (const [file, scope, name, bg] of [['public/dashboard.webmanifest', '/dashboard', 'GreenReserve', '#1D1E1D'], ['public/admin.webmanifest', '/admin', 'GreenReserve Admin', '#1D1E1D']] as const) {
     const m = JSON.parse(readFileSync(file, 'utf8'));
     check(`${file}: scope, start_url, name, standalone`, m.scope === scope && m.start_url === scope && m.name === name && m.display === 'standalone');
     check(`${file}: colours`, m.theme_color === bg && m.background_color === bg);

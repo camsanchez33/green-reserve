@@ -279,8 +279,10 @@ function isEnforced(fnNode, code) {
 // admin layout resolves a session and renders its children either way — the
 // redirect is a client `useEffect` — so 17 /admin/* pages were labelled `layout`
 // ("enforced above it") when the honest label is `client-side`.
+// Only a redirect or notFound that fires when the session is MISSING is a guard: the admin layout's owner-app launch
+// redirect (OWNER-DOOR-IN-APP + OPEN-SMOOTH) sends a signed-in owner on and stops nobody.
 function layoutGuards(code) {
-  return /\bredirect\s*\(|\bnotFound\s*\(/.test(code)
+  return /if\s*\(\s*![\w.?]*session\b[^)]*\)\s*\{?\s*(?:return\s+)?(?:redirect|notFound)\s*\(/.test(code)
 }
 
 function guardFor(relPath, url, code, methodNodes, wholeFn) {

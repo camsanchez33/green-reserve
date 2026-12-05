@@ -46,7 +46,7 @@ const mw = readFileSync('src/middleware.ts', 'utf8');
 const pub = [...(mw.match(/const DASHBOARD_PUBLIC = \[([\s\S]*?)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(m => m[1]);
 const isPublic = (p: string) => pub.some(x => p === x || p.startsWith(x + '/'));
 ok('middleware: /dashboard/setup is not public (session required)', pub.length >= 6 && !isPublic('/dashboard/setup') && !isPublic('/dashboard/setup/anything'), pub);
-ok('middleware: its guard covers /dashboard only, so the public /setup page is not blocked', /matcher:\s*\['\/dashboard\/:path\*'\]/.test(mw));
+ok('middleware: it matches only /dashboard and /admin (the owner-app launch flag), so the public /setup page is not blocked', /matcher:\s*\['\/dashboard\/:path\*', '\/admin\/:path\*'\]/.test(mw) && !/'\/setup/.test(mw.split('matcher')[1]));
 
 if (failed) { console.log(`setup-owner: ${failed} FAILED`); process.exit(1); }
 console.log('setup-owner: all passed');

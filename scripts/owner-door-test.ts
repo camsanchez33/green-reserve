@@ -2,6 +2,8 @@
 // Source checks, in the repo's style: each one fails if the move is undone or the owner can be stranded in the app.
 // Run: npx tsx scripts/owner-door-test.ts
 import { readFileSync, existsSync } from 'node:fs';
+import { NextRequest } from 'next/server';
+import { middleware } from '../src/middleware';
 
 let failed = 0;
 const check = (name: string, cond: boolean) => { if (cond) console.log(`PASS  ${name}`); else { failed++; console.log(`FAIL  ${name}`); } };
@@ -17,7 +19,11 @@ check('signedOutHref only for a signed-out, APPROVED owner device (looked up, no
 const sess = read('src/lib/owner-session.ts');
 check('isApprovedOwnerDevice requires approved, not revoked, and still an active owner; a failed read is false', /return !!d\?\.approvedAt && !d\.revokedAt && d\.admin\.role === 'owner' && d\.admin\.active;/.test(sess) && /catch \{\s*return false;/.test(sess));
 const camPage = read('src/app/admin/cam/page.tsx');
-check('the app launch goes straight in with a live owner session (only with ?source=app)', /signedIn\?\.role === 'owner' && new URLSearchParams\(window\.location\.search\)\.get\('source'\) === 'app'\) window\.location\.replace\('\/admin'\)/.test(camPage));
+const mw = read('src/middleware.ts');
+check('middleware marks only /admin/cam?source=app (exactly one source=app) and drops a client-sent copy', /headers\.delete\(APP_LAUNCH_HEADER\)/.test(mw) && /pathname === '\/admin\/cam' && source\.length === 1 && source\[0\] === 'app'\) headers\.set\(APP_LAUNCH_HEADER, '1'\)/.test(mw) && /matcher: \[[^\]]*'\/admin\/:path\*'/.test(mw));
+check('the admin layout redirects only a live owner session on that launch (above the Suspense boundary)', /if \(session\?\.role === 'owner' && \(await headers\(\)\)\.get\('x-gr-app-launch'\) === '1'\) redirect\('\/admin'\);/.test(layout));
+check('the owner sign-in page itself never redirects', !/redirect\(/.test(camPage));
+check('the sign-in form itself is the client component', /^'use client'/.test(read('src/app/admin/cam/CamSignIn.tsx')));
 check("the owner manifest reaches the layout's HTML only for the owner", /const manifest = session\?\.role === 'owner' \? PWA_APPS\.adminOwner\.manifest : PWA_APPS\.admin\.manifest;/.test(layout) && /manifest=\{manifest\}/.test(layout));
 check('the layout passes no other owner prop (nothing for an employee page to serialise)', !/ownerManifest|ownerDevice|admin-owner/.test(layout));
 
@@ -45,5 +51,16 @@ for (const f of ['src/app/admin/login/page.tsx', 'src/app/api/admin/login/route.
   check(`${f} never mentions the owner's door`, !/\/admin\/cam|\/cam\b/.test(code));
 }
 
-console.log(failed ? `owner-door: ${failed} FAILED` : 'owner-door: all passed');
-process.exit(failed ? 1 : 0);
+// Behaviour: what middleware hands the admin layout (Next passes request-header overrides as x-middleware-request-*).
+const launchFlag = async (url: string, spoof?: string) => {
+  const res = await middleware(new NextRequest(url, spoof ? { headers: { 'x-gr-app-launch': spoof } } : undefined));
+  return res.headers.get('x-middleware-request-x-gr-app-launch');
+};
+(async () => {
+  check('middleware: /admin/cam?source=app is flagged', (await launchFlag('https://greenreserve.test/admin/cam?source=app')) === '1');
+  check('middleware: a spoofed header elsewhere is dropped', (await launchFlag('https://greenreserve.test/admin/profile', '1')) !== '1');
+  check('middleware: /admin/cam without source=app, with a spoofed header, is not flagged', (await launchFlag('https://greenreserve.test/admin/cam', '1')) !== '1' && (await launchFlag('https://greenreserve.test/admin/cam?source=web', '1')) !== '1');
+  check('middleware: a doubled source is not flagged', (await launchFlag('https://greenreserve.test/admin/cam?source=app&source=app')) !== '1');
+  console.log(failed ? `owner-door: ${failed} FAILED` : 'owner-door: all passed');
+  process.exit(failed ? 1 : 0);
+})();

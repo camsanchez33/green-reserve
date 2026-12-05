@@ -6,8 +6,8 @@
   "start_url": "/admin/cam?source=app",
   "scope": "/admin",
   "display": "standalone",
-  "background_color": "#0C1C17",
-  "theme_color": "#0C1C17",
+  "background_color": "#1D1E1D",
+  "theme_color": "#1D1E1D",
   "icons": [
     {
       "src": "/pwa/icon-192.png",

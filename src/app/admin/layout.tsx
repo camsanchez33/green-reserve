@@ -10,7 +10,10 @@ import { ADMIN_THEME } from '@/components/admin/admin-theme';
 import glass from './admin-glass.module.css';
 import { PWA_APPS, PWA_SCOPES, PWA_THEME_COLOR, pwaKilled } from '@/lib/pwa';
 import PwaRegister from '@/components/pwa/PwaRegister';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { isApprovedOwnerDevice } from '@/lib/owner-session';
+import OpenSplash from '@/components/OpenSplash';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
 // its .admin-look mapping are gone). UI-STYLE (Cam 2026-11-26): neutral Apple-style glass on a flat page, no ribbons.
@@ -51,6 +54,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // OWNER-DOOR-IN-APP (review): a signed-out browser that is an APPROVED, unrevoked owner device (looked up, not just
   // a cookie present) is sent to the owner's sign-in, not the employee door, so the installed app never strands the
   // owner. Only that browser's page carries the address; an employee's or a stranger's carries nothing about it.
+  // The owner app's launch with a live owner session goes straight in, decided here (above loading.tsx's Suspense
+  // boundary) so it is a real 307 and the launch screen hands straight to the splash. The header is set only by
+  // middleware, for /admin/cam?source=app, and any client-sent copy is dropped there.
+  if (session?.role === 'owner' && (await headers()).get('x-gr-app-launch') === '1') redirect('/admin');
   const signedOutHref = !session && !unavailable && (await isApprovedOwnerDevice()) ? '/admin/cam' : undefined;
   // The owner's own pages link the owner's manifest (opens at the owner's sign-in), so installing from My profile works.
   const manifest = session?.role === 'owner' ? PWA_APPS.adminOwner.manifest : PWA_APPS.admin.manifest;
@@ -58,6 +65,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AdminSessionProvider session={session} unavailable={unavailable} signedOutHref={signedOutHref}>
       {/* staff-look is display:contents (a hook only), so the glass shell is its own box inside it. */}
       <div className={STAFF_LOOK_CLASS}>
+      {/* OPEN-SMOOTH: the same opening splash as the dashboard; never on the sign-in pages, nor on the way to them. */}
+      <OpenSplash area="admin" off={!session && !unavailable} />
       <div className={glass.shell} data-theme={ADMIN_THEME} data-admin-shell="">
         {children}
         {/* AW-1c: only the owner is ever asked to confirm a risky action. */}
