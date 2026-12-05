@@ -8,9 +8,11 @@ import { getCourseTimeline, isRemindersPaused, lastReminderSentAt, reminderSentC
 import { agreementStatus } from '@/lib/agreement-gate';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { sendSetupReminder, REMIND_EVERY_MS } from '@/lib/setup-remind';
+import { reminderDueDay, reminderNotDue } from '@/lib/reminder-cadence';
 
 // A-05 item 4b — auto-chase reminders for courses that haven't finished
-// onboarding: 3d, 7d, 14d after the course record was created, then weekly.
+// onboarding: on lib/reminder-cadence's days (REMINDER-CADENCE, Cam 2026-12-05: day 2, 4 and 7 after the course
+// record was created, then weekly; was 3, 7, 14).
 // Stops the instant the course goes active (that's "completion" here — the
 // last checklist step). Per-course kill switch via course-timeline markers.
 // Runs once daily (Vercel Hobby cron cap).
@@ -30,12 +32,10 @@ import { sendSetupReminder, REMIND_EVERY_MS } from '@/lib/setup-remind';
 // paused; admin's own "Email them a reminder" still works for it). A course that has been live before (taken
 // offline since) is never chased. One course failing is logged and the run goes on. Every other course is chased
 // exactly as before.
-const THRESHOLDS_DAYS = [3, 7, 14]; // index = reminders already sent
-
-/** The day (since the start) the next reminder is due on, given how many have gone. */
-function thresholdFor(count: number): number {
-  return count < THRESHOLDS_DAYS.length ? THRESHOLDS_DAYS[count] : THRESHOLDS_DAYS[THRESHOLDS_DAYS.length - 1] + (count - THRESHOLDS_DAYS.length + 1) * 7;
-}
+// The days and the gap are lib/reminder-cadence's (the admin card shows the same constants): due on the cadence's day
+// AND at least the cadence's own step after the last reminder of any kind (reminderNotDue), so a course part-way
+// through when the cadence changed never gets two a day apart. Index = reminders already sent.
+const thresholdFor = reminderDueDay;
 
 function daysBetween(a: Date, b: Date) {
   return (a.getTime() - b.getTime()) / 86400000;
@@ -47,9 +47,9 @@ function isDue(events: Awaited<ReturnType<typeof getCourseTimeline>>, createdAt:
   const lastSent = lastReminderSentAt(events);
   if (lastSent && daysBetween(now, lastSent) < 1) return { due: false, reason: 'sent today' };
   const count = reminderSentCount(events);
-  const daysSinceCreated = daysBetween(now, createdAt);
   const nextThreshold = thresholdFor(count);
-  if (daysSinceCreated < nextThreshold) return { due: false, reason: `not due (day ${daysSinceCreated.toFixed(1)} of ${nextThreshold})` };
+  const why = reminderNotDue({ startedAt: createdAt.getTime(), count, lastAt: lastSent?.getTime() ?? null }, now.getTime());
+  if (why) return { due: false, reason: why };
   return { due: true, nextThreshold };
 }
 
@@ -63,8 +63,8 @@ async function chaseV2(courseId: string, setup: V2Setup, firstWentLiveAt: Date |
   if (isRemindersPaused(events)) return { courseId, sent: false, reason: 'paused' };
   if (setup.lastReminderAt && now.getTime() - setup.lastReminderAt.getTime() < REMIND_EVERY_MS) return { courseId, sent: false, reason: 'sent today' };
   const nextThreshold = thresholdFor(setup.reminderCount);
-  const day = daysBetween(now, setup.startedAt);
-  if (day < nextThreshold) return { courseId, sent: false, reason: `not due (day ${day.toFixed(1)} of ${nextThreshold})` };
+  const why = reminderNotDue({ startedAt: setup.startedAt.getTime(), count: setup.reminderCount, lastAt: setup.lastReminderAt?.getTime() ?? null }, now.getTime());
+  if (why) return { courseId, sent: false, reason: why };
   // A course whose owner pressed We're ready to go live (and nothing blocks) is refused there as nothing_left.
   const r = await sendSetupReminder(courseId, { sentBy: null });
   if (r.ok) return { courseId, sent: true, reason: `setup day${nextThreshold}: ${r.nextStep}${r.newLink ? ', new link' : ''}` };

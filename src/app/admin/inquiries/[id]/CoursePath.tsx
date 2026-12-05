@@ -18,7 +18,7 @@ import { stageStates, BASICS, fmtWhen, byNewest, type TimelineItem } from '@/lib
 import type { CoursePath as PathData } from '@/lib/course-path-server';
 import g from '../../admin-glass.module.css';
 import x from '../../onboarding/setup.module.css';
-import { Card, Row, SetupSection, type SetupLoaded } from '../../onboarding/SetupCourse';
+import { Card, Row, SetupSection, LaunchRow, type SetupLoaded } from '../../onboarding/SetupCourse';
 import { setupActivity } from '../../onboarding/setup-page';
 import { T } from '../../onboarding/setup-terms';
 import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../shared';
@@ -60,11 +60,12 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
   );
 }
 
-function Notes({ path, canWrite, onAdded }: { path: PathData; canWrite: boolean; onAdded: () => void }) {
+/** The one notes list. `launch`: the expected launch row, kept on the inquiry like the notes (a course in setup). */
+function Notes({ path, canWrite, onAdded, launch }: { path: PathData; canWrite: boolean; onAdded: () => void; launch?: React.ReactNode }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  if (!path.notes) return <Card title="Notes"><p className={`${x.msg} ${x.muted}`} style={{ paddingTop: 10 }}>{P.notesRole}</p></Card>;
+  if (!path.notes) return <Card title="Notes">{launch}<p className={`${x.msg} ${x.muted}`} style={{ paddingTop: 10 }}>{P.notesRole}</p></Card>;
   const add = async () => {
     if (!text.trim() || busy) return;
     setBusy(true); setErr('');
@@ -81,9 +82,10 @@ function Notes({ path, canWrite, onAdded }: { path: PathData; canWrite: boolean;
           <div className={x.acts}><button type="button" className={x.ghost} disabled={busy || !text.trim()} onClick={add}>{busy ? 'Saving…' : 'Add note'}</button>{err && <span className={x.badc} role="alert">{err}</span>}</div>
         </div>
       )}
+      {launch}
       {path.notes.list.map(n => <Row key={n.id} k={<>{dayLabel(n.createdAt)}<br /><small>{n.authorName}</small></>} className={x.wide}><span className={x.pre}>{n.body}</span></Row>)}
       {path.notes.older && <Row k={P.olderNotes} className={x.wide}><span className={x.pre}>{path.notes.older}</span></Row>}
-      {path.notes.list.length === 0 && !path.notes.older && <p className={`${x.msg} ${x.muted}`} style={{ paddingTop: canWrite ? 0 : 10 }}>No notes yet.</p>}
+      {path.notes.list.length === 0 && !path.notes.older && <p className={`${x.msg} ${x.muted}`} style={{ paddingTop: canWrite && !launch ? 0 : 10 }}>No notes yet.</p>}
     </Card>
   );
 }
@@ -207,10 +209,10 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
       {open && canWrite && (path.stage === 'lead' || path.stage === 'followup') && <BookCall inquiryId={path.id!} hasEmail={hasEmail && !path.inOutreach} title={path.stage === 'lead' ? 'Book a call' : 'Book the next call'} onDone={done} />}
       {open && preYes && <YesAndCreate path={path} saidYes={false} onDone={done} />}
       {path.course && path.course.hasSetup && (
-        <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} launch={path.launch} today={path.today} onLaunch={onLaunch} onLoaded={onLoaded} onLive={load} />
+        <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} onLoaded={onLoaded} onLive={load} />
       )}
 
-      {path.id && <Notes path={path} canWrite={canWrite && open} onAdded={load} />}
+      {path.id && <Notes path={path} canWrite={canWrite && open} onAdded={load} launch={path.course?.hasSetup ? <LaunchRow inquiryId={path.id} launch={path.launch} today={path.today} onSaved={onLaunch} /> : null} />}
       {timeline.length > 0 && <Timeline items={timeline} />}
       <p className={x.pfoot}>{inSetup ? T.pageFoot : P.pageFoot}</p>
 

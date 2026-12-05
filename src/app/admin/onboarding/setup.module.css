@@ -222,3 +222,29 @@
   .now .pha { flex: 1 1 100%; }
   .now .pha > * { flex: 1; }
 }
+
+/* Reminders (Cam 2026-12-05): the schedule as steps (the steps' own check and circle, smaller), the reminders that
+   went with their words behind View, and the next one in full. Row labels carry the parts; no headings inside. */
+.rl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rli { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr); gap: 10px; align-items: center; }
+.rli b { font-weight: 500; color: var(--g-ink); }
+.rli .rdone { color: var(--g-ink-soft); }
+.rsn { width: 18px; height: 18px; }
+.rsn svg { width: 10px; height: 10px; }
+.rthen { grid-column: 2 / -1; color: var(--g-muted); }
+.rsent { display: grid; grid-template-columns: 150px 90px minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; }
+.rwhen { color: var(--g-ink); }
+.rmeta { display: contents; }
+.rwho, .rstep { color: var(--g-ink-soft); }
+.rmail { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; padding: 10px 12px; border: 1px solid var(--g-line); border-radius: 8px; background: color-mix(in srgb, var(--g-ink) 4%, transparent); }
+.rmail b { font-weight: 600; color: var(--g-ink); }
+.rmail small { color: var(--g-muted); font-size: 12.5px; }
+.rmail .pre { color: var(--g-ink-soft); }
+.rfoot { display: block; margin-top: 6px; color: var(--g-muted); font-size: 12.5px; }
+@media (max-width: 639px) {
+  .rsent { grid-template-columns: minmax(0, 1fr) auto; }
+  .rwhen { grid-column: 1; }
+  .rsent > .lnk { grid-column: 2; grid-row: 1; }
+  .rmeta { display: block; grid-column: 1 / -1; font-size: 12.5px; }
+  .rstep::before { content: " · "; }
+}

@@ -248,7 +248,7 @@ const resultFor = (r: { results: { courseId: string; sent: boolean; reason: stri
   ok('cron, switch on: a due v2 course gets one reminder naming its next step', !!r1?.sent && mine.length === 1 && mine[0].subject === `${TAG} chase-due: next, Agreements`, { r1, subjects: mine.map(s => s.subject) });
   ok('…through the shared path: reminderCount and lastReminderAt set, one fresh link (never used one), sent by the system', dueSetup.reminderCount === 1 && !!dueSetup.lastReminderAt && links.length === 1 && links[0].sentBy === null && /setup\?t=[A-Za-z0-9_-]{43}/.test(mine[0].text), { dueSetup, links: links.length });
   ok('cron: a paused v2 course gets none', resultFor(run1, paused.courseId)?.reason === 'paused' && !sent.some(s => s.to === MAIL('chase-paused')), resultFor(run1, paused.courseId));
-  ok('cron: a v2 course before its first threshold (day 3) gets none', resultFor(run1, young.courseId)?.sent === false && /^not due/.test(resultFor(run1, young.courseId)?.reason ?? ''), resultFor(run1, young.courseId));
+  ok('cron: a v2 course before its first threshold (day 2) gets none', resultFor(run1, young.courseId)?.sent === false && /^not due/.test(resultFor(run1, young.courseId)?.reason ?? ''), resultFor(run1, young.courseId));
   ok('cron: a v2 course with no linked inquiry is not chased (the old rule)', resultFor(run1, byHand.courseId)?.reason === 'no linked inquiry' && !sent.some(s => s.to === MAIL('chase-byhand')), resultFor(run1, byHand.courseId));
   ok('cron: a v2 course that has been live before is not chased', resultFor(run1, wasLive.courseId)?.reason === 'was live' && !sent.some(s => s.to === MAIL('chase-waslive')), resultFor(run1, wasLive.courseId));
   // readyC pressed ready but its setup is not finished (something blocks), so it is chased like any other (review);
@@ -261,9 +261,9 @@ const resultFor = (r: { results: { courseId: string; sent: boolean; reason: stri
   const run2 = await chase();
   ok('cron: a second run within 24 hours sends nothing', resultFor(run2, due.courseId)?.sent === false && resultFor(run2, due.courseId)?.reason === 'sent today' && !sent.some(s => s.to === MAIL('chase-due')) && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: due.courseId } })).reminderCount === 1, resultFor(run2, due.courseId));
   // Admin's own press shares the same 24-hour slot.
-  await prisma.courseSetup.update({ where: { courseId: due.courseId }, data: { lastReminderAt: new Date(Date.now() - 2 * DAY), startedAt: new Date(Date.now() - 4 * DAY) } });
+  await prisma.courseSetup.update({ where: { courseId: due.courseId }, data: { lastReminderAt: new Date(Date.now() - 2 * DAY), startedAt: new Date(Date.now() - 3 * DAY) } });
   const run3 = await chase();
-  ok('cron: past 24 hours but before the next threshold (day 7) still waits', resultFor(run3, due.courseId)?.sent === false && /^not due/.test(resultFor(run3, due.courseId)?.reason ?? ''), resultFor(run3, due.courseId));
+  ok('cron: past 24 hours but before the next threshold (day 4) still waits', resultFor(run3, due.courseId)?.sent === false && /^not due/.test(resultFor(run3, due.courseId)?.reason ?? ''), resultFor(run3, due.courseId));
 
   // ---------- 3. Admin route areas ----------
   const mkAdmin = async (n: string, areas: string[]) => {

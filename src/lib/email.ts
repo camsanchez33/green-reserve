@@ -430,9 +430,12 @@ export async function sendSignInEmailChanged(data: { to: string; courseName: str
   await getResend().emails.send({ meta: { kind: 'sign_in_email_changed', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(signInEmailChangedEmail(data)) });
 }
 
-/** Onboarding v2: admin's "Email them a reminder" of the step the owner is on. */
-export async function sendSetupReminderEmail(data: { to: string; courseName: string; nextStep: string; url: string; linkDays: number | null; courseId: string }) {
-  await getResend().emails.send({ meta: { kind: 'setup_reminder_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupReminderEmail(data)) });
+/** Onboarding v2: admin's "Email them a reminder" of the step the owner is on. Returns the subject and plain text
+ *  that went (lib/setup-remind keeps them, the link redacted, as REMINDER-HISTORY). */
+export async function sendSetupReminderEmail(data: { to: string; courseName: string; nextStep: string; url: string; linkDays: number | null; courseId: string }): Promise<{ subject: string; text: string }> {
+  const e = setupReminderEmail(data);
+  await getResend().emails.send({ meta: { kind: 'setup_reminder_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(e) });
+  return { subject: e.subject, text: e.text };
 }
 
 /** Onboarding v2: tells admin@ an owner pressed We're ready to go live (the same inbox a new inquiry goes to).

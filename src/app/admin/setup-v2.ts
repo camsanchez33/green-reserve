@@ -15,11 +15,25 @@ export type SetupLinkRow = {
   sentAt: string; sentBy: string | null; openedAt: string | null; usedAt: string | null;
   expiresAt: string; revokedAt: string | null; state: 'sent' | 'opened' | 'used' | 'expired' | 'revoked';
 };
+/** REMINDER-HISTORY (Cam 2026-12-05): a reminder that went. to, subject and text are null below support (the
+ *  route's contact rule); text is exactly as sent with the link as "[setup link]". */
+export type SentReminderRow = {
+  id: string; sentAt: string; automatic: boolean; sentByName: string | null; stepKey: string; stepLabel: string; newLink: boolean;
+  to: string | null; subject: string | null; text: string | null;
+};
+/** The reminder the owner would get next (the route builds it with the email's own builder); null when none would go. */
+export type NextReminderRow = { stepKey: string; stepLabel: string; newLink: boolean; to: string | null; subject: string | null; text: string | null };
 export type SetupV2Status = {
   courseId: string; live: boolean; progress: SetupProgress;
   checks: { ratesReal: boolean; cancelReal: boolean };
   setup: { startedAt: string; reminderCount: number; lastReminderAt: string | null; hasMemberships: boolean | null; runsEvents: boolean | null; readyAt?: string | null };
   links: SetupLinkRow[];
+  /** Whether this login sees the reminders' words (support and up). */
+  reminderWords?: boolean;
+  reminders?: SentReminderRow[];
+  /** How many reminders are kept in all (reminders holds the latest 20). */
+  reminderTotal?: number;
+  nextReminder?: NextReminderRow | null;
 };
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<{ status: number; json: () => Promise<unknown> }>;
