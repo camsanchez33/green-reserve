@@ -115,7 +115,7 @@ function SupportContent() {
   if (access.loaded && !access.can('messages.use')) {
     return (
       <div className="flex flex-col flex-1 min-h-0 md:overflow-y-auto">
-        <main className="flex-1 px-4 sm:px-8 py-6"><StaffNotice what="Support" view="messages.use" /></main>
+        <main className="flex-1 px-4 sm:px-8 py-6"><StaffNotice what="Help" view="messages.use" /></main>
       </div>
     );
   }
@@ -124,7 +124,7 @@ function SupportContent() {
   return (
     <div className="flex flex-col flex-1 min-h-0 md:overflow-y-auto">
       <main className="flex-1 px-4 sm:px-8 py-6 pb-24 md:pb-8">
-        <h1 className="font-serif text-[30px] sm:text-[34px] font-semibold leading-none text-ink">Support</h1>
+        <h1 className="font-serif text-[30px] sm:text-[34px] font-semibold leading-none text-ink">Help</h1>
 
         {!open ? (
           <Card className="mt-5 p-4">

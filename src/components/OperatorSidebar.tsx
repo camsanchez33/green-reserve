@@ -177,11 +177,12 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
       icon: moneyOnlyCancellations ? <XCircle className="w-4 h-4"/> : <DollarSign className="w-4 h-4"/> },
     // POS-2 (Cam 2026-10-19): ring up walk-up sales — cash or a pay link.
     { key: 'shop',          label: 'Pro shop',     href: '/dashboard/shop',          icon: <ShoppingBag className="w-4 h-4"/> },
-    // TEAM-1 (Cam 2026-11-17): staff and roles, the owner's alone — moved out of Settings.
-    { key: 'team',          label: 'Team',         href: '/dashboard/team',          icon: <UserCheck className="w-4 h-4"/> },
     { key: 'settings',      label: 'Settings',     href: '/dashboard/settings',      icon: <Settings className="w-4 h-4"/> },
-    // SUPPORT-1 (Cam 2026-11-12): Messages is Support — at the bottom of the rail, after Settings; on a phone, last under More.
-    { key: 'messages',      label: 'Support',      href: '/dashboard/support',       icon: <MessageSquare className="w-4 h-4"/> },
+    // TEAM-1 (Cam 2026-11-17): staff and roles, the owner's alone — its own page. NAV-TRIM (Cam 2026-12-05): under Course, after Settings.
+    { key: 'team',          label: 'Team',         href: '/dashboard/team',          icon: <UserCheck className="w-4 h-4"/> },
+    // SUPPORT-1 (Cam 2026-11-12) / NAV-TRIM (Cam 2026-12-05): Support (/dashboard/support) is "Help", pinned at the foot of
+    // the rail with its unread count (not in a group); on a phone, last under More.
+    { key: 'messages',      label: 'Help',         href: '/dashboard/support',       icon: <MessageSquare className="w-4 h-4"/> },
   ];
 
   // SP-A: each item shows when the login may open it (owners: always). The
@@ -226,14 +227,17 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     const t = setTimeout(() => { if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 3000 }); else run(); }, 1200);
     return () => clearTimeout(t);
   }, [access.loaded, prefetchKey, router]);
-  // DASH-D (Cam 2026-11-01, "grouped"): the day's work first, then the business, then Settings.
+  // DASH-D (Cam 2026-11-01, "grouped"): the day's work first, then the business, then the course.
+  // NAV-TRIM (Cam 2026-12-05): Team moves next to Settings under Course; Help (Support) is pinned at the foot.
   const railGroups: { label: string; keys: OperatorNavKey[] }[] = [
     { label: 'Today', keys: ['home', 'teesheet', 'shop'] },
-    { label: 'Business', keys: ['money', 'members', 'events', 'schedule', 'analytics', 'team'] },
-    { label: 'Course', keys: ['settings', 'messages'] },
+    { label: 'Business', keys: ['money', 'members', 'events', 'schedule', 'analytics'] },
+    { label: 'Course', keys: ['settings', 'team'] },
   ];
-  // A tab no group names still shows (in Business) — a new tab is never dropped from the rail.
-  const grouped = new Set(railGroups.flatMap(g => g.keys));
+  const PINNED: OperatorNavKey[] = ['messages'];
+  const help = navItems.find(n => n.key === 'messages' && visible(n.key));
+  // A tab no group names still shows (in Business) — a new tab is never dropped from the rail. Pinned tabs sit at the foot.
+  const grouped = new Set([...railGroups.flatMap(g => g.keys), ...PINNED]);
   railGroups[1].keys.push(...navItems.map(n => n.key).filter(k => !grouped.has(k)));
 
   return (
@@ -308,9 +312,9 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           className={'relative flex-1 min-h-[56px] flex flex-col items-center justify-center gap-1 text-[10.5px] ' + (moreItems.some(i => i.key === active) ? 'text-ink font-semibold' : 'text-ink-muted font-medium')}>
           <span aria-hidden="true" className="h-4 leading-4 text-[15px] tracking-[0.1em]">•••</span>
           <span className="leading-none">More</span>
-          {/* Support's unread count rides on More, where Support lives on a phone. */}
+          {/* Help's (Support's) unread count rides on More, where Help lives on a phone. */}
           {unreadMessages > 0 && moreItems.some(i => i.key === 'messages') && (
-            <span className="absolute top-1.5 right-[calc(50%-18px)] w-2 h-2 rounded-full bg-ok" aria-label={`${unreadMessages} unread on Support`} />
+            <span className="absolute top-1.5 right-[calc(50%-18px)] w-2 h-2 rounded-full bg-ok" aria-label={`${unreadMessages} unread on Help`} />
           )}
         </button>
       )}
@@ -368,9 +372,6 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
                   >
                     <span aria-hidden="true" className="op-ic shrink-0 flex">{item.icon}</span>
                     <span className="flex-1">{item.label}</span>
-                    {item.key === 'messages' && unreadMessages > 0 && (
-                      <span className="text-[12px] font-semibold text-warn tabular-nums" aria-label={`${unreadMessages} unread`}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>
-                    )}
                   </button>
                 );
               })}
@@ -391,6 +392,21 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
               <option key={c.id} value={c.id}>{c.name}{c.active && c.liveStatus === 'live' ? '' : ' (draft)'}</option>
             ))}
           </select>
+        )}
+        {/* NAV-TRIM (Cam 2026-12-05): Help is Support (/dashboard/support), pinned at the foot with its unread count, under the
+            course switcher so Help, Course alert, the booking page and Sign out read as one block. Its own nav landmark, so
+            aria-current="page" on it still means the current page in a navigation. */}
+        {help && (
+          <nav aria-label="Help" className="flex flex-col">
+            <button onClick={() => go(help.key, help.href)} onPointerEnter={() => router.prefetch(help.href)} aria-current={active === help.key ? 'page' : undefined}
+              className={'op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg ' + (active === help.key ? 'text-ink font-semibold' : 'text-ink-soft font-medium')}>
+              <span aria-hidden="true" className="op-ic shrink-0 flex">{help.icon}</span>
+              <span className="flex-1">{help.label}</span>
+              {unreadMessages > 0 && (
+                <span className="text-[12px] font-semibold text-warn tabular-nums" aria-label={`${unreadMessages} unread`}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+              )}
+            </button>
+          </nav>
         )}
         {/* SD-8b: Settings passes no onAlertClick, so this navigates (guarded). */}
         {access.can('sheet.course_alert') && <button onClick={() => { const inPlace = onAlertClick ?? shell?.alert.current; if (inPlace) { inPlace(); return; } go('teesheet', '/dashboard'); }}

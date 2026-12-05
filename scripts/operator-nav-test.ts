@@ -28,8 +28,17 @@ check('the dashboard layout wraps pages in .op-look', /op-look/.test(layout));
 // SCHEDULE-3: the save bar is a slim pill inside the page (sticky, never fixed), above the phone tab bar.
 check('the Schedule save pill sits in the page, after the rail, above the phone tab bar', /sticky bottom-20 md:bottom-3\.5/.test(schedules) && !/fixed bottom-16/.test(schedules));
 check('below md the bottom tab bar is unchanged', /md:hidden fixed bottom-0 inset-x-0 z-30/.test(src));
-// SUPPORT-1 (Cam 2026-11-12): Messages is Support — last in the rail's Course group, off the phone bar (under More, with a dot).
-check('Support is last in the Course group and links /dashboard/support', src.includes("{ label: 'Course', keys: ['settings', 'messages'] },") && src.includes("{ key: 'messages',      label: 'Support',      href: '/dashboard/support',"));
-check('Support lives under More on a phone, with its unread dot on More', src.includes("(['teesheet', 'shop', 'money'] as OperatorNavKey[])") && src.includes('unread on Support'));
+// NAV-TRIM (Cam 2026-12-05): three groups; Team sits after Settings under Course (its own page, its own link);
+// Support is "Help", pinned at the rail's foot with its unread count, never in a group; on a phone it stays under More.
+check('Business is Revenue, Memberships, Events, Schedule, Analytics', src.includes("{ label: 'Business', keys: ['money', 'members', 'events', 'schedule', 'analytics'] },"));
+check('Course is Settings then Team, and Team keeps /dashboard/team', src.includes("{ label: 'Course', keys: ['settings', 'team'] },") && src.includes("{ key: 'team',          label: 'Team',         href: '/dashboard/team',"));
+check('Help links /dashboard/support and is pinned, not grouped', src.includes("{ key: 'messages',      label: 'Help',         href: '/dashboard/support',") && src.includes("const PINNED: OperatorNavKey[] = ['messages'];") && src.includes('...PINNED]'));
+// Help shows only to a login that may open Support (the same visible() check every rail item uses; the route refuses the rest).
+check('Help keeps the visibility check (messages.use for staff)', src.includes("const help = navItems.find(n => n.key === 'messages' && visible(n.key));") && src.includes("messages: access.can('messages.use'),"));
+const foot = rail.slice(rail.indexOf('<div className="mt-auto'));
+const helpAt = foot.indexOf('{help && (');
+check('Help sits at the rail foot after the course switcher and before Course alert, with its unread count', helpAt >= 0 && foot.indexOf('aria-label="Switch course"') < helpAt && helpAt < foot.indexOf('>Course alert</button>') && /unreadMessages > 0 &&[\s\S]*?99\+/.test(foot.slice(helpAt)));
+check('Help is inside its own nav landmark, so aria-current="page" sits in a navigation', /\{help && \(\s*<nav aria-label="Help"[^>]*>\s*<button [^\n]*aria-current=\{active === help\.key \? 'page' : undefined\}[\s\S]*?<\/button>\s*<\/nav>/.test(foot));
+check('Help lives under More on a phone, with its unread dot on More', src.includes("(['teesheet', 'shop', 'money'] as OperatorNavKey[])") && src.includes('unread on Help'));
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

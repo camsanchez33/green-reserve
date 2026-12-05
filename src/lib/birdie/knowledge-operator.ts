@@ -13,8 +13,9 @@ export const DASHBOARD_PAGES: DashboardPage[] = [
   { key: 'members', label: 'Members', href: '/dashboard/members', does: 'membership tiers, member accounts, dues, and the residents list (golfers who showed a resident card get the resident rate)' },
   { key: 'payments', label: 'Revenue', href: '/dashboard/money', does: 'what was collected, who still owes, the ledger, cancellations, and the Stripe connection and payouts' },
   { key: 'shop', label: 'Pro shop', href: '/dashboard/shop', does: 'ring up walk-up sales, open the register with the starting cash, and Close out: count the drawer against what it should hold' },
-  { key: 'messages', label: 'Support', href: '/dashboard/support', does: 'chats with GreenReserve, one per question' },
-  { key: 'settings', label: 'Settings', href: '/dashboard/settings', does: 'course info, cancellation policy and fee, check-in window, walking policy, brand colour, photos, staff logins, course and layout (nines, products, tee sets)' },
+  { key: 'messages', label: 'Help', href: '/dashboard/support', does: 'chats with GreenReserve, one per question (Help, at the bottom of the menu; on a phone, under More)' },
+  { key: 'settings', label: 'Settings', href: '/dashboard/settings', does: 'course info, cancellation policy and fee, check-in window, walking policy, brand colour, photos, course and layout (nines, products, tee sets)' },
+  { key: 'team', label: 'Team', href: '/dashboard/team', does: "staff logins, roles and what each person can do (owner login only; under Course in the menu, after Settings)" },
 ];
 
 /** Markdown the model reads. Keep it factual and short; it is sent on every message. */
@@ -56,9 +57,12 @@ export const OPERATOR_KNOWLEDGE = `
 - Create membership tiers (dues, per-round rate, advance-booking days). Members sign in on the course's own page and see member pricing. Add a member by email; they get an invite.
 
 ## Settings (/dashboard/settings)
-- Sections in setup order: Your course (logo, colour, photos, description, contact; name and address change by asking GreenReserve), Course layout (holes, par, nines, tee sets, bookable rounds), Booking rules, Prices & fees (member and resident pricing, cancellation policy, check-in window), Facilities, Pro shop, Staff (logins and what each person can do — per person, with Starter / Front desk / Manager presets) and Your account (sign-in email, password, two-step sign-in). A "Finish setting up" list at the top names what is still missing from the course page.
+- Five areas: Your course (name and location, booking page look, photos, description, facilities: holes, nines, tees, amenities; name and address change by asking GreenReserve on Help), Booking (booking rules, carts, the confirmation email), Payments (cancellations and the no-show fee, sales tax, the register and card readers), Assistant (what this assistant answers for staff and golfers, its tone, the course's notes) and Your account (sign-in email, password, two-step sign-in). A small search icon by the title finds any setting. Staff logins are on Team, not here.
 - The course goes live when GreenReserve flips it after the preview is approved and Stripe is connected.
 
-## Support (/dashboard/support)
-- Ask GreenReserve here: one chat per question (the + starts one); replies land in that chat and by email, within 2 business days.
+## Team (/dashboard/team)
+- Staff logins, roles and what each person can do; the owner's login only. It sits under Course in the menu, right after Settings.
+
+## Help (/dashboard/support)
+- Help is at the bottom of the menu (on a phone, under More), with the count of unread replies. Ask GreenReserve here: one chat per question (the + starts one); replies land in that chat and by email, within 2 business days.
 `;
