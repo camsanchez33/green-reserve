@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The desktop apps (Tauri) are their own project with their own package.json (docs/DESKTOP.md).
+    "desktop/**",
   ]),
 ]);
 

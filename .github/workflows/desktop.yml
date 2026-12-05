@@ -1,0 +1,310 @@
+name: Desktop apps
+
+# Builds GreenReserve's two desktop apps (desktop/, docs/DESKTOP.md) for Windows (NSIS .exe) and macOS (universal
+# .dmg) and puts them, with the update manifests, on a DRAFT GitHub Release. The manifests are plain JSON; what is
+# signed is each update bundle they point to (one updater key per app), and the app checks that signature before
+# installing. Nothing reaches an installed app until Cam publishes the draft. Code signing of the installers is used
+# when its secrets exist; without them the build is unsigned and the job summary says so.
+#
+# Windows first (Build 2026-12-05): Mac builds are held until the Mac app has been checked on a real Mac. So a run
+# builds Windows only unless asked for both:
+#   tag desktop-v1.2.3        Windows only        tag desktop-v1.2.3-all   Windows and Mac
+#   Run workflow: version 1.2.3, platforms "windows" (default) or "all"
+# The release is drafted at the tag that started it (desktop-v1.2.3 or desktop-v1.2.3-all; from Run workflow,
+# desktop-v1.2.3).
+#
+# The build jobs use signing secrets, so they run in the protected environment "desktop-release" (Cam is its
+# required reviewer: each run waits for his approval) and restore no caches. Each secret is given only to the step
+# that needs it.
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, like 1.2.3 (drafts the release desktop-v1.2.3)"
+        required: true
+        type: string
+      platforms:
+        description: "windows (Windows first; Mac held until checked on a real Mac) or all (Windows and Mac)"
+        required: true
+        default: windows
+        type: choice
+        options: [windows, all]
+
+permissions: {}
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22.20.0"
+  RUST_VERSION: "1.97.0"
+  ARTIFACT_SIGNING_CLI_VERSION: "0.12.0"
+
+jobs:
+  prepare:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      platforms: ${{ steps.v.outputs.platforms }}
+      os: ${{ steps.v.outputs.os }}
+    steps:
+      - name: Work out the version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            # desktop-v1.2.3 builds Windows only; desktop-v1.2.3-all builds Windows and Mac.
+            v="${REF_NAME#desktop-v}"; tag="$REF_NAME"; platforms=windows
+            case "$v" in *-all) v="${v%-all}"; platforms=all ;; esac
+          else
+            v="$INPUT_VERSION"; tag="desktop-v$v"; platforms="${INPUT_PLATFORMS:-windows}"
+          fi
+          # The WHOLE value must be a version (bash anchors =~ to the full string, so a second line fails); grep matched
+          # per line, which let a multi-line dispatch input add its own outputs and build config (review).
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 1.2.3 (tags are desktop-v1.2.3 or desktop-v1.2.3-all)."; exit 1
+          fi
+          case "$platforms" in
+            windows) os='["windows-2025"]' ;;
+            all) os='["windows-2025","macos-15"]' ;;
+            *) echo "::error::platforms must be windows or all (got '$platforms')."; exit 1 ;;
+          esac
+          {
+            echo "version=$v"; echo "tag=$tag"; echo "platforms=$platforms"; echo "os=$os"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $platforms for $tag" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.app }} on ${{ matrix.os }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    environment: desktop-release
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-2025 always; macos-15 only when platforms is "all" (prepare).
+        os: ${{ fromJSON(needs.prepare.outputs.os) }}
+        app: [dashboard, admin]
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No npm or Rust cache here: a job holding signing secrets builds only from the lockfiles.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Updater key present
+        env:
+          HAS_KEY: ${{ (matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN != '') || (matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD != '') }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            up=$(printf '%s' "$APP" | tr '[:lower:]' '[:upper:]')
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY_$up or TAURI_SIGNING_PRIVATE_KEY_PASSWORD_$up is missing. Every update bundle is signed with its own app's updater key; see docs/DESKTOP.md."
+            exit 1
+          fi
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+
+      - name: Install the Tauri CLI (pinned in desktop/package-lock.json)
+        run: npm ci --no-audit --no-fund
+
+      - name: Checks
+        run: |
+          node scripts/release-test.mjs
+          node scripts/prepare-web.mjs
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Release config (version)
+        run: |
+          # Re-checked here (defence in depth) and written as JSON by node, never by string formatting.
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Bad version from prepare."; exit 1; fi
+          node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: process.argv[2] }) + "\n")' "$RUNNER_TEMP/release.conf.json" "$VERSION"
+
+      # ---- Windows signing: Azure Artifact Signing, else a .pfx certificate, else unsigned ----
+      # Only non-secret settings go to later steps; the Azure client secret is given to the Build step alone.
+      - name: Windows signing
+        if: runner.os == 'Windows'
+        env:
+          HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          conf="$RUNNER_TEMP/sign.conf.json"
+          # shellcheck disable=SC2016 # the single-quoted parts are JavaScript and PowerShell, expanded there
+          if [ "$HAS_AZURE" = "true" ]; then
+            cargo install artifact-signing-cli --version "$ARTIFACT_SIGNING_CLI_VERSION" --locked
+            node -e 'const e=process.env;process.stdout.write(JSON.stringify({bundle:{windows:{signCommand:`artifact-signing-cli -e ${e.AZURE_SIGNING_ENDPOINT} -a ${e.AZURE_SIGNING_ACCOUNT} -c ${e.AZURE_SIGNING_PROFILE} -d GreenReserve %1`}}}))' > "$conf"
+            { echo "SIGN_CONF=$conf"; echo "SIGN_NOTE=Signed with Azure Artifact Signing."; } >> "$GITHUB_ENV"
+          elif [ -n "$WINDOWS_CERTIFICATE" ] && [ -n "$WINDOWS_CERTIFICATE_PASSWORD" ]; then
+            printf '%s' "$WINDOWS_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/cert.pfx"
+            thumb=$(pwsh -NoProfile -Command '$p = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText; (Import-PfxCertificate -FilePath (Join-Path $env:RUNNER_TEMP "cert.pfx") -CertStoreLocation Cert:\CurrentUser\My -Password $p).Thumbprint')
+            rm -f "$RUNNER_TEMP/cert.pfx"
+            printf '{"bundle":{"windows":{"certificateThumbprint":"%s","digestAlgorithm":"sha256","timestampUrl":"http://timestamp.digicert.com"}}}' "$(printf '%s' "$thumb" | tr -d '\r\n ')" > "$conf"
+            { echo "SIGN_CONF=$conf"; echo "SIGN_NOTE=Signed with the .pfx certificate."; } >> "$GITHUB_ENV"
+          else
+            echo "SIGN_NOTE=UNSIGNED: no Windows signing secrets. Windows SmartScreen will warn (More info, then Run anyway)." >> "$GITHUB_ENV"
+          fi
+
+      # ---- macOS signing: a Developer ID certificate (+ notarization), else ad-hoc ----
+      # The keychain gets the certificate here; the notarization login is given to the Build step alone.
+      - name: macOS signing
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ]; then
+            kc="$RUNNER_TEMP/build.keychain-db"; kcpw="$(openssl rand -hex 24)"
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$kcpw" "$kc"
+            security set-keychain-settings -lut 3600 "$kc"
+            security unlock-keychain -p "$kcpw" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+            rm -f "$RUNNER_TEMP/cert.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" > /dev/null
+            existing=(); while IFS= read -r k; do existing+=("$k"); done < <(security list-keychains -d user | tr -d '" ')
+            security list-keychains -d user -s "$kc" "${existing[@]}"
+            identity=$(security find-identity -v -p codesigning "$kc" | grep -o '"Developer ID Application:[^"]*"' | head -1 | tr -d '"')
+            if [ -z "$identity" ]; then echo "::error::APPLE_CERTIFICATE holds no 'Developer ID Application' identity."; exit 1; fi
+            echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+            if [ "$HAS_NOTARY" = "true" ]; then
+              { echo "NOTARIZE=1"; echo "SIGN_NOTE=Signed with Developer ID and notarized."; } >> "$GITHUB_ENV"
+            else
+              echo "SIGN_NOTE=Signed with Developer ID but NOT notarized (APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID missing): Gatekeeper will still warn." >> "$GITHUB_ENV"
+            fi
+          else
+            # Ad-hoc: runs on Apple silicon, but Gatekeeper blocks the first open (System Settings, Privacy & Security, Open Anyway).
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "SIGN_NOTE=UNSIGNED (ad-hoc): no Apple certificate. macOS will block the first open (System Settings, Privacy & Security, Open Anyway)." >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        env:
+          # Each app's own key and password, never the other app's: an empty secret stays empty (no `a || b`
+          # fallback across apps), and the step before refuses to build without both.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN || '' }}${{ matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN || '' }}${{ matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD || '' }}
+          # Windows (artifact-signing-cli reads these while Tauri signs).
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          # macOS notarization (Tauri notarizes when these are set; used only with a real certificate).
+          NOTARY_APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          NOTARY_APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          NOTARY_APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          if [ "${NOTARIZE:-}" = "1" ]; then
+            export APPLE_ID="$NOTARY_APPLE_ID" APPLE_PASSWORD="$NOTARY_APPLE_PASSWORD" APPLE_TEAM_ID="$NOTARY_APPLE_TEAM_ID"
+          fi
+          unset NOTARY_APPLE_ID NOTARY_APPLE_PASSWORD NOTARY_APPLE_TEAM_ID
+          args=(--config "src-tauri/tauri.$APP.conf.json" --config "$RUNNER_TEMP/release.conf.json")
+          if [ -n "${SIGN_CONF:-}" ]; then args+=(--config "$SIGN_CONF"); fi
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npx tauri build "${args[@]}" --bundles nsis -- --locked
+          else
+            npx tauri build "${args[@]}" --target universal-apple-darwin --bundles app,dmg -- --locked
+          fi
+
+      - name: Collect
+        run: node scripts/release.mjs collect --app "$APP" --version "$VERSION" --out "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.app }}-${{ runner.os }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "- **$APP** on $RUNNER_OS $VERSION: ${SIGN_NOTE:-build did not reach signing}" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Draft release
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PLATFORMS: ${{ needs.prepare.outputs.platforms }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Update manifests
+        run: |
+          for app in dashboard admin; do
+            node desktop/scripts/release.mjs manifest --app "$app" --version "$VERSION" --tag "$TAG" --dir "$RUNNER_TEMP/release" --repo "$GH_REPO" --platforms "$PLATFORMS"
+          done
+          ls -la "$RUNNER_TEMP/release"
+
+      - name: Draft the GitHub Release
+        run: |
+          cd "$RUNNER_TEMP/release"
+          notes="GreenReserve desktop apps $VERSION. Windows: GreenReserve_${VERSION}_x64-setup.exe (course dashboard), GreenReserve-Admin_${VERSION}_x64-setup.exe (admin)."
+          if [ "$PLATFORMS" = "all" ]; then notes="$notes Mac: the matching _universal.dmg files."; else notes="$notes Windows only (no Mac build in this release)."; fi
+          notes="$notes Installed apps update themselves once this release is published."
+          if draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2> /dev/null); then
+            # A re-run may refresh a draft. A published release is never changed: installed apps may
+            # already have taken it.
+            if [ "$draft" != "true" ]; then
+              echo "::error::$TAG is already published. Bump the version and tag again."; exit 1
+            fi
+            gh release upload "$TAG" ./* --clobber
+          else
+            gh release create "$TAG" ./* --draft --target "$GITHUB_SHA" --title "GreenReserve desktop $VERSION" --notes "$notes"
+          fi
+          {
+            echo "### Draft release $TAG"
+            echo "Not visible to installed apps until it is published (Releases, then Edit, then Publish release)."
+          } >> "$GITHUB_STEP_SUMMARY"
