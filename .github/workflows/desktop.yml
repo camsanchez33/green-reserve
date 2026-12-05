@@ -90,11 +90,11 @@ jobs:
 
       - name: Updater key present
         env:
-          HAS_KEY: ${{ (matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '') || (matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '') }}
+          HAS_KEY: ${{ (matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN != '') || (matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD != '') }}
         run: |
           if [ "$HAS_KEY" != "true" ]; then
             up=$(printf '%s' "$APP" | tr '[:lower:]' '[:upper:]')
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY_$up secret is missing. Every update bundle is signed with its app's updater key; see docs/DESKTOP.md."
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY_$up or TAURI_SIGNING_PRIVATE_KEY_PASSWORD_$up is missing. Every update bundle is signed with its own app's updater key; see docs/DESKTOP.md."
             exit 1
           fi
 
@@ -181,8 +181,10 @@ jobs:
 
       - name: Build
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD }}
+          # Each app's own key and password, never the other app's: an empty secret stays empty (no `a || b`
+          # fallback across apps), and the step before refuses to build without both.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN || '' }}${{ matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN || '' }}${{ matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD || '' }}
           # Windows (artifact-signing-cli reads these while Tauri signs).
           AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
