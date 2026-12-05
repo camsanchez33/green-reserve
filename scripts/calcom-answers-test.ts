@@ -3,7 +3,7 @@
 // Also checks docs/CALCOM.md lists every question exactly as the code reads it. No database.
 //   npx tsx scripts/calcom-answers-test.ts
 import { readFileSync } from 'node:fs';
-import { CALCOM_QUESTIONS, readCalcomAnswers, briefFromAnswers, fillEmpty, parseTownState, notesLine, NOTES_MAX, type BriefFields } from '../src/lib/calcom-answers';
+import { CALCOM_QUESTIONS, filledLine, demoFilledKeys, readCalcomAnswers, briefFromAnswers, fillEmpty, parseTownState, notesLine, NOTES_MAX, type BriefFields } from '../src/lib/calcom-answers';
 import { missingBasics } from '../src/lib/course-path';
 
 let failed = 0;
@@ -95,6 +95,8 @@ check('the course’s note goes under what it wrote, labelled', keep.additionalN
 check('a reschedule repeating the note adds nothing', !('additionalNotes' in fillEmpty({ ...filledIn, additionalNotes: keep.additionalNotes! }, b, P)));
 check('whitespace-only on record counts as empty', fillEmpty({ ...EMPTY, city: '   ' }, { city: 'X' }, P).city === 'X');
 check('someone other than the inquiry’s contact booking does not set its role', !('contactTitle' in fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false })) && fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false }).city === 'X');
+check('provenance: the fields filled, in plain words, once each', filledLine(['city', 'state', 'contactTitle', 'contactRole', 'additionalNotes']) === 'Filled in from the Cal.com booking: Town, State, Role, What they wrote' && filledLine([]) === null && filledLine(['holes']) === null);
+check('provenance: a demo names what its answers gave', filledLine(demoFilledKeys(b)) === 'Filled in from the Cal.com booking: Course name, Town, State, Website, Role, What they wrote' && demoFilledKeys({}).length === 0);
 check('no answers → no update', Object.keys(fillEmpty(EMPTY, {}, P)).length === 0);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

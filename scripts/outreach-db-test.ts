@@ -299,11 +299,14 @@ async function main() {
   check('answers: what admin filled is never overwritten (name, town, state)', k?.courseName === `${TAG} Known Lead` && k.city === 'T' && k.state === 'NY', k);
   check('answers: the empty website fills; holes and booking method are never read from Cal.com', k?.website === 'knownlead-test.example.com' && k.holes === null && k.currentBookingMethod === '', k);
   check('answers: the booker’s contact gets its role; what they wrote is kept as plain text', k?.contacts[0]?.role === 'General manager' && k.additionalNotes === 'We close Mondays.', k?.contacts);
+  const prov = await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: known, actorName: { startsWith: 'Filled in from the Cal.com booking' } } });
+  check('provenance: one timeline line names what the booking filled', prov.length === 1 && prov[0].actorName === 'Filled in from the Cal.com booking: Website, Role, What they wrote', prov.map(e => e.actorName));
   // A reschedule repeating the answers changes nothing more.
   const uid4 = `${TAG}-uid-4`;
   await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid4, rescheduleUid: uid3, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Kim Known', email: 'kim.known@example.com' }], responses: ans({ role: 'Owner', 'anything-else': 'We close Mondays.' }) } });
   const k2 = await prisma.courseInquiry.findUnique({ where: { id: known }, include: { contacts: true } });
   check('answers: a reschedule moves the call and overwrites nothing', (await prisma.call.count({ where: { createdBy: `calcom:${uid4}`, inquiryId: known } })) === 1 && k2?.contacts[0]?.role === 'General manager' && k2.additionalNotes === 'We close Mondays.', k2);
+  check('provenance: a reschedule that fills nothing adds no line', (await prisma.inquiryStatusEvent.count({ where: { inquiryId: known, actorName: { startsWith: 'Filled in from the Cal.com booking' } } })) === 1);
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid3}`, `calcom:${uid4}`] } } });
   // A demo booked straight on Cal.com: the new inquiry's brief carries the answers, with no missing basic they answered.
   const uid5 = `${TAG}-uid-5`;
@@ -312,6 +315,8 @@ async function main() {
   const demo = await prisma.courseInquiry.findFirst({ where: { email: 'pat.demo.answers@example.com' } });
   check('answers: a demo booking opens an inquiry with every answer', r5.status === 200 && demo?.source === 'Demo booking' && demo.courseName === `${TAG} Demo Answers <b>GC</b>` && demo.city === 'Lake Placid' && demo.state === 'NY' && demo.website === 'demoanswers-test.example.com' && demo.contactTitle === 'Head pro' && demo.additionalNotes === 'Two courses.\n\nOne pro shop.', demo);
   const { coursePath } = await import('../src/lib/course-path-server');
+  const demoProv = demo ? await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: demo.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }) : null;
+  check('provenance: the demo’s timeline names what its answers filled', demoProv?.actorName === 'Filled in from the Cal.com booking: Course name, Town, State, Website, Role, What they wrote', demoProv);
   const dp = demo ? await coursePath({ inquiryId: demo.id }, { canSeeContactDetails: true }) : null;
   check('answers: its brief misses only holes, rates and how they book; role and what they wrote show', dp?.brief?.missing.join('|') === 'Holes|Public rates|How they take bookings today' && dp.brief.contacts[0]?.role === 'Head pro' && dp.brief.wrote === 'Two courses.\n\nOne pro shop.' && dp.town === 'Lake Placid, NY', dp?.brief);
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid5}` } });
@@ -348,11 +353,13 @@ async function main() {
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid8}`, `calcom:${uid9}`, `calcom:${uid10}`] } } });
   // Answers Postgres would refuse as they came (a lone surrogate, an emoji cut in two at the cap): the demo still opens.
   const uid11 = `${TAG}-uid-11`;
+  await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });
   const r11 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid11, startTime: start.toISOString(), attendees: [{ name: 'Sue Rogate', email: 'sue.rogate@example.com' }],
     responses: ans({ 'course-name': `${TAG} Surrogate \uD83D Links`, 'anything-else': 'x'.repeat(999) + '😀' }) } });
   const sur = await prisma.courseInquiry.findFirst({ where: { email: 'sue.rogate@example.com' } });
   check('surrogates: the demo booking opens its inquiry, cleaned', r11.status === 200 && sur?.courseName === `${TAG} Surrogate Links` && sur.additionalNotes === 'x'.repeat(999) && (await prisma.call.count({ where: { createdBy: `calcom:${uid11}` } })) === 1, { status: r11.status, sur: sur?.courseName });
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid11}` } });
+  await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';

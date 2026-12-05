@@ -14,7 +14,7 @@ import { verifyCalcomSignature, calcomCreatedBy } from '@/lib/calcom';
 import { defaultAgenda, parseJson } from '@/lib/inquiry-call';
 import { ALIVE_STATUSES, CALL_STATUSES } from '@/lib/inquiry-status';
 import { ciEquals } from '@/lib/like-exact';
-import { readCalcomAnswers, briefFromAnswers, fillEmpty, type CalcomBrief } from '@/lib/calcom-answers';
+import { readCalcomAnswers, briefFromAnswers, fillEmpty, filledLine, demoFilledKeys, type CalcomBrief } from '@/lib/calcom-answers';
 
 type Attendee = { name?: string; email?: string; phoneNumber?: string | null };
 type Payload = {
@@ -66,7 +66,7 @@ function meetingUrlOf(p: Payload): string | null {
  * reschedule. A failure is logged, not thrown: the call matters more than the answers, which admin can still
  * fill in on the page.
  */
-async function applyAnswers(inquiryId: string, b: CalcomBrief, attendeeEmail: string): Promise<void> {
+async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, attendeeEmail: string): Promise<void> {
   if (!Object.keys(b).length) return;
   try {
     const cur = await prisma.courseInquiry.findUnique({
@@ -77,7 +77,10 @@ async function applyAnswers(inquiryId: string, b: CalcomBrief, attendeeEmail: st
     const email = attendeeEmail.trim();
     const patch = fillEmpty(cur, b, { bookerIsPrimary: !!email && email.toLowerCase() === cur.email.trim().toLowerCase() });
     if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
-    if (b.role && email) await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } });
+    const roled = b.role && email ? (await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } })).count : 0;
+    // Where these came from: admin reading the brief can tell the course's own answers from research.
+    const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : [])]);
+    if (line) await timeline(inquiryId, status, line);
   } catch (err) {
     console.error('Cal.com booking answers not saved:', err);
   }
@@ -245,6 +248,8 @@ export async function POST(req: NextRequest) {
       await tx.inquiryStatusEvent.create({
         data: { inquiryId: inquiry.id, fromStatus: inquiry.status, toStatus: inquiry.status, trigger: 'course', actorName: `Booked a demo for ${fmtWhen(start)} on Cal.com${fromHome ? ' from the homepage' : ''}` },
       });
+      const filled = filledLine(demoFilledKeys(a));
+      if (filled) await tx.inquiryStatusEvent.create({ data: { inquiryId: inquiry.id, fromStatus: inquiry.status, toStatus: inquiry.status, trigger: 'course', actorName: filled } });
       return { inquiry: inquiry.id, call: call.id };
     });
     const made = await openDemo(brief).catch(async err => {
@@ -259,7 +264,7 @@ export async function POST(req: NextRequest) {
   const phone = phoneOf(p, previous?.phone || inq?.phone || '');
   // Only an inquiry that can still take a call: a reschedule on the plain link reaches the inquiry through the
   // call it moves (inq is null then), so a course closed since booking must not have its brief written to.
-  if ((CALL_STATUSES as readonly string[]).includes(status)) await applyAnswers(inquiryId, brief, p.attendees?.[0]?.email || '');
+  if ((CALL_STATUSES as readonly string[]).includes(status)) await applyAnswers(inquiryId, status, brief, p.attendees?.[0]?.email || '');
 
   if (previous) {
     await prisma.call.update({

@@ -199,3 +199,18 @@ export function fillEmpty(current: BriefFields, b: CalcomBrief, opts: { bookerIs
   }
   return patch;
 }
+
+/** Plain words for each brief field the booking can fill, for the timeline's record of where they came from. */
+const FILLED_LABEL: Record<string, string> = {
+  courseName: 'Course name', city: 'Town', state: 'State', website: 'Website', contactTitle: 'Role', contactRole: 'Role', additionalNotes: 'What they wrote', note: 'A note',
+};
+/** "Filled in from the Cal.com booking: Town, State, Role" — null when nothing was filled. */
+export function filledLine(keys: string[]): string | null {
+  const order = Object.keys(FILLED_LABEL);
+  const labels = [...new Set([...keys].sort((x, y) => order.indexOf(x) - order.indexOf(y)).map(k => FILLED_LABEL[k]).filter(Boolean))];
+  return labels.length ? `Filled in from the Cal.com booking: ${labels.join(', ')}` : null;
+}
+/** The brief fields a new demo inquiry takes from its answers, by the names filledLine reads. */
+export const demoFilledKeys = (b: CalcomBrief) => [
+  b.courseName && 'courseName', b.city && 'city', b.state && 'state', b.website && 'website', b.role && 'contactTitle', b.notes && 'additionalNotes',
+].filter((k): k is string => !!k);
