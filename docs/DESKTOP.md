@@ -111,8 +111,9 @@ Two rules follow from "latest":
 1. Pick the next version, `1.2.3` (higher than the last one, or the apps won't take it).
 2. Push a tag: `git tag desktop-v1.2.3 origin/main && git push origin desktop-v1.2.3`, or in GitHub: Actions, Desktop
    apps, Run workflow, version `1.2.3`.
-3. `.github/workflows/desktop.yml` builds four installers (both apps on `windows-latest` and `macos-latest`, the Mac
-   ones universal for Apple silicon and Intel), writes `latest-dashboard.json` and `latest-admin.json`, and attaches
+3. The four build jobs wait for Cam's approval (the `desktop-release` environment: the run shows "Review
+   deployments"; tick them and Approve). `.github/workflows/desktop.yml` then builds four installers (both apps on
+   `windows-2025` and `macos-15`, the Mac ones universal for Apple silicon and Intel), writes `latest-dashboard.json` and `latest-admin.json`, and attaches
    everything to a **draft** release `desktop-v1.2.3`. The run's summary says for each build whether it was signed.
    Re-running it refreshes the draft; once a release is published the workflow refuses to touch it (bump the version).
 4. Download and try the installers from the draft.
@@ -124,7 +125,12 @@ Locally (any OS with Tauri's prerequisites): `cd desktop && npm ci`, then `npm r
 
 ## Secrets Cam must add
 
-GitHub, camsanchez33/green-reserve, Settings, Secrets and variables, Actions, New repository secret.
+First, once: GitHub, camsanchez33/green-reserve, Settings, Environments, New environment, name `desktop-release`.
+Under Deployment protection rules tick **Required reviewers** and add yourself (and nobody else), tick **Prevent
+self-review** off (you are the only reviewer), and under Deployment branches and tags choose **Selected branches and
+tags** and add the tag rule `desktop-v*` and the branch `main`. Then add every secret below to that environment
+(Environment secrets, Add environment secret), not as a repository secret: only the build jobs that wait for your
+approval can read them, and each secret is handed only to the step that uses it.
 
 Required (the workflow stops without it):
 
@@ -144,7 +150,7 @@ Optional, Windows code signing (one of the two):
 
 | Option | Secrets |
 |--------|---------|
-| Azure Trusted Signing (recommended; about $10 a month, needs the business identity verified by Microsoft) | `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` (an app registration with the "Trusted Signing Certificate Profile Signer" role on the account), `AZURE_SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`), `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` |
+| Azure Artifact Signing, formerly Trusted Signing (recommended; about $10 a month, needs the business identity verified by Microsoft; signed with `artifact-signing-cli` 0.12.0) | `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` (an app registration with the "Artifact Signing Certificate Profile Signer" role on the account), `AZURE_SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`), `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` |
 | A code-signing certificate (.pfx file from a CA) | `WINDOWS_CERTIFICATE` (the .pfx, base64: `certutil -encode cert.pfx cert.txt` on Windows, keep only the lines between the BEGIN/END lines), `WINDOWS_CERTIFICATE_PASSWORD` |
 
 Optional, Mac signing and notarization (Apple Developer Program, $99 a year):
@@ -166,7 +172,7 @@ With the certificate but without the last three, the Mac app is signed but not n
 Click **More info**, then **Run anyway**. The installer then runs normally (no admin prompt; it installs for the
 current user and adds a Start menu entry). Edge may also flag the download as "not commonly downloaded": **...**,
 then **Keep**, then **Keep anyway**. Updates install without the warning once the app is installed. A signed build
-from Azure Trusted Signing removes the "unknown publisher" warning, and SmartScreen stops warning as the signature
+from Azure Artifact Signing removes the "unknown publisher" warning, and SmartScreen stops warning as the signature
 builds reputation.
 
 **Mac** (no Apple secrets). The app is ad-hoc signed, which is enough to run on Apple silicon but not to pass
@@ -187,6 +193,8 @@ distribute Mac builds to courses until they are signed and notarized.
   `release-test.mjs` checks it and the configs.
 - `.github/workflows/desktop-test.yml`: on every pull request or push that touches `desktop/`, the Rust unit tests
   (`cargo test --locked`), clippy, formatting and `release-test.mjs`. The release build runs the same tests first.
-- `.github/workflows/desktop.yml`: the release build. Every action is pinned to a commit, Node, Rust, the Tauri
-  CLI (`desktop/package-lock.json`) and Rust crates (`Cargo.lock`) to exact versions; only the release job can
-  write to the repo, and only to create the draft release.
+- `.github/workflows/desktop.yml`: the release build. Every action is pinned to a commit, the runner images to
+  `windows-2025` / `macos-15` / `ubuntu-24.04`, Node, Rust, artifact-signing-cli, the Tauri CLI
+  (`desktop/package-lock.json`) and Rust crates (`Cargo.lock`, built with `--locked`) to exact versions. The jobs
+  that hold signing secrets run in the `desktop-release` environment, restore no caches and have time limits; only
+  the release job can write to the repo, and only to draft the release.

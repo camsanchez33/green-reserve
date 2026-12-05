@@ -7,6 +7,10 @@ name: Desktop apps
 # when its secrets exist; without them the build is unsigned and the job summary says so.
 #
 # Start it by pushing a tag desktop-v1.2.3, or from the Actions tab (Run workflow, version 1.2.3).
+#
+# The build jobs use signing secrets, so they run in the protected environment "desktop-release" (Cam is its
+# required reviewer: each run waits for his approval) and restore no caches. Each secret is given only to the step
+# that needs it.
 
 on:
   push:
@@ -27,12 +31,13 @@ concurrency:
 env:
   NODE_VERSION: "22.20.0"
   RUST_VERSION: "1.97.0"
-  TRUSTED_SIGNING_CLI_VERSION: "0.11.0"
+  ARTIFACT_SIGNING_CLI_VERSION: "0.12.0"
 
 jobs:
   prepare:
     name: Version
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -45,15 +50,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
-          HAS_UPDATER_KEYS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '' }}
         run: |
           if [ "$EVENT" = "push" ]; then v="${REF_NAME#desktop-v}"; else v="$INPUT_VERSION"; fi
           if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::The version must look like 1.2.3 (got '$v')."; exit 1
-          fi
-          if [ "$HAS_UPDATER_KEYS" != "true" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY_DASHBOARD or TAURI_SIGNING_PRIVATE_KEY_ADMIN is missing. Each app's update bundles are signed with its own updater key; see docs/DESKTOP.md."
-            exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=desktop-v$v" >> "$GITHUB_OUTPUT"
@@ -62,12 +62,14 @@ jobs:
     name: ${{ matrix.app }} on ${{ matrix.os }}
     needs: prepare
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    environment: desktop-release
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-2025, macos-15]
         app: [dashboard, admin]
     defaults:
       run:
@@ -81,22 +83,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # No npm or Rust cache here: a job holding signing secrets builds only from the lockfiles.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+
+      - name: Updater key present
+        env:
+          HAS_KEY: ${{ (matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '') || (matrix.app == 'dashboard' && secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '') }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            up=$(printf '%s' "$APP" | tr '[:lower:]' '[:upper:]')
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY_$up secret is missing. Every update bundle is signed with its app's updater key; see docs/DESKTOP.md."
+            exit 1
+          fi
 
       - name: Rust ${{ env.RUST_VERSION }}
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
           rustup default "$RUST_VERSION"
           if [ "$RUNNER_OS" = "macOS" ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: desktop/src-tauri -> target
-          key: ${{ matrix.app }}
 
       - name: Install the Tauri CLI (pinned in desktop/package-lock.json)
         run: npm ci --no-audit --no-fund
@@ -110,15 +116,13 @@ jobs:
       - name: Release config (version)
         run: |
           printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/release.conf.json"
-          echo "SIGN_NOTE=" >> "$GITHUB_ENV"
 
-      # ---- Windows signing: Azure Trusted Signing, else a .pfx certificate, else unsigned ----
+      # ---- Windows signing: Azure Artifact Signing, else a .pfx certificate, else unsigned ----
+      # Only non-secret settings go to later steps; the Azure client secret is given to the Build step alone.
       - name: Windows signing
         if: runner.os == 'Windows'
         env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
           AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
@@ -127,13 +131,10 @@ jobs:
         run: |
           conf="$RUNNER_TEMP/sign.conf.json"
           # shellcheck disable=SC2016 # the single-quoted parts are JavaScript and PowerShell, expanded there
-          if [ -n "$AZURE_CLIENT_ID" ] && [ -n "$AZURE_CLIENT_SECRET" ] && [ -n "$AZURE_TENANT_ID" ] \
-             && [ -n "$AZURE_SIGNING_ENDPOINT" ] && [ -n "$AZURE_SIGNING_ACCOUNT" ] && [ -n "$AZURE_SIGNING_PROFILE" ]; then
-            cargo install trusted-signing-cli --version "$TRUSTED_SIGNING_CLI_VERSION" --locked
-            node -e 'const e=process.env;process.stdout.write(JSON.stringify({bundle:{windows:{signCommand:`trusted-signing-cli -e ${e.AZURE_SIGNING_ENDPOINT} -a ${e.AZURE_SIGNING_ACCOUNT} -c ${e.AZURE_SIGNING_PROFILE} -d GreenReserve %1`}}}))' > "$conf"
-            # The Azure login trusted-signing-cli reads during the build.
-            { echo "AZURE_CLIENT_ID=$AZURE_CLIENT_ID"; echo "AZURE_CLIENT_SECRET=$AZURE_CLIENT_SECRET"; echo "AZURE_TENANT_ID=$AZURE_TENANT_ID"; } >> "$GITHUB_ENV"
-            { echo "SIGN_CONF=$conf"; echo "SIGN_NOTE=Signed with Azure Trusted Signing."; } >> "$GITHUB_ENV"
+          if [ "$HAS_AZURE" = "true" ]; then
+            cargo install artifact-signing-cli --version "$ARTIFACT_SIGNING_CLI_VERSION" --locked
+            node -e 'const e=process.env;process.stdout.write(JSON.stringify({bundle:{windows:{signCommand:`artifact-signing-cli -e ${e.AZURE_SIGNING_ENDPOINT} -a ${e.AZURE_SIGNING_ACCOUNT} -c ${e.AZURE_SIGNING_PROFILE} -d GreenReserve %1`}}}))' > "$conf"
+            { echo "SIGN_CONF=$conf"; echo "SIGN_NOTE=Signed with Azure Artifact Signing."; } >> "$GITHUB_ENV"
           elif [ -n "$WINDOWS_CERTIFICATE" ] && [ -n "$WINDOWS_CERTIFICATE_PASSWORD" ]; then
             printf '%s' "$WINDOWS_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/cert.pfx"
             thumb=$(pwsh -NoProfile -Command '$p = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText; (Import-PfxCertificate -FilePath (Join-Path $env:RUNNER_TEMP "cert.pfx") -CertStoreLocation Cert:\CurrentUser\My -Password $p).Thumbprint')
@@ -145,14 +146,13 @@ jobs:
           fi
 
       # ---- macOS signing: a Developer ID certificate (+ notarization), else ad-hoc ----
+      # The keychain gets the certificate here; the notarization login is given to the Build step alone.
       - name: macOS signing
         if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
         run: |
           if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ]; then
             kc="$RUNNER_TEMP/build.keychain-db"; kcpw="$(openssl rand -hex 24)"
@@ -168,10 +168,8 @@ jobs:
             identity=$(security find-identity -v -p codesigning "$kc" | grep -o '"Developer ID Application:[^"]*"' | head -1 | tr -d '"')
             if [ -z "$identity" ]; then echo "::error::APPLE_CERTIFICATE holds no 'Developer ID Application' identity."; exit 1; fi
             echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-              # Tauri notarizes and staples when these are set.
-              { echo "APPLE_ID=$APPLE_ID"; echo "APPLE_PASSWORD=$APPLE_PASSWORD"; echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"; } >> "$GITHUB_ENV"
-              echo "SIGN_NOTE=Signed with Developer ID and notarized." >> "$GITHUB_ENV"
+            if [ "$HAS_NOTARY" = "true" ]; then
+              { echo "NOTARIZE=1"; echo "SIGN_NOTE=Signed with Developer ID and notarized."; } >> "$GITHUB_ENV"
             else
               echo "SIGN_NOTE=Signed with Developer ID but NOT notarized (APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID missing): Gatekeeper will still warn." >> "$GITHUB_ENV"
             fi
@@ -185,13 +183,25 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD }}
+          # Windows (artifact-signing-cli reads these while Tauri signs).
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          # macOS notarization (Tauri notarizes when these are set; used only with a real certificate).
+          NOTARY_APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          NOTARY_APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          NOTARY_APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: |
+          if [ "${NOTARIZE:-}" = "1" ]; then
+            export APPLE_ID="$NOTARY_APPLE_ID" APPLE_PASSWORD="$NOTARY_APPLE_PASSWORD" APPLE_TEAM_ID="$NOTARY_APPLE_TEAM_ID"
+          fi
+          unset NOTARY_APPLE_ID NOTARY_APPLE_PASSWORD NOTARY_APPLE_TEAM_ID
           args=(--config "src-tauri/tauri.$APP.conf.json" --config "$RUNNER_TEMP/release.conf.json")
           if [ -n "${SIGN_CONF:-}" ]; then args+=(--config "$SIGN_CONF"); fi
           if [ "$RUNNER_OS" = "Windows" ]; then
-            npx tauri build "${args[@]}" --bundles nsis
+            npx tauri build "${args[@]}" --bundles nsis -- --locked
           else
-            npx tauri build "${args[@]}" --target universal-apple-darwin --bundles app,dmg
+            npx tauri build "${args[@]}" --target universal-apple-darwin --bundles app,dmg -- --locked
           fi
 
       - name: Collect
@@ -213,6 +223,7 @@ jobs:
     name: Draft release
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
     env:
