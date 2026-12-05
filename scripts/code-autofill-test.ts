@@ -17,11 +17,14 @@ const read = (f: string) => readFileSync(f, 'utf8');
 // ---------- The box ----------
 const box = read('src/components/ui/CodeInput.tsx');
 check('the box is one input marked one-time-code', box.includes('autoComplete="one-time-code"') && (box.match(/<input\b/g) || []).length === 1);
-check('numeric keypad and pattern for a 6-digit code', box.includes(`inputMode={app ? 'text' : 'numeric'}`) && box.includes(`pattern={app ? '[0-9A-Za-z-]*' : '[0-9]*'}`));
+check('numeric keypad and pattern for a 6-digit code', box.includes(`inputMode={app ? 'text' : 'numeric'}`) && box.includes(`pattern={app ? '[0-9A-Za-z\\\\-]*' : '[0-9]*'}`));
 check('Enter key reads Done, no autocorrect or capitals', box.includes('enterKeyHint="done"') && box.includes('autoCorrect="off"') && box.includes('autoCapitalize="off"'));
 check('a stable name (the id unless the page names it)', box.includes('name={name ?? id}'));
 check('no maxLength: a fill like "123 456" is cleaned, not cut by the browser', !/maxLength=/.test(box));
-check('sends once through the gate, after the page has the value', box.includes('gate.current.offer(value, complete, busy)') && box.includes('requestSubmit()'));
+check('sends once through the gate, after the page has the value', box.includes('gate.current.offer(value, complete, busy)'));
+check('requestSubmit only where the browser has it (Safari < 16 does not; the button remains)', box.includes("if (f && typeof f.requestSubmit === 'function') f.requestSubmit();") && !/form\?\.requestSubmit\(/.test(box));
+// The app pattern must be valid under the v flag browsers use for pattern= (a bare "-" in a class is not).
+check('the app pattern compiles under the v flag', (() => { const m = box.match(/pattern=\{app \? '([^']+)'/); if (!m) return false; const src = m[1].replace(/\\\\/g, '\\'); try { new RegExp(`^(?:${src})$`, 'v'); return new RegExp(`^(?:${src})$`, 'v').test('abcd-2345'); } catch { return false; } })());
 check('WebOTP is feature-detected and aborted when the box goes away', box.includes("'OTPCredential' in window") && box.includes("transport: ['sms']") && box.includes('return () => ac.abort()'));
 
 // ---------- Every code box uses it ----------
@@ -40,6 +43,20 @@ for (const b of boxes) {
   if (b.kind) check(`${b.file}: #${b.id} takes a recovery code too`, src.includes(`kind="${b.kind}"`));
   if (b.webOtp) check(`${b.file}: #${b.id} reads a texted code (WebOTP)`, new RegExp(`<CodeInput id="${b.id}"[^>]*webOtp`).test(src));
   check(`${b.file}: the page's own button stays`, /type="submit"|onClick=\{(confirmCode|verifySigninCode)\}/.test(src));
+}
+// Each page's own guard: a second send while one is on its way is refused before anything is sent.
+const guards: [string, string, RegExp][] = [
+  ['src/app/dashboard/2fa/page.tsx', 'inFlight', /if \(inFlight\.current\) return;[\s\S]{0,200}inFlight\.current = true;[\s\S]*?fetch\('\/api\/auth\/2fa\/verify'/],
+  ['src/app/admin/cam/CamSignIn.tsx', 'verifying', /if \(verifying\.current\) return;\s*verifying\.current = true;[\s\S]*?post\(\{ step: 'verify'/],
+  ['src/components/admin/StepUpDialog.tsx', 'checking', /if \(checking\.current[^\n]*\) return;\s*checking\.current = true;[\s\S]*?post\(\{ code \}\)/],
+  ['src/components/admin/OwnerTwoFactorCard.tsx', 'confirming', /if \(!setup \|\| confirming\.current\) return;\s*confirming\.current = true;[\s\S]*?action: 'confirm'/],
+  ['src/app/courses/[slug]/login/LoginClient.tsx', 'verifying', /if \(verifying\.current\) return;[\s\S]*?verifying\.current = true;[\s\S]*?verify-code/],
+  ['src/app/for-courses/ForCoursesContent.tsx', 'signinChecking', /if \(signinChecking\.current\) return;\s*signinChecking\.current = true;[\s\S]*?signin-verify/],
+];
+for (const [file, ref, re] of guards) {
+  const src = read(file);
+  check(`${file}: the ${ref} guard ref exists`, new RegExp(`const ${ref} = useRef\\(false\\)`).test(src));
+  check(`${file}: ${ref} is checked and set before the code is sent`, re.test(src));
 }
 check('the owner sign-in takes an authenticator or recovery code once it asks for the app', read('src/app/admin/cam/CamSignIn.tsx').includes(`kind={method === 'totp' ? 'app' : 'digits'}`));
 // Nothing else in the app asks for a one-time code by hand.

@@ -44,7 +44,11 @@ export const CodeInput = forwardRef<HTMLInputElement, Props>(function CodeInput(
     const complete = whole.current && cleanCode(value, kind).complete;
     if (!gate.current.offer(value, complete, busy)) return;
     if (latest.current.onComplete) latest.current.onComplete(value);
-    else inputRef.current?.form?.requestSubmit();
+    else {
+      // Safari before 16 (iOS 15) has no requestSubmit: do nothing there, the page's button still sends it.
+      const f = inputRef.current?.form;
+      if (f && typeof f.requestSubmit === 'function') f.requestSubmit();
+    }
   }, [value, busy, kind]);
 
   // WebOTP: feature-detected, never waited on; stops when the box goes away.
@@ -71,7 +75,7 @@ export const CodeInput = forwardRef<HTMLInputElement, Props>(function CodeInput(
       onChange={e => take(e.target.value)}
       autoComplete="one-time-code"
       inputMode={app ? 'text' : 'numeric'}
-      pattern={app ? '[0-9A-Za-z-]*' : '[0-9]*'}
+      pattern={app ? '[0-9A-Za-z\\-]*' : '[0-9]*'}
       enterKeyHint="done"
       autoCapitalize="off"
       autoCorrect="off"
