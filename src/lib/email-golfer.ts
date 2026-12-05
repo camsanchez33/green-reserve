@@ -355,7 +355,9 @@ export function memberMagicLinkEmail(d: { courseName: string; magicLink: string 
 }
 
 export function memberLoginCodeEmail(d: { courseName: string; code: string }, course: EmailCourse): BuiltEmail {
-  const shown = `${d.code.slice(0, 3)} ${d.code.slice(3)}`;
+  // Code autofill (Cam 2026-12-05): the code is one unbroken run of digits on its own line (it was "482 915"),
+  // which is what iOS Mail and Safari read to offer it in the log-in box.
+  const shown = d.code;
   return built(`Your ${d.courseName} log-in code: ${shown}`, {
     ...from(course),
     preheader: 'It works for 10 minutes.',

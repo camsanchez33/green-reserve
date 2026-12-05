@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { ArrowLeft } from 'lucide-react';
 import { calcomEmbedUrl } from '@/lib/calcom-url';
 import { ADMIN_EMAIL } from '@/lib/contact';
+import { CodeInput } from '@/components/ui/CodeInput';
 
 const STATES = [
   'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA',
@@ -69,6 +70,7 @@ export default function ForCoursesContent({ calBookingUrl = null }: { calBooking
   // enter a verification code". Three steps, in order.
   const [signinStep, setSigninStep] = useState<'ask' | 'code' | 'done'>('ask');
   const [signinCode, setSigninCode] = useState('');
+  const signinChecking = useRef(false);
   const [signinBusy, setSigninBusy] = useState(false);
   const [signinError, setSigninError] = useState('');
   // True once the server has retired the challenge — the only way forward is a
@@ -178,6 +180,9 @@ export default function ForCoursesContent({ calBookingUrl = null }: { calBooking
   // SD-11 step 3. A correct code does NOT sign anyone in — it unlocks the
   // pointer to the real login. See lib/inquiry-signin.ts for why.
   const verifySigninCode = async () => {
+    // A whole code is checked by itself; Enter or Confirm at the same moment is not a second try.
+    if (signinChecking.current) return;
+    signinChecking.current = true;
     setSigninBusy(true); setSigninError('');
     try {
       const res = await fetch('/api/inquiries/signin-verify', {
@@ -204,6 +209,7 @@ export default function ForCoursesContent({ calBookingUrl = null }: { calBooking
       setSigninError('Could not reach us. Check your connection and try again.');
     }
     setSigninBusy(false);
+    signinChecking.current = false;
   };
 
   // Every screen of this page wears the same header (the thanks screens used to drop it).
@@ -275,13 +281,13 @@ export default function ForCoursesContent({ calBookingUrl = null }: { calBooking
             )}
 
             <label htmlFor="signin-code" className="sr-only">Six-digit code</label>
-            <input
+            {/* Code autofill (Cam 2026-12-05): the emailed code fills here and is checked by itself, once. */}
+            <CodeInput
               id="signin-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
               value={signinCode}
-              onChange={e => setSigninCode(e.target.value.replace(/\D/g, ''))}
+              onChange={setSigninCode}
+              busy={signinBusy || signinLocked}
+              onComplete={() => { void verifySigninCode(); }}
               onKeyDown={e => { if (e.key === 'Enter' && signinCode.length === 6 && !signinBusy) verifySigninCode(); }}
               placeholder="000000"
               className="w-full bg-paper border border-line rounded-md px-3 py-3 text-ink placeholder-ink-faint focus:border-pine/40 focus:ring-2 focus:ring-pine/10 text-center text-2xl tracking-[0.4em] font-medium mb-3"

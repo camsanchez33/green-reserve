@@ -10,6 +10,7 @@
 // HELP reply open "<Course> via GreenReserve: …". Only the course name is ever shortened, never the brand.
 // Pure and client-safe. scripts/sms-copy-test.ts checks every text's length and segments.
 import { SUPPORT_EMAIL } from './contact';
+import { domainBoundLine } from './code-input';
 
 export const STOP_LINE = 'Reply STOP to opt out.';
 
@@ -176,7 +177,10 @@ export function helpText(courseName: string | null | undefined, coursePhone: str
   return toGsm(`GreenReserve booking texts. Questions? ${SUPPORT_EMAIL}. Msg & data rates may apply. ${STOP_LINE}`);
 }
 
-/** The staff sign-in code (lib/twilio sendSmsOtp). */
+/**
+ * The staff sign-in code (lib/twilio sendSmsOtp). Cam 2026-12-05 (code autofill): the last line is the
+ * domain-bound "@greenreserve.app #<code>", so phones offer the code on our page only (WebOTP, iOS and Android).
+ */
 export function staffCodeText(code: string): string {
-  return `GreenReserve code: ${code}. It expires in 10 minutes. Don't share it.`;
+  return `GreenReserve code: ${code}. It expires in 10 minutes. Don't share it.\n${domainBoundLine(code)}`;
 }

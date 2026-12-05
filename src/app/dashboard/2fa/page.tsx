@@ -1,7 +1,8 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthPhotoShell } from '@/components/AuthPhotoShell';
+import { CodeInput } from '@/components/ui/CodeInput';
 
 
 const iCls = 'w-full bg-paper border border-line rounded-md px-4 py-3 text-center text-2xl font-mono tracking-[0.4em] text-ink outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
@@ -16,6 +17,7 @@ export default function TwoFactorVerifyPage() {
   const [emailHint, setEmailHint] = useState('');
   const [resending, setResending] = useState<'' | 'email' | 'sms'>('');
   const [notice, setNotice] = useState('');
+  const inFlight = useRef(false);
 
   useEffect(() => {
     fetch('/api/auth/2fa/status').then(r => r.json()).then(data => {
@@ -28,15 +30,17 @@ export default function TwoFactorVerifyPage() {
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (code.length !== 6) { setError('Enter the 6-digit code.'); return; }
+    if (inFlight.current) return; // a whole code sends itself; a tap of Sign in at the same moment is not a second try
+    inFlight.current = true;
     setLoading(true); setError('');
     try {
       const res = await fetch('/api/auth/2fa/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(data.error || 'That code didn’t work. Check it, or send a new one below.'); setLoading(false); return; }
+      if (!res.ok) { setError(data.error || 'That code didn’t work. Check it, or send a new one below.'); setLoading(false); inFlight.current = false; return; }
       router.push(data.redirect || '/dashboard');
     } catch {
       setError('Couldn’t reach GreenReserve. Check your connection and try again.');
-      setLoading(false);
+      setLoading(false); inFlight.current = false;
     }
   };
 
@@ -74,8 +78,8 @@ export default function TwoFactorVerifyPage() {
           {notice && !error && <div className="bg-white border border-line border-l-[3px] border-l-ok text-ink rounded-md px-3 py-2.5 text-[13.5px] mb-4" role="status">{notice}</div>}
 
           <label htmlFor="tfa-code" className="block text-[13px] font-semibold text-ink mb-1.5">Code</label>
-          <input id="tfa-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-            onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          {/* Code autofill (Cam 2026-12-05): fills from the text or email and signs in by itself, once. */}
+          <CodeInput id="tfa-code" value={code} onChange={setCode} busy={loading} webOtp
             className={iCls} placeholder="——————" autoFocus/>
 
           <button type="submit" disabled={loading || code.length !== 6}

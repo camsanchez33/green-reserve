@@ -2,11 +2,12 @@
 // AW-1 (Cam 2026-10-20): the owner's sign-in — the only one. Password, then an
 // approved device (a new one is approved from an emailed link), then a second
 // factor. Nothing here says "owner": /admin/cam is linked from nowhere.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Card } from '@/components/ui/Card';
 import { INPUT } from '@/components/ui/field';
+import { CodeInput } from '@/components/ui/CodeInput';
 
 const iCls = `${INPUT} w-full`;
 const lCls = 'block text-[13px] font-semibold text-ink mb-1.5';
@@ -23,6 +24,7 @@ export default function CamSignIn() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const verifying = useRef(false);
 
   async function post(body: Record<string, unknown>) {
     const res = await fetch('/api/cam/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -68,13 +70,17 @@ export default function CamSignIn() {
 
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
+    // A whole code sends itself; a tap of Sign in at the same moment is not a second try.
+    if (verifying.current) return;
+    verifying.current = true;
     setError(''); setLoading(true);
     try {
       const { res, data } = await post({ step: 'verify', email, code });
-      if (!res.ok) { setError(String(data.error || `Verification failed (${res.status}) — try again.`)); return; }
+      if (!res.ok) { setError(String(data.error || `Verification failed (${res.status}) — try again.`)); verifying.current = false; return; }
       window.location.assign('/admin'); // hard nav: the admin layout reads the new cookie
     } catch {
       setError('Network error — check your connection and try again.');
+      verifying.current = false;
     } finally { setLoading(false); }
   }
 
@@ -135,9 +141,10 @@ export default function CamSignIn() {
             <form onSubmit={handleVerify} className="space-y-4">
               <div>
                 <label className={lCls} htmlFor="cam-code">{method === 'totp' ? 'Authenticator or recovery code' : 'Code from the email'}</label>
-                <input id="cam-code" type="text" value={code}
-                  onChange={e => setCode(method === 'totp' ? e.target.value.replace(/[^0-9a-zA-Z-]/g, '').slice(0, 9) : e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  required autoFocus maxLength={method === 'totp' ? 9 : 6} placeholder="000000" autoComplete="one-time-code"
+                {/* Code autofill (Cam 2026-12-05): the emailed code, or the authenticator code from the Passwords app,
+                    fills here and signs in by itself, once. A recovery code goes with the button. */}
+                <CodeInput id="cam-code" kind={method === 'totp' ? 'app' : 'digits'} value={code} onChange={setCode} busy={loading}
+                  required autoFocus placeholder="000000"
                   className={iCls + ' text-center text-xl font-mono tracking-[0.25em]'} />
                 {method === 'totp' && <p className="text-[12.5px] text-ink-muted mt-1.5">Lost the phone? A recovery code (xxxx-xxxx) works once.</p>}
               </div>

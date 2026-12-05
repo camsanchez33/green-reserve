@@ -7,6 +7,7 @@ import { LookBackground } from '@/components/golfer/useLookBackground';
 import { CourseFooter } from '@/components/golfer/CourseFrame';
 import type { CancelPolicy } from '@/lib/cancel-policy';
 import g from '@/components/golfer/golfer.module.css';
+import { CodeInput } from '@/components/ui/CodeInput';
 import { loginLine, safeBack, loginOffered } from './login-helpers';
 
 export type LoginCourse = {
@@ -47,6 +48,7 @@ export default function LoginClient({ course, back, linkFailed = false }: { cour
   const headRef = useRef<HTMLHeadingElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const verifying = useRef(false);
 
   // Already logged in here: nothing to do on this page.
   useEffect(() => {
@@ -79,11 +81,15 @@ export default function LoginClient({ course, back, linkFailed = false }: { cour
   }
 
   async function verify() {
+    // A whole code sends itself; a tap of Log in at the same moment is not a second try.
+    if (verifying.current) return;
     setFormErr(''); setNote('');
     const digits = code.replace(/\D/g, '');
     if (digits.length !== 6) { setCodeErr('Enter the 6 digits from the message.'); codeRef.current?.focus(); return; }
     if (needTerms && !agreed) { setTermsErr('Tick the box to agree before you log in.'); return; }
     setCodeErr(''); setTermsErr('');
+    verifying.current = true;
+    let signedIn = false;
     setBusy('verify');
     try {
       const r = await fetch(`/api/member/${encodeURIComponent(slug)}/verify-code`, {
@@ -91,7 +97,7 @@ export default function LoginClient({ course, back, linkFailed = false }: { cour
         body: JSON.stringify({ email: email.trim(), code: digits, ...(needTerms ? { agreeTerms: agreed } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { router.replace(backHref); router.refresh(); return; }
+      if (r.ok) { signedIn = true; router.replace(backHref); router.refresh(); return; }
       if (r.status === 409 && d.code === 'terms_required') { setNeedTerms(true); setAgreed(false); return; }
       if (d.code === 'bad_code') { setCodeErr(d.error || 'That code didn’t work. Check it, or send a new one.'); codeRef.current?.focus(); return; }
       setFormErr(d.error || 'That didn’t go through. Try again.');
@@ -99,7 +105,7 @@ export default function LoginClient({ course, back, linkFailed = false }: { cour
     } catch {
       setFormErr('Network error: you are not logged in yet. Check your connection and try again.');
       setTimeout(() => codeRef.current?.focus(), 0);
-    } finally { setBusy(''); }
+    } finally { setBusy(''); if (!signedIn) verifying.current = false; }
   }
 
   useEffect(() => { headRef.current?.focus(); }, []);
@@ -137,8 +143,9 @@ export default function LoginClient({ course, back, linkFailed = false }: { cour
                 <form noValidate onSubmit={e => { e.preventDefault(); verify(); }}>
                   <div className={g.inp}>
                     <label className={g.lab} htmlFor="li-code">6-digit code</label>
-                    <input id="li-code" ref={codeRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-                      onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); if (codeErr) setCodeErr(''); }}
+                    {/* Code autofill (Cam 2026-12-05): the emailed code fills here and logs in by itself, once. */}
+                    <CodeInput id="li-code" ref={codeRef} value={code} busy={!!busy}
+                      onChange={v => { setCode(v); if (codeErr) setCodeErr(''); }}
                       aria-invalid={codeErr ? true : undefined} aria-describedby="li-code-err"
                       style={{ letterSpacing: '.3em', fontSize: 20 }} />
                     <div className={g.err} id="li-code-err" role="alert">{codeErr}</div>
