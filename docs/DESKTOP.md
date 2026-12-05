@@ -185,6 +185,8 @@ distribute Mac builds to courses until they are signed and notarized.
 - `desktop/web/`: the bundled launch and offline page.
 - `desktop/scripts/release.mjs`: renames the build outputs (no spaces) and writes the update manifests;
   `release-test.mjs` checks it and the configs.
+- `.github/workflows/desktop-test.yml`: on every pull request or push that touches `desktop/`, the Rust unit tests
+  (`cargo test --locked`), clippy, formatting and `release-test.mjs`. The release build runs the same tests first.
 - `.github/workflows/desktop.yml`: the release build. Every action is pinned to a commit, Node, Rust, the Tauri
   CLI (`desktop/package-lock.json`) and Rust crates (`Cargo.lock`) to exact versions; only the release job can
   write to the repo, and only to create the draft release.

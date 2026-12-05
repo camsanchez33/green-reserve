@@ -102,7 +102,10 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Checks
-        run: node scripts/release-test.mjs
+        run: |
+          node scripts/release-test.mjs
+          node scripts/prepare-web.mjs
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Release config (version)
         run: |
