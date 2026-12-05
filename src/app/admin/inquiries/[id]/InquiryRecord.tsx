@@ -899,7 +899,7 @@ function InquiryDetailInner() {
             <div className="flex-1 min-w-0">
               <h1 className="text-[30px] font-serif font-semibold text-ink leading-snug">{inq.courseName}</h1>
               <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                <StatusDot status={dot} label={STATUS_LABEL[inq.status] || inq.status} />
+                <StatusDot plain status={dot} label={STATUS_LABEL[inq.status] || inq.status} />
                 {(inq.city || inq.state) && <span className="text-sm text-ink-muted">{[inq.city, inq.state].filter(Boolean).join(', ')}</span>}
                 {!isArchived && <span className="text-sm text-ink-faint">{days}d in stage</span>}
                 {!isArchived && upcomingCall && (
@@ -1479,7 +1479,7 @@ function InquiryDetailInner() {
                 <Card className="p-4">
                   {inq.additionalNotes && <p className="text-[14px] text-ink whitespace-pre-wrap pb-3 mb-3 border-b border-line-soft">{inq.additionalNotes}</p>}
                   {replyResult
-                    ? <StatusDot status={replyResult.ok ? 'ok' : 'bad'} label={replyResult.text} />
+                    ? <StatusDot plain status={replyResult.ok ? 'ok' : 'bad'} label={replyResult.text} />
                     : <p className="text-[13px] text-ink-muted">{repliedLine}</p>}
                   <p className="mt-2 text-[13px] text-ink">
                     {inq.builtCourseId
@@ -1517,7 +1517,7 @@ function InquiryDetailInner() {
                     <span className="text-[13px] text-ink-muted">To {inq.email}, from {ADMIN_EMAIL}</span>
                   </div>
                   {replyResult && (
-                    <div className="mt-3"><StatusDot status={replyResult.ok ? 'ok' : 'bad'} label={replyResult.text} /></div>
+                    <div className="mt-3"><StatusDot plain status={replyResult.ok ? 'ok' : 'bad'} label={replyResult.text} /></div>
                   )}
                   {lastReply && !replyResult && (
                     <p className="mt-3 text-[13px] text-ink-muted">Last replied {new Date(lastReply.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{lastReply.actorName?.includes(' by ') ? ' by ' + lastReply.actorName.split(' by ').pop() : ''}.</p>

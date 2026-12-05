@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { prisma } from '@/lib/prisma';
-import { resolveAdminSession, requireRole, VIEWER_PLUS, SUPPORT_PLUS, MANAGER_PLUS, areaGate, type AdminSession } from '@/lib/admin-session';
+import { resolveAdminSession, requireRole, requireOwner, stepUpRequired, VIEWER_PLUS, SUPPORT_PLUS, MANAGER_PLUS, areaGate, type AdminSession } from '@/lib/admin-session';
 import { hasArea } from '@/lib/admin-areas';
-import { withAudit, auditAdmin } from '@/lib/admin-audit';
+import { withAudit, auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { setupFacts } from '@/lib/course-golive';
 import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SetupLinkRecipientError, SETUP_V2_LINK_DAYS } from '@/lib/setup-link';
 import { LEAD_STATUS } from '@/lib/inquiry-status';
-import { sendSetupLinkEmail } from '@/lib/email';
+import { sendSetupLinkEmail, sendSignInEmailChanged } from '@/lib/email';
+import { securityEvent } from '@/lib/security-events';
+import { changeOwnerEmail, changeDay, normalizeOwnerEmail, OWNER_EMAIL_WORDS } from '@/lib/owner-email-change';
 import { sendSetupReminder } from '@/lib/setup-remind';
 import { setupIndex } from '@/lib/setup-index';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
@@ -45,6 +47,12 @@ import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/cour
 //   remind           { courseId } — emails the owner the step they are on; at most once per 24 hours
 //                    (lib/setup-remind, the same path the chase cron uses).
 //   revoke           { courseId, linkId? } — that link, or every unused link of the course, stops working.
+//   change_owner_email { courseId, email, reason? } — the email the owner signs in with (Cam 2026-12-05;
+//                    lib/owner-email-change). Before they have a password of their own (manager+): the email changes,
+//                    their unused links stop working, and the answer offers a link to the new address (resend).
+//                    Once they sign in (a live login): the GreenReserve owner only, with step-up and a reason; every
+//                    session they hold ends and both addresses are emailed. Refused (409) when another owner, staff
+//                    login or admin uses the address. securityEvent('account_email_changed') and an audit row.
 
 /** Inquiry statuses a course can be created from: it said yes (Said yes moves a lead to in_review) or wrote in. */
 const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'details_submitted'];
@@ -266,6 +274,42 @@ async function revoke(body: Record<string, unknown>): Promise<NextResponse> {
   return NextResponse.json({ success: true, revoked });
 }
 
+// Cam 2026-12-05: change the owner's email (see the header and lib/owner-email-change).
+async function changeEmail(req: NextRequest, body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
+  const course = await v2Course(body.courseId);
+  if (!course) return notFound();
+  if (!course.operatorId || !course.operator) return NextResponse.json({ error: 'This course has no owner login' }, { status: 400 });
+  const email = normalizeOwnerEmail(body.email);
+  if (!email) return NextResponse.json({ error: OWNER_EMAIL_WORDS.bad }, { status: 400 });
+  if (email === course.operator.email.toLowerCase()) return NextResponse.json({ error: OWNER_EMAIL_WORDS.same }, { status: 400 });
+  const live = await recipientHasPassword(course.id, { operatorId: course.operatorId });
+  if (live) {
+    // A live login: only the GreenReserve owner, with a reason and a fresh second factor (AW-1c).
+    if (!requireOwner(session)) return NextResponse.json({ error: 'They already sign in with this email. Only the owner can change it.', code: 'owner_only' }, { status: 403 });
+    const nr = needReason('owner_sign_in_email', body); if (nr) return nr;
+    const su = stepUpRequired(session); if (su) return su;
+  }
+  const r = await changeOwnerEmail({ courseId: course.id, operatorId: course.operatorId, email, live, actorName: session.name || 'Admin' });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+
+  await securityEvent(req, { kind: 'account_email_changed', surface: 'course', email: r.email, accountId: course.operatorId,
+    detail: r.live ? 'owner sign-in email changed by GreenReserve admin; sessions ended, both addresses emailed' : 'owner email corrected by GreenReserve admin before first sign-in' });
+  // (b) both addresses are told. A failed send never undoes the change: admin sees which one didn't go.
+  const notified: { old: boolean; new: boolean } | null = r.live ? { old: false, new: false } : null;
+  if (notified) {
+    const when = changeDay(new Date());
+    const [o, n] = await Promise.allSettled([r.oldEmail, r.email].map(to => sendSignInEmailChanged({ to, courseName: course.name, when, courseId: course.id })));
+    notified.old = o.status === 'fulfilled'; notified.new = n.status === 'fulfilled';
+    for (const x of [o, n]) if (x.status === 'rejected') console.error('Sign-in email change notice failed:', x.reason instanceof Error ? x.reason.message : x.reason);
+  }
+  await auditAdmin(session, {
+    action: r.live ? 'owner_sign_in_email' : 'setup_owner_email', targetType: 'course', targetId: course.id, courseId: course.id,
+    before: { email: r.oldEmail }, after: { email: r.email, linksStopped: r.revoked, sessionsEnded: r.live, inquiryId: r.inquiryId },
+    reason: reasonOf(body), detail: notified && !(notified.old && notified.new) ? 'a change notice did not send' : '',
+  });
+  return NextResponse.json({ success: true, email: r.email, live: r.live, revoked: r.revoked, notified, canSendLink: !r.live });
+}
+
 async function postSetup(req: NextRequest): Promise<NextResponse> {
   if (!setupV2Switch.isOn()) return notFound();
   const g = await gate(MANAGER_PLUS);
@@ -282,6 +326,7 @@ async function postSetup(req: NextRequest): Promise<NextResponse> {
     case 'resend': return resend(body, g.session);
     case 'remind': return remind(body, g.session);
     case 'revoke': return revoke(body);
+    case 'change_owner_email': return changeEmail(req, body, g.session);
     default: return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   }
 }

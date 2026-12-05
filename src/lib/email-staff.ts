@@ -626,6 +626,15 @@ export function setupLinkEmail(d: { courseName: string; setupUrl: string | null;
   });
 }
 
+/** Cam 2026-12-05: GreenReserve changed the email a course owner signs in with, after they had already signed in.
+ *  Sent to BOTH the old and the new address, from admin@ so a reply reaches Cam. `when`: the date, already in words. */
+export function signInEmailChangedEmail(d: { courseName: string; when: string }): BuiltEmail {
+  return gr(`The sign-in email for ${d.courseName} was changed`, {
+    line: `The sign-in email for ${d.courseName} was changed.`,
+    paragraphs: [`The sign-in email for ${d.courseName} was changed by GreenReserve on ${d.when}. If this wasn’t expected, reply to this email.`],
+  });
+}
+
 /** Admin's "Email them a reminder": the step they are on. `url` is a fresh setup link when they have never used one. */
 export function setupReminderEmail(d: { courseName: string; nextStep: string; url: string; linkDays: number | null }): BuiltEmail {
   return gr(`${d.courseName}: next, ${d.nextStep}`, {

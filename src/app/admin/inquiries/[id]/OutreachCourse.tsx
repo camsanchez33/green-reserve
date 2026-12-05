@@ -12,6 +12,7 @@ import { profileStyles as s, Msg, useConfirm } from '@/components/admin/ProfileC
 import { OWNER_TYPES, BOOKING_METHODS, FIT_TAGS, CONTACT_ROLES, TOUCH_LABEL } from './labels';
 import { Dialog } from '../../security/Dialog';
 import g from '../../admin-glass.module.css';
+import { StatusDot } from '@/components/ui/StatusDot';
 import iq from '../inquiries.module.css';
 import { api, useCanWrite, useToast, dueLabel, dateLabel, stamp, whenLabel, dateInputToIso, todayInput } from '../shared';
 
@@ -146,7 +147,7 @@ export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes,
             {c.contacts.length === 0 && <p className={iq.empty}>No contact yet.</p>}
             {c.contacts.map((p, i) => (
               <div key={p.id ?? `inq-${i}`} className={iq.pc}>
-                <div className={iq.pch}><b>{p.name || 'No name'}</b>{p.decisionMaker && <span className={iq.dm}>Decides</span>}
+                <div className={iq.pch}><b>{p.name || 'No name'}</b>{p.decisionMaker && <StatusDot plain status="ok" label="Decides" />}
                   {canWrite && p.id && <span className={iq.right}><button type="button" className={s.lnk} onClick={() => setPop({ contact: p })}>Edit</button></span>}</div>
                 {p.role && <small>{p.role}</small>}
                 {(p.email || p.phone) && <div className={iq.pcl}>{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.phone && <span>{p.phone}</span>}</div>}
@@ -168,7 +169,7 @@ export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes,
               ['Has', `Resident rate ${yn(c.hasResidentPricing)} · pro shop ${yn(c.hasProShop)} · range ${yn(c.hasRange)}`],
               ['Season', c.season ?? ''],
             ] as [string, React.ReactNode][]).map(([k, v]) => <div key={k} className={iq.kv}><span>{k}</span><b>{v || 'Not known'}</b></div>)}
-            {c.fitTags.length > 0 && <div className={iq.tags}>{c.fitTags.map(t => <span key={t}>{t}</span>)}</div>}
+            {c.fitTags.length > 0 && <div className={iq.tags}>{c.fitTags.join(' · ')}</div>}
           </section>}
         </div>
       </div>

@@ -25,6 +25,8 @@ export const REASON_ACTIONS = new Set([
   // access
   'employee_create', 'employee_role', 'employee_areas', 'employee_deactivate', 'employee_reactivate', 'employee_reset_password',
   'verify_operator',
+  // Cam 2026-12-05: the email a course owner who already signs in uses (owner only, step-up, both addresses told).
+  'owner_sign_in_email',
   // deletes and archives
   'course_archive', 'course_unarchive', 'course_offline', 'inquiry_delete', 'expense_delete',
   'company_document_delete', 'goal_delete', 'course_group_delete', 'schedule_delete',
@@ -68,6 +70,7 @@ export const ACTION_LABELS: Record<string, string> = {
   // Onboarding v2 (api/admin/course-setup)
   setup_create_and_send: 'Create a course and send its setup link', setup_resend: 'Send a setup link again',
   setup_remind: 'Email a course a setup reminder', setup_revoke: 'Cancel a setup link',
+  setup_owner_email: 'Correct a course owner’s email before they sign in', owner_sign_in_email: 'Change a course owner’s sign-in email',
   // reads, recorded (Cam 2026-11-18)
   golfer_view: 'Viewed golfer',
 };

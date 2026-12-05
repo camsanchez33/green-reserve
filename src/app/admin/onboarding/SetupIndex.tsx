@@ -129,11 +129,11 @@ export function SetupIndex({ onIds }: { onIds: (ids: string[]) => void }) {
                   <div key={r.courseId} className={x.lrow}>
                     <div><Link className={x.nm} href={courseHref(r.courseId)}>{r.courseName}</Link></div>
                     <div>
-                      <StatusDot status={r.live || r.readyAt ? 'ok' : 'neutral'} label={indexSetup(r)} />
+                      <StatusDot plain status={r.live || r.readyAt ? 'ok' : 'neutral'} label={indexSetup(r)} />
                       <div className={x.bar} role="img" aria-label={r.live ? 'Live' : `${r.done} of ${r.total} setup steps done`}><i style={{ width: `${r.live ? 100 : (r.done / r.total) * 100}%` }} /></div>
                     </div>
                     <div><span className={x.lk}>Next step</span>{r.live ? <span className={x.muted}>None</span> : r.nextStep ?? <span className={x.muted}>None</span>}</div>
-                    <div><span className={x.lk}>Waiting on</span>{waiting ? (waiting === 'Stripe' ? <StatusDot status="warn" label="Stripe" /> : waiting) : <span className={x.muted}>No one</span>}</div>
+                    <div><span className={x.lk}>Waiting on</span>{waiting ? (waiting === 'Stripe' ? <StatusDot plain status="warn" label="Stripe" /> : waiting) : <span className={x.muted}>No one</span>}</div>
                     <div className={x.days}><span className={x.lk}>Days in setup</span>{daysSince(r.startedAt)}</div>
                     <div className={x.act}>{r.live && <Link className={x.lnk} href={`/admin/courses/${encodeURIComponent(r.courseId)}?tab=setup`}>Course page</Link>}</div>
                   </div>

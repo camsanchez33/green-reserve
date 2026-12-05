@@ -189,7 +189,7 @@ ok('panels: solid with a 10px radius; a featured card is raised', kit.includes('
 // UI-KIT-4: the spring is for dialogs, sheets and the two signature moments (the Checked in word turning), nothing else.
 ok('the spring is only on dialogs, sheets and the signature moments (never on a tap or a panel)', !/var\(--spring\)/.test(kit.replace(/animation: op-dialog-in var\(--t-dialog\) var\(--spring\) both;/g, '').replace(/animation: sig-turn 640ms var\(--spring\) 1;/g, '')) );
 const statusSrc = readFileSync('src/components/ui/StatusDot.tsx', 'utf8');
-ok('status words: the word in its colour, no dot beside it, a soft red fill for the red states', statusSrc.includes("status === 'bad' ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]'") && !statusSrc.includes('RING'));
+ok('status words: the word in its colour, no dot beside it, a soft red fill for the red states (none with plain: admin onboarding, Cam 2026-12-05)', statusSrc.includes("status === 'bad' && !plain ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]'") && !statusSrc.includes('RING'));
 const toastSrc = readFileSync('src/components/dashboard/Toast.tsx', 'utf8');
 ok('the toast: top-right glass with a coloured left edge', toastSrc.includes('fixed z-[60] top-16 right-4') && toastSrc.includes('op-glass') && toastSrc.includes('border-l-[3px]') && toastSrc.includes('border-l-ok') && toastSrc.includes('border-l-bad'));
 const tabsSrc = readFileSync('src/components/dashboard/SlidingTabs.tsx', 'utf8');
