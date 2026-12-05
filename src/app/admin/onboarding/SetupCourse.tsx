@@ -24,7 +24,7 @@ import { T } from './setup-terms';
 // What this page reads of GET /api/admin/course-detail (Courses area, support+). Optional: without it the owner's
 // details, the town, the team's names, the reminder pause and the relationship feed are not shown.
 type Detail = {
-  course: { name: string; city: string; state: string; slug: string; firstWentLiveAt: string | null; operator: { name: string; email: string; phone: string | null; lastLoginAt: string | null } | null };
+  course: { name: string; city: string; state: string; slug: string; firstWentLiveAt: string | null; operator: { name: string; email: string; phone: string | null; lastLoginAt: string | null; twoFactorMethod?: string } | null };
   staff: { id: string; name: string; email: string; role: string }[];
   relationship: { feed: { at: string; kind: string; text: string; by?: string }[] };
   timeline: unknown[] | null;
@@ -277,7 +277,7 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
           onClose={() => setDialog(null)} onSent={async text => { setDialog(null); await reload(); say(text); }} />
       )}
       {dialog?.kind === 'email' && op && (
-        <ChangeEmailDialog courseId={courseId} who={first} email={op.email} live={dialog.live} onClose={() => setDialog(null)}
+        <ChangeEmailDialog courseId={courseId} who={first} email={op.email} live={dialog.live} textedCodes={op.twoFactorMethod === 'sms' && !!op.phone} onClose={() => setDialog(null)}
           onChanged={async text => { if (text) setDialog(null); await reload(); if (text) say(text); }} />
       )}
       {dialog?.kind === 'revoke' && (

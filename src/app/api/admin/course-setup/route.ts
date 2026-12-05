@@ -294,19 +294,28 @@ async function changeEmail(req: NextRequest, body: Record<string, unknown>, sess
 
   await securityEvent(req, { kind: 'account_email_changed', surface: 'course', email: r.email, accountId: course.operatorId,
     detail: r.live ? 'owner sign-in email changed by GreenReserve admin; sessions ended, both addresses emailed' : 'owner email corrected by GreenReserve admin before first sign-in' });
-  // (b) both addresses are told. A failed send never undoes the change: admin sees which one didn't go.
+  // The record first, so the change is on file whatever happens to the emails.
+  await auditAdmin(session, {
+    action: r.live ? 'owner_sign_in_email' : 'setup_owner_email', targetType: 'course', targetId: course.id, courseId: course.id,
+    before: { email: r.oldEmail }, after: { email: r.email, linksStopped: r.revoked, sessionsEnded: true, inquiryId: r.inquiryId },
+    reason: reasonOf(body),
+  });
+  // (b) both addresses are told. A failed send never undoes the change: admin sees which one didn't go, and it is
+  // recorded on its own row after the sends.
   const notified: { old: boolean; new: boolean } | null = r.live ? { old: false, new: false } : null;
   if (notified) {
     const when = changeDay(new Date());
     const [o, n] = await Promise.allSettled([r.oldEmail, r.email].map(to => sendSignInEmailChanged({ to, courseName: course.name, when, courseId: course.id })));
     notified.old = o.status === 'fulfilled'; notified.new = n.status === 'fulfilled';
-    for (const x of [o, n]) if (x.status === 'rejected') console.error('Sign-in email change notice failed:', x.reason instanceof Error ? x.reason.message : x.reason);
+    const why = (x: PromiseSettledResult<void>) => (x.status === 'rejected' ? (x.reason instanceof Error ? x.reason.message : String(x.reason)) : '');
+    for (const x of [o, n]) if (x.status === 'rejected') console.error('Sign-in email change notice failed:', why(x));
+    if (!notified.old || !notified.new) {
+      await auditAdmin(session, {
+        action: 'owner_sign_in_email_notice_failed', targetType: 'course', targetId: course.id, courseId: course.id,
+        after: { oldAddressTold: notified.old, newAddressTold: notified.new }, detail: [why(o) && `old: ${why(o)}`, why(n) && `new: ${why(n)}`].filter(Boolean).join('; '),
+      });
+    }
   }
-  await auditAdmin(session, {
-    action: r.live ? 'owner_sign_in_email' : 'setup_owner_email', targetType: 'course', targetId: course.id, courseId: course.id,
-    before: { email: r.oldEmail }, after: { email: r.email, linksStopped: r.revoked, sessionsEnded: r.live, inquiryId: r.inquiryId },
-    reason: reasonOf(body), detail: notified && !(notified.old && notified.new) ? 'a change notice did not send' : '',
-  });
   return NextResponse.json({ success: true, email: r.email, live: r.live, revoked: r.revoked, notified, canSendLink: !r.live });
 }
 

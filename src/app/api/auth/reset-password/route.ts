@@ -110,6 +110,9 @@ export async function POST(req: NextRequest) {
   // Conditional on the token still being there, so two submits of one link can't both land.
   // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
   const count = await prisma.$transaction(async tx => {
+    // Lock order (lib/owner-email-change): the owner's setup links, then the owner. revokeLinksOnPasswordChange below
+    // writes the links after the owner row, which would deadlock against an admin email change taking them first.
+    await tx.$queryRaw`SELECT 1 FROM "SetupLink" WHERE "operatorId" = ${operator.id} ORDER BY "id" FOR UPDATE`;
     const r = await tx.courseOperator.updateMany({
       where: { id: operator.id, resetToken: hashToken(token) },
       // SD-5: a reset signs every existing session out.

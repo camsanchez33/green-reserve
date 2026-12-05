@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
 
   const [course, recentBookings, totalBookings, revenue, staff, lastBookingAgg, priorBookingsCount, approval, unreadMessages, linkedInquiry, timeline] = await Promise.all([
-    prisma.course.findUnique({ where: { id: courseId }, include: { operator: { select: { id: true, name: true, email: true, emailVerified: true, onboardingStep: true, phone: true, lastLoginAt: true } }, schedules: true } }),
+    prisma.course.findUnique({ where: { id: courseId }, include: { operator: { select: { id: true, name: true, email: true, emailVerified: true, onboardingStep: true, phone: true, lastLoginAt: true, twoFactorMethod: true } }, schedules: true } }),
     // The last 30 days' bookings made, cancelled ones too (labelled on the tab); each opens on admin Bookings.
     prisma.booking.findMany({ where: { courseId, splitFromId: null, createdAt: { gte: thirtyDaysAgo } }, select: { id: true, golferName: true, golferEmail: true, players: true, totalAmount: true, createdAt: true, status: true, noShowAt: true, teeTime: { select: { date: true, time: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }),
     prisma.booking.count({ where: { courseId, ...MADE } }),

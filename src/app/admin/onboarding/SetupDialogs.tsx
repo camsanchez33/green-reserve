@@ -117,8 +117,9 @@ export function RevokeDialog({ courseId, linkId, who, onClose, onRevoked }: { co
 /** Cam 2026-12-05: change the owner's email. `live`: they already sign in (a reason is asked, and the route needs the
  *  owner role and step-up). After a change before they have a password, the box offers the setup link to the new
  *  address. The server's words show when it refuses (an address in use, a bad one). */
-export function ChangeEmailDialog({ courseId, who, email, live, onClose, onChanged }: {
-  courseId: string; who: string; email: string; live: boolean;
+export function ChangeEmailDialog({ courseId, who, email, live, textedCodes, onClose, onChanged }: {
+  /** textedCodes: their sign-in codes go by text (the login route's rule: method sms and a phone on file). */
+  courseId: string; who: string; email: string; live: boolean; textedCodes: boolean;
   /** null: changed, the box stays open on its success state (the card re-reads). A text: done, close and say it. */
   onClose: () => void; onChanged: (text: string | null) => void;
 }) {
@@ -159,7 +160,7 @@ export function ChangeEmailDialog({ courseId, who, email, live, onClose, onChang
   }
   return (
     <Modal title={D.emailTitle(who)} onClose={() => !busy && onClose()} dismissable={!busy}>
-      <p className={x.dp}>{live ? D.emailLive(who) : D.emailFresh(who)}</p>
+      <p className={x.dp}>{live ? D.emailLive(who, textedCodes) : D.emailFresh(who)}</p>
       <div className="space-y-3">
         <label className="block">
           <span className="block text-[13px] font-semibold text-ink mb-1">Email</span>

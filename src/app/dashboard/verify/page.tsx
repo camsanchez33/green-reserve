@@ -31,8 +31,10 @@ function VerifyContent() {
     if (urlToken) { verify(urlToken); return; }
 
     // No token in the URL — this is a logged-in operator (e.g. signed in with
-    // a password reset without clicking the emailed link) who still needs to
-    // verify. Load their email + course status for the fallback screen.
+    // a password reset without clicking the emailed link, or after GreenReserve
+    // changed their sign-in email and their code came by text) who still needs
+    // to verify. Nothing may have been sent yet, so the screen offers the link
+    // rather than saying one went. Load their email + course status for it.
     (async () => {
       const profileRes = await fetch('/api/operator/profile');
       if (profileRes.status === 401) { router.push('/dashboard/login'); return; }
@@ -107,18 +109,18 @@ function VerifyContent() {
             </div>
           ) : (
             <>
-              <h1 className="text-[30px] font-serif font-semibold leading-none text-ink mb-2">We sent a link to {email || 'your inbox'}</h1>
+              <h1 className="text-[30px] font-serif font-semibold leading-none text-ink mb-2">Confirm {email || 'your email'}</h1>
               <p className="text-sm text-ink-soft mb-6">
                 {courseIsLive
-                  ? 'Click the link in that email to confirm it\'s you. Your course is already live — this just secures your account.'
-                  : 'Click the link in that email to confirm it\'s you and finish setting up your dashboard.'}
+                  ? 'We’ll email you a link. Open it to confirm it’s you. Your course stays live.'
+                  : 'We’ll email you a link. Open it to confirm it’s you and finish setting up.'}
               </p>
               <button
                 onClick={resend}
                 disabled={resendState === 'sending' || cooldown > 0}
                 className="w-full bg-pine hover:bg-pine-hover text-white py-3 rounded-md font-medium text-[13px] disabled:opacity-50 transition-colors"
               >
-                {resendState === 'sending' ? 'Sending...' : cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend the link'}
+                {resendState === 'sending' ? 'Sending...' : cooldown > 0 ? `Send again in ${cooldown}s` : resendState === 'sent' ? 'Send it again' : 'Email me the link'}
               </button>
               {resendState === 'sent' && cooldown > 0 && (
                 <p className="text-xs text-ok mt-3">Sent — check your inbox (and spam folder).</p>

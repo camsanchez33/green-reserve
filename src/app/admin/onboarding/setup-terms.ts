@@ -16,7 +16,6 @@ export const T = {
   ownerNeedsArea: 'Owner details need the Courses area (support or above).',
   ownerNotLoaded: 'Owner details didn’t load.',
   // Change email (Cam 2026-12-05)
-  emailNeedsManager: 'Changing the email needs a manager login.',
   emailNeedsOwner: 'They already sign in with this email, so only the owner can change it.',
   // Reminders
   remindLive: 'Stopped when the course went live.',
@@ -60,7 +59,9 @@ export const D = {
   // Change email (Cam 2026-12-05; POST course-setup change_owner_email)
   emailTitle: (who: string) => `Change ${who}’s email`,
   emailFresh: (who: string) => `${who} hasn’t set a password yet. Their setup links to the old address stop working when you save.`,
-  emailLive: (who: string) => `${who} already signs in with this email. Saving signs them out everywhere, and both the old and the new address are emailed that it changed.`,
+  emailLive: (who: string, texted: boolean) => `${who} already signs in with this email. Saving ends their current sign-ins and emails the old and new address. ${texted
+    ? 'Their phone still gets the sign-in codes; after signing in, the dashboard asks them to confirm the new address from an emailed link.'
+    : 'Their next sign-in code goes to the new address, which confirms it.'}`,
   emailWhy: 'Why',
   emailChanged: (to: string, stopped: number) => `Email changed to ${to}.${stopped > 0 ? ' The old setup link stopped working.' : ''}`,
   emailChangedLive: (to: string, told: { old: boolean; new: boolean } | null) =>

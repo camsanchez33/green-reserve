@@ -9,6 +9,10 @@
 //      a reason gets reason_required, an address in use is refused; on success every session ends (their old
 //      dashboard cookie stops working), unused links stop working, both addresses are emailed the notice, and the
 //      security event and an audit row with the reason are written.
+//  Races (final review 2026-12-05): a setup link being used while a manager-level (a) change runs never lets the
+//  change land on a now-live owner whose session survives. A held transaction doing useSetupLink's writes makes the
+//  change wait and then answer 409 with nothing changed; 50 rounds of the real useSetupLink against the change, at
+//  swept offsets, slip 0 times.
 // Real database; Resend is stubbed (every email is captured, nothing is sent).
 // Run: npx tsx scripts/owner-email-change-db-test.ts
 import { NextRequest } from 'next/server';
@@ -40,6 +44,7 @@ import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { redeemSetupLink, useSetupLink, issueSetupLinkV2 } from '../src/lib/setup-link';
 import { ADMIN_EMAIL } from '../src/lib/contact';
 import { POST as setupPOST } from '../src/app/api/admin/course-setup/route';
+import { changeOwnerEmail, OWNER_EMAIL_WORDS } from '../src/lib/owner-email-change';
 
 const TAG = 'owneremailchg';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -121,7 +126,7 @@ async function cleanup() {
   ok('(a) changes it: trimmed and lower case, not live, offers the link', a.status === 200 && a.j.email === MAIL('new') && a.j.live === false && a.j.canSendLink === true && opA.email === MAIL('new'), a);
   ok('(a) …the unused setup link stopped working', a.j.revoked === 1 && (await prisma.setupLink.count({ where: { operatorId: op0.id, usedAt: null, revokedAt: null } })) === 0);
   ok('(a) …the old link is refused when opened', !(await redeemSetupLink(req(), firstToken)).ok);
-  ok('(a) …no session ended (none to end), the new address unconfirmed', opA.sessionVersion === op0.sessionVersion && !opA.emailVerified);
+  ok('(a) …every session ended anyway (sessionVersion bumped), the new address unconfirmed', opA.sessionVersion === op0.sessionVersion + 1 && !opA.emailVerified);
   ok('(a) …nothing was emailed', sent.length === 0, sent.map(s => s.to));
   const inqA = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { contacts: true, events: true } });
   ok('(a) …the inquiry’s contact email and its contact row follow', inqA.email === MAIL('new') && inqA.contacts.every(c => c.email === MAIL('new')));
@@ -174,6 +179,64 @@ async function cleanup() {
   ok('(b) …an audit row with the reason', !!auditB && auditB.reason === 'they lost the inbox' && (auditB.after as { sessionsEnded?: boolean })?.sessionsEnded === true, auditB);
   const inqB = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, include: { contacts: true } });
   ok('(b) …the inquiry contact follows again', inqB.email === MAIL('newer') && inqB.contacts.every(c => c.email === MAIL('newer')));
+
+  // ---------- Races: a setup link used at the same moment as an (a) change ----------
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+  let rn = 0;
+  const fresh = async () => {
+    rn++;
+    const op = await prisma.courseOperator.create({ data: { email: MAIL(`race${rn}`), password: 'x', name: 'Race Owner', emailVerified: false, onboardingStep: 0,
+      course: { create: { slug: `${TAG}-race-${rn}-${Date.now()}`, name: `${TAG} race ${rn}`, city: 'T', state: 'VT', active: false, liveStatus: 'draft', setup: { create: {} } } } }, include: { course: { select: { id: true } } } });
+    const link = await issueSetupLinkV2(op.course[0].id, { operatorId: op.id });
+    return { op, courseId: op.course[0].id, linkId: link.linkId, token: new URL(link.url).searchParams.get('t')! };
+  };
+  {
+    // Deterministic: useSetupLink's two writes are made and held open while the change starts.
+    const { op, courseId, linkId } = await fresh();
+    const now = new Date();
+    let release!: () => void; const hold = new Promise<void>(r => { release = r; });
+    let started!: () => void; const wrote = new Promise<void>(r => { started = r; });
+    const useTx = prisma.$transaction(async tx => {
+      const claim = await tx.setupLink.updateMany({ where: { id: linkId, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now, openedAt: now } });
+      if (claim.count !== 1) throw new Error('claim failed');
+      await tx.courseOperator.update({ where: { id: op.id }, data: { password: 'owners-own-hash', sessionVersion: { increment: 1 }, emailVerified: true, lastLoginAt: now } });
+      started();
+      await hold;
+    }, { timeout: 20_000 });
+    await wrote;
+    const changeP = changeOwnerEmail({ courseId, operatorId: op.id, email: MAIL(`race-new${rn}`), live: false, actorName: `${TAG} manager` });
+    await sleep(500);
+    release(); await useTx;
+    const r = await changeP;
+    const after = await prisma.courseOperator.findUniqueOrThrow({ where: { id: op.id } });
+    ok('race: a held link use makes the (a) change answer 409 reload', !r.ok && r.status === 409 && r.error === OWNER_EMAIL_WORDS.raced, r);
+    ok('race: …and nothing changed (email, session, the used link)', after.email === op.email && after.sessionVersion === op.sessionVersion + 1 && !!(await prisma.setupLink.findUniqueOrThrow({ where: { id: linkId } })).usedAt);
+  }
+  {
+    // 50 rounds of the real useSetupLink against the change, the change starting at swept offsets.
+    let slips = 0, deadlocks = 0; const outcomes: Record<string, number> = {};
+    for (let i = 0; i < 50; i++) {
+      const { op, courseId, token } = await fresh();
+      const d = (i % 25) * 20;
+      const [u, c] = await Promise.all([
+        useSetupLink(req(), token, PW).catch(e => ({ ok: false as const, threw: String((e as { code?: string })?.code ?? e) })),
+        sleep(d).then(() => changeOwnerEmail({ courseId, operatorId: op.id, email: MAIL(`loop-new${i}-${rn}`), live: false, actorName: `${TAG} manager` })).catch(e => ({ ok: false as const, threw: String((e as { code?: string })?.code ?? e) })),
+      ]);
+      const after = await prisma.courseOperator.findUniqueOrThrow({ where: { id: op.id } });
+      const session = u.ok && 'session' in u && u.session;
+      jar = session ? { gr_operator: session } : {};
+      const sessionLives = !!session && (await resolveDashboardSession()) !== null;
+      if (after.email !== op.email && !!after.lastLoginAt && sessionLives) slips++;
+      if ('threw' in u || 'threw' in c) deadlocks++;
+      const key = `use:${u.ok ? 'ok' : 'no'} change:${c.ok ? 'ok' : 'threw' in c ? 'threw' : c.status}`;
+      outcomes[key] = (outcomes[key] ?? 0) + 1;
+    }
+    console.log('race loop outcomes:', JSON.stringify(outcomes));
+    ok('race: 50 rounds, 0 slips (a manager-level change never lands on a signed-in owner whose session survives)', slips === 0, { slips });
+    ok('race: …and never both: the link use and the (a) change never both succeed', !outcomes['use:ok change:ok'], outcomes);
+    ok('race: …and nothing threw (no deadlock between the change and the link use)', deadlocks === 0, { deadlocks, outcomes });
+    ok('race: …both orders were exercised', Object.keys(outcomes).length >= 2, outcomes);
+  }
 
   await cleanup();
   await prisma.$disconnect();

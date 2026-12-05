@@ -2,15 +2,19 @@
 // course owner (CourseOperator) signs in with, from the onboarding page's Who's setting it up card
 // (POST /api/admin/course-setup { action: 'change_owner_email' }; the route holds the gates).
 //
-// Two cases, decided here under the owner's setup-link lock (lib/setup-link withSetupLinkLock), so a setup link used
-// at the same moment can't slip between the check and the change:
+// Two cases. Which one is decided inside the change's transaction AFTER row-locking the owner's setup links and then
+// their CourseOperator row (the order useSetupLink and reset-password write them in), so nothing that makes the owner
+// live can land between the check and the change: useSetupLink and reset-password wait on those row locks and then
+// find their link revoked or their token gone; the 2FA sign-in's write is conditional on the code this change
+// clears. One that committed first is seen, and the answer is 409 (reload) with nothing changed. The setup-link
+// advisory lock (withSetupLinkLock) serialises it with admin's own resend and remind.
 //  (a) the owner has no password of their own yet (recipientHasPassword false: never signed in, never used a setup
 //      link). Usually a typo during setup. The email changes, every unused setup link to the old address stops
 //      working, and admin may then send a setup link to the new one (the route's resend).
 //  (b) the owner already signs in. This changes a live login: the route lets only the GreenReserve owner do it, with
-//      step-up and a reason. Here, every session they hold ends (sessionVersion bumped), and the caller emails both
-//      addresses.
-// In both: the new email is unconfirmed until they prove it (a setup link, or an emailed sign-in code), any reset
+//      step-up and a reason. The caller emails both addresses.
+// In both: every session ends (sessionVersion bumped; in (a) there should be none, but a password set by a forgot-
+// password reset leaves no mark recipientHasPassword reads, so nothing is left to chance), the new email is unconfirmed until they prove it (a setup link, or an emailed sign-in code), any reset
 // link or sign-in code already sent to the old address dies, and the linked inquiry's contact email (its own column
 // and any contact row) follows when it was the old address, so the one-page brief and this card never disagree.
 //
@@ -56,6 +60,10 @@ export async function changeOwnerEmail(input: { courseId: string; operatorId: st
     return await withSetupLinkLock(input.courseId, { operatorId: input.operatorId }, async tx => {
       // The same lock create_and_send takes for a new owner email, so the two can't hand one address to two logins.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`setup-create:${email}`}))`;
+      // Row locks, links first then the owner (useSetupLink's and reset-password's order; the other way deadlocks), so
+      // the live check below reads what every writer that could make them live has committed (see the header).
+      await tx.$queryRaw`SELECT 1 FROM "SetupLink" WHERE "operatorId" = ${input.operatorId} ORDER BY "id" FOR UPDATE`;
+      await tx.$queryRaw`SELECT 1 FROM "CourseOperator" WHERE "id" = ${input.operatorId} FOR UPDATE`;
       const op = await tx.courseOperator.findUnique({ where: { id: input.operatorId }, select: { email: true } });
       if (!op) throw new Refused(404, 'Not found');
       if (op.email.toLowerCase() === email) throw new Refused(400, OWNER_EMAIL_WORDS.same);
@@ -70,8 +78,8 @@ export async function changeOwnerEmail(input: { courseId: string; operatorId: st
       await tx.courseOperator.update({ where: { id: input.operatorId }, data: {
         email, emailVerified: false, verificationToken: randomBytes(32).toString('hex'),
         resetToken: null, resetTokenExpiry: null, twoFactorCode: null, twoFactorCodeExpiry: null, twoFactorAttempts: 0,
-        // (b) a live login: every session ends, so they sign in again with the new email.
-        ...(live ? { sessionVersion: { increment: 1 } } : {}),
+        // Every session ends, so a live owner signs in again with the new email.
+        sessionVersion: { increment: 1 },
       } });
       const revoked = (await tx.setupLink.updateMany({ where: { operatorId: input.operatorId, usedAt: null, revokedAt: null }, data: { revokedAt: now } })).count;
 
