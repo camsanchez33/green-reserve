@@ -9,6 +9,7 @@ import { missingBasics } from '../src/lib/course-path';
 let failed = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || info === undefined ? '' : `  ${JSON.stringify(info)}`}`); if (!ok) failed++; };
 const r = (value: unknown, label = 'x') => ({ label, value, isHidden: false });
+const P = { bookerIsPrimary: true };
 const EMPTY: BriefFields = { courseName: '', city: '', state: '', website: '', contactTitle: '', additionalNotes: '' };
 
 // ── The list (Cam 2026-12-05: no holes, no booking method, no green fee) ──
@@ -33,7 +34,7 @@ check('website: cleaned like the course facts form', b.website === 'tallpines.co
 check('role kept', b.role === 'Head pro', b);
 check('notes keep paragraphs, at most one blank line', b.notes === 'We run a league on Tuesdays.\n\nCall after 2.', b.notes);
 check('Cal.com’s own fields are not taken for brief fields', !('email' in b) && !('name' in b));
-const all = fillEmpty(EMPTY, b);
+const all = fillEmpty(EMPTY, b, P);
 check('an empty inquiry gets every answer', all.courseName === 'Tall Pines Golf Club' && all.city === 'Springfield' && all.state === 'IL' && all.website === 'tallpines.com' && all.contactTitle === 'Head pro' && all.additionalNotes === b.notes, all);
 const left = missingBasics({ ...EMPTY, ...all, holes: null, greenFeeRange: '', currentBookingMethod: '' });
 check('… its brief misses only what the form does not ask (holes, rates, how they book)', left.join('|') === 'Holes|Public rates|How they take bookings today', left);
@@ -67,7 +68,7 @@ check('town/state forms', ts('Springfield, IL') === 'Springfield|IL' && ts('Spri
 check('no state at the end → kept whole as the town', ts('Somewhere near the lake') === 'Somewhere near the lake|' && ts('Paris, France') === 'Paris, France|');
 check('a state alone is kept as typed, never an empty town with a state', ts('IL') === 'IL|', ts('IL'));
 const city = parseTownState('Springfield, IL');
-check('town-state fills only the empty half', JSON.stringify(fillEmpty({ ...EMPTY, state: 'MO' }, { city: city.city, state: city.state })) === JSON.stringify({ city: 'Springfield' }));
+check('town-state fills only the empty half', JSON.stringify(fillEmpty({ ...EMPTY, state: 'MO' }, { city: city.city, state: city.state }, P)) === JSON.stringify({ city: 'Springfield' }));
 
 // ── Hostile and oversized ──
 const huge = 'x'.repeat(50_000);
@@ -81,13 +82,14 @@ check('a deeply nested value is not followed', briefFromAnswers(readCalcomAnswer
 
 // ── Never overwrite ──
 const filledIn: BriefFields = { courseName: 'Admin Name', city: 'Admin Town', state: '', website: 'admin.com', contactTitle: 'GM', additionalNotes: 'From the form.' };
-const keep = fillEmpty(filledIn, b);
+const keep = fillEmpty(filledIn, b, P);
 check('only the empty fields are filled', JSON.stringify(Object.keys(keep).sort()) === JSON.stringify(['additionalNotes', 'state']), keep);
 check('admin’s town, website, role and name are untouched', !('city' in keep) && !('website' in keep) && !('contactTitle' in keep) && !('courseName' in keep));
 check('the course’s note goes under what it wrote, labelled', keep.additionalNotes === `From the form.\n\n${notesLine(b.notes!)}`, keep.additionalNotes);
-check('a reschedule repeating the note adds nothing', !('additionalNotes' in fillEmpty({ ...filledIn, additionalNotes: keep.additionalNotes! }, b)));
-check('whitespace-only on record counts as empty', fillEmpty({ ...EMPTY, city: '   ' }, { city: 'X' }).city === 'X');
-check('no answers → no update', Object.keys(fillEmpty(EMPTY, {})).length === 0);
+check('a reschedule repeating the note adds nothing', !('additionalNotes' in fillEmpty({ ...filledIn, additionalNotes: keep.additionalNotes! }, b, P)));
+check('whitespace-only on record counts as empty', fillEmpty({ ...EMPTY, city: '   ' }, { city: 'X' }, P).city === 'X');
+check('someone other than the inquiry’s contact booking does not set its role', !('contactTitle' in fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false })) && fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false }).city === 'X');
+check('no answers → no update', Object.keys(fillEmpty(EMPTY, {}, P)).length === 0);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

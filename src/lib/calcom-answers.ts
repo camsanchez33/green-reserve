@@ -177,14 +177,16 @@ export const notesLine = (notes: string) => `On the Cal.com booking: ${notes}`;
  * The course's own note is the one exception to "empty only": it is the course's words (admin never edits
  * additionalNotes), so it is added under what is there, once (a reschedule repeating it adds nothing).
  */
-export function fillEmpty(current: BriefFields, b: CalcomBrief): Partial<BriefFields> {
+export function fillEmpty(current: BriefFields, b: CalcomBrief, opts: { bookerIsPrimary: boolean }): Partial<BriefFields> {
   const patch: Partial<BriefFields> = {};
   const empty = (v: string | null | undefined) => !v || !v.trim();
   if (b.courseName && empty(current.courseName)) patch.courseName = b.courseName;
   if (b.city && empty(current.city)) patch.city = b.city;
   if (b.state && empty(current.state)) patch.state = b.state;
   if (b.website && empty(current.website)) patch.website = b.website;
-  if (b.role && empty(current.contactTitle)) patch.contactTitle = b.role;
+  // contactTitle is the role of the inquiry's own contact (its email). Someone else booking (a colleague on an
+  // invite link, a second contact of a lead) answers for themselves, not for that person.
+  if (b.role && opts.bookerIsPrimary && empty(current.contactTitle)) patch.contactTitle = b.role;
   if (b.notes) {
     const had = (current.additionalNotes ?? '').trim();
     if (!had) patch.additionalNotes = b.notes;

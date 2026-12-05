@@ -61,8 +61,8 @@ function meetingUrlOf(p: Payload): string | null {
 
 /**
  * Cal.com booking questions (docs/CALCOM.md) → the inquiry's call brief: only the fields still empty, never what
- * admin or the inquiry form filled. The booker's role also goes on their contact row when that row has none (a
- * course in outreach shows its contacts, not contactTitle). Filling only empties, it is safe to repeat on a
+ * admin or the inquiry form filled. The role goes on the inquiry only when the booker IS its contact (same email),
+ * and on the booker's own contact row when that row has none (a course in outreach shows its contacts). Filling only empties, it is safe to repeat on a
  * reschedule. A failure is logged, not thrown: the call matters more than the answers, which admin can still
  * fill in on the page.
  */
@@ -71,12 +71,12 @@ async function applyAnswers(inquiryId: string, b: CalcomBrief, attendeeEmail: st
   try {
     const cur = await prisma.courseInquiry.findUnique({
       where: { id: inquiryId },
-      select: { courseName: true, city: true, state: true, website: true, contactTitle: true, additionalNotes: true },
+      select: { email: true, courseName: true, city: true, state: true, website: true, contactTitle: true, additionalNotes: true },
     });
     if (!cur) return;
-    const patch = fillEmpty(cur, b);
-    if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
     const email = attendeeEmail.trim();
+    const patch = fillEmpty(cur, b, { bookerIsPrimary: !!email && email.toLowerCase() === cur.email.trim().toLowerCase() });
+    if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
     if (b.role && email) await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } });
   } catch (err) {
     console.error('Cal.com booking answers not saved:', err);

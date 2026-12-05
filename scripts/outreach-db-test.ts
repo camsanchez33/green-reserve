@@ -327,6 +327,25 @@ async function main() {
   const cl = await prisma.courseInquiry.findUnique({ where: { id: closedInq.id } });
   check('closed: a reschedule with answers writes nothing to a rejected inquiry', cl?.city === '' && cl.state === '' && cl.website === '' && cl.contactTitle === '' && cl.additionalNotes === '' && (await prisma.pipelineNote.count({ where: { inquiryId: closedInq.id } })) === 0, cl);
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid6}`, `calcom:${uid7}`] } } });
+  // Someone other than the inquiry's own contact books: their role is not the contact's.
+  const invited = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Invited`, contactName: 'Ivy Owner', contactTitle: '', email: 'ivy.owner@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [], callInviteToken: 'c'.repeat(47) + 'd' } });
+  const uid8 = `${TAG}-uid-8`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid8, startTime: start.toISOString(), metadata: { invite: 'c'.repeat(47) + 'd' }, attendees: [{ name: 'Sam Colleague', email: 'sam.colleague@example.com' }], responses: ans({ role: 'Head pro', website: 'invited-test.example.com' }) } });
+  const iv = await prisma.courseInquiry.findUnique({ where: { id: invited.id } });
+  check('role: an invite-link booking by a colleague fills the website but not the contact’s role', (await prisma.call.count({ where: { createdBy: `calcom:${uid8}`, inquiryId: invited.id } })) === 1 && iv?.website === 'invited-test.example.com' && iv.contactTitle === '', iv);
+  const uid9 = `${TAG}-uid-9`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid9, startTime: new Date(start.getTime() + 86_400_000).toISOString(), metadata: { invite: 'c'.repeat(47) + 'd' }, attendees: [{ name: 'Ivy Owner', email: 'IVY.owner@example.com' }], responses: ans({ role: 'Owner' }) } });
+  check('role: the inquiry’s own contact booking (any case) sets it', (await prisma.courseInquiry.findUnique({ where: { id: invited.id } }))?.contactTitle === 'Owner');
+  // A lead with two contacts: the second one books; only their own row gets the role.
+  const two = await mk('Two Contacts');
+  await prisma.courseInquiry.update({ where: { id: two }, data: { email: 'first.two@example.com' } });
+  await prisma.courseContact.create({ data: { inquiryId: two, name: 'First Two', email: 'first.two@example.com', sortOrder: 0 } });
+  await prisma.courseContact.create({ data: { inquiryId: two, name: 'Second Two', email: 'second.two@example.com', sortOrder: 1 } });
+  const uid10 = `${TAG}-uid-10`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid10, startTime: start.toISOString(), attendees: [{ name: 'Second Two', email: 'second.two@example.com' }], responses: ans({ role: 'General manager' }) } });
+  const tw = await prisma.courseInquiry.findUnique({ where: { id: two }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
+  check('role: a lead’s second contact books → only their row gets the role', (await prisma.call.count({ where: { createdBy: `calcom:${uid10}`, inquiryId: two } })) === 1 && tw?.contactTitle === '' && tw.contacts[0].role === '' && tw.contacts[1].role === 'General manager', tw);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid8}`, `calcom:${uid9}`, `calcom:${uid10}`] } } });
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';
