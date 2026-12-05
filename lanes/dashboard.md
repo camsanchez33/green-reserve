@@ -7,8 +7,9 @@ older dashboard rules (tee sheet DENSE-4, VIEWS-1, TEES-1, Home board, AN-1 "no 
 ## Look
 Charcoal glass by default; Light is glass too (dark ribbons on a light page). Every change ships in BOTH looks —
 screenshot both before review (`scripts/glass-test.ts` fails a charcoal-only rule). Pages use tokens, never typed hex.
-The rail: Today (Home, Tee sheet, Pro shop) · Business (Money, Members, Events, Schedule, Analytics) · Settings ·
-Support (last, with its unread count). Search without placeholder words.
+The rail (NAV-TRIM, Cam 2026-12-05): Today (Home, Tee sheet, Pro shop) · Business (Revenue, Memberships, Events, Schedule,
+Analytics) · Course (Settings, Team) · Help (Support, `/dashboard/support`) pinned at the foot with its unread count.
+Search without placeholder words.
 Installable app (PWA-INSTALL, Cam 2026-11-24, `docs/DECISIONS.md`): "Install app" sits beside ThemeSwitch at the
 rail's foot and in the phone More sheet (`InstallApp`, shown only when the browser can install; Safari gets its
 one-line instruction). Keep it there in any rail redo. The layout's `PwaRegister` and theme-color are Build's.
@@ -85,7 +86,7 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
    - **Bad weather.** "Delayed start" (was Frost delay) asks why: frost, fog, wet course or other. "Close for weather" is a four-step walkthrough that previews every group's new time, or what each group gets back under the cancellation policy, before anything moves. Close needs a checkbox before the final button.
    - **Past alerts** sit in a dropdown.
    - **Build first.** Delayed start and Close for weather MUST run through the tee sheet's existing server code (frost-delay, weather-cancel), not a second copy. Conditions (add/delete, extra fields) and past alerts need data.
-8. **Team — APPROVED** (Cam 2026-11-17, "we are all good"). Mockup `lanes/dashboard/team-mockup.html` (https://claude.ai/artifact/L2SZ76WpfdZMx4krCiubf1) and its threads are the spec. Team is a new rail item under Business.
+8. **Team — APPROVED** (Cam 2026-11-17, "we are all good"). Mockup `lanes/dashboard/team-mockup.html` (https://claude.ai/artifact/L2SZ76WpfdZMx4krCiubf1) and its threads are the spec. Team is its own rail item, under Course after Settings since NAV-TRIM (Cam 2026-12-05; it was under Business).
    - **One view:** roles in rank order, each with its people listed under it as compact rows.
    - **A new course starts with only Owner,** plus Suggested roles the owner can add (never pre-created).
    - **A Roles tab** sets what each role can access, through about six access areas, each No access / View / Full, with the individual switches under Advanced (Cam: "less buttons"). A mixed set shows as "Custom". Giving View or Full on an area that moves money lists those keys and asks for confirmation; nothing is granted silently. A person's own page adjusts their access too.

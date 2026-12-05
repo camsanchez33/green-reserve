@@ -1,6 +1,6 @@
 'use client';
 // TEAM-1 (Cam 2026-11-17, "we are all good"; approved mockup lanes/dashboard/team-mockup.html and its threads;
-// lanes/dashboard.md "Next" 8). Team, under Business on the rail, the owner's alone (who works here and what they may do
+// lanes/dashboard.md "Next" 8). Team, under Course on the rail after Settings (NAV-TRIM), the owner's alone (who works here and what they may do
 // is never a staff decision). Spec is the live mockup (claude.ai/artifact/L2SZ76WpfdZMx4krCiubf1 and its copy
 // Umx49hzDobDidymMDKuk9v, with Cam's later threads); the repo copy predates them. Two tabs:
 //  - Team: one view, every role in rank order with its people under it as compact rows (a role shows even when nobody
