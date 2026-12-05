@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { signToken, signStaffToken, signPendingTwoFactorToken } from '@/lib/auth';
-import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE } from '@/lib/two-factor';
+import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE, AccountChangedError } from '@/lib/two-factor';
 import bcrypt from 'bcryptjs';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
@@ -76,6 +76,12 @@ export async function POST(req: NextRequest) {
       if (err instanceof TooManyCodesError) {
         await securityEvent(req, { kind: 'rate_limited', surface: 'course', email, accountId: operator.id, detail: 'sign-in codes per account' });
         return NextResponse.json({ error: TOO_MANY_CODES_MESSAGE }, { status: 429 });
+      }
+      // The account's sign-in email changed after the read above (race review 2026-12-05): the typed email is no longer
+      // the account's, so this answers exactly as a sign-in with it now would. No code was stored or sent.
+      if (err instanceof AccountChangedError) {
+        await securityEvent(req, { kind: 'signin_failed', surface: 'course', email, accountId: operator.id, detail: 'owner login, sign-in email changed meanwhile' });
+        return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
       }
       // Both SMS and email failed — extremely rare. Log and let them in via
       // the resend buttons on the 2FA page rather than blocking login entirely.
