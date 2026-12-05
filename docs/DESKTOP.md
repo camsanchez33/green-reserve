@@ -32,15 +32,21 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   - Dashboard only: `connect.stripe.com` (https, no port) for Connect onboarding (see below). No other Stripe page.
   - A link to one of the app's own pages with `target="_blank"` (the dashboard's "Your booking page") opens a second
     app window with the same sign-in. So does `window.open('')` that the page fills in a moment later (onboarding's
-    "See it on your page", the receipt print, the admin's call cards): the page gets a real window back, and that
-    window follows the same rules from its first real page on (if that page belongs in the browser, it goes there
-    and the blank window closes).
+    "See it on your page", the receipt print, the admin's call cards), but only when the page asking is one of this
+    app's own greenreserve.app pages: the page gets a real window back, and that window follows the same rules from
+    its first real page on (if that page belongs in the browser, it goes there and the blank window closes). A page
+    window still blank after 5 seconds is closed (this also covers a tab the site tries to close itself).
 - **Where the rules are applied.** On Windows the webview reports only the window's own page, so every page is
   checked before it loads. On a Mac the same hook also reports every frame inside a page and can't say which is
   which; the card fields (js.stripe.com), Stripe's helper frame and the card issuer's 3-D Secure page (any bank's
   address, inside Stripe's frame) must load, so there web addresses pass the hook and the window's own page is checked
   as it starts loading: a page that belongs in the browser goes there and the window goes back to the page it was
-  on. (Linux, used only for local checks, behaves like the Mac.)
+  on (a native load that cancels the outside page before it commits, so it never enters the window's history). The page can't stop this: if a disallowed page still finishes
+  loading while that bounce is pending, or is still the window's page 2 seconds later, the window is closed (the
+  main window reopens at the launch page). Browser hand-offs are limited per window (one per 1.5 seconds, the same
+  address once per 10 seconds), so a page can't open a stream of browser tabs. The logic is
+  `desktop/src-tauri/src/guard.rs`, unit-tested sequence by sequence. (Linux, used only for local checks, behaves
+  like the Mac.)
 - **What opens in the browser:** everything else: the homepage and marketing pages, `/privacy`, `/terms`,
   `/operator-agreement`, the other app's pages (a dashboard link from the admin opens in the browser), every external
   site, `mailto:` (the mail app) and `tel:`/`sms:`. `file:`, `javascript:` and other schemes are dropped.
@@ -67,8 +73,15 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   developer tools in a release build. File exports go to Downloads (`report (1).csv` rather than overwriting). Drag
   and drop belongs to the page (Tauri's own file-drop handler is off), so the tee sheet's group move and the upload
   boxes work as in a browser.
-- **Not yet checked on a real Mac: printing.** Pages that print (`window.print()`, the receipt print) are untested
-  in WKWebView; check them on the first signed Mac build before Mac installers go to courses.
+- **Not yet checked on a real device** (check on the first Windows and signed Mac builds, before installers go to
+  courses):
+  - Printing on a Mac: pages that print (`window.print()`, the receipt print) are untested in WKWebView.
+  - The blank-window path on Windows and Mac: onboarding's "See it on your page", the receipt print and the admin's
+    call cards open `window.open('')` and fill it in; check each opens its page in an app window (or the browser,
+    for an outside page) and that no empty window is left.
+  - The Mac bounce: a link to a page outside the app opens in the browser and the window stays where it was.
+  - 3-D Secure on a Mac with a card whose issuer runs its own challenge page (not Stripe's test page): the
+    challenge must show inside the card form and the payment complete.
 
 ### The owner (admin app)
 
@@ -195,6 +208,8 @@ distribute Mac builds to courses until they are signed and notarized.
 
 - `desktop/src-tauri/src/lib.rs`: the window, launch, downloads, single instance, window memory, updater.
 - `desktop/src-tauri/src/rules.rs`: which addresses stay in each app (tests in the same file).
+- `desktop/src-tauri/src/guard.rs`: what a window does when a page it must not show loads (hand-off, bounce,
+  close), and when blank windows close (tests in the same file).
 - `desktop/src-tauri/tauri.conf.json`: shared config (bundle, launch-page CSP; the page gets no app IPC).
   `tauri.dashboard.conf.json` and `tauri.admin.conf.json`: name, identifier, update feed and updater public key per
   app, merged over it with `--config`.
