@@ -315,6 +315,18 @@ async function main() {
   const dp = demo ? await coursePath({ inquiryId: demo.id }, { canSeeContactDetails: true }) : null;
   check('answers: its brief misses only holes, rates and how they book; role and what they wrote show', dp?.brief?.missing.join('|') === 'Holes|Public rates|How they take bookings today' && dp.brief.contacts[0]?.role === 'Head pro' && dp.brief.wrote === 'Two courses.\n\nOne pro shop.' && dp.town === 'Lake Placid, NY', dp?.brief);
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid5}` } });
+  // A course closed since it booked on the plain link: its reschedule (no metadata, found through the call it moves)
+  // writes nothing to the brief.
+  const closedInq = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Closed Later`, contactName: 'Cy Closed', contactTitle: '', email: 'cy.closed@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [] } });
+  const uid6 = `${TAG}-uid-6`, uid7 = `${TAG}-uid-7`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid6, startTime: start.toISOString(), attendees: [{ name: 'Cy Closed', email: 'cy.closed@example.com' }] } });
+  check('closed: the plain-link booking lands on the pending inquiry', (await prisma.call.count({ where: { createdBy: `calcom:${uid6}`, inquiryId: closedInq.id } })) === 1);
+  await prisma.courseInquiry.update({ where: { id: closedInq.id }, data: { status: 'rejected' } });
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid7, rescheduleUid: uid6, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Cy Closed', email: 'cy.closed@example.com' }],
+    responses: ans({ 'town-state': 'Albany, NY', website: 'closed-test.example.com', role: 'Owner', 'anything-else': 'Still keen.' }) } });
+  const cl = await prisma.courseInquiry.findUnique({ where: { id: closedInq.id } });
+  check('closed: a reschedule with answers writes nothing to a rejected inquiry', cl?.city === '' && cl.state === '' && cl.website === '' && cl.contactTitle === '' && cl.additionalNotes === '' && (await prisma.pipelineNote.count({ where: { inquiryId: closedInq.id } })) === 0, cl);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid6}`, `calcom:${uid7}`] } } });
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';

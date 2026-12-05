@@ -250,7 +250,9 @@ export async function POST(req: NextRequest) {
   const status = inq?.status ?? (await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true } }))?.status ?? '';
   // A move keeps the number already on the call unless Cal.com sends a new one.
   const phone = phoneOf(p, previous?.phone || inq?.phone || '');
-  await applyAnswers(inquiryId, brief, p.attendees?.[0]?.email || '');
+  // Only an inquiry that can still take a call: a reschedule on the plain link reaches the inquiry through the
+  // call it moves (inq is null then), so a course closed since booking must not have its brief written to.
+  if ((CALL_STATUSES as readonly string[]).includes(status)) await applyAnswers(inquiryId, brief, p.attendees?.[0]?.email || '');
 
   if (previous) {
     await prisma.call.update({
