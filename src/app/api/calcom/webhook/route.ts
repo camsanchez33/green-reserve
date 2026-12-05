@@ -14,6 +14,7 @@ import { verifyCalcomSignature, calcomCreatedBy } from '@/lib/calcom';
 import { defaultAgenda, parseJson } from '@/lib/inquiry-call';
 import { ALIVE_STATUSES, CALL_STATUSES } from '@/lib/inquiry-status';
 import { ciEquals } from '@/lib/like-exact';
+import { readCalcomAnswers, briefFromAnswers, fillEmpty, type CalcomBrief } from '@/lib/calcom-answers';
 
 type Attendee = { name?: string; email?: string; phoneNumber?: string | null };
 type Payload = {
@@ -23,6 +24,9 @@ type Payload = {
   endTime?: string;
   attendees?: Attendee[];
   responses?: { attendeePhoneNumber?: { value?: string } | string } & Record<string, unknown>;
+  /** Older Cal.com shapes of the same answers (src/lib/calcom-answers readCalcomAnswers). */
+  userFieldsResponses?: Record<string, unknown>;
+  customInputs?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   rescheduleUid?: string;
 };
@@ -33,17 +37,6 @@ async function timeline(inquiryId: string, status: string, text: string) {
   await prisma.inquiryStatusEvent.create({
     data: { inquiryId, fromStatus: status, toStatus: status, trigger: 'course', actorName: text },
   }).catch(err => console.error('Cal.com timeline event failed:', err));
-}
-
-/** A booking-form answer by any of its likely keys; Cal.com sends `{ value }` or a bare string. */
-function answerOf(p: Payload, keys: string[]): string {
-  const r = (p.responses ?? {}) as Record<string, unknown>;
-  for (const k of keys) {
-    const v = r[k];
-    const s = typeof v === 'string' ? v : (v && typeof v === 'object' && typeof (v as { value?: unknown }).value === 'string') ? (v as { value: string }).value : '';
-    if (s.trim()) return s.trim().slice(0, 200);
-  }
-  return '';
 }
 
 /** Inquiries data: who booked, for the Calls tab. Business contact the course gave Cal.com. */
@@ -64,6 +57,30 @@ function meetingUrlOf(p: Payload): string | null {
     try { const u = new URL(v.trim()); if (u.protocol === 'https:') return u.toString().slice(0, 500); } catch { /* not a link */ }
   }
   return null;
+}
+
+/**
+ * Cal.com booking questions (docs/CALCOM.md) → the inquiry's call brief: only the fields still empty, never what
+ * admin or the inquiry form filled. The booker's role also goes on their contact row when that row has none (a
+ * course in outreach shows its contacts, not contactTitle). Filling only empties, it is safe to repeat on a
+ * reschedule. A failure is logged, not thrown: the call matters more than the answers, which admin can still
+ * fill in on the page.
+ */
+async function applyAnswers(inquiryId: string, b: CalcomBrief, attendeeEmail: string): Promise<void> {
+  if (!Object.keys(b).length) return;
+  try {
+    const cur = await prisma.courseInquiry.findUnique({
+      where: { id: inquiryId },
+      select: { courseName: true, city: true, state: true, website: true, contactTitle: true, additionalNotes: true },
+    });
+    if (!cur) return;
+    const patch = fillEmpty(cur, b);
+    if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
+    const email = attendeeEmail.trim();
+    if (b.role && email) await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } });
+  } catch (err) {
+    console.error('Cal.com booking answers not saved:', err);
+  }
 }
 
 function phoneOf(p: Payload, fallback: string): string {
@@ -113,6 +130,8 @@ export async function POST(req: NextRequest) {
   const durationMin = end && !Number.isNaN(end.getTime()) ? Math.max(5, Math.round((end.getTime() - start.getTime()) / 60_000)) : 30;
 
   const token = typeof p.metadata?.invite === 'string' ? p.metadata.invite : '';
+  // The booking questions' answers (docs/CALCOM.md), cleaned; filled into the brief below where it is empty.
+  const brief = briefFromAnswers(readCalcomAnswers(p));
   // Everything defaultAgenda reads — its type has these optional, so a
   // narrower select would compile and silently mark answered items open.
   const INQ_SELECT = {
@@ -203,16 +222,17 @@ export async function POST(req: NextRequest) {
     if (!email) return NextResponse.json({ ignored: 'no attendee email' });
     const name = (who.name || '').trim().slice(0, 120);
     const [firstName = '', ...rest] = name.split(/\s+/).filter(Boolean);
-    const courseName = answerOf(p, ['courseName', 'course', 'course_name', 'golfCourse', 'golf_course']);
     const fromHome = p.metadata?.source === 'homepage';
     const phone = phoneOf(p, '');
     const made = await prisma.$transaction(async tx => {
       const inquiry = await tx.courseInquiry.create({
         data: {
-          firstName, lastName: rest.join(' '), contactName: name || email, contactTitle: '', email, phone,
-          courseName, address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [],
+          firstName, lastName: rest.join(' '), contactName: name || email, contactTitle: brief.role ?? '', email, phone,
+          courseName: brief.courseName ?? '', address: '', city: brief.city ?? '', state: brief.state ?? '', zipCode: '', courseType: '', lookingFor: [],
+          website: brief.website ?? '',
           source: 'Demo booking',
-          additionalNotes: `Booked a demo on Cal.com${fromHome ? ' from the homepage' : ''} before filling in the inquiry form.`,
+          // "They wrote" on the brief: the course's own words when it gave any, else how this inquiry came to be.
+          additionalNotes: brief.notes ?? `Booked a demo on Cal.com${fromHome ? ' from the homepage' : ''} before filling in the inquiry form.`,
         },
         select: { id: true, status: true },
       });
@@ -230,6 +250,7 @@ export async function POST(req: NextRequest) {
   const status = inq?.status ?? (await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true } }))?.status ?? '';
   // A move keeps the number already on the call unless Cal.com sends a new one.
   const phone = phoneOf(p, previous?.phone || inq?.phone || '');
+  await applyAnswers(inquiryId, brief, p.attendees?.[0]?.email || '');
 
   if (previous) {
     await prisma.call.update({
