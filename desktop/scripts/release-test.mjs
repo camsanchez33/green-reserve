@@ -1,0 +1,69 @@
+// Checks scripts/release.mjs and the two app configs. Run: node scripts/release-test.mjs (from desktop/).
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { assetName, collect, manifest } from './release.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log(`ok - ${name}`); };
+
+t('asset names have no spaces and keep the version', () => {
+  assert.equal(assetName('admin', '1.2.3', 'x/bundle/nsis/GreenReserve Admin_1.2.3_x64-setup.exe'), 'GreenReserve-Admin_1.2.3_x64-setup.exe');
+  assert.equal(assetName('dashboard', '1.2.3', 'x/bundle/macos/GreenReserve.app.tar.gz.sig'), 'GreenReserve_1.2.3_universal.app.tar.gz.sig');
+  assert.equal(assetName('admin', '1.2.3', 'x/bundle/dmg/GreenReserve Admin_1.2.3_universal.dmg'), 'GreenReserve-Admin_1.2.3_universal.dmg');
+  // The other app's files and other versions are never picked up.
+  assert.equal(assetName('dashboard', '1.2.3', 'x/bundle/nsis/GreenReserve Admin_1.2.3_x64-setup.exe'), null);
+  assert.equal(assetName('dashboard', '1.2.3', 'x/bundle/nsis/GreenReserve_1.2.2_x64-setup.exe'), null);
+  assert.throws(() => assetName('golfer', '1.2.3', 'x'));
+});
+
+t('collect copies one app and refuses unsigned update bundles', () => {
+  const root = mkdtempSync(join(tmpdir(), 'gr-desktop-'));
+  try {
+    const nsis = join(root, 'target', 'release', 'bundle', 'nsis');
+    mkdirSync(nsis, { recursive: true });
+    writeFileSync(join(nsis, 'GreenReserve_1.0.0_x64-setup.exe'), 'exe');
+    writeFileSync(join(nsis, 'GreenReserve Admin_1.0.0_x64-setup.exe'), 'exe');
+    assert.throws(() => collect({ app: 'dashboard', version: '1.0.0', out: join(root, 'out'), target: join(root, 'target') }), /no \.sig/);
+    writeFileSync(join(nsis, 'GreenReserve_1.0.0_x64-setup.exe.sig'), 'sig');
+    assert.deepEqual(collect({ app: 'dashboard', version: '1.0.0', out: join(root, 'out'), target: join(root, 'target') }),
+      ['GreenReserve_1.0.0_x64-setup.exe', 'GreenReserve_1.0.0_x64-setup.exe.sig']);
+    assert.throws(() => collect({ app: 'admin', version: '1.0.0', out: join(root, 'out2'), target: join(root, 'nothing') }), /no admin/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+t('manifest points every platform at the tagged release', () => {
+  const files = ['GreenReserve-Admin_1.0.0_x64-setup.exe', 'GreenReserve-Admin_1.0.0_x64-setup.exe.sig',
+    'GreenReserve-Admin_1.0.0_universal.app.tar.gz', 'GreenReserve-Admin_1.0.0_universal.app.tar.gz.sig', 'GreenReserve-Admin_1.0.0_universal.dmg'];
+  const m = manifest({ app: 'admin', version: '1.0.0', tag: 'desktop-v1.0.0', files, readSig: n => `SIG(${n})\n`, pubDate: '2026-12-05T00:00:00.000Z' });
+  assert.equal(m.version, '1.0.0');
+  assert.equal(m.platforms['windows-x86_64'].url, 'https://github.com/camsanchez33/green-reserve/releases/download/desktop-v1.0.0/GreenReserve-Admin_1.0.0_x64-setup.exe');
+  assert.equal(m.platforms['windows-x86_64'].signature, 'SIG(GreenReserve-Admin_1.0.0_x64-setup.exe.sig)');
+  assert.equal(m.platforms['darwin-x86_64'].url, m.platforms['darwin-aarch64'].url);
+  assert.match(m.platforms['darwin-aarch64'].url, /GreenReserve-Admin_1\.0\.0_universal\.app\.tar\.gz$/);
+  assert.throws(() => manifest({ app: 'admin', version: '1.0.0', tag: 'desktop-v1.0.0', files: files.slice(0, 2), readSig: () => 'x' }), /both the Windows and the Mac/);
+  assert.throws(() => manifest({ app: 'admin', version: 'v1.0', tag: 'desktop-v1.0', files, readSig: () => 'x' }), /1\.2\.3/);
+});
+
+t('the two configs are two apps with their own update feeds', () => {
+  const read = f => JSON.parse(readFileSync(join(here, '..', 'src-tauri', f), 'utf8'));
+  const base = read('tauri.conf.json');
+  const dash = read('tauri.dashboard.conf.json');
+  const admin = read('tauri.admin.conf.json');
+  assert.equal(dash.identifier, 'app.greenreserve.dashboard');
+  assert.equal(dash.productName, 'GreenReserve');
+  assert.equal(admin.identifier, 'app.greenreserve.admin');
+  assert.equal(admin.productName, 'GreenReserve Admin');
+  assert.deepEqual(dash.plugins.updater.endpoints, ['https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-dashboard.json']);
+  assert.deepEqual(admin.plugins.updater.endpoints, ['https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-admin.json']);
+  assert.ok(base.plugins.updater.pubkey.length > 100, 'the updater public key is in the base config');
+  assert.ok(!JSON.stringify([base, dash, admin]).includes('PRIVATE'), 'no private key in a config');
+  assert.equal(base.bundle.createUpdaterArtifacts, true);
+  assert.deepEqual(base.app.windows, [], 'the window is built in src-tauri/src/lib.rs, with its navigation rules');
+  assert.deepEqual(base.app.security.capabilities, [], 'no page gets the app\'s IPC');
+});
+
+console.log(`${n} passed`);

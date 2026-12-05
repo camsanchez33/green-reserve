@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GreenReserve Admin",
+  "mainBinaryName": "greenreserve-admin",
+  "identifier": "app.greenreserve.admin",
+  "bundle": {
+    "shortDescription": "GreenReserve Admin"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-admin.json"
+      ]
+    }
+  }
+}

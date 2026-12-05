@@ -1,0 +1,20 @@
+/* Charcoal #1D1E1D and cream #F3EEDF (BRAND-2, OPEN-SMOOTH). Libre Franklin and EB Garamond are not bundled: the
+   system fonts stand in for the few words on the offline page. */
+:root { color-scheme: dark; --w: min(43.6vmin, 449.95px); }
+html, body { margin: 0; height: 100%; background: #1D1E1D; color: #F3EEDF; overflow: hidden; }
+body { font-family: "Libre Franklin", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+#splash { position: fixed; inset: 0; }
+.lockup { position: absolute; left: 50%; top: 50%; width: var(--w); height: auto; transform: translate(-50%, -50%); }
+.line { position: absolute; left: 50%; top: calc(50% + var(--w) * 0.520443 / 2 + 28px); width: 120px; height: 2px; margin-left: -60px;
+  background: rgb(243 238 223 / .14); overflow: hidden; }
+.line > span { display: block; height: 100%; width: 100%; background: rgb(243 238 223 / .6); transform-origin: left;
+  animation: line 1.6s ease-in-out infinite; }
+@keyframes line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .line > span { animation: none; } }
+#offline { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; text-align: center; }
+#offline[hidden] { display: none; }
+h1 { font-family: "EB Garamond", Georgia, serif; font-weight: 500; font-size: 30px; margin: 0 0 8px; }
+p { margin: 0 0 20px; color: #C6C8C3; font-size: 15px; line-height: 1.5; }
+button { font: inherit; font-size: 14px; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 8px; background: #F3EEDF; color: #161716; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible { outline: 2px solid #7BD9A4; outline-offset: 2px; }

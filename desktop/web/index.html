@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>GreenReserve</title>
+<!-- The desktop app's own page (bundled, not fetched). It is the launch screen until the site answers, then hands
+     over to the site's own opening splash (OPEN-SMOOTH: same charcoal, same cream stacked lockup, same size and place,
+     the thin line the only motion), so opening the app is one picture. With no connection it says so and keeps
+     trying. -->
+<link rel="stylesheet" href="launch.css">
+</head>
+<body>
+<main id="splash" aria-label="GreenReserve is opening">
+  <img class="lockup" src="lockup.svg" alt="GreenReserve">
+  <div class="line" aria-hidden="true"><span></span></div>
+</main>
+<main id="offline" hidden>
+  <h1>You're offline.</h1>
+  <p>GreenReserve will reconnect.</p>
+  <button type="button" id="retry">Retry</button>
+</main>
+<script src="launch.js"></script>
+</body>
+</html>
