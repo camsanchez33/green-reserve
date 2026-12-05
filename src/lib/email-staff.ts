@@ -20,7 +20,7 @@ const site = () => emailSite();
 const first = (full: string | null | undefined) => (full ?? '').trim().split(/\s+/)[0] || 'there';
 
 /** The line routine staff notices end with (they come from admin@, so a reply reaches Cam). */
-export const STAFF_QUESTIONS = 'Questions? Reply to this email, or ask in Course support in your dashboard.';
+export const STAFF_QUESTIONS = 'Questions? Reply to this email, or open Help in your dashboard.';
 /** LQ-2 (legal/LQ-2_FEE_COPY.md), the allowed sentences, verbatim. */
 export const FEE_SENTENCES = 'Golfers pay $1.50 per player on each online booking, added to your price. Stripe’s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.';
 
