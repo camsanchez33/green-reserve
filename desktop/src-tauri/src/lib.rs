@@ -7,10 +7,11 @@ mod rules;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rules::{Area, Decision};
-use tauri::webview::{DownloadEvent, NewWindowResponse};
+use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -75,20 +76,57 @@ fn init_script(area: Area, app_name: &str) -> String {
     format!("{launch}{owner}")
 }
 
-/// One app window. "main" is the window the app opens with; "page-N" windows hold this app's own pages
-/// that the site opens with target="_blank" (the dashboard's "Your booking page"), sharing the sign-in.
+/// The webview's navigation hook sees iframes too everywhere except Windows (see rules::navigation_hook).
+const HOOK_SEES_FRAMES: bool = !cfg!(windows);
+
+/// What a window has shown, for sending it back after a page it must not show.
+#[derive(Default)]
+struct PageState {
+    /// The last page of this app it finished showing (never about:blank).
+    last_good: Option<Url>,
+    /// The last page handed to the browser from the page-load hook (one hand-off per page, not two).
+    bounced: Option<Url>,
+}
+
+/// A "page-N" window that never showed a page of its own (a window.open('') tab whose first real page
+/// went to the browser) is closed rather than left blank.
+fn close_if_blank<R: Runtime>(app: &AppHandle<R>, label: &str, state: &Mutex<PageState>) {
+    let blank = state.lock().map(|s| s.last_good.is_none()).unwrap_or(false);
+    if label != "main" && blank {
+        let app = app.clone();
+        let label = label.to_string();
+        // Off the webview's own callback: closing a webview inside it can deadlock.
+        tauri::async_runtime::spawn(async move {
+            if let Some(w) = app.get_webview_window(&label) {
+                let _ = w.close();
+            }
+        });
+    }
+}
+
+/// One app window. "main" is the window the app opens with; "page-N" windows are the ones the site
+/// opens itself (target="_blank" to its own pages, window.open('') that it fills a moment later). They
+/// share the sign-in and follow the same rules.
 fn build_window<R: Runtime>(
     app: &AppHandle<R>,
     area: Area,
     label: &str,
     url: WebviewUrl,
+    features: Option<NewWindowFeatures>,
 ) -> tauri::Result<WebviewWindow<R>> {
     let name = app.package_info().name.clone();
-    let nav_app = app.clone();
-    let win_app = app.clone();
     let dl_dir = app.path().download_dir().ok();
+    let state = Arc::new(Mutex::new(PageState::default()));
 
-    WebviewWindowBuilder::new(app, label, url)
+    let nav_app = app.clone();
+    let nav_state = state.clone();
+    let nav_label = label.to_string();
+    let win_app = app.clone();
+    let load_app = app.clone();
+    let load_state = state;
+    let load_label = label.to_string();
+
+    let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&name)
         .inner_size(1280.0, 820.0)
         .min_inner_size(960.0, 640.0)
@@ -97,28 +135,64 @@ fn build_window<R: Runtime>(
         // No inspector in a release build (tauri's "devtools" feature is off, and this says so again).
         .devtools(cfg!(debug_assertions))
         .initialization_script(init_script(area, &name))
-        .on_navigation(move |url| match rules::navigation(area, url) {
-            Decision::InApp => true,
-            Decision::Browser => {
-                open_outside(&nav_app, url);
-                false
+        .on_navigation(
+            move |url| match rules::navigation_hook(area, url, HOOK_SEES_FRAMES) {
+                Decision::InApp => true,
+                Decision::Browser => {
+                    open_outside(&nav_app, url);
+                    close_if_blank(&nav_app, &nav_label, &nav_state);
+                    false
+                }
+                Decision::Block => false,
+            },
+        )
+        .on_page_load(move |window, payload| {
+            // Only the main frame's page reaches this hook. Where the navigation hook let every web
+            // address through (macOS, Linux), this is where the allowlist holds: a page this app must not
+            // show goes to the browser and the window goes back to the last page it showed.
+            let url = payload.url().clone();
+            let decision = rules::main_frame(area, &url);
+            let Ok(mut st) = load_state.lock() else {
+                return;
+            };
+            if decision == Decision::InApp {
+                if payload.event() == PageLoadEvent::Finished && url.scheme() != "about" {
+                    st.last_good = Some(url);
+                    st.bounced = None;
+                }
+                return;
             }
-            Decision::Block => false,
+            if !HOOK_SEES_FRAMES || st.bounced.as_ref() == Some(&url) {
+                return;
+            }
+            st.bounced = Some(url.clone());
+            if decision == Decision::Browser {
+                open_outside(&load_app, &url);
+            }
+            match st.last_good.clone() {
+                Some(back) => {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = window.navigate(back);
+                    });
+                }
+                None => {
+                    drop(st);
+                    close_if_blank(&load_app, &load_label, &load_state);
+                }
+            }
         })
-        .on_new_window(move |url, _features| {
+        .on_new_window(move |url, features| {
             match rules::new_window(area, &url) {
                 Decision::InApp => {
-                    // Built off the webview's own callback: creating a webview inside it can deadlock
-                    // WebView2 on Windows.
-                    let app = win_app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let n = PAGE_WINDOWS.fetch_add(1, Ordering::Relaxed) + 1;
-                        let label = format!("page-{n}");
-                        if let Err(e) = build_window(&app, area, &label, WebviewUrl::External(url))
-                        {
-                            eprintln!("could not open a page window: {e}");
-                        }
-                    });
+                    // A real window, handed back to the page (window.open returns it), so a page that
+                    // opens a blank tab and fills it in works. The platform loads the address into it.
+                    let n = PAGE_WINDOWS.fetch_add(1, Ordering::Relaxed) + 1;
+                    let blank = WebviewUrl::External("about:blank".parse().expect("about:blank"));
+                    match build_window(&win_app, area, &format!("page-{n}"), blank, Some(features))
+                    {
+                        Ok(window) => return NewWindowResponse::Create { window },
+                        Err(e) => eprintln!("could not open a page window: {e}"),
+                    }
                 }
                 Decision::Browser => open_outside(&win_app, &url),
                 Decision::Block => {}
@@ -133,8 +207,13 @@ fn build_window<R: Runtime>(
                 }
             }
             true
-        })
-        .build()
+        });
+    if let Some(features) = features {
+        // Same browser profile as the window that asked (required for a returned window), and its
+        // size and position if the page gave them.
+        builder = builder.window_features(features);
+    }
+    builder.build()
 }
 
 /// Looks for a signed update; when one is downloaded, asks before restarting. "Later" is asked again
@@ -214,6 +293,7 @@ pub fn run() {
                 area,
                 "main",
                 WebviewUrl::App("index.html".into()),
+                None,
             )?;
             if !cfg!(debug_assertions) {
                 watch_for_updates(app.handle().clone());

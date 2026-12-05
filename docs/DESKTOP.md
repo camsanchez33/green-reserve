@@ -28,9 +28,19 @@ Installing stays a step in onboarding's Devices step; there is no download page.
     booking flow after them (`/courses`, `/book`, `/b`, `/g`, `/manage`, `/pay`, `/receipt`, `/checkin`, `/events`,
     `/membership`, `/statement`, `/preview`).
   - Admin app: `/admin*` and `/cam*` (which redirects to `/admin/cam`).
-  - Both: `/api/*` (sign-out, redirects, the Stripe callback) and Stripe's own hosts (see below).
+  - Both: `/api/*` (sign-out, redirects, the Stripe callback).
+  - Dashboard only: `connect.stripe.com` (https, no port) for Connect onboarding (see below). No other Stripe page.
   - A link to one of the app's own pages with `target="_blank"` (the dashboard's "Your booking page") opens a second
-    app window with the same sign-in.
+    app window with the same sign-in. So does `window.open('')` that the page fills in a moment later (onboarding's
+    "See it on your page", the receipt print, the admin's call cards): the page gets a real window back, and that
+    window follows the same rules from its first real page on (if that page belongs in the browser, it goes there
+    and the blank window closes).
+- **Where the rules are applied.** On Windows the webview reports only the window's own page, so every page is
+  checked before it loads. On a Mac the same hook also reports every frame inside a page and can't say which is
+  which; the card fields (js.stripe.com), Stripe's helper frame and the card issuer's 3-D Secure page (any bank's
+  address, inside Stripe's frame) must load, so there web addresses pass the hook and the window's own page is checked
+  as it starts loading: a page that belongs in the browser goes there and the window goes back to the page it was
+  on. (Linux, used only for local checks, behaves like the Mac.)
 - **What opens in the browser:** everything else: the homepage and marketing pages, `/privacy`, `/terms`,
   `/operator-agreement`, the other app's pages (a dashboard link from the admin opens in the browser), every external
   site, `mailto:` (the mail app) and `tel:`/`sms:`. `file:`, `javascript:` and other schemes are dropped.
@@ -38,9 +48,12 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   connect.stripe.com (`window.location.href`), and Stripe returns to
   `/api/operator/stripe/callback?accountId=...&from=...`, which needs the dashboard's sign-in cookie
   (`resolveDashboardSession()`); in the system browser that cookie isn't there and the owner would land on
-  `/dashboard/login` with the account never marked active. So Stripe's hosts are allowed in the window, the callback
-  sets `stripeAccountActive` and redirects to Money, onboarding or the setup frame (`src/lib/stripe-return.ts`), all
-  inside the app. Stripe's card fields and 3-D Secure frames load in the window the same way.
+  `/dashboard/login` with the account never marked active. So `connect.stripe.com` is allowed as the dashboard
+  window's page, the callback sets `stripeAccountActive` and redirects to Money, onboarding or the setup frame
+  (`src/lib/stripe-return.ts`), all inside the app. If Stripe ever moves a step of onboarding to another address, that
+  step opens in the browser and the return lands on the sign-in page there: widen `is_connect_onboarding` in
+  `rules.rs` to the new host (exact host, https, no port). Card fields and 3-D Secure are frames, not the window's
+  page, and are not affected by this list.
 - **The Stripe Express dashboard opens in the browser.** Money's "Stripe" button calls
   `/api/operator/stripe/dashboard-link` and opens the one-time login link with `window.open`; the app sends new
   windows off-site to the browser, and that link works in any browser. The admin's "Open in Stripe" links do the

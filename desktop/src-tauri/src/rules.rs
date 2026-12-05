@@ -86,37 +86,21 @@ fn is_site(url: &Url) -> bool {
         && matches!(url.host_str(), Some(h) if h == SITE_HOST || h == "www.greenreserve.app")
 }
 
-fn host_is(url: &Url, domain: &str) -> bool {
-    matches!(url.host_str(), Some(h) if h == domain || (h.ends_with(domain) && h[..h.len() - domain.len()].ends_with('.')))
-}
-
-/// Stripe's hosts (and the captcha Stripe nests in its own frames). Two reasons they never go to the
-/// browser from a navigation:
-/// 1. Connect onboarding is a same-window navigation (window.location.href to connect.stripe.com) and
-///    returns to /api/operator/stripe/callback, which needs the dashboard's sign-in cookie, so the whole
-///    round trip must stay in the app's own cookie jar.
-/// 2. On macOS (WKWebView) and Linux the navigation hook also sees iframe loads, and the golfer pay
-///    pages and the dashboard's card screens load Stripe Elements in iframes (js.stripe.com,
-///    m.stripe.network, hooks.stripe.com for 3-D Secure). Sending those to the browser would break the
-///    card form and open stray browser tabs.
-///
-/// Stripe links the site opens with target="_blank" (the Express dashboard, the admin's "Open in
-/// Stripe") are new-window requests and still go to the browser (see `new_window`).
-fn is_embed_host(url: &Url) -> bool {
-    url.scheme() == "https"
-        && [
-            "stripe.com",
-            "stripe.network",
-            "stripecdn.com",
-            "hcaptcha.com",
-        ]
-        .iter()
-        .any(|d| host_is(url, d))
+/// Connect onboarding. Get paid / Connect Stripe sends the dashboard window itself to
+/// connect.stripe.com (window.location.href), and Stripe returns to /api/operator/stripe/callback,
+/// which needs the dashboard's sign-in cookie, so the round trip has to stay in the app's own cookie
+/// jar. Only that exact host, https, no port, and only in the dashboard app. Every other Stripe page
+/// (the Express dashboard, the admin's "Open in Stripe") opens in the browser.
+fn is_connect_onboarding(url: &Url) -> bool {
+    url.scheme() == "https" && url.port().is_none() && url.host_str() == Some("connect.stripe.com")
 }
 
 /// The app's own bundled launch/offline page (tauri://localhost on macOS and Linux,
-/// http(s)://tauri.localhost on Windows).
+/// http(s)://tauri.localhost on Windows). Never with a port.
 fn is_local(url: &Url) -> bool {
+    if url.port().is_some() {
+        return false;
+    }
     match url.scheme() {
         "tauri" => url.host_str() == Some("localhost"),
         "http" | "https" => url.host_str() == Some("tauri.localhost"),
@@ -124,14 +108,14 @@ fn is_local(url: &Url) -> bool {
     }
 }
 
-/// A navigation in the main frame of an app window (a link without target, a redirect,
-/// window.location).
-pub fn navigation(area: Area, url: &Url) -> Decision {
+/// The page shown in the MAIN frame of an app window (a link without target, a redirect,
+/// window.location). This is the allowlist.
+pub fn main_frame(area: Area, url: &Url) -> Decision {
     if is_local(url) {
         return Decision::InApp;
     }
     match url.scheme() {
-        // about:blank and blob: are produced by the page itself (blank frames, file exports).
+        // about:blank and blob: are produced by the page itself (a window.open('') tab, file exports).
         "about" | "blob" => return Decision::InApp,
         "mailto" | "tel" | "sms" => return Decision::Browser,
         "http" | "https" => {}
@@ -149,18 +133,35 @@ pub fn navigation(area: Area, url: &Url) -> Decision {
         }
         return Decision::Browser;
     }
-    if is_embed_host(url) {
+    if area == Area::Dashboard && is_connect_onboarding(url) {
         return Decision::InApp;
     }
     Decision::Browser
 }
 
-/// A request for a new window (target="_blank", window.open). Pages of this app's own area open
-/// in another app window (same sign-in); everything else, Stripe included (the Express dashboard
-/// login link is a one-time link that works in any browser), opens in the system browser.
+/// The webview's navigation hook. On Windows (WebView2) it only sees the main frame, so it applies
+/// the allowlist. On macOS (WKWebView) and Linux it also sees every iframe and cannot tell which
+/// frame it is: the card fields (js.stripe.com), Stripe's helper frame (m.stripe.network) and the
+/// card issuer's 3-D Secure page (any bank's host, inside Stripe's frame) must load, so there web
+/// pages always pass here and the allowlist is applied to the main frame when its page starts
+/// loading (`main_frame`, from the page-load hook in lib.rs).
+pub fn navigation_hook(area: Area, url: &Url, hook_sees_frames: bool) -> Decision {
+    if hook_sees_frames && matches!(url.scheme(), "http" | "https") {
+        return Decision::InApp;
+    }
+    main_frame(area, url)
+}
+
+/// A request for a new window (target="_blank", window.open). A blank window (window.open('') that
+/// the page fills in a moment later) and this app's own pages open in another app window with the
+/// same sign-in; that window follows `main_frame` from its first real page on. Everything else, Stripe
+/// included, opens in the system browser.
 pub fn new_window(area: Area, url: &Url) -> Decision {
+    if url.scheme() == "about" && url.path() == "blank" {
+        return Decision::InApp;
+    }
     if is_site(url) {
-        return navigation(area, url);
+        return main_frame(area, url);
     }
     match url.scheme() {
         "http" | "https" | "mailto" | "tel" | "sms" => Decision::Browser,
@@ -172,11 +173,14 @@ pub fn new_window(area: Area, url: &Url) -> Decision {
 mod tests {
     use super::*;
 
+    fn u(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
     fn nav(area: Area, s: &str) -> Decision {
-        navigation(area, &Url::parse(s).unwrap())
+        main_frame(area, &u(s))
     }
     fn win(area: Area, s: &str) -> Decision {
-        new_window(area, &Url::parse(s).unwrap())
+        new_window(area, &u(s))
     }
     use Area::*;
     use Decision::*;
@@ -261,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn stripe_stays_in_but_its_new_windows_go_out() {
+    fn only_connect_onboarding_stays_in_and_only_in_the_dashboard() {
         assert_eq!(
             nav(Dashboard, "https://connect.stripe.com/setup/e/acct_1/abc"),
             InApp
@@ -269,18 +273,69 @@ mod tests {
         assert_eq!(
             nav(
                 Dashboard,
+                "https://connect.stripe.com:8443/setup/e/acct_1/abc"
+            ),
+            Browser
+        );
+        assert_eq!(
+            nav(Dashboard, "http://connect.stripe.com/setup/e/acct_1/abc"),
+            Browser
+        );
+        assert_eq!(
+            nav(Admin, "https://connect.stripe.com/setup/e/acct_1/abc"),
+            Browser
+        );
+        assert_eq!(nav(Dashboard, "https://dashboard.stripe.com/"), Browser);
+        assert_eq!(
+            nav(
+                Dashboard,
                 "https://js.stripe.com/v3/elements-inner-card.html"
             ),
-            InApp
+            Browser
         );
-        assert_eq!(nav(Dashboard, "https://m.stripe.network/inner.html"), InApp);
-        assert_eq!(nav(Dashboard, "https://notstripe.com/"), Browser);
-        assert_eq!(nav(Dashboard, "https://evilstripe.com/"), Browser);
-        assert_eq!(nav(Dashboard, "https://stripe.com.evil.com/"), Browser);
+        assert_eq!(
+            nav(Dashboard, "https://connect.stripe.com.evil.com/"),
+            Browser
+        );
         // window.open of the Express dashboard login link: the browser.
         assert_eq!(
             win(Dashboard, "https://connect.stripe.com/express/acct_1/abc"),
             Browser
+        );
+        assert_eq!(win(Admin, "https://dashboard.stripe.com/payouts"), Browser);
+    }
+
+    #[test]
+    fn frames_load_where_the_hook_sees_them_and_the_main_frame_is_still_checked() {
+        // macOS / Linux: an issuer's 3-D Secure page inside Stripe's frame, and Stripe's own frames.
+        for s in [
+            "https://acs.somebank.com/3ds/challenge",
+            "https://js.stripe.com/v3/elements-inner-card.html",
+            "https://m.stripe.network/inner.html",
+            "https://hooks.stripe.com/3d_secure_2/hosted",
+        ] {
+            assert_eq!(navigation_hook(Dashboard, &u(s), true), InApp, "{s}");
+            assert_eq!(navigation_hook(Admin, &u(s), true), InApp, "{s}");
+            // ...but as the page of the window it is bounced to the browser.
+            assert_eq!(main_frame(Dashboard, &u(s)), Browser, "{s}");
+        }
+        // Windows: the hook sees only the main frame and is the allowlist.
+        assert_eq!(
+            navigation_hook(Dashboard, &u("https://acs.somebank.com/3ds"), false),
+            Browser
+        );
+        assert_eq!(
+            navigation_hook(Dashboard, &u("https://greenreserve.app/dashboard"), false),
+            InApp
+        );
+        // Non-web schemes are decided in the hook on every platform.
+        assert_eq!(
+            navigation_hook(Dashboard, &u("mailto:a@b.c"), true),
+            Browser
+        );
+        assert_eq!(
+            navigation_hook(Dashboard, &u("file:///etc/passwd"), true),
+            Block
         );
     }
 
@@ -303,7 +358,6 @@ mod tests {
             Browser
         );
         assert_eq!(nav(Admin, "https://greenreserve.app/"), Browser);
-        assert_eq!(win(Admin, "https://dashboard.stripe.com/payouts"), Browser);
     }
 
     #[test]
@@ -311,6 +365,11 @@ mod tests {
         assert_eq!(nav(Admin, "tauri://localhost/index.html"), InApp);
         assert_eq!(nav(Admin, "http://tauri.localhost/index.html"), InApp);
         assert_eq!(nav(Dashboard, "https://tauri.localhost/index.html"), InApp);
+        assert_eq!(
+            nav(Dashboard, "http://tauri.localhost:8080/index.html"),
+            Browser
+        );
+        assert_eq!(nav(Dashboard, "tauri://localhost:1/index.html"), Block);
         assert_eq!(nav(Dashboard, "about:blank"), InApp);
         assert_eq!(nav(Dashboard, "blob:https://greenreserve.app/0b1c"), InApp);
         assert_eq!(nav(Dashboard, "file:///etc/passwd"), Block);
@@ -321,6 +380,11 @@ mod tests {
 
     #[test]
     fn new_windows() {
+        // window.open('', '_blank') then tab.location = ... (PageReviewStep, the receipt print, the
+        // admin's call cards): a real window, so the page doesn't think it was blocked.
+        assert_eq!(win(Dashboard, "about:blank"), InApp);
+        assert_eq!(win(Admin, "about:blank"), InApp);
+        assert_eq!(win(Dashboard, "about:srcdoc"), Block);
         assert_eq!(
             win(Dashboard, "https://greenreserve.app/courses/pine-hills"),
             InApp
