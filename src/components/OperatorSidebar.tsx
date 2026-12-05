@@ -380,17 +380,6 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         })}
       </nav>
       <div className="mt-auto flex flex-col gap-px border-t border-rail-line pt-3 text-[13.5px]">
-        {/* NAV-TRIM (Cam 2026-12-05): Help is Support (/dashboard/support), pinned here at the foot with its unread count. */}
-        {help && (
-          <button onClick={() => go(help.key, help.href)} onPointerEnter={() => router.prefetch(help.href)} aria-current={active === help.key ? 'page' : undefined}
-            className={'op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg ' + (active === help.key ? 'text-ink font-semibold' : 'text-ink-soft font-medium')}>
-            <span aria-hidden="true" className="op-ic shrink-0 flex">{help.icon}</span>
-            <span className="flex-1">{help.label}</span>
-            {unreadMessages > 0 && (
-              <span className="text-[12px] font-semibold text-warn tabular-nums" aria-label={`${unreadMessages} unread`}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>
-            )}
-          </button>
-        )}
         {myCourses.length > 1 && (
           <select
             value={identity.id || ''}
@@ -403,6 +392,21 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
               <option key={c.id} value={c.id}>{c.name}{c.active && c.liveStatus === 'live' ? '' : ' (draft)'}</option>
             ))}
           </select>
+        )}
+        {/* NAV-TRIM (Cam 2026-12-05): Help is Support (/dashboard/support), pinned at the foot with its unread count, under the
+            course switcher so Help, Course alert, the booking page and Sign out read as one block. Its own nav landmark, so
+            aria-current="page" on it still means the current page in a navigation. */}
+        {help && (
+          <nav aria-label="Help" className="flex flex-col">
+            <button onClick={() => go(help.key, help.href)} onPointerEnter={() => router.prefetch(help.href)} aria-current={active === help.key ? 'page' : undefined}
+              className={'op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg ' + (active === help.key ? 'text-ink font-semibold' : 'text-ink-soft font-medium')}>
+              <span aria-hidden="true" className="op-ic shrink-0 flex">{help.icon}</span>
+              <span className="flex-1">{help.label}</span>
+              {unreadMessages > 0 && (
+                <span className="text-[12px] font-semibold text-warn tabular-nums" aria-label={`${unreadMessages} unread`}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+              )}
+            </button>
+          </nav>
         )}
         {/* SD-8b: Settings passes no onAlertClick, so this navigates (guarded). */}
         {access.can('sheet.course_alert') && <button onClick={() => { const inPlace = onAlertClick ?? shell?.alert.current; if (inPlace) { inPlace(); return; } go('teesheet', '/dashboard'); }}

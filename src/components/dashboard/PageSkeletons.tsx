@@ -435,7 +435,7 @@ export function DashboardRouteSkeleton() {
     case 'team': return <main className={MAIN}><div className="px-4 sm:px-6 py-5 flex flex-col gap-4 max-w-[860px] w-full min-w-0"><h1 className="font-serif text-[30px] sm:text-[34px] leading-none text-ink mt-1">Team</h1><TeamBodySkeleton tabs /></div></main>;
     case 'golfer': return <main className={MAIN}><div className="px-4 sm:px-10 py-7 flex flex-col gap-6 max-w-4xl"><GolferBodySkeleton /></div></main>;
     case 'support': return (
-      <main className="flex-1 px-4 sm:px-8 py-6 pb-24 md:pb-8"><h1 className={H1}>Support</h1>
+      <main className="flex-1 px-4 sm:px-8 py-6 pb-24 md:pb-8"><h1 className={H1}>Help</h1>
         <Card className="mt-5 p-4"><div className="flex items-center gap-3 mb-1" style={{ height: 36 }}><h2 className="text-[15px] font-semibold text-ink mr-auto">Open chats</h2><Box w={36} h={36} /></div><SupportListSkeleton /></Card>
       </main>
     );

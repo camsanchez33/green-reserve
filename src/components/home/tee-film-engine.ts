@@ -70,7 +70,7 @@ const IC: Record<string, string> = { home: 'M3 11l9-8 9 8M5 10v10h14V10', cal: '
   sup: 'M4 5h16v11H9l-5 4z', alert: 'M12 4l9 16H3zM12 10v4M12 17v.5', ext: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', out: 'M15 4h5v16h-5M10 8l-4 4 4 4M6 12h11', srch: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
   l: 'M15 5l-7 7 7 7', r: 'M9 5l7 7-7 7' };
 const ico = (k: string) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + IC[k] + '"/></svg>';
-const RAIL: [string, [string, string][]][] = [['Today', [['Home', 'home'], ['Tee sheet', 'cal'], ['Pro shop', 'shop']]], ['Business', [['Revenue', 'rev'], ['Memberships', 'mem'], ['Events', 'ev'], ['Schedule', 'sch'], ['Analytics', 'an'], ['Team', 'team']]], ['Course', [['Settings', 'set'], ['Support', 'sup']]]];
+const RAIL: [string, [string, string][]][] = [['Today', [['Home', 'home'], ['Tee sheet', 'cal'], ['Pro shop', 'shop']]], ['Business', [['Revenue', 'rev'], ['Memberships', 'mem'], ['Events', 'ev'], ['Schedule', 'sch'], ['Analytics', 'an']]], ['Course', [['Settings', 'set'], ['Team', 'team']]]];
 const CUR_SVG = '<svg viewBox="0 0 18 24" aria-hidden="true"><path d="M1.5 1.5v17l4.6-4.2 3 6.7 3-1.3-3-6.6 6.3-.2z" fill="#fff" stroke="#141814" stroke-width="1.4" stroke-linejoin="round"/></svg><i></i>';
 const DIMS = [.14, .5, .46, .46];
 const SIDE = ['', 'r', 'l', 'r', 'l'];
@@ -92,7 +92,7 @@ export function mountTeeFilm(host: HTMLElement): () => void {
   app.innerHTML =
     '<div class="rail" aria-hidden="true"><div class="course"><i>W</i><span><b>Wrenfield Golf Club</b><small>Public course</small></span></div>' +
     RAIL.map(g => '<div class="grp"><small>' + g[0] + '</small>' + g[1].map(t => '<span class="' + (t[0] === 'Tee sheet' ? 'on' : '') + '">' + ico(t[1]) + t[0] + '</span>').join('') + '</div>').join('') +
-    '<div class="railFoot grp"><span>' + ico('alert') + 'Course alert</span><span>' + ico('ext') + 'Your booking page</span><span>' + ico('out') + 'Sign out</span></div>' +
+    '<div class="railFoot grp"><span>' + ico('sup') + 'Help</span><span>' + ico('alert') + 'Course alert</span><span>' + ico('ext') + 'Your booking page</span><span>' + ico('out') + 'Sign out</span></div>' +
     '<div class="look"><span class="on">Charcoal</span><span>Light</span></div><div class="pwr">Powered by <b>GreenReserve</b></div></div>' +
     '<div class="main"><div class="mName" aria-hidden="true"><i>W</i>Wrenfield Golf Club</div><div class="search" aria-hidden="true">' + ico('srch') + '<kbd>/</kbd></div>' +
     '<h2 class="title">Saturday, November 28</h2><div class="strip" id="strip"></div>' +

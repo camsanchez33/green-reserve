@@ -61,8 +61,8 @@ type Pop = '' | 'ask' | 'tz' | 'phone' | 'look' | 'bookLook' | 'hero' | 'photos'
 function AskPopup({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   return (
-    <EditPopup title="Ask GreenReserve for a change" saveLabel="Send" savedText="Sent. We’ll reply on Support." canSave={!!text.trim()} onClose={onClose}
-      hint="Your name and address are what golfers search for, so GreenReserve checks them before they change. We reply on Support."
+    <EditPopup title="Ask GreenReserve for a change" saveLabel="Send" savedText="Sent. We’ll reply on Help." canSave={!!text.trim()} onClose={onClose}
+      hint="Your name and address are what golfers search for, so GreenReserve checks them before they change. We reply on Help."
       onSave={async () => {
         const r = await dfetch('/api/operator/request-changes', { method: 'POST', body: JSON.stringify({ items: [{ category: 'course_details', detail: text.trim() }] }) });
         return r.ok ? null : r.error;

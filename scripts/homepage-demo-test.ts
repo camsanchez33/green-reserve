@@ -22,7 +22,11 @@ for (const l of ['All on time', 'Cancel booking', 'Add players', 'Booked online'
 check('"Blocked" seat cells are in the demo, as the real sheet\'s blocked times', demo.includes('seatBlocked') && demo.includes('>Blocked</span>') && /Blocked/.test(rows));
 for (const l of ['Grid', 'List', 'Calendar']) check(`the ${l} view on the sheet and in the demo`, page.includes(`'${l}'`) || page.includes(`>${l}<`) ? demo.includes(`>${l}<`) : false);
 // The rail (DASH-D): its groups and tabs, in order.
-for (const l of ['Today', 'Business', 'Course', 'Home', 'Tee sheet', 'Pro shop', 'Revenue', 'Memberships', 'Events', 'Schedule', 'Analytics', 'Team', 'Settings', 'Support']) both(l, rail, `'${l}'`);
+for (const l of ['Today', 'Business', 'Course', 'Home', 'Tee sheet', 'Pro shop', 'Revenue', 'Memberships', 'Events', 'Schedule', 'Analytics', 'Settings', 'Team']) both(l, rail, `'${l}'`);
+// NAV-TRIM (Cam 2026-12-05): the groups in the demo match the real rail's, and Help (the real item's label) sits at the foot.
+check('the demo rail groups match the real rail (Business without Team; Course is Settings, Team)', rail.includes("{ label: 'Business', keys: ['money', 'members', 'events', 'schedule', 'analytics'] },") && rail.includes("{ label: 'Course', keys: ['settings', 'team'] },")
+  && demo.includes("['Analytics', 'an']]], ['Course', [['Settings', 'set'], ['Team', 'team']]]]"));
+check('"Help" is the real item\'s label and is pinned at the demo rail\'s foot', rail.includes("label: 'Help'") && demo.includes(`'<div class="railFoot grp"><span>' + ico('sup') + 'Help</span>`));
 // Colours (Cam 2026-11-29): the demo wears the dashboard's default Charcoal look, so the fills, the page, the panels and the rail
 // are the dark tokens in globals.css .op-look[data-theme="dark"]; the phone's neutrals are look.ts NEUTRAL.light.
 const dcss = readFileSync('src/components/home/film-tee.css', 'utf8');

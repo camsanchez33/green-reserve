@@ -33,8 +33,12 @@ check('below md the bottom tab bar is unchanged', /md:hidden fixed bottom-0 inse
 check('Business is Revenue, Memberships, Events, Schedule, Analytics', src.includes("{ label: 'Business', keys: ['money', 'members', 'events', 'schedule', 'analytics'] },"));
 check('Course is Settings then Team, and Team keeps /dashboard/team', src.includes("{ label: 'Course', keys: ['settings', 'team'] },") && src.includes("{ key: 'team',          label: 'Team',         href: '/dashboard/team',"));
 check('Help links /dashboard/support and is pinned, not grouped', src.includes("{ key: 'messages',      label: 'Help',         href: '/dashboard/support',") && src.includes("const PINNED: OperatorNavKey[] = ['messages'];") && src.includes('...PINNED]'));
+// Help shows only to a login that may open Support (the same visible() check every rail item uses; the route refuses the rest).
+check('Help keeps the visibility check (messages.use for staff)', src.includes("const help = navItems.find(n => n.key === 'messages' && visible(n.key));") && src.includes("messages: access.can('messages.use'),"));
 const foot = rail.slice(rail.indexOf('<div className="mt-auto'));
-check('Help sits at the rail foot, first, with its unread count', foot.indexOf('{help && (') >= 0 && foot.indexOf('{help && (') < foot.indexOf('Course alert') && /unreadMessages > 0 &&[\s\S]*?99\+/.test(foot.slice(foot.indexOf('{help && ('))));
+const helpAt = foot.indexOf('{help && (');
+check('Help sits at the rail foot after the course switcher and before Course alert, with its unread count', helpAt >= 0 && foot.indexOf('aria-label="Switch course"') < helpAt && helpAt < foot.indexOf('>Course alert</button>') && /unreadMessages > 0 &&[\s\S]*?99\+/.test(foot.slice(helpAt)));
+check('Help is inside its own nav landmark, so aria-current="page" sits in a navigation', /\{help && \(\s*<nav aria-label="Help"[^>]*>\s*<button [^\n]*aria-current=\{active === help\.key \? 'page' : undefined\}[\s\S]*?<\/button>\s*<\/nav>/.test(foot));
 check('Help lives under More on a phone, with its unread dot on More', src.includes("(['teesheet', 'shop', 'money'] as OperatorNavKey[])") && src.includes('unread on Help'));
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

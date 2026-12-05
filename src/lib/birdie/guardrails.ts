@@ -50,10 +50,10 @@ export function sanitizeHistory(raw: unknown): BirdieTurn[] {
  */
 export async function checkCaps(courseKey: string): Promise<string | null> {
   if (!(await rateLimit(`birdie:course:${courseKey}`, PER_SESSION_PER_HOUR, 3600))) {
-    return 'The assistant has answered a lot in the last hour — give it a little while, or write to us on Support.';
+    return 'The assistant has answered a lot in the last hour — give it a little while, or write to us on Help.';
   }
   if (!(await platformAllows('operator'))) {
-    return "The assistant is resting for today. Everything it can help with is a page away in the sidebar, or write to us on Support.";
+    return "The assistant is resting for today. Everything it can help with is a page away in the sidebar, or write to us on Help.";
   }
   return null;
 }

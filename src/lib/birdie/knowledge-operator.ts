@@ -57,7 +57,7 @@ export const OPERATOR_KNOWLEDGE = `
 - Create membership tiers (dues, per-round rate, advance-booking days). Members sign in on the course's own page and see member pricing. Add a member by email; they get an invite.
 
 ## Settings (/dashboard/settings)
-- Sections in setup order: Your course (logo, colour, photos, description, contact; name and address change by asking GreenReserve), Course layout (holes, par, nines, tee sets, bookable rounds), Booking rules, Prices & fees (member and resident pricing, cancellation policy, check-in window), Facilities, Pro shop and Your account (sign-in email, password, two-step sign-in). A "Finish setting up" list at the top names what is still missing from the course page.
+- Five areas: Your course (name and location, booking page look, photos, description, facilities: holes, nines, tees, amenities; name and address change by asking GreenReserve on Help), Booking (booking rules, carts, the confirmation email), Payments (cancellations and the no-show fee, sales tax, the register and card readers), Assistant (what this assistant answers for staff and golfers, its tone, the course's notes) and Your account (sign-in email, password, two-step sign-in). A small search icon by the title finds any setting. Staff logins are on Team, not here.
 - The course goes live when GreenReserve flips it after the preview is approved and Stripe is connected.
 
 ## Team (/dashboard/team)
