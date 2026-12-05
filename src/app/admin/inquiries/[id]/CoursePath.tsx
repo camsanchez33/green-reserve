@@ -133,10 +133,11 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
   ].sort(byNewest), [path, setupLoaded]);
 
   const inSetup = path ? path.stage === 'setup' || path.stage === 'live' : !!courseId;
-  const back = inSetup ? { href: '/admin/onboarding', label: 'Onboarding' } : { href: '/admin/inquiries', label: 'Inquiries' };
+  // Pipeline (Cam 2026-12-05): one list for every stage; a course in setup goes back to its stage there.
+  const back = { href: inSetup ? '/admin/inquiries?stage=setup' : '/admin/inquiries', label: 'Pipeline' };
   const shell = (body: React.ReactNode, busy = false) => (
     <>
-      <AdminSidebar active={inSetup ? 'inquiries' : 'outreach'} />
+      <AdminSidebar active="pipeline" />
       <main className={g.main} aria-busy={busy}>
         <div className={x.col}>
           <Link className={x.back} href={back.href}><span aria-hidden="true">‹</span> {back.label}</Link>

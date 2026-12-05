@@ -48,7 +48,9 @@ check('Course groups is not on the rail', !items.some(i => i.key === 'groups' ||
 {
   const find = (q: string) => PALETTE_PAGES.filter(p => pageMatches(p, q)).map(p => p.label);
   check('"revenue" and the old "money" both find Revenue', find('revenue').includes('Revenue') && find('money').includes('Revenue'));
-  check('…"home" finds Overview, "courses" Golf courses, "profile" Settings', find('home').includes('Overview') && find('courses').includes('Golf courses') && find('profile').includes('Settings'));
+  check('…"home" finds Overview, "golf courses" Courses, "settings" My profile', find('home').includes('Overview') && find('golf courses').includes('Courses') && find('settings').includes('My profile'));
+  // Pipeline (Cam 2026-12-05): Inquiries and Onboarding are one page; their old names still find it.
+  check('…"inquiries" and "onboarding" both find Pipeline', find('inquiries').includes('Pipeline') && find('onboarding').includes('Pipeline'));
   const saved = [
     { type: 'nav', id: 'nav:inquiries', label: 'Pipeline', href: '/admin/inquiries' },        // from before #466: Pipeline moved
     { type: 'nav', id: 'nav:revenue', label: 'Money', href: '/admin/revenue' },              // renamed
@@ -70,11 +72,11 @@ check('…nor in the search palette (no page row, no group results)', !pages.inc
 // The gate of the API behind each page (the page's own data route).
 const GATE: Record<string, string[] | null> = {
   // messages: the Messages page is off the rail (Course support replaces it, Cam 2026-11-12); its page and API keep support+.
-  overview: null, inquiries: VIEWER_PLUS, courses: VIEWER_PLUS, support: SUPPORT_PLUS, announcements: SUPPORT_PLUS,
+  overview: null, courses: VIEWER_PLUS, support: SUPPORT_PLUS, announcements: SUPPORT_PLUS,
   revenue: SUPPORT_PLUS, expenses: OWNER_ONLY, finance: OWNER_ONLY, business: MANAGER_PLUS, goals: SUPPORT_PLUS, employees: MANAGER_PLUS, system: MANAGER_PLUS, bookings: SUPPORT_PLUS,
-  // Golfers is back on the rail (Cam 2026-11-17, approved mockup): /api/admin/golfers is support+. Inquiries
-  // (outreach) reads /api/admin/inquiries and /api/admin/outreach, both viewer+.
-  golfers: SUPPORT_PLUS, outreach: VIEWER_PLUS,
+  // Golfers is back on the rail (Cam 2026-11-17, approved mockup): /api/admin/golfers is support+. Pipeline (Inquiries
+  // and Onboarding, Cam 2026-12-05) reads /api/admin/outreach, course-path, course-setup and onboarding, all viewer+.
+  golfers: SUPPORT_PLUS, pipeline: VIEWER_PLUS,
   company: OWNER_ONLY, audit: OWNER_ONLY, security: OWNER_ONLY,
   // groups: parked (Cam 2026-11-18) — off the rail; /admin/groups and its API keep support+.
   // problems: off the rail (Cam 2026-11-12) — the list is Overview's Needs attention; /admin/problems redirects there.
@@ -91,6 +93,15 @@ check('every gated page is in the rail', Object.keys(GATE).every(k => items.some
 // UI-STYLE (Cam 2026-11-26, approved; replaces ADMIN-C's inline icons): one line icon per item, the dashboard's lucide set
 // and size, decorative and hidden from screen readers.
 check('rail icons are the dashboard\'s line set and hidden from screen readers (UI-STYLE)', /from 'lucide-react'/.test(rail) && rail.includes('<span aria-hidden="true" className={g.ic}>{ICONS[item.key]}</span>'));
+
+// Folding groups (Cam 2026-12-05): Money, Support and Company open and close; the current page's group opens on arrival,
+// the rest are remembered per browser with storage that may throw; a group with no page this login may open is gone.
+check('Money, Support and Company fold; Workspace does not', /label: 'Money', fold: true/.test(groups) && /label: 'Support', fold: true/.test(groups) && /label: 'Company', fold: true/.test(groups) && !/label: 'Workspace', fold/.test(groups));
+check('…the open groups are remembered per browser, every storage call guarded', /try \{\s*const saved = JSON\.parse\(window\.localStorage\.getItem\(NAV_OPEN_KEY\)/.test(rail) && /try \{ window\.localStorage\.setItem\(NAV_OPEN_KEY/.test(rail));
+check('…the group holding the current page is open on arrival', rail.includes('(holds(grp) ? shut !== grp.label : !!openGroups[grp.label])') && rail.includes('setShut(null)'));
+check('…a group with no page this login may open disappears', rail.includes('.filter(grp => grp.items.some(i => i.href))'));
+check('My profile is in the account menu at the foot, beside Sign out, not in the groups', rail.includes("{ label: 'My profile', key: 'profile', href: '/admin/profile' }") && !/href: '\/admin\/profile'/.test(groups.slice(0, groups.indexOf('const PROFILE'))) && rail.includes('aria-label="Your account"'));
+check('Pipeline is one item; Inquiries and Onboarding are not in the menu', items.some(i => i.key === 'pipeline' && i.href === '/admin/inquiries') && !items.some(i => i.href === '/admin/onboarding'));
 
 const route = readFileSync('src/app/api/admin/search/route.ts', 'utf8');
 const palette = readFileSync('src/components/admin/CommandPalette.tsx', 'utf8');

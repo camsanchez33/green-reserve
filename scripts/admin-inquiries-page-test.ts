@@ -30,7 +30,7 @@ check('Inquiries lists the courses that came to us too, and a call row opens its
 // The old board keeps its own address, and the record's Back returns to it.
 check('the old board writes /admin/inquiries/all into the address bar', read('src/app/admin/inquiries/all/page.tsx').includes("replaceState(null, '', '/admin/inquiries/all'"));
 check("the record's Back goes to the old board when it came from there", read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes("(backTab || backSearch ? '/admin/inquiries/all' : '/admin/inquiries')"));
-check('Overview "Waiting to onboard" opens Onboarding', /<Link href="\/admin\/onboarding" className=\{`\$\{g\.glass\} \$\{g\.kpi\}`\}>\s*<span className=\{g\.kpiL\}>Waiting to onboard/.test(read('src/app/admin/page.tsx')));
+check('Overview "Waiting to onboard" opens Pipeline at Setting up', /<Link href="\/admin\/inquiries\?stage=setup" className=\{`\$\{g\.glass\} \$\{g\.kpi\}`\}>\s*<span className=\{g\.kpiL\}>Waiting to onboard/.test(read('src/app/admin/page.tsx')));
 
 // Call notes are never dropped: leaving the page sends what's waiting, one save runs at a time.
 const call = read('src/app/admin/inquiries/[id]/PathWork.tsx'); // the call guide, on the course's page

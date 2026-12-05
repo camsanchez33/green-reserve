@@ -281,7 +281,7 @@ function SaidYes({ id, name, onClose, onDone }: { id: string; name: string; onCl
     <Dialog labelId="iq-sy-t" onClose={onClose} busy={p.busy}>
       <h4 id="iq-sy-t">{name} said yes</h4>
       <p>Outreach stops here. Next: create the course and send the setup link.</p>
-      {needEmail && <label className={iq.f}>Their email (Onboarding needs one)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+      {needEmail && <label className={iq.f}>Their email (the setup link goes there)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
       <Foot {...p} onClose={onClose} label="Mark said yes" ok={async () => {
         if (needEmail && !email.trim()) { p.setErr('Add their email first.'); return; }
         const r = await p.run<{ onboarding: string }>(`/api/admin/outreach/${encodeURIComponent(id)}`, 'POST', { action: 'said_yes', ...(needEmail ? { email: email.trim() } : {}) });

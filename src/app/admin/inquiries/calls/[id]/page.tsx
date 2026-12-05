@@ -24,7 +24,7 @@ function CallInner() {
   useEffect(() => { load(); }, [load]);
   return (
     <>
-      <AdminSidebar active="outreach" />
+      <AdminSidebar active="pipeline" />
       <main className={g.main} aria-busy={!r}>
         <div className={iq.col}>
           {!r && <div className={`${g.glass} ${iq.skel}`} aria-label="Loading the call" />}

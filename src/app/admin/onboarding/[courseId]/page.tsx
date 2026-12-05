@@ -25,6 +25,6 @@ export default function OnboardingCoursePage() {
     });
     return () => { off = true; };
   }, [courseId, router]);
-  if (mode === 'loading') return <><AdminSidebar active="inquiries" /><main className={g.main} aria-busy="true" /></>;
+  if (mode === 'loading') return <><AdminSidebar active="pipeline" /><main className={g.main} aria-busy="true" /></>;
   return <CoursePath key={courseId} courseId={courseId} />;
 }

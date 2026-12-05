@@ -681,14 +681,14 @@ function InquiriesListInner() {
 
   return (
     <div className="min-h-screen bg-paper flex">
-      <AdminSidebar active="outreach" />
+      <AdminSidebar active="pipeline" />
       <div className="admin-content flex-1 flex flex-col min-h-screen">
         <div className="px-10 py-8">
 
           {/* Title + pipeline summary, search + refresh */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <div>
-              <h1 className="text-[30px] leading-none font-serif font-semibold text-ink">Pipeline</h1>
+              <h1 className="text-[30px] leading-none font-serif font-semibold text-ink">All inquiries</h1>
               <p className="text-[13.5px] text-ink-soft mt-2">
                 {leadCount} lead{leadCount === 1 ? '' : 's'} · {activeCount} active · {needsYouCount} needs you · {callsThisWeek} call{callsThisWeek === 1 ? '' : 's'} this week · {liveAllTimeCount} live all-time · {closedCount} closed
               </p>

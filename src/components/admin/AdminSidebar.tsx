@@ -1,21 +1,21 @@
 'use client';
 import { SUPPORT_PLUS, MANAGER_PLUS, VIEWER_PLUS, OWNER_ONLY } from '@/lib/admin-roles';
 import Link from 'next/link';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import g from '@/app/admin/admin-glass.module.css';
 import CommandPalette from '@/components/admin/CommandPalette';
 import { useAdminSession } from '@/lib/admin-session-context';
 import type { AdminArea } from '@/lib/admin-areas';
 import {
-  LayoutGrid, MapPin, Inbox, ClipboardCheck, Calendar, Users, DollarSign, Receipt, LineChart, BarChart2,
-  MessageSquare, Megaphone, Activity, Settings, UserCheck, Target, ClipboardList, Lock, FileText, LogOut, MoreHorizontal,
+  LayoutGrid, MapPin, Inbox, Calendar, Users, DollarSign, Receipt, LineChart, BarChart2,
+  MessageSquare, Megaphone, Activity, Settings, UserCheck, Target, ClipboardList, Lock, FileText, LogOut, MoreHorizontal, ChevronRight,
 } from 'lucide-react';
 
 // UI-STYLE (Cam 2026-11-26): one monochrome line icon per menu item, the same set and size as the course dashboard's.
 const IC = 'w-4 h-4';
 const ICONS: Record<AdminNavKey, React.ReactNode> = {
-  overview: <LayoutGrid className={IC}/>, courses: <MapPin className={IC}/>, outreach: <Inbox className={IC}/>, inquiries: <ClipboardCheck className={IC}/>,
+  overview: <LayoutGrid className={IC}/>, courses: <MapPin className={IC}/>, pipeline: <Inbox className={IC}/>,
   bookings: <Calendar className={IC}/>, golfers: <Users className={IC}/>, revenue: <DollarSign className={IC}/>, expenses: <Receipt className={IC}/>,
   finance: <LineChart className={IC}/>, business: <BarChart2 className={IC}/>, support: <MessageSquare className={IC}/>, announcements: <Megaphone className={IC}/>,
   system: <Activity className={IC}/>, profile: <Settings className={IC}/>, employees: <UserCheck className={IC}/>, goals: <Target className={IC}/>,
@@ -27,6 +27,8 @@ const ICONS: Record<AdminNavKey, React.ReactNode> = {
 // route's loading outline (app/admin/loading.tsx) it mounts twice per tap. One read is shared for a short while; the
 // badges are hints, and every page still loads its own data.
 const BADGES_KEEP_MS = 20_000;
+// Which menu groups are open, per browser (Cam 2026-12-05).
+const NAV_OPEN_KEY = 'gr-admin-nav-open';
 type Badges = { pendingInquiries?: number; unansweredChats?: number; openProblems?: number } | null;
 let badgesRead: { at: number; p: Promise<Badges> } | null = null;
 function readBadges(): Promise<Badges> {
@@ -40,7 +42,9 @@ function readBadges(): Promise<Badges> {
   return entry.p;
 }
 
-export type AdminNavKey = 'overview' | 'bookings' | 'problems' | 'goals' | 'inquiries' | 'outreach' | 'courses' | 'groups' | 'employees' | 'announcements' | 'messages' | 'profile' | 'revenue' | 'expenses' | 'finance' | 'support' | 'business' | 'golfers' | 'system' | 'company' | 'audit' | 'security';
+// Pipeline (Cam 2026-12-05): Inquiries and Onboarding are one list, /admin/inquiries; every inquiry, call and onboarding
+// page lights 'pipeline' (the old 'outreach' and 'inquiries' keys are gone).
+export type AdminNavKey = 'overview' | 'bookings' | 'problems' | 'goals' | 'pipeline' | 'courses' | 'groups' | 'employees' | 'announcements' | 'messages' | 'profile' | 'revenue' | 'expenses' | 'finance' | 'support' | 'business' | 'golfers' | 'system' | 'company' | 'audit' | 'security';
 
 export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 }: {
   active: AdminNavKey;
@@ -114,48 +118,48 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
     }
   }
 
-  // ADMIN-REDO (Cam 2026-11-11, ADMIN_REDO_SPEC.md "Navigation"): Workspace ·
-  // Financials · Management. Pages that don't exist yet show as "Soon" — never a
-  // dead link. Every page that existed keeps a door (Goals, Team, Audit,
-  // Security, Systems and Company docs sit under Settings). `minRole` + `area`
-  // mirror each page's API gate (MP-2c, AW-11); the routes are the control.
+  // ADMIN-REDO (Cam 2026-11-11, ADMIN_REDO_SPEC.md "Navigation"), tightened (Cam 2026-12-05, "full cleanup", then
+  // "keep every page as its own page"): Workspace stays open; Money, Support and Company are groups whose label
+  // opens and closes them, so the menu is no longer a long scroll. Every page keeps its own link. My profile moved to
+  // the account menu at the foot. `minRole` + `area` mirror each page's API gate (MP-2c, AW-11); the routes are the control.
   type NavItem = { key: AdminNavKey | null; label: string; href?: string; minRole?: string[]; sub?: boolean; area?: AdminArea };
-  type NavGroup = { label: string; items: NavItem[] };
+  type NavGroup = { label: string; items: NavItem[]; fold?: true; icon?: React.ReactNode };
 
   const allGroups: NavGroup[] = [
     { label: 'Workspace', items: [
       { key: 'overview', label: 'Overview', href: '/admin' },
-      { key: 'courses', label: 'Golf courses', href: '/admin/courses', minRole: VIEWER_PLUS, area: 'courses' },
-      // Course groups is parked (Cam 2026-11-18): /admin/groups still works; back when a real county signs.
-      // Inquiries (Cam approved the mockup 2026-11-17): internal outreach, Target to Said yes, before Onboarding.
-      { key: 'outreach', label: 'Inquiries', href: '/admin/inquiries', minRole: VIEWER_PLUS, area: 'pipeline' },
-      { key: 'inquiries', label: 'Onboarding', href: '/admin/onboarding', minRole: VIEWER_PLUS, area: 'pipeline' },
+      // Pipeline (Cam 2026-12-05): one list from first contact to ready to go live — Inquiries and Onboarding merged.
+      // /admin/onboarding keeps working (out of the menu, it lights Pipeline). Course groups is parked (Cam 2026-11-18).
+      { key: 'pipeline', label: 'Pipeline', href: '/admin/inquiries', minRole: VIEWER_PLUS, area: 'pipeline' },
+      { key: 'courses', label: 'Courses', href: '/admin/courses', minRole: VIEWER_PLUS, area: 'courses' },
       { key: 'bookings', label: 'Bookings', href: '/admin/bookings', minRole: SUPPORT_PLUS, area: 'money' },
       // Golfers (Cam approved the mockup 2026-11-17; was dropped 2026-11-12): every golfer, their bookings, resends only.
       { key: 'golfers', label: 'Golfers', href: '/admin/golfers', minRole: SUPPORT_PLUS, area: 'golfers' },
     ] },
-    { label: 'Financials', items: [
+    { label: 'Money', fold: true, icon: <DollarSign className={IC}/>, items: [
       // Revenue (Cam 2026-11-12, approved): no badge — failed charges and golfer disputes are the course's, not this page's.
       { key: 'revenue', label: 'Revenue', href: '/admin/revenue', minRole: SUPPORT_PLUS, area: 'money' },
       { key: 'expenses', label: 'Expenses', href: '/admin/expenses', minRole: OWNER_ONLY },
       { key: 'finance', label: 'Financial analytics', href: '/admin/finance', minRole: OWNER_ONLY },
-    ] },
-    { label: 'Management', items: [
       { key: 'business', label: 'Business analytics', href: '/admin/business', minRole: MANAGER_PLUS, area: 'courses' },
+    ] },
+    { label: 'Support', fold: true, icon: <MessageSquare className={IC}/>, items: [
       // Course support (Cam 2026-11-12, ADMIN_REDO_SPEC "Admin Course support"): every course's support chats. It replaces
       // Messages; the hourly check's problems moved to Overview's Needs attention (/admin/problems redirects there).
       { key: 'support', label: 'Course support', href: '/admin/support', minRole: SUPPORT_PLUS, area: 'messages' },
-      { key: 'announcements', label: 'Announcements', href: '/admin/announcements', minRole: SUPPORT_PLUS, sub: true, area: 'messages' },
+      { key: 'announcements', label: 'Announcements', href: '/admin/announcements', minRole: SUPPORT_PLUS, area: 'messages' },
+    ] },
+    { label: 'Company', fold: true, icon: <UserCheck className={IC}/>, items: [
       { key: 'system', label: 'Platform activity', href: '/admin/system', minRole: MANAGER_PLUS, area: 'company' },
-      // My profile is open to every login, so it sits outside the gate tables' pattern (admin-nav-test).
-      { label: 'Settings', key: 'profile', href: '/admin/profile' },
-      { key: 'employees', label: 'Team', href: '/admin/employees', minRole: MANAGER_PLUS, sub: true, area: 'company' },
-      { key: 'goals', label: 'Goals', href: '/admin/goals', minRole: SUPPORT_PLUS, sub: true, area: 'company' },
-      { key: 'audit', label: 'Audit', href: '/admin/audit', minRole: OWNER_ONLY, sub: true },
-      { key: 'security', label: 'Security', href: '/admin/security', minRole: OWNER_ONLY, sub: true },
-      { key: 'company', label: 'Company docs', href: '/admin/company-documents', minRole: OWNER_ONLY, sub: true },
+      { key: 'employees', label: 'Team', href: '/admin/employees', minRole: MANAGER_PLUS, area: 'company' },
+      { key: 'goals', label: 'Goals', href: '/admin/goals', minRole: SUPPORT_PLUS, area: 'company' },
+      { key: 'audit', label: 'Audit', href: '/admin/audit', minRole: OWNER_ONLY },
+      { key: 'security', label: 'Security', href: '/admin/security', minRole: OWNER_ONLY },
+      { key: 'company', label: 'Company docs', href: '/admin/company-documents', minRole: OWNER_ONLY },
     ] },
   ];
+  // My profile is open to every login, so it sits outside the gate tables' pattern (admin-nav-test): the account menu.
+  const PROFILE: NavItem = { label: 'My profile', key: 'profile', href: '/admin/profile' };
 
   // AW-11: the role says how much; the person's areas say where. Both must allow it (the routes check both too).
   const canSee = (minRole?: string[], area?: AdminArea) => (!minRole || minRole.includes(role)) && (!area || areas.includes(area));
@@ -167,14 +171,50 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
   ) : undefined;
   const badges: Partial<Record<AdminNavKey, React.ReactNode>> = {
     problems: count(problems, true, `${problems} open problem${problems === 1 ? '' : 's'}`),
-    inquiries: count(pending, false, `${pending} new inquir${pending === 1 ? 'y' : 'ies'}`),
+    pipeline: count(pending, false, `${pending} new inquir${pending === 1 ? 'y' : 'ies'}`),
     support: count(unanswered, false, `${unanswered} not answered`),
   };
+  // A closed group shows the sum of its pages' counts on its label (Support: chats not answered).
+  const groupCount = (grp: NavGroup) => {
+    const n = grp.items.reduce((sum, i) => sum + (i.key === 'support' ? unanswered : i.key === 'pipeline' ? pending : 0), 0);
+    return count(n, false, `${n} waiting in ${grp.label}`);
+  };
+
+  // Open groups, remembered per browser. Read after mount (the server has no storage), so the first paint matches it.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(NAV_OPEN_KEY) || '{}');
+      if (saved && typeof saved === 'object') setOpenGroups(saved as Record<string, boolean>);
+    } catch { /* private window or blocked storage: every group starts closed */ }
+  }, []);
+  // The group holding the current page is always open on arrival; closing it lasts until the page changes (`shut`).
+  // Every other group opens or closes as the person left it.
+  const [shut, setShut] = useState<string | null>(null);
+  const holds = (grp: NavGroup) => grp.items.some(i => i.key === active);
+  const isOpen = (grp: NavGroup) => !grp.fold || (holds(grp) ? shut !== grp.label : !!openGroups[grp.label]);
+  const toggle = (grp: NavGroup) => {
+    if (holds(grp)) { setShut(cur => (cur === grp.label ? null : grp.label)); return; }
+    setOpenGroups(cur => {
+      const next = { ...cur, [grp.label]: !cur[grp.label] };
+      try { window.localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(next)); } catch { /* not remembered; still toggles */ }
+      return next;
+    });
+  };
+  const [acctOpen, setAcctOpen] = useState(false);
+  const acctRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!acctOpen) return;
+    const away = (e: MouseEvent) => { if (!acctRef.current?.contains(e.target as Node)) setAcctOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAcctOpen(false); };
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [acctOpen]);
 
   // Phone: the rail slides in from the Menu button and closes on navigation.
   const [railOpen, setRailOpen] = useState(false);
   const pathname = usePathname();
-  useEffect(() => { setRailOpen(false); setTapped(null); }, [pathname]);
+  useEffect(() => { setRailOpen(false); setTapped(null); setShut(null); setAcctOpen(false); }, [pathname]);
   useEffect(() => { if (!tapped) return; const t = setTimeout(() => setTapped(null), 10_000); return () => clearTimeout(t); }, [tapped]);
 
 
@@ -193,29 +233,54 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
       </Link>
 
       <nav aria-label="Admin" className={g.nav}>
-        {groups.map(grp => (
-          <div key={grp.label} className={g.grp}>
-            <div className={g.grpLabel}>{grp.label}</div>
-            {grp.items.map(item => item.href && item.key ? (
-              // MP-8a: a real link — middle-click opens a tab and the nav works before hydration.
-              <Link key={item.key} href={item.href} aria-current={active === item.key ? 'page' : undefined} onClick={tap(item.key)}
-                className={`${g.item} ${item.sub ? g.sub : ''} ${active === item.key ? g.on : ''}`}>
-                <span aria-hidden="true" className={g.ic}>{ICONS[item.key]}</span><span className={g.lbl}>{item.label}</span>{badges[item.key]}
-              </Link>
-            ) : (
-              <span key={item.label} className={g.soon} title="This page isn't built yet">{item.label}<em>Soon</em></span>
-            ))}
-          </div>
-        ))}
+        {groups.map(grp => {
+          const open = isOpen(grp);
+          const id = `admin-nav-${grp.label.toLowerCase()}`;
+          return (
+            <div key={grp.label} className={`${g.grp} ${grp.fold ? g.grpFold : ''}`}>
+              {grp.fold ? (
+                <button type="button" className={`${g.item} ${g.fold} ${!open && holds(grp) ? g.on : ''}`} aria-expanded={open} aria-controls={id} onClick={() => toggle(grp)}>
+                  <span aria-hidden="true" className={g.ic}>{grp.icon}</span><span className={g.lbl}>{grp.label}</span>
+                  {!open && groupCount(grp)}
+                  <span aria-hidden="true" className={`${g.chev} ${open ? g.chevOpen : ''}`}><ChevronRight className={IC}/></span>
+                </button>
+              ) : <div className={g.grpLabel}>{grp.label}</div>}
+              {open && (
+                <div id={id} className={g.grp}>
+                  {grp.items.map(item => item.href && item.key ? (
+                    // MP-8a: a real link — middle-click opens a tab and the nav works before hydration.
+                    <Link key={item.key} href={item.href} aria-current={active === item.key ? 'page' : undefined} onClick={tap(item.key)}
+                      className={`${g.item} ${grp.fold ? g.sub : ''} ${active === item.key ? g.on : ''}`}>
+                      <span aria-hidden="true" className={g.ic}>{ICONS[item.key]}</span><span className={g.lbl}>{item.label}</span>{badges[item.key]}
+                    </Link>
+                  ) : (
+                    <span key={item.label} className={g.soon} title="This page isn't built yet">{item.label}<em>Soon</em></span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </nav>
 
-      <div className={g.foot}>
-        <div className={g.who}>{name || 'Signed in'} · {role}</div>
-        <div className={g.footRow}>
-          <button type="button" onClick={signOut} disabled={signingOut} className={`${g.btn} ${g.btnIc}`}>
-            <span aria-hidden="true" className={g.ic}><LogOut className={IC}/></span>{signingOut ? 'Signing out…' : 'Sign out'}
-          </button>
-        </div>
+      {/* The account menu (Cam 2026-12-05): who is signed in opens My profile and Sign out. */}
+      <div className={g.foot} ref={acctRef}>
+        {acctOpen && (
+          <div className={g.acctMenu} role="group" aria-label="Your account">
+            {PROFILE.href && PROFILE.key && (
+              <Link href={PROFILE.href} aria-current={active === PROFILE.key ? 'page' : undefined} onClick={tap(PROFILE.key)} className={`${g.item} ${active === PROFILE.key ? g.on : ''}`}>
+                <span aria-hidden="true" className={g.ic}>{ICONS[PROFILE.key]}</span><span className={g.lbl}>{PROFILE.label}</span>
+              </Link>
+            )}
+            <button type="button" onClick={signOut} disabled={signingOut} className={`${g.item} ${g.acctBtn}`}>
+              <span aria-hidden="true" className={g.ic}><LogOut className={IC}/></span><span className={g.lbl}>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+            </button>
+          </div>
+        )}
+        <button type="button" className={`${g.item} ${g.acct} ${active === 'profile' && !acctOpen ? g.on : ''}`} aria-expanded={acctOpen} aria-haspopup="true" onClick={() => setAcctOpen(o => !o)}>
+          <span className={g.lbl}><span className={g.acctName}>{name || 'Signed in'}</span><span className={g.who}>{role}</span></span>
+          <span aria-hidden="true" className={`${g.chev} ${acctOpen ? g.chevUp : ''}`}><ChevronRight className={IC}/></span>
+        </button>
         {signOutError && (
           <p role="alert" className={g.err}>Sign-out failed — you are still signed in. Check your connection and try again.</p>
         )}

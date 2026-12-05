@@ -55,7 +55,7 @@ export const D = {
   revokeBody: (who: string) => `${who} won’t be able to open setup until you send a new link. Nothing they’ve saved is lost.`,
   revoked: (who: string, n: number) => (n > 0 ? `Link turned off. ${who} can’t use it now.` : 'That link had already stopped working.'),
   createLead: 'For a course that came to you directly, with no inquiry.',
-  createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows in Onboarding.'],
+  createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows on Pipeline, under Setting up.'],
   // Change email (Cam 2026-12-05; POST course-setup change_owner_email)
   emailTitle: (who: string) => `Change ${who}’s email`,
   emailFresh: (who: string) => `${who} hasn’t set a password yet. Their setup links to the old address stop working when you save.`,

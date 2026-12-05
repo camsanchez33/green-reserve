@@ -92,6 +92,23 @@
 .foot { border-top: 1px solid var(--g-line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .who { font-size: 12.5px; color: var(--g-muted); padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .footRow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* Folding menu groups and the account menu (Cam 2026-12-05): a group label is a row like the items, with a chevron
+   that turns when open; its pages sit indented under it. The account row at the foot opens My profile and Sign out. */
+button.item { font: inherit; border: 0; background: transparent; width: 100%; text-align: left; cursor: pointer; }
+button.item.on { background: var(--g-active); }
+.fold { color: var(--g-ink-soft); }
+.grpFold + .grpFold { margin-top: -16px; }
+.fold + .grp { padding-left: 14px; }
+.chev { display: flex; flex: none; color: var(--g-muted); transition: transform var(--t-tap) var(--ease); }
+.chevOpen { transform: rotate(90deg); }
+.chevUp { transform: rotate(-90deg); }
+.acct { min-height: 44px; }
+.acct .lbl { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.acct .who { padding: 0; }
+.acctName { font-size: 13.5px; color: var(--g-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acctMenu { display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--g-line); }
+.acctBtn:disabled { opacity: .6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 .btn {
   font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--g-ink-soft); padding: 6px 10px; border-radius: 8px;
   cursor: pointer; text-decoration: none; transition: background-color var(--t-tap) var(--ease), color var(--t-tap) var(--ease);
