@@ -80,6 +80,18 @@ fn path_matches(path: &str, prefix: &str) -> bool {
     path == prefix || (path.starts_with(prefix) && path.as_bytes().get(prefix.len()) == Some(&b'/'))
 }
 
+/// A blob: address whose origin is the site's own (https, greenreserve.app or www, default port).
+fn is_site_origin(url: &Url) -> bool {
+    match url.origin() {
+        url::Origin::Tuple(scheme, url::Host::Domain(host), port) => {
+            scheme == "https"
+                && port == 443
+                && (host == SITE_HOST || host == "www.greenreserve.app")
+        }
+        _ => false,
+    }
+}
+
 fn is_site(url: &Url) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
@@ -115,8 +127,24 @@ pub fn main_frame(area: Area, url: &Url) -> Decision {
         return Decision::InApp;
     }
     match url.scheme() {
-        // about:blank and blob: are produced by the page itself (a window.open('') tab, file exports).
-        "about" | "blob" => return Decision::InApp,
+        // about:blank is a window.open('') tab before the page fills it in. Any other about: page is
+        // never the window's page.
+        "about" => {
+            return if url.path() == "blank" {
+                Decision::InApp
+            } else {
+                Decision::Block
+            }
+        }
+        // blob: only from the site's own origin (a file export); a blob made by any other origin is not
+        // shown. (Neither ever becomes the page a window returns to: guard.rs.)
+        "blob" => {
+            return if is_site_origin(url) {
+                Decision::InApp
+            } else {
+                Decision::Block
+            }
+        }
         "mailto" | "tel" | "sms" => return Decision::Browser,
         "http" | "https" => {}
         _ => return Decision::Block,
@@ -146,14 +174,16 @@ pub fn main_frame(area: Area, url: &Url) -> Decision {
 /// pages always pass here and the allowlist is applied to the main frame when its page starts
 /// loading (`main_frame`, from the page-load hook in lib.rs).
 pub fn navigation_hook(area: Area, url: &Url, hook_sees_frames: bool) -> Decision {
-    if hook_sees_frames && matches!(url.scheme(), "http" | "https") {
+    // Frames also load about:srcdoc (the email previews), about:blank and blob: documents; as the
+    // window's own page they are still checked by main_frame at page load.
+    if hook_sees_frames && matches!(url.scheme(), "http" | "https" | "about" | "blob") {
         return Decision::InApp;
     }
     main_frame(area, url)
 }
 
 /// A request for a new window (target="_blank", window.open). `opener` is the page the asking window
-/// is showing (the last page it finished loading). This app's own pages open in another app window with
+/// is on (the last page it started or finished loading). This app's own pages open in another app window with
 /// the same sign-in. A blank window (window.open('') that the page fills in a moment later) does too,
 /// but only when the opener is one of this app's own greenreserve.app pages: no other page gets an
 /// app window to script. Those windows follow `main_frame` from their first real page on (guard.rs).
@@ -384,6 +414,25 @@ mod tests {
         assert_eq!(nav(Dashboard, "tauri://localhost:1/index.html"), Block);
         assert_eq!(nav(Dashboard, "about:blank"), InApp);
         assert_eq!(nav(Dashboard, "blob:https://greenreserve.app/0b1c"), InApp);
+        assert_eq!(nav(Admin, "blob:https://www.greenreserve.app/0b1c"), InApp);
+        // blob: from anywhere else, or the site on another port or over http: not shown.
+        assert_eq!(nav(Dashboard, "blob:https://example.com/0b1c"), Block);
+        assert_eq!(
+            nav(Dashboard, "blob:https://greenreserve.app:8443/0b1c"),
+            Block
+        );
+        assert_eq!(nav(Dashboard, "blob:http://greenreserve.app/0b1c"), Block);
+        assert_eq!(
+            nav(Dashboard, "blob:https://greenreserve.app.evil.com/0b1c"),
+            Block
+        );
+        assert_eq!(nav(Dashboard, "blob:null/0b1c"), Block);
+        // Only about:blank among about: pages.
+        assert_eq!(nav(Dashboard, "about:srcdoc"), Block);
+        assert_eq!(nav(Dashboard, "about:config"), Block);
+        // ...but frames may load them where the hook sees frames (the email preview is about:srcdoc).
+        assert_eq!(navigation_hook(Dashboard, &u("about:srcdoc"), true), InApp);
+        assert_eq!(navigation_hook(Dashboard, &u("about:srcdoc"), false), Block);
         assert_eq!(nav(Dashboard, "file:///etc/passwd"), Block);
         assert_eq!(nav(Dashboard, "javascript:alert(1)"), Block);
         assert_eq!(win(Dashboard, "file:///etc/passwd"), Block);
