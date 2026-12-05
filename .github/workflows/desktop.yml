@@ -44,14 +44,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
-          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAS_UPDATER_KEYS: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN != '' }}
         run: |
           if [ "$EVENT" = "push" ]; then v="${REF_NAME#desktop-v}"; else v="$INPUT_VERSION"; fi
           if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::The version must look like 1.2.3 (got '$v')."; exit 1
           fi
-          if [ "$HAS_UPDATER_KEY" != "true" ]; then
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing. Every build is signed for the in-app updater; see docs/DESKTOP.md."
+          if [ "$HAS_UPDATER_KEYS" != "true" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY_DASHBOARD or TAURI_SIGNING_PRIVATE_KEY_ADMIN is missing. Each app's update bundles are signed with its own updater key; see docs/DESKTOP.md."
             exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
@@ -179,8 +179,8 @@ jobs:
 
       - name: Build
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_DASHBOARD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.app == 'admin' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN || secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD }}
         run: |
           args=(--config "src-tauri/tauri.$APP.conf.json" --config "$RUNNER_TEMP/release.conf.json")
           if [ -n "${SIGN_CONF:-}" ]; then args+=(--config "$SIGN_CONF"); fi

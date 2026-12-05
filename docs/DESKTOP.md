@@ -94,8 +94,9 @@ GitHub Release of camsanchez33/green-reserve:
 - dashboard: `https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-dashboard.json`
 - admin: `https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-admin.json`
 
-When one is found it downloads in the background, checks the signature against the public key in
-`desktop/src-tauri/tauri.conf.json` (an update signed with any other key is refused), then asks "A new version of
+When one is found it downloads in the background, checks the bundle's signature against that app's own public key
+(`desktop/src-tauri/tauri.dashboard.conf.json` or `tauri.admin.conf.json`; each app has its own updater key pair,
+so an update signed with any other key, the other app's included, is refused), then asks "A new version of
 GreenReserve (x.y.z) is ready. Restart now to use it?" Restart now installs and reopens (on Windows the installer
 runs in passive mode, no admin rights: the apps install per user); Later asks again at the next launch or check.
 
@@ -128,12 +129,15 @@ Required (the workflow stops without it):
 
 | Secret | Value |
 |--------|-------|
-| `TAURI_SIGNING_PRIVATE_KEY` | The whole content of the updater private key file Build handed over (one line of text). |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The content of the matching `.password` file. |
+| `TAURI_SIGNING_PRIVATE_KEY_DASHBOARD` | The whole content of `greenreserve-dashboard-updater.key` (one line of text). |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD_DASHBOARD` | The content of `greenreserve-dashboard-updater.key.password`. |
+| `TAURI_SIGNING_PRIVATE_KEY_ADMIN` | The whole content of `greenreserve-admin-updater.key`. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD_ADMIN` | The content of `greenreserve-admin-updater.key.password`. |
 
-Keep a copy of both somewhere safe (a password manager). If the private key is lost, installed apps can never be
-updated again and everyone has to reinstall; if it leaks, someone could sign an update, so generate a new pair, put
-the new public key in `tauri.conf.json` and ship it before the old key is retired. Never commit either.
+Keep a copy of all four somewhere safe (a password manager). If an app's private key is lost, that app can never be
+updated again and everyone has to reinstall it; if one leaks, someone could sign an update for that app, so generate
+a new pair (`npx tauri signer generate` in `desktop/`), put the new public key in that app's
+`tauri.<app>.conf.json` and ship it before the old key is retired. Never commit any of them.
 
 Optional, Windows code signing (one of the two):
 
@@ -174,9 +178,9 @@ distribute Mac builds to courses until they are signed and notarized.
 
 - `desktop/src-tauri/src/lib.rs`: the window, launch, downloads, single instance, window memory, updater.
 - `desktop/src-tauri/src/rules.rs`: which addresses stay in each app (tests in the same file).
-- `desktop/src-tauri/tauri.conf.json`: shared config (updater public key, bundle, launch-page CSP; the page gets no
-  app IPC). `tauri.dashboard.conf.json` and `tauri.admin.conf.json`: name, identifier and update feed per app,
-  merged over it with `--config`.
+- `desktop/src-tauri/tauri.conf.json`: shared config (bundle, launch-page CSP; the page gets no app IPC).
+  `tauri.dashboard.conf.json` and `tauri.admin.conf.json`: name, identifier, update feed and updater public key per
+  app, merged over it with `--config`.
 - `desktop/web/`: the bundled launch and offline page.
 - `desktop/scripts/release.mjs`: renames the build outputs (no spaces) and writes the update manifests;
   `release-test.mjs` checks it and the configs.

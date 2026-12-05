@@ -59,7 +59,10 @@ t('the two configs are two apps with their own update feeds', () => {
   assert.equal(admin.productName, 'GreenReserve Admin');
   assert.deepEqual(dash.plugins.updater.endpoints, ['https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-dashboard.json']);
   assert.deepEqual(admin.plugins.updater.endpoints, ['https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-admin.json']);
-  assert.ok(base.plugins.updater.pubkey.length > 100, 'the updater public key is in the base config');
+  // One updater key pair per app: a leaked admin key can't sign a dashboard update, or the other way round.
+  assert.equal(base.plugins.updater.pubkey, undefined, 'no shared updater key in the base config');
+  assert.ok(dash.plugins.updater.pubkey.length > 100 && admin.plugins.updater.pubkey.length > 100, 'each app has its public key');
+  assert.notEqual(dash.plugins.updater.pubkey, admin.plugins.updater.pubkey, 'the two apps have different updater keys');
   assert.ok(!JSON.stringify([base, dash, admin]).includes('PRIVATE'), 'no private key in a config');
   assert.equal(base.bundle.createUpdaterArtifacts, true);
   assert.deepEqual(base.app.windows, [], 'the window is built in src-tauri/src/lib.rs, with its navigation rules');

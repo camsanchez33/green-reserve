@@ -9,7 +9,8 @@
     "updater": {
       "endpoints": [
         "https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-dashboard.json"
-      ]
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGOEU3QkRDRDE5ODM4NDMKUldSRE9KalIzSHVPWC95bkhNanFhdWFhL1ZEVHVWeW4rNHBIbVhNU3ZXYU4zRFEvVlFEU0pFTTIK"
     }
   },
   "mainBinaryName": "greenreserve"
