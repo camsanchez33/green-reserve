@@ -6,7 +6,12 @@ name: Desktop apps
 # installing. Nothing reaches an installed app until Cam publishes the draft. Code signing of the installers is used
 # when its secrets exist; without them the build is unsigned and the job summary says so.
 #
-# Start it by pushing a tag desktop-v1.2.3, or from the Actions tab (Run workflow, version 1.2.3).
+# Windows first (Build 2026-12-05): Mac builds are held until the Mac app has been checked on a real Mac. So a run
+# builds Windows only unless asked for both:
+#   tag desktop-v1.2.3        Windows only        tag desktop-v1.2.3-all   Windows and Mac
+#   Run workflow: version 1.2.3, platforms "windows" (default) or "all"
+# The release is drafted at the tag that started it (desktop-v1.2.3 or desktop-v1.2.3-all; from Run workflow,
+# desktop-v1.2.3).
 #
 # The build jobs use signing secrets, so they run in the protected environment "desktop-release" (Cam is its
 # required reviewer: each run waits for his approval) and restore no caches. Each secret is given only to the step
@@ -21,6 +26,12 @@ on:
         description: "Version, like 1.2.3 (drafts the release desktop-v1.2.3)"
         required: true
         type: string
+      platforms:
+        description: "windows (Windows first; Mac held until checked on a real Mac) or all (Windows and Mac)"
+        required: true
+        default: windows
+        type: choice
+        options: [windows, all]
 
 permissions: {}
 
@@ -43,6 +54,8 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
+      platforms: ${{ steps.v.outputs.platforms }}
+      os: ${{ steps.v.outputs.os }}
     steps:
       - name: Work out the version
         id: v
@@ -50,13 +63,27 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
         run: |
-          if [ "$EVENT" = "push" ]; then v="${REF_NAME#desktop-v}"; else v="$INPUT_VERSION"; fi
-          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::The version must look like 1.2.3 (got '$v')."; exit 1
+          if [ "$EVENT" = "push" ]; then
+            # desktop-v1.2.3 builds Windows only; desktop-v1.2.3-all builds Windows and Mac.
+            v="${REF_NAME#desktop-v}"; tag="$REF_NAME"; platforms=windows
+            case "$v" in *-all) v="${v%-all}"; platforms=all ;; esac
+          else
+            v="$INPUT_VERSION"; tag="desktop-v$v"; platforms="${INPUT_PLATFORMS:-windows}"
           fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=desktop-v$v" >> "$GITHUB_OUTPUT"
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The version must look like 1.2.3 (got '$v'; tags are desktop-v1.2.3 or desktop-v1.2.3-all)."; exit 1
+          fi
+          case "$platforms" in
+            windows) os='["windows-2025"]' ;;
+            all) os='["windows-2025","macos-15"]' ;;
+            *) echo "::error::platforms must be windows or all (got '$platforms')."; exit 1 ;;
+          esac
+          {
+            echo "version=$v"; echo "tag=$tag"; echo "platforms=$platforms"; echo "os=$os"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $platforms for $tag" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: ${{ matrix.app }} on ${{ matrix.os }}
@@ -69,7 +96,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        # windows-2025 always; macos-15 only when platforms is "all" (prepare).
+        os: ${{ fromJSON(needs.prepare.outputs.os) }}
         app: [dashboard, admin]
     defaults:
       run:
@@ -231,6 +259,7 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
+      PLATFORMS: ${{ needs.prepare.outputs.platforms }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -251,14 +280,16 @@ jobs:
       - name: Update manifests
         run: |
           for app in dashboard admin; do
-            node desktop/scripts/release.mjs manifest --app "$app" --version "$VERSION" --tag "$TAG" --dir "$RUNNER_TEMP/release" --repo "$GH_REPO"
+            node desktop/scripts/release.mjs manifest --app "$app" --version "$VERSION" --tag "$TAG" --dir "$RUNNER_TEMP/release" --repo "$GH_REPO" --platforms "$PLATFORMS"
           done
           ls -la "$RUNNER_TEMP/release"
 
       - name: Draft the GitHub Release
         run: |
           cd "$RUNNER_TEMP/release"
-          notes="GreenReserve desktop apps $VERSION. Windows: GreenReserve_${VERSION}_x64-setup.exe (course dashboard), GreenReserve-Admin_${VERSION}_x64-setup.exe (admin). Mac: the matching _universal.dmg files. Installed apps update themselves once this release is published."
+          notes="GreenReserve desktop apps $VERSION. Windows: GreenReserve_${VERSION}_x64-setup.exe (course dashboard), GreenReserve-Admin_${VERSION}_x64-setup.exe (admin)."
+          if [ "$PLATFORMS" = "all" ]; then notes="$notes Mac: the matching _universal.dmg files."; else notes="$notes Windows only (no Mac build in this release)."; fi
+          notes="$notes Installed apps update themselves once this release is published."
           if draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2> /dev/null); then
             # A re-run may refresh a draft. A published release is never changed: installed apps may
             # already have taken it.

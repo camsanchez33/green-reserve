@@ -44,8 +44,23 @@ t('manifest points every platform at the tagged release', () => {
   assert.equal(m.platforms['windows-x86_64'].signature, 'SIG(GreenReserve-Admin_1.0.0_x64-setup.exe.sig)');
   assert.equal(m.platforms['darwin-x86_64'].url, m.platforms['darwin-aarch64'].url);
   assert.match(m.platforms['darwin-aarch64'].url, /GreenReserve-Admin_1\.0\.0_universal\.app\.tar\.gz$/);
-  assert.throws(() => manifest({ app: 'admin', version: '1.0.0', tag: 'desktop-v1.0.0', files: files.slice(0, 2), readSig: () => 'x' }), /both the Windows and the Mac/);
+  // --platforms all (the default): the Mac bundle may not go missing.
+  assert.throws(() => manifest({ app: 'admin', version: '1.0.0', tag: 'desktop-v1.0.0', files: files.slice(0, 2), readSig: () => 'x' }), /Mac update bundle too/);
+  assert.throws(() => manifest({ app: 'admin', version: '1.0.0', tag: 'desktop-v1.0.0', files, platforms: 'linux', readSig: () => 'x' }), /--platforms/);
   assert.throws(() => manifest({ app: 'admin', version: 'v1.0', tag: 'desktop-v1.0', files, readSig: () => 'x' }), /1\.2\.3/);
+});
+
+t('a Windows-only release lists only the Windows keys, and never nothing', () => {
+  const win = ['GreenReserve_1.1.0_x64-setup.exe', 'GreenReserve_1.1.0_x64-setup.exe.sig'];
+  const m = manifest({ app: 'dashboard', version: '1.1.0', tag: 'desktop-v1.1.0', files: win, platforms: 'windows', readSig: n => `SIG(${n})` });
+  assert.deepEqual(Object.keys(m.platforms).sort(), ['windows-x86_64', 'windows-x86_64-nsis']);
+  assert.equal(m.platforms['windows-x86_64'].url, 'https://github.com/camsanchez33/green-reserve/releases/download/desktop-v1.1.0/GreenReserve_1.1.0_x64-setup.exe');
+  // Mac bundles present by accident are left out of a Windows-only manifest.
+  const both = [...win, 'GreenReserve_1.1.0_universal.app.tar.gz', 'GreenReserve_1.1.0_universal.app.tar.gz.sig'];
+  assert.ok(!Object.keys(manifest({ app: 'dashboard', version: '1.1.0', tag: 't', files: both, platforms: 'windows', readSig: () => 'x' }).platforms).some(k => k.startsWith('darwin')));
+  // Empty, or Mac without Windows: refused.
+  assert.throws(() => manifest({ app: 'dashboard', version: '1.1.0', tag: 't', files: [], platforms: 'windows', readSig: () => 'x' }), /Windows update bundle/);
+  assert.throws(() => manifest({ app: 'dashboard', version: '1.1.0', tag: 't', files: both.slice(2), platforms: 'all', readSig: () => 'x' }), /Windows update bundle/);
 });
 
 t('the two configs are two apps with their own update feeds', () => {

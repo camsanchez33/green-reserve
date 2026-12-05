@@ -7,7 +7,8 @@
 //       macOS:   GreenReserve_1.2.3_universal.dmg, GreenReserve_1.2.3_universal.app.tar.gz (+ .sig)
 //     ("GreenReserve-Admin_..." for the admin app).
 //
-//   node scripts/release.mjs manifest --app dashboard|admin --version 1.2.3 --tag desktop-v1.2.3 --dir <dir> [--repo owner/name]
+//   node scripts/release.mjs manifest --app dashboard|admin --version 1.2.3 --tag desktop-v1.2.3 --dir <dir>
+//                                     [--repo owner/name] [--platforms windows|all (default all)]
 //     Writes <dir>/latest-<app>.json, the update manifest the installed app reads from
 //     https://github.com/<repo>/releases/latest/download/latest-<app>.json (src-tauri/tauri.<app>.conf.json).
 //     The manifest itself is plain JSON, not signed. Each platform's "signature" is the content of the .sig file
@@ -88,7 +89,12 @@ export function collect({ app, version, out, target }) {
   return copied.sort();
 }
 
-export function manifest({ app, version, tag, files, readSig, repo = DEFAULT_REPO, notes, pubDate = new Date().toISOString() }) {
+/** Which platforms a release carries: "windows" (Windows first, Build 2026-12-05: Mac is held until it has been
+ *  checked on a real Mac) or "all". */
+export const PLATFORM_SETS = ['windows', 'all'];
+
+export function manifest({ app, version, tag, files, readSig, repo = DEFAULT_REPO, notes, pubDate = new Date().toISOString(), platforms: set = 'all' }) {
+  if (!PLATFORM_SETS.includes(set)) throw new Error(`--platforms must be one of ${PLATFORM_SETS.join(', ')}`);
   const a = appFor(app);
   checkVersion(version);
   if (!tag) throw new Error('--tag is required');
@@ -108,8 +114,14 @@ export function manifest({ app, version, tag, files, readSig, repo = DEFAULT_REP
     platforms['darwin-aarch64-app'] = platforms['darwin-aarch64'];
     platforms['darwin-x86_64-app'] = platforms['darwin-aarch64'];
   }
-  if (!platforms['windows-x86_64'] || !platforms['darwin-aarch64']) {
-    throw new Error(`the ${app} manifest needs both the Windows and the Mac update bundles (have: ${files.join(', ') || 'none'})`);
+  // Never an empty manifest: Windows is always required, and with "all" the Mac bundle too (a build that went
+  // missing must fail the release, not leave Macs without updates). A Windows-only release lists only the
+  // Windows keys; an installed Mac app then sees no update for that version.
+  const have = files.join(', ') || 'none';
+  if (!platforms['windows-x86_64']) throw new Error(`the ${app} manifest needs the Windows update bundle (have: ${have})`);
+  if (set === 'all' && !platforms['darwin-aarch64']) throw new Error(`the ${app} manifest needs the Mac update bundle too for --platforms all (have: ${have})`);
+  if (set === 'windows') {
+    for (const k of Object.keys(platforms)) if (k.startsWith('darwin-')) delete platforms[k];
   }
   return { version, notes: notes ?? `${a.productName} ${version}`, pub_date: pubDate, platforms };
 }
@@ -123,7 +135,7 @@ function main() {
     console.log(copied.join('\n'));
   } else if (cmd === 'manifest') {
     const files = readdirSync(args.dir);
-    const m = manifest({ app: args.app, version: args.version, tag: args.tag, files, repo: args.repo, readSig: n => readFileSync(join(args.dir, n), 'utf8') });
+    const m = manifest({ app: args.app, version: args.version, tag: args.tag, files, repo: args.repo, platforms: args.platforms ?? 'all', readSig: n => readFileSync(join(args.dir, n), 'utf8') });
     const out = join(args.dir, `latest-${args.app}.json`);
     writeFileSync(out, JSON.stringify(m, null, 2) + '\n');
     console.log(`wrote ${out} (${Object.keys(m.platforms).join(', ')})`);
