@@ -219,6 +219,18 @@ fn build_window<R: Runtime>(
     builder.build()
 }
 
+/// Brings the app forward: the main window, or any open window if the main one was closed.
+fn focus_any<R: Runtime>(app: &AppHandle<R>) {
+    let w = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().into_values().next());
+    if let Some(w) = w {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 /// Looks for a signed update; when one is downloaded, asks before restarting. "Later" is asked again
 /// at the next launch, or at the next check if the app stays open.
 fn watch_for_updates<R: Runtime>(app: AppHandle<R>) {
@@ -274,11 +286,7 @@ pub fn run() {
     tauri::Builder::default()
         // First: a second launch focuses the open window instead of starting another copy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            focus_any(app)
         }))
         .plugin(
             tauri_plugin_window_state::Builder::default()
