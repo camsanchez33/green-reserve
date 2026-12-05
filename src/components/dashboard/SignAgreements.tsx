@@ -160,7 +160,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="sm:col-span-3">
           <label className={lbl}>Course legal name</label>
-          <input value={legalName} onChange={e => setLegalName(e.target.value)} placeholder="e.g. Hollow Creek Golf Club LLC" className={iCls} />
+          <input value={legalName} onChange={e => setLegalName(e.target.value)} placeholder="e.g. Wrenfield Golf Club LLC" className={iCls} />
           <p className="text-[11px] text-ink-soft mt-1">The entity that runs {data.courseName} — as it appears on your bank account or business registration.</p>
         </div>
         <div className="sm:col-span-2">
