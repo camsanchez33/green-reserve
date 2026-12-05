@@ -224,15 +224,17 @@ export async function POST(req: NextRequest) {
     const [firstName = '', ...rest] = name.split(/\s+/).filter(Boolean);
     const fromHome = p.metadata?.source === 'homepage';
     const phone = phoneOf(p, '');
-    const made = await prisma.$transaction(async tx => {
+    // The booking is never lost to its answers: if the inquiry cannot be made with them (something in them the
+    // database refuses), it is made without them and the failure logged, rather than a 500 Cal.com retries forever.
+    const openDemo = (a: CalcomBrief) => prisma.$transaction(async tx => {
       const inquiry = await tx.courseInquiry.create({
         data: {
-          firstName, lastName: rest.join(' '), contactName: name || email, contactTitle: brief.role ?? '', email, phone,
-          courseName: brief.courseName ?? '', address: '', city: brief.city ?? '', state: brief.state ?? '', zipCode: '', courseType: '', lookingFor: [],
-          website: brief.website ?? '',
+          firstName, lastName: rest.join(' '), contactName: name || email, contactTitle: a.role ?? '', email, phone,
+          courseName: a.courseName ?? '', address: '', city: a.city ?? '', state: a.state ?? '', zipCode: '', courseType: '', lookingFor: [],
+          website: a.website ?? '',
           source: 'Demo booking',
           // "They wrote" on the brief: the course's own words when it gave any, else how this inquiry came to be.
-          additionalNotes: brief.notes ?? `Booked a demo on Cal.com${fromHome ? ' from the homepage' : ''} before filling in the inquiry form.`,
+          additionalNotes: a.notes ?? `Booked a demo on Cal.com${fromHome ? ' from the homepage' : ''} before filling in the inquiry form.`,
         },
         select: { id: true, status: true },
       });
@@ -244,6 +246,11 @@ export async function POST(req: NextRequest) {
         data: { inquiryId: inquiry.id, fromStatus: inquiry.status, toStatus: inquiry.status, trigger: 'course', actorName: `Booked a demo for ${fmtWhen(start)} on Cal.com${fromHome ? ' from the homepage' : ''}` },
       });
       return { inquiry: inquiry.id, call: call.id };
+    });
+    const made = await openDemo(brief).catch(async err => {
+      if (!Object.keys(brief).length) throw err;
+      console.error('Cal.com demo booking: inquiry not made with its answers, making it without them:', err);
+      return openDemo({});
     });
     return NextResponse.json({ ok: true, created: made.call, inquiry: made.inquiry });
   }

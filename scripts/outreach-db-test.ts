@@ -346,6 +346,13 @@ async function main() {
   const tw = await prisma.courseInquiry.findUnique({ where: { id: two }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
   check('role: a lead’s second contact books → only their row gets the role', (await prisma.call.count({ where: { createdBy: `calcom:${uid10}`, inquiryId: two } })) === 1 && tw?.contactTitle === '' && tw.contacts[0].role === '' && tw.contacts[1].role === 'General manager', tw);
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid8}`, `calcom:${uid9}`, `calcom:${uid10}`] } } });
+  // Answers Postgres would refuse as they came (a lone surrogate, an emoji cut in two at the cap): the demo still opens.
+  const uid11 = `${TAG}-uid-11`;
+  const r11 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid11, startTime: start.toISOString(), attendees: [{ name: 'Sue Rogate', email: 'sue.rogate@example.com' }],
+    responses: ans({ 'course-name': `${TAG} Surrogate \uD83D Links`, 'anything-else': 'x'.repeat(999) + '😀' }) } });
+  const sur = await prisma.courseInquiry.findFirst({ where: { email: 'sue.rogate@example.com' } });
+  check('surrogates: the demo booking opens its inquiry, cleaned', r11.status === 200 && sur?.courseName === `${TAG} Surrogate Links` && sur.additionalNotes === 'x'.repeat(999) && (await prisma.call.count({ where: { createdBy: `calcom:${uid11}` } })) === 1, { status: r11.status, sur: sur?.courseName });
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid11}` } });
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';

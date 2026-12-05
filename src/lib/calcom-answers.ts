@@ -53,16 +53,21 @@ const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // C0/C1 controls (except newline and tab, handled per field), zero-width and bidi-override characters.
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁩﻿]/g;
+// Half of a surrogate pair on its own (in the input, or left by cutting an emoji in two): Postgres refuses the string,
+// so the demo booking would fail and Cal.com retry it forever. Dropped before and after every cut.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export const wellFormed = (v: string) => v.replace(LONE_SURROGATE, '');
+const cut = (v: string, max: number) => wellFormed(v.slice(0, max));
 /** One line: no newlines or tabs, runs of spaces collapsed, capped. */
-export const oneLine = (v: string, max: number) => v.replace(INVISIBLE, '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+export const oneLine = (v: string, max: number) => cut(wellFormed(v).replace(INVISIBLE, '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim(), max).trim();
 /** Several lines kept (the course's own paragraphs), at most two blank lines in a row, capped. */
-const paragraphs = (v: string, max: number) => v.replace(/\r\n?/g, '\n').replace(INVISIBLE, '').replace(/[ \t]+/g, ' ')
-  .split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max).trim();
+const paragraphs = (v: string, max: number) => cut(wellFormed(v).replace(/\r\n?/g, '\n').replace(INVISIBLE, '').replace(/[ \t]+/g, ' ')
+  .split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim(), max).trim();
 
 /** A response value as text. Cal.com sends a string, a number, a boolean, a list (checkbox/multiselect) or `{ value }`. */
 function textOf(v: unknown, depth = 0): string {
   if (depth > 2 || v == null) return '';
-  if (typeof v === 'string') return v.length > 20_000 ? v.slice(0, 20_000) : v;
+  if (typeof v === 'string') return v.length > 20_000 ? cut(v, 20_000) : wellFormed(v);
   if (typeof v === 'number' && Number.isFinite(v)) return String(v);
   if (Array.isArray(v)) return v.slice(0, 10).map(x => textOf(x, depth + 1)).filter(s => s.trim()).join(', ');
   if (typeof v === 'object' && 'value' in (v as object)) return textOf((v as { value?: unknown }).value, depth + 1);
@@ -128,16 +133,16 @@ export function parseTownState(input: string): { city: string; state: string } {
   if (comma > 0) {
     const st = stateCode(v.slice(comma + 1));
     const city = v.slice(0, comma).replace(/,+$/, '').trim();
-    if (st && city) return { city: city.slice(0, LIMITS.town), state: st };
+    if (st && city) return { city: cut(city, LIMITS.town).trim(), state: st };
   }
   const words = v.split(' ');
   // The last one, two or three words as a state name or code ("New York", "District of Columbia").
   for (const n of [3, 2, 1]) {
     if (words.length <= n) continue;
     const st = stateCode(words.slice(-n).join(' '));
-    if (st) return { city: words.slice(0, -n).join(' ').replace(/,+$/, '').trim().slice(0, LIMITS.town), state: st };
+    if (st) return { city: cut(words.slice(0, -n).join(' ').replace(/,+$/, '').trim(), LIMITS.town).trim(), state: st };
   }
-  return { city: v.slice(0, LIMITS.town), state: '' };
+  return { city: cut(v, LIMITS.town).trim(), state: '' };
 }
 
 /** What the booking told us, each field cleaned and only when it is usable. */

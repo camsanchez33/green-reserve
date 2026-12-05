@@ -76,6 +76,12 @@ const h = briefFromAnswers(readCalcomAnswers({ responses: { 'course-name': r(`<s
 check('every field is length-capped', (h.courseName?.length ?? 0) <= 200 && (h.city?.length ?? 0) <= 100 && (h.role?.length ?? 0) <= 100 && (h.website?.length ?? 0) <= 200 && (h.notes?.length ?? 0) <= NOTES_MAX, { n: h.courseName?.length, c: h.city?.length, w: h.website?.length, notes: h.notes?.length });
 check('markup is kept as plain text, never interpreted (React escapes it)', h.courseName!.startsWith('<script>alert(1)</script>'));
 check('control, zero-width and bidi-override characters are stripped', !/[\u0000​‮]/.test(h.notes!) && h.notes!.startsWith('lineevil x'), h.notes?.slice(0, 20));
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const cutEmoji = briefFromAnswers(readCalcomAnswers({ responses: { 'anything-else': 'x'.repeat(NOTES_MAX - 1) + '😀 more', 'course-name': 'y'.repeat(199) + '⛳🏌' } }));
+check('a cut through an emoji leaves no half of it', !LONE.test(cutEmoji.notes!) && cutEmoji.notes!.length === NOTES_MAX - 1 && !LONE.test(cutEmoji.courseName!), [cutEmoji.notes?.length, cutEmoji.courseName?.slice(-3)]);
+const lone = briefFromAnswers(readCalcomAnswers({ responses: { 'course-name': 'Tall \uD83D Pines\uDE00', 'town-state': 'Albany\uDC00, NY', 'anything-else': 'hi \uD800' } }));
+check('a lone surrogate in the input is dropped', lone.courseName === 'Tall Pines' && lone.city === 'Albany' && lone.state === 'NY' && lone.notes === 'hi', lone);
+check('a whole emoji is kept', briefFromAnswers(readCalcomAnswers({ responses: { 'anything-else': 'See you ⛳😀' } })).notes === 'See you ⛳😀');
 check('newlines in a one-line field become spaces', briefFromAnswers(readCalcomAnswers({ responses: { 'course-name': 'Tall\nPines\tGC' } })).courseName === 'Tall Pines GC');
 check('a huge payload with many keys does not throw', (() => { const many: Record<string, string> = {}; for (let i = 0; i < 5000; i++) many[`k${i}`] = huge; try { readCalcomAnswers({ responses: many }); return true; } catch { return false; } })());
 check('a deeply nested value is not followed', briefFromAnswers(readCalcomAnswers({ responses: { 'course-name': { value: { value: { value: { value: 'deep' } } } } } })).courseName === undefined);
