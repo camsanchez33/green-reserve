@@ -52,7 +52,7 @@ export const NOTES_KEEP_MAX = 8000;
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // C0/C1 controls (except newline and tab, handled per field), zero-width and bidi-override characters.
 // eslint-disable-next-line no-control-regex
-const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁩﻿]/g;
+const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 // Half of a surrogate pair on its own (in the input, or left by cutting an emoji in two): Postgres refuses the string,
 // so the demo booking would fail and Cal.com retry it forever. Dropped before and after every cut.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
