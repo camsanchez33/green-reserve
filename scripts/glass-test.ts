@@ -57,7 +57,7 @@ ok('the current page: the selected fill, ink text, weight 500 (no left bar)', g.
 ok('reduced motion turns the transitions off', /prefers-reduced-motion: reduce\) \{ \.op-look:has\(\.op-rail\) \.op-tab \{ transition: none; \} \}/.test(g));
 const railNav = side.slice(side.indexOf('<aside className="op-rail'), side.indexOf('</aside>', side.indexOf('<aside className="op-rail')));
 const navArr = side.slice(side.indexOf('const navItems'), side.indexOf('];', side.indexOf('const navItems')));
-ok('every rail item has one 16px line icon, hidden from screen readers (no colour dot)', (railNav.match(/<span aria-hidden="true" className="op-ic shrink-0 flex">/g) || []).length === 4 && !/icon: null/.test(navArr) && (navArr.match(/className="w-4 h-4"\/>/g) || []).length >= 12 && !railNav.includes("style={{ backgroundColor: isActive"));
+ok('every rail item has one 16px line icon, hidden from screen readers (no colour dot)', (railNav.match(/<span aria-hidden="true" className="op-ic shrink-0 flex">/g) || []).length === 5 /* tabs, pinned Help (NAV-TRIM), Course alert, booking page, sign out */ && !/icon: null/.test(navArr) && (navArr.match(/className="w-4 h-4"\/>/g) || []).length >= 12 && !railNav.includes("style={{ backgroundColor: isActive"));
 ok('rail group labels are small and quiet', railNav.includes('text-[11.5px] font-semibold text-ink-muted'));
 const adminSide = readFileSync('src/components/admin/AdminSidebar.tsx', 'utf8');
 const iconMap = adminSide.slice(adminSide.indexOf('const ICONS'), adminSide.indexOf('};', adminSide.indexOf('const ICONS')));
