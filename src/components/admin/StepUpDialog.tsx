@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { INPUT } from '@/components/ui/field';
+import { CodeInput } from '@/components/ui/CodeInput';
 import { registerStepUpHandler } from '@/lib/step-up-client';
 
 type Factors = { passkey: Record<string, unknown> | null; code: boolean };
@@ -22,6 +23,7 @@ export default function StepUpDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const resolver = useRef<((ok: boolean) => void) | null>(null);
+  const checking = useRef(false);
 
   async function loadFactors() {
     setFactors(null); setError('');
@@ -64,13 +66,16 @@ export default function StepUpDialog() {
 
   async function confirmWithCode(e: React.FormEvent) {
     e.preventDefault();
+    // A whole code sends itself; a tap of Confirm at the same moment is not a second try.
+    if (checking.current || !code.trim()) return;
+    checking.current = true;
     setBusy(true); setError('');
     try {
       const r = await post({ code });
       if (!r.ok) { setError(r.data.error || 'That code didn’t match — try again.'); return; }
       finish(true);
     } catch { setError('Network error — check your connection and try again.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); checking.current = false; }
   }
 
   if (!open) return null;
@@ -86,7 +91,8 @@ export default function StepUpDialog() {
       {factors?.code && (
         <form onSubmit={confirmWithCode} className="space-y-2">
           <label htmlFor="step-up-code" className="block text-[13px] font-medium text-ink">{factors.passkey ? 'Or enter an authenticator or recovery code' : 'Authenticator or recovery code'}</label>
-          <input id="step-up-code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode="text" className={`${INPUT} w-full`} />
+          {/* Code autofill (Cam 2026-12-05): an authenticator code fills and confirms by itself, once; a recovery code goes with Confirm. */}
+          <CodeInput id="step-up-code" kind="app" value={code} onChange={setCode} busy={busy} className={`${INPUT} w-full`} />
           <button type="submit" disabled={busy || !code.trim()} className={`w-full ${factors.passkey ? 'border border-line text-ink hover:bg-paper' : 'bg-pine hover:bg-pine-hover text-white'} disabled:opacity-50 text-[13px] font-medium py-2.5 rounded-md transition-colors`}>Confirm</button>
         </form>
       )}

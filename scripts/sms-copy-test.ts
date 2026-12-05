@@ -105,7 +105,9 @@ check('event: the built-in label drops the player name and keeps case (mockup "T
 check('event: a label staff typed keeps its case', T.eventPayText(C, 'Turkey Shoot', 'Balance for 144 players', 648000, link('p')).includes('Turkey Shoot Balance for 144 players, $6,480.00.'));
 check('event: a long label gives way before the course name', T.eventPayText(C, 'Member-Guest Invitational', 'x'.repeat(80), 50000, link('p')).startsWith(`${C} event: Member-Guest Invitational`));
 check('opt-ins keep a 37-character course name whole', (() => { const n = 'Whispering Pines Golf and Country Clb'; return n.length === 37 && T.alertOptInText(n).startsWith(`${n} via GreenReserve: `) && T.optInText(n).startsWith(`${n} via GreenReserve: `); })());
-check('staff code as the mockup', T.staffCodeText('482915') === "GreenReserve code: 482915. It expires in 10 minutes. Don't share it." && T.smsSegments(T.staffCodeText('482915')).segments === 1);
+// Code autofill (Cam 2026-12-05): the last line is "@<our host> #<code>" (greenreserve.app in production).
+const codeHost = new URL(process.env.NEXT_PUBLIC_URL || 'https://greenreserve.app').hostname;
+check('staff code as the mockup, then the domain-bound line', T.staffCodeText('482915') === `GreenReserve code: 482915. It expires in 10 minutes. Don't share it.\n@${codeHost} #482915` && T.smsSegments(T.staffCodeText('482915')).segments === 1);
 check('no course to name: GreenReserve and the support address', T.helpText(null, null).startsWith('GreenReserve booking texts. Questions? support@greenreserve.app.') && T.optInText(null).startsWith('GreenReserve: Booking texts on,') && !T.optInText(null).includes('via') && !T.helpText(null, null).includes('via'));
 
 // GSM-7: one curly quote would make the whole text UCS-2 (70 a segment).

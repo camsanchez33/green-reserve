@@ -5,7 +5,8 @@
 // asks "Confirm it's you" (audit 2026-11-24 M6) and invalidates all ten.
 // My profile re-skin (Cam approved the mockup 2026-11-15): full width, an "Authenticator app" row with "Move to a new
 // phone" (or "Set up") and a "Recovery codes" row with "Make new codes"; the flows, calls and errors are as before.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CodeInput } from '@/components/ui/CodeInput';
 import { stepUpFetch } from '@/lib/step-up-client';
 import { shortDay, codesLow } from '@/app/admin/profile/logic';
 import { ProfileCard, ProfileRow, Msg, profileStyles as s } from './ProfileCard';
@@ -22,6 +23,7 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
   const [codes, setCodes] = useState<string[] | null>(null);
   const [copied, setCopied] = useState(false);
   const [regenOpen, setRegenOpen] = useState(false);
+  const confirming = useRef(false);
 
   const load = () => {
     setLoadError('');
@@ -47,13 +49,15 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
     finally { setBusy(false); }
   };
   const confirmCode = async () => {
-    if (!setup) return;
+    // A whole code confirms by itself; Enter or Confirm at the same moment is not a second try.
+    if (!setup || confirming.current) return;
+    confirming.current = true;
     setBusy(true); setError('');
     try {
       const d = await post({ action: 'confirm', enrolToken: setup.enrolToken, code });
       setCodes(d.recoveryCodes); setSetup(null); setCode(''); load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not confirm.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); confirming.current = false; }
   };
   const regenerate = async () => {
     setBusy(true); setError('');
@@ -70,7 +74,6 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
     catch { setError('Clipboard blocked — select the codes and copy them by hand.'); }
   };
 
-  const digits = (v: string) => v.replace(/\D/g, '').slice(0, 6);
   const open = !!setup || regenOpen || !!codes;   // a flow is open: the row links step aside (as on the mockup)
   const enrolled = !!status?.enrolled;
 
@@ -107,7 +110,8 @@ export default function OwnerTwoFactorCard({ mfaSession }: { mfaSession: boolean
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <label htmlFor="tf-code">The 6-digit code it shows</label>
               <div className={s.line}>
-                <input id="tf-code" value={code} onChange={e => setCode(digits(e.target.value))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
+                {/* Code autofill (Cam 2026-12-05): the Passwords app can fill the new code; a whole code confirms by itself, once. */}
+                <CodeInput id="tf-code" value={code} onChange={setCode} busy={busy} onComplete={() => { void confirmCode(); }} autoFocus
                   className={`${s.fld} ${s.code}`} onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && !busy && code.length === 6) confirmCode(); }} />
                 <button type="button" onClick={confirmCode} disabled={busy || code.length < 6} className={`${s.btn} ${s.pri}`}>{busy ? 'Checking…' : 'Confirm'}</button>
                 <button type="button" onClick={() => { setSetup(null); setCode(''); setError(''); }} disabled={busy} className={s.btn}>Cancel</button>

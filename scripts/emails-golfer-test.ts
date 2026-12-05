@@ -93,7 +93,7 @@ const cases: Case[] = [
   { name: 'member log-in link', e: G.memberMagicLinkEmail({ courseName: course.name, magicLink: 'https://greenreserve.app/api/member/maple-run/verify?token=x' }, course),
     line: 'Log in to Maple Run Golf Course.', button: 'Log in', must: ['This link works for 15 minutes.'] },
   { name: 'member log-in code', e: G.memberLoginCodeEmail({ courseName: course.name, code: '482915' }, course),
-    line: 'Your log-in code', must: ['Your Maple Run Golf Course log-in code: 482 915', '>482 915<', 'It works for 10 minutes.'] },
+    line: 'Your log-in code', must: ['Your Maple Run Golf Course log-in code: 482915', '>482915<', '\n482915\n', 'It works for 10 minutes.'] },
   { name: 'dues pay link (fee from LQ-2: 1% of dues)', e: G.duesPayLinkEmail({ courseName: course.name, tierName: 'Full', annualFee: 1200, initiationFee: 0, payLink: 'https://greenreserve.app/membership/m1?token=t' }, course),
     line: 'Maple Run Golf Course set you up as a Full member.', button: 'Pay $1,212.00', must: ['GreenReserve service fee (1% of dues)', '>$12.00<'] },
   { name: 'dues renewal', e: G.duesPayLinkEmail({ courseName: course.name, tierName: 'Full', annualFee: 1200, initiationFee: 100, payLink: 'https://greenreserve.app/m', isRenewal: true }, course),
