@@ -43,6 +43,9 @@ export async function POST(req: NextRequest) {
   // gets a fresh token with the new version so the operator is not bounced.
   // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
   const updated = await prisma.$transaction(async tx => {
+    // Lock order (lib/owner-email-change): the owner's setup links, then the owner, so this can't deadlock against an
+    // admin email change.
+    await tx.$queryRaw`SELECT 1 FROM "SetupLink" WHERE "operatorId" = ${operator.id} ORDER BY "id" FOR UPDATE`;
     const u = await tx.courseOperator.update({ where: { id: operator.id }, data: { password: hashed, sessionVersion: { increment: 1 } }, select: { sessionVersion: true } });
     await revokeLinksOnPasswordChange(tx, { operatorId: operator.id });
     return u;

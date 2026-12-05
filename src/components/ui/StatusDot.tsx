@@ -19,11 +19,13 @@ const TXT: Record<string, string> = {
   neutral: 'text-ink-soft',
 };
 
-export function StatusDot({ status, label, hollow = false }: { status: StatusKey; label?: string; hollow?: boolean }) {
+// `plain` (Cam 2026-12-05, admin onboarding and the one course page): no fill even for a problem state, just the word
+// in its colour, because a filled word read as a tinted pill there (CLAUDE.md: no pills). Other pages are unchanged.
+export function StatusDot({ status, label, hollow = false, plain = false }: { status: StatusKey; label?: string; hollow?: boolean; plain?: boolean }) {
   void hollow;
   if (!label) return <span className={`inline-block w-[5px] h-[5px] rounded-full shrink-0 ${DOT[status] || DOT.neutral}`}/>;
   const txt = TXT[status] || TXT.neutral;
   // The soft red fill: the problem colour at 18% over whatever it sits on.
-  const fill = status === 'bad' ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]' : '';
+  const fill = status === 'bad' && !plain ? ' px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--color-bad)_18%,transparent)]' : '';
   return <span className={`inline-block whitespace-nowrap text-[13px] font-medium ${txt}${fill}`}>{label}</span>;
 }

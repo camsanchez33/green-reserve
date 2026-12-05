@@ -15,6 +15,8 @@ export const T = {
   noLinkNote: (first: string) => `No working link. ${first} can’t start until a new one goes out.`,
   ownerNeedsArea: 'Owner details need the Courses area (support or above).',
   ownerNotLoaded: 'Owner details didn’t load.',
+  // Change email (Cam 2026-12-05)
+  emailNeedsOwner: 'They already sign in with this email, so only the owner can change it.',
   // Reminders
   remindLive: 'Stopped when the course went live.',
   remindNothingLeft: (first: string) => `Nothing left for ${first} to do.`,
@@ -54,5 +56,16 @@ export const D = {
   revoked: (who: string, n: number) => (n > 0 ? `Link turned off. ${who} can’t use it now.` : 'That link had already stopped working.'),
   createLead: 'For a course that came to you directly, with no inquiry.',
   createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows in Onboarding.'],
+  // Change email (Cam 2026-12-05; POST course-setup change_owner_email)
+  emailTitle: (who: string) => `Change ${who}’s email`,
+  emailFresh: (who: string) => `${who} hasn’t set a password yet. Their setup links to the old address stop working when you save.`,
+  emailLive: (who: string, texted: boolean) => `${who} already signs in with this email. Saving ends their current sign-ins and emails the old and new address. ${texted
+    ? 'Their phone still gets the sign-in codes; after signing in, the dashboard asks them to confirm the new address from an emailed link.'
+    : 'Their next sign-in code goes to the new address, which confirms it.'}`,
+  emailWhy: 'Why',
+  emailChanged: (to: string, stopped: number) => `Email changed to ${to}.${stopped > 0 ? ' The old setup link stopped working.' : ''}`,
+  emailChangedLive: (to: string, told: { old: boolean; new: boolean } | null) =>
+    `Sign-in email changed to ${to}. They were signed out.${!told ? '' : told.old && told.new ? ' Both addresses were emailed.' : ` The email to the ${!told.old && !told.new ? 'old and new addresses' : !told.old ? 'old address' : 'new address'} didn’t send.`}`,
+  emailSendLink: 'Send a setup link to the new address',
   createdNoEmail: (why: string) => `The course is made, but the email didn’t send (${why}). Open it and send the link again.`,
 } as const;

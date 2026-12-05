@@ -18,13 +18,13 @@ import { LAUNCH_TITLE } from './terms';
 import { launchTone, launchDay } from './launch';
 import { loadSetupV2, loadSetupList, SETUP_API, day, firstName, reminderBlocked, type SetupV2Status, type SetupListRow, type SetupLinkRow } from '../setup-v2';
 import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, type StepLine } from './setup-page';
-import { SetLiveDialog, ResendDialog, RevokeDialog, send } from './SetupDialogs';
+import { SetLiveDialog, ResendDialog, RevokeDialog, ChangeEmailDialog, send } from './SetupDialogs';
 import { T } from './setup-terms';
 
 // What this page reads of GET /api/admin/course-detail (Courses area, support+). Optional: without it the owner's
 // details, the town, the team's names, the reminder pause and the relationship feed are not shown.
 type Detail = {
-  course: { name: string; city: string; state: string; slug: string; firstWentLiveAt: string | null; operator: { name: string; email: string; phone: string | null; lastLoginAt: string | null } | null };
+  course: { name: string; city: string; state: string; slug: string; firstWentLiveAt: string | null; operator: { name: string; email: string; phone: string | null; lastLoginAt: string | null; twoFactorMethod?: string } | null };
   staff: { id: string; name: string; email: string; role: string }[];
   relationship: { feed: { at: string; kind: string; text: string; by?: string }[] };
   timeline: unknown[] | null;
@@ -57,7 +57,7 @@ function Steps({ lines, live }: { lines: StepLine[]; live: boolean }) {
   const go = lines.find(l => l.key === 'live');
   return (
     <Card title="Setup steps"
-      sum={live ? <StatusDot status="ok" label="Live" /> : <><span>{done} of {lines.length} done</span>{go && <StatusDot status={go.tone} label={go.tone === 'ok' ? 'Nothing blocking' : go.word} />}</>}
+      sum={live ? <StatusDot plain status="ok" label="Live" /> : <><span>{done} of {lines.length} done</span>{go && <StatusDot plain status={go.tone} label={go.tone === 'ok' ? 'Nothing blocking' : go.word} />}</>}
       foot={<p className={x.note}>{T.stepsFoot(live)}</p>}>
       <ol className={x.steps}>
         {lines.map(l => (
@@ -68,9 +68,9 @@ function Steps({ lines, live }: { lines: StepLine[]; live: boolean }) {
                 <span className={x.tt}>{l.label}</span>
               </span>
               <span className={x.v}>{l.note}{l.waitingOn && <> · <span className={x.warnc}>waiting on {l.waitingOn}</span></>}</span>
-              <span className={x.e}><StatusDot status={l.tone} label={l.word} /></span>
+              <span className={x.e}><StatusDot plain status={l.tone} label={l.word} /></span>
             </div>
-            {l.subs.map(sb => <Row key={sb.key} k={sb.label} className={x.sub} end={<StatusDot status={sb.tone} label={sb.word} />}>{sb.note}</Row>)}
+            {l.subs.map(sb => <Row key={sb.key} k={sb.label} className={x.sub} end={<StatusDot plain status={sb.tone} label={sb.word} />}>{sb.note}</Row>)}
           </li>
         ))}
       </ol>
@@ -103,7 +103,7 @@ function Launch({ inquiryId, launch, today, canSet, onSaved }: { inquiryId: stri
   );
 }
 
-type Dialog = { kind: 'setlive' } | { kind: 'resend'; staffId: string | null; who: string; email: string | null; since?: string | null } | { kind: 'revoke'; linkId: string } | null;
+type Dialog = { kind: 'setlive' } | { kind: 'email'; live: boolean } | { kind: 'resend'; staffId: string | null; who: string; email: string | null; since?: string | null } | { kind: 'revoke'; linkId: string } | null;
 
 export type SetupLoaded = { setup: SetupV2Status; nameOf: (l: SetupLinkRow) => string };
 
@@ -166,6 +166,9 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
   const links = ownerLinks(setup.links);
   const used = links.find(l => l.state === 'used') ?? null;
   const working = workingLink(setup.links);
+  // Has the owner a password of their own (route: recipientHasPassword)? Then the email is a live login.
+  const ownerLive = !!used || !!op?.lastLoginAt;
+  const canEditEmail = manager && (!ownerLive || session.role === 'owner');
   const managerLinks = [...new Map(setup.links.filter(l => l.staffId).map(l => [l.staffId!, l])).values()]; // newest per person (newest first)
   const blocked = reminderBlocked(setup.setup.lastReminderAt);
   const stopped = setup.live || !setup.progress.next || !!setup.setup.readyAt;
@@ -209,7 +212,7 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
       <Steps lines={lines} live={setup.live} />
 
       <Card title="Who’s setting it up"
-        sum={used ? <StatusDot status="ok" label="Signs in with a password" /> : working ? <StatusDot status={working.state === 'opened' ? 'ok' : 'warn'} label={`Link works until ${day(working.expiresAt)}`} /> : <StatusDot status="bad" label="No working link" />}
+        sum={used ? <StatusDot plain status="ok" label="Signs in with a password" /> : working ? <StatusDot plain status={working.state === 'opened' ? 'ok' : 'warn'} label={`Link works until ${day(working.expiresAt)}`} /> : <StatusDot plain status="bad" label="No working link" />}
         foot={used ? <p className={x.note}>{T.usedNote(first, day(used.usedAt!))}</p>
           : !manager ? <p className={x.note}>{T.linkNeedsManager}</p>
           : working ? <>
@@ -223,18 +226,21 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
             </>}>
         {op ? <>
           <Row k="Owner">{op.name}</Row>
-          <Row k="Email"><a href={`mailto:${op.email}`}>{op.email}</a></Row>
+          <Row k="Email" end={manager ? <button type="button" className={x.lnk} disabled={!canEditEmail} title={canEditEmail ? undefined : T.emailNeedsOwner} onClick={() => setDialog({ kind: 'email', live: ownerLive })}>Edit</button> : null}>
+            <a href={`mailto:${op.email}`}>{op.email}</a>
+            {manager && !canEditEmail && <><br /><small className={x.muted}>{T.emailNeedsOwner}</small></>}
+          </Row>
           <Row k="Phone">{op.phone ? <a href={`tel:${op.phone.replace(/[^\d+]/g, '')}`}>{op.phone}</a> : <span className={x.muted}>Not on file</span>}</Row>
           <Row k="Last signed in">{op.lastLoginAt ? dayTime(op.lastLoginAt) : 'Never'}</Row>
         </> : (
           <Row k="Owner">{ownerEmail ? <a href={`mailto:${ownerEmail}`}>{ownerEmail}</a> : <span className={x.muted}>{detailStatus === 403 ? T.ownerNeedsArea : T.ownerNotLoaded}</span>}</Row>
         )}
-        {links.length === 0 && <Row k="Setup link" end={<StatusDot status="bad" label="Not sent" />}>None sent</Row>}
-        {links.slice(0, 6).map((l, i) => { const w = linkWord(l, i === 0); return <Row key={l.id} k={i === 0 ? 'Setup link' : 'Earlier link'} end={<StatusDot status={w.tone} label={w.text} />}>{linkSentLine(l)}</Row>; })}
+        {links.length === 0 && <Row k="Setup link" end={<StatusDot plain status="bad" label="Not sent" />}>None sent</Row>}
+        {links.slice(0, 6).map((l, i) => { const w = linkWord(l, i === 0); return <Row key={l.id} k={i === 0 ? 'Setup link' : 'Earlier link'} end={<StatusDot plain status={w.tone} label={w.text} />}>{linkSentLine(l)}</Row>; })}
         {managerLinks.map(l => {
           const w = linkWord(l, true); const who = detail?.staff.find(s2 => s2.id === l.staffId)?.name ?? 'Manager';
           return (
-            <Row key={l.id} k="Manager link" end={<><StatusDot status={w.tone} label={w.text} />{manager && l.state !== 'used' && <button type="button" className={x.lnk} onClick={() => setDialog({ kind: 'resend', staffId: l.staffId, who: firstName(who) || 'them', email: l.email, since: l.state === 'sent' || l.state === 'opened' ? l.sentAt : null })}>Resend</button>}</>}>
+            <Row key={l.id} k="Manager link" end={<><StatusDot plain status={w.tone} label={w.text} />{manager && l.state !== 'used' && <button type="button" className={x.lnk} onClick={() => setDialog({ kind: 'resend', staffId: l.staffId, who: firstName(who) || 'them', email: l.email, since: l.state === 'sent' || l.state === 'opened' ? l.sentAt : null })}>Resend</button>}</>}>
               {[who, l.email, `sent ${day(l.sentAt)}`].filter(Boolean).join(' · ')}
             </Row>
           );
@@ -247,15 +253,15 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
             <p className={x.note}>{remindWhy ?? (everUsed(setup.links) ? T.remindUsed(first, setup.progress.next?.label ?? '') : T.remindFresh(first))}</p>
           </> : <p className={x.note}>{T.remindNeedsManager}</p>}>
         <Row k="Automatic"
-          end={stopped ? <StatusDot status="neutral" label="Stopped" />
-            : !hasInquiry ? <StatusDot status="warn" label="Off" />
-            : <><StatusDot status={paused ? 'warn' : 'ok'} label={paused ? 'Paused' : 'On'} />{canSetLive && detail && <button type="button" className={x.lnk} onClick={togglePause} disabled={busy !== null}>{paused ? 'Turn back on' : 'Pause'}</button>}</>}>
+          end={stopped ? <StatusDot plain status="neutral" label="Stopped" />
+            : !hasInquiry ? <StatusDot plain status="warn" label="Off" />
+            : <><StatusDot plain status={paused ? 'warn' : 'ok'} label={paused ? 'Paused' : 'On'} />{canSetLive && detail && <button type="button" className={x.lnk} onClick={togglePause} disabled={busy !== null}>{paused ? 'Turn back on' : 'Pause'}</button>}</>}>
           {!stopped && !hasInquiry ? T.autoNoInquiry : T.autoRule}
         </Row>
         <Row k="Last reminder">{setup.setup.lastReminderAt ? dayTime(setup.setup.lastReminderAt) : 'None yet'}</Row>
         <Row k="Next automatic">{stopped || paused || !hasInquiry || !next ? 'None' : onStripe ? T.heldForStripe : `On or after ${day(next)}`}</Row>
         {inquiryId && (
-          <Row k="Expected launch" end={lt ? <StatusDot status={lt} label={lt === 'bad' ? 'Passed' : 'Within 7 days'} /> : null}>
+          <Row k="Expected launch" end={lt ? <StatusDot plain status={lt} label={lt === 'bad' ? 'Passed' : 'Within 7 days'} /> : null}>
             <Launch inquiryId={inquiryId} launch={launch} today={today} canSet={manager} onSaved={onLaunch} />
           </Row>
         )}
@@ -269,6 +275,10 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
       {dialog?.kind === 'resend' && (
         <ResendDialog courseId={courseId} who={dialog.who} email={dialog.email} staffId={dialog.staffId} workingSince={dialog.staffId ? dialog.since ?? null : working?.sentAt ?? null}
           onClose={() => setDialog(null)} onSent={async text => { setDialog(null); await reload(); say(text); }} />
+      )}
+      {dialog?.kind === 'email' && op && (
+        <ChangeEmailDialog courseId={courseId} who={first} email={op.email} live={dialog.live} textedCodes={op.twoFactorMethod === 'sms' && !!op.phone} onClose={() => setDialog(null)}
+          onChanged={async text => { if (text) setDialog(null); await reload(); if (text) say(text); }} />
       )}
       {dialog?.kind === 'revoke' && (
         <RevokeDialog courseId={courseId} linkId={dialog.linkId} who={first} onClose={() => setDialog(null)} onRevoked={async text => { setDialog(null); await reload(); say(text); }} />

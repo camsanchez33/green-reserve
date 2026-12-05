@@ -6,6 +6,9 @@
 //                       stepUpFetch like the course page's Set live
 //   Send a new link     POST /api/admin/course-setup { action: 'resend', courseId, staffId? }
 //   Revoke              POST /api/admin/course-setup { action: 'revoke', courseId, linkId }
+//   Change email        POST /api/admin/course-setup { action: 'change_owner_email', courseId, email, reason? }, through
+//                       stepUpFetch (a live login needs the owner's step-up); then, before they have a password, the
+//                       same resend as Send a new link, to the new address
 //   Add a course        POST /api/admin/course-setup { action: 'create_and_send', … } with no inquiry
 // The client only hides: every gate is the route's.
 import { useState } from 'react';
@@ -56,7 +59,7 @@ export function SetLiveDialog({ name, slug, owner, status, onClose, onLive, onRe
       <p className={x.dp}>{D.liveBook(slug)}</p>
       <div className={x.chk}>
         {checks.map(c => (
-          <div key={c.key} className={x.crow}><span>{c.label}</span><StatusDot status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} /></div>
+          <div key={c.key} className={x.crow}><span>{c.label}</span><StatusDot plain status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} /></div>
         ))}
       </div>
       {canWait.length > 0 && <p className={`${x.dp} ${x.small}`}>Can wait: {canWait.join(' · ')}.</p>}
@@ -107,6 +110,71 @@ export function RevokeDialog({ courseId, linkId, who, onClose, onRevoked }: { co
       <p className={x.dp}>{D.revokeBody(who)}</p>
       {err && <p className={x.err} role="alert">{err}</p>}
       <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel="Revoke link" danger working={busy} />
+    </Modal>
+  );
+}
+
+/** Cam 2026-12-05: change the owner's email. `live`: they already sign in (a reason is asked, and the route needs the
+ *  owner role and step-up). After a change before they have a password, the box offers the setup link to the new
+ *  address. The server's words show when it refuses (an address in use, a bad one). */
+export function ChangeEmailDialog({ courseId, who, email, live, textedCodes, onClose, onChanged }: {
+  /** textedCodes: their sign-in codes go by text (the login route's rule: method sms and a phone on file). */
+  courseId: string; who: string; email: string; live: boolean; textedCodes: boolean;
+  /** null: changed, the box stays open on its success state (the card re-reads). A text: done, close and say it. */
+  onClose: () => void; onChanged: (text: string | null) => void;
+}) {
+  const [value, setValue] = useState(email);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ to: string; text: string } | null>(null);
+  const changed = value.trim().toLowerCase() !== email.trim().toLowerCase();
+  const save = async () => {
+    setBusy(true); setErr(null);
+    const r = await send(SETUP_API, 'POST', { action: 'change_owner_email', courseId, email: value, ...(live ? { reason: why } : {}) }, true);
+    setBusy(false);
+    if (!r.ok) { setErr(String(r.body.error)); return; }
+    const to = String(r.body.email ?? value);
+    if (r.body.live) { onChanged(D.emailChangedLive(to, (r.body.notified as { old: boolean; new: boolean } | null) ?? null)); return; }
+    setDone({ to, text: D.emailChanged(to, Number(r.body.revoked) || 0) });
+    onChanged(null); // the card re-reads; the box stays open on its success state
+  };
+  const sendLink = async () => {
+    setBusy(true); setErr(null);
+    const r = await send(SETUP_API, 'POST', { action: 'resend', courseId });
+    setBusy(false);
+    if (!r.ok) { setErr(String(r.body.error)); return; }
+    onChanged(D.resent(String(r.body.sentTo ?? done?.to ?? ''), !!r.body.alreadySetUp));
+  };
+  if (done) {
+    return (
+      <Modal title={D.emailTitle(who)} onClose={() => !busy && onClose()} dismissable={!busy}>
+        <p className={x.dp} role="status">{done.text}</p>
+        {err && <p className={x.err} role="alert">{err}</p>}
+        <div className="flex items-center justify-end gap-2 mt-4">
+          <button type="button" className={x.ghost} onClick={onClose} disabled={busy}>Close</button>
+          <button type="button" className={`bg-pine text-white rounded-lg ${x.btn}`} onClick={sendLink} disabled={busy} aria-busy={busy}>{busy ? 'Sending…' : D.emailSendLink}</button>
+        </div>
+      </Modal>
+    );
+  }
+  return (
+    <Modal title={D.emailTitle(who)} onClose={() => !busy && onClose()} dismissable={!busy}>
+      <p className={x.dp}>{live ? D.emailLive(who, textedCodes) : D.emailFresh(who)}</p>
+      <div className="space-y-3">
+        <label className="block">
+          <span className="block text-[13px] font-semibold text-ink mb-1">Email</span>
+          <input type="email" autoComplete="off" className={`${INPUT} w-full`} value={value} disabled={busy} maxLength={200} onChange={e => setValue(e.target.value)} />
+        </label>
+        {live && (
+          <label className="block">
+            <span className="block text-[13px] font-semibold text-ink mb-1">{D.emailWhy}</span>
+            <textarea rows={2} className={`${INPUT} w-full`} value={why} disabled={busy} maxLength={500} onChange={e => setWhy(e.target.value)} />
+          </label>
+        )}
+      </div>
+      {err && <p className={x.err} role="alert">{err}</p>}
+      <ModalActions onCancel={onClose} onConfirm={save} confirmLabel="Save" working={busy} disabled={!value.trim() || !changed || (live && why.trim().length < 4)} />
     </Modal>
   );
 }

@@ -35,7 +35,7 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
   const extra = [c.currentSoftware ? `Software: ${c.currentSoftware}${c.softwareContractEnds ? `, contract ends ${c.softwareContractEnds}` : ''}` : '', c.roundsPerYear ? `${c.roundsPerYear.toLocaleString('en-US')} rounds a year` : '', c.season ? `Season: ${c.season}` : '', has.length ? `Has a ${has.join(', a ')}` : ''].filter(Boolean);
   const un = <span className={x.muted}>Not known</span>;
   return (
-    <Card title="Brief" sum={missing.length ? <StatusDot status="warn" label={`${missing.length} of ${BASICS.length} basics missing`} /> : <StatusDot status="ok" label="Basics known" />}
+    <Card title="Brief" sum={missing.length ? <StatusDot plain status="warn" label={`${missing.length} of ${BASICS.length} basics missing`} /> : <StatusDot plain status="ok" label="Basics known" />}
       foot={missing.length > 0 || (canWrite && onEdit) ? <>
         {canWrite && onEdit && <button type="button" className={x.ghost} onClick={onEdit}>{missing.length ? 'Fill in the basics' : 'Edit the course'}</button>}
         {missing.length > 0 && <p className={x.note}>{P.briefMissing(missing)}</p>}
@@ -47,7 +47,7 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
       {extra.length > 0 && <Row k="Also known" className={x.wide}>{extra.join(' · ')}</Row>}
       {b.contacts.length === 0 && <Row k="Contact">{un}</Row>}
       {b.contacts.map((p, i) => (
-        <Row key={p.id ?? i} k={i === 0 ? 'Contact' : 'Also there'} end={p.decides ? <StatusDot status="ok" label="Decides" /> : null}>
+        <Row key={p.id ?? i} k={i === 0 ? 'Contact' : 'Also there'} end={p.decides ? <StatusDot plain status="ok" label="Decides" /> : null}>
           {[p.name, p.role].filter(Boolean).join(' · ') || 'No name'}
           {path.seesContact ? (p.email || p.phone) && <><br /><small>{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{p.email && p.phone ? ' · ' : ''}{p.phone}{p.bestTime ? ` · best ${p.bestTime}` : ''}</small></> : i === 0 && <><br /><small>{P.contactNeedsRole}</small></>}
         </Row>

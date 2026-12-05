@@ -24,7 +24,7 @@ import {
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminDigestEmail, adminTwoFactorEmail, adminPasswordResetEmail,
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
-  setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail,
+  setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -423,6 +423,11 @@ export async function sendDashboardSetupEmail(data: {
 /** Onboarding v2: the setup link (lib/setup-link), from admin@ like the dashboard setup email above. */
 export async function sendSetupLinkEmail(data: { to: string; courseName: string; setupUrl: string | null; linkDays: number; courseId: string }) {
   await getResend().emails.send({ meta: { kind: 'setup_link_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(setupLinkEmail(data)) });
+}
+
+/** Cam 2026-12-05: a course owner's sign-in email was changed by GreenReserve. One send per address (old, then new). */
+export async function sendSignInEmailChanged(data: { to: string; courseName: string; when: string; courseId: string }) {
+  await getResend().emails.send({ meta: { kind: 'sign_in_email_changed', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(signInEmailChangedEmail(data)) });
 }
 
 /** Onboarding v2: admin's "Email them a reminder" of the step the owner is on. */

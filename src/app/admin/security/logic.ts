@@ -4,7 +4,7 @@
 import type { Check } from '@/lib/security-checklist';
 import type { SentryIssuesResult } from '@/lib/sentry-issues';
 
-export type Kind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'second_factor_failed' | 'step_up_failed' | 'rate_limited' | 'new_device' | 'password_changed' | 'access_changed' | 'second_factor_changed' | 'reset_requested' | 'setup_link_opened'
+export type Kind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'second_factor_failed' | 'step_up_failed' | 'rate_limited' | 'new_device' | 'password_changed' | 'access_changed' | 'second_factor_changed' | 'reset_requested' | 'setup_link_opened' | 'account_email_changed'
   | 'checker_action' | 'checker_undo' | 'checker_decision';
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
@@ -51,6 +51,7 @@ export const KIND: Record<Kind, [string, Tone, string]> = {
   password_changed: ['Password changed', 'neutral', 'A person changed their own password.'],
   access_changed: ['Login access changed', 'neutral', 'A course owner invited, turned off, turned back on or removed a staff login, or sent one a reset link.'],
   reset_requested: ['Reset link asked for', 'neutral', 'Someone asked for an admin password-reset link. A link goes out only to a real, active login, at most 3 an hour.'],
+  account_email_changed: ['Sign-in email changed', 'warn', 'GreenReserve changed the email a course owner signs in with. Both addresses were told if the owner had already signed in.'],
   setup_link_opened: ['Setup link opened', 'neutral', 'A course owner or manager opened the setup link GreenReserve emailed them.'],
   second_factor_changed: ['Authenticator changed', 'warn', 'The owner’s authenticator app was set up or moved to a new phone, or new recovery codes were made. If that wasn’t you, act at once.'],
   checker_action: ['Checker acted', 'warn', 'The security checker took a safe step on its own, such as blocking an address.'],
