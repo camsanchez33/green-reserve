@@ -152,13 +152,21 @@ pub fn navigation_hook(area: Area, url: &Url, hook_sees_frames: bool) -> Decisio
     main_frame(area, url)
 }
 
-/// A request for a new window (target="_blank", window.open). A blank window (window.open('') that
-/// the page fills in a moment later) and this app's own pages open in another app window with the
-/// same sign-in; that window follows `main_frame` from its first real page on. Everything else, Stripe
-/// included, opens in the system browser.
-pub fn new_window(area: Area, url: &Url) -> Decision {
+/// A request for a new window (target="_blank", window.open). `opener` is the page the asking window
+/// is showing (the last page it finished loading). This app's own pages open in another app window with
+/// the same sign-in. A blank window (window.open('') that the page fills in a moment later) does too,
+/// but only when the opener is one of this app's own greenreserve.app pages: no other page gets an
+/// app window to script. Those windows follow `main_frame` from their first real page on (guard.rs).
+/// Everything else, Stripe included, opens in the system browser.
+pub fn new_window(area: Area, url: &Url, opener: Option<&Url>) -> Decision {
     if url.scheme() == "about" && url.path() == "blank" {
-        return Decision::InApp;
+        let opener_ok =
+            matches!(opener, Some(o) if is_site(o) && main_frame(area, o) == Decision::InApp);
+        return if opener_ok {
+            Decision::InApp
+        } else {
+            Decision::Block
+        };
     }
     if is_site(url) {
         return main_frame(area, url);
@@ -180,7 +188,11 @@ mod tests {
         main_frame(area, &u(s))
     }
     fn win(area: Area, s: &str) -> Decision {
-        new_window(area, &u(s))
+        let opener = match area {
+            Dashboard => u("https://greenreserve.app/dashboard/setup"),
+            Admin => u("https://greenreserve.app/admin/onboarding"),
+        };
+        new_window(area, &u(s), Some(&opener))
     }
     use Area::*;
     use Decision::*;
@@ -385,6 +397,32 @@ mod tests {
         assert_eq!(win(Dashboard, "about:blank"), InApp);
         assert_eq!(win(Admin, "about:blank"), InApp);
         assert_eq!(win(Dashboard, "about:srcdoc"), Block);
+        // ...but only for this app's own pages: a blank window from a disallowed opener (a page that
+        // slipped into the window, the other app's pages, the launch page, nothing loaded yet) is refused.
+        let blank = u("about:blank");
+        for opener in [
+            "https://example.com/",
+            "https://connect.stripe.com/setup/e/acct_1/abc",
+            "https://greenreserve.app/for-courses",
+            "https://greenreserve.app/admin",
+            "tauri://localhost/index.html",
+            "about:blank",
+        ] {
+            assert_eq!(
+                new_window(Dashboard, &blank, Some(&u(opener))),
+                Block,
+                "{opener}"
+            );
+        }
+        assert_eq!(new_window(Dashboard, &blank, None), Block);
+        assert_eq!(
+            new_window(
+                Admin,
+                &blank,
+                Some(&u("https://greenreserve.app/dashboard"))
+            ),
+            Block
+        );
         assert_eq!(
             win(Dashboard, "https://greenreserve.app/courses/pine-hills"),
             InApp

@@ -3,13 +3,15 @@
 //! identifier picks the area (rules.rs). The window shows the live site; the app adds its own
 //! cookie jar, a launch and offline page, window memory, one instance, and signed updates.
 
+mod guard;
 mod rules;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
+use guard::{Action, Guard};
 use rules::{Area, Decision};
 use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
@@ -26,6 +28,8 @@ const HEALTH_URL: &str = "https://greenreserve.app/api/health";
 const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 static PAGE_WINDOWS: AtomicUsize = AtomicUsize::new(0);
+/// Set while a contained main window is replaced, so closing it doesn't end the app.
+static REBUILDING_MAIN: AtomicBool = AtomicBool::new(false);
 
 /// Hands a URL to the system browser, mail or phone app.
 fn open_outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
@@ -79,34 +83,104 @@ fn init_script(area: Area, app_name: &str) -> String {
 /// The webview's navigation hook sees iframes too everywhere except Windows (see rules::navigation_hook).
 const HOOK_SEES_FRAMES: bool = !cfg!(windows);
 
-/// What a window has shown, for sending it back after a page it must not show.
-#[derive(Default)]
-struct PageState {
-    /// The last page of this app it finished showing (never about:blank).
-    last_good: Option<Url>,
-    /// The last page handed to the browser from the page-load hook (one hand-off per page, not two).
-    bounced: Option<Url>,
+/// Milliseconds since the app started (the clock guard.rs works in).
+fn now_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-/// A "page-N" window that never showed a page of its own (a window.open('') tab whose first real page
-/// went to the browser) is closed rather than left blank.
-fn close_if_blank<R: Runtime>(app: &AppHandle<R>, label: &str, state: &Mutex<PageState>) {
-    let blank = state.lock().map(|s| s.last_good.is_none()).unwrap_or(false);
-    if label != "main" && blank {
-        let app = app.clone();
-        let label = label.to_string();
-        // Off the webview's own callback: closing a webview inside it can deadlock.
-        tauri::async_runtime::spawn(async move {
-            if let Some(w) = app.get_webview_window(&label) {
-                let _ = w.close();
+type SharedGuard = Arc<Mutex<Guard>>;
+
+/// Carries out what guard.rs decided for the window `label`.
+fn apply<R: Runtime>(
+    app: &AppHandle<R>,
+    area: Area,
+    label: &str,
+    guard: &SharedGuard,
+    actions: Vec<Action>,
+) {
+    for action in actions {
+        match action {
+            Action::OpenOutside(url) => open_outside(app, &url),
+            Action::ReplaceWith(url) => {
+                let app = app.clone();
+                let label = label.to_string();
+                // Off the webview's own callback. A native load of the last good page, which cancels the
+                // disallowed one while it is still loading, so it never commits and never enters history.
+                // (A script location.replace from the page was tried first: WebKit ran it only after the
+                // disallowed page had committed.)
+                tauri::async_runtime::spawn(async move {
+                    if let Some(w) = app.get_webview_window(&label) {
+                        let _ = w.navigate(url);
+                    }
+                });
             }
-        });
+            Action::Contain => {
+                let is_main = guard.lock().map(|g| g.is_main()).unwrap_or(false);
+                contain(app, area, label, is_main);
+            }
+            Action::CheckAfter(ms) => {
+                let app = app.clone();
+                let label = label.to_string();
+                let guard = guard.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(ms));
+                    if guard.lock().map(|g| g.is_closed()).unwrap_or(true) {
+                        return;
+                    }
+                    let Some(w) = app.get_webview_window(&label) else {
+                        return;
+                    };
+                    let url = w.url().ok();
+                    let decision = url
+                        .as_ref()
+                        .map(|u| rules::main_frame(area, u))
+                        .unwrap_or(Decision::InApp);
+                    let actions = guard
+                        .lock()
+                        .map(|mut g| g.check(url.as_ref(), decision, now_ms()))
+                        .unwrap_or_default();
+                    apply(&app, area, &label, &guard, actions);
+                });
+            }
+        }
     }
+}
+
+/// Closes a window whatever its page does (destroy runs no page script). The main window is rebuilt at
+/// the app's launch page, which opens this app's start page again.
+fn contain<R: Runtime>(app: &AppHandle<R>, area: Area, label: &str, is_main: bool) {
+    let app = app.clone();
+    let label = label.to_string();
+    eprintln!("closing window {label}: it was left on a page this app must not show");
+    if is_main {
+        REBUILDING_MAIN.store(true, Ordering::SeqCst);
+    }
+    std::thread::spawn(move || {
+        if let Some(w) = app.get_webview_window(&label) {
+            if let Err(e) = w.destroy() {
+                eprintln!("could not close a window: {e}");
+            }
+        }
+        if is_main {
+            for _ in 0..50 {
+                if app.get_webview_window("main").is_none() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let launch = WebviewUrl::App("index.html".into());
+            if let Err(e) = build_window(&app, area, "main", launch, None) {
+                eprintln!("could not reopen the main window: {e}");
+            }
+            REBUILDING_MAIN.store(false, Ordering::SeqCst);
+        }
+    });
 }
 
 /// One app window. "main" is the window the app opens with; "page-N" windows are the ones the site
 /// opens itself (target="_blank" to its own pages, window.open('') that it fills a moment later). They
-/// share the sign-in and follow the same rules.
+/// share the sign-in and follow the same rules; guard.rs keeps each on its own pages.
 fn build_window<R: Runtime>(
     app: &AppHandle<R>,
     area: Area,
@@ -116,15 +190,16 @@ fn build_window<R: Runtime>(
 ) -> tauri::Result<WebviewWindow<R>> {
     let name = app.package_info().name.clone();
     let dl_dir = app.path().download_dir().ok();
-    let state = Arc::new(Mutex::new(PageState::default()));
+    let (guard, first) = if features.is_some() {
+        Guard::page(now_ms())
+    } else {
+        (Guard::main(now_ms()), vec![])
+    };
+    let guard: SharedGuard = Arc::new(Mutex::new(guard));
 
-    let nav_app = app.clone();
-    let nav_state = state.clone();
-    let nav_label = label.to_string();
-    let win_app = app.clone();
-    let load_app = app.clone();
-    let load_state = state;
-    let load_label = label.to_string();
+    let (nav_app, nav_guard, nav_label) = (app.clone(), guard.clone(), label.to_string());
+    let (load_app, load_guard, load_label) = (app.clone(), guard.clone(), label.to_string());
+    let (win_app, win_guard, win_label) = (app.clone(), guard.clone(), label.to_string());
 
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&name)
@@ -138,54 +213,39 @@ fn build_window<R: Runtime>(
         // drop on Windows (moving a group on the tee sheet, dropping files on the upload boxes).
         .disable_drag_drop_handler()
         .initialization_script(init_script(area, &name))
-        .on_navigation(
-            move |url| match rules::navigation_hook(area, url, HOOK_SEES_FRAMES) {
-                Decision::InApp => true,
-                Decision::Browser => {
-                    open_outside(&nav_app, url);
-                    close_if_blank(&nav_app, &nav_label, &nav_state);
-                    false
-                }
-                Decision::Block => false,
-            },
-        )
-        .on_page_load(move |window, payload| {
-            // Only the main frame's page reaches this hook. Where the navigation hook let every web
-            // address through (macOS, Linux), this is where the allowlist holds: a page this app must not
-            // show goes to the browser and the window goes back to the last page it showed.
-            let url = payload.url().clone();
-            let decision = rules::main_frame(area, &url);
-            let Ok(mut st) = load_state.lock() else {
-                return;
-            };
+        .on_navigation(move |url| {
+            let decision = rules::navigation_hook(area, url, HOOK_SEES_FRAMES);
             if decision == Decision::InApp {
-                if payload.event() == PageLoadEvent::Finished && url.scheme() != "about" {
-                    st.last_good = Some(url);
-                    st.bounced = None;
-                }
-                return;
+                return true;
             }
-            if !HOOK_SEES_FRAMES || st.bounced.as_ref() == Some(&url) {
-                return;
+            let actions = nav_guard
+                .lock()
+                .map(|mut g| g.on_hook_refused(url, decision, now_ms()))
+                .unwrap_or_default();
+            apply(&nav_app, area, &nav_label, &nav_guard, actions);
+            false
+        })
+        .on_page_load(move |_window, payload| {
+            // Only the window's own page (main frame) reaches this hook. Where the navigation hook let
+            // every web address through (macOS, Linux), this is where the allowlist holds (guard.rs).
+            let url = payload.url();
+            let decision = rules::main_frame(area, url);
+            let finished = payload.event() == PageLoadEvent::Finished;
+            if std::env::var_os("GR_DESKTOP_TRACE").is_some() {
+                eprintln!(
+                    "[{load_label}] page {} {url} -> {decision:?}",
+                    if finished { "finished" } else { "started" }
+                );
             }
-            st.bounced = Some(url.clone());
-            if decision == Decision::Browser {
-                open_outside(&load_app, &url);
-            }
-            match st.last_good.clone() {
-                Some(back) => {
-                    tauri::async_runtime::spawn(async move {
-                        let _ = window.navigate(back);
-                    });
-                }
-                None => {
-                    drop(st);
-                    close_if_blank(&load_app, &load_label, &load_state);
-                }
-            }
+            let actions = load_guard
+                .lock()
+                .map(|mut g| g.on_page(url, decision, finished, now_ms()))
+                .unwrap_or_default();
+            apply(&load_app, area, &load_label, &load_guard, actions);
         })
         .on_new_window(move |url, features| {
-            match rules::new_window(area, &url) {
+            let opener = win_guard.lock().ok().and_then(|g| g.current().cloned());
+            match rules::new_window(area, &url, opener.as_ref()) {
                 Decision::InApp => {
                     // A real window, handed back to the page (window.open returns it), so a page that
                     // opens a blank tab and fills it in works. The platform loads the address into it.
@@ -197,7 +257,13 @@ fn build_window<R: Runtime>(
                         Err(e) => eprintln!("could not open a page window: {e}"),
                     }
                 }
-                Decision::Browser => open_outside(&win_app, &url),
+                Decision::Browser => {
+                    let actions = win_guard
+                        .lock()
+                        .map(|mut g| g.on_new_window_refused(&url, now_ms()))
+                        .unwrap_or_default();
+                    apply(&win_app, area, &win_label, &win_guard, actions);
+                }
                 Decision::Block => {}
             }
             NewWindowResponse::Deny
@@ -216,7 +282,10 @@ fn build_window<R: Runtime>(
         // size and position if the page gave them.
         builder = builder.window_features(features);
     }
-    builder.build()
+    let window = builder.build()?;
+    // A page window gets its blank check (closed if it is still about:blank then).
+    apply(app, area, label, &guard, first);
+    Ok(window)
 }
 
 /// Brings the app forward: the main window, or any open window if the main one was closed.
@@ -311,8 +380,19 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running GreenReserve");
+        .build(tauri::generate_context!())
+        .expect("error while building GreenReserve")
+        .run(|_app, event| {
+            // Closing the last window ends the app, except while the main window is being rebuilt.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                if REBUILDING_MAIN.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]
