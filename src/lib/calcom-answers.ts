@@ -46,8 +46,6 @@ export const CALCOM_QUESTIONS: CalcomQuestion[] = [
 /** Older spellings the webhook has always accepted for the course name. */
 const COURSE_NAME_ALIASES = ['coursename', 'course', 'golfcourse'];
 export const NOTES_MAX = 1000;
-/** Past this, a later booking's note is not added (a course rebooking over and over cannot grow the field forever). */
-export const NOTES_KEEP_MAX = 8000;
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // C0/C1 controls (except newline and tab, handled per field), zero-width and bidi-override characters.
@@ -172,31 +170,37 @@ export type BriefFields = {
   courseName: string; city: string; state: string; website: string; contactTitle: string; additionalNotes: string;
 };
 
-/** What the course wrote in Cal.com, as it is added under anything already in "They wrote". */
-export const notesLine = (notes: string) => `On the Cal.com booking: ${notes}`;
-
 /**
  * The update for an inquiry: only the fields that are empty now and answered in the booking. Never overwrites.
- * The course's own note is the one exception to "empty only": it is the course's words (admin never edits
- * additionalNotes), so it is added under what is there, once (a reschedule repeating it adds nothing).
+ * Town and state are one answer, so they are filled together, and only when both are empty: a town from the
+ * booking next to a state from somewhere else could name a place that does not exist.
+ * The course's note fills "They wrote" (additionalNotes) only when that is empty. When the course already wrote
+ * something there (the inquiry form), the note is kept apart (bookingNote): additionalNotes is quoted back to the
+ * course as "You asked: …" in an admin reply (email-staff inquiryReplyEmail), so nothing is ever added to it.
  */
 export function fillEmpty(current: BriefFields, b: CalcomBrief, opts: { bookerIsPrimary: boolean }): Partial<BriefFields> {
   const patch: Partial<BriefFields> = {};
   const empty = (v: string | null | undefined) => !v || !v.trim();
   if (b.courseName && empty(current.courseName)) patch.courseName = b.courseName;
-  if (b.city && empty(current.city)) patch.city = b.city;
-  if (b.state && empty(current.state)) patch.state = b.state;
+  if (b.city && empty(current.city) && empty(current.state)) {
+    patch.city = b.city;
+    if (b.state) patch.state = b.state;
+  }
   if (b.website && empty(current.website)) patch.website = b.website;
   // contactTitle is the role of the inquiry's own contact (its email). Someone else booking (a colleague on an
   // invite link, a second contact of a lead) answers for themselves, not for that person.
   if (b.role && opts.bookerIsPrimary && empty(current.contactTitle)) patch.contactTitle = b.role;
-  if (b.notes) {
-    const had = (current.additionalNotes ?? '').trim();
-    if (!had) patch.additionalNotes = b.notes;
-    else if (!had.includes(b.notes) && had.length < NOTES_KEEP_MAX) patch.additionalNotes = `${had}\n\n${notesLine(b.notes)}`;
-  }
+  if (b.notes && empty(current.additionalNotes)) patch.additionalNotes = b.notes;
   return patch;
 }
+
+/** The booking's note when it cannot go in "They wrote" (already holding other words), to keep as a page note. */
+export function bookingNote(current: Pick<BriefFields, 'additionalNotes'>, b: CalcomBrief): string | null {
+  const had = (current.additionalNotes ?? '').trim();
+  return b.notes && had && had !== b.notes.trim() ? b.notes : null;
+}
+/** Who a kept booking note is by, on the page's notes list. */
+export const BOOKING_NOTE_AUTHOR = 'From the Cal.com booking';
 
 /** Plain words for each brief field the booking can fill, for the timeline's record of where they came from. */
 const FILLED_LABEL: Record<string, string> = {

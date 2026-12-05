@@ -351,6 +351,17 @@ async function main() {
   const tw = await prisma.courseInquiry.findUnique({ where: { id: two }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
   check('role: a lead’s second contact books → only their row gets the role', (await prisma.call.count({ where: { createdBy: `calcom:${uid10}`, inquiryId: two } })) === 1 && tw?.contactTitle === '' && tw.contacts[0].role === '' && tw.contacts[1].role === 'General manager', tw);
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid8}`, `calcom:${uid9}`, `calcom:${uid10}`] } } });
+  // The course already wrote on the inquiry form: "They wrote" (quoted back to them in a reply) is never added to; the
+  // booking's note is kept as a page note, once, and the brief's town/state stay as the form gave them.
+  const formed = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Form Notes`, contactName: 'Fay Form', contactTitle: '', email: 'fay.form@example.com', phone: '', address: '', city: '', state: 'VT', zipCode: '', courseType: '', lookingFor: [], additionalNotes: 'Do you do lessons?' } });
+  const uid12 = `${TAG}-uid-12`, uid13 = `${TAG}-uid-13`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid12, startTime: start.toISOString(), attendees: [{ name: 'Fay Form', email: 'fay.form@example.com' }], responses: ans({ 'town-state': 'Stowe, VT', 'anything-else': 'Do you do lessons? Also tournaments.' }) } });
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid13, rescheduleUid: uid12, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Fay Form', email: 'fay.form@example.com' }], responses: ans({ 'anything-else': 'Do you do lessons? Also tournaments.' }) } });
+  const fm = await prisma.courseInquiry.findUnique({ where: { id: formed.id }, include: { pipelineNotes: true } });
+  check('note: "They wrote" is untouched and the booking note is one page note, by the booking', fm?.additionalNotes === 'Do you do lessons?' && fm.pipelineNotes.length === 1 && fm.pipelineNotes[0].body === 'Do you do lessons? Also tournaments.' && fm.pipelineNotes[0].authorName === 'From the Cal.com booking', fm);
+  check('note: a state on record keeps the town/state answer out (both or neither)', fm?.city === '' && fm.state === 'VT', fm);
+  check('note: the timeline names the note', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: formed.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: A note');
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid12}`, `calcom:${uid13}`] } } });
   // Answers Postgres would refuse as they came (a lone surrogate, an emoji cut in two at the cap): the demo still opens.
   const uid11 = `${TAG}-uid-11`;
   await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });

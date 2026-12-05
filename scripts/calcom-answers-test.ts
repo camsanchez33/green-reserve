@@ -3,7 +3,7 @@
 // Also checks docs/CALCOM.md lists every question exactly as the code reads it. No database.
 //   npx tsx scripts/calcom-answers-test.ts
 import { readFileSync } from 'node:fs';
-import { CALCOM_QUESTIONS, filledLine, demoFilledKeys, readCalcomAnswers, briefFromAnswers, fillEmpty, parseTownState, notesLine, NOTES_MAX, type BriefFields } from '../src/lib/calcom-answers';
+import { CALCOM_QUESTIONS, filledLine, demoFilledKeys, readCalcomAnswers, briefFromAnswers, fillEmpty, parseTownState, bookingNote, NOTES_MAX, type BriefFields } from '../src/lib/calcom-answers';
 import { missingBasics } from '../src/lib/course-path';
 
 let failed = 0;
@@ -69,7 +69,8 @@ check('no comma and no capital code at the end → kept whole as the town', ['Po
 check('a comma with no state after it → kept whole', ts('not sure, call me') === 'not sure, call me|' && ts('Paris, France') === 'Paris, France|');
 check('a state alone is kept as typed, never an empty town with a state', ts('IL') === 'IL|' && ts(', IL') === ', IL|', [ts('IL'), ts(', IL')]);
 const city = parseTownState('Springfield, IL');
-check('town-state fills only the empty half', JSON.stringify(fillEmpty({ ...EMPTY, state: 'MO' }, { city: city.city, state: city.state }, P)) === JSON.stringify({ city: 'Springfield' }));
+check('town and state fill together, only when both are empty', JSON.stringify(fillEmpty(EMPTY, city, P)) === JSON.stringify({ city: 'Springfield', state: 'IL' }) && Object.keys(fillEmpty({ ...EMPTY, state: 'MO' }, city, P)).length === 0 && Object.keys(fillEmpty({ ...EMPTY, city: 'Elsewhere' }, city, P)).length === 0);
+check('a town with no state fills the town alone when both are empty', JSON.stringify(fillEmpty(EMPTY, { city: 'Somewhere' }, P)) === JSON.stringify({ city: 'Somewhere' }));
 
 // ── Hostile and oversized ──
 const huge = 'x'.repeat(50_000);
@@ -90,13 +91,14 @@ check('a deeply nested value is not followed', briefFromAnswers(readCalcomAnswer
 // ── Never overwrite ──
 const filledIn: BriefFields = { courseName: 'Admin Name', city: 'Admin Town', state: '', website: 'admin.com', contactTitle: 'GM', additionalNotes: 'From the form.' };
 const keep = fillEmpty(filledIn, b, P);
-check('only the empty fields are filled', JSON.stringify(Object.keys(keep).sort()) === JSON.stringify(['additionalNotes', 'state']), keep);
-check('admin’s town, website, role and name are untouched', !('city' in keep) && !('website' in keep) && !('contactTitle' in keep) && !('courseName' in keep));
-check('the course’s note goes under what it wrote, labelled', keep.additionalNotes === `From the form.\n\n${notesLine(b.notes!)}`, keep.additionalNotes);
-check('a reschedule repeating the note adds nothing', !('additionalNotes' in fillEmpty({ ...filledIn, additionalNotes: keep.additionalNotes! }, b, P)));
-check('whitespace-only on record counts as empty', fillEmpty({ ...EMPTY, city: '   ' }, { city: 'X' }, P).city === 'X');
+check('nothing is filled where anything is on record (state is empty but the town is not)', Object.keys(keep).length === 0, keep);
+check('admin’s town, website, role and name are untouched', !('city' in keep) && !('state' in keep) && !('website' in keep) && !('contactTitle' in keep) && !('courseName' in keep));
+check('"They wrote" is never added to: the note is kept apart', !('additionalNotes' in keep) && bookingNote(filledIn, b) === b.notes);
+check('an empty "They wrote" takes the note, and then none is kept apart', all.additionalNotes === b.notes && bookingNote(EMPTY, b) === null);
+check('the same note again (a reschedule) is not kept twice; a different note that only contains it still is', bookingNote({ additionalNotes: `  ${b.notes}  ` }, b) === null && bookingNote({ additionalNotes: 'Call' }, { notes: 'Call after 2' }) === 'Call after 2' && bookingNote({ additionalNotes: 'Call after 2. Thanks' }, { notes: 'Call' }) === 'Call');
+check('whitespace-only on record counts as empty', fillEmpty({ ...EMPTY, city: '   ' }, { city: 'X' }, P).city === 'X' && fillEmpty({ ...EMPTY, additionalNotes: ' ' }, { notes: 'n' }, P).additionalNotes === 'n');
 check('someone other than the inquiry’s contact booking does not set its role', !('contactTitle' in fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false })) && fillEmpty(EMPTY, { role: 'Owner', city: 'X' }, { bookerIsPrimary: false }).city === 'X');
-check('provenance: the fields filled, in plain words, once each', filledLine(['city', 'state', 'contactTitle', 'contactRole', 'additionalNotes']) === 'Filled in from the Cal.com booking: Town, State, Role, What they wrote' && filledLine([]) === null && filledLine(['holes']) === null);
+check('provenance: the fields filled, in plain words, once each', filledLine(['note', 'city', 'state', 'contactTitle', 'contactRole', 'additionalNotes']) === 'Filled in from the Cal.com booking: Town, State, Role, What they wrote, A note' && filledLine([]) === null && filledLine(['holes']) === null);
 check('provenance: a demo names what its answers gave', filledLine(demoFilledKeys(b)) === 'Filled in from the Cal.com booking: Course name, Town, State, Website, Role, What they wrote' && demoFilledKeys({}).length === 0);
 check('no answers → no update', Object.keys(fillEmpty(EMPTY, {}, P)).length === 0);
 

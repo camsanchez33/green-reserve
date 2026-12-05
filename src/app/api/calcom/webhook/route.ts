@@ -14,7 +14,7 @@ import { verifyCalcomSignature, calcomCreatedBy } from '@/lib/calcom';
 import { defaultAgenda, parseJson } from '@/lib/inquiry-call';
 import { ALIVE_STATUSES, CALL_STATUSES } from '@/lib/inquiry-status';
 import { ciEquals } from '@/lib/like-exact';
-import { readCalcomAnswers, briefFromAnswers, fillEmpty, filledLine, demoFilledKeys, type CalcomBrief } from '@/lib/calcom-answers';
+import { readCalcomAnswers, briefFromAnswers, fillEmpty, bookingNote, BOOKING_NOTE_AUTHOR, filledLine, demoFilledKeys, type CalcomBrief } from '@/lib/calcom-answers';
 
 type Attendee = { name?: string; email?: string; phoneNumber?: string | null };
 type Payload = {
@@ -61,8 +61,9 @@ function meetingUrlOf(p: Payload): string | null {
 
 /**
  * Cal.com booking questions (docs/CALCOM.md) → the inquiry's call brief: only the fields still empty, never what
- * admin or the inquiry form filled. The role goes on the inquiry only when the booker IS its contact (same email),
- * and on the booker's own contact row when that row has none (a course in outreach shows its contacts). Filling only empties, it is safe to repeat on a
+ * admin or the inquiry form filled (lib/calcom-answers fillEmpty). The role goes on the inquiry only when the booker
+ * IS its contact (same email), and on the booker's own contact row when that row has none (a course in outreach
+ * shows its contacts). A note that cannot go in "They wrote" is kept as a page note. Filling only empties, it is safe to repeat on a
  * reschedule. A failure is logged, not thrown: the call matters more than the answers, which admin can still
  * fill in on the page.
  */
@@ -77,9 +78,15 @@ async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, a
     const email = attendeeEmail.trim();
     const patch = fillEmpty(cur, b, { bookerIsPrimary: !!email && email.toLowerCase() === cur.email.trim().toLowerCase() });
     if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
+    // A note the course wrote on the booking when "They wrote" already holds other words: kept as a page note
+    // (support and up, like "They wrote"), once — a reschedule repeating it adds nothing.
+    const note = bookingNote(cur, b);
+    const noted = note && !(await prisma.pipelineNote.findFirst({ where: { inquiryId, body: note, authorName: BOOKING_NOTE_AUTHOR }, select: { id: true } }))
+      ? !!(await prisma.pipelineNote.create({ data: { inquiryId, body: note, authorName: BOOKING_NOTE_AUTHOR } }))
+      : false;
     const roled = b.role && email ? (await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } })).count : 0;
     // Where these came from: admin reading the brief can tell the course's own answers from research.
-    const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : [])]);
+    const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : []), ...(noted ? ['note'] : [])]);
     if (line) await timeline(inquiryId, status, line);
   } catch (err) {
     console.error('Cal.com booking answers not saved:', err);
