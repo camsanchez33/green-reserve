@@ -282,6 +282,95 @@ async function main() {
   check('webhook: no third inquiry opened', (await prisma.courseInquiry.count({ where: { email: 'both@example.com' } })) === 1);
   check('webhook: a free-form location is never the Join link', call2?.meetingUrl === null);
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid2}` } });
+
+  // ── Cal.com booking questions → the brief (Cam 2026-12-05, docs/CALCOM.md) ──
+  const ans = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { label: k, value: v, isHidden: false }]));
+  const badSig = await POST(new NextRequest('http://localhost/api/calcom/webhook', { method: 'POST', body: JSON.stringify({ triggerEvent: 'BOOKING_CREATED', payload: {} }), headers: { 'x-cal-signature-256': 'f'.repeat(64) } }));
+  check('answers: the signature check still refuses a bad signature', badSig.status === 400);
+  // A lead admin already researched: only its empty fields fill; the booker's contact gets the role it lacked.
+  const known = await mk('Known Lead');
+  await prisma.courseInquiry.update({ where: { id: known }, data: { website: '', holes: null, currentBookingMethod: '' } });
+  await prisma.courseContact.create({ data: { inquiryId: known, name: 'Kim Known', email: 'kim.known@example.com' } });
+  const uid3 = `${TAG}-uid-3`;
+  const r3 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid3, startTime: start.toISOString(), endTime: new Date(start.getTime() + 30 * 60_000).toISOString(), attendees: [{ name: 'Kim Known', email: 'kim.known@example.com' }],
+    responses: ans({ 'course-name': 'A Different Name', 'town-state': 'Albany, NY', website: 'https://www.knownlead-test.example.com/', role: 'General manager', 'anything-else': 'We close Mondays.', holes: '18', 'booking-method': 'Phone calls' }) } });
+  const k = await prisma.courseInquiry.findUnique({ where: { id: known }, include: { contacts: true } });
+  check('answers: the call lands on the lead', r3.status === 200 && (await prisma.call.count({ where: { createdBy: `calcom:${uid3}`, inquiryId: known } })) === 1);
+  check('answers: what admin filled is never overwritten (name, town, state)', k?.courseName === `${TAG} Known Lead` && k.city === 'T' && k.state === 'NY', k);
+  check('answers: the empty website fills; holes and booking method are never read from Cal.com', k?.website === 'knownlead-test.example.com' && k.holes === null && k.currentBookingMethod === '', k);
+  check('answers: the booker’s contact gets its role; what they wrote is kept as plain text', k?.contacts[0]?.role === 'General manager' && k.additionalNotes === 'We close Mondays.', k?.contacts);
+  const prov = await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: known, actorName: { startsWith: 'Filled in from the Cal.com booking' } } });
+  check('provenance: one timeline line names what the booking filled', prov.length === 1 && prov[0].actorName === 'Filled in from the Cal.com booking: Website, Role, What they wrote', prov.map(e => e.actorName));
+  // A reschedule repeating the answers changes nothing more.
+  const uid4 = `${TAG}-uid-4`;
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid4, rescheduleUid: uid3, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Kim Known', email: 'kim.known@example.com' }], responses: ans({ role: 'Owner', 'anything-else': 'We close Mondays.' }) } });
+  const k2 = await prisma.courseInquiry.findUnique({ where: { id: known }, include: { contacts: true } });
+  check('answers: a reschedule moves the call and overwrites nothing', (await prisma.call.count({ where: { createdBy: `calcom:${uid4}`, inquiryId: known } })) === 1 && k2?.contacts[0]?.role === 'General manager' && k2.additionalNotes === 'We close Mondays.', k2);
+  check('provenance: a reschedule that fills nothing adds no line', (await prisma.inquiryStatusEvent.count({ where: { inquiryId: known, actorName: { startsWith: 'Filled in from the Cal.com booking' } } })) === 1);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid3}`, `calcom:${uid4}`] } } });
+  // A demo booked straight on Cal.com: the new inquiry's brief carries the answers, with no missing basic they answered.
+  const uid5 = `${TAG}-uid-5`;
+  const r5 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid5, startTime: start.toISOString(), endTime: new Date(start.getTime() + 30 * 60_000).toISOString(), metadata: { source: 'homepage' }, attendees: [{ name: 'Pat Demo', email: 'pat.demo.answers@example.com' }],
+    responses: ans({ name: 'Pat Demo', email: 'pat.demo.answers@example.com', 'course-name': `${TAG} Demo Answers <b>GC</b>`, 'town-state': 'Lake Placid, New York', website: 'demoanswers-test.example.com', role: 'Head pro', 'anything-else': 'Two courses.\n\nOne pro shop.' }) } }) ;
+  const demo = await prisma.courseInquiry.findFirst({ where: { email: 'pat.demo.answers@example.com' } });
+  check('answers: a demo booking opens an inquiry with every answer', r5.status === 200 && demo?.source === 'Demo booking' && demo.courseName === `${TAG} Demo Answers <b>GC</b>` && demo.city === 'Lake Placid' && demo.state === 'NY' && demo.website === 'demoanswers-test.example.com' && demo.contactTitle === 'Head pro' && demo.additionalNotes === 'Two courses.\n\nOne pro shop.', demo);
+  const { coursePath } = await import('../src/lib/course-path-server');
+  const demoProv = demo ? await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: demo.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }) : null;
+  check('provenance: the demo’s timeline names what its answers filled', demoProv?.actorName === 'Filled in from the Cal.com booking: Course name, Town, State, Website, Role, What they wrote', demoProv);
+  const dp = demo ? await coursePath({ inquiryId: demo.id }, { canSeeContactDetails: true }) : null;
+  check('answers: its brief misses only holes, rates and how they book; role and what they wrote show', dp?.brief?.missing.join('|') === 'Holes|Public rates|How they take bookings today' && dp.brief.contacts[0]?.role === 'Head pro' && dp.brief.wrote === 'Two courses.\n\nOne pro shop.' && dp.town === 'Lake Placid, NY', dp?.brief);
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid5}` } });
+  // A course closed since it booked on the plain link: its reschedule (no metadata, found through the call it moves)
+  // writes nothing to the brief.
+  const closedInq = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Closed Later`, contactName: 'Cy Closed', contactTitle: '', email: 'cy.closed@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [] } });
+  const uid6 = `${TAG}-uid-6`, uid7 = `${TAG}-uid-7`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid6, startTime: start.toISOString(), attendees: [{ name: 'Cy Closed', email: 'cy.closed@example.com' }] } });
+  check('closed: the plain-link booking lands on the pending inquiry', (await prisma.call.count({ where: { createdBy: `calcom:${uid6}`, inquiryId: closedInq.id } })) === 1);
+  await prisma.courseInquiry.update({ where: { id: closedInq.id }, data: { status: 'rejected' } });
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid7, rescheduleUid: uid6, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Cy Closed', email: 'cy.closed@example.com' }],
+    responses: ans({ 'town-state': 'Albany, NY', website: 'closed-test.example.com', role: 'Owner', 'anything-else': 'Still keen.' }) } });
+  const cl = await prisma.courseInquiry.findUnique({ where: { id: closedInq.id } });
+  check('closed: a reschedule with answers writes nothing to a rejected inquiry', cl?.city === '' && cl.state === '' && cl.website === '' && cl.contactTitle === '' && cl.additionalNotes === '' && (await prisma.pipelineNote.count({ where: { inquiryId: closedInq.id } })) === 0, cl);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid6}`, `calcom:${uid7}`] } } });
+  // Someone other than the inquiry's own contact books: their role is not the contact's.
+  const invited = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Invited`, contactName: 'Ivy Owner', contactTitle: '', email: 'ivy.owner@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [], callInviteToken: 'c'.repeat(47) + 'd' } });
+  const uid8 = `${TAG}-uid-8`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid8, startTime: start.toISOString(), metadata: { invite: 'c'.repeat(47) + 'd' }, attendees: [{ name: 'Sam Colleague', email: 'sam.colleague@example.com' }], responses: ans({ role: 'Head pro', website: 'invited-test.example.com' }) } });
+  const iv = await prisma.courseInquiry.findUnique({ where: { id: invited.id } });
+  check('role: an invite-link booking by a colleague fills the website but not the contact’s role', (await prisma.call.count({ where: { createdBy: `calcom:${uid8}`, inquiryId: invited.id } })) === 1 && iv?.website === 'invited-test.example.com' && iv.contactTitle === '', iv);
+  const uid9 = `${TAG}-uid-9`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid9, startTime: new Date(start.getTime() + 86_400_000).toISOString(), metadata: { invite: 'c'.repeat(47) + 'd' }, attendees: [{ name: 'Ivy Owner', email: 'IVY.owner@example.com' }], responses: ans({ role: 'Owner' }) } });
+  check('role: the inquiry’s own contact booking (any case) sets it', (await prisma.courseInquiry.findUnique({ where: { id: invited.id } }))?.contactTitle === 'Owner');
+  // A lead with two contacts: the second one books; only their own row gets the role.
+  const two = await mk('Two Contacts');
+  await prisma.courseInquiry.update({ where: { id: two }, data: { email: 'first.two@example.com' } });
+  await prisma.courseContact.create({ data: { inquiryId: two, name: 'First Two', email: 'first.two@example.com', sortOrder: 0 } });
+  await prisma.courseContact.create({ data: { inquiryId: two, name: 'Second Two', email: 'second.two@example.com', sortOrder: 1 } });
+  const uid10 = `${TAG}-uid-10`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid10, startTime: start.toISOString(), attendees: [{ name: 'Second Two', email: 'second.two@example.com' }], responses: ans({ role: 'General manager' }) } });
+  const tw = await prisma.courseInquiry.findUnique({ where: { id: two }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
+  check('role: a lead’s second contact books → only their row gets the role', (await prisma.call.count({ where: { createdBy: `calcom:${uid10}`, inquiryId: two } })) === 1 && tw?.contactTitle === '' && tw.contacts[0].role === '' && tw.contacts[1].role === 'General manager', tw);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid8}`, `calcom:${uid9}`, `calcom:${uid10}`] } } });
+  // The course already wrote on the inquiry form: "They wrote" (quoted back to them in a reply) is never added to; the
+  // booking's note is kept as a page note, once, and the brief's town/state stay as the form gave them.
+  const formed = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Form Notes`, contactName: 'Fay Form', contactTitle: '', email: 'fay.form@example.com', phone: '', address: '', city: '', state: 'VT', zipCode: '', courseType: '', lookingFor: [], additionalNotes: 'Do you do lessons?' } });
+  const uid12 = `${TAG}-uid-12`, uid13 = `${TAG}-uid-13`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid12, startTime: start.toISOString(), attendees: [{ name: 'Fay Form', email: 'fay.form@example.com' }], responses: ans({ 'town-state': 'Stowe, VT', 'anything-else': 'Do you do lessons? Also tournaments.' }) } });
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid13, rescheduleUid: uid12, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'Fay Form', email: 'fay.form@example.com' }], responses: ans({ 'anything-else': 'Do you do lessons? Also tournaments.' }) } });
+  const fm = await prisma.courseInquiry.findUnique({ where: { id: formed.id }, include: { pipelineNotes: true } });
+  check('note: "They wrote" is untouched and the booking note is one page note, by the booking', fm?.additionalNotes === 'Do you do lessons?' && fm.pipelineNotes.length === 1 && fm.pipelineNotes[0].body === 'Do you do lessons? Also tournaments.' && fm.pipelineNotes[0].authorName === 'From the Cal.com booking', fm);
+  check('note: a state on record keeps the town/state answer out (both or neither)', fm?.city === '' && fm.state === 'VT', fm);
+  check('note: the timeline names the note', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: formed.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: A note');
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid12}`, `calcom:${uid13}`] } } });
+  // Answers Postgres would refuse as they came (a lone surrogate, an emoji cut in two at the cap): the demo still opens.
+  const uid11 = `${TAG}-uid-11`;
+  await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });
+  const r11 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid11, startTime: start.toISOString(), attendees: [{ name: 'Sue Rogate', email: 'sue.rogate@example.com' }],
+    responses: ans({ 'course-name': `${TAG} Surrogate \uD83D Links`, 'anything-else': 'x'.repeat(999) + '😀' }) } });
+  const sur = await prisma.courseInquiry.findFirst({ where: { email: 'sue.rogate@example.com' } });
+  check('surrogates: the demo booking opens its inquiry, cleaned', r11.status === 200 && sur?.courseName === `${TAG} Surrogate Links` && sur.additionalNotes === 'x'.repeat(999) && (await prisma.call.count({ where: { createdBy: `calcom:${uid11}` } })) === 1, { status: r11.status, sur: sur?.courseName });
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid11}` } });
+  await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';
