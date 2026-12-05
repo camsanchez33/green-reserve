@@ -63,8 +63,12 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   session and the admin's sessions persist like a browser's, and the two apps never share a sign-in with each other
   or with the browser.
 - **Window.** 1280x820 at first, at least 960x640; size, position and maximised state are remembered. One copy per
-  app: opening it again brings the open window forward. No developer tools in a release build. File exports go to
-  Downloads (`report (1).csv` rather than overwriting).
+  app: opening it again brings the open window forward (the main one, or any open window if it was closed). No
+  developer tools in a release build. File exports go to Downloads (`report (1).csv` rather than overwriting). Drag
+  and drop belongs to the page (Tauri's own file-drop handler is off), so the tee sheet's group move and the upload
+  boxes work as in a browser.
+- **Not yet checked on a real Mac: printing.** Pages that print (`window.print()`, the receipt print) are untested
+  in WKWebView; check them on the first signed Mac build before Mac installers go to courses.
 
 ### The owner (admin app)
 
@@ -72,6 +76,12 @@ The admin app opens `/admin`, which sends an approved owner device to `/admin/ca
 `/admin/login` (OWNER-DOOR-IN-APP). On a fresh install nothing is approved yet, and the employee door never links to
 the owner's, so the admin app has a hidden shortcut: **Ctrl+Shift+O** on Windows, **Cmd+Shift+O** on a Mac, opens
 `/admin/cam?source=app`. Nothing on screen shows it.
+
+For Cam to accept knowingly: the shortcut works on every admin page in the app, the employee sign-in screen
+included, so an employee who presses Ctrl+Shift+O reaches the owner's sign-in page. It shows nothing about the
+owner and still needs the owner's password, an approved device and the second factor, but it is a way to the
+owner's door from the employee app that the website itself never offers (OWNER-DOOR-IN-APP). If that is not
+acceptable, the alternative is a separate owner-only build or opening `/admin/cam` from a link Cam keeps himself.
 
 New-device approval, the first time (the app's cookies are separate from the browser's, so the app is a new device):
 
@@ -126,8 +136,8 @@ Locally (any OS with Tauri's prerequisites): `cd desktop && npm ci`, then `npm r
 ## Secrets Cam must add
 
 First, once: GitHub, camsanchez33/green-reserve, Settings, Environments, New environment, name `desktop-release`.
-Under Deployment protection rules tick **Required reviewers** and add yourself (and nobody else), tick **Prevent
-self-review** off (you are the only reviewer), and under Deployment branches and tags choose **Selected branches and
+Under Deployment protection rules tick **Required reviewers** and add yourself (and nobody else; leave **Prevent
+self-review** unticked, since you are the only reviewer), and under Deployment branches and tags choose **Selected branches and
 tags** and add the tag rule `desktop-v*` and the branch `main`. Then add every secret below to that environment
 (Environment secrets, Add environment secret), not as a repository secret: only the build jobs that wait for your
 approval can read them, and each secret is handed only to the step that uses it.
