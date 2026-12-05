@@ -1,2 +1,2 @@
 # The desktop apps (Tauri, docs/DESKTOP.md) are built by .github/workflows/desktop.yml, never by Vercel.
-desktop
+/desktop
