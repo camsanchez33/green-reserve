@@ -42,20 +42,29 @@ export async function POST(req: NextRequest) {
   // SD-5: every other device's session dies with the old password; this one
   // gets a fresh token with the new version so the operator is not bounced.
   // Onboarding v2: their unused setup links (lib/setup-link) stop working in the same step.
-  const updated = await prisma.$transaction(async tx => {
+  // Race review 2026-12-05: written only while the row still carries the sessionVersion this request's session was
+  // checked against. Anything that ended every session meanwhile (an admin's sign-in email change, a reset, another
+  // password change) bumped it, so this request gets no fresh cookie and changes nothing.
+  const sv = session.sv ?? 0;
+  const changed = await prisma.$transaction(async tx => {
     // Lock order (lib/owner-email-change): the owner's setup links, then the owner, so this can't deadlock against an
     // admin email change.
     await tx.$queryRaw`SELECT 1 FROM "SetupLink" WHERE "operatorId" = ${operator.id} ORDER BY "id" FOR UPDATE`;
-    const u = await tx.courseOperator.update({ where: { id: operator.id }, data: { password: hashed, sessionVersion: { increment: 1 } }, select: { sessionVersion: true } });
+    const u = await tx.courseOperator.updateMany({ where: { id: operator.id, sessionVersion: sv }, data: { password: hashed, sessionVersion: { increment: 1 } } });
+    if (u.count !== 1) return false;
     await revokeLinksOnPasswordChange(tx, { operatorId: operator.id });
-    return u;
+    return true;
   });
+  if (!changed) {
+    await securityEvent(req, { kind: 'signin_failed', surface: 'course', email: operator.email, accountId: operator.id, detail: 'change password, session ended meanwhile' });
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
   await securityEvent(req, { kind: 'password_changed', surface: 'course', email: operator.email, accountId: operator.id, detail: 'changed in Settings' });
   after(sendPasswordChangedNotification({ operatorName: operator.name, operatorEmail: operator.email })
     .catch(err => console.error('Password-changed notification failed:', err)));
 
-  const token = await signToken({ operatorId: operator.id, email: operator.email, sv: updated.sessionVersion });
+  const token = await signToken({ operatorId: operator.id, email: operator.email, sv: sv + 1 });
   const res = NextResponse.json({ success: true, signedOutElsewhere: true });
   res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   return res;

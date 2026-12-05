@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifyToken } from '@/lib/auth';
-import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE } from '@/lib/two-factor';
+import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE, AccountChangedError } from '@/lib/two-factor';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
 
@@ -45,6 +45,11 @@ export async function POST(req: NextRequest) {
     if (err instanceof TooManyCodesError) {
       await securityEvent(req, { kind: 'rate_limited', surface: 'course', email: operator.email, accountId: operator.id, detail: 'sign-in codes per account' });
       return NextResponse.json({ error: TOO_MANY_CODES_MESSAGE }, { status: 429 });
+    }
+    // Race review 2026-12-05: the sign-in email changed after the read above; no code was stored or sent.
+    if (err instanceof AccountChangedError) {
+      await securityEvent(req, { kind: 'signin_failed', surface: 'course', email: operator.email, accountId: operator.id, detail: 'resend sign-in code, sign-in email changed meanwhile' });
+      return NextResponse.json({ error: 'No pending login. Please sign in again.' }, { status: 401 });
     }
     console.error('2FA code resend failed:', err);
     return NextResponse.json({ error: 'Could not send verification code. Try again shortly.' }, { status: 500 });
