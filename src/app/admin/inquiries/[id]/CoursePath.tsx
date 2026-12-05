@@ -9,6 +9,7 @@
 // one timeline of every email, call and move.
 // Reads GET /api/admin/course-path (lib/course-path-server); a course still in outreach also reads
 // /api/admin/outreach/[id] for the outreach panel it embeds. Gates are the routes'.
+import { pipelineHref } from '../pipeline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import AdminSidebar from '@/components/admin/AdminSidebar';
@@ -133,8 +134,11 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
   ].sort(byNewest), [path, setupLoaded]);
 
   const inSetup = path ? path.stage === 'setup' || path.stage === 'live' : !!courseId;
-  // Pipeline (Cam 2026-12-05): one list for every stage; a course in setup goes back to its stage there.
-  const back = { href: inSetup ? '/admin/inquiries?stage=setup' : '/admin/inquiries', label: 'Pipeline' };
+  // Pipeline (Cam 2026-12-05): back to the stage the course is in (ready, setting up, talking); a live course has none.
+  const back = {
+    href: pipelineHref(!path || path.stage === 'live' ? null : setupLoaded?.setup.setup.readyAt ? 'ready' : inSetup || path.stage === 'yes' ? 'setup' : 'talking'),
+    label: 'Pipeline',
+  };
   const shell = (body: React.ReactNode, busy = false) => (
     <>
       <AdminSidebar active="pipeline" />

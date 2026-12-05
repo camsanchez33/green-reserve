@@ -29,6 +29,9 @@ const ICONS: Record<AdminNavKey, React.ReactNode> = {
 const BADGES_KEEP_MS = 20_000;
 // Which menu groups are open, per browser (Cam 2026-12-05).
 const NAV_OPEN_KEY = 'gr-admin-nav-open';
+// Every page mounts its own rail, so the open groups are kept here once read: a page change paints them as they were,
+// never closed for a frame. Only the browser ever sets it (storage is read after mount), so the server never shares it.
+let navOpen: Record<string, boolean> | null = null;
 type Badges = { pendingInquiries?: number; unansweredChats?: number; openProblems?: number } | null;
 let badgesRead: { at: number; p: Promise<Badges> } | null = null;
 function readBadges(): Promise<Badges> {
@@ -131,7 +134,7 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
       // Pipeline (Cam 2026-12-05): one list from first contact to ready to go live — Inquiries and Onboarding merged.
       // /admin/onboarding keeps working (out of the menu, it lights Pipeline). Course groups is parked (Cam 2026-11-18).
       { key: 'pipeline', label: 'Pipeline', href: '/admin/inquiries', minRole: VIEWER_PLUS, area: 'pipeline' },
-      { key: 'courses', label: 'Courses', href: '/admin/courses', minRole: VIEWER_PLUS, area: 'courses' },
+      { key: 'courses', label: 'Golf courses', href: '/admin/courses', minRole: VIEWER_PLUS, area: 'courses' },
       { key: 'bookings', label: 'Bookings', href: '/admin/bookings', minRole: SUPPORT_PLUS, area: 'money' },
       // Golfers (Cam approved the mockup 2026-11-17; was dropped 2026-11-12): every golfer, their bookings, resends only.
       { key: 'golfers', label: 'Golfers', href: '/admin/golfers', minRole: SUPPORT_PLUS, area: 'golfers' },
@@ -141,7 +144,6 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
       { key: 'revenue', label: 'Revenue', href: '/admin/revenue', minRole: SUPPORT_PLUS, area: 'money' },
       { key: 'expenses', label: 'Expenses', href: '/admin/expenses', minRole: OWNER_ONLY },
       { key: 'finance', label: 'Financial analytics', href: '/admin/finance', minRole: OWNER_ONLY },
-      { key: 'business', label: 'Business analytics', href: '/admin/business', minRole: MANAGER_PLUS, area: 'courses' },
     ] },
     { label: 'Support', fold: true, icon: <MessageSquare className={IC}/>, items: [
       // Course support (Cam 2026-11-12, ADMIN_REDO_SPEC "Admin Course support"): every course's support chats. It replaces
@@ -151,6 +153,7 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
     ] },
     { label: 'Company', fold: true, icon: <UserCheck className={IC}/>, items: [
       { key: 'system', label: 'Platform activity', href: '/admin/system', minRole: MANAGER_PLUS, area: 'company' },
+      { key: 'business', label: 'Business analytics', href: '/admin/business', minRole: MANAGER_PLUS, area: 'courses' },
       { key: 'employees', label: 'Team', href: '/admin/employees', minRole: MANAGER_PLUS, area: 'company' },
       { key: 'goals', label: 'Goals', href: '/admin/goals', minRole: SUPPORT_PLUS, area: 'company' },
       { key: 'audit', label: 'Audit', href: '/admin/audit', minRole: OWNER_ONLY },
@@ -180,13 +183,18 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
     return count(n, false, `${n} waiting in ${grp.label}`);
   };
 
-  // Open groups, remembered per browser. Read after mount (the server has no storage), so the first paint matches it.
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // Open groups, remembered per browser. Storage is read once, after the first mount (the server has none, so the first
+  // paint matches it); later rails start from the cache.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => navOpen ?? {});
   useEffect(() => {
+    if (navOpen) return;
+    let saved: Record<string, boolean> = {};
     try {
-      const saved = JSON.parse(window.localStorage.getItem(NAV_OPEN_KEY) || '{}');
-      if (saved && typeof saved === 'object') setOpenGroups(saved as Record<string, boolean>);
+      const v = JSON.parse(window.localStorage.getItem(NAV_OPEN_KEY) || '{}');
+      if (v && typeof v === 'object') saved = v as Record<string, boolean>;
     } catch { /* private window or blocked storage: every group starts closed */ }
+    navOpen = saved;
+    setOpenGroups(saved);
   }, []);
   // The group holding the current page is always open on arrival; closing it lasts until the page changes (`shut`).
   // Every other group opens or closes as the person left it.
@@ -197,6 +205,7 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
     if (holds(grp)) { setShut(cur => (cur === grp.label ? null : grp.label)); return; }
     setOpenGroups(cur => {
       const next = { ...cur, [grp.label]: !cur[grp.label] };
+      navOpen = next;
       try { window.localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(next)); } catch { /* not remembered; still toggles */ }
       return next;
     });

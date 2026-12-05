@@ -48,7 +48,7 @@ check('Course groups is not on the rail', !items.some(i => i.key === 'groups' ||
 {
   const find = (q: string) => PALETTE_PAGES.filter(p => pageMatches(p, q)).map(p => p.label);
   check('"revenue" and the old "money" both find Revenue', find('revenue').includes('Revenue') && find('money').includes('Revenue'));
-  check('…"home" finds Overview, "golf courses" Courses, "settings" My profile', find('home').includes('Overview') && find('golf courses').includes('Courses') && find('settings').includes('My profile'));
+  check('…"home" finds Overview, "courses" Golf courses, "settings" My profile', find('home').includes('Overview') && find('courses').includes('Golf courses') && find('settings').includes('My profile'));
   // Pipeline (Cam 2026-12-05): Inquiries and Onboarding are one page; their old names still find it.
   check('…"inquiries" and "onboarding" both find Pipeline', find('inquiries').includes('Pipeline') && find('onboarding').includes('Pipeline'));
   const saved = [
@@ -97,7 +97,9 @@ check('rail icons are the dashboard\'s line set and hidden from screen readers (
 // Folding groups (Cam 2026-12-05): Money, Support and Company open and close; the current page's group opens on arrival,
 // the rest are remembered per browser with storage that may throw; a group with no page this login may open is gone.
 check('Money, Support and Company fold; Workspace does not', /label: 'Money', fold: true/.test(groups) && /label: 'Support', fold: true/.test(groups) && /label: 'Company', fold: true/.test(groups) && !/label: 'Workspace', fold/.test(groups));
-check('…the open groups are remembered per browser, every storage call guarded', /try \{\s*const saved = JSON\.parse\(window\.localStorage\.getItem\(NAV_OPEN_KEY\)/.test(rail) && /try \{ window\.localStorage\.setItem\(NAV_OPEN_KEY/.test(rail));
+check('…the open groups are remembered per browser, every storage call guarded', /try \{\s*const v = JSON\.parse\(window\.localStorage\.getItem\(NAV_OPEN_KEY\)/.test(rail) && /try \{ window\.localStorage\.setItem\(NAV_OPEN_KEY/.test(rail));
+// Every page mounts its own rail: the groups start from a module cache, so a page change never paints them closed.
+check('…read once into a module cache that every rail starts from, and a toggle updates it', rail.includes('let navOpen: Record<string, boolean> | null = null;') && rail.includes('useState<Record<string, boolean>>(() => navOpen ?? {})') && rail.includes('if (navOpen) return;') && rail.includes('navOpen = next;'));
 check('…the group holding the current page is open on arrival', rail.includes('(holds(grp) ? shut !== grp.label : !!openGroups[grp.label])') && rail.includes('setShut(null)'));
 check('…a group with no page this login may open disappears', rail.includes('.filter(grp => grp.items.some(i => i.href))'));
 check('My profile is in the account menu at the foot, beside Sign out, not in the groups', rail.includes("{ label: 'My profile', key: 'profile', href: '/admin/profile' }") && !/href: '\/admin\/profile'/.test(groups.slice(0, groups.indexOf('const PROFILE'))) && rail.includes('aria-label="Your account"'));

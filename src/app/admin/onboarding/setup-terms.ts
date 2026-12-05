@@ -33,7 +33,7 @@ export const T = {
   // Notes and inquiry
   inquiryFoot: 'Notes and the launch date are kept on the inquiry this course came from.',
   // GAP: notes and the expected launch live on an inquiry; a course added by hand, or one whose inquiry this login can't read, has neither here.
-  noInquiry: 'Notes and a launch date are kept on an inquiry, and none is linked to this course (or your login can’t open Inquiries).',
+  noInquiry: 'Notes and a launch date are kept on an inquiry, and none is linked to this course (or your login can’t open Pipeline).',
   notesRole: 'Your role doesn’t include notes.',
   noteSaved: 'Note saved.',
   // Activity

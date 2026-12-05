@@ -11,5 +11,7 @@ export const EMPTY: Record<Stage, string> = {
   ready: 'None ready. An owner asks to go live from their setup.',
 };
 export const NO_CALLS = 'No calls booked. Send a course your Cal.com link.';
-export const PARTIAL = 'Some setups didn’t load.';
+/** A read failed, so the list may be short: says which part. */
+export const PARTIAL = (m: { talking: boolean; setup: boolean }) =>
+  m.talking && m.setup ? 'Some courses in talks and in setup didn’t load.' : m.talking ? 'Some courses in talks didn’t load.' : 'Some courses in setup didn’t load.';
 export const NOTHING = (canWrite: boolean) => (canWrite ? 'Nothing in the pipeline. Add a course with the plus.' : 'Nothing in the pipeline. A manager adds courses.');

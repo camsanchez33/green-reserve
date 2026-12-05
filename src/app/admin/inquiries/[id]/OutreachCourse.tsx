@@ -96,7 +96,7 @@ export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes,
   return (
     <>
       {!embedded && <>
-        <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Inquiries</Link>
+        <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Pipeline</Link>
         <div className={iq.title}><h2>{c.courseName}</h2><span><i className={`${iq.dot} ${STAGE_DOT[c.stage ?? ''] ?? ''}`} aria-hidden="true" />{c.statusLabel}</span></div>
         <p className={iq.sub}>{[c.town, c.kind].filter(Boolean).join(' · ') || 'Town not known'}</p>
       </>}

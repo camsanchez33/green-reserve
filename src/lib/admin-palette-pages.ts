@@ -10,7 +10,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: 'nav:goals',       label: 'Goals',         href: '/admin/goals',      support: true },
   { id: 'nav:outreach',    label: 'Pipeline',      href: '/admin/inquiries',  always: true, keywords: ['inquiries', 'onboarding', 'outreach', 'calls', 'setup'] },
   { id: 'nav:all-inquiries', label: 'All inquiries', href: '/admin/inquiries/all', always: true },
-  { id: 'nav:courses',     label: 'Courses',       href: '/admin/courses',    always: true, keywords: ['golf courses'] },
+  { id: 'nav:courses',     label: 'Golf courses',  href: '/admin/courses',    always: true, keywords: ['courses'] },
   { id: 'nav:bookings',    label: 'Bookings',      href: '/admin/bookings',   support: true },
   { id: 'nav:business',    label: 'Business analytics', href: '/admin/business', manager: true },
   // Owner-only pages: the names alone stay out of anyone else's palette, as the menu hides them.

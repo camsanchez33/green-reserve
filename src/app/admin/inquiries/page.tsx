@@ -13,6 +13,7 @@
 // Data, all existing routes, none changed: /api/admin/outreach, /api/admin/outreach/calls, /api/admin/course-path?list=open,
 // /api/admin/course-setup?list=1 (when setup v2 is on) and /api/admin/onboarding (the old setup's rows). Each route keeps
 // its own role and area checks; the page only shows what they return, test courses as the old pages did.
+// The rows are built in pipeline.ts (pure; scripts/admin-pipeline-test.ts).
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -20,21 +21,17 @@ import AdminSidebar from '@/components/admin/AdminSidebar';
 import { profileStyles as s } from '@/components/admin/ProfileCard';
 import { useAdminSession } from '@/lib/admin-session-context';
 import { MANAGER_PLUS } from '@/lib/admin-roles';
-import { OLD_SHEET_STATUSES } from '@/lib/course-path';
 import { Dialog } from '../security/Dialog';
 import g from '../admin-glass.module.css';
 import iq from './inquiries.module.css';
-import { api, useCanWrite, LoadError, useToast, dueLabel, dateLabel, whenLabel, directionLabel, ICON, Chevron, ExtIcon, type Res } from './shared';
+import { api, useCanWrite, LoadError, useToast, dateLabel, whenLabel, directionLabel, ICON, ExtIcon, type Res } from './shared';
 import { AddCourse } from './AddCourse';
-import { OPEN_GROUPS, openNext, openWho, type OpenRow } from './open-list';
-import { setupV2On, loadSetupList, isReadyToGoLive, indexWaiting, type SetupListRow } from '../setup-v2';
-import { courseHref } from '../onboarding/setup-page';
+import type { OpenRow } from './open-list';
+import { setupV2Probe, loadSetupList, type SetupListRow, type SetupProbe } from '../setup-v2';
+import { pipelineRows, missingParts, type Outreach, type OldRow, type PipelineInput } from './pipeline';
 import { CreateCourseDialog } from '../onboarding/SetupDialogs';
 import { STAGES, EMPTY, NO_CALLS, PARTIAL, NOTHING, type Stage } from './pipeline-terms';
 
-type Next = { key: string; label: string; dueAt: string; due: boolean };
-type Row = { id: string; courseName: string; town: string; kind: string; stage: string; last: string; next: Next; snoozedUntil: string | null; source: string | null; booksToday: string };
-type Outreach = { stages: { key: string; label: string; hint: string; rows: Row[] }[]; dueToday: number; saidYesThisMonth: number; notNow: { id: string; courseName: string; town: string; recheckAt: string | null }[] };
 type Who = { name: string; role: string; email: string; phone: string; decides: boolean };
 export type CallRow = {
   id: string; inquiryId: string; courseName: string; town: string; scheduledAt: string; durationMin: number; direction: string;
@@ -42,8 +39,6 @@ export type CallRow = {
   nextStep: string | null; followUpAt: string | null;
 };
 type Calls = { upcoming: CallRow[]; past: CallRow[]; calcomUrl: string | null };
-/** A row of GET /api/admin/onboarding (the old setup's list), only what this page reads. */
-type OldRow = { key: string; inquiryId: string | null; courseId: string | null; name: string; town: string; isTest: boolean; status: string | null; stage: string; next: string; overdue: boolean };
 type Old = { rows: OldRow[] };
 // Until outreach starts, every course on the list is test data: Platform activity's "Clear test inquiries" or the launch
 // wipe removes what was added before this. The same moment as OUTREACH_START in lib/data-reset (a server file);
@@ -53,12 +48,7 @@ const TEST_UNTIL = '2026-11-23T05:00:00Z';
 type Filter = 'all' | Stage;
 const FILTERS: [Filter, string][] = [['all', 'Everything'], ...STAGES.map((st): [Filter, string] => [st.key, st.label])];
 const asFilter = (v: string | null): Filter => (FILTERS.some(f => f[0] === v) ? v as Filter : 'all');
-/** How far along a course in talks is: the furthest first. */
-const TALK_RANK: Record<string, number> = { followup: 0, call: 1, replied: 2, contacted: 3, lead: 4, target: 5 };
 const CALLS_SHOWN = 3;
-
-/** One line of the list, whichever route it came from. */
-type PRow = { key: string; stage: Stage; name: string; town: string; href: string; mid: string; right: string; hot: boolean; test: boolean; rank: number; at: number };
 
 function PipelineInner() {
   const router = useRouter();
@@ -71,11 +61,8 @@ function PipelineInner() {
   const canCreate = MANAGER_PLUS.includes(session.role) && session.areas.includes('pipeline') && session.areas.includes('courses');
   const [o, setO] = useState<Res<Outreach> | null>(null);
   const [c, setC] = useState<Res<Calls> | null>(null);
-  const [open, setOpen] = useState<OpenRow[] | null>(null);
-  const [setup, setSetup] = useState<SetupListRow[] | null>(null);
-  const [old, setOld] = useState<OldRow[] | null>(null);
-  const [v2, setV2] = useState(false);
-  const [partial, setPartial] = useState(false);
+  // The rest of the list, read together: null until every read has answered.
+  const [rest, setRest] = useState<Omit<PipelineInput, 'outreach'> | null>(null);
   const [busy, setBusy] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -87,17 +74,13 @@ function PipelineInner() {
 
   const load = useCallback(async () => {
     setBusy(true);
-    const on = await setupV2On();
-    const [a, b, op, su, ob] = await Promise.all([
-      api<Outreach>('/api/admin/outreach'), api<Calls>('/api/admin/outreach/calls'), api<{ rows: OpenRow[] }>('/api/admin/course-path?list=open'),
-      on ? loadSetupList() : Promise.resolve([] as SetupListRow[]), api<Old>('/api/admin/onboarding'),
+    // The probe goes with the other reads: the v2 list answers 404 while the switch is off, and is used only when on.
+    const [probe, a, b, op, su, ob] = await Promise.all([
+      setupV2Probe(), api<Outreach>('/api/admin/outreach'), api<Calls>('/api/admin/outreach/calls'),
+      api<{ rows: OpenRow[] }>('/api/admin/course-path?list=open'), loadSetupList(), api<Old>('/api/admin/onboarding'),
     ]);
-    setV2(on); setO(a); setC(b); setOpen(op.ok ? op.data.rows : []); setSetup(su ?? []);
-    // The old setup's rows, as Onboarding shows them below its v2 list: with v2 on, only a course not in a v2 setup, or
-    // an inquiry mid-way through the old sheet. If the v2 list didn't load, they would double up, so leave them out.
-    const v2Ids = new Set((su ?? []).map(r => r.courseId));
-    setOld(!ob.ok || (on && !su) ? [] : on ? ob.data.rows.filter(r => (r.courseId ? !v2Ids.has(r.courseId) : OLD_SHEET_STATUSES.includes(r.status ?? ''))) : ob.data.rows);
-    setPartial(!op.ok || (on && !su) || !ob.ok);
+    setO(a); setC(b);
+    setRest({ probe, open: op.ok ? op.data.rows : null, setup: su as SetupListRow[] | null, old: ob.ok ? ob.data.rows : null });
     setBusy(false);
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -105,53 +88,11 @@ function PipelineInner() {
   const setFilter = (f: Filter) => router.replace(f === 'all' ? '/admin/inquiries' : `/admin/inquiries?stage=${f}`);
   const outreach = o?.ok ? o.data : null;
   const calls = c?.ok ? c.data : null;
-  const loaded = !!o && open !== null && setup !== null && old !== null;
-
-  const rows = useMemo<PRow[]>(() => {
-    if (!outreach || !open || !setup || !old) return [];
-    const out: PRow[] = [];
-    const seen = new Set<string>();
-    for (const st of outreach.stages) for (const r of st.rows) {
-      seen.add(r.id);
-      out.push({
-        key: `o:${r.id}`, stage: 'talking', name: r.courseName, town: r.town, href: `/admin/inquiries/${r.id}`,
-        mid: [st.label, r.last || 'Not contacted yet'].join(' · '),
-        right: r.snoozedUntil ? `Snoozed until ${dateLabel(r.snoozedUntil)}` : `${r.next.label} · ${dueLabel(r.next.dueAt)}`,
-        hot: r.next.due && !r.snoozedUntil, test: false, rank: TALK_RANK[st.key] ?? 6, at: Date.parse(r.next.dueAt) || 0,
-      });
-    }
-    const openLabel = (k: OpenRow['stage']) => OPEN_GROUPS.find(gr => gr.key === k)?.label ?? '';
-    for (const r of open) {
-      seen.add(r.id);
-      out.push({
-        key: `p:${r.id}`, stage: r.stage === 'yes' ? 'setup' : 'talking', name: r.courseName, town: r.town, href: `/admin/inquiries/${r.id}`,
-        mid: [openLabel(r.stage), openWho(r)].join(' · '), right: openNext(r), hot: r.stage === 'yes' || r.callDue, test: false,
-        rank: r.stage === 'yes' ? 0 : TALK_RANK[r.stage] ?? 6, at: Date.parse(r.createdAt) || 0,
-      });
-    }
-    for (const r of setup) {
-      if (r.live) continue; // live: on Courses
-      const ready = isReadyToGoLive(r);
-      const waiting = indexWaiting(r);
-      out.push({
-        key: `s:${r.courseId}`, stage: ready ? 'ready' : 'setup', name: r.courseName, town: '', href: courseHref(r.courseId),
-        mid: ready ? `${r.done} of ${r.total} steps · ready since ${dateLabel(r.readyAt!)}` : [`${r.done} of ${r.total} steps`, waiting ? `waiting on ${waiting}` : ''].filter(Boolean).join(' · '),
-        right: ready ? 'Set live' : r.nextStep ?? 'None', hot: ready, test: false,
-        rank: 1, at: Date.parse(r.startedAt) || 0,
-      });
-    }
-    for (const r of old) {
-      if (r.inquiryId && seen.has(r.inquiryId)) continue;
-      out.push({
-        key: `x:${r.key}`, stage: 'setup', name: r.name, town: r.town,
-        // The old record keeps its page; a course built by hand the old way has only Onboarding's old list.
-        href: r.inquiryId ? `/admin/inquiries/${r.inquiryId}` : '/admin/onboarding',
-        mid: `${r.stage} · old setup`, right: r.next, hot: r.overdue, test: r.isTest, rank: 2, at: 0,
-      });
-    }
-    return out.sort((a, b) => a.rank - b.rank || a.at - b.at);
-  }, [outreach, open, setup, old]);
-
+  const loaded = !!o && !!rest;
+  const input = useMemo<PipelineInput | null>(() => (outreach && rest ? { outreach, ...rest } : null), [outreach, rest]);
+  const rows = useMemo(() => (input ? pipelineRows(input) : []), [input]);
+  const missing = input ? missingParts(input) : { talking: false, setup: false };
+  const probe: SetupProbe = rest?.probe ?? 'unknown';
   const counts = useMemo(() => {
     const n: Record<Stage, number> = { talking: 0, setup: 0, ready: 0 };
     for (const r of rows) n[r.stage]++;
@@ -216,9 +157,9 @@ function PipelineInner() {
           )}
 
           {o && !o.ok && <LoadError error={o.error} status={o.status} retry={load} busy={busy} />}
-          {partial && loaded && (
+          {(missing.talking || missing.setup) && (
             <div className={`${g.glass} ${g.note}`} role="alert">
-              <span className={g.down}>{PARTIAL}</span>
+              <span className={g.down}>{PARTIAL(missing)}</span>
               <button type="button" onClick={load} disabled={busy}>{busy ? 'Trying…' : 'Try again'}</button>
             </div>
           )}
@@ -240,7 +181,7 @@ function PipelineInner() {
                     <Link key={r.key} href={r.href} className={iq.row}>
                       <span className={iq.n}><b>{r.name}</b>{r.town && <small>{r.town}</small>}{r.test && <small>Test</small>}</span>
                       <span className={iq.soft}>{r.mid}</span>
-                      <span className={`${iq.x} ${r.hot ? iq.due : ''}`}>{r.right}</span>
+                      <span className={`${iq.x} ${r.late ? iq.late : r.hot ? iq.due : ''}`}>{r.right}</span>
                     </Link>
                   ))}
                 </section>
@@ -250,7 +191,7 @@ function PipelineInner() {
                 {outreach.notNow.length > 0 && <button type="button" aria-expanded={showNotNow} onClick={() => setShowNotNow(v => !v)}>Not now · {outreach.notNow.length}</button>}
                 {/* The old board: bulk Send sheet and Archive, closed inquiries, the export. */}
                 <Link href="/admin/inquiries/all">All inquiries ›</Link>
-                {v2 && canCreate && <button type="button" onClick={() => setCreating(true)}>Add a course by hand</button>}
+                {probe === 'on' && canCreate && <button type="button" onClick={() => setCreating(true)}>Add a course by hand</button>}
               </p>
               {showNotNow && outreach.notNow.length > 0 && (
                 <section className={`${g.glass} ${iq.sec}`} aria-label="Not now">

@@ -11,7 +11,7 @@ export const signedOut = () => NextResponse.json({ error: 'Your session ended â€
 /** The role check after areaGate: null to go ahead, or the 403. */
 export function outreachRole(session: AdminSession, write: boolean): NextResponse | null {
   if (requireRole(session, write ? MANAGER_PLUS : VIEWER_PLUS)) return null;
-  return NextResponse.json({ error: write ? 'Only a manager or the owner can change outreach.' : "Your login can't open Inquiries." }, { status: 403 });
+  return NextResponse.json({ error: write ? 'Only a manager or the owner can change outreach.' : "Your login can't open Pipeline." }, { status: 403 });
 }
 
 export const viewerOf = (session: AdminSession): Viewer => ({ canSeeContactDetails: requireRole(session, SUPPORT_PLUS) });
