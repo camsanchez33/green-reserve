@@ -88,8 +88,8 @@ password there, then sign in in the app.
 
 ## Updates
 
-The apps check for an update at launch and every 6 hours. The feed is a signed manifest on the latest published
-GitHub Release of camsanchez33/green-reserve:
+The apps check for an update at launch and every 6 hours. The feed is a manifest (plain JSON, not itself signed) on
+the latest published GitHub Release of camsanchez33/green-reserve; what is signed is each update bundle it points to:
 
 - dashboard: `https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-dashboard.json`
 - admin: `https://github.com/camsanchez33/green-reserve/releases/latest/download/latest-admin.json`
@@ -114,6 +114,7 @@ Two rules follow from "latest":
 3. `.github/workflows/desktop.yml` builds four installers (both apps on `windows-latest` and `macos-latest`, the Mac
    ones universal for Apple silicon and Intel), writes `latest-dashboard.json` and `latest-admin.json`, and attaches
    everything to a **draft** release `desktop-v1.2.3`. The run's summary says for each build whether it was signed.
+   Re-running it refreshes the draft; once a release is published the workflow refuses to touch it (bump the version).
 4. Download and try the installers from the draft.
 5. Publish the draft (Releases, the draft, Edit, Publish release). Installed apps pick it up within 6 hours or at
    their next launch.

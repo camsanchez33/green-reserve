@@ -8,10 +8,11 @@
 //     ("GreenReserve-Admin_..." for the admin app).
 //
 //   node scripts/release.mjs manifest --app dashboard|admin --version 1.2.3 --tag desktop-v1.2.3 --dir <dir> [--repo owner/name]
-//     Writes <dir>/latest-<app>.json, the signed-update manifest the installed app reads from
+//     Writes <dir>/latest-<app>.json, the update manifest the installed app reads from
 //     https://github.com/<repo>/releases/latest/download/latest-<app>.json (src-tauri/tauri.<app>.conf.json).
-//     Each platform's "signature" is the content of the .sig file minisign wrote with TAURI_SIGNING_PRIVATE_KEY;
-//     the app checks it against the public key in src-tauri/tauri.conf.json before installing anything.
+//     The manifest itself is plain JSON, not signed. Each platform's "signature" is the content of the .sig file
+//     written with that app's updater key (TAURI_SIGNING_PRIVATE_KEY_<APP>) over the update bundle; the app checks
+//     the downloaded bundle against the public key in its own tauri.<app>.conf.json before installing anything.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

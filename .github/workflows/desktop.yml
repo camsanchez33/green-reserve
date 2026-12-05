@@ -1,9 +1,10 @@
 name: Desktop apps
 
 # Builds GreenReserve's two desktop apps (desktop/, docs/DESKTOP.md) for Windows (NSIS .exe) and macOS (universal
-# .dmg) and puts them, with the signed update manifests, on a DRAFT GitHub Release. Nothing reaches an installed app
-# until Cam publishes the draft. Code signing is used when its secrets exist; without them the build is unsigned and
-# the job summary says so.
+# .dmg) and puts them, with the update manifests, on a DRAFT GitHub Release. The manifests are plain JSON; what is
+# signed is each update bundle they point to (one updater key per app), and the app checks that signature before
+# installing. Nothing reaches an installed app until Cam publishes the draft. Code signing of the installers is used
+# when its secrets exist; without them the build is unsigned and the job summary says so.
 #
 # Start it by pushing a tag desktop-v1.2.3, or from the Actions tab (Run workflow, version 1.2.3).
 
@@ -242,7 +243,12 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/release"
           notes="GreenReserve desktop apps $VERSION. Windows: GreenReserve_${VERSION}_x64-setup.exe (course dashboard), GreenReserve-Admin_${VERSION}_x64-setup.exe (admin). Mac: the matching _universal.dmg files. Installed apps update themselves once this release is published."
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2> /dev/null); then
+            # A re-run may refresh a draft. A published release is never changed: installed apps may
+            # already have taken it.
+            if [ "$draft" != "true" ]; then
+              echo "::error::$TAG is already published. Bump the version and tag again."; exit 1
+            fi
             gh release upload "$TAG" ./* --clobber
           else
             gh release create "$TAG" ./* --draft --target "$GITHUB_SHA" --title "GreenReserve desktop $VERSION" --notes "$notes"
