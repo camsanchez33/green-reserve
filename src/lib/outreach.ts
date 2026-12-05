@@ -55,7 +55,7 @@ export const CONTACT_CHANNELS = ['email', 'phone', 'text'] as const;
 export const CALL_RESULTS = ['said_yes', 'follow_up', 'not_now', 'no_answer'] as const;
 export type CallResult = typeof CALL_RESULTS[number];
 export const CALL_RESULT_LABEL: Record<CallResult, string> = {
-  said_yes: 'Said yes → Onboarding', follow_up: 'Follow up', not_now: 'Not now', no_answer: 'No answer',
+  said_yes: 'Said yes → Setting up', follow_up: 'Follow up', not_now: 'Not now', no_answer: 'No answer',
 };
 
 export const LIMITS = { name: 200, town: 100, state: 40, text: 200, address: 300, phone: 40, email: 200, tag: 40, tags: 8, note: 4000, nextStep: 300 } as const;

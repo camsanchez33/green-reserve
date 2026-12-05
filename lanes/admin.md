@@ -75,8 +75,8 @@ Mockup `lanes/admin/goals-mockup.html` (https://claude.ai/artifact/62wRP5X7nS5kM
    - **Agreements.** Course agreements are NOT here; a quiet line points to Platform activity → Agreement versions.
    - **Build** adds the labels table, document versions and the open/upload/replace/delete audit entries (additive migration), plus the step-up on delete.
 **Inquiries — APPROVED** (Cam 2026-11-17, "after those comments we are good on inquiries"). Mockup `lanes/admin/inquiries-mockup.html` (https://claude.ai/artifact/Biv8fFs6We2PESryNFuiBS) and its threads are the spec.
-   - **Scope.** Inquiries is INTERNAL outreach only: courses we contact, from Target to Said yes. "Said yes" hands the course to Onboarding, which owns setup; Golf courses owns live courses.
-   - **Two sliding tabs, Outreach and Calls.**
+   - **Scope.** Superseded by Pipeline (Cam 2026-12-05, PIPELINE-ONE-LIST in `docs/DECISIONS.md`): `/admin/inquiries` is one list from first contact to ready to go live (Talking, Setting up, Ready to go live), with booked calls as a strip on top; Onboarding is out of the menu. Golf courses owns live courses.
+   - **Two sliding tabs, Outreach and Calls** (as approved 2026-11-17; replaced by the Pipeline stages and the calls strip).
      - **Outreach:** courses grouped by stage, one line each.
      - **Calls:** Cal.com bookings, with past calls collapsed. A call page shows a prep card (time and countdown, Join and Reschedule, who's on the call, key facts, the agenda checklist from `inquiry-call.ts`), notes per agenda item, the outcome and the next step.
    - **Course page.** One Next button plus a ⋯ menu (Snooze, Not now, Said yes). It shows contacts first (decision maker marked), editable course facts, why-it's-a-fit tags, the outreach history (emails 1–3, calls, touches) and notes.

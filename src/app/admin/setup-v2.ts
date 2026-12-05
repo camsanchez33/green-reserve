@@ -43,6 +43,19 @@ export async function setupV2On(f: Fetcher = fetch): Promise<boolean> {
   } catch { return false; }
 }
 
+/** The probe in three states, for a page that must not guess (Pipeline): 'on' (200 {on:true}), 'off' (404 switch off,
+ *  401/403 not allowed, or 200 without on:true), 'unknown' (any other answer, or no answer at all). */
+export type SetupProbe = 'on' | 'off' | 'unknown';
+export async function setupV2Probe(f: Fetcher = fetch): Promise<SetupProbe> {
+  try {
+    const r = await f(`${SETUP_API}?probe=1`, { cache: 'no-store' });
+    if (r.status === 404 || r.status === 401 || r.status === 403) return 'off';
+    if (r.status !== 200) return 'unknown';
+    const b = (await r.json().catch(() => undefined)) as { on?: unknown } | null | undefined;
+    return b === undefined ? 'unknown' : b?.on === true ? 'on' : 'off';
+  } catch { return 'unknown'; }
+}
+
 /** One row of GET ?list=1 (lib/setup-index SetupIndexRow): a course with a v2 setup. waitingOn is the owner's first
  *  name (support+), 'Owner' (a viewer), 'Stripe', or null (live, or nothing left to wait on). */
 export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean; readyAt?: string | null };

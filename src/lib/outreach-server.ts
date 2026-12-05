@@ -97,7 +97,7 @@ export async function addContact(inquiryId: string, input: Record<string, unknow
     if (replaces) {
       // Only on a course still in outreach (after Said yes, Onboarding's Edit contact owns these columns), and
       // only while the inquiry-row contact is still the only one — otherwise the page is out of date.
-      if (row.status !== LEAD_STATUS) return fail(409, 'This course is on Onboarding now — change its contact there.');
+      if (row.status !== LEAD_STATUS) return fail(409, 'This course is in setup now — change its contact on its Pipeline page.');
       if (count > 0) return fail(409, 'This contact was already saved — reload the course.');
       const [firstName = '', ...rest] = c.name.split(/\s+/).filter(Boolean);
       await tx.courseInquiry.update({ where: { id: inquiryId }, data: { contactName: c.name, firstName, lastName: rest.join(' '), contactTitle: c.role, email: c.email, phone: c.phone } });
@@ -262,7 +262,7 @@ export async function stampSaidYes(inquiryId: string): Promise<void> {
 export async function saidYes(inquiryId: string, adminName: string, givenEmail?: unknown) {
   const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true, email: true } });
   if (!inq) return fail(404, 'That course is not on the list any more.');
-  if (inq.status !== LEAD_STATUS) return fail(409, 'This course is already past outreach — it is on Onboarding.');
+  if (inq.status !== LEAD_STATUS) return fail(409, 'This course is already past outreach — it is in Setting up on Pipeline.');
   const given = String(givenEmail ?? '').trim().toLowerCase();
   if (given && !EMAIL_RE.test(given)) return fail(400, 'That email doesn’t look right.');
   const withEmail = await prisma.courseContact.findFirst({ where: { inquiryId, email: { not: '' } }, orderBy: CONTACT_ORDER, select: { name: true, role: true, email: true, phone: true } });

@@ -292,7 +292,7 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
 
   return (
     <>
-      <AdminSidebar active="inquiries" />
+      <AdminSidebar active="pipeline" />
       <main className={g.main}>
         {/* v2: the list (SetupIndex) carries the page title, its search, Filter and status line. */}
         {!v2 && (
@@ -372,7 +372,7 @@ function OnboardingContent({ v2 = false }: { v2?: boolean }) {
 export default function OnboardingPage() {
   const [v2, setV2] = useState<boolean | null>(null);
   useEffect(() => { setupV2On().then(setV2); }, []);
-  if (v2 === null) return <><AdminSidebar active="inquiries" /><main className={g.main} aria-busy="true" /></>;
+  if (v2 === null) return <><AdminSidebar active="pipeline" /><main className={g.main} aria-busy="true" /></>;
   return (
     <Suspense fallback={null}>
       <OnboardingContent v2={v2} />

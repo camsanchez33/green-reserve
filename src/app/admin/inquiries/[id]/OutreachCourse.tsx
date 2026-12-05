@@ -96,7 +96,7 @@ export function OutreachCourse({ course: c, reload, embedded = false, onSaidYes,
   return (
     <>
       {!embedded && <>
-        <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Inquiries</Link>
+        <Link href="/admin/inquiries" className={`${s.lnk} ${iq.back}`}>‹ Pipeline</Link>
         <div className={iq.title}><h2>{c.courseName}</h2><span><i className={`${iq.dot} ${STAGE_DOT[c.stage ?? ''] ?? ''}`} aria-hidden="true" />{c.statusLabel}</span></div>
         <p className={iq.sub}>{[c.town, c.kind].filter(Boolean).join(' · ') || 'Town not known'}</p>
       </>}
@@ -281,7 +281,7 @@ function SaidYes({ id, name, onClose, onDone }: { id: string; name: string; onCl
     <Dialog labelId="iq-sy-t" onClose={onClose} busy={p.busy}>
       <h4 id="iq-sy-t">{name} said yes</h4>
       <p>Outreach stops here. Next: create the course and send the setup link.</p>
-      {needEmail && <label className={iq.f}>Their email (Onboarding needs one)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+      {needEmail && <label className={iq.f}>Their email (the setup link goes there)<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
       <Foot {...p} onClose={onClose} label="Mark said yes" ok={async () => {
         if (needEmail && !email.trim()) { p.setErr('Add their email first.'); return; }
         const r = await p.run<{ onboarding: string }>(`/api/admin/outreach/${encodeURIComponent(id)}`, 'POST', { action: 'said_yes', ...(needEmail ? { email: email.trim() } : {}) });

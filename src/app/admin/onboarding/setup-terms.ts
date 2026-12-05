@@ -33,7 +33,7 @@ export const T = {
   // Notes and inquiry
   inquiryFoot: 'Notes and the launch date are kept on the inquiry this course came from.',
   // GAP: notes and the expected launch live on an inquiry; a course added by hand, or one whose inquiry this login can't read, has neither here.
-  noInquiry: 'Notes and a launch date are kept on an inquiry, and none is linked to this course (or your login can’t open Inquiries).',
+  noInquiry: 'Notes and a launch date are kept on an inquiry, and none is linked to this course (or your login can’t open Pipeline).',
   notesRole: 'Your role doesn’t include notes.',
   noteSaved: 'Note saved.',
   // Activity
@@ -55,7 +55,7 @@ export const D = {
   revokeBody: (who: string) => `${who} won’t be able to open setup until you send a new link. Nothing they’ve saved is lost.`,
   revoked: (who: string, n: number) => (n > 0 ? `Link turned off. ${who} can’t use it now.` : 'That link had already stopped working.'),
   createLead: 'For a course that came to you directly, with no inquiry.',
-  createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows in Onboarding.'],
+  createSteps: ['The course is created. It is not live.', `The owner gets the setup link by email. It works for ${LINK_DAYS} days.`, 'The course shows on Pipeline, under Setting up.'],
   // Change email (Cam 2026-12-05; POST course-setup change_owner_email)
   emailTitle: (who: string) => `Change ${who}’s email`,
   emailFresh: (who: string) => `${who} hasn’t set a password yet. Their setup links to the old address stop working when you save.`,

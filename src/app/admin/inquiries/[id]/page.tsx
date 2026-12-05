@@ -30,7 +30,7 @@ function Pick() {
   if (r && r.ok) return <CoursePath key={id} inquiryId={id} initial={r.data} />;
   return (
     <>
-      <AdminSidebar active="outreach" />
+      <AdminSidebar active="pipeline" />
       <main className={g.main}>
         <div className={iq.col}>
           {!r && <div className={`${g.glass} ${iq.skel}`} aria-busy="true" aria-label="Loading the course" />}

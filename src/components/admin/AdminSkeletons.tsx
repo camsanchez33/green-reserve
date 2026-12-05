@@ -151,7 +151,7 @@ function GolfersCardSkeleton() {
 /* ── The route's loading state ── */
 
 const KEYS: Record<string, AdminNavKey> = {
-  bookings: 'bookings', problems: 'problems', goals: 'goals', inquiries: 'outreach', onboarding: 'inquiries', courses: 'courses',
+  bookings: 'bookings', problems: 'problems', goals: 'goals', inquiries: 'pipeline', onboarding: 'pipeline', courses: 'courses',
   groups: 'groups', employees: 'employees', announcements: 'announcements', messages: 'support', profile: 'profile', revenue: 'revenue',
   expenses: 'expenses', finance: 'finance', support: 'support', business: 'business', golfers: 'golfers', system: 'system',
   'company-documents': 'company', audit: 'audit', activity: 'audit', security: 'security',

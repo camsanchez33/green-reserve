@@ -740,7 +740,7 @@ function InquiryDetailInner() {
   if (!inq) {
     return (
       <div className="min-h-screen bg-paper flex">
-        <AdminSidebar active="inquiries" />
+        <AdminSidebar active="pipeline" />
         <div className="admin-content flex-1 flex items-center justify-center p-8">
           <div className="max-w-md w-full">
             <LoadFailure
@@ -883,7 +883,7 @@ function InquiryDetailInner() {
 
   return (
     <div className="min-h-screen bg-paper flex">
-      <AdminSidebar active="inquiries" />
+      <AdminSidebar active="pipeline" />
       <div className="admin-content flex-1 flex flex-col min-h-screen">
 
         {/* ── Page header ──────────────────────────────────────────── */}

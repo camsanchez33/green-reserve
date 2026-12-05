@@ -174,7 +174,7 @@ async function main() {
   const again = await logOutreachCall(futureCall.id, { result: 'no_answer' }, ADMIN);
   check('log: a call is logged once', !again.ok && again.status === 409);
   const calls2 = await listCalls(full, now);
-  check('calls: the logged call is in Past, labelled', calls2.past.find(c => c.id === futureCall.id)?.resultLabel === 'Said yes → Onboarding');
+  check('calls: the logged call is in Past, labelled', calls2.past.find(c => c.id === futureCall.id)?.resultLabel === 'Said yes → Setting up');
   const board2 = await listOutreach(now);
   check('board: the said-yes course left outreach and counts this month', !board2.stages.some(s => s.rows.some(r => r.id === booked)) && board2.saidYesThisMonth >= 1);
 
