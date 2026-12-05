@@ -11,7 +11,7 @@ import { LEAD_STATUS } from '@/lib/inquiry-status';
 import { sendSetupLinkEmail, sendSignInEmailChanged } from '@/lib/email';
 import { securityEvent } from '@/lib/security-events';
 import { changeOwnerEmail, changeDay, normalizeOwnerEmail, OWNER_EMAIL_WORDS } from '@/lib/owner-email-change';
-import { sendSetupReminder } from '@/lib/setup-remind';
+import { sendSetupReminder, nextReminderPreview, reminderHistory, reminderTotal } from '@/lib/setup-remind';
 import { setupIndex } from '@/lib/setup-index';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 
@@ -31,6 +31,11 @@ import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/cour
 //                 first name for support+, 'Owner' for a viewer; 'Stripe'; or null), startedAt, live (lib/setup-index).
 // GET ?courseId=  the course's setup: progress (lib/setup-steps, built from real data by lib/course-golive's
 //                 setupFacts), reminders, and each link with when it was sent, opened, used, expires or was revoked.
+//                 REMINDER-HISTORY (Cam 2026-12-05): `reminders` (the last 20 that went, newest first),
+//                 `reminderTotal` (how many are kept in all) and
+//                 `nextReminder` (the one the owner would get next, built by the same email builder with
+//                 "[setup link]" for the link; null when none would go). The address, subject and text follow the
+//                 contact rule above: a viewer gets the dates, who sent it and the step only.
 // POST { action }:
 //   create_and_send  { inquiryId?, courseName, city, state, ownerName, ownerEmail } — with an inquiry, a field left
 //                    out is taken from it. The inquiry must have said yes: SETUP_FROM_STATUSES (pending, in_review,
@@ -94,12 +99,15 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get('list') === '1') return NextResponse.json({ courses: await setupIndex({ seesNames: seesContact }) });
   const courseId = req.nextUrl.searchParams.get('courseId') || '';
   if (!courseId) return NextResponse.json({ error: 'Missing courseId' }, { status: 400 });
-  const [facts, setup, links] = await Promise.all([
+  const [facts, setup, links, sentReminders, keptTotal] = await Promise.all([
     setupFacts(courseId),
     prisma.courseSetup.findUnique({ where: { courseId }, select: { startedAt: true, reminderCount: true, lastReminderAt: true, hasMemberships: true, runsEvents: true, readyAt: true } }),
     prisma.setupLink.findMany({ where: { courseId }, orderBy: { sentAt: 'desc' }, take: 20, select: { id: true, role: true, email: true, operatorId: true, staffId: true, sentAt: true, sentBy: true, openedAt: true, usedAt: true, expiresAt: true, revokedAt: true } }),
+    reminderHistory(courseId, 20),
+    reminderTotal(courseId),
   ]);
   if (!facts?.progress || !setup) return notFound();
+  const preview = await nextReminderPreview(courseId, facts);
   const now = new Date();
   return NextResponse.json({
     courseId,
@@ -119,6 +127,17 @@ export async function GET(req: NextRequest) {
       sentAt: l.sentAt.toISOString(), sentBy: l.sentBy, openedAt: l.openedAt?.toISOString() ?? null, usedAt: l.usedAt?.toISOString() ?? null,
       expiresAt: l.expiresAt.toISOString(), revokedAt: l.revokedAt?.toISOString() ?? null, state: linkState(l, now),
     })),
+    reminderWords: seesContact,
+    reminderTotal: keptTotal,
+    reminders: sentReminders.map(r => ({
+      id: r.id, sentAt: r.sentAt.toISOString(), automatic: !r.sentBy, sentByName: r.sentBy ? r.sentByName : null,
+      stepKey: r.stepKey, stepLabel: r.stepLabel, newLink: r.newLink,
+      to: seesContact ? r.to : null, subject: seesContact ? r.subject : null, text: seesContact ? r.text : null,
+    })),
+    nextReminder: preview && {
+      stepKey: preview.stepKey, stepLabel: preview.stepLabel, newLink: preview.newLink,
+      to: seesContact ? preview.to : null, subject: seesContact ? preview.subject : null, text: seesContact ? preview.text : null,
+    },
   });
 }
 
@@ -261,7 +280,7 @@ async function resend(body: Record<string, unknown>, session: AdminSession): Pro
 
 // The one reminder path (lib/setup-remind), shared with the chase cron.
 async function remind(body: Record<string, unknown>, session: AdminSession): Promise<NextResponse> {
-  const r = await sendSetupReminder(body.courseId, { sentBy: session.adminId });
+  const r = await sendSetupReminder(body.courseId, { sentBy: session.adminId, sentByName: session.name || null });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json({ success: true, sentTo: r.sentTo, nextStep: r.nextStep, newLink: r.newLink });
 }

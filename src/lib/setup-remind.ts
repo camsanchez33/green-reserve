@@ -11,32 +11,88 @@
 // slot back and revokes the link minted for it; a sent one revokes the owner's older unused links.
 // The reminder pause (the course timeline's REMINDERS_PAUSED marker) is the cron's to check: an admin's own press
 // is never paused.
+//
+// REMINDER-HISTORY (Cam 2026-12-05: "I should be able to see what the message is sending and what it is going to
+// send"): a reminder that went is kept as one SetupReminder row (who, the step, to whom, the subject and the plain
+// text exactly as sent with the link replaced by "[setup link]"), written after the send succeeded; a failed send
+// writes none. nextReminderPreview builds the next one with the same email builder and the same stop rules, so the
+// admin card shows what the owner will get.
 import { prisma } from './prisma';
 import { setupFacts } from './course-golive';
 import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendSetupReminderEmail } from './email';
+import { setupReminderEmail } from './email-staff';
 import { emailSite } from './email-layout';
 
+type SetupFacts = Awaited<ReturnType<typeof setupFacts>>;
+
 export const REMIND_EVERY_MS = 24 * 60 * 60 * 1000;
+/** What a kept reminder (and the preview) shows in place of the link: a setup link's token is never stored. */
+export const LINK_PLACEHOLDER = '[setup link]';
+
+/** The text with every exact copy of `url` replaced by LINK_PLACEHOLDER. As a fallback it also replaces any
+ *  remaining one-time setup link (an address containing "/setup?t=<token>", lib/setup-link setupLinkUrl), in case
+ *  the builder wrote the address differently from `url`. Other links in the text are left as they are. */
+export const redactLink = (text: string, url: string) =>
+  (url ? text.split(url).join(LINK_PLACEHOLDER) : text).replace(/\S*\/setup\?t=[A-Za-z0-9_-]+/g, LINK_PLACEHOLDER);
 
 export type RemindResult =
   | { ok: true; sentTo: string; nextStep: string; newLink: boolean }
   | { ok: false; reason: 'not_found' | 'no_owner' | 'nothing_left' | 'too_soon' | 'send_failed'; status: number; error: string };
 
-/** `sentBy`: the admin who pressed it, or null for the cron. */
-export async function sendSetupReminder(courseId: unknown, opts: { sentBy: string | null }): Promise<RemindResult> {
+type Refusal = Extract<RemindResult, { ok: false }>;
+type Step = { n: number; key: string; label: string };
+type Target = { course: { id: string; name: string }; operatorId: string; operator: { email: string; lastLoginAt: Date | null }; next: Step };
+
+/** The course, its owner and the step a reminder would name, or why none can go (the one set of stop rules for a
+ *  send and for the preview). */
+async function reminderTarget(courseId: unknown, known?: SetupFacts | null): Promise<{ ok: true; t: Target } | Refusal> {
   if (typeof courseId !== 'string' || !courseId) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
   const course = await prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, operator: { select: { email: true, lastLoginAt: true } }, setup: { select: { readyAt: true } } } });
   if (!course) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
   if (!course.operatorId || !course.operator) return { ok: false, reason: 'no_owner', status: 400, error: 'This course has no owner login' };
-  const facts = await setupFacts(course.id);
+  const facts = known !== undefined ? known : await setupFacts(course.id);
   // The owner pressed We're ready to go live and nothing blocks: the next move is GreenReserve's Set live, not
   // theirs (Cam 2026-12-03). If something broke since the press, they are reminded as usual (review).
   if (course.setup?.readyAt && facts?.progress?.canGoLive && !facts.live) return { ok: false, reason: 'nothing_left', status: 400, error: 'They are ready to go live. Nothing is left for them to do.' };
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return { ok: false, reason: 'nothing_left', status: 400, error: 'Nothing is left for them to do.' };
-  const operatorId = course.operatorId;
-  const operator = course.operator;
+  return { ok: true, t: { course: { id: course.id, name: course.name }, operatorId: course.operatorId, operator: course.operator, next } };
+}
+
+export type ReminderPreview = { stepKey: string; stepLabel: string; to: string; newLink: boolean; subject: string; text: string };
+
+/** The reminder the owner would get next, built by the same email builder for the step they are on now, with
+ *  LINK_PLACEHOLDER in place of the link; null when none would go (the send's own stop rules). Reads only.
+ *  `facts`: the course's setupFacts when the caller already has them (saves a second Stripe read). */
+export async function nextReminderPreview(courseId: string, facts?: SetupFacts | null): Promise<ReminderPreview | null> {
+  const r = await reminderTarget(courseId, facts);
+  if (!r.ok) return null;
+  const { course, operatorId, operator, next } = r.t;
+  // As the send: an owner who has never used a link (and never signed in) gets a fresh one.
+  const newLink = !(operator.lastLoginAt || (await recipientHasPassword(course.id, { operatorId })));
+  // Built with a stand-in address (the builder keeps only real links) and redacted exactly as a sent one is.
+  const url = `${emailSite()}/dashboard/setup`;
+  const e = setupReminderEmail({ courseName: course.name, nextStep: next.label, url, linkDays: newLink ? SETUP_V2_LINK_DAYS : null });
+  return { stepKey: next.key, stepLabel: next.label, to: operator.email, newLink, subject: redactLink(e.subject, url), text: redactLink(e.text, url) };
+}
+
+/** The course's kept reminders, newest first. */
+/** How many reminders the course has kept in all (the history returns only the latest). */
+export const reminderTotal = (courseId: string) => prisma.setupReminder.count({ where: { courseId } });
+
+export function reminderHistory(courseId: string, take = 20) {
+  return prisma.setupReminder.findMany({
+    where: { courseId }, orderBy: { sentAt: 'desc' }, take,
+    select: { id: true, sentAt: true, sentBy: true, sentByName: true, stepKey: true, stepLabel: true, to: true, subject: true, text: true, newLink: true },
+  });
+}
+
+/** `sentBy`: the admin who pressed it (and `sentByName`, their name), or null for the cron. */
+export async function sendSetupReminder(courseId: unknown, opts: { sentBy: string | null; sentByName?: string | null }): Promise<RemindResult> {
+  const target = await reminderTarget(courseId);
+  if (!target.ok) return target;
+  const { course, operatorId, operator, next } = target.t;
   const recipient = { operatorId };
 
   // Claimed before sending, so two presses at once send one reminder. An owner who has never used a link gets a
@@ -56,10 +112,12 @@ export async function sendSetupReminder(courseId: unknown, opts: { sentBy: strin
   });
   if (!claim.ok) return { ok: false, reason: 'too_soon', status: 429, error: 'A reminder already went in the last 24 hours.' };
   const { link } = claim;
+  const url = link ? link.url : `${emailSite()}/dashboard/setup`;
+  let sentMail: { subject: string; text: string };
   try {
-    await sendSetupReminderEmail({
+    sentMail = await sendSetupReminderEmail({
       to: operator.email, courseName: course.name, nextStep: next.label,
-      url: link ? link.url : `${emailSite()}/dashboard/setup`, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
+      url, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
     });
   } catch (err) {
     // Not sent: the reminder is not counted, and a link minted for it never works.
@@ -69,6 +127,19 @@ export async function sendSetupReminder(courseId: unknown, opts: { sentBy: strin
     });
     return { ok: false, reason: 'send_failed', status: 502, error: `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` };
   }
+  // Kept once it went (before the older links are turned off below), at the time its slot was claimed
+  // (lastReminderAt), the link redacted. The email has gone and
+  // is counted either way, so a failed write is logged, never reported as a failed send.
+  try {
+    await prisma.setupReminder.create({ data: {
+      courseId: course.id, sentAt: now, sentBy: opts.sentBy, sentByName: opts.sentBy ? opts.sentByName ?? null : null,
+      stepKey: next.key, stepLabel: next.label, to: operator.email,
+      subject: redactLink(sentMail.subject, url), text: redactLink(sentMail.text, url), newLink: !!link,
+    } });
+  } catch (err) {
+    console.error('setup reminder sent but not kept for', course.id, err instanceof Error ? err.message : err);
+  }
+  // After the record, so a failure here can never lose it.
   if (link) await withSetupLinkLock(course.id, recipient, tx => revokeEarlierSetupLinks(link.linkId, now, tx));
   return { ok: true, sentTo: operator.email, nextStep: next.label, newLink: !!link };
 }

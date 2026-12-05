@@ -17,7 +17,7 @@ import { SESSION_ENDED } from '../courses/terms';
 import { LAUNCH_TITLE } from './terms';
 import { launchTone, launchDay } from './launch';
 import { loadSetupV2, loadSetupList, SETUP_API, day, firstName, reminderBlocked, type SetupV2Status, type SetupListRow, type SetupLinkRow } from '../setup-v2';
-import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, type StepLine } from './setup-page';
+import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, reminderMode, reminderStatus, reminderSchedule, sentByWord, type StepLine } from './setup-page';
 import { SetLiveDialog, ResendDialog, RevokeDialog, ChangeEmailDialog, send } from './SetupDialogs';
 import { T } from './setup-terms';
 
@@ -103,15 +103,106 @@ function Launch({ inquiryId, launch, today, canSet, onSaved }: { inquiryId: stri
   );
 }
 
+/** The expected launch row. It sits in the page's Notes card (CoursePath), with the inquiry it is kept on; moved out
+ *  of Reminders (Cam 2026-12-05). Setting it is manager+ (the route's gate). */
+export function LaunchRow({ inquiryId, launch, today, onSaved }: { inquiryId: string; launch: string | null; today: string; onSaved: (launch: string | null) => void }) {
+  const session = useAdminSession();
+  const lt = launchTone(launch, today);
+  return (
+    <Row k="Expected launch" end={lt ? <StatusDot plain status={lt} label={lt === 'bad' ? 'Passed' : 'Within 7 days'} /> : null}>
+      <Launch inquiryId={inquiryId} launch={launch} today={today} canSet={MANAGER_PLUS.includes(session.role)} onSaved={onSaved} />
+    </Row>
+  );
+}
+
+/** Reminders (Cam 2026-12-05): the status line, the schedule as steps, every reminder that went with its words, the
+ *  one they get next, and the actions together. The words show for support and up (the route's contact rule). */
+function Reminders({ setup, first, manager, canPause, hasInquiry, paused, remindWhy, busy, err, onRemind, onPause }: {
+  setup: SetupV2Status; first: string; manager: boolean; canPause: boolean; hasInquiry: boolean; paused: boolean;
+  remindWhy: string | null; busy: 'remind' | 'pause' | null; err: string | null; onRemind: () => void; onPause: () => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const mode = reminderMode(setup, { hasInquiry, paused });
+  const st = reminderStatus(mode, nextAutomatic(setup));
+  const sched = reminderSchedule(setup, mode);
+  const sent = setup.reminders ?? [];
+  const total = setup.reminderTotal ?? sent.length;
+  const moreKept = Math.max(0, total - sent.length); // kept, past the 20 listed
+  const earlier = Math.max(0, setup.setup.reminderCount - total); // sent before history was kept
+  const words = !!setup.reminderWords;
+  const nx = setup.nextReminder ?? null;
+  const showPause = canPause && hasInquiry && mode !== 'stopped';
+  return (
+    <Card title="Reminders" sum={<StatusDot plain status={st.tone} label={st.label} />}
+      foot={manager ? <>
+          <button type="button" className={x.ghost} onClick={onRemind} disabled={!!remindWhy || busy !== null} aria-busy={busy === 'remind'}>{busy === 'remind' ? 'Sending…' : 'Remind now'}</button>
+          {showPause && <button type="button" className={x.ghost} onClick={onPause} disabled={busy !== null} aria-busy={busy === 'pause'}>{paused ? 'Turn back on' : 'Pause'}</button>}
+          <p className={x.note}>{mode === 'off' && !remindWhy ? T.autoNoInquiry : remindWhy ?? (everUsed(setup.links) ? T.remindUsed(first, setup.progress.next?.label ?? '') : T.remindFresh(first))}</p>
+        </> : <p className={x.note}>{T.remindNeedsManager}</p>}>
+      <Row k="Schedule" className={x.wide}>
+        <ul className={x.rl}>
+          {sched.earlier > 0 && <li className={x.rli}><span className={`${x.sn} ${x.rsn} ${x.dn}`}>{CHECK}</span><span className={x.rthen}>{T.earlierSent(sched.earlier)}</span></li>}
+          {sched.lines.map(l => (
+            <li key={l.key} className={x.rli}>
+              <span className={`${x.sn} ${x.rsn} ${l.done ? x.dn : ''}`}>{l.done ? <>{CHECK}<span className="sr-only">Sent</span></> : null}</span>
+              <b className={l.done ? x.rdone : undefined}>{l.label}</b>
+              <span className={x.muted}>{l.text}</span>
+            </li>
+          ))}
+          {mode !== 'stopped' && <li className={x.rli}><span className={`${x.sn} ${x.rsn} ${x.lt}`} /><span className={x.rthen}>{sched.then}</span></li>}
+        </ul>
+      </Row>
+      <Row k="Sent" className={x.wide}>
+        {sent.length === 0 && earlier <= 0 && moreKept <= 0 && <span className={x.muted}>{T.noneSent}</span>}
+        {sent.length > 0 && (
+          <ul className={x.rl}>
+            {sent.map(r => (
+              <li key={r.id} className={x.rsent}>
+                <span className={x.rwhen}>{dayTime(r.sentAt)}</span>
+                <span className={x.rmeta}><span className={x.rwho}>{sentByWord(r)}</span><span className={x.rstep}>step: {r.stepLabel}{r.newLink ? ' · new link' : ''}</span></span>
+                {words && r.text !== null && <button type="button" className={x.lnk} aria-expanded={open === r.id} onClick={() => setOpen(o => (o === r.id ? null : r.id))}>{open === r.id ? 'Hide' : 'View'}</button>}
+                {open === r.id && r.text !== null && (
+                  <div className={x.rmail}>
+                    {r.to && <small>{T.nextTo(r.to)}</small>}
+                    <b>Subject: {r.subject}</b>
+                    <span className={x.pre}>{r.text}</span>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {moreKept > 0 && <small className={x.rfoot}>{T.andEarlier(moreKept)}</small>}
+        {earlier > 0 && <small className={x.rfoot}>{T.sentBefore(earlier)}</small>}
+        {!words && sent.length > 0 && <small className={x.rfoot}>{T.wordsNeedRole}</small>}
+      </Row>
+      {nx && (
+        <Row k="What they’ll get next" className={x.wide}>
+          {words && nx.text !== null ? (
+            <div className={x.rmail}>
+              {nx.to && <small>{T.nextTo(nx.to)}</small>}
+              <b>Subject: {nx.subject}</b>
+              <span className={x.pre}>{nx.text}</span>
+              <small>{nx.newLink ? T.nextNewLink : T.nextPlainLink}</small>
+            </div>
+          ) : <>step: {nx.stepLabel}{nx.newLink ? ' · new link' : ''}<br /><small>{T.wordsNeedRole}</small></>}
+        </Row>
+      )}
+      {err && <p className={`${x.msg} ${x.badc}`} role="alert">{err}</p>}
+    </Card>
+  );
+}
+
 type Dialog = { kind: 'setlive' } | { kind: 'email'; live: boolean } | { kind: 'resend'; staffId: string | null; who: string; email: string | null; since?: string | null } | { kind: 'revoke'; linkId: string } | null;
 
 export type SetupLoaded = { setup: SetupV2Status; nameOf: (l: SetupLinkRow) => string };
 
-/** The Setup stage. `inquiryId`: the inquiry the launch date is kept on (none for a course added by hand).
- *  `onLoaded`: the page merges the setup's own events into its timeline. `onLive`: the page re-reads its stage. */
-export function SetupSection({ courseId, courseName, inquiryId, launch, today, onLaunch, onLoaded, onLive }: {
-  courseId: string; courseName: string; inquiryId: string | null; launch: string | null; today: string;
-  onLaunch: (launch: string | null) => void; onLoaded: (l: SetupLoaded) => void; onLive: () => void;
+/** The Setup stage. `inquiryId`: the inquiry the course came from (none for a course added by hand); the expected
+ *  launch is the page's (LaunchRow, in its Notes card). `onLoaded`: the page merges the setup's own events into its
+ *  timeline. `onLive`: the page re-reads its stage. */
+export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive }: {
+  courseId: string; courseName: string; inquiryId: string | null;
+  onLoaded: (l: SetupLoaded) => void; onLive: () => void;
 }) {
   const session = useAdminSession();
   const manager = MANAGER_PLUS.includes(session.role);
@@ -174,10 +265,8 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
   const stopped = setup.live || !setup.progress.next || !!setup.setup.readyAt;
   const onStripe = waiting === 'Stripe';
   const remindWhy = setup.live ? T.remindLive : stopped ? T.remindNothingLeft(first) : onStripe ? T.remindStripe(first) : blocked;
-  const next = nextAutomatic(setup);
   const hasInquiry = detail ? detail.timeline !== null : !!inquiryId;
   const paused = !!detail?.remindersPaused;
-  const lt = launchTone(launch, today);
 
   const remind = async () => {
     setBusy('remind'); setRemindErr(null);
@@ -247,26 +336,8 @@ export function SetupSection({ courseId, courseName, inquiryId, launch, today, o
         })}
       </Card>
 
-      <Card title="Reminders" sum={<span>{setup.setup.reminderCount} sent</span>}
-        foot={manager ? <>
-            <button type="button" className={x.ghost} onClick={remind} disabled={!!remindWhy || busy !== null} aria-busy={busy === 'remind'}>{busy === 'remind' ? 'Sending…' : 'Remind now'}</button>
-            <p className={x.note}>{remindWhy ?? (everUsed(setup.links) ? T.remindUsed(first, setup.progress.next?.label ?? '') : T.remindFresh(first))}</p>
-          </> : <p className={x.note}>{T.remindNeedsManager}</p>}>
-        <Row k="Automatic"
-          end={stopped ? <StatusDot plain status="neutral" label="Stopped" />
-            : !hasInquiry ? <StatusDot plain status="warn" label="Off" />
-            : <><StatusDot plain status={paused ? 'warn' : 'ok'} label={paused ? 'Paused' : 'On'} />{canSetLive && detail && <button type="button" className={x.lnk} onClick={togglePause} disabled={busy !== null}>{paused ? 'Turn back on' : 'Pause'}</button>}</>}>
-          {!stopped && !hasInquiry ? T.autoNoInquiry : T.autoRule}
-        </Row>
-        <Row k="Last reminder">{setup.setup.lastReminderAt ? dayTime(setup.setup.lastReminderAt) : 'None yet'}</Row>
-        <Row k="Next automatic">{stopped || paused || !hasInquiry || !next ? 'None' : onStripe ? T.heldForStripe : `On or after ${day(next)}`}</Row>
-        {inquiryId && (
-          <Row k="Expected launch" end={lt ? <StatusDot plain status={lt} label={lt === 'bad' ? 'Passed' : 'Within 7 days'} /> : null}>
-            <Launch inquiryId={inquiryId} launch={launch} today={today} canSet={manager} onSaved={onLaunch} />
-          </Row>
-        )}
-        {remindErr && <p className={`${x.msg} ${x.badc}`} role="alert">{remindErr}</p>}
-      </Card>
+      <Reminders setup={setup} first={first} manager={manager} canPause={canSetLive && !!detail} hasInquiry={hasInquiry} paused={paused}
+        remindWhy={remindWhy} busy={busy} err={remindErr} onRemind={remind} onPause={togglePause} />
 
       {dialog?.kind === 'setlive' && (
         <SetLiveDialog name={courseName} slug={detail?.course.slug ?? null} owner={ownerName} status={setup} onClose={() => setDialog(null)}

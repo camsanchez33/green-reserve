@@ -4,7 +4,8 @@
 //
 // Reads, all existing routes, none changed:
 //   GET /api/admin/course-setup?list=1        the list (x of 7, next step, waiting on, started, live)
-//   GET /api/admin/course-setup?courseId=     one course: progress, the Go live checks, reminders, every link
+//   GET /api/admin/course-setup?courseId=     one course: progress, the Go live checks, reminders (count, the last 20
+//                                             kept with their words, and the next one built ahead), every link
 //   GET /api/admin/course-detail?courseId=    owner (name, email, phone, last sign-in), town, team, the activity feed
 //                                             (Courses area, support+; a login without it sees those rows as not shown)
 //   GET /api/admin/onboarding (and ?key=)     the inquiry the course came from: source, notes, expected launch
@@ -22,7 +23,8 @@
 //                  set_expected_launch); a course with no inquiry has neither. Notes are one text, not dated entries.
 //   GAP dates      no date a step or page was finished; no "who" on a sent link (only an admin id).
 import type { GoLiveCheck, GoLiveRowKey, StepKey } from '@/lib/setup-steps';
-import { COUNTER_MODE, REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
+import { REMINDER_DAYS, REMINDER_THEN_EVERY_DAYS, reminderDueDay, reminderDueAt, nextCronRun } from '@/lib/reminder-cadence';
+import { COUNTER_MODE, REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SentReminderRow, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
@@ -149,16 +151,73 @@ export function setLiveChecks(s: SetupV2Status): { checks: GoLiveCheck[]; canWai
 }
 
 // ── Reminders ──
-/** The chase cron's days (api/cron/chase-onboarding THRESHOLDS_DAYS: day 3, 7, 14, then weekly), for the next
- *  automatic reminder. A display only; the cron decides. */
-const REMINDER_DAYS = [3, 7, 14];
-export function nextAutomatic(s: SetupV2Status): string | null {
+/** "Mon, Dec 9": the card's dates for the schedule and the status line. */
+export const dayW = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric' });
+
+/** When the next automatic reminder goes: the first daily chase run (CHASE_CRON_UTC_HOUR) at or after the moment it
+ *  is due by lib/reminder-cadence (its day from the start, and the cadence's gap after the last reminder of any kind;
+ *  the cron decides with the same reminderNotDue), never within 24 hours of the last one. A display only. */
+export function nextAutomatic(s: SetupV2Status, now = Date.now()): string | null {
   if (s.live || !s.progress.next) return null;
-  const n = s.setup.reminderCount;
-  const dueDay = n < REMINDER_DAYS.length ? REMINDER_DAYS[n] : REMINDER_DAYS[REMINDER_DAYS.length - 1] + (n - REMINDER_DAYS.length + 1) * 7;
-  let at = new Date(s.setup.startedAt).getTime() + dueDay * 86_400_000;
-  if (s.setup.lastReminderAt) at = Math.max(at, new Date(s.setup.lastReminderAt).getTime() + REMIND_EVERY_MS);
-  return new Date(Math.max(at, Date.now())).toISOString();
+  const last = s.setup.lastReminderAt ? new Date(s.setup.lastReminderAt).getTime() : null;
+  let at = reminderDueAt({ startedAt: new Date(s.setup.startedAt).getTime(), count: s.setup.reminderCount, lastAt: last });
+  if (last != null) at = Math.max(at, last + REMIND_EVERY_MS);
+  return new Date(nextCronRun(Math.max(at, now))).toISOString();
+}
+
+/** Why automatic reminders are not going, or on. The cron's own stop rules only: it has no stored Stripe review
+ *  state (only stripeAccountActive), so it still sends while Stripe reviews and the card says On then too. */
+export type ReminderMode = 'on' | 'paused' | 'stopped' | 'off';
+export function reminderMode(s: SetupV2Status, o: { hasInquiry: boolean; paused: boolean }): ReminderMode {
+  if (s.live || !s.progress.next || s.setup.readyAt) return 'stopped';
+  if (!o.hasInquiry) return 'off';
+  return o.paused ? 'paused' : 'on';
+}
+/** The card's status line: "On · next Mon, Dec 9", Paused, Stopped, Off. */
+export function reminderStatus(mode: ReminderMode, next: string | null): { tone: Tone; label: string } {
+  if (mode === 'stopped') return { tone: 'neutral', label: 'Stopped' };
+  if (mode === 'off') return { tone: 'warn', label: 'Off, no inquiry' };
+  if (mode === 'paused') return { tone: 'warn', label: 'Paused' };
+  return { tone: 'ok', label: next ? `On · next ${dayW(next)}` : 'On' };
+}
+
+/** Who sent a kept reminder: "automatic" or "by Cam". */
+export const sentByWord = (r: Pick<SentReminderRow, 'automatic' | 'sentByName'>) => (r.automatic ? 'automatic' : `by ${firstName(r.sentByName) || 'an admin'}`);
+
+/** One line of the schedule: a reminder that went (with when and who), or one to come (with its run day when on). */
+export type ScheduleLine = { key: string; label: string; done: boolean; text: string };
+/** How many sent reminders the schedule lists; earlier ones are counted in `earlier`. */
+export const SCHEDULE_SENT_SHOWN = 3;
+/** The schedule as steps: the last few reminders that went, the cadence's fixed days, the next one after them, then
+ *  the weekly rule. A reminder counts on the cadence whoever sent it (the cron counts admin's presses too), so step i
+ *  is the (i+1)th reminder; kept records line up from the newest (reminders sent before history was kept have none).
+ *  Each upcoming date is the chase run that would send it (nextAutomatic, then the cadence's gap after the one before). */
+export function reminderSchedule(s: SetupV2Status, mode: ReminderMode, now = Date.now()): { lines: ScheduleLine[]; earlier: number; then: string } {
+  const count = s.setup.reminderCount;
+  const kept = [...(s.reminders ?? [])].sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime());
+  const offset = count - kept.length;
+  const shown = Math.max(REMINDER_DAYS.length, count + (count >= REMINDER_DAYS.length ? 1 : 0));
+  const from = Math.max(0, count - SCHEDULE_SENT_SHOWN);
+  const start = new Date(s.setup.startedAt).getTime();
+  const lines: ScheduleLine[] = [];
+  let prev = 0;
+  for (let i = from; i < shown; i++) {
+    const label = `Day ${reminderDueDay(i)}`;
+    if (i < count) {
+      const rec = i - offset >= 0 ? kept[i - offset] : null;
+      const at = rec?.sentAt ?? (i === count - 1 ? s.setup.lastReminderAt : null);
+      lines.push({ key: `r${i}`, label, done: true, text: at ? `sent ${day(at)}${rec ? ` (${sentByWord(rec)})` : ''}` : 'sent' });
+      continue;
+    }
+    let text = '';
+    if (mode === 'on') {
+      const at = i === count ? new Date(nextAutomatic(s, now) ?? now).getTime() : nextCronRun(reminderDueAt({ startedAt: start, count: i, lastAt: prev }));
+      prev = at;
+      text = dayW(new Date(at).toISOString());
+    }
+    lines.push({ key: `r${i}`, label, done: false, text });
+  }
+  return { lines, earlier: from, then: `then every ${REMINDER_THEN_EVERY_DAYS} days until live` };
 }
 
 // ── Activity ──

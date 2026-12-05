@@ -300,6 +300,7 @@ model Course {
   /// Onboarding v2: the owner's setup progress (one row) and the setup links sent for it.
   setup                      CourseSetup?
   setupLinks                 SetupLink[]
+  setupReminders             SetupReminder[]
 
   @@index([operatorId])
   @@index([groupId])
@@ -2838,6 +2839,29 @@ model CourseSetup {
   reminderCount  Int       @default(0)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+}
+
+/// REMINDER-HISTORY (Cam 2026-12-05: "I should be able to see what the message is sending and what it is going to
+/// send"): one row per setup reminder that actually went (lib/setup-remind sendSetupReminder writes it after a
+/// successful send; a failed send writes none). sentBy = the admin's id and sentByName their name, both null when
+/// the daily chase sent it. text is the plain-text body exactly as sent, with the link replaced by "[setup link]":
+/// a setup link's token is never stored (only its hash, on SetupLink).
+model SetupReminder {
+  id         String   @id @default(cuid())
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  sentAt     DateTime @default(now())
+  sentBy     String?
+  sentByName String?
+  stepKey    String
+  stepLabel  String
+  to         String
+  subject    String
+  text       String
+  newLink    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([courseId, sentAt])
 }
 
 /// Onboarding v2: a setup link emailed to an owner or manager. Like OwnerDevice and the operator setup link
