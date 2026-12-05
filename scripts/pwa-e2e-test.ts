@@ -102,6 +102,8 @@ async function main() {
       const seen = () => page.evaluate(() => (window as unknown as { __splashSeen: boolean }).__splashSeen);
       const push = (to: string) => page.evaluate((u: string) => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push(u), to);
       const hydrated = () => page.waitForFunction(() => !!(window as unknown as { next?: { router?: unknown } }).next?.router, undefined, { timeout: 15000 });
+      // The router can only dispatch once React owns the page (a push before that is dropped): wait for the splash's fiber.
+      const reactOwnsSplash = () => page.waitForFunction(() => { const el = document.querySelector('.gr-splash'); return !!el && Object.keys(el).some(k => k.startsWith('__reactFiber$')); }, undefined, { timeout: 15000 });
 
       // A full load of a shell page opens on it (server-rendered, with body::before), and it goes on its own.
       await page.goto(BASE + '/admin', { waitUntil: 'commit' });
@@ -126,6 +128,7 @@ async function main() {
       // /dashboard/verify and races this test's own push).
       await page.goto(BASE + '/dashboard/money', { waitUntil: 'commit' });
       await hydrated();
+      await reactOwnsSplash();
       const early = await state();
       await push('/');
       await page.waitForURL((u: URL) => u.pathname === '/', { timeout: 15000 });
