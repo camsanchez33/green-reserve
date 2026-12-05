@@ -64,9 +64,10 @@ check('an object for a text answer → none', briefFromAnswers(readCalcomAnswers
 
 // ── Town and state ──
 const ts = (s: string) => { const t = parseTownState(s); return `${t.city}|${t.state}`; };
-check('town/state forms', ts('Springfield, IL') === 'Springfield|IL' && ts('Springfield IL') === 'Springfield|IL' && ts('Lake Placid, New York 12946') === 'Lake Placid|NY' && ts('Washington, D.C.') === 'Washington|DC' && ts('St. Paul, mn') === 'St. Paul|MN' && ts('Kansas City Missouri') === 'Kansas City|MO', [ts('Springfield, IL'), ts('Lake Placid, New York 12946'), ts('Washington, D.C.'), ts('St. Paul, mn'), ts('Kansas City Missouri')]);
-check('no state at the end → kept whole as the town', ts('Somewhere near the lake') === 'Somewhere near the lake|' && ts('Paris, France') === 'Paris, France|');
-check('a state alone is kept as typed, never an empty town with a state', ts('IL') === 'IL|', ts('IL'));
+check('town/state forms', ts('Springfield, IL') === 'Springfield|IL' && ts('Springfield IL') === 'Springfield|IL' && ts('Lake Placid, New York 12946') === 'Lake Placid|NY' && ts('Washington, D.C.') === 'Washington|DC' && ts('St. Paul, mn') === 'St. Paul|MN' && ts('Port Washington, NY') === 'Port Washington|NY' && ts('Bend, Oregon, USA') === 'Bend|OR', [ts('Springfield, IL'), ts('Lake Placid, New York 12946'), ts('Washington, D.C.'), ts('St. Paul, mn'), ts('Port Washington, NY'), ts('Bend, Oregon, USA')]);
+check('no comma and no capital code at the end → kept whole as the town', ['Port Washington', 'West Virginia', 'Kansas City Missouri', 'Come on in', 'Somewhere near the lake', 'New York', 'Springfield il'].every(t => ts(t) === `${t}|`), ['Port Washington', 'West Virginia', 'Come on in', 'Springfield il'].map(ts));
+check('a comma with no state after it → kept whole', ts('not sure, call me') === 'not sure, call me|' && ts('Paris, France') === 'Paris, France|');
+check('a state alone is kept as typed, never an empty town with a state', ts('IL') === 'IL|' && ts(', IL') === ', IL|', [ts('IL'), ts(', IL')]);
 const city = parseTownState('Springfield, IL');
 check('town-state fills only the empty half', JSON.stringify(fillEmpty({ ...EMPTY, state: 'MO' }, { city: city.city, state: city.state }, P)) === JSON.stringify({ city: 'Springfield' }));
 

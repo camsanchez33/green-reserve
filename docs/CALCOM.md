@@ -29,7 +29,7 @@ If you already have a "Course name" question, edit it to match the first row rat
    - Label: Town and state
    - Placeholder (optional): Springfield, IL
    - Required
-   - Brief fields: Town and State. "Springfield, IL", "Springfield IL" and "Springfield, Illinois" become Springfield / IL. Anything without a state at the end is kept whole as the town.
+   - Brief fields: Town and State. "Springfield, IL", "Springfield, Illinois" and "Springfield IL" become Springfield / IL. Without a comma only a capital two-letter code is read as the state ("Port Washington" stays a town). Anything else is kept whole as the town.
 
 3. Identifier `website`
    - Input type: Short Text

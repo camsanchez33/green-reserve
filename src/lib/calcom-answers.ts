@@ -123,11 +123,14 @@ const stateCode = (s: string): string | null => {
 };
 
 /**
- * "Springfield, IL", "Springfield IL", "Springfield, Illinois", "Springfield, IL 62701" → city + state code.
- * Anything else (no recognisable state at the end) is kept whole as the town, state left unknown.
+ * "Springfield, IL", "Springfield, Illinois", "Springfield, IL 62701", "Springfield, IL, USA" → city + state code: a
+ * state after a comma, by code or full name, in any case. Without a comma, only a two-letter code typed in CAPITALS
+ * after the town ("Springfield IL"): a trailing state NAME without a comma is too often part of the town (Port
+ * Washington, Kansas City Missouri being rare next to Port Washington NY), and a lower-case pair is too often a word
+ * ("Come on in"). Anything else is kept whole as the town, state left unknown.
  */
 export function parseTownState(input: string): { city: string; state: string } {
-  const v = oneLine(input, LIMITS.town + LIMITS.state).replace(/[\s,]+\d{5}(-\d{4})?$/, '');
+  const v = oneLine(input, LIMITS.town + LIMITS.state).replace(/[\s,]+\d{5}(-\d{4})?$/, '').replace(/,\s*(usa?|united states( of america)?)\.?$/i, '').trim();
   if (!v) return { city: '', state: '' };
   const comma = v.lastIndexOf(',');
   if (comma > 0) {
@@ -135,13 +138,8 @@ export function parseTownState(input: string): { city: string; state: string } {
     const city = v.slice(0, comma).replace(/,+$/, '').trim();
     if (st && city) return { city: cut(city, LIMITS.town).trim(), state: st };
   }
-  const words = v.split(' ');
-  // The last one, two or three words as a state name or code ("New York", "District of Columbia").
-  for (const n of [3, 2, 1]) {
-    if (words.length <= n) continue;
-    const st = stateCode(words.slice(-n).join(' '));
-    if (st) return { city: cut(words.slice(0, -n).join(' ').replace(/,+$/, '').trim(), LIMITS.town).trim(), state: st };
-  }
+  const m = /^(.*\S)\s+([A-Z]{2})$/.exec(v);
+  if (m && comma < 0 && CODES.has(m[2])) return { city: cut(m[1], LIMITS.town).trim(), state: m[2] };
   return { city: cut(v, LIMITS.town).trim(), state: '' };
 }
 
