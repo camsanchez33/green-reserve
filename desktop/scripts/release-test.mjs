@@ -66,4 +66,12 @@ t('the two configs are two apps with their own update feeds', () => {
   assert.deepEqual(base.app.security.capabilities, [], 'no page gets the app\'s IPC');
 });
 
+t('the window leaves drag and drop to the page', () => {
+  // Without this Tauri's file-drop handler swallows HTML5 drag and drop on Windows (the tee sheet's group
+  // move, the upload boxes). Checked in the source because the builder can't run without a display.
+  const lib = readFileSync(join(here, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const builder = lib.slice(lib.indexOf('WebviewWindowBuilder::new('), lib.indexOf('builder.build()'));
+  assert.ok(builder.includes('.disable_drag_drop_handler()'), 'build_window calls disable_drag_drop_handler()');
+});
+
 console.log(`${n} passed`);

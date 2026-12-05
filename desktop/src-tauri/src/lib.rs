@@ -134,6 +134,9 @@ fn build_window<R: Runtime>(
         .background_color(CHARCOAL)
         // No inspector in a release build (tauri's "devtools" feature is off, and this says so again).
         .devtools(cfg!(debug_assertions))
+        // Leave drag and drop to the page: Tauri's own file-drop handler would swallow HTML5 drag and
+        // drop on Windows (moving a group on the tee sheet, dropping files on the upload boxes).
+        .disable_drag_drop_handler()
         .initialization_script(init_script(area, &name))
         .on_navigation(
             move |url| match rules::navigation_hook(area, url, HOOK_SEES_FRAMES) {
