@@ -122,7 +122,9 @@ async function main() {
       check('splash: a soft navigation into the admin shows none', !(await seen()) && !soft.splash && soft.before === 'none', { ...soft, seen: await seen() });
 
       // Leaving the dashboard mid-load (before the 900ms are up) never leaves body::before over the next page.
-      await page.goto(BASE + '/dashboard', { waitUntil: 'commit' });
+      // From a dashboard page that stays put (the seeded operator is unverified, so /dashboard itself pushes to
+      // /dashboard/verify and races this test's own push).
+      await page.goto(BASE + '/dashboard/money', { waitUntil: 'commit' });
       await hydrated();
       const early = await state();
       await push('/');

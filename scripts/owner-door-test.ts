@@ -17,7 +17,8 @@ check('signedOutHref only for a signed-out, APPROVED owner device (looked up, no
 const sess = read('src/lib/owner-session.ts');
 check('isApprovedOwnerDevice requires approved, not revoked, and still an active owner; a failed read is false', /return !!d\?\.approvedAt && !d\.revokedAt && d\.admin\.role === 'owner' && d\.admin\.active;/.test(sess) && /catch \{\s*return false;/.test(sess));
 const camPage = read('src/app/admin/cam/page.tsx');
-check('the app launch goes straight in with a live owner session (only with ?source=app)', /signedIn\?\.role === 'owner' && new URLSearchParams\(window\.location\.search\)\.get\('source'\) === 'app'\) window\.location\.replace\('\/admin'\)/.test(camPage));
+check('the app launch goes straight in with a live owner session, on the server (only with ?source=app)', /\.source === 'app'\)/.test(camPage) && /if \(session\?\.role === 'owner'\) redirect\('\/admin'\);/.test(camPage) && !/use client/.test(camPage));
+check('the sign-in form itself is the client component', /^'use client'/.test(read('src/app/admin/cam/CamSignIn.tsx')));
 check("the owner manifest reaches the layout's HTML only for the owner", /const manifest = session\?\.role === 'owner' \? PWA_APPS\.adminOwner\.manifest : PWA_APPS\.admin\.manifest;/.test(layout) && /manifest=\{manifest\}/.test(layout));
 check('the layout passes no other owner prop (nothing for an employee page to serialise)', !/ownerManifest|ownerDevice|admin-owner/.test(layout));
 
