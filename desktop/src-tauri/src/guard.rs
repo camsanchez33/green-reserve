@@ -45,15 +45,13 @@ pub struct Guard {
     last_good: Option<Url>,
     /// The page the window last started or finished loading, allowed or not.
     current: Option<Url>,
+    /// An allowed real page (not about:/blob:) has started loading in this window at least once.
+    had_real_page: bool,
     /// When a bounce back to `last_good` was started, until an allowed page finishes loading.
     bounce_since: Option<u64>,
     last_handoff: Option<(Url, u64)>,
     /// Contained: this guard's window is gone, ignore anything still in flight for it.
     closed: bool,
-}
-
-fn is_blank(url: &Url) -> bool {
-    url.scheme() == "about" && url.path() == "blank"
 }
 
 /// A page a window may return to: a real page, never about: or blob:.
@@ -81,6 +79,7 @@ impl Guard {
             created_ms: now,
             last_good: None,
             current: None,
+            had_real_page: false,
             bounce_since: None,
             last_handoff: None,
             closed: false,
@@ -158,6 +157,9 @@ impl Guard {
         // The opener check for new windows uses this, so it moves as soon as a page starts loading.
         self.current = Some(url.clone());
         if decision == Decision::InApp {
+            if can_return_to(url) {
+                self.had_real_page = true;
+            }
             // Only an allowed real page that finished loading ends a pending bounce (a check reading the
             // window's address never does: guard against a page that only looks right).
             if finished && can_return_to(url) {
@@ -200,7 +202,9 @@ impl Guard {
             }
             return vec![Action::CheckAfter(BOUNCE_GRACE_MS - waited)];
         }
-        if !self.is_main && self.last_good.is_none() && url.is_none_or(is_blank) {
+        // A page window that no allowed real page has started in by the timeout is closed, whatever its
+        // address reads (blank, a page that only looks allowed, or unreadable).
+        if !self.is_main && !self.had_real_page {
             let age = now.saturating_sub(self.created_ms);
             if age >= BLANK_TIMEOUT_MS {
                 return self.contain(vec![]);
@@ -454,6 +458,37 @@ mod tests {
         assert_eq!(
             g.check(Some(&u("about:blank")), InApp, 6_000),
             vec![Contain]
+        );
+    }
+
+    #[test]
+    fn a_page_window_with_no_allowed_page_started_closes_whatever_it_reads() {
+        // The address reads like an allowed page, but no allowed page ever started loading in it.
+        let (mut g, _) = Guard::page(0);
+        g.on_page(&u("about:blank"), InApp, true, 10);
+        assert_eq!(
+            g.check(Some(&u("https://greenreserve.app/receipt/1")), InApp, 2_000),
+            vec![CheckAfter(3_000)]
+        );
+        assert_eq!(
+            g.check(Some(&u("https://greenreserve.app/receipt/1")), InApp, 5_000),
+            vec![Contain]
+        );
+        // A blob that started doesn't count as a real page either.
+        let (mut g, _) = Guard::page(0);
+        g.on_page(&u("blob:https://greenreserve.app/x"), InApp, false, 10);
+        assert_eq!(g.check(None, InApp, 5_000), vec![Contain]);
+        // An allowed page that has started (still loading) keeps the window.
+        let (mut g, _) = Guard::page(0);
+        g.on_page(
+            &u("https://greenreserve.app/receipt/1"),
+            InApp,
+            false,
+            4_000,
+        );
+        assert_eq!(
+            g.check(Some(&u("https://greenreserve.app/receipt/1")), InApp, 5_000),
+            vec![]
         );
     }
 
