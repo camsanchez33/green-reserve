@@ -4,30 +4,32 @@
 //! Pure (no Tauri types, time passed in as milliseconds), so every sequence is unit-tested. lib.rs feeds
 //! it the webview's events and carries out the actions.
 //!
-//! Containment never depends on the page's cooperation: the bounce back is a native load of the last
-//! good page that cancels the disallowed one before it commits (so it never enters history), and if a disallowed page still commits while that bounce is pending, or is still
-//! the window's page when the check comes due, the window is closed (the main window is rebuilt at the
-//! app's launch page). A page can cancel a navigation; it can't cancel that.
+//! Containment never depends on the page's cooperation. The bounce back is a native load of the last
+//! good page; by the time the window reports the disallowed page it may already have loaded and run
+//! script, so the bounce is not trusted to work. Only an allowed page finishing ends it. If a
+//! disallowed page loads again while it is pending, or it is still pending when the grace runs out
+//! (whatever the window's address reads, or if it can't be read), the window is closed (the main
+//! window is rebuilt at the app's launch page). A page can cancel a navigation; it can't cancel that.
 
 use url::Url;
 
 use crate::rules::Decision;
 
 /// How long a bounce may take before the window is closed instead.
-pub const BOUNCE_GRACE_MS: u64 = 2_000;
+pub const BOUNCE_GRACE_MS: u64 = 3_000;
 /// How long a page window may sit at about:blank (window.open('') that the page never filled in, or a
 /// tab the site tried to close) before it is closed.
 pub const BLANK_TIMEOUT_MS: u64 = 5_000;
 /// At most one browser hand-off per window in this time...
 pub const HANDOFF_GAP_MS: u64 = 1_500;
-/// ...and never the same address twice in this time.
-pub const HANDOFF_SAME_URL_MS: u64 = 10_000;
+/// ...and the same address not twice in this time (a real second click a few seconds later still works).
+pub const HANDOFF_SAME_URL_MS: u64 = 3_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Hand the address to the system browser / mail / phone app.
     OpenOutside(Url),
-    /// Load this page in the window (natively, cancelling the disallowed page before it commits).
+    /// Load this page in the window (a native load; the page being replaced may already have run script).
     ReplaceWith(Url),
     /// Close the window; for the main window, rebuild it at the launch page.
     Contain,
@@ -41,7 +43,7 @@ pub struct Guard {
     created_ms: u64,
     /// The last page of this app the window finished showing (never about:blank).
     last_good: Option<Url>,
-    /// The page the window last finished loading, allowed or not.
+    /// The page the window last started or finished loading, allowed or not.
     current: Option<Url>,
     /// When a bounce back to `last_good` was started, until an allowed page finishes loading.
     bounce_since: Option<u64>,
@@ -52,6 +54,11 @@ pub struct Guard {
 
 fn is_blank(url: &Url) -> bool {
     url.scheme() == "about" && url.path() == "blank"
+}
+
+/// A page a window may return to: a real page, never about: or blob:.
+fn can_return_to(url: &Url) -> bool {
+    !matches!(url.scheme(), "about" | "blob")
 }
 
 impl Guard {
@@ -88,7 +95,7 @@ impl Guard {
         self.closed
     }
 
-    /// The page this window is showing, if it finished loading one (the opener check for new windows).
+    /// The page this window last started or finished loading (the opener check for new windows).
     pub fn current(&self) -> Option<&Url> {
         self.current.as_ref()
     }
@@ -148,11 +155,12 @@ impl Guard {
         if self.closed {
             return vec![];
         }
-        if finished {
-            self.current = Some(url.clone());
-        }
+        // The opener check for new windows uses this, so it moves as soon as a page starts loading.
+        self.current = Some(url.clone());
         if decision == Decision::InApp {
-            if finished && !is_blank(url) && url.scheme() != "about" {
+            // Only an allowed real page that finished loading ends a pending bounce (a check reading the
+            // window's address never does: guard against a page that only looks right).
+            if finished && can_return_to(url) {
                 self.last_good = Some(url.clone());
                 self.bounce_since = None;
             }
@@ -183,30 +191,27 @@ impl Guard {
         if self.closed {
             return vec![];
         }
-        let Some(url) = url else { return vec![] };
         if let Some(since) = self.bounce_since {
-            if decision == Decision::InApp && !is_blank(url) {
-                self.bounce_since = None;
-            } else if now.saturating_sub(since) >= BOUNCE_GRACE_MS {
+            // Still pending: only an allowed page finishing (on_page) ends it. At the grace, close the
+            // window whatever the address reads, or if it can't be read.
+            let waited = now.saturating_sub(since);
+            if waited >= BOUNCE_GRACE_MS {
                 return self.contain(vec![]);
-            } else {
-                return vec![Action::CheckAfter(
-                    BOUNCE_GRACE_MS - now.saturating_sub(since),
-                )];
             }
+            return vec![Action::CheckAfter(BOUNCE_GRACE_MS - waited)];
         }
-        if !self.is_main && self.last_good.is_none() && is_blank(url) {
+        if !self.is_main && self.last_good.is_none() && url.is_none_or(is_blank) {
             let age = now.saturating_sub(self.created_ms);
             if age >= BLANK_TIMEOUT_MS {
                 return self.contain(vec![]);
             }
             return vec![Action::CheckAfter(BLANK_TIMEOUT_MS - age)];
         }
-        if decision != Decision::InApp {
+        match url {
             // Sitting on a disallowed page with no bounce in flight: treat it as just loaded.
-            return self.on_page(url, decision, true, now);
+            Some(url) if decision != Decision::InApp => self.on_page(url, decision, true, now),
+            _ => vec![],
         }
-        vec![]
     }
 }
 
@@ -257,9 +262,9 @@ mod tests {
             vec![ReplaceWith(u(GOOD)), CheckAfter(BOUNCE_GRACE_MS)]
         );
         g.on_page(&u(GOOD), InApp, true, 2_100);
-        // After the same-URL window it is handed off again.
+        // A real second click a little later (past the short same-URL window) opens it again.
         assert_eq!(
-            g.on_page(&u(BAD), Browser, false, 12_500)[0],
+            g.on_page(&u(BAD), Browser, false, 3_200)[0],
             OpenOutside(u(BAD))
         );
     }
@@ -302,13 +307,72 @@ mod tests {
         // An early check (still within the grace) waits for the rest of it.
         assert_eq!(
             g.check(Some(&u(GOOD)), Browser, 500),
-            vec![CheckAfter(1_500)]
+            vec![CheckAfter(2_500)]
         );
         // Still not back on an allowed page when the grace is over.
         assert_eq!(
-            g.check(Some(&u("https://example.com/")), Browser, 2_000),
+            g.check(Some(&u("https://example.com/")), Browser, 3_000),
             vec![Contain]
         );
+    }
+
+    #[test]
+    fn only_an_allowed_page_finishing_ends_a_bounce() {
+        // The address reads as allowed at the grace, but no allowed page finished loading: closed.
+        let mut g = main_on_good();
+        g.on_page(&u(BAD), Browser, false, 0);
+        assert_eq!(g.check(Some(&u(GOOD)), InApp, 3_000), vec![Contain]);
+        // An allowed page only starting doesn't end it either.
+        let mut g = main_on_good();
+        g.on_page(&u(BAD), Browser, false, 0);
+        g.on_page(&u(GOOD), InApp, false, 100);
+        assert_eq!(g.check(Some(&u(GOOD)), InApp, 3_000), vec![Contain]);
+        // Nor does about:blank or a blob finishing.
+        let mut g = main_on_good();
+        g.on_page(&u(BAD), Browser, false, 0);
+        g.on_page(&u("about:blank"), InApp, true, 100);
+        g.on_page(&u("blob:https://greenreserve.app/1"), InApp, true, 200);
+        assert_eq!(g.check(Some(&u(GOOD)), InApp, 3_000), vec![Contain]);
+    }
+
+    #[test]
+    fn an_unreadable_address_at_the_grace_closes_the_window() {
+        let mut g = main_on_good();
+        g.on_page(&u(BAD), Browser, false, 0);
+        assert_eq!(g.check(None, InApp, 1_000), vec![CheckAfter(2_000)]);
+        assert_eq!(g.check(None, InApp, 3_000), vec![Contain]);
+        // A page window that never had a page, address unreadable: closed at the blank timeout.
+        let (mut g, _) = Guard::page(0);
+        assert_eq!(g.check(None, InApp, BLANK_TIMEOUT_MS), vec![Contain]);
+        // With no bounce pending and a good page shown, an unreadable address changes nothing.
+        let mut g = main_on_good();
+        assert_eq!(g.check(None, InApp, 10_000), vec![]);
+    }
+
+    #[test]
+    fn blob_and_about_pages_are_never_returned_to() {
+        let mut g = main_on_good();
+        g.on_page(&u("blob:https://greenreserve.app/export"), InApp, true, 10);
+        g.on_page(&u("about:blank"), InApp, true, 20);
+        assert_eq!(
+            g.on_page(&u(BAD), Browser, false, 100),
+            vec![
+                OpenOutside(u(BAD)),
+                ReplaceWith(u(GOOD)),
+                CheckAfter(BOUNCE_GRACE_MS)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_current_page_moves_when_a_page_starts() {
+        // The opener check sees a disallowed page as soon as it starts loading.
+        let mut g = main_on_good();
+        g.on_page(&u(BAD), Browser, false, 0);
+        assert_eq!(g.current(), Some(&u(BAD)));
+        let (mut g, _) = Guard::page(0);
+        g.on_page(&u("https://greenreserve.app/receipt/1"), InApp, false, 10);
+        assert_eq!(g.current(), Some(&u("https://greenreserve.app/receipt/1")));
     }
 
     #[test]

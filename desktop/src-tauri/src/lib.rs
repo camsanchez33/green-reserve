@@ -105,10 +105,10 @@ fn apply<R: Runtime>(
             Action::ReplaceWith(url) => {
                 let app = app.clone();
                 let label = label.to_string();
-                // Off the webview's own callback. A native load of the last good page, which cancels the
-                // disallowed one while it is still loading, so it never commits and never enters history.
-                // (A script location.replace from the page was tried first: WebKit ran it only after the
-                // disallowed page had committed.)
+                // Off the webview's own callback. A native load of the last good page. The disallowed page
+                // may already have loaded and run script, so this is not relied on: guard.rs closes the
+                // window if no allowed page finishes within the grace. (A script location.replace was tried
+                // first; WebKit ran it only after the disallowed page had loaded.)
                 tauri::async_runtime::spawn(async move {
                     if let Some(w) = app.get_webview_window(&label) {
                         let _ = w.navigate(url);
@@ -159,7 +159,10 @@ fn contain<R: Runtime>(app: &AppHandle<R>, area: Area, label: &str, is_main: boo
     std::thread::spawn(move || {
         if let Some(w) = app.get_webview_window(&label) {
             if let Err(e) = w.destroy() {
-                eprintln!("could not close a window: {e}");
+                // A window that can't be closed must not stay on that page: end the app instead.
+                eprintln!("could not close a window: {e}; quitting");
+                app.exit(1);
+                return;
             }
         }
         if is_main {
@@ -171,7 +174,10 @@ fn contain<R: Runtime>(app: &AppHandle<R>, area: Area, label: &str, is_main: boo
             }
             let launch = WebviewUrl::App("index.html".into());
             if let Err(e) = build_window(&app, area, "main", launch, None) {
-                eprintln!("could not reopen the main window: {e}");
+                eprintln!("could not reopen the main window: {e}; quitting");
+                REBUILDING_MAIN.store(false, Ordering::SeqCst);
+                app.exit(1);
+                return;
             }
             REBUILDING_MAIN.store(false, Ordering::SeqCst);
         }
@@ -231,7 +237,7 @@ fn build_window<R: Runtime>(
             let url = payload.url();
             let decision = rules::main_frame(area, url);
             let finished = payload.event() == PageLoadEvent::Finished;
-            if std::env::var_os("GR_DESKTOP_TRACE").is_some() {
+            if cfg!(debug_assertions) && std::env::var_os("GR_DESKTOP_TRACE").is_some() {
                 eprintln!(
                     "[{load_label}] page {} {url} -> {decision:?}",
                     if finished { "finished" } else { "started" }
