@@ -41,10 +41,13 @@ Installing stays a step in onboarding's Devices step; there is no download page.
   which; the card fields (js.stripe.com), Stripe's helper frame and the card issuer's 3-D Secure page (any bank's
   address, inside Stripe's frame) must load, so there web addresses pass the hook and the window's own page is checked
   as it starts loading: a page that belongs in the browser goes there and the window goes back to the page it was
-  on (a native load that cancels the outside page before it commits, so it never enters the window's history). The page can't stop this: if a disallowed page still finishes
-  loading while that bounce is pending, or is still the window's page 2 seconds later, the window is closed (the
-  main window reopens at the launch page). Browser hand-offs are limited per window (one per 1.5 seconds, the same
-  address once per 10 seconds), so a page can't open a stream of browser tabs. The logic is
+  on. By the time the window reports that page it may already have loaded and run script, so going back is not
+  trusted on its own: only an allowed page finishing ends it, and if the outside page loads again meanwhile, or no
+  allowed page has finished 3 seconds later (whatever the window's address reads, or if it can't be read), the
+  window is closed and the main window reopens at the launch page; if a window can't be closed or the main one
+  can't be reopened, the app quits. `blob:` pages count only from the site's own origin, `about:` only as
+  `about:blank`, and neither is ever a page a window returns to. Browser hand-offs are limited per window (one per
+  1.5 seconds, the same address once per 3 seconds), so a page can't open a stream of browser tabs. The logic is
   `desktop/src-tauri/src/guard.rs`, unit-tested sequence by sequence. (Linux, used only for local checks, behaves
   like the Mac.)
 - **What opens in the browser:** everything else: the homepage and marketing pages, `/privacy`, `/terms`,
