@@ -92,4 +92,14 @@ t('the window leaves drag and drop to the page', () => {
   assert.ok(builder.includes('.disable_drag_drop_handler()'), 'build_window calls disable_drag_drop_handler()');
 });
 
+t('the release version is checked as a whole string and written as JSON', () => {
+  // grep matched per line, so a multi-line dispatch input could add its own outputs and build config (review).
+  const wf = readFileSync(join(here, '..', '..', '.github', 'workflows', 'desktop.yml'), 'utf8');
+  assert.ok(wf.includes('if ! [[ "$v" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then'), 'prepare checks the whole version');
+  assert.ok(wf.includes('if ! [[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then'), 'the build job re-checks it');
+  assert.ok(!/grep -Eq '\^\[0-9\]/.test(wf), 'no per-line grep check is left');
+  assert.ok(/JSON\.stringify\(\{ version: process\.argv\[2\] \}\)/.test(wf), 'the config is written by JSON.stringify');
+  assert.ok(!/printf '\{"version":"%s"\}/.test(wf), 'not by printf');
+});
+
 console.log(`${n} passed`);

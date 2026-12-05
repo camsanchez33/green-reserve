@@ -72,8 +72,10 @@ jobs:
           else
             v="$INPUT_VERSION"; tag="desktop-v$v"; platforms="${INPUT_PLATFORMS:-windows}"
           fi
-          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::The version must look like 1.2.3 (got '$v'; tags are desktop-v1.2.3 or desktop-v1.2.3-all)."; exit 1
+          # The WHOLE value must be a version (bash anchors =~ to the full string, so a second line fails); grep matched
+          # per line, which let a multi-line dispatch input add its own outputs and build config (review).
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 1.2.3 (tags are desktop-v1.2.3 or desktop-v1.2.3-all)."; exit 1
           fi
           case "$platforms" in
             windows) os='["windows-2025"]' ;;
@@ -143,7 +145,9 @@ jobs:
 
       - name: Release config (version)
         run: |
-          printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/release.conf.json"
+          # Re-checked here (defence in depth) and written as JSON by node, never by string formatting.
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Bad version from prepare."; exit 1; fi
+          node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: process.argv[2] }) + "\n")' "$RUNNER_TEMP/release.conf.json" "$VERSION"
 
       # ---- Windows signing: Azure Artifact Signing, else a .pfx certificate, else unsigned ----
       # Only non-secret settings go to later steps; the Azure client secret is given to the Build step alone.

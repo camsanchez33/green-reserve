@@ -243,3 +243,5 @@ distribute Mac builds to courses until they are signed and notarized.
   (`desktop/package-lock.json`) and Rust crates (`Cargo.lock`, built with `--locked`) to exact versions. The jobs
   that hold signing secrets run in the `desktop-release` environment, restore no caches and have time limits; only
   the release job can write to the repo, and only to draft the release.
+
+**Re-running a release.** Delete the draft release (and its tag) before re-running the same version: a draft first built with `all` and re-run as `windows` would keep the old Mac files. To add Mac after a Windows-only release, bump the version (an app already on 1.2.3 never takes a second 1.2.3).
