@@ -2,7 +2,6 @@
 // next step. Pure. Run: npx tsx scripts/inquiry-board-test.ts
 import { boardColumn, nextStep, BOARD_COLUMNS, type BoardInquiry } from '../src/lib/inquiry-board';
 import { queueSignal, KNOWN_STATUSES, ALIVE_STATUSES, ACTIVE_STATUSES } from '../src/lib/inquiry-status';
-import { encodeChangesRequested, encodeChangeAddressed } from '../src/lib/change-requests';
 
 let failed = 0;
 const check = (label: string, ok: boolean, detail?: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail && !ok ? ' — ' + detail : ''}`); if (!ok) failed++; };
@@ -36,22 +35,25 @@ check('a call today → Call at <time>', /^Call at 2:00/.test(step(inq('pending'
 check('a call that passed unlogged → Log the call', step(inq('in_review', { calls: [{ scheduledAt: days(2), outcome: 'scheduled' }] }))?.label === 'Log the call');
 check('call done → Send the setup sheet', step(inq('in_review', { calls: [{ scheduledAt: days(1), outcome: 'talked' }] }))?.label === 'Send the setup sheet');
 check('call skipped with a reason → Send the setup sheet', step(inq('in_review', { callSkippedReason: 'Knows us already' }))?.label === 'Send the setup sheet');
-const sheet = step(inq('details_requested'));
-check('sheet out → Resend the sheet, in place', sheet?.label === 'Resend the sheet' && sheet.action === 'resend_sheet');
-check('sheet in → Build the course', step(inq('details_submitted'))?.label === 'Build the course');
+// RETIRE-OLD-INQUIRY (Cam 2026-12-06): the old sheet is retired; its page offers Create course and send setup link.
+check('sheet out → Create course and send setup link (opens the page; no resend in place)', step(inq('details_requested'))?.key === 'create_course' && step(inq('details_requested'))?.label === 'Create course and send setup link' && step(inq('details_requested'))?.action === 'open');
+check('sheet in → the same', step(inq('details_submitted'))?.key === 'create_course');
 check('live → no button', step(inq('live')) === null);
 
-// Building — read from the ledger.
+// Building from the old sheet — the go-live gate its page shows (Set live needs Stripe and the agreement, nothing else).
 const ev = (actorName: string, d: number) => ({ fromStatus: 'building', toStatus: 'building', actorName, createdAt: days(d) });
-const built = (extra: ReturnType<typeof ev>[] = [], o: Partial<BoardInquiry> = {}) => inq('building', { events: [{ fromStatus: 'details_submitted', toStatus: 'building', actorName: 'Cam', createdAt: days(6) }, ...extra], ...o });
-check('built, no preview yet → Send the preview (opens it)', step(built())?.label === 'Send the preview' && step(built())?.action === 'open');
-const out = built([ev('Preview sent by Cam', 4)]);
-check('preview out, no answer → Resend the preview, in place', step(out)?.label === 'Resend the preview' && step(out)?.action === 'resend_preview');
-check('…even with a follow-up due today', step(built([ev('Preview sent by Cam', 4)], { nextFollowUpAt: days(0) }))?.label === 'Resend the preview');
-const asked = ev(encodeChangesRequested([{ category: 'pricing', detail: 'twilight rate' }]), 3);
-check('changes asked for, not done → Make their changes', step(built([ev('Preview sent by Cam', 4), asked]))?.label === 'Make their changes');
-check('changes all done, no new preview → Send the updated preview', step(built([ev('Preview sent by Cam', 4), asked, ev(encodeChangeAddressed('pricing', 'Cam'), 1)]))?.label === 'Send the updated preview');
-check('approved → Finish and go live', step(built([ev('Preview sent by Cam', 4), ev('Course approved their page', 2)]))?.label === 'Finish and go live');
+const built = (o: Partial<BoardInquiry> = {}) => inq('building', { events: [{ fromStatus: 'details_submitted', toStatus: 'building', actorName: 'Cam', createdAt: days(6) }, ev('Preview sent by Cam', 4), ev('Course approved their page', 2)], ...o });
+check('gate not read → See what blocks going live (never "ready")', step(built())?.key === 'check_golive' && step(built())?.label === 'See what blocks going live');
+check('approved page but no Stripe or agreement → Waiting on Stripe and the agreement (the approval never counted)', step(built({ oldGate: { stripe: false, agreement: false } }))?.label === 'Waiting on Stripe and the agreement');
+check('…Stripe only', step(built({ oldGate: { stripe: false, agreement: true } }))?.label === 'Waiting on Stripe');
+check('…the agreement only', step(built({ oldGate: { stripe: true, agreement: false } }))?.label === 'Waiting on the agreement');
+check('both in → Ready: Set live', step(built({ oldGate: { stripe: true, agreement: true } }))?.key === 'set_live' && step(built({ oldGate: { stripe: true, agreement: true } }))?.label === 'Ready: Set live');
+check('its course already live (the inquiry lags): never Ready: Set live, and not our move', step(built({ oldGate: { stripe: true, agreement: true, live: true } }))?.label === 'Live — open' && !queueSignal(built({ oldGate: { stripe: true, agreement: true, live: true } }), now).yourMove && queueSignal(built({ oldGate: { stripe: true, agreement: true, live: true } }), now).reason === 'Live');
+check('every old-era step opens the page (nothing fires in place)', [built(), built({ oldGate: { stripe: true, agreement: true } }), inq('details_requested')].every(i => step(i)?.action === 'open'));
+const qReady = queueSignal(built({ oldGate: { stripe: true, agreement: true } }), now), qWait = queueSignal(built({ oldGate: { stripe: false, agreement: true } }), now);
+check('queue: ready is your move; waiting on Stripe is theirs (until it stalls)', qReady.yourMove && qReady.waitingOn === 'us' && /set it live/.test(qReady.reason) && qWait.waitingOn === 'them' && /Stripe/.test(qWait.reason));
+check('queue: a sheet out or back is your move now (Create)', queueSignal(inq('details_requested'), now).yourMove && /create the course/.test(queueSignal(inq('details_requested'), now).reason));
+check('no old-era step or reason mentions the preview or the sheet actions', [built(), built({ oldGate: { stripe: true, agreement: false } }), inq('details_requested'), inq('details_submitted')].every(i => !/preview|resend|build the course/i.test(`${step(i)?.label} ${queueSignal(i, now).reason}`)));
 
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

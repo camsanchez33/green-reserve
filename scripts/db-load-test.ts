@@ -16,8 +16,8 @@ const c = teeDateWindow(now, CHECKIN_DATES);
 ok('check-in links: a day back to three ahead (at most 48 hours before the round)', c.gte === '2026-11-04' && c.lte === '2026-11-08', c);
 const val = readFileSync('src/lib/settings-validation.ts', 'utf8');
 ok('…and those windows still cover the longest settings allowed', val.includes('export const CANCELLATION_HOURS_MAX = 24 * 14;') && val.includes('cancellationHours: [0, CANCELLATION_HOURS_MAX]') && val.includes('checkInWindowHours: [0, 48]'));
-ok('…at every writer: the admin course settings and a course built from an enquiry are held to the same limit',
-  readFileSync('src/app/api/admin/course-settings/route.ts', 'utf8').includes('h > CANCELLATION_HOURS_MAX') && readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8').includes('Math.min(CANCELLATION_HOURS_MAX,'));
+ok('…at every writer: the admin course settings are held to the same limit (the build from an enquiry\'s sheet is retired: RETIRE-OLD-INQUIRY)',
+  readFileSync('src/app/api/admin/course-settings/route.ts', 'utf8').includes('h > CANCELLATION_HOURS_MAX') && !readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8').includes('cancellationHours'));
 const hourly = readFileSync('src/app/api/cron/hourly/route.ts', 'utf8');
 ok('the hourly cron bounds both booking reads by tee date', hourly.includes('teeTime: { date: teeDateWindow(now, FEE_DATES) }') && hourly.includes('teeTime: { date: teeDateWindow(now, CHECKIN_DATES) }'));
 ok('…and so does the daily safety net', readFileSync('src/app/api/cron/cancellation-cutoff/route.ts', 'utf8').includes('teeTime: { date: teeDateWindow(now, FEE_DATES) }'));

@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
 
   // Lightweight single-course status — for preflight checks (e.g. Go Live).
   // Stripe check + approval state both come from the single shared brains
-  // (go-live-preflight.ts / approval-state.ts) also used by mark_live's
+  // (go-live-preflight.ts / approval-state.ts) also used by goLive()'s
   // server-side enforcement — the modal can never promise what the server
   // will then refuse.
   const statusId = req.nextUrl.searchParams.get('statusOf');

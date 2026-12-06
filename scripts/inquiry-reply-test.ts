@@ -36,9 +36,12 @@ const moved = { ...replied, status: 'in_review', events: [{ ...replied.events[0]
 const movedSig = queueSignal(moved, now);
 ok('a reply from an earlier stage does not anchor the new stage', movedSig.reason.startsWith('In review'), movedSig.reason);
 
-const route = readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8');
-const r = route.slice(route.indexOf("if (action === 'reply')"), route.indexOf("if (action === 'add_note')"));
-ok('the reply route sends first and records the reply only after it went', r.indexOf('await sendInquiryReply(') > 0 && r.indexOf('REPLY_EVENT_PREFIX') > r.indexOf('await sendInquiryReply(') && /status: 502/.test(r));
+// RETIRE-OLD-INQUIRY: the reply is the one page's Write to them (sendPathEmail with no call). It sends first, records
+// only after it went, and writes the same ledger line the old reply did.
+const cps = readFileSync('src/lib/course-path-server.ts', 'utf8');
+const r = cps.slice(cps.indexOf('export async function sendPathEmail'));
+ok('Write to them sends first and records the reply only after it went', r.indexOf('await sendPipelineEmail(') > 0 && r.indexOf('REPLY_EVENT_PREFIX') > r.indexOf('await sendPipelineEmail(') && /fail\(502/.test(r) && r.includes('if (!callId) await logEvent(inquiryId, inq.status, `${REPLY_EVENT_PREFIX} by ${admin.name}`);'));
+ok('…and the old reply action is gone from the inquiries route', !readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8').includes("action === 'reply'"));
 const email = readFileSync('src/lib/email.ts', 'utf8');
 const reply = email.slice(email.indexOf('export async function sendInquiryReply'));
 ok('replies go from admin@ and are logged against the inquiry', /from: FROM_ADMIN/.test(reply.slice(0, 1600)) && /kind: 'inquiry_reply', inquiryId/.test(reply.slice(0, 1600)));
@@ -47,10 +50,12 @@ const alert = staff.slice(staff.indexOf('export function inquiryNotificationEmai
 ok('the new-question alert opens that inquiry and its reply box', alert.includes('/admin/inquiries/${encodeURIComponent(d.inquiryId)}') && alert.includes('?reply=1'));
 ok('…and its caller passes the inquiry id', readFileSync('src/app/api/inquiries/route.ts', 'utf8').includes('inquiryId: inquiry.id,'));
 
-// Cam 2026-10-27: once answered, the box folds away and the conversation goes on in the course's Messages.
-const inqPage = readFileSync('src/app/admin/inquiries/[id]/InquiryRecord.tsx', 'utf8');
-ok('an answered question folds the reply box away', inqPage.includes('if (lastReply && !replyOpen) return (') && inqPage.includes('setReplyOpen(false);'));
-ok('…and points at Messages on the built course', inqPage.includes('href={`/admin/courses/${inq.builtCourseId}?tab=contact`}'));
+// RETIRE-OLD-INQUIRY (Cam 2026-12-06): the old record's reply box is gone with the record. The alert's ?reply=1 opens
+// the one page's Write to them (a plain email from the page, POST course-path send_email), focused.
+const focus = readFileSync('src/app/admin/inquiries/[id]/focus.ts', 'utf8');
+const coursePage = readFileSync('src/app/admin/inquiries/[id]/CoursePath.tsx', 'utf8');
+ok('?reply=1 opens Write to them on the one page', focus.includes("if (q.get('reply') === '1') return 'reply';") && coursePage.includes("useState(focus === 'reply')") && coursePage.includes('title="Write to them"'));
+ok('…sent from the page, never to a course still in outreach', coursePage.includes('const canReply = open && canWrite && !path.inOutreach && !!path.messageDraft && !path.followUp;'));
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log('inquiry-reply: all passed');

@@ -1,12 +1,12 @@
 // Onboarding v2, PR 6 (admin UI): pins that the new admin pieces stay invisible while /api/admin/course-setup 404s
-// (SETUP_V2_ON off), that the Setup tab shows the tracker only on a 200 and today's sections otherwise, that the
-// inquiry button posts create_and_send, and the tracker's wording (the approved mockup's admin tracker).
+// (SETUP_V2_ON off), that the Setup tab shows the tracker only on a 200 and today's sections otherwise, and the
+// tracker's wording (the approved mockup's admin tracker).
 //   npx tsx scripts/admin-setup-v2-test.ts
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { setupV2Progress, type SetupFields } from '../src/lib/setup-steps';
 import {
-  loadSetupV2, setupV2On, canCreateFrom, createBody, createOutcome, setupSummary, stepRows, waitingOn, reminderBlocked,
-  linkRows, daysSince, loadSetupList, indexWaiting, indexSetup, isReadyToGoLive, SETUP_FROM_STATUSES, INBOUND_SOURCES, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
+  loadSetupV2, setupV2On, setupSummary, stepRows, waitingOn, reminderBlocked,
+  linkRows, daysSince, loadSetupList, indexWaiting, indexSetup, isReadyToGoLive, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
 } from '../src/app/admin/setup-v2';
 
 let failed = 0;
@@ -53,28 +53,10 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   check('course page: the preview-review buttons hide only when v2 is on', (page.match(/\{!v2On && !c\.active && c\.operator && detail\?\.approval\.status/g) ?? []).length === 2);
   check('course page: test switch and Take offline stay', page.includes('<TestCourseCard courseId={c.id} />') && page.includes("'Take offline'"));
 
-  // The inquiry button
-  const body = createBody('inq1', { courseName: 'Wrenfield', city: 'Wren', state: 'NC', ownerName: 'Dale Whitfield', ownerEmail: 'd@x.example' });
-  check('the button posts create_and_send with the inquiry', body.action === 'create_and_send' && body.inquiryId === 'inq1' && body.ownerEmail === 'd@x.example');
-  const btn = read('src/app/admin/inquiries/[id]/CreateCourseButton.tsx');
-  check('the button POSTs that body to the course-setup route', /fetch\(SETUP_API, \{ method: 'POST',[^\n]*body: JSON\.stringify\(createBody\(inq\.id, form\)\)/.test(btn));
-  check('the button renders nothing until the route is on, below manager, or for an inquiry that can\'t be set up', btn.includes('if (!eligible || !on) return null;') && btn.includes('const eligible = manager && canCreateFrom(inq);') && btn.includes('setupV2On().then(setOn)'));
-  check('the button needs manager+ with BOTH the Pipeline area (create_and_send) and the Courses area (the Setup tab it lands on)', btn.includes("MANAGER_PLUS.includes(session.role) && session.areas.includes('pipeline') && session.areas.includes('courses')"));
-  check('the probe is asked once per mount, never in a loop', /useEffect\(\(\) => \{ if \(eligible\) setupV2On\(\)\.then\(setOn\); \}, \[eligible\]\);/.test(btn) && /useEffect\(\(\) => \{ setupV2On\(\)\.then\(setV2\); \}, \[\]\);/.test(read('src/app/admin/onboarding/page.tsx')) && !/setInterval|setTimeout/.test(btn + read('src/app/admin/onboarding/page.tsx') + read('src/app/admin/onboarding/SetupIndex.tsx')));
-  check('every field is labelled, none has placeholder words', (btn.match(/<label /g) ?? []).length === 1 && btn.includes('{label}</span>') && !/placeholder=/.test(btn));
-  check('InquiryRecord keeps its old actions and adds the button', read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes('<CreateCourseButton inq={inq}') && read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes("setPendingAction('send_sheet')"));
-  const route = read('src/app/api/admin/course-setup/route.ts');
-  check('the button\'s statuses are the route\'s', route.includes(`const SETUP_FROM_STATUSES = ${JSON.stringify(SETUP_FROM_STATUSES).replace(/"/g, "'").replace(/,/g, ', ')};`));
-  check('the button\'s inbound sources are the route\'s', route.includes(`const INBOUND_SOURCES = ${JSON.stringify(INBOUND_SOURCES).replace(/"/g, "'").replace(/,/g, ', ')};`));
-  check('said yes / in review / inbound lead: shown', canCreateFrom({ status: 'in_review', builtCourseId: null }) && canCreateFrom({ status: 'pending', builtCourseId: null }) && canCreateFrom({ status: 'lead', source: 'Inbound form', builtCourseId: null }));
-  check('cold lead, building, live, closed, or already built: not shown', !canCreateFrom({ status: 'lead', source: 'Cold outreach', builtCourseId: null }) && !['building', 'live', 'rejected', 'archived'].some(st => canCreateFrom({ status: st, builtCourseId: null })) && !canCreateFrom({ status: 'in_review', builtCourseId: 'c' }));
-  check('200 → the Setup tab', JSON.stringify(createOutcome(200, { href: '/admin/courses/c1?tab=setup', emailSent: true })) === JSON.stringify({ go: '/admin/courses/c1?tab=setup' }));
-  const o409 = createOutcome(409, { error: 'This inquiry already has a course.', courseId: 'c9' });
-  check('409 → the API\'s words, with the course it has', 'error' in o409 && o409.error === 'This inquiry already has a course.' && o409.href === '/admin/courses/c9?tab=setup');
-  const oRefused = createOutcome(409, { error: 'This course is still in outreach. Mark it Said yes first.' });
-  check('a refused status → the API\'s words, no link', 'error' in oRefused && oRefused.error.startsWith('This course is still in outreach') && oRefused.href === null);
-  const oMail = createOutcome(200, { href: '/admin/courses/c1?tab=setup', emailSent: false, emailError: 'Resend down' });
-  check('made but the email failed → say so, with its Setup tab', 'error' in oMail && oMail.error.includes('Resend down') && oMail.href === '/admin/courses/c1?tab=setup');
+  // The old record's Create button is gone with the record (RETIRE-OLD-INQUIRY, Cam 2026-12-06): every inquiry opens
+  // the one page, whose YesAndCreate posts create_and_send (course-path-test pins it).
+  check('no Create button outside the one page', !existsSync('src/app/admin/inquiries/[id]/CreateCourseButton.tsx') && read('src/app/admin/inquiries/[id]/PathWork.tsx').includes("body: { action: 'create_and_send', inquiryId: id, ...form }"));
+  check('the probe is asked once per mount, never in a loop', /useEffect\(\(\) => \{ setupV2On\(\)\.then\(setV2\); \}, \[\]\);/.test(read('src/app/admin/onboarding/page.tsx')) && !/setInterval|setTimeout/.test(read('src/app/admin/onboarding/page.tsx') + read('src/app/admin/onboarding/SetupIndex.tsx')));
 
   // The tracker's wording (mockup: Done / Waiting on <owner> / To do; "x of 7 · next: …")
   const fresh = status();
@@ -138,7 +120,7 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   check('tracker: Set live only when ready, not live, Courses area + manager, through the course page\'s toggleActive(true)', tr.includes("st.key === 'live' && !d.live && d.setup.readyAt && canSetLive") && tr.includes("const canSetLive = canAct && admin.areas.includes('courses');") && tr.includes('await toggleActive(true);') && tr.includes('await v2.reload();') && !/fetch\(/.test(tr));
 
   // Design bans in the new files
-  const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/CreateCourseButton.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];
+  const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/OldSetup.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];
   check('no rounded-xl/2xl/3xl, font-black, tracking-widest, gradients, emojis or placeholders', files.every(f => !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|gradient|placeholder=|[\u{1F300}-\u{1FAFF}]/u.test(read(f))));
 
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');

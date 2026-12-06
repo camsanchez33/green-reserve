@@ -59,8 +59,8 @@ export function stageStates(now: PathStage): { key: PathStage; label: string; st
 }
 
 /** Mid-way through the OLD setup sheet with no course built yet: the sheet is out, or back and waiting to be built.
- *  Such an inquiry is of the old setup until its course is built or it is closed: it keeps the old record, which is
- *  the only place its sheet can be read, resent and built from. */
+ *  Such an inquiry is of the old setup until its course is built or it is closed. It opens the one page like every
+ *  course (RETIRE-OLD-INQUIRY), with its sheet answers read-only; its next step there is the new setup (Create). */
 export const OLD_SHEET_STATUSES = ['details_requested', 'details_submitted'];
 /** Pure: which setup an inquiry belongs to. A built course decides (it has a CourseSetup or it does not). */
 export function setupEra(i: { status: string; course: { hasSetup: boolean } | null }): 'v2' | 'old' {

@@ -12,11 +12,14 @@ const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const p = jo
 const opens = walk('src/app/admin').filter(f => /setRefundTarget\(\s*(?!null)[a-zA-Z]/.test(read(f)));
 check('no admin page opens the refund dialog', opens.length === 0, opens.join(', '));
 
-// One address, one page per course (Cam 2026-12-04): every course of the new setup is worked on CoursePath; an inquiry
-// whose course was built the old way (or one this route doesn't know) keeps the full record.
+// One address, one page per course (Cam 2026-12-04), for every course (RETIRE-OLD-INQUIRY, Cam 2026-12-06): an inquiry
+// of the old setup-sheet era opens the same page; the old record and its parts are gone and nothing renders them.
 const pick = read('src/app/admin/inquiries/[id]/page.tsx');
-check('/admin/inquiries/[id] keeps the record for a course built the old way, or a 404 there',
-  /r\.ok && r\.data\.era === 'old'\) \|\| \(!r\.ok && r\.status === 404\)\)\) return <InquiryRecord \/>/.test(pick));
+const gone = ['src/app/admin/inquiries/[id]/InquiryRecord.tsx', 'src/app/admin/inquiries/[id]/CreateCourseButton.tsx', 'src/components/admin/InquiryCallCards.tsx'];
+check('the old record and its parts are deleted', gone.every(f => { try { statSync(f); return false; } catch { return true; } }));
+const renders = [...walk('src/app'), ...walk('src/components')].filter(f => /InquiryRecord|CreateCourseButton|InquiryCallCards|era === 'old'\) \|\|/.test(read(f)));
+check('no code path renders the removed layout', renders.length === 0, renders.join(', '));
+check('/admin/inquiries/[id] has one branch: the one page', !/\.era\b/.test(pick) && (pick.match(/<CoursePath /g) ?? []).length === 1);
 check('…and the one page otherwise', /<CoursePath key=\{id\} inquiryId=\{id\}/.test(pick));
 const path = read('src/app/admin/inquiries/[id]/CoursePath.tsx');
 check('the one page: stages, brief, the stage’s work, notes, timeline; the outreach panel embedded for a course in outreach', path.includes('stageStates(path.stage)') && path.includes('<Brief path={path}') && path.includes('<CallGuide key={nextCall.id}') && path.includes('<EmailComposer key={path.followUp.callId}') && path.includes('<SetupSection courseId={path.course.id}') && path.includes('<Notes path={path}') && path.includes('<Timeline items={timeline}') && path.includes('<OutreachCourse course={oc} reload={load} embedded'));
@@ -29,7 +32,7 @@ check('Inquiries lists the courses that came to us too, and a call row opens its
 
 // The old board keeps its own address, and the record's Back returns to it.
 check('the old board writes /admin/inquiries/all into the address bar', read('src/app/admin/inquiries/all/page.tsx').includes("replaceState(null, '', '/admin/inquiries/all'"));
-check("the record's Back goes to the old board when it came from there", read('src/app/admin/inquiries/[id]/InquiryRecord.tsx').includes("(backTab || backSearch ? '/admin/inquiries/all' : '/admin/inquiries')"));
+check('every Back on the course page reads ‹ Pipeline, none Back to inquiries', path.includes("label: 'Pipeline'") && walk('src/app/admin').every(f => !read(f).includes('Back to inquiries')));
 check('Overview "Waiting to onboard" opens Pipeline (it counts setting up and ready)', /<Link href="\/admin\/inquiries" className=\{`\$\{g\.glass\} \$\{g\.kpi\}`\}>\s*<span className=\{g\.kpiL\}>Waiting to onboard/.test(read('src/app/admin/page.tsx')));
 
 // Call notes are never dropped: leaving the page sends what's waiting, one save runs at a time.

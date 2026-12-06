@@ -9,6 +9,8 @@
 import { prisma } from './prisma';
 import { setupV2Switch } from './onboarding-switch';
 import { OLD_SHEET_STATUSES } from './course-path';
+import { oldGates } from './old-golive';
+import type { OldGate } from './inquiry-status';
 
 /** The ids of the courses that have a v2 setup, among `courseIds`. */
 export async function coursesWithSetup(courseIds: string[]): Promise<Set<string>> {
@@ -22,9 +24,16 @@ export function isNewSetup(inq: { builtCourseId: string | null; status: string }
   return inq.builtCourseId ? withSetup.has(inq.builtCourseId) : on && !OLD_SHEET_STATUSES.includes(inq.status);
 }
 
-/** Each inquiry with `newSetup` set (one read for all of them). */
-export async function withNewSetup<T extends { builtCourseId: string | null; status: string }>(inquiries: T[]): Promise<(T & { newSetup: boolean })[]> {
+/** Each inquiry with `newSetup` set (one read for all of them), and, for one whose course was built from the old
+ *  sheet and is in setup (status building, no CourseSetup), `oldGate`: goLive()'s two checks for it (lib/old-golive),
+ *  so its next step is the one its page offers (RETIRE-OLD-INQUIRY). */
+export async function withNewSetup<T extends { builtCourseId: string | null; status: string }>(inquiries: T[]): Promise<(T & { newSetup: boolean; oldGate: OldGate | null })[]> {
   const set = await coursesWithSetup(inquiries.map(i => i.builtCourseId).filter((v): v is string => !!v));
   const on = setupV2Switch.isOn();
-  return inquiries.map(i => ({ ...i, newSetup: isNewSetup(i, set, on) }));
+  const flagged = inquiries.map(i => ({ ...i, newSetup: isNewSetup(i, set, on) }));
+  const gates = await oldGates(flagged.filter(isOldBuilding).map(i => i.builtCourseId!));
+  return flagged.map(i => ({ ...i, oldGate: isOldBuilding(i) ? gates.get(i.builtCourseId!) ?? null : null }));
 }
+
+/** A course of the old setup-sheet era in setup: built (no CourseSetup), the inquiry at building. */
+export const isOldBuilding = (i: { builtCourseId: string | null; status: string; newSetup: boolean }) => !!i.builtCourseId && !i.newSetup && i.status === 'building';

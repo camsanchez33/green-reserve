@@ -4,7 +4,6 @@
 // segment it belongs to. Used by /admin/inquiries (list + funnel), the inquiry
 // detail page, the Overview strip, and the action queue — so counts can never
 // disagree and no status can silently fall off the pipeline (A-02c).
-import { latestPageDecision } from './change-requests';
 
 
 export type InquiryStatus =
@@ -34,7 +33,7 @@ export const ALIVE_STATUSES: InquiryStatus[] = [...ACTIVE_STATUSES, 'live'];
 export const LEAD_STATUS = 'lead' as const;
 // Inquiries data (Cam 2026-11-17): calcom_link too — "Send Cal.com link" on a course in outreach. It only
 // returns the booking link (no email is sent); the lead keeps its status when it books.
-export const LEAD_ACTIONS = ['start_talking', 'add_note', 'update_contact', 'set_source', 'snooze', 'unsnooze', 'reject', 'add_touch', 'calcom_link'] as const;
+export const LEAD_ACTIONS = ['start_talking', 'add_note', 'snooze', 'reject', 'add_touch', 'calcom_link'] as const;
 
 /** Inquiries data: the statuses that can hold a discovery call — every open one, and a course in outreach. */
 export const CALL_STATUSES: InquiryStatus[] = [...ALIVE_STATUSES, LEAD_STATUS];
@@ -96,8 +95,7 @@ export function statusToSegmentKey(status: string): string | null {
 //    queue as if it needed work — the exact noise that makes a queue stop
 //    being read.
 const PENDING_STALL_DAYS = 3;    // pending/in_review — "waiting on us"
-const SHEET_SENT_STALL_DAYS = 7; // details_requested — "sheet sent, no response"
-const PREVIEW_STALL_DAYS = 5;    // building — "preview sent, course has gone quiet"
+const OLD_GOLIVE_STALL_DAYS = 5; // building, old setup — waiting on the owner's Stripe or agreement (RETIRE-OLD-INQUIRY)
 
 // The subset of an InquiryStatusEvent these derivations read. Structurally
 // compatible with change-requests' own event shape, so the same rows feed both
@@ -140,13 +138,8 @@ export function daysSince(from: Date, now: Date = new Date()): number {
   return Math.max(0, Math.floor((now.getTime() - from.getTime()) / 86400000));
 }
 
-/** The most recent "Preview sent" marker, or null if none has ever been sent. */
 /** The event the admin's Reply writes (actorName "Replied by email by <name>"). */
 export const REPLY_EVENT_PREFIX = 'Replied by email';
-
-function lastPreviewSent(events: InquiryEventLike[]): InquiryEventLike | null {
-  return lastEventStarting(events, 'Preview sent');
-}
 
 function lastEventStarting(events: InquiryEventLike[], prefix: string): InquiryEventLike | null {
   let latest: InquiryEventLike | null = null;
@@ -336,7 +329,18 @@ export type QueueInput = {
    *  CourseSetup row). The owner sets it up themselves, so there is no setup sheet and no preview to send:
    *  the callers that know (lib/new-setup newSetupOf) pass it; left out, the old rules apply unchanged. */
   newSetup?: boolean;
+  /** RETIRE-OLD-INQUIRY: for a course of the old setup-sheet era not yet live, the go-live gate it really has
+   *  (lib/old-golive; goLive() checks exactly these two). Left out: not known, and the step says to look. */
+  oldGate?: OldGate | null;
 };
+
+/** goLive()'s two absolutes for a course with no CourseSetup row (lib/old-golive reads them). */
+export type OldGate = { stripe: boolean; agreement: boolean; live?: boolean };
+/** What an old-era course still waits on to go live, in words ("Stripe and the agreement"), or null when nothing. */
+export function oldGateWaiting(g: OldGate): string | null {
+  const w = [!g.stripe ? 'Stripe' : '', !g.agreement ? 'the agreement' : ''].filter(Boolean);
+  return w.length ? w.join(' and ') : null;
+}
 
 const shortDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 import { overdueCall, nextCall, isSameEasternDay, fmtCallClock, fmtCallTime } from './inquiry-call';
@@ -418,9 +422,11 @@ export function queueSignal(inq: QueueInput, now: Date = new Date()): QueueSigna
   }
 
   const signal = ((): Omit<QueueSignal, 'status' | 'enteredAt' | 'resubmits'> => {
-    if (status === 'details_submitted') {
+    // RETIRE-OLD-INQUIRY (Cam 2026-12-06): the old setup sheet is retired. An inquiry with its sheet out or back and no
+    // course yet moves to the new setup: its page offers Create course and send setup link, which is ours to do.
+    if (status === 'details_submitted' || status === 'details_requested') {
       return { waitingOn: 'us', yourMove: true, pressureDays: inStage,
-        reason: inStage < 1 ? 'Sheet just came in — review and build' : `Sheet in ${inStage}d ago — review and build` };
+        reason: status === 'details_submitted' ? 'Old setup sheet back — create the course and send the setup link' : 'Old setup sheet out — create the course and send the setup link' };
     }
 
     if (status === 'building' && inq.newSetup) {
@@ -428,30 +434,16 @@ export function queueSignal(inq: QueueInput, now: Date = new Date()): QueueSigna
       return { waitingOn: 'them', yourMove: false, pressureDays: -1, reason: 'In setup — the owner is setting up their course' };
     }
     if (status === 'building') {
-      const preview = lastPreviewSent(evs);
-      if (!preview) {
-        return { waitingOn: 'us', yourMove: true, pressureDays: inStage,
-          reason: 'Draft created — no preview sent yet' };
-      }
-      const sincePreview = daysSince(new Date(preview.createdAt), now);
-      const decision = latestPageDecision(evs);
-      if (decision === 'changes_requested') {
-        return { waitingOn: 'us', yourMove: true, pressureDays: sincePreview,
-          reason: 'Course requested changes to their page' };
-      }
-      if (decision === 'approved') {
-        return { waitingOn: 'us', yourMove: true, pressureDays: sincePreview,
-          reason: 'Course approved their page — take it live' };
-      }
-      return { waitingOn: 'them', yourMove: sincePreview > PREVIEW_STALL_DAYS,
-        pressureDays: sincePreview - PREVIEW_STALL_DAYS,
-        reason: `Preview sent ${sincePreview}d ago — no reply yet` };
-    }
-
-    if (status === 'details_requested') {
-      return { waitingOn: 'them', yourMove: inStage > SHEET_SENT_STALL_DAYS,
-        pressureDays: inStage - SHEET_SENT_STALL_DAYS,
-        reason: `Setup sheet sent ${inStage}d ago — not returned` };
+      // RETIRE-OLD-INQUIRY: a course built from the old sheet goes live through Set live like every course, gated on
+      // Stripe and the agreement only (the preview loop is retired). Its page says what blocks, with Send a reminder.
+      const g = inq.oldGate;
+      if (!g) return { waitingOn: 'us', yourMove: true, pressureDays: inStage, reason: 'Built from the old sheet — see what blocks going live' };
+      // Its course is already live (the inquiry's status lags): nothing to do, never "set it live".
+      if (g.live) return { waitingOn: 'none', yourMove: false, pressureDays: 0, reason: 'Live' };
+      const waiting = oldGateWaiting(g);
+      if (!waiting) return { waitingOn: 'us', yourMove: true, pressureDays: inStage, reason: 'Nothing blocking — set it live' };
+      return { waitingOn: 'them', yourMove: inStage > OLD_GOLIVE_STALL_DAYS, pressureDays: inStage - OLD_GOLIVE_STALL_DAYS,
+        reason: `Waiting on ${waiting} to go live` };
     }
 
     // Cam 2026-10-26 ("who would it be waiting on"): once we have replied, the

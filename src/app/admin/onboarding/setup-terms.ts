@@ -1,6 +1,7 @@
 // Onboarding v2, admin pages: the sentences behind the labels (DENSE: wording that changes with the course's state,
 // the notes under an action and the words of each confirm box live here, not on the page), as courses/terms.ts and
 // ./terms.ts do. Pure.
+import { emailFailedNotice } from '@/lib/email-failed-notice';
 
 /** A setup link works this many days (lib/setup-link SETUP_V2_LINK_DAYS; that file is server-only). */
 export const LINK_DAYS = 7;
@@ -75,3 +76,13 @@ export const D = {
   emailSendLink: 'Send a setup link to the new address',
   createdNoEmail: (why: string) => `The course is made, but the email didn’t send (${why}). Open it and send the link again.`,
 } as const;
+
+/** What Set live answers (PATCH course-detail active:true): the go-live email's real outcome, never assumed. A failed
+ *  send is `failed` (the page keeps it on screen, with emailFailedNotice's words); none due says why. */
+export type LiveAnswer = { emailDue?: unknown; emailWhyNot?: unknown; emailSent?: unknown; emailError?: unknown; emailTo?: unknown };
+export function liveSaid(name: string, first: string, b: LiveAnswer): { text: string; failed: boolean } {
+  if (b.emailSent === false) return { text: `${name} is live. ${emailFailedNotice({ emailError: b.emailError }, typeof b.emailTo === 'string' ? b.emailTo : '')}`, failed: true };
+  if (b.emailSent === true) return { text: T.wentLive(name, first), failed: false };
+  if (b.emailDue === false) return { text: b.emailWhyNot === 'no_owner' ? `${name} is live. No email went: it has no owner login.` : `${name} is live. No email sent: ${first} was already welcomed when it first went live.`, failed: false };
+  return { text: `${name} is live.`, failed: false };
+}

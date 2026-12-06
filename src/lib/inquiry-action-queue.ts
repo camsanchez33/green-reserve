@@ -15,8 +15,7 @@
 //
 // Now it is one pass over the active pipeline through `queueSignal`, the same
 // derivation the Inquiries list uses, producing exactly one row per inquiry.
-import { queueSignal, compareQueue, daysSince, type QueueInput } from './inquiry-status';
-import { computeOpenChanges, latestPageDecision, CATEGORY_LABEL } from './change-requests';
+import { queueSignal, compareQueue, daysSince, oldGateWaiting, type QueueInput } from './inquiry-status';
 import { overdueCall, nextCall, isSameEasternDay, fmtCallClock } from './inquiry-call';
 
 export type ActionQueueRow = {
@@ -27,6 +26,7 @@ export type ActionQueueRow = {
   ageDays: number;
   actionLabel: string;
   href: string;
+  /** Retired with the old setup sheet (RETIRE-OLD-INQUIRY): no inquiry row fires a resend in place any more. */
   fire?: { kind: 'resend_preview' | 'resend_sheet'; inquiryId: string };
 };
 
@@ -42,14 +42,6 @@ export function buildInquiryQueueRows(inquiries: QueueInquiry[], now: Date = new
     .filter(({ signal }) => signal.yourMove)
     .sort((a, b) => compareQueue(a.signal, b.signal))
     .map(({ inq, signal }) => {
-      const events = inq.events || [];
-      // Anchored the same way the inquiry detail page anchors it (per-round,
-      // via latestPageDecision/computeOpenChanges), so this can never disagree
-      // with that page about what the course actually asked for.
-      const decision = inq.status === 'building' ? latestPageDecision(events) : null;
-      const open = decision === 'changes_requested' ? computeOpenChanges(events) : [];
-      const categories = open.map(it => CATEGORY_LABEL[it.category] || it.category).join(', ');
-
       let why = signal.reason;
       let doThis = 'Open the inquiry and take the next step.';
       // IC-1 §4: calls outrank the stage copy below.
@@ -61,23 +53,19 @@ export function buildInquiryQueueRows(inquiries: QueueInquiry[], now: Date = new
         doThis = `Call ${inq.courseName} at ${fmtCallClock(today.scheduledAt)} — agenda is on the inquiry.`;
       }
       const callSet = !!overdue || (!!today && isSameEasternDay(today.scheduledAt, now));
-      let fire: ActionQueueRow['fire'];
 
       if (callSet) {
         // the call line above stands
-      } else if (open.length > 0) {
-        why = `Changes requested — ${categories}`;
-        doThis = `Address each item on the inquiry (${categories}), then send an updated preview.`;
-      } else if (inq.status === 'details_requested') {
-        doThis = 'They haven’t submitted their details sheet — resend the link or follow up by phone.';
-        fire = { kind: 'resend_sheet', inquiryId: inq.id };
-      } else if (inq.status === 'building' && signal.waitingOn === 'them') {
-        doThis = 'They haven’t responded to the preview — resend it or call to confirm they saw it.';
-        fire = { kind: 'resend_preview', inquiryId: inq.id };
-      } else if (inq.status === 'building') {
-        doThis = 'Course is mid-build — finish it, then send dashboard access or go live.';
-      } else if (inq.status === 'details_submitted') {
-        doThis = 'Sheet’s back — review their answers and build the course.';
+      } else if (inq.status === 'details_requested' || inq.status === 'details_submitted') {
+        // RETIRE-OLD-INQUIRY: the old sheet is retired; the course's page has its answers and Create.
+        doThis = 'Open the course’s page: their old sheet answers are there. Create the course and send the setup link.';
+      } else if (inq.status === 'building' && !inq.newSetup) {
+        // A course built from the old sheet: its page has Set live (the same approval as every course) once Stripe and
+        // the agreement are in, and Send a reminder for each until then.
+        const waiting = inq.oldGate ? oldGateWaiting(inq.oldGate) : null;
+        doThis = !inq.oldGate ? 'Open the course’s page: it shows what blocks going live, with Send a reminder and Set live.'
+          : waiting ? `Waiting on ${waiting}. Send a reminder from the course’s page.`
+          : 'Nothing blocks it. Set it live from the course’s page.';
       } else if (signal.reason.startsWith('New question')) {
         doThis = 'Reply to their question from the inquiry.';
       } else if ((inq.status === 'pending' || inq.status === 'in_review') && inq.newSetup) {
@@ -103,7 +91,6 @@ export function buildInquiryQueueRows(inquiries: QueueInquiry[], now: Date = new
         ageDays: daysSince(signal.enteredAt, now),
         actionLabel: 'Open',
         href: `/admin/inquiries/${inq.id}`,
-        fire,
       };
     });
 }

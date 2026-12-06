@@ -82,7 +82,7 @@ export function pipelineRows(i: PipelineInput, now = new Date()): PRow[] {
     if (r.inquiryId && seen.has(r.inquiryId)) continue;
     out.push({
       key: `x:${r.key}`, stage: 'setup', name: r.name, town: r.town,
-      // The old record keeps its page; a course built by hand the old way has only Onboarding's old list.
+      // It opens the one page like every course (RETIRE-OLD-INQUIRY); a course built by hand the old way has only Onboarding's old list.
       href: r.inquiryId ? `/admin/inquiries/${r.inquiryId}` : '/admin/onboarding',
       mid: `${r.stage} · old setup`, right: r.next, hot: false, late: r.overdue, test: r.isTest, rank: 2, at: 0,
     });

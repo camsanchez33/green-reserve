@@ -38,7 +38,7 @@ export async function send(url: string, method: 'POST' | 'PATCH', body: Record<s
 
 export function SetLiveDialog({ name, slug, owner, status, onClose, onLive, onRefused }: {
   name: string; slug: string | null; owner: string | null; status: SetupV2Status;
-  onClose: () => void; onLive: () => void; onRefused: () => void;
+  onClose: () => void; onLive: (answer: Record<string, unknown>) => void; onRefused: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export function SetLiveDialog({ name, slug, owner, status, onClose, onLive, onRe
     setBusy(true); setErr(null);
     const r = await send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true }, true);
     setBusy(false);
-    if (r.ok) { onLive(); return; }
+    if (r.ok) { onLive(r.body); return; }
     // The server's own words ("Before this course can go live: …"), then the page re-reads what changed.
     setErr(String(r.body.error));
     onRefused();

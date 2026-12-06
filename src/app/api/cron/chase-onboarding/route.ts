@@ -3,7 +3,6 @@ import { cronAuthFailure } from '@/lib/cron-auth';
 import { cronRoute } from '@/lib/cron-log';
 import { prisma } from '@/lib/prisma';
 import { sendOnboardingChaseEmail } from '@/lib/email';
-import { getApprovalState } from '@/lib/approval-state';
 import { getCourseTimeline, isRemindersPaused, lastReminderSentAt, reminderSentCount, logReminderSent } from '@/lib/course-timeline';
 import { agreementStatus } from '@/lib/agreement-gate';
 import { setupV2Switch } from '@/lib/onboarding-switch';
@@ -106,16 +105,15 @@ export const GET = cronRoute('chase-onboarding', async (req: NextRequest) => {
     const status = isDue(events, course.createdAt, now);
     if (!status.due) { results.push({ courseId: course.id, sent: false, reason: status.reason }); continue; }
 
-    const approval = await getApprovalState(course.id);
+    // RETIRE-OLD-INQUIRY (Cam 2026-12-06): a course of the old setup goes live through GreenReserve's Set live, which
+    // waits only on Stripe and the agreement (goLive()). The reminder asks for exactly those, never the retired
+    // page approval; with nothing left for the owner, it is ours to set live and no reminder goes.
     const remainingSteps: string[] = [];
-    if (!course.operator.emailVerified) remainingSteps.push('Verify your account email');
-    if (approval.status !== 'approved') remainingSteps.push('Approve your page (check your email for the preview)');
     if (!course.stripeAccountActive) remainingSteps.push('Connect payments with Stripe');
-    if (course.schedules.length === 0) remainingSteps.push('Set your tee time schedule and pricing');
     // AG-2: every signable document, not just the Operator Agreement.
     const agreements = await agreementStatus(course.id);
     if (agreements.missing.length > 0) remainingSteps.push(`Sign the agreements (${agreements.missing.join(', ')})`);
-    if (remainingSteps.length === 0) remainingSteps.push('Go live from your dashboard');
+    if (remainingSteps.length === 0) { results.push({ courseId: course.id, sent: false, reason: 'nothing for the owner: ours to set live' }); continue; }
 
     try {
       await sendOnboardingChaseEmail({ operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, remainingSteps });

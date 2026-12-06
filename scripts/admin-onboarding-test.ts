@@ -5,7 +5,7 @@ import { SETTINGS_CHANGED_PREFIX, REMINDER_SENT_PREFIX, REMINDERS_PAUSED_PREFIX,
 import { encodeChangesRequested, encodeChangeAddressed } from '../src/lib/change-requests';
 import { readFileSync } from 'fs';
 import { launchTone, launchDay } from '../src/app/admin/onboarding/launch';
-import { MARKER_WORDS, STAGES, isOnboardingStatus, needOf, rankOf, compareRows, isOverdue, OVERDUE_DAYS, checklist, STEPS, inquiryNext, historyLine } from '../src/app/api/admin/onboarding/plan';
+import { MARKER_WORDS, STAGES, isOnboardingStatus, needOf, rankOf, compareRows, isOverdue, OVERDUE_DAYS, checklist, STEPS, inquiryNext, oldCourseNext, historyLine } from '../src/app/api/admin/onboarding/plan';
 
 let failed = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || info === undefined ? '' : `  ${JSON.stringify(info)}`}`); if (!ok) failed++; };
@@ -50,9 +50,11 @@ const inq = (status: string, extra: Record<string, unknown> = {}) => ({ id: 'x',
 check('a new inquiry is answered first (the pipeline\'s rule)', inquiryNext(inq('pending'), now) === 'Reply to their question');
 check('…then a call is booked', inquiryNext(inq('in_review', { events: [ev0('pending', 'in_review', 'Cam'), ev0('in_review', 'in_review', 'Replied by email by Cam')] }), now) === 'Book a call with them', inquiryNext(inq('in_review', { events: [ev0('pending', 'in_review', 'Cam'), ev0('in_review', 'in_review', 'Replied by email by Cam')] }), now));
 check('a call on the books → its day and time', /^Call on .+ at .+/.test(inquiryNext(inq('in_review', { calls: [{ scheduledAt: new Date(now.getTime() + 3 * 86_400_000), outcome: 'scheduled' }] }), now)));
-check('sheet sent → follow up on it (no "chase")', inquiryNext(inq('details_requested'), now) === 'Follow up on the setup sheet');
-check('sheet in → build their page', inquiryNext(inq('details_submitted'), now) === 'Build their course page');
-check('building, no preview yet → send the preview', inquiryNext(inq('building'), now) === 'Send them the preview of their page');
+// RETIRE-OLD-INQUIRY: the steps the course's one page offers, never the retired sheet or preview.
+check('sheet sent or back → create the course and send the setup link', inquiryNext(inq('details_requested'), now) === 'Create the course and send the setup link' && inquiryNext(inq('details_submitted'), now) === 'Create the course and send the setup link');
+check('built from the old sheet: the gate, in words', inquiryNext(inq('building'), now) === 'See what blocks going live' && inquiryNext(inq('building', { oldGate: { stripe: false, agreement: true } }), now) === 'Waiting on Stripe' && inquiryNext(inq('building', { oldGate: { stripe: true, agreement: true } }), now) === 'Nothing blocking: set it live');
+check('a course with no open inquiry says the same', oldCourseNext(null) === 'See what blocks going live' && oldCourseNext({ stripe: true, agreement: false }) === 'Waiting on the agreement' && oldCourseNext({ stripe: true, agreement: true }) === 'Nothing blocking: set it live');
+check('a course of the new setup in setup → Open setup', inquiryNext(inq('building', { newSetup: true }), now) === 'Open setup');
 check('no next step says "chase", "enquiry" or "with Cam"', ['pending', 'in_review', 'details_requested', 'details_submitted', 'building'].every(st => !/chase|enquir|with cam/i.test(inquiryNext(inq(st), now))));
 
 // History wording

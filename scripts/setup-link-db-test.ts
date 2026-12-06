@@ -9,7 +9,9 @@
 //  6. goLive refuses a v2 course with no bookable rates or no whole policy even with both pages stamped done;
 //     the owner's We're ready to go live never sets it live: it stamps readyAt once, audits and tells admin@ once;
 //     admin's Set live (course-detail) is the approval: live, inquiry moved, the go-live email once (Cam 2026-12-03).
-//  7. mark_live and course-detail's Set live behave exactly as before for a course with no CourseSetup row.
+//  7. course-detail's Set live for a course with no CourseSetup row (the inquiry's mark_live is retired,
+//     RETIRE-OLD-INQUIRY): the same gate; the linked inquiry goes live from any open stage; the go-live email's real
+//     outcome is returned (sent, failed, or none due because already welcomed).
 //  8. resend, remind (once per 24 hours) and revoke.
 // Real database; Resend is stubbed (every email is captured, nothing is sent).
 // Run: npx tsx scripts/setup-link-db-test.ts
@@ -35,7 +37,8 @@ type Sent = { to: string; subject: string; html: string; text: string };
 const sent: Sent[] = [];
 let sendDelay = 0; // ms each stubbed send takes, for overlap tests
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sendDelay) await new Promise(r => setTimeout(r, sendDelay)); sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
+let sendFails = false;
+require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sendDelay) await new Promise(r => setTimeout(r, sendDelay)); if (sendFails) return { data: null, error: { message: 'Resend down' } }; sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
@@ -51,7 +54,6 @@ import { currentVersion } from '../src/lib/agreements';
 import { setActive, removePerson } from '../src/lib/team';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/admin/course-setup/route';
 import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
-import { PATCH as inquiriesPATCH } from '../src/app/api/admin/inquiries/route';
 
 const TAG = 'setuplinkv2';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -299,29 +301,38 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const oldAfter = await prisma.course.findUniqueOrThrow({ where: { id: oldCourse.id } });
   const sj2 = await setLive.json();
   ok('…with both, it goes live with no rates or policy needed (no CourseSetup row): the same answer as before', setLive.status === 200 && sj2.active === true && sj2.liveStatus === 'live' && sj2.operator?.email === MAIL('old') && oldAfter.active && !!oldAfter.firstWentLiveAt && !!oldAfter.nextCheckInAt, sj2);
-  ok('…moves its building inquiry to live with the system event, sends the go-live email, audits course_go_live from draft',
+  ok('…moves its building inquiry to live with the admin event, sends the go-live email (and says so), audits course_go_live from draft',
     (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: oldInq.id } })).status === 'live'
-    && (await prisma.inquiryStatusEvent.count({ where: { inquiryId: oldInq.id, actorName: 'Course activated', toStatus: 'live' } })) === 1
+    && (await prisma.inquiryStatusEvent.count({ where: { inquiryId: oldInq.id, actorName: `Set live by ${admin.name}`, toStatus: 'live', fromStatus: 'building' } })) === 1
+    && sj2.emailDue === true && sj2.emailSent === true && sj2.emailError === null
     && sent.filter(s => s.to === MAIL('old')).length === 1 && !!oldAfter.welcomeEmailSentAt
     && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'course_go_live', courseId: oldCourse.id, before: { equals: { active: false, liveStatus: 'draft' } } } })) === 1);
   ok('…nothing else was written for it (no settings audit row, no admin alert)', (await prisma.courseSettingChange.count({ where: { courseId: oldCourse.id } })) === 0 && !sent.some(s => s.to === 'admin@greenreserve.app'));
 
+  // An old-era inquiry in any open stage goes live with its course (as the retired mark_live did), and a second Set
+  // live says no email was due; a failed send is returned, never hidden, and leaves the email unsent for next time.
   const markOp = await prisma.courseOperator.create({ data: { name: 'Mark Owner', email: MAIL('mark'), password: 'x' } });
   const markCourse = await prisma.course.create({ data: { name: 'Mark GC', slug: `${TAG}-mark`, operatorId: markOp.id } });
-  const markInq = await prisma.courseInquiry.create({ data: { contactName: 'Mark Owner', email: MAIL('markinq'), courseName: 'Mark GC', ...INQ, city: 'X', state: 'NY', status: 'building', builtCourseId: markCourse.id } });
-  const mark = () => inquiriesPATCH(new NextRequest('http://localhost/api/admin/inquiries', { method: 'PATCH', body: JSON.stringify({ id: markInq.id, action: 'mark_live' }) }), undefined as never);
-  const m1 = await mark();
-  ok('mark_live, no CourseSetup: refused with today’s Stripe words', m1.status === 400 && (await m1.json()).missing === 'stripe');
+  const markInq = await prisma.courseInquiry.create({ data: { contactName: 'Mark Owner', email: MAIL('markinq'), courseName: 'Mark GC', ...INQ, city: 'X', state: 'NY', status: 'details_submitted', builtCourseId: markCourse.id } });
+  const closedInq = await prisma.courseInquiry.create({ data: { contactName: 'Mark Owner', email: MAIL('markold'), courseName: 'Mark GC', ...INQ, city: 'X', state: 'NY', status: 'rejected', builtCourseId: markCourse.id, createdAt: new Date(Date.now() - 86_400_000) } });
+  const m1 = await detail({ courseId: markCourse.id, active: true });
+  ok('Set live, no CourseSetup, no Stripe: refused with today’s Stripe words, nothing moved', m1.status === 400 && (await m1.json()).missing === 'stripe' && (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: markInq.id } })).status === 'details_submitted');
   await makeReady(markCourse.id);
-  sent.length = 0;
-  const m2 = await mark();
+  sendFails = true; sent.length = 0;
+  const m2 = await detail({ courseId: markCourse.id, active: true });
+  const m2j = await m2.json();
+  sendFails = false;
   const markAfter = await prisma.course.findUniqueOrThrow({ where: { id: markCourse.id } });
   const markInqAfter = await prisma.courseInquiry.findUniqueOrThrow({ where: { id: markInq.id }, include: { events: true } });
-  ok('…then live as before: course live, hooks set, inquiry live with the admin event, one go-live email, audited',
-    m2.status === 200 && JSON.stringify(await m2.json()) === JSON.stringify({ success: true }) && markAfter.active && markAfter.liveStatus === 'live' && !!markAfter.firstWentLiveAt && !!markAfter.nextCheckInAt
-    && markInqAfter.status === 'live' && markInqAfter.events.some(e => e.toStatus === 'live' && e.actorName === admin.name)
-    && sent.filter(s => s.to === MAIL('markinq')).length === 1 && !!markAfter.welcomeEmailSentAt
-    && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'inquiry_mark_live' } })) === 1);
+  ok('…then live: the inquiry goes live from Sheet In (any open stage), a closed one is left alone',
+    m2.status === 200 && markAfter.active && markInqAfter.status === 'live' && markInqAfter.events.some(e => e.fromStatus === 'details_submitted' && e.toStatus === 'live')
+    && (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: closedInq.id } })).status === 'rejected');
+  ok('…the go-live email failed: the answer says so (emailSent false, the error, to whom), and it is not marked sent',
+    m2j.emailDue === true && m2j.emailSent === false && typeof m2j.emailError === 'string' && m2j.emailTo === MAIL('mark') && !markAfter.welcomeEmailSentAt, m2j);
+  const m3 = await detail({ courseId: markCourse.id, active: true });
+  const m3j = await m3.json();
+  ok('…Set live again sends it now (still due), and once sent a further Set live says none was due: already welcomed',
+    m3.status === 200 && m3j.emailSent === true && (await (await detail({ courseId: markCourse.id, active: true })).json()).emailWhyNot === 'welcomed', m3j);
 
   // ---------- 8. resend, remind, revoke ----------
   const second = await prisma.courseOperator.create({ data: { name: 'Sam Lee', email: MAIL('sam'), password: 'x' } });

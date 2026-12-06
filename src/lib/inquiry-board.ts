@@ -4,9 +4,8 @@
 // still knows whether the sheet is out, in, or the course is being built, and
 // says so in its next step. Client-safe: no database, no server imports.
 import { saidYesMoment, CLOSED_STATUSES } from './course-path';
-import { queueSignal, type QueueInput, type QueueSignal } from './inquiry-status';
+import { queueSignal, oldGateWaiting, type OldGate, type QueueInput, type QueueSignal } from './inquiry-status';
 import { overdueCall, nextCall, isSameEasternDay, fmtCallClock } from './inquiry-call';
-import { computeOpenChanges, latestPageDecision, hasRequestedChangesThisRound } from './change-requests';
 
 export type BoardColumn = 'leads' | 'talking' | 'setup' | 'live';
 
@@ -33,9 +32,20 @@ export function boardColumn(status: string): BoardColumn | null {
 /** What the card's button does: open the inquiry, or fire one of the existing resend actions in place. */
 export type StepKey =
   | 'log_call' | 'call_today' | 'review_resubmit' | 'snoozed' | 'prep_call' | 'book_call' | 'send_sheet'
-  | 'resend_sheet' | 'build' | 'send_preview' | 'go_live' | 'make_changes' | 'send_updated_preview' | 'resend_preview'
-  | 'start_talking' | 'reply' | 'open' | 'follow_up' | 'open_setup' | 'create_course';
-export type NextStep = { key: StepKey; label: string; action: 'open' | 'resend_sheet' | 'resend_preview' | 'start_talking' } | null;
+  | 'start_talking' | 'reply' | 'open' | 'follow_up' | 'open_setup' | 'create_course'
+  | 'waiting_golive' | 'set_live' | 'check_golive';
+export type NextStep = { key: StepKey; label: string; action: 'open' | 'start_talking' } | null;
+
+/** RETIRE-OLD-INQUIRY (Cam 2026-12-06): what a course of the old setup-sheet era, built and not live, waits on, as its
+ *  one page shows it (OldSetup): Set live once goLive()'s two checks pass, else Stripe and/or the agreement (the page has
+ *  Send a reminder for each). Without the gate (a caller that didn't read it) it says to look, never "ready". */
+export function oldGoLiveStep(gate: OldGate | null | undefined): NonNullable<NextStep> {
+  if (!gate) return { key: 'check_golive', label: 'See what blocks going live', action: 'open' };
+  // The course is already live (its inquiry's status lags): open it, never Set live again.
+  if (gate.live) return { key: 'open', label: 'Live — open', action: 'open' };
+  const waiting = oldGateWaiting(gate);
+  return waiting ? { key: 'waiting_golive', label: `Waiting on ${waiting}`, action: 'open' } : { key: 'set_live', label: 'Ready: Set live', action: 'open' };
+}
 
 export type BoardInquiry = QueueInput & {
   id: string;
@@ -75,24 +85,15 @@ export function nextStep(inq: BoardInquiry, signal: QueueSignal = queueSignal(in
       if (inq.newSetup) return { key: 'follow_up', label: 'Follow up', action: 'open' };
       return { key: 'send_sheet', label: 'Send the setup sheet', action: 'open' };
     }
+    // RETIRE-OLD-INQUIRY: the old setup sheet and its preview loop are retired; every step here is one the course's
+    // one page offers. Sheet out or back with no course: the page's Create course and send setup link (the new setup).
     case 'details_requested':
-      return { key: 'resend_sheet', label: 'Resend the sheet', action: 'resend_sheet' };
     case 'details_submitted':
-      return { key: 'build', label: 'Build the course', action: 'open' };
-    case 'building': {
-      // The new setup has no preview: the owner sets the course up, and its page shows the seven steps.
+      return { key: 'create_course', label: 'Create course and send setup link', action: 'open' };
+    case 'building':
+      // The new setup: the owner sets the course up, and its page shows the seven steps.
       if (inq.newSetup) return { key: 'open_setup', label: 'Open setup', action: 'open' };
-      // From the ledger, not whose-move: a follow-up date can flip that
-      // without the course having seen anything.
-      const events = inq.events ?? [];
-      // A first (or updated) preview opens the inquiry: sending one resets the
-      // operator's password, so it stays behind the page's own confirm.
-      if (!events.some(e => e.actorName?.startsWith('Preview sent'))) return { key: 'send_preview', label: 'Send the preview', action: 'open' };
-      if (latestPageDecision(events) === 'approved') return { key: 'go_live', label: 'Finish and go live', action: 'open' };
-      if (computeOpenChanges(events).length > 0) return { key: 'make_changes', label: 'Make their changes', action: 'open' };
-      if (hasRequestedChangesThisRound(events)) return { key: 'send_updated_preview', label: 'Send the updated preview', action: 'open' };
-      return { key: 'resend_preview', label: 'Resend the preview', action: 'resend_preview' };
-    }
+      return oldGoLiveStep(inq.oldGate);
   }
   return { key: 'open', label: 'Open', action: 'open' };
 }
