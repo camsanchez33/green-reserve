@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+// OWNER-DEVICE-REDIRECT: the admin layout can't see the URL, so middleware tells it (a pure module, edge-safe).
+import { ADMIN_PATH_HEADER, ADMIN_SOURCE_APP_HEADER } from '@/lib/owner-door';
 
 // Fail closed: in production, a missing JWT_SECRET means NO token is valid.
 // The dev fallback only applies outside production so local dev still works.
@@ -51,8 +53,14 @@ export async function middleware(req: NextRequest) {
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     const headers = new Headers(req.headers);
     headers.delete(APP_LAUNCH_HEADER);
+    headers.delete(ADMIN_SOURCE_APP_HEADER);
     const source = req.nextUrl.searchParams.getAll('source');
-    if (pathname === '/admin/cam' && source.length === 1 && source[0] === 'app') headers.set(APP_LAUNCH_HEADER, '1');
+    const sourceApp = source.length === 1 && source[0] === 'app';
+    if (pathname === '/admin/cam' && sourceApp) headers.set(APP_LAUNCH_HEADER, '1');
+    // OWNER-DEVICE-REDIRECT: the path and the app's launch flag for the admin layout, which decides (with the device
+    // looked up in the database) whether a signed-out request goes to the owner's door. Always overwritten here.
+    headers.set(ADMIN_PATH_HEADER, pathname);
+    if (sourceApp) headers.set(ADMIN_SOURCE_APP_HEADER, '1');
     return NextResponse.next({ request: { headers } });
   }
 

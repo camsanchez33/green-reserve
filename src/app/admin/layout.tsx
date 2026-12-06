@@ -13,6 +13,7 @@ import PwaRegister from '@/components/pwa/PwaRegister';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { isApprovedOwnerDevice } from '@/lib/owner-session';
+import { OWNER_SIGN_IN, ADMIN_PATH_HEADER, ADMIN_SOURCE_APP_HEADER, ownerDoorRedirect } from '@/lib/owner-door';
 import OpenSplash from '@/components/OpenSplash';
 
 // ADMIN-REDO (Cam 2026-11-11): glass, EB Garamond + Libre Franklin (the root layout's fonts — ADMIN-C's Inter and
@@ -57,8 +58,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // The owner app's launch with a live owner session goes straight in, decided here (above loading.tsx's Suspense
   // boundary) so it is a real 307 and the launch screen hands straight to the splash. The header is set only by
   // middleware, for /admin/cam?source=app, and any client-sent copy is dropped there.
-  if (session?.role === 'owner' && (await headers()).get('x-gr-app-launch') === '1') redirect('/admin');
-  const signedOutHref = !session && !unavailable && (await isApprovedOwnerDevice()) ? '/admin/cam' : undefined;
+  const h = await headers();
+  if (session?.role === 'owner' && h.get('x-gr-app-launch') === '1') redirect('/admin');
+  const approvedOwnerDevice = !session && !unavailable && (await isApprovedOwnerDevice());
+  // OWNER-DEVICE-REDIRECT (Cam 2026-12-06: the admin app "always locks out my owner account"): that browser asking for
+  // a page that would show the employee sign-in gets a real 307 to the owner's door, before anything renders (no
+  // flash of the employee form). Everyone else renders exactly as before. Path and ?source=app come from middleware.
+  const door = ownerDoorRedirect({ path: h.get(ADMIN_PATH_HEADER), sourceApp: h.get(ADMIN_SOURCE_APP_HEADER) === '1', approvedOwnerDevice });
+  if (door) redirect(door);
+  const signedOutHref = approvedOwnerDevice ? OWNER_SIGN_IN : undefined;
   // The owner's own pages link the owner's manifest (opens at the owner's sign-in), so installing from My profile works.
   const manifest = session?.role === 'owner' ? PWA_APPS.adminOwner.manifest : PWA_APPS.admin.manifest;
   return (

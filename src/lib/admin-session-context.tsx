@@ -29,13 +29,10 @@ export interface AdminSessionView {
   passwordChangedAt: string | null;
 }
 
-/** Pages that must render with NO session — they are how you get one. */
-// /admin/cam: the owner's sign-in (OWNER-DOOR-IN-APP, Cam 2026-12-04), inside the app's scope so the installed app can use it.
-export const OWNER_SIGN_IN = '/admin/cam';
-const AUTH_PATHS = ['/admin/login', '/admin/forgot-password', '/admin/set-password', OWNER_SIGN_IN];
-export function isAdminAuthPath(pathname: string | null): boolean {
-  return !!pathname && AUTH_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'));
-}
+// The pages that render with NO session (they are how you get one), /admin/cam the owner's (OWNER-DOOR-IN-APP), live
+// in owner-door.ts so the admin layout's server redirect (OWNER-DEVICE-REDIRECT) reads the same list.
+import { OWNER_SIGN_IN, isAdminAuthPath } from '@/lib/owner-door';
+export { OWNER_SIGN_IN, isAdminAuthPath };
 
 const Ctx = createContext<AdminSessionView | null>(null);
 
@@ -54,6 +51,8 @@ export function AdminSessionProvider({ session, unavailable, signedOutHref, chil
   // OWNER-DOOR-IN-APP (review): the owner never lands on the employee login, which refuses them. A page's own "Sign in"
   // link points there; the owner (a stale owner session still in context after a soft navigation, or an approved owner
   // device on a hard one) is sent on to the owner's sign-in. An employee on any other browser is never moved.
+  // OWNER-DEVICE-REDIRECT: a hard load from an approved owner device is already a server redirect (admin layout);
+  // this stays for soft navigations, which reuse the layout without re-running it.
   const ownerAtEmployeeDoor = !!pathname && (pathname === '/admin/login' || pathname.startsWith('/admin/login/')) && (session?.role === 'owner' || !!signedOutHref);
 
   useEffect(() => {
