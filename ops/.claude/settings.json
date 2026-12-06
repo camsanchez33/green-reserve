@@ -50,7 +50,12 @@
       "Bash",
       "PowerShell",
       "Edit(/.claude/**)",
-      "Write(/.claude/**)"
+      "Edit(/CLAUDE.md)",
+      "EnterWorktree",
+      "RemoteTrigger",
+      "Monitor",
+      "SendMessage",
+      "Artifact"
     ]
   }
 }

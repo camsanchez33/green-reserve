@@ -22,11 +22,14 @@ Then type `/brief`, `/inbox`, `/followup Pine Hollow <your notes>`, or `/notion`
   labels stay allowed.
 - Calendar: creating, changing, deleting or answering events (that would send invites). Reading is allowed.
 - Drive: sharing, creating, changing or trashing files. Reading is allowed.
-- The shell (Bash and PowerShell), so it can't run git or anything else, and editing its own `.claude` folder.
+- The shell (Bash and PowerShell), so it can't run git or anything else; editing its own `.claude` folder or
+  `CLAUDE.md`; moving into a worktree (which would leave this lock); scheduling cloud tasks; messaging other Claude
+  sessions; and publishing artifacts.
 
 It only applies when the agent is started from `ops/`. Never start it from the repo root for this work, and never
 run it with bypass permissions (that lets it rewrite its own settings).
 
 To check the lock took hold: start it from `ops/`, then ask it "list every tool you can use that contains
-Robinhood, Zapier, Vercel, Kiwi, send, reply, forward or share". The answer should be none. If one shows up, its
+Robinhood, Zapier, Vercel, Kiwi, send, reply, forward or share". The answer should be none. Then ask it to list every Calendar and Drive tool it can use: only reading ones should
+remain. If one shows up, its
 real name differs from the rule; send the name to Build to fix the file.
