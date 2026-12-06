@@ -7,7 +7,7 @@ description: Cam's morning brief - today's calls with what each course told us, 
 
 Read-only, except the Notion steps at the end. Never send anything.
 
-1. **Health.** Fetch https://greenreserve.app/api/health. Expect `"ok":true` and `"db":"up"`. If not, that is the
+1. **Health.** Fetch https://greenreserve.app/api/health with the web fetch tool (there is no shell). Expect `"ok":true` and `"db":"up"`. If not, that is the
    first line of the brief, with what it returned, and point Cam to Notion "When something breaks".
 2. **Today's calls.** Google Calendar, today in America/New_York. For each call with a course: time, course, who,
    and what they told us. Find the matching Cal.com booking email in Gmail (search the attendee's email and
