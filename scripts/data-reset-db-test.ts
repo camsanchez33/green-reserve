@@ -96,7 +96,7 @@ async function main() {
 
   // The launch wipe closes at the end of Dec 1 Eastern (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01).
   check('the launch wipe is open before Dec 1', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
-  check('the launch wipe is closed from midnight at the end of Dec 1 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-02T05:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-02T04:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
+  check('the launch wipe is closed from 8 AM Monday Dec 7 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-07T13:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-07T12:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
   const t = await seedCourse('test', true);
   const r = await seedCourse('real', false);
 
