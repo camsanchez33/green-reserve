@@ -51,5 +51,10 @@ check('emails beyond the first three, or with a note, stay in the history', read
   check('…and only shows before then', /Date\.now\(\) < Date\.parse\(TEST_UNTIL\)/.test(page));
 }
 
+// Cam 2026-12-06 moved the test-data cut-off to 8 AM Dec 7; no wipe or clear text may still promise Nov 23.
+for (const f of ['src/app/admin/inquiries/page.tsx', 'src/app/admin/system/InquiryClear.tsx', 'src/app/admin/system/page.tsx', 'src/components/admin/TestDataTools.tsx', 'src/lib/data-reset.ts']) {
+  check(`${f} says nothing about Nov 23`, !read(f).includes('Nov 23'));
+}
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

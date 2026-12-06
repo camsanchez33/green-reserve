@@ -167,7 +167,7 @@ function PipelineInner() {
 
           {loaded && outreach && (
             <>
-              {Date.now() < Date.parse(TEST_UNTIL) && <p className={iq.foot}>Courses added before Nov 23 are test data and get cleared.</p>}
+              {Date.now() < Date.parse(TEST_UNTIL) && <p className={iq.foot}>Courses added before outreach starts (8 AM Mon Dec 7) are test data and get cleared.</p>}
               {rows.length === 0 && (
                 <section className={`${g.glass} ${iq.sec}`}><p className={iq.empty} style={{ borderTop: 0 }}>
                   {NOTHING(canWrite)}

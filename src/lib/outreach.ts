@@ -26,7 +26,7 @@ export const STAGE_LABEL: Record<OutreachStage, string> = Object.fromEntries(OUT
 export const NOT_NOW_REASON = 'Not now';
 
 /** company/outreach/plan.md: emails start Dec 1 (Cam 2026-11-16). Midnight Eastern. Email 1 is never due before it.
- *  Not data-reset's OUTREACH_START (Nov 23, the launch-wipe cut-off). */
+ *  Not data-reset's OUTREACH_START (8 AM Eastern Dec 7, the launch-wipe cut-off). */
 export const EMAILS_START = new Date('2026-12-01T05:00:00Z');
 
 /** company/outreach/plan.md "Follow-up timing": days after Email 1. */
