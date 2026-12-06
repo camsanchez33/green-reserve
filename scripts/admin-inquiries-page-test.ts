@@ -41,7 +41,7 @@ check('…one save at a time, "Saved" only when nothing is waiting', call.includ
 // A logged email with a note, or a fourth email, still shows on the course page.
 check('emails beyond the first three, or with a note, stay in the history', read('src/app/admin/inquiries/[id]/OutreachCourse.tsx').includes("t.direction === 'in' || t.note || !firstThree.has(t.id)"));
 
-// The "test data until Nov 23" line uses the same moment as the clear and the wipe.
+// The "test data until outreach starts" line uses the same moment as the clear and the wipe.
 {
   const page = read('src/app/admin/inquiries/page.tsx');
   const reset = read('src/lib/data-reset.ts');

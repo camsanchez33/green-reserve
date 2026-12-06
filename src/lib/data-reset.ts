@@ -27,8 +27,10 @@ type Db = Prisma.TransactionClient | typeof prisma;
  *  for that one day ("yes no real courses yet reopen it"). Cam 2026-12-06 reopened it until Monday 8 AM Eastern for
  *  the final run-through (no real course yet): wipe once for a clean start, once after to clear the test course. */
 export const WIPE_ALL_UNTIL = new Date('2026-12-07T13:00:00Z');
-/** KEEP-OUTREACH: outreach prep starts Nov 23, 2026 (midnight Eastern). An inquiry made before it is test data. */
-export const OUTREACH_START = new Date('2026-11-23T05:00:00Z');
+/** KEEP-OUTREACH: an inquiry made before outreach starts is test data. Was Nov 23, 2026 (midnight Eastern); Cam 2026-12-06
+ *  moved it to 8 AM Eastern Mon Dec 7, the first outreach email ("i want all the inquiries gone because they are all
+ *  FAKE ... we havent started yet"), the same moment the launch wipe closes. */
+export const OUTREACH_START = new Date('2026-12-07T13:00:00Z');
 /** Typed exactly to confirm the launch wipe. */
 export const WIPE_CONFIRM_WORDS = 'WIPE TEST DATA';
 
