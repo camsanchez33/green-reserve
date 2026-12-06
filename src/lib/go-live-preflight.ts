@@ -15,7 +15,7 @@ export interface StripeGoLiveCheck {
 }
 
 // ONE function, used by BOTH the preflight-check GET (modal display) and
-// the mark_live POST (server enforcement) — no split brains. If the modal
+// goLive() (server enforcement, lib/course-golive) — no split brains. If the modal
 // says something is missing, the server evaluates the exact same check.
 export async function computeStripeGoLiveCheck(courseId: string): Promise<StripeGoLiveCheck | null> {
   const course = await prisma.course.findUnique({

@@ -41,6 +41,8 @@ export type NextStep = { key: StepKey; label: string; action: 'open' | 'start_ta
  *  Send a reminder for each). Without the gate (a caller that didn't read it) it says to look, never "ready". */
 export function oldGoLiveStep(gate: OldGate | null | undefined): NonNullable<NextStep> {
   if (!gate) return { key: 'check_golive', label: 'See what blocks going live', action: 'open' };
+  // The course is already live (its inquiry's status lags): open it, never Set live again.
+  if (gate.live) return { key: 'open', label: 'Live — open', action: 'open' };
   const waiting = oldGateWaiting(gate);
   return waiting ? { key: 'waiting_golive', label: `Waiting on ${waiting}`, action: 'open' } : { key: 'set_live', label: 'Ready: Set live', action: 'open' };
 }

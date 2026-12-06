@@ -15,7 +15,7 @@ const rows = sheetPricesNotBuilt(sheet, [{ holes: 18 }]);
 check('twilight and 9 holes from the sheet are listed when no schedule covers them', rows.length === 2 && rows[0].label === 'Twilight' && rows[0].value.startsWith('$30') && rows[1].label === '9 holes' && rows[1].value.includes('$25') && rows[1].value.includes('either nine'), rows);
 check('…a 9-hole schedule covers 9 holes, not twilight (review)', JSON.stringify(sheetPricesNotBuilt(sheet, [{ holes: 18 }, { holes: 9 }]).map(r => r.label)) === '["Twilight"]');
 check('…and nothing once a second 18-hole window and a 9-hole schedule exist, or the sheet didn\'t give them', sheetPricesNotBuilt(sheet, [{ holes: 18 }, { holes: 18 }, { holes: 9 }]).length === 0 && sheetPricesNotBuilt({ holes: '18' }, [{ holes: 18 }]).length === 0 && sheetPricesNotBuilt({ holes: '9', nineHoleSupport: 'yes', nineHoleFee: '20' }, [{ holes: 9 }]).length === 0);
-check('…in the build notes and on the onboarding price review', read('src/app/api/admin/inquiries/route.ts').includes('sheetPricesNotBuilt(d, [{ holes }])') && read('src/lib/page-review.ts').includes('(on your setup sheet, not on your page yet)'));
+check('…on the onboarding price review (the build from the sheet is retired: RETIRE-OLD-INQUIRY)', read('src/lib/page-review.ts').includes('(on your setup sheet, not on your page yet)'));
 
 // 2. The cash drawer adds up, and a short can be traced.
 const sales = read('src/components/dashboard/money/SalesPanel.tsx');
@@ -25,11 +25,14 @@ const close = read('src/lib/register-close.ts');
 check('the close-out lists each cash movement from the money ledger', close.includes("prisma.moneyMove.findMany({ where: { courseId, method: 'cash', at: inDay }") && read('src/components/dashboard/RegisterClose.tsx').includes('summary.cashMoves!.map('));
 
 // 3. Emails to courses in the pipeline never fail out of sight.
-const adm = read('src/app/api/admin/inquiries/route.ts');
-check('the setup sheet email is awaited and a failure returned with the link', adm.includes('await sendDetailsRequestEmail({') && adm.includes('emailSent: !emailError') && !adm.includes('after(sendDetailsRequestEmail'));
-check('the go-live email is awaited and a failure returned', adm.includes('await goLiveFn({') && !adm.includes('after(goLiveFn('));
-check('the admin page says so, with the sheet link to send by hand', emailFailedNotice({ emailError: 'Resend down', detailsLink: 'https://x/s' }, 'a@b.c').includes('Send them the sheet link yourself: https://x/s') && emailFailedNotice({}, 'a@b.c').includes('Email a@b.c yourself')); // (the old record that showed it is retired: RETIRE-OLD-INQUIRY)
-check('bulk "send sheet" doesn\'t count an unsent email as done', read('src/app/admin/inquiries/all/page.tsx').includes('.emailSent !== false)) { ok++; continue; }'));
+// RETIRE-OLD-INQUIRY: the inquiry's mark_live and the setup sheet sends are retired; Set live (course-detail) is the one
+// go-live path, and its email's outcome is returned and shown, never hidden.
+const cd = read('src/app/api/admin/course-detail/route.ts');
+check('the go-live email is awaited and its outcome returned (sent, failed with the error, or none due and why)', cd.includes('await sendCourseLiveOrientationEmail({') && cd.includes('golive.emailSent = false;') && cd.includes('golive.emailError =') && cd.includes("emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner'") && cd.includes('...(golive ?? {}),'));
+const terms = read('src/app/admin/onboarding/setup-terms.ts');
+check('the page says so, with the address to email by hand', emailFailedNotice({ emailError: 'Resend down' }, 'a@b.c').includes('Email a@b.c yourself') && terms.includes('emailFailedNotice({ emailError: b.emailError }') && terms.includes("if (b.emailSent === false) return {"));
+check('…and keeps it on screen: the one page (old setup and v2 setup) and the course page', ['src/app/admin/inquiries/[id]/OldSetup.tsx', 'src/app/admin/onboarding/SetupCourse.tsx'].every(f => /if \(o\.failed\) \{? ?setLiveNote\(o\.text\)/.test(read(f)) && read(f).includes('{liveNote && <p')) && read('src/app/admin/courses/[id]/_parts/useCourseDetail.tsx').includes('if (active === true && d.emailSent === false) setLiveBlockReason(emailFailedNotice(d,'));
+check('bulk "send sheet" is gone from All inquiries (the old sheet is retired)', !read('src/app/admin/inquiries/all/page.tsx').includes('request_details') && !read('src/app/admin/inquiries/all/page.tsx').includes('Send Sheet') && !read('src/app/api/admin/inquiries/route.ts').includes("action === 'request_details'"));
 check('the inquiry confirmation and the sheet copy log a failure on the inquiry\'s timeline', read('src/app/api/inquiries/route.ts').includes("noteEmailFailed(inquiry.id, 'inquiry confirmation and call invite', err)") && read('src/app/api/inquiries/details/route.ts').includes("noteEmailFailed(inquiry.id, 'copy of their setup sheet', err)"));
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }

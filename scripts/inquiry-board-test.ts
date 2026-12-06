@@ -48,6 +48,7 @@ check('approved page but no Stripe or agreement → Waiting on Stripe and the ag
 check('…Stripe only', step(built({ oldGate: { stripe: false, agreement: true } }))?.label === 'Waiting on Stripe');
 check('…the agreement only', step(built({ oldGate: { stripe: true, agreement: false } }))?.label === 'Waiting on the agreement');
 check('both in → Ready: Set live', step(built({ oldGate: { stripe: true, agreement: true } }))?.key === 'set_live' && step(built({ oldGate: { stripe: true, agreement: true } }))?.label === 'Ready: Set live');
+check('its course already live (the inquiry lags): never Ready: Set live, and not our move', step(built({ oldGate: { stripe: true, agreement: true, live: true } }))?.label === 'Live — open' && !queueSignal(built({ oldGate: { stripe: true, agreement: true, live: true } }), now).yourMove && queueSignal(built({ oldGate: { stripe: true, agreement: true, live: true } }), now).reason === 'Live');
 check('every old-era step opens the page (nothing fires in place)', [built(), built({ oldGate: { stripe: true, agreement: true } }), inq('details_requested')].every(i => step(i)?.action === 'open'));
 const qReady = queueSignal(built({ oldGate: { stripe: true, agreement: true } }), now), qWait = queueSignal(built({ oldGate: { stripe: false, agreement: true } }), now);
 check('queue: ready is your move; waiting on Stripe is theirs (until it stalls)', qReady.yourMove && qReady.waitingOn === 'us' && /set it live/.test(qReady.reason) && qWait.waitingOn === 'them' && /Stripe/.test(qWait.reason));

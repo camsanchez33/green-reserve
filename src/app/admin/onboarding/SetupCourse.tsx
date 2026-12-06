@@ -19,7 +19,7 @@ import { launchTone, launchDay } from './launch';
 import { loadSetupV2, loadSetupList, SETUP_API, day, firstName, reminderBlocked, type SetupV2Status, type SetupListRow, type SetupLinkRow } from '../setup-v2';
 import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, reminderMode, reminderStatus, reminderSchedule, sentByWord, type StepLine } from './setup-page';
 import { SetLiveDialog, ResendDialog, RevokeDialog, ChangeEmailDialog, send } from './SetupDialogs';
-import { T } from './setup-terms';
+import { T, liveSaid } from './setup-terms';
 
 // What this page reads of GET /api/admin/course-detail (Courses area, support+). Optional: without it the owner's
 // details, the town, the team's names, the reminder pause and the relationship feed are not shown.
@@ -216,6 +216,8 @@ export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive
   const [busy, setBusy] = useState<'remind' | 'pause' | null>(null);
   const [remindErr, setRemindErr] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // A go-live email that didn't send stays on screen until dismissed (never a passing toast).
+  const [liveNote, setLiveNote] = useState<string | null>(null);
   const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const say = useCallback((t: string) => { setToast(t); if (toastT.current) clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 4200); }, []);
   useEffect(() => () => { if (toastT.current) clearTimeout(toastT.current); }, []);
@@ -296,6 +298,7 @@ export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive
       <section className={`${g.glass} ${x.card} ${x.now}`} aria-label="Setup">
         <p className={x.nowline}><StatusDot status={st.tone} /><b>{st.say}</b><span className={x.facts}>{st.facts}</span></p>
         {action && <div className={x.pha}>{action}</div>}
+        {liveNote && <p className={x.err} role="alert" style={{ flexBasis: '100%' }}>{liveNote} <button type="button" className={x.lnk} onClick={() => setLiveNote(null)}>Dismiss</button></p>}
       </section>
 
       <Steps lines={lines} live={setup.live} />
@@ -341,7 +344,7 @@ export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive
 
       {dialog?.kind === 'setlive' && (
         <SetLiveDialog name={courseName} slug={detail?.course.slug ?? null} owner={ownerName} status={setup} onClose={() => setDialog(null)}
-          onLive={async () => { setDialog(null); await reload(); say(T.wentLive(courseName, first)); onLive(); }} onRefused={() => { reload(); }} />
+          onLive={async answer => { setDialog(null); await reload(); const o = liveSaid(courseName, first, answer); if (o.failed) setLiveNote(o.text); else say(o.text); onLive(); }} onRefused={() => { reload(); }} />
       )}
       {dialog?.kind === 'resend' && (
         <ResendDialog courseId={courseId} who={dialog.who} email={dialog.email} staffId={dialog.staffId} workingSince={dialog.staffId ? dialog.since ?? null : working?.sentAt ?? null}

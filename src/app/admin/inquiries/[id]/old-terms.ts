@@ -18,6 +18,7 @@ export const O = {
   previewSent: (on: string) => `Preview sent ${on}, no answer yet`,
   noPreview: 'No preview sent',
   noDetail: 'No detail given',
+  detailNeedsRole: 'What they wrote shows for support and up.',
   footBuilt: 'Built from the old setup sheet, before the seven-step setup. Set live checks the agreement and Stripe, as for every course.',
   footNoCourse: 'The old setup sheet. The next step is the new setup: create the course and send the setup link.',
   lookFailed: (status: number) => `Couldn’t open the page (${status}). Try again.`,

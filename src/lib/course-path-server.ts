@@ -25,7 +25,7 @@ import { CALL_RESULT_LABEL, NOT_NOW_REASON, EMAIL_RE, courseKind, townLabel, typ
 import { saidYes, stampSaidYes, lastClosedAt, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
-import { RESUBMIT_ACTOR, RESUBMIT_FIELD_LABEL, decodeResubmit, stageEnteredAt, daysSince } from './inquiry-status';
+import { RESUBMIT_ACTOR, RESUBMIT_FIELD_LABEL, decodeResubmit, stageEnteredAt, daysSince, unreviewedResubmit, diffResubmit } from './inquiry-status';
 import { latestPageDecision, computeOpenChanges, CATEGORY_LABEL, APPROVED_MARKER } from './change-requests';
 import { oldGate } from './old-golive';
 import { sheetAnswers, needsRows } from './old-sheet';
@@ -95,7 +95,7 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
         byHand: true, brief: null, calls: [], nextCallId: null, followUp: null, saidYesAt: null, notes: null, emails: [], timeline: [] as TimelineItem[],
         course: { id: c.id, name: c.name, slug: c.slug, live: c.active, hasSetup: true, firstWentLiveAt: iso(c.firstWentLiveAt) },
         owner: full && c.operator ? { name: c.operator.name, email: c.operator.email } : null, launch: null, today: today(), seesContact: full, messageDraft: null,
-        old: null,
+        old: null, resubmit: null,
       };
     }
   }
@@ -175,11 +175,21 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     : [{ id: null, name: inq.contactName, role: inq.contactTitle, email: full ? inq.email : '', phone: full ? inq.phone : '', decides: false, bestTime: '' }].filter(c => c.name || c.email);
   const briefCourse = { city: inq.city, state: inq.state, holes: inq.holes, website: inq.website, greenFeeRange: inq.greenFeeRange, currentBookingMethod: inq.currentBookingMethod };
   const old = era === 'old' ? await oldSetup(inq, course, full, now) : null;
+  // The interest form filled in again while it is new or in review (MP-4e, kept on the one page by RETIRE-OLD-INQUIRY):
+  // what they sent that differs from what is on file, to apply or dismiss (PATCH /api/admin/inquiries apply_resubmit /
+  // dismiss_resubmit). It can carry an email or a phone, so support and up.
+  const resent = full && !CLOSED_STATUSES.includes(inq.status) && (inq.status === 'pending' || inq.status === 'in_review') ? unreviewedResubmit(inq.events) : null;
+  const resubmit = resent ? {
+    at: resent.at.toISOString(), stored: !!resent.payload, verified: resent.payload?.verified !== false,
+    diff: resent.payload ? diffResubmit(inq as unknown as Record<string, unknown>, resent.payload) : [],
+  } : null;
   const booked = inq.events.find(e => /^Booked a demo|booked a call/i.test(e.actorName ?? ''));
 
   const timeline: TimelineItem[] = [
     { at: inq.createdAt.toISOString(), kind: 'inquiry' as const, text: inq.status === LEAD_STATUS || /outreach/i.test(inq.source ?? '') ? 'Added to outreach' : 'Inquiry received', detail: full && inq.source ? `From ${inq.source}` : null },
-    ...inq.events.flatMap((e): TimelineItem[] => { const l = eventLine(e, full); return l ? [{ at: e.createdAt.toISOString(), kind: 'status', ...l }] : []; }),
+    // A reply line written with a page email (sendPathEmail) is that email, already on the timeline: not shown twice.
+    ...inq.events.filter(e => !(e.actorName ?? '').startsWith(REPLY_EVENT_PREFIX) || !inq.pipelineEmails.some(m => !m.callId && Math.abs(m.createdAt.getTime() - e.createdAt.getTime()) < 120_000))
+      .flatMap((e): TimelineItem[] => { const l = eventLine(e, full); return l ? [{ at: e.createdAt.toISOString(), kind: 'status', ...l }] : []; }),
     ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: full ? t.adminName : null })),
     ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: c.agenda.filter(a => a.note.trim()).map(a => `${a.short}: ${a.note}`) })),
     ...inq.pipelineEmails.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'email', text: full ? `Email sent: ${e.subject}` : 'Email sent', detail: full ? e.body : null, by: full ? e.sentByName : null })),
@@ -193,7 +203,9 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     brief: {
       course: { ...briefCourse, kind: courseKind(inq.ownerType, inq.holes), ownerType: inq.ownerType, coursePhone: inq.coursePhone, address: inq.address, currentSoftware: inq.currentSoftware, softwareContractEnds: inq.softwareContractEnds, roundsPerYear: inq.roundsPerYear, season: inq.season, hasResidentPricing: inq.hasResidentPricing, hasProShop: inq.hasProShop, hasRange: inq.hasRange,
         // The interest form's own answers (the old record's "What they told us"): shown when given.
-        zipCode: inq.zipCode, courseType: inq.courseType, teeTimesPerDay: inq.teeTimesPerDay, hasMemberPricing: inq.hasMemberPricing, hasCaddies: inq.hasCaddies, pricingNotes: inq.pricingNotes },
+        zipCode: inq.zipCode, courseType: inq.courseType, teeTimesPerDay: inq.teeTimesPerDay, hasMemberPricing: inq.hasMemberPricing, hasCaddies: inq.hasCaddies,
+        // Their own free text: support and up (the file's rule for what they wrote).
+        pricingNotes: full ? inq.pricingNotes : '' },
       needs: needsRows(inq.needsJson), receivedAt: inq.createdAt.toISOString(),
       // What they wrote is their own free text (it can carry a name, a number or an address): support and up.
       contacts, source: inq.source, wrote: full ? inq.additionalNotes?.trim() || null : null, lookingFor: inq.lookingFor, booked: full ? booked?.actorName ?? null : null,
@@ -207,7 +219,7 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     owner: full ? { name: inq.contactName, email: inq.email } : null,
     launch: inq.expectedLaunchAt ? inq.expectedLaunchAt.toISOString().slice(0, 10) : null, today: today(), seesContact: full,
     messageDraft: full ? draftMessage({ contactName, courseName: inq.courseName }) : null,
-    old,
+    old, resubmit,
   };
 }
 
@@ -227,14 +239,15 @@ async function oldSetup(inq: OldInquiry, course: PathCourse, full: boolean, now:
   const events = await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: inq.id }, orderBy: { createdAt: 'asc' }, select: { fromStatus: true, toStatus: true, actorName: true, createdAt: true } });
   const lastMove = (to: string) => [...events].reverse().find(e => e.fromStatus !== e.toStatus && e.toStatus === to)?.createdAt ?? null;
   const lastMark = (test: (a: string) => boolean) => [...events].reverse().find(e => test(e.actorName ?? ''))?.createdAt ?? null;
-  let preview = null as null | { sentAt: string | null; decision: 'approved' | 'changes_requested' | null; approvedAt: string | null; changes: { label: string; detail: string }[] };
+  let preview = null as null | { sentAt: string | null; decision: 'approved' | 'changes_requested' | null; approvedAt: string | null; changes: { label: string; detail: string | null }[] };
   let gate = null as null | { stripe: boolean; agreement: boolean; emailConfirmed: boolean; canGoLive: boolean };
   if (course) {
     preview = {
       sentAt: iso(lastMark(a => a.startsWith('Preview sent'))),
       decision: latestPageDecision(events),
       approvedAt: iso(lastMark(a => a === APPROVED_MARKER)),
-      changes: computeOpenChanges(events).map(c => ({ label: CATEGORY_LABEL[c.category] || c.category, detail: c.detail })),
+      // What the course wrote about each change is its own free text: support and up (null below).
+      changes: computeOpenChanges(events).map(c => ({ label: CATEGORY_LABEL[c.category] || c.category, detail: full ? c.detail : null })),
     };
     if (!course.active) {
       // The one reading of the gate every list shares (lib/old-golive: goLiveGate's two calls).
@@ -370,5 +383,8 @@ export async function sendPathEmail(inquiryId: string, body: Record<string, unkn
     return fail(502, `The email didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Nothing was recorded — try again.`);
   }
   const row = await prisma.pipelineEmail.create({ data: { inquiryId, callId, toEmail: inq.email, subject: v.subject, body: v.body, sentById: admin.id, sentByName: admin.name } });
+  // A plain email (Write to them, the old record's Reply): the ledger line the old reply wrote, which is what tells the
+  // pipeline the ball is with them now (queueSignal: "Replied — waiting on them"). The timeline shows the email itself.
+  if (!callId) await logEvent(inquiryId, inq.status, `${REPLY_EVENT_PREFIX} by ${admin.name}`);
   return { ok: true as const, id: row.id, sentTo: inq.email };
 }

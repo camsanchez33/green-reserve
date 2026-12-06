@@ -1,6 +1,6 @@
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"): ONE goLive() that every path
-// that sets a course live goes through: the inquiry's mark_live (api/admin/inquiries), the course page's
-// "Set live" (PATCH api/admin/course-detail active:true). Only admin sets a course live (Cam 2026-12-03: "admin
+// that sets a course live goes through: Set live on the one page per course and on the course page, both
+// PATCH api/admin/course-detail active:true (the inquiry's old mark_live is retired, RETIRE-OLD-INQUIRY). Only admin sets a course live (Cam 2026-12-03: "admin
 // approved first"): the owner's setup frame asks with askToGoLive(), which stamps CourseSetup.readyAt and tells
 // admin@, and admin's Set live is the approval.
 //
@@ -119,7 +119,7 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
 }
 
 /** Who sets a course live: admin only (Cam 2026-12-03: "it should be admin approved first"). The owner asks
- *  with askToGoLive() below; admin's Set live (course-detail PATCH, the inquiry's mark_live) is the approval. */
+ *  with askToGoLive() below; admin's Set live (course-detail PATCH) is the approval. */
 export type GoLiveActor = { kind: 'admin'; adminId: string; name: string };
 
 export type GoLiveRefusal = { ok: false; status: number; error: string; missing: 'stripe' | 'agreement' | 'setup' | 'live' | 'owner'; blocking?: string[] };

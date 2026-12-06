@@ -237,7 +237,7 @@ export async function PATCH(req: NextRequest) {
 
   // STRIPE RULE FINAL + AGREEMENT = GO-LIVE GATE (RUN_QUEUE) — "Set live" is
   // preflight-aware: the SAME two checks (go-live-preflight.ts /
-  // course-timeline.ts) the inquiries mark_live action enforces, so this
+  // course-timeline.ts) goLive() enforces, so this
   // page can never promise a go-live the server then refuses. Exactly two
   // absolutes, no override, ever — the old fee-conditional override path is
   // gone entirely.
@@ -298,11 +298,16 @@ export async function PATCH(req: NextRequest) {
   if (prior === undefined) prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
   const updated = await prisma.course.update({ where: { id: courseId }, data, include: { operator: { select: { name: true, email: true } } } });
 
-  // Auto-advance linked inquiry from building → live when course is activated
+  // The linked inquiry goes live with its course, from any stage that is not closed (RETIRE-OLD-INQUIRY: Set live is
+  // the one go-live path, so it does what the inquiry's old mark_live did: an old-era inquiry may be in any setup stage).
+  // The go-live email is awaited and its outcome returned (never hidden): `emailDue` false means none was due because
+  // the course was already welcomed (welcomeEmailSentAt), or it has no owner login.
+  let golive: { emailDue: boolean; emailWhyNot: 'welcomed' | 'no_owner' | null; emailSent: boolean | null; emailError: string | null; emailTo: string | null } | null = null;
   if (active === true) {
     // CS-1 and MP-5e's first-go-live hooks ran in goLive() above.
     const linked = await prisma.courseInquiry.findFirst({
-      where: { builtCourseId: courseId, status: 'building' },
+      where: { builtCourseId: courseId, status: { notIn: ['live', 'rejected', 'archived'] } },
+      orderBy: { createdAt: 'desc' },
     });
     if (linked) {
       await prisma.courseInquiry.update({
@@ -311,13 +316,15 @@ export async function PATCH(req: NextRequest) {
       });
       await prisma.inquiryStatusEvent.create({
         data: {
-          inquiryId: linked.id, fromStatus: 'building', toStatus: 'live',
-          trigger: 'system', actorName: 'Course activated',
+          inquiryId: linked.id, fromStatus: linked.status, toStatus: 'live',
+          trigger: 'admin', actorName: `Set live by ${session.name}`,
         },
       });
     }
     // Send welcome email once only — guard via welcomeEmailSentAt
-    if (!updated.welcomeEmailSentAt && updated.operator) {
+    const due = !updated.welcomeEmailSentAt && !!updated.operator;
+    golive = { emailDue: due, emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner', emailSent: null, emailError: null, emailTo: updated.operator?.email ?? null };
+    if (due && updated.operator) {
       try {
         await sendCourseLiveOrientationEmail({
           operatorName: updated.operator.name,
@@ -326,8 +333,11 @@ export async function PATCH(req: NextRequest) {
           courseSlug: updated.slug,
         });
         await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
+        golive.emailSent = true;
       } catch (e) {
         console.error('Go-live orientation email (course-detail activate) failed:', e);
+        golive.emailSent = false;
+        golive.emailError = e instanceof Error ? e.message : String(e);
       }
     }
   }
@@ -349,6 +359,7 @@ export async function PATCH(req: NextRequest) {
 
   return NextResponse.json({
     ...updated,
+    ...(golive ?? {}),
     ...(active === false
       ? { cancelledBookings: closureCancelled, failedCancellations: closureFailed, operatorNotified }
       : {}),

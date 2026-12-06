@@ -25,7 +25,7 @@ import g from '../../admin-glass.module.css';
 import x from '../../onboarding/setup.module.css';
 import { Card, Row } from '../../onboarding/SetupCourse';
 import { send } from '../../onboarding/SetupDialogs';
-import { D, T } from '../../onboarding/setup-terms';
+import { D, liveSaid } from '../../onboarding/setup-terms';
 import { firstName } from '../../setup-v2';
 import { dayLabel } from '../shared';
 import { O } from './old-terms';
@@ -49,7 +49,7 @@ export function oldGoLiveChecks(gate: Gate, old: Old): { checks: { key: 'agreeme
   };
 }
 
-function OldSetLiveDialog({ path, old, gate, onClose, onLive }: { path: PathData; old: Old; gate: Gate; onClose: () => void; onLive: () => void }) {
+function OldSetLiveDialog({ path, old, gate, onClose, onLive }: { path: PathData; old: Old; gate: Gate; onClose: () => void; onLive: (answer: Record<string, unknown>) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const { checks, canWait } = oldGoLiveChecks(gate, old);
@@ -59,7 +59,7 @@ function OldSetLiveDialog({ path, old, gate, onClose, onLive }: { path: PathData
     setBusy(true); setErr(null);
     const r = await send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true }, true);
     setBusy(false);
-    if (r.ok) { onLive(); return; }
+    if (r.ok) { onLive(r.body); return; }
     setErr(String(r.body.error)); // the server's own words ("Stripe must be connected …")
   };
   return (
@@ -106,6 +106,8 @@ export function OldSetup({ path, onDone }: { path: PathData; onDone: (m: string)
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [reminded, setReminded] = useState<Set<string>>(new Set());
+  // A go-live email that didn't send stays on screen until dismissed (never a passing toast).
+  const [liveNote, setLiveNote] = useState<string | null>(null);
   const old = path.old!;
   const course = path.course;
   const gate = old.gate;
@@ -168,7 +170,7 @@ export function OldSetup({ path, onDone }: { path: PathData; onDone: (m: string)
         {nextCall && path.stage !== 'call' && <Row k="Next call">{fmtWhen(nextCall.scheduledAt)}</Row>}
         <Row k="Setup sheet">{sheetLine}</Row>
         {page && <Row k="Their page">{page}</Row>}
-        {pv?.decision === 'changes_requested' && pv.changes.map(c => <Row key={c.label} k={c.label} className={x.sub}>{c.detail || <span className={x.muted}>{O.noDetail}</span>}</Row>)}
+        {pv?.decision === 'changes_requested' && pv.changes.map(c => <Row key={c.label} k={c.label} className={x.sub}>{c.detail === null ? <span className={x.muted}>{O.detailNeedsRole}</span> : c.detail || <span className={x.muted}>{O.noDetail}</span>}</Row>)}
         {gate && checks.map(c => (
           <Row key={c.key} k={c.label} end={<>
             <StatusDot plain status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} />
@@ -178,9 +180,10 @@ export function OldSetup({ path, onDone }: { path: PathData; onDone: (m: string)
         {gate && <Row k="Owner email confirmed" end={<StatusDot plain status={gate.emailConfirmed ? 'ok' : 'neutral'} label={gate.emailConfirmed ? 'Ready' : 'Can wait'} />} />}
         {live && course?.firstWentLiveAt && <Row k="Live since">{dayLabel(course.firstWentLiveAt)}</Row>}
         {err && <p className={`${x.msg} ${x.badc}`} role="alert" style={{ paddingTop: 10 }}>{err}</p>}
+        {liveNote && <p className={`${x.msg} ${x.badc}`} role="alert" style={{ paddingTop: 10 }}>{liveNote} <button type="button" className={x.lnk} onClick={() => setLiveNote(null)}>Dismiss</button></p>}
       </Card>
 
-      {dialog === 'live' && gate && <OldSetLiveDialog path={path} old={old} gate={gate} onClose={() => setDialog(null)} onLive={() => { setDialog(null); onDone(T.wentLive(path.name, who)); }} />}
+      {dialog === 'live' && gate && <OldSetLiveDialog path={path} old={old} gate={gate} onClose={() => setDialog(null)} onLive={answer => { setDialog(null); const o = liveSaid(path.name, who, answer); if (o.failed) { setLiveNote(o.text); onDone('Set live.'); } else onDone(o.text); }} />}
       {dialog === 'access' && <AccessDialog path={path} onClose={() => setDialog(null)} onSent={m => { setDialog(null); onDone(m); }} />}
     </>
   );

@@ -27,6 +27,7 @@ import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../share
 import { OutreachCourse, EditFacts, type Course as OutreachData } from './OutreachCourse';
 import { CallGuide, BookCall, EmailComposer, YesAndCreate } from './PathWork';
 import { OldSetup, SheetAnswers } from './OldSetup';
+import { Resubmit } from './Resubmit';
 import { FOCUS_SECTIONS, type PageFocus } from './focus';
 import { P } from './path-terms';
 
@@ -217,7 +218,7 @@ export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inq
       <ol className={x.stages} aria-label="Stage">
         {stages.map(s => (
           <li key={s.key} className={`${x.stg} ${s.state === 'done' ? x.stgDone : s.state === 'now' ? x.stgNow : ''}`} aria-current={s.state === 'now' ? 'step' : undefined}>
-            <b>{s.label}</b><small>{sub[s.key] ?? (s.state === 'now' ? P.stageHint[s.key] : s.state === 'done' ? 'Done' : '')}</small>
+            <b>{s.label}</b><small>{sub[s.key] ?? (s.state === 'now' ? (s.key === 'setup' && path.old ? P.oldSetupHint : P.stageHint[s.key]) : s.state === 'done' ? 'Done' : '')}</small>
           </li>
         ))}
       </ol>
@@ -225,6 +226,7 @@ export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inq
       {path.byHand && <p className={x.closedline}>{P.byHand}</p>}
       {path.brief && <Brief path={path} canWrite={canWrite} onEdit={oc ? () => setEditFacts(true) : null} onReply={canReply && !writing ? () => setWriting(true) : null} />}
       {reply}
+      {open && path.resubmit && <Resubmit key={path.resubmit.at} inquiryId={path.id!} r={path.resubmit} canWrite={canWrite} onDone={done} />}
 
       {/* What to do now comes first: the guide while a call is on, else the follow-up (after Create once they said yes). */}
       {callOn && guide}

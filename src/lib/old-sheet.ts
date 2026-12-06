@@ -8,7 +8,7 @@
 // scorecards are shown only when our own upload route made them (FB-1 review: the sheet's PATCH stores whatever it is
 // sent, so an outside URL must never be loaded or linked from an admin page). `full` (support and up, the one page's
 // contact rule): without it, the sheet's contact details (the lesson pro's name and phone, the club-rental and event
-// contacts) are left out.
+// contacts) and its free-text Additional notes are left out.
 
 export type SheetRow = { k: string; v: string; missing?: boolean };
 export type SheetSection = { title: string; rows: SheetRow[] };
@@ -233,7 +233,8 @@ export function sheetAnswers(detailsJson: string | null | undefined, o: { course
   open('About');
   f('Course description', str(sd.description), true);
   f('Website', str(sd.website));
-  f('Additional notes', str(sd.additionalNotes));
+  // Their own free text: support and up.
+  if (o.full) f('Additional notes', str(sd.additionalNotes));
 
   const photos = Array.isArray(sd.photos) ? (sd.photos as unknown[]).filter(fromOurUploads) : [];
   const scorecards = Array.isArray(sd.scorecardPhotos) ? (sd.scorecardPhotos as unknown[]).filter(fromOurUploads) : [];

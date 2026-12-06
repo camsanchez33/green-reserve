@@ -69,6 +69,22 @@ check('every list reads the same gate (Pipeline’s old rows, All inquiries, Ove
 check('the old "approved their page — ready to go live" line is gone; the page’s line follows canGoLive', !walk('src/app/admin').some(f => read(f).includes('approved their page — ready to go live')) && path.includes('path.old.gate?.canGoLive ? P.say.oldReady : P.say.oldSetup'));
 check('nothing on the page changes money, charging or Stripe: the only writes are the existing routes', (old.match(/send\('([^']+)'/g) ?? []).every(m => ["send('/api/admin/course-detail'", "send('/api/admin/inquiries'", "send('/api/admin/send-golive-reminder'"].includes(m)));
 
+// ── Final review (Build 2026-12-06) ──
+const route = read('src/app/api/admin/inquiries/route.ts');
+const gone = ['mark_live', 'build_course', 'create_draft_course', 'resend_details', 'request_details', 'set_status', 'address_change', 'reply', 'mark_in_review', 'set_source', 'unsnooze', 'update_contact', 'resend_welcome', 'schedule_call', 'reschedule_call', 'save_call_draft', 'log_call', 'send_call_followup', 'send_call_invite', 'skip_call'];
+check('the old-sheet actions with no caller are gone from /api/admin/inquiries', gone.every(a => !route.includes(`action === '${a}'`)), gone.filter(a => route.includes(`action === '${a}'`)));
+const kept = ['start_talking', 'calcom_link', 'reject', 'apply_resubmit', 'dismiss_resubmit', 'set_expected_launch', 'add_touch', 'snooze', 'add_note', 'send_dashboard_access', 'restore'];
+check('…the ones still called are kept', kept.every(a => route.includes(`action === '${a}'`)));
+const callers = [...walk('src/app'), ...walk('src/components'), ...walk('src/lib')].filter(f => !f.endsWith('inquiries/route.ts'));
+check('…and nothing in src sends a removed action to it', callers.every(f => read(f).split('\n').every(l => !l.includes('/api/admin/inquiries') || !gone.some(a => l.includes(`action: '${a}'`)))));
+const rs = read('src/app/admin/inquiries/[id]/Resubmit.tsx');
+check('a resent form is handled on the one page (Apply / Keep what we have, the existing actions)', rs.includes("run('apply_resubmit')") && rs.includes("run('dismiss_resubmit')") && path.includes('{open && path.resubmit && <Resubmit'));
+check('the stage strip never says Seven steps for an old-era course', path.includes("s.key === 'setup' && path.old ? P.oldSetupHint : P.stageHint[s.key]"));
+const chase = read('src/app/api/cron/chase-onboarding/route.ts');
+check('the old chase asks only for what blocks (Stripe, the agreements), never a preview, and goes quiet when nothing is left for the owner', !/preview|Approve your page/i.test(chase) && chase.includes("'Connect payments with Stripe'") && chase.includes("reason: 'nothing for the owner: ours to set live'"));
+check('Set live moves the linked inquiry from any open stage, not only building', read('src/app/api/admin/course-detail/route.ts').includes("status: { notIn: ['live', 'rejected', 'archived'] }"));
+check('the list gate knows a live course', read('src/lib/old-golive.ts').includes('live: !!c?.active'));
+
 // ── Look: plain rows, no pills or boxes ──
 const newFiles = ['src/app/admin/inquiries/[id]/OldSetup.tsx', 'src/app/admin/inquiries/[id]/old-terms.ts', 'src/app/admin/inquiries/[id]/focus.ts'];
 check('no pills, boxes, rounded-xl/2xl/3xl, font-black, tracking-widest, gradients, emojis or placeholders', newFiles.every(f => !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|gradient|placeholder=|[\u{1F300}-\u{1FAFF}]|shadow-card|bg-white/u.test(read(f))));

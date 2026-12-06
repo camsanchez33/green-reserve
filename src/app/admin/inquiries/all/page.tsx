@@ -1,6 +1,6 @@
 'use client';
 // The old Pipeline board, kept whole at /admin/inquiries/all (Admin lane 2026-11-17) when Inquiries became the
-// approved outreach page: bulk Send sheet and Archive, closed inquiries with Restore and the export have
+// approved outreach page: bulk Archive, closed inquiries with Restore and the export have
 // no other home yet. Build and Cam decide where they go; until then nothing is lost.
 import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -54,7 +54,8 @@ interface Inquiry {
 
 // AW-6a (Cam 2026-10-21): the default view is the BOARD (InquiryBoard) —
 // Leads · Talking · Setting up · Live, one next step per card. "All" and "Closed" are
-// footer links that keep the table (with bulk Send sheet / Archive in All).
+// footer links that keep the table (with bulk Archive in All; bulk Send sheet retired with the old setup sheet,
+// RETIRE-OLD-INQUIRY).
 //
 // The `?tab=` param keeps its old values on purpose so old deep links and
 // bookmarks still land here: 'all' and 'archived' open those views; any other
@@ -118,7 +119,7 @@ function InquiriesListInner() {
   const [backfillRan, setBackfillRan] = useState(false);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkPreview, setBulkPreview] = useState<{ kind: 'send_sheet' | 'archive'; ids: string[] } | null>(null);
+  const [bulkPreview, setBulkPreview] = useState<{ kind: 'archive'; ids: string[] } | null>(null);
   const [bulkConfirmText, setBulkConfirmText] = useState('');
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkResult, setBulkResult] = useState('');
@@ -338,11 +339,10 @@ function InquiriesListInner() {
 
   // Bulk lives with the work. Closed is a graveyard (row actions only) and the
   // All browse mixes live courses in, where a mis-aimed Archive is expensive.
-  // AW-6a: the board has no checkboxes; bulk Send sheet / Archive lives in
+  // AW-6a: the board has no checkboxes; bulk Archive lives in
   // All, on rows still in the pipeline (a live course is archived from its page).
   const canBulkSelect = view === 'all';
   const selectedRows = inquiries.filter(i => selected.has(i.id));
-  const canSendSheet = selectedRows.length > 0 && selectedRows.every(i => i.status === 'pending');
 
   function toggleSelected(id: string) {
     setSelected(prev => {
@@ -356,7 +356,7 @@ function InquiriesListInner() {
     if (!bulkPreview) return;
     // BRAIN-1a: archiving courses needs a reason — asked once for the whole batch.
     let reason = '';
-    if (bulkPreview.kind !== 'send_sheet' && bulkPreview.ids.some(id => inquiries.find(i => i.id === id)?.builtCourseId)) {
+    if (bulkPreview.ids.some(id => inquiries.find(i => i.id === id)?.builtCourseId)) {
       const r = await askReason('Archive courses');
       if (!r) { setBulkResult('Nothing changed — archiving needs a reason.'); return; }
       reason = r;
@@ -373,13 +373,10 @@ function InquiriesListInner() {
         // course-less inquiry has nothing to archive, so it is rejected
         // instead (the same "close it out" outcome the copy promises).
         const target = inquiries.find(i => i.id === id);
-        const r = bulkPreview.kind === 'send_sheet'
-          ? await fetch('/api/admin/inquiries', { method: 'POST', headers: H(), body: JSON.stringify({ id, action: 'request_details' }) })
-          : target?.builtCourseId
-            ? await fetch('/api/admin/archive-course', { method: 'POST', headers: H(), body: JSON.stringify({ courseId: target.builtCourseId, action: 'archive', reason }) })
-            : await fetch('/api/admin/inquiries', { method: 'POST', headers: H(), body: JSON.stringify({ id, action: 'reject' }) });
-        // Launch walk: a sheet whose email didn't send isn't a success.
-        if (r.ok && (bulkPreview.kind !== 'send_sheet' || (await r.clone().json().catch(() => ({}))).emailSent !== false)) { ok++; continue; }
+        const r = target?.builtCourseId
+          ? await fetch('/api/admin/archive-course', { method: 'POST', headers: H(), body: JSON.stringify({ courseId: target.builtCourseId, action: 'archive', reason }) })
+          : await fetch('/api/admin/inquiries', { method: 'POST', headers: H(), body: JSON.stringify({ id, action: 'reject' }) });
+        if (r.ok) { ok++; continue; }
         failed++;
         // MP-5b: archiving a course with standing bookings is refused rather
         // than done silently. "1 failed" with no reason would send the founder
@@ -731,14 +728,6 @@ function InquiriesListInner() {
           {canBulkSelect && selected.size > 0 && (
             <div className="flex items-center gap-3 bg-pine/5 border border-pine/20 rounded-lg px-4 py-2.5 mb-3 text-sm">
               <span className="font-medium text-ink">{selected.size} selected</span>
-              {canSendSheet && (
-                <button
-                  onClick={() => setBulkPreview({ kind: 'send_sheet', ids: Array.from(selected) })}
-                  className="text-xs font-medium text-ink hover:text-ink px-2.5 py-1 rounded-md border border-line-strong hover:bg-ink/10 transition-colors"
-                >
-                  Send Sheet
-                </button>
-              )}
               <button
                 onClick={() => setBulkPreview({ kind: 'archive', ids: Array.from(selected) })}
                 className="text-xs font-medium text-bad hover:text-bad px-2.5 py-1 rounded-md border border-bad/30 hover:bg-bad/5 transition-colors"
@@ -859,42 +848,35 @@ function InquiriesListInner() {
       {/* Bulk action preview + confirm modal */}
       {bulkPreview && (() => {
         const targets = inquiries.filter(i => bulkPreview.ids.includes(i.id));
-        const isArchive = bulkPreview.kind === 'archive';
         const withCourse = targets.filter(t => !!t.builtCourseId).length;
-        const canConfirm = !isArchive || bulkConfirmText.trim().toUpperCase() === 'ARCHIVE';
+        const canConfirm = bulkConfirmText.trim().toUpperCase() === 'ARCHIVE';
+        const title = `Archive ${targets.length} inquir${targets.length === 1 ? 'y' : 'ies'}?`;
         return (
-          <Modal title={isArchive ? `Archive ${targets.length} inquir${targets.length === 1 ? 'y' : 'ies'}?` : `Send setup sheet to ${targets.length} contact${targets.length === 1 ? '' : 's'}?`}
-            titleNode={<div className="text-sm font-medium text-ink mb-1">
-                {isArchive ? `Archive ${targets.length} inquir${targets.length === 1 ? 'y' : 'ies'}?` : `Send setup sheet to ${targets.length} contact${targets.length === 1 ? '' : 's'}?`}
-              </div>}
+          <Modal title={title}
+            titleNode={<div className="text-sm font-medium text-ink mb-1">{title}</div>}
             onClose={() => { setBulkPreview(null); setBulkConfirmText(''); }}>
               <p className="text-xs text-ink-soft mb-3">
-                {isArchive
-                  ? (withCourse > 0
-                    ? `Closes each out. ${withCourse} of these have a built course — archiving takes that course offline too (restorable). The rest have no course yet, so they're marked rejected. Nothing is deleted, and no email is sent. A course with upcoming golfer bookings is skipped here — close it from its own page, where you can cancel and notify them.`
-                    : 'Marks each as rejected/closed. Nothing is deleted, and no email is sent — reject an inquiry on its own page if the course should be told.')
-                  : 'Sends the setup-sheet email to each recipient below.'}
+                {withCourse > 0
+                  ? `Closes each out. ${withCourse} of these have a built course — archiving takes that course offline too (restorable). The rest have no course yet, so they're marked rejected. Nothing is deleted, and no email is sent. A course with upcoming golfer bookings is skipped here — close it from its own page, where you can cancel and notify them.`
+                  : 'Marks each as rejected/closed. Nothing is deleted, and no email is sent — reject an inquiry on its own page if the course should be told.'}
               </p>
               <div className="max-h-48 overflow-y-auto space-y-1 mb-4 bg-paper border border-line rounded-md p-2">
                 {targets.map(t => (
                   <div key={t.id} className="text-xs text-ink-soft flex justify-between gap-2">
                     <span className="truncate">{t.courseName}</span>
-                    {isArchive && t.builtCourseId && <span className="text-warn shrink-0">+ course</span>}
-                    {!isArchive && <span className="text-ink-faint shrink-0">{t.email}</span>}
+                    {t.builtCourseId && <span className="text-warn shrink-0">+ course</span>}
                   </div>
                 ))}
               </div>
-              {isArchive && (
-                <div className="mb-4">
-                  <label className="block"><span className="block text-[13px] font-semibold text-ink mb-1">Type ARCHIVE to confirm</span>
-                  <input
-                    value={bulkConfirmText}
-                    onChange={e => setBulkConfirmText(e.target.value)}
-                    className="w-full bg-paper border border-line rounded-md px-3 py-2 text-sm outline-none focus:border-bad/40"
-                    placeholder="ARCHIVE"
-                  /></label>
-                </div>
-              )}
+              <div className="mb-4">
+                <label className="block"><span className="block text-[13px] font-semibold text-ink mb-1">Type ARCHIVE to confirm</span>
+                <input
+                  value={bulkConfirmText}
+                  onChange={e => setBulkConfirmText(e.target.value)}
+                  className="w-full bg-paper border border-line rounded-md px-3 py-2 text-sm outline-none focus:border-bad/40"
+                  placeholder="ARCHIVE"
+                /></label>
+              </div>
               <div className="flex items-center justify-end gap-2">
                 <button
                   onClick={() => { setBulkPreview(null); setBulkConfirmText(''); }}
@@ -905,12 +887,9 @@ function InquiriesListInner() {
                 <button
                   onClick={async () => { await runBulkAction(); setBulkPreview(null); setBulkConfirmText(''); }}
                   disabled={!canConfirm || bulkRunning}
-                  className={
-                    'text-xs font-medium px-3 py-1.5 rounded-md text-white transition-colors disabled:opacity-40 ' +
-                    (isArchive ? 'bg-bad hover:bg-bad/90' : 'bg-pine hover:bg-pine-hover')
-                  }
+                  className="text-xs font-medium px-3 py-1.5 rounded-md text-white transition-colors disabled:opacity-40 bg-bad hover:bg-bad/90"
                 >
-                  {bulkRunning ? 'Working…' : isArchive ? 'Archive' : 'Send sheet'}
+                  {bulkRunning ? 'Working…' : 'Archive'}
                 </button>
               </div>
           </Modal>

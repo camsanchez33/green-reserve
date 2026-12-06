@@ -18,6 +18,8 @@ import { goLive } from '../src/lib/course-golive';
 import { nextStep } from '../src/lib/inquiry-board';
 import { buildInquiryQueueRows } from '../src/lib/inquiry-action-queue';
 import { currentVersion } from '../src/lib/agreements';
+import { queueSignal, encodeResubmit } from '../src/lib/inquiry-status';
+import { encodeChangesRequested } from '../src/lib/change-requests';
 
 const prisma = new PrismaClient();
 const TAG = 'coursepathdbtest';
@@ -130,7 +132,7 @@ async function main() {
   // ── The old setup-sheet era opens this same page (RETIRE-OLD-INQUIRY, Cam 2026-12-06) ──
   // Seeded the way the old sheet made a course: the inquiry's sheet came back (detailsJson), the course was built from
   // it with no CourseSetup (build_course / create_draft_course), the preview went out and the course approved its page.
-  const sheet = { holes: '18', par: '72', nineHoleSupport: 'no', firstTeeTime: '07:00', lastTeeTime: '17:00', intervalMinutes: '10', daysOpen: [1, 2, 3, 4, 5], walkingAllowed: 'yes', greenFeeWeekday: '38', greenFeeWeekend: '45', cancellationPolicy: 'yes', cancellationHours: '24', lateFee: '10', description: 'A walkable parkland eighteen by the river.', facilitiesV2: { range: true, rangeTeeType: 'grass', lessons: true, lessonsProName: 'Pat Pro', lessonsProPhone: '+19195550199' }, photos: ['https://abc.public.blob.vercel-storage.com/inquiries/p1.jpg', 'https://evil.example/x.jpg'] };
+  const sheet = { holes: '18', par: '72', nineHoleSupport: 'no', firstTeeTime: '07:00', lastTeeTime: '17:00', intervalMinutes: '10', daysOpen: [1, 2, 3, 4, 5], walkingAllowed: 'yes', greenFeeWeekday: '38', greenFeeWeekend: '45', cancellationPolicy: 'yes', cancellationHours: '24', lateFee: '10', description: 'A walkable parkland eighteen by the river.', additionalNotes: 'Call Pat on his cell after six.', facilitiesV2: { range: true, rangeTeeType: 'grass', lessons: true, lessonsProName: 'Pat Pro', lessonsProPhone: '+19195550199' }, photos: ['https://abc.public.blob.vercel-storage.com/inquiries/p1.jpg', 'https://evil.example/x.jpg'] };
   const oldCourse = await prisma.course.create({ data: { name: `${TAG} Old Way`, slug: `${TAG}-old`, operatorId: op.id, city: 'Wilson', state: 'NC', active: false } });
   const oldInq = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Old Owner', email: `${TAG}+old@t.local`, courseName: `${TAG} Old Way`, city: 'Wilson', state: 'NC', status: 'building', builtCourseId: oldCourse.id, detailsJson: JSON.stringify(sheet), teeTimesPerDay: 60, hasCaddies: true, pricingNotes: 'Seniors $30 on Tuesdays', needsJson: JSON.stringify({ callPreference: { times: ['Mornings'], days: ['Tue'] } }) } });
   const ev = (toStatus: string, actorName: string, fromStatus = toStatus, minsAgo = 0) => prisma.inquiryStatusEvent.create({ data: { inquiryId: oldInq.id, fromStatus, toStatus, trigger: 'admin', actorName, createdAt: new Date(Date.now() - minsAgo * 60_000) } });
@@ -145,6 +147,14 @@ async function main() {
   check('old era: the interest form answers the brief had no row for', o.brief!.course.teeTimesPerDay === 60 && o.brief!.course.hasCaddies && o.brief!.course.pricingNotes === 'Seniors $30 on Tuesdays' && o.brief!.needs.some(n => n.k === 'Good times for the call' && n.v === 'Mornings, Tue'));
   const ov = (await coursePath({ inquiryId: oldInq.id }, viewerOnly))!;
   check('old era: a viewer gets the sheet without its contact details (the lesson pro’s name and phone)', ov.old!.sheet.sections.some(sc => sc.title === 'Facilities') && !JSON.stringify(ov.old!.sheet).includes('+19195550199') && !JSON.stringify(ov.old!.sheet).includes('Pat Pro') && JSON.stringify(o.old!.sheet).includes('Pat Pro') && ov.owner === null);
+  check('old era: their free text is support and up (sheet Additional notes, brief pricing notes)', JSON.stringify(o.old!.sheet).includes('after six') && !JSON.stringify(ov.old!.sheet).includes('after six') && o.brief!.course.pricingNotes === 'Seniors $30 on Tuesdays' && ov.brief!.course.pricingNotes === '');
+  {
+    // The course asks for changes to its page: what it wrote is support and up too.
+    const ch = await prisma.inquiryStatusEvent.create({ data: { inquiryId: oldInq.id, fromStatus: 'building', toStatus: 'building', trigger: 'course', actorName: encodeChangesRequested([{ category: 'pricing', detail: 'Twilight is $22 not $25' }]) } });
+    const cf = (await coursePath({ inquiryId: oldInq.id }, full))!, cv = (await coursePath({ inquiryId: oldInq.id }, viewerOnly))!;
+    check('old era: changes asked — the detail for support and up, null for a viewer', cf.old!.preview?.decision === 'changes_requested' && cf.old!.preview.changes[0].detail === 'Twilight is $22 not $25' && cv.old!.preview?.changes[0].detail === null && !JSON.stringify(cv).includes('Twilight is $22'), cf.old!.preview);
+    await prisma.inquiryStatusEvent.delete({ where: { id: ch.id } });
+  }
   // The lists read the same gate (lib/new-setup withNewSetup → lib/old-golive): the board's step and Overview's queue.
   const listed = async () => (await withNewSetup([{ id: oldInq.id, courseName: oldInq.courseName, status: 'building', builtCourseId: oldCourse.id, createdAt: oldInq.createdAt, events: [], calls: [] }]))[0];
   let li = await listed();
@@ -241,6 +251,25 @@ async function main() {
   const y2 = await markSaidYes(lead2.id, ADMIN.name, `${TAG}+dana@t.local`);
   q = (await coursePath({ inquiryId: lead2.id }, full))!;
   check('outreach: Said yes from the page hands it over: Said yes, out of outreach, with the email', y2.ok && q.stage === 'yes' && !q.inOutreach && q.status === 'in_review' && !!q.saidYesAt && q.owner?.email === `${TAG}+dana@t.local`, { stage: q.stage, status: q.status });
+
+  // ── Write to them (a plain email, no call) tells the pipeline we replied, as the old Reply did ──
+  const asked = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Asking Owner', email: `${TAG}+ask@t.local`, courseName: `${TAG} Asking`, city: 'Apex', state: 'NC', status: 'pending', additionalNotes: 'Do you do memberships?', createdAt: new Date(Date.now() - 2 * 86_400_000) } });
+  const evs = async () => prisma.inquiryStatusEvent.findMany({ where: { inquiryId: asked.id }, orderBy: { createdAt: 'asc' } });
+  check('a new question is our move first', /New question/.test(queueSignal({ ...asked, events: await evs(), calls: [] }).reason));
+  sent.length = 0;
+  const wr = await sendPathEmail(asked.id, { subject: 'Memberships', body: 'Yes, we do.' }, ADMIN);
+  const ev1 = await evs();
+  const sig = queueSignal({ ...asked, events: ev1, calls: [] });
+  check('Write to them: sent, the reply line written (by whom), and the queue reads Replied — waiting on them', wr.ok && ev1.some(e => e.actorName === `Replied by email by ${ADMIN.name}`) && sig.waitingOn === 'them' && /^Replied/.test(sig.reason), { reason: sig.reason });
+  const ap = (await coursePath({ inquiryId: asked.id }, full))!;
+  check('…and the timeline shows the email once, not the reply line too', ap.timeline.filter(t => t.kind === 'email').length === 1 && !ap.timeline.some(t => t.text === 'Replied by email'), ap.timeline.map(t => t.text));
+
+  // ── The interest form filled in again, while new or in review: what they resent, to apply or dismiss ──
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: asked.id, fromStatus: 'pending', toStatus: 'pending', trigger: 'system', actorName: encodeResubmit({ verified: true, phone: '+19195550111', greenFeeRange: '$45' }) } });
+  const rf = (await coursePath({ inquiryId: asked.id }, full))!, rv = (await coursePath({ inquiryId: asked.id }, viewerOnly))!;
+  check('resent form: support+ see what differs (to apply or dismiss); a viewer sees none of it', !!rf.resubmit && rf.resubmit.stored && rf.resubmit.diff.some(d => d.field === 'phone' && d.to === '+19195550111') && rf.resubmit.diff.some(d => d.field === 'greenFeeRange') && rv.resubmit === null, rf.resubmit);
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: asked.id, fromStatus: 'pending', toStatus: 'pending', trigger: 'admin', actorName: 'Re-submission reviewed — nothing applied, by Test Admin' } });
+  check('…gone once reviewed (dismiss_resubmit writes this line)', (await coursePath({ inquiryId: asked.id }, full))!.resubmit === null);
 
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');

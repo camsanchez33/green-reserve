@@ -33,7 +33,7 @@ export const ALIVE_STATUSES: InquiryStatus[] = [...ACTIVE_STATUSES, 'live'];
 export const LEAD_STATUS = 'lead' as const;
 // Inquiries data (Cam 2026-11-17): calcom_link too — "Send Cal.com link" on a course in outreach. It only
 // returns the booking link (no email is sent); the lead keeps its status when it books.
-export const LEAD_ACTIONS = ['start_talking', 'add_note', 'update_contact', 'set_source', 'snooze', 'unsnooze', 'reject', 'add_touch', 'calcom_link'] as const;
+export const LEAD_ACTIONS = ['start_talking', 'add_note', 'snooze', 'reject', 'add_touch', 'calcom_link'] as const;
 
 /** Inquiries data: the statuses that can hold a discovery call — every open one, and a course in outreach. */
 export const CALL_STATUSES: InquiryStatus[] = [...ALIVE_STATUSES, LEAD_STATUS];
@@ -335,7 +335,7 @@ export type QueueInput = {
 };
 
 /** goLive()'s two absolutes for a course with no CourseSetup row (lib/old-golive reads them). */
-export type OldGate = { stripe: boolean; agreement: boolean };
+export type OldGate = { stripe: boolean; agreement: boolean; live?: boolean };
 /** What an old-era course still waits on to go live, in words ("Stripe and the agreement"), or null when nothing. */
 export function oldGateWaiting(g: OldGate): string | null {
   const w = [!g.stripe ? 'Stripe' : '', !g.agreement ? 'the agreement' : ''].filter(Boolean);
@@ -438,6 +438,8 @@ export function queueSignal(inq: QueueInput, now: Date = new Date()): QueueSigna
       // Stripe and the agreement only (the preview loop is retired). Its page says what blocks, with Send a reminder.
       const g = inq.oldGate;
       if (!g) return { waitingOn: 'us', yourMove: true, pressureDays: inStage, reason: 'Built from the old sheet — see what blocks going live' };
+      // Its course is already live (the inquiry's status lags): nothing to do, never "set it live".
+      if (g.live) return { waitingOn: 'none', yourMove: false, pressureDays: 0, reason: 'Live' };
       const waiting = oldGateWaiting(g);
       if (!waiting) return { waitingOn: 'us', yourMove: true, pressureDays: inStage, reason: 'Nothing blocking — set it live' };
       return { waitingOn: 'them', yourMove: inStage > OLD_GOLIVE_STALL_DAYS, pressureDays: inStage - OLD_GOLIVE_STALL_DAYS,

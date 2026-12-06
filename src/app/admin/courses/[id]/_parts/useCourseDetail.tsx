@@ -1,4 +1,5 @@
 'use client';
+import { emailFailedNotice } from '@/lib/email-failed-notice';
 
 // MP-12 (ADMIN_V4 V4-9): split out of admin/courses/[id]/page.tsx, which had
 // grown to 2,700 lines and 52 useState in one component. Moved verbatim; state
@@ -391,6 +392,8 @@ export function useCourseDetail() {
         if (active === false && d.operatorNotified === false) {
           setLiveBlockReason('Course is offline, but the notice to the operator did not send — tell them yourself.');
         }
+        // The go-live email is awaited by the route; a failed send is said, never hidden.
+        if (active === true && d.emailSent === false) setLiveBlockReason(emailFailedNotice(d, typeof d.emailTo === 'string' ? d.emailTo : ''));
         setDetail(dd => dd ? { ...dd, course: { ...dd.course, active } } : dd);
         loadDetail();
         return;
