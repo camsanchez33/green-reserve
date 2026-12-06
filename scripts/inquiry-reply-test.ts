@@ -47,10 +47,12 @@ const alert = staff.slice(staff.indexOf('export function inquiryNotificationEmai
 ok('the new-question alert opens that inquiry and its reply box', alert.includes('/admin/inquiries/${encodeURIComponent(d.inquiryId)}') && alert.includes('?reply=1'));
 ok('…and its caller passes the inquiry id', readFileSync('src/app/api/inquiries/route.ts', 'utf8').includes('inquiryId: inquiry.id,'));
 
-// Cam 2026-10-27: once answered, the box folds away and the conversation goes on in the course's Messages.
-const inqPage = readFileSync('src/app/admin/inquiries/[id]/InquiryRecord.tsx', 'utf8');
-ok('an answered question folds the reply box away', inqPage.includes('if (lastReply && !replyOpen) return (') && inqPage.includes('setReplyOpen(false);'));
-ok('…and points at Messages on the built course', inqPage.includes('href={`/admin/courses/${inq.builtCourseId}?tab=contact`}'));
+// RETIRE-OLD-INQUIRY (Cam 2026-12-06): the old record's reply box is gone with the record. The alert's ?reply=1 opens
+// the one page's Write to them (a plain email from the page, POST course-path send_email), focused.
+const focus = readFileSync('src/app/admin/inquiries/[id]/focus.ts', 'utf8');
+const coursePage = readFileSync('src/app/admin/inquiries/[id]/CoursePath.tsx', 'utf8');
+ok('?reply=1 opens Write to them on the one page', focus.includes("if (q.get('reply') === '1') return 'reply';") && coursePage.includes("useState(focus === 'reply')") && coursePage.includes('title="Write to them"'));
+ok('…sent from the page, never to a course still in outreach', coursePage.includes('const canReply = open && canWrite && !path.inOutreach && !!path.messageDraft && !path.followUp;'));
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log('inquiry-reply: all passed');

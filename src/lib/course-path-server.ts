@@ -3,8 +3,10 @@
 // every function here is admin-only through that route (signed in, areaGate 'pipeline', then the role).
 //
 // The page it feeds replaces the inquiry record, the call page and the onboarding course page as the place a course
-// is worked, for every course of the new setup: an inquiry with no course yet, or one whose course has a CourseSetup
-// row. An inquiry whose course was built the old way (no CourseSetup) keeps the old record, untouched.
+// is worked, for every course (RETIRE-OLD-INQUIRY, Cam 2026-12-06: the old record is gone). A course of the old
+// setup-sheet era (`era: 'old'`: built from its sheet with no CourseSetup, or its sheet out or back with no course yet)
+// opens the same page with `old`: its sheet answers read-only (lib/old-sheet), where the old setup stands, and the go-live
+// gate it really has (goLive()'s two absolutes, read with the same two calls: lib/course-golive).
 //
 // What it gathers, from where it already lives:
 //   the brief     CourseInquiry's own columns and its CourseContact rows (outreach research included)
@@ -23,6 +25,11 @@ import { CALL_RESULT_LABEL, NOT_NOW_REASON, EMAIL_RE, courseKind, townLabel, typ
 import { saidYes, stampSaidYes, lastClosedAt, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
+import { RESUBMIT_ACTOR, RESUBMIT_FIELD_LABEL, decodeResubmit, stageEnteredAt, daysSince } from './inquiry-status';
+import { latestPageDecision, computeOpenChanges, CATEGORY_LABEL, APPROVED_MARKER } from './change-requests';
+import { computeStripeGoLiveCheck } from './go-live-preflight';
+import { hasAcceptedAgreement } from './agreement-gate';
+import { sheetAnswers, needsRows } from './old-sheet';
 import {
   pathStage, setupEra, saidYesMoment, plainFactsEdit, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
   type PathStage, type TimelineItem,
@@ -59,6 +66,13 @@ export function eventLine(e: { fromStatus: string; toStatus: string; actorName: 
   if (!full || !raw) return null;
   // A logged call is on the timeline as the call itself (with what was covered), so its status note is not repeated.
   if (raw.startsWith('Call logged')) return null;
+  // The interest form filled in again (MP-4e): its payload rides after the marker and is never shown raw. Support and up
+  // see which fields they sent (the payload can carry an email or a phone).
+  if (raw.startsWith(RESUBMIT_ACTOR)) {
+    const p = decodeResubmit(raw);
+    const sent = p ? Object.keys(RESUBMIT_FIELD_LABEL).filter(k => { const v = (p as Record<string, unknown>)[k]; return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== ''; }) : [];
+    return { text: 'They filled in the interest form again', detail: sent.length ? `Sent: ${sent.map(k => RESUBMIT_FIELD_LABEL[k]).join(', ')}` : null };
+  }
   const change = describeChangeEvent(raw);
   if (change) return { text: change, detail: null };
   if (/^[A-Z][A-Z_]+::/.test(raw)) return null;
@@ -82,6 +96,7 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
         byHand: true, brief: null, calls: [], nextCallId: null, followUp: null, saidYesAt: null, notes: null, emails: [], timeline: [] as TimelineItem[],
         course: { id: c.id, name: c.name, slug: c.slug, live: c.active, hasSetup: true, firstWentLiveAt: iso(c.firstWentLiveAt) },
         owner: full && c.operator ? { name: c.operator.name, email: c.operator.email } : null, launch: null, today: today(), seesContact: full, messageDraft: null,
+        old: null,
       };
     }
   }
@@ -110,12 +125,15 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     prisma.sentMessage.findMany({ where: { inquiryId, status: 'sent', kind: { not: 'pipeline_email' } }, orderBy: { createdAt: 'desc' }, take: 50, select: { kind: true, createdAt: true } }),
   ]);
   // The old setup: its course was built by us from their sheet, or its sheet is out or back with no course built yet.
-  // That inquiry keeps the old record.
+  // It opens this same page, with its sheet and the old setup's state (`old`, below).
   const era = setupEra({ status: inq.status, course: course ? { hasSetup: !!course.setup } : null });
   // A yes from before the inquiry was last closed does not count: a restored one starts over (saidYesMoment).
   const closedAt = inq.events.find(e => e.fromStatus !== e.toStatus && CLOSED_STATUSES.includes(e.toStatus))?.createdAt ?? null;
   const yesCalls = inq.calls.filter(c => c.result === 'said_yes');
-  const saidYesAt = saidYesMoment([inq.saidYesAt, ...inq.events.filter(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT)).map(e => e.createdAt), ...yesCalls.map(c => c.completedAt ?? c.scheduledAt)], closedAt);
+  // The old setup sheet went out only once they had agreed to set up: for an old-era inquiry with no course yet, the
+  // sheet going out counts as the yes, so the page offers what comes next (create the course, the new setup).
+  const sheetOut = era === 'old' && !course ? inq.events.filter(e => e.fromStatus !== e.toStatus && OLD_SHEET_STATUSES.includes(e.toStatus)).map(e => e.createdAt) : [];
+  const saidYesAt = saidYesMoment([inq.saidYesAt, ...inq.events.filter(e => (e.actorName ?? '').startsWith(SAID_YES_EVENT)).map(e => e.createdAt), ...yesCalls.map(c => c.completedAt ?? c.scheduledAt), ...sheetOut], closedAt);
   const stage = pathStage({ saidYes: !!saidYesAt, calls: inq.calls.map(c => ({ outcome: c.outcome, result: c.result === 'said_yes' && !saidYesAt ? null : c.result })), course: course ? { hasSetup: !!course.setup, live: course.active } : null });
   const closed = CLOSED_STATUSES.includes(inq.status) ? { reason: inq.closedReason === NOT_NOW_REASON ? NOT_NOW_REASON : (STATUS_LABEL[inq.status] ?? inq.status), recheckAt: iso(inq.snoozeUntil) } : null;
 
@@ -157,6 +175,7 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     ? inq.contacts.map(c => ({ id: c.id, name: c.name, role: c.role, email: full ? c.email : '', phone: full ? c.phone : '', decides: c.decisionMaker, bestTime: c.bestTime }))
     : [{ id: null, name: inq.contactName, role: inq.contactTitle, email: full ? inq.email : '', phone: full ? inq.phone : '', decides: false, bestTime: '' }].filter(c => c.name || c.email);
   const briefCourse = { city: inq.city, state: inq.state, holes: inq.holes, website: inq.website, greenFeeRange: inq.greenFeeRange, currentBookingMethod: inq.currentBookingMethod };
+  const old = era === 'old' ? await oldSetup(inq, course, full, now) : null;
   const booked = inq.events.find(e => /^Booked a demo|booked a call/i.test(e.actorName ?? ''));
 
   const timeline: TimelineItem[] = [
@@ -173,7 +192,10 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     id: inq.id, courseId: course?.id ?? null, era, name: inq.courseName || course?.name || 'Unnamed course', town: townLabel(inq.city, inq.state),
     stage, status: inq.status, statusLabel: STATUS_LABEL[inq.status] ?? inq.status, closed, inOutreach: inq.status === LEAD_STATUS, byHand: false,
     brief: {
-      course: { ...briefCourse, kind: courseKind(inq.ownerType, inq.holes), ownerType: inq.ownerType, coursePhone: inq.coursePhone, address: inq.address, currentSoftware: inq.currentSoftware, softwareContractEnds: inq.softwareContractEnds, roundsPerYear: inq.roundsPerYear, season: inq.season, hasResidentPricing: inq.hasResidentPricing, hasProShop: inq.hasProShop, hasRange: inq.hasRange },
+      course: { ...briefCourse, kind: courseKind(inq.ownerType, inq.holes), ownerType: inq.ownerType, coursePhone: inq.coursePhone, address: inq.address, currentSoftware: inq.currentSoftware, softwareContractEnds: inq.softwareContractEnds, roundsPerYear: inq.roundsPerYear, season: inq.season, hasResidentPricing: inq.hasResidentPricing, hasProShop: inq.hasProShop, hasRange: inq.hasRange,
+        // The interest form's own answers (the old record's "What they told us"): shown when given.
+        zipCode: inq.zipCode, courseType: inq.courseType, teeTimesPerDay: inq.teeTimesPerDay, hasMemberPricing: inq.hasMemberPricing, hasCaddies: inq.hasCaddies, pricingNotes: inq.pricingNotes },
+      needs: needsRows(inq.needsJson), receivedAt: inq.createdAt.toISOString(),
       // What they wrote is their own free text (it can carry a name, a number or an address): support and up.
       contacts, source: inq.source, wrote: full ? inq.additionalNotes?.trim() || null : null, lookingFor: inq.lookingFor, booked: full ? booked?.actorName ?? null : null,
       fitTags: inq.fitTags, missing: missingBasics(briefCourse),
@@ -186,6 +208,53 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     owner: full ? { name: inq.contactName, email: inq.email } : null,
     launch: inq.expectedLaunchAt ? inq.expectedLaunchAt.toISOString().slice(0, 10) : null, today: today(), seesContact: full,
     messageDraft: full ? draftMessage({ contactName, courseName: inq.courseName }) : null,
+    old,
+  };
+}
+
+type OldInquiry = { id: string; status: string; createdAt: Date; detailsJson: string; courseType: string; snoozeUntil: Date | null };
+type PathCourse = { id: string; active: boolean } | null;
+
+/**
+ * A course of the old setup-sheet era, on the one page (RETIRE-OLD-INQUIRY): the old record's facts that the page's
+ * stages, brief, notes and timeline don't already carry. The sheet answers; where the old setup stands (status, days in
+ * it, when the sheet went out and came back, the preview the course approved or asked changes to); and, for a built
+ * course not yet live, the go-live gate it really has. A course with no CourseSetup row is gated by goLive() on exactly
+ * two absolutes, Stripe connected and the Operator Agreement accepted (lib/course-golive goLiveGate), read here with the
+ * same two calls, so `canGoLive` is never more hopeful than Set live. The rest (the sheet, the page approved, the
+ * owner's email confirmed) never blocked and are shown as such.
+ */
+async function oldSetup(inq: OldInquiry, course: PathCourse, full: boolean, now: Date) {
+  const events = await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: inq.id }, orderBy: { createdAt: 'asc' }, select: { fromStatus: true, toStatus: true, actorName: true, createdAt: true } });
+  const lastMove = (to: string) => [...events].reverse().find(e => e.fromStatus !== e.toStatus && e.toStatus === to)?.createdAt ?? null;
+  const lastMark = (test: (a: string) => boolean) => [...events].reverse().find(e => test(e.actorName ?? ''))?.createdAt ?? null;
+  let preview = null as null | { sentAt: string | null; decision: 'approved' | 'changes_requested' | null; approvedAt: string | null; changes: { label: string; detail: string }[] };
+  let gate = null as null | { stripe: boolean; agreement: boolean; emailConfirmed: boolean; canGoLive: boolean };
+  if (course) {
+    preview = {
+      sentAt: iso(lastMark(a => a.startsWith('Preview sent'))),
+      decision: latestPageDecision(events),
+      approvedAt: iso(lastMark(a => a === APPROVED_MARKER)),
+      changes: computeOpenChanges(events).map(c => ({ label: CATEGORY_LABEL[c.category] || c.category, detail: c.detail })),
+    };
+    if (!course.active) {
+      const [stripeCheck, agreement, op] = await Promise.all([
+        computeStripeGoLiveCheck(course.id),
+        hasAcceptedAgreement(course.id),
+        prisma.course.findUnique({ where: { id: course.id }, select: { operator: { select: { emailVerified: true } } } }),
+      ]);
+      // goLiveGate refuses only when the check exists and is not ok.
+      const stripe = !(stripeCheck && !stripeCheck.ok);
+      gate = { stripe, agreement, emailConfirmed: !!op?.operator?.emailVerified, canGoLive: stripe && agreement };
+    }
+  }
+  return {
+    status: inq.status, statusLabel: STATUS_LABEL[inq.status] ?? inq.status,
+    daysInStage: daysSince(stageEnteredAt(inq.status, inq.createdAt, events), now),
+    snoozedUntil: inq.snoozeUntil && inq.snoozeUntil.getTime() > now.getTime() ? inq.snoozeUntil.toISOString() : null,
+    sheetSentAt: iso(lastMove('details_requested')), sheetBackAt: iso(lastMove('details_submitted')),
+    sheet: sheetAnswers(inq.detailsJson, { courseType: inq.courseType, full }),
+    preview, gate,
   };
 }
 

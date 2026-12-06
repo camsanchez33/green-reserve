@@ -96,16 +96,6 @@ export const READY_WORD = 'Ready to go live';
 /** The index's Setup column: Live, Ready to go live, or "x of 7". */
 export const indexSetup = (r: SetupListRow) => (r.live ? 'Live' : isReadyToGoLive(r) ? READY_WORD : `${r.done} of ${r.total}`);
 
-// The route's own lists (api/admin/course-setup SETUP_FROM_STATUSES / INBOUND_SOURCES); the test pins they match.
-export const SETUP_FROM_STATUSES = ['pending', 'in_review', 'details_requested', 'details_submitted'];
-export const INBOUND_SOURCES = ['Inbound form', 'Demo booking'];
-
-/** An inquiry that said yes (or wrote in) and has no course yet. */
-export function canCreateFrom(inq: { status: string; source?: string | null; builtCourseId: string | null }): boolean {
-  if (inq.builtCourseId) return false;
-  return SETUP_FROM_STATUSES.includes(inq.status) || (inq.status === 'lead' && INBOUND_SOURCES.includes(inq.source ?? ''));
-}
-
 export const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] || '';
 
 const TZ = 'America/New_York';
@@ -186,18 +176,3 @@ export function daysSince(iso: string, now = new Date()): number {
 }
 
 export type CreateForm = { courseName: string; city: string; state: string; ownerName: string; ownerEmail: string };
-export function createBody(inquiryId: string, f: CreateForm) {
-  return { action: 'create_and_send', inquiryId, ...f };
-}
-
-/** After create_and_send: go to the Setup tab; or stay with the API's own words (409 already exists, a refused
- *  status, 400), with the course's Setup tab when there is one (made but the email failed, or already made). */
-export type CreateOutcome = { go: string } | { error: string; href: string | null };
-export function createOutcome(status: number, body: { error?: string; href?: string; courseId?: string; emailSent?: boolean; emailError?: string | null } | null): CreateOutcome {
-  const tab = (id: string) => `/admin/courses/${encodeURIComponent(id)}?tab=setup`;
-  if (status === 200 && body?.href) {
-    if (body.emailSent === false) return { error: `The course is made, but the email didn’t send (${body.emailError ?? 'unknown error'}). Press Send again on its Setup tab.`, href: body.href };
-    return { go: body.href };
-  }
-  return { error: body?.error ?? `Something went wrong (${status}).`, href: body?.courseId ? tab(body.courseId) : null };
-}

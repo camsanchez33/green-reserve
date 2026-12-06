@@ -2,7 +2,9 @@
 
 // One page per course (Cam 2026-12-04): the ONE admin page a course is worked on, from first contact to live, with its
 // stage across the top: Lead, Call, Follow-up, Said yes, Setup, Live. It replaces the inquiry record, the call page and
-// the onboarding course page for every course of the new setup; Inquiries and Onboarding are two lists that open it.
+// the onboarding course page for every course (RETIRE-OLD-INQUIRY, Cam 2026-12-06: a course of the old setup-sheet era
+// opens it too, with its old setup and sheet answers in place of the Setup stage: OldSetup.tsx); Inquiries and
+// Onboarding are two lists that open it.
 // Top to bottom: the header (name, town, one status line), the stages, the BRIEF (what we should know before a call:
 // the course, the contact and their role, how they found us, what they wrote, the outreach research), then the work of
 // the stage it is at (PathWork.tsx; the Setup stage is onboarding/SetupCourse's SetupSection), the one notes list, and
@@ -24,16 +26,19 @@ import { T } from '../../onboarding/setup-terms';
 import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../shared';
 import { OutreachCourse, EditFacts, type Course as OutreachData } from './OutreachCourse';
 import { CallGuide, BookCall, EmailComposer, YesAndCreate } from './PathWork';
+import { OldSetup, SheetAnswers } from './OldSetup';
+import { FOCUS_SECTIONS, type PageFocus } from './focus';
 import { P } from './path-terms';
 
 const KIND_WORD: Record<TimelineItem['kind'], string> = { inquiry: 'Start', email: 'Email', call: 'Call', touch: 'Outreach', status: 'Update', note: 'Note', setup: 'Setup' };
 const site = (w: string) => (/^https?:/.test(w) ? w : `https://${w}`);
 
-function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; onEdit: (() => void) | null }) {
+function Brief({ path, canWrite, onEdit, onReply }: { path: PathData; canWrite: boolean; onEdit: (() => void) | null; onReply: (() => void) | null }) {
   const b = path.brief!; const c = b.course;
   const missing = b.missing;
-  const has = [c.hasResidentPricing ? 'resident rate' : '', c.hasProShop ? 'pro shop' : '', c.hasRange ? 'range' : ''].filter(Boolean);
-  const extra = [c.currentSoftware ? `Software: ${c.currentSoftware}${c.softwareContractEnds ? `, contract ends ${c.softwareContractEnds}` : ''}` : '', c.roundsPerYear ? `${c.roundsPerYear.toLocaleString('en-US')} rounds a year` : '', c.season ? `Season: ${c.season}` : '', has.length ? `Has a ${has.join(', a ')}` : ''].filter(Boolean);
+  const has = [c.hasResidentPricing ? 'resident rate' : '', c.hasMemberPricing ? 'member rate' : '', c.hasProShop ? 'pro shop' : '', c.hasRange ? 'range' : ''].filter(Boolean);
+  const extra = [c.courseType ? `Type: ${c.courseType}` : '', c.teeTimesPerDay ? `${c.teeTimesPerDay} tee times a day` : '', c.currentSoftware ? `Software: ${c.currentSoftware}${c.softwareContractEnds ? `, contract ends ${c.softwareContractEnds}` : ''}` : '', c.roundsPerYear ? `${c.roundsPerYear.toLocaleString('en-US')} rounds a year` : '', c.season ? `Season: ${c.season}` : '', has.length ? `Has a ${has.join(', a ')}` : '', c.hasCaddies ? 'Has caddies' : ''].filter(Boolean);
+  const address = [c.address, c.zipCode].filter(Boolean).join(', ');
   const un = <span className={x.muted}>Not known</span>;
   return (
     <Card title="Brief" sum={missing.length ? <StatusDot plain status="warn" label={`${missing.length} of ${BASICS.length} basics missing`} /> : <StatusDot plain status="ok" label="Basics known" />}
@@ -42,9 +47,11 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
         {missing.length > 0 && <p className={x.note}>{P.briefMissing(missing)}</p>}
       </> : undefined}>
       <Row k="Course">{[path.town || null, c.kind || (c.holes ? `${c.holes} holes` : null)].filter(Boolean).join(' · ') || un}</Row>
+      {address && <Row k="Address">{address}</Row>}
       <Row k="Website">{c.website ? <a href={site(c.website)} target="_blank" rel="noopener noreferrer">{c.website}</a> : un}</Row>
       <Row k="Public rates">{c.greenFeeRange || un}</Row>
       <Row k="Books today by">{c.currentBookingMethod || un}</Row>
+      {c.pricingNotes && <Row k="Pricing notes" className={x.wide}><span className={x.pre}>{c.pricingNotes}</span></Row>}
       {extra.length > 0 && <Row k="Also known" className={x.wide}>{extra.join(' · ')}</Row>}
       {b.contacts.length === 0 && <Row k="Contact">{un}</Row>}
       {b.contacts.map((p, i) => (
@@ -54,7 +61,8 @@ function Brief({ path, canWrite, onEdit }: { path: PathData; canWrite: boolean; 
         </Row>
       ))}
       <Row k="Found us through">{b.source ?? un}</Row>
-      <Row k="They wrote" className={x.wide}><span className={x.pre}>{path.seesContact ? b.wrote ?? P.wroteNothing : P.wroteNeedsRole}</span>{b.lookingFor.length > 0 && <><br /><small>Looking for: {b.lookingFor.join(', ')}</small></>}</Row>
+      {b.needs.map(n => <Row key={n.k} k={n.k}>{n.v}</Row>)}
+      <Row k="They wrote" className={onReply ? undefined : x.wide} end={onReply ? <button type="button" className={x.lnk} onClick={onReply}>Reply</button> : null}><span className={x.pre}>{path.seesContact ? b.wrote ?? P.wroteNothing : P.wroteNeedsRole}</span>{b.lookingFor.length > 0 && <><br /><small>Looking for: {b.lookingFor.join(', ')}</small></>}</Row>
       <Row k="Why it fits" className={x.wide}>{b.fitTags.length ? <span className={x.tags}>{b.fitTags.map(t => <span key={t}>{t}</span>)}</span> : <span className={x.muted}>{P.briefNoResearch(!path.inOutreach && !/outreach/i.test(b.source ?? ''))}</span>}</Row>
     </Card>
   );
@@ -106,12 +114,14 @@ function Timeline({ items }: { items: TimelineItem[] }) {
   );
 }
 
-export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: string; courseId?: string; initial?: PathData }) {
+export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inquiryId?: string; courseId?: string; initial?: PathData; focus?: PageFocus | null }) {
   const canWrite = useCanWrite();
   const [res, setRes] = useState<Res<PathData> | null>(initial ? { ok: true, data: initial } : null);
   const [oc, setOc] = useState<OutreachData | null>(null);
   const [editFacts, setEditFacts] = useState(false);
   const [setupLoaded, setSetupLoaded] = useState<SetupLoaded | null>(null);
+  // Write to them (the old record's Reply; the new-question alert email opens it with ?reply=1).
+  const [writing, setWriting] = useState(focus === 'reply');
   const [toast, setToast] = useState<string | null>(null);
   const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const say = useCallback((m: string) => { setToast(m); if (toastT.current) clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(null), 4200); }, []);
@@ -130,6 +140,18 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
   const onLaunch = useCallback((launch: string | null) => setRes(r => (r && r.ok ? { ok: true, data: { ...r.data, launch } } : r)), []);
 
   const path = res?.ok ? res.data : null;
+  // An old address (focus.ts): once the page is drawn, go to the part of it that does that job, once.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focus || !path || focused.current) return;
+    focused.current = true;
+    const t = setTimeout(() => {
+      const el = FOCUS_SECTIONS[focus].map(l => document.querySelector(`section[aria-label="${l}"]`)).find(Boolean);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      (el?.querySelector('textarea') as HTMLTextAreaElement | null)?.focus({ preventScroll: true });
+    }, 150);
+    return () => clearTimeout(t);
+  }, [focus, path]);
   const timeline = useMemo(() => !path ? [] : [
     ...path.timeline,
     ...(setupLoaded ? setupActivity(setupLoaded.setup, setupLoaded.nameOf).map((a): TimelineItem => ({ at: a.at, kind: 'setup', text: a.text })) : []),
@@ -163,8 +185,9 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
     : path.stage === 'call' && nextCall ? (late ? P.say.callLate(fmtWhen(nextCall.scheduledAt)) : nextCall.due ? P.say.callNow : P.say.callSoon(fmtWhen(nextCall.scheduledAt)))
     : path.stage === 'followup' ? (path.followUp ? P.say.followUpToSend : path.calls.find(c => !c.upcoming && c.outcome !== 'cancelled')?.followUpSent ? P.say.followUpSent : P.say.followUpNone)
     : path.stage === 'yes' ? P.say.yes
+    : path.stage === 'setup' && path.old ? (path.old.gate?.canGoLive ? P.say.oldReady : P.say.oldSetup)
     : path.stage === 'setup' ? (setupLoaded?.setup.setup.readyAt ? P.say.ready : P.say.setup) : P.say.live;
-  const tone = path.closed ? 'warn' : path.stage === 'live' || (path.stage === 'setup' && setupLoaded?.setup.setup.readyAt) ? 'ok' : (path.stage === 'call' && nextCall?.due) || path.stage === 'yes' || path.followUp ? 'warn' : 'neutral';
+  const tone = path.closed ? 'warn' : path.stage === 'live' || (path.stage === 'setup' && (setupLoaded?.setup.setup.readyAt || path.old?.gate?.canGoLive)) ? 'ok' : (path.stage === 'call' && nextCall?.due) || path.stage === 'yes' || path.followUp ? 'warn' : 'neutral';
   const stages = stageStates(path.stage);
   const sub: Partial<Record<string, string>> = {
     call: nextCall ? stamp(nextCall.scheduledAt) : undefined,
@@ -180,6 +203,10 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
   const guide = open && path.stage === 'call' && nextCall ? <CallGuide key={nextCall.id} call={nextCall} canWrite={canWrite} onDone={done} /> : null;
   const email = open && path.followUp && canWrite ? <EmailComposer key={path.followUp.callId} inquiryId={path.id!} callId={path.followUp.callId} to={path.followUp.to} draft={path.followUp} title="Follow-up email" lead={P.emailLead} onSent={done} /> : null;
   const create = open && path.stage === 'yes' ? <YesAndCreate path={path} saidYes onDone={done} /> : null;
+  // A plain email from the page (POST course-path send_email): not to a course still in outreach (its emails go from
+  // Gmail and are logged), and not while the follow-up composer is already on the page.
+  const canReply = open && canWrite && !path.inOutreach && !!path.messageDraft && !path.followUp;
+  const reply = canReply && writing ? <EmailComposer inquiryId={path.id!} callId={null} to={path.owner?.email ?? ''} draft={path.messageDraft!} title="Write to them" lead={P.messageLead} onSent={m => { setWriting(false); done(m); }} /> : null;
 
   return shell(
     <>
@@ -196,7 +223,8 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
       </ol>
 
       {path.byHand && <p className={x.closedline}>{P.byHand}</p>}
-      {path.brief && <Brief path={path} canWrite={canWrite} onEdit={oc ? () => setEditFacts(true) : null} />}
+      {path.brief && <Brief path={path} canWrite={canWrite} onEdit={oc ? () => setEditFacts(true) : null} onReply={canReply && !writing ? () => setWriting(true) : null} />}
+      {reply}
 
       {/* What to do now comes first: the guide while a call is on, else the follow-up (after Create once they said yes). */}
       {callOn && guide}
@@ -211,6 +239,9 @@ export function CoursePath({ inquiryId, courseId, initial }: { inquiryId?: strin
       {path.course && path.course.hasSetup && (
         <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} onLoaded={onLoaded} onLive={load} />
       )}
+      {/* A course of the old setup-sheet era: where its old setup stands, Set live, and the sheet answers, read-only. */}
+      {path.old && <OldSetup path={path} onDone={done} />}
+      {path.old && <SheetAnswers path={path} />}
 
       {path.id && <Notes path={path} canWrite={canWrite && open} onAdded={load} launch={path.course?.hasSetup ? <LaunchRow inquiryId={path.id} launch={path.launch} today={path.today} onSaved={onLaunch} /> : null} />}
       {timeline.length > 0 && <Timeline items={timeline} />}

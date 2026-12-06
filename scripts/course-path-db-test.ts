@@ -14,6 +14,8 @@ import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, 
 import { addCourse, logOutreachCall, saveCallNotes, listOutreach } from '../src/lib/outreach-server';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 import { withNewSetup, isNewSetup } from '../src/lib/new-setup';
+import { goLive } from '../src/lib/course-golive';
+import { currentVersion } from '../src/lib/agreements';
 
 const prisma = new PrismaClient();
 const TAG = 'coursepathdbtest';
@@ -27,6 +29,7 @@ async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
   await prisma.courseInquiry.deleteMany({ where: { courseName: { startsWith: TAG } } });
   await prisma.courseSetup.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
 }
@@ -122,10 +125,37 @@ async function main() {
   const hand = await prisma.course.create({ data: { name: `${TAG} By Hand`, slug: `${TAG}-bh`, operatorId: op.id, city: 'Graham', state: 'NC', active: false, builtByHand: true, setup: { create: {} } } });
   const hp = (await coursePath({ courseId: hand.id }, full))!;
   check('by hand: Setup, no brief, calls or notes list', hp.id === null && hp.byHand && hp.stage === 'setup' && hp.brief === null && hp.notes === null && hp.calls.length === 0);
-  // ── The old setup keeps the old record ──
+  // ── The old setup-sheet era opens this same page (RETIRE-OLD-INQUIRY, Cam 2026-12-06) ──
+  // Seeded the way the old sheet made a course: the inquiry's sheet came back (detailsJson), the course was built from
+  // it with no CourseSetup (build_course / create_draft_course), the preview went out and the course approved its page.
+  const sheet = { holes: '18', par: '72', nineHoleSupport: 'no', firstTeeTime: '07:00', lastTeeTime: '17:00', intervalMinutes: '10', daysOpen: [1, 2, 3, 4, 5], walkingAllowed: 'yes', greenFeeWeekday: '38', greenFeeWeekend: '45', cancellationPolicy: 'yes', cancellationHours: '24', lateFee: '10', description: 'A walkable parkland eighteen by the river.', facilitiesV2: { range: true, rangeTeeType: 'grass', lessons: true, lessonsProName: 'Pat Pro', lessonsProPhone: '+19195550199' }, photos: ['https://abc.public.blob.vercel-storage.com/inquiries/p1.jpg', 'https://evil.example/x.jpg'] };
   const oldCourse = await prisma.course.create({ data: { name: `${TAG} Old Way`, slug: `${TAG}-old`, operatorId: op.id, city: 'Wilson', state: 'NC', active: false } });
-  const oldInq = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Old Owner', email: `${TAG}+old@t.local`, courseName: `${TAG} Old Way`, city: 'Wilson', state: 'NC', status: 'building', builtCourseId: oldCourse.id } });
-  check('a course built the old way (no CourseSetup) is marked old', (await coursePath({ inquiryId: oldInq.id }, full))!.era === 'old');
+  const oldInq = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Old Owner', email: `${TAG}+old@t.local`, courseName: `${TAG} Old Way`, city: 'Wilson', state: 'NC', status: 'building', builtCourseId: oldCourse.id, detailsJson: JSON.stringify(sheet), teeTimesPerDay: 60, hasCaddies: true, pricingNotes: 'Seniors $30 on Tuesdays', needsJson: JSON.stringify({ callPreference: { times: ['Mornings'], days: ['Tue'] } }) } });
+  const ev = (toStatus: string, actorName: string, fromStatus = toStatus, minsAgo = 0) => prisma.inquiryStatusEvent.create({ data: { inquiryId: oldInq.id, fromStatus, toStatus, trigger: 'admin', actorName, createdAt: new Date(Date.now() - minsAgo * 60_000) } });
+  await ev('details_requested', 'Cam', 'in_review', 50); await ev('details_submitted', 'Course', 'details_requested', 40); await ev('building', 'Cam', 'details_submitted', 30);
+  await ev('building', 'Preview sent by Cam', 'building', 20); await ev('building', 'Course approved their page', 'building', 10);
+  let o = (await coursePath({ inquiryId: oldInq.id }, full))!;
+  check('old era: a course built the old way (no CourseSetup) opens this page, at Setup, with its old setup', o.era === 'old' && o.stage === 'setup' && !!o.old && o.course?.hasSetup === false);
+  check('old era: its sheet answers, read-only rows in the old order', o.old!.sheet.state === 'in' && o.old!.sheet.sections[0].title === 'Course basics' && o.old!.sheet.sections.some(sc => sc.title === 'Green fees' && sc.rows.some(r => r.k === 'Weekday green fee' && r.v === '$38')) && o.old!.sheet.checks.every(c => c.state === 'present'), o.old!.sheet.sections.map(sc => sc.title));
+  check('old era: only our own uploads are linked', o.old!.sheet.photos.length === 1 && o.old!.sheet.photos[0].includes('.public.blob.vercel-storage.com/inquiries/'));
+  check('old era: where it stands — building, sheet out and back, the page approved', o.old!.statusLabel.length > 0 && !!o.old!.sheetSentAt && !!o.old!.sheetBackAt && o.old!.preview?.decision === 'approved' && !!o.old!.preview?.approvedAt);
+  check('old era: approved but not ready — the real gate (no Stripe, no agreement) blocks, so it never reads ready', o.old!.gate?.canGoLive === false && o.old!.gate.stripe === false && o.old!.gate.agreement === false);
+  check('old era: the interest form answers the brief had no row for', o.brief!.course.teeTimesPerDay === 60 && o.brief!.course.hasCaddies && o.brief!.course.pricingNotes === 'Seniors $30 on Tuesdays' && o.brief!.needs.some(n => n.k === 'Good times for the call' && n.v === 'Mornings, Tue'));
+  const ov = (await coursePath({ inquiryId: oldInq.id }, viewerOnly))!;
+  check('old era: a viewer gets the sheet without its contact details (the lesson pro’s name and phone)', ov.old!.sheet.sections.some(sc => sc.title === 'Facilities') && !JSON.stringify(ov.old!.sheet).includes('+19195550199') && !JSON.stringify(ov.old!.sheet).includes('Pat Pro') && JSON.stringify(o.old!.sheet).includes('Pat Pro') && ov.owner === null);
+  // Go-live: the same goLive() Set live calls (PATCH course-detail), gated on Stripe and the agreement, nothing else.
+  const refused = await goLive(oldCourse.id, { kind: 'admin', adminId: 'a', name: 'Test Admin' });
+  check('old era go-live: refused with no Stripe (the real gate), still not live', !refused.ok && refused.missing === 'stripe' && !(await prisma.course.findUniqueOrThrow({ where: { id: oldCourse.id } })).active);
+  await prisma.course.update({ where: { id: oldCourse.id }, data: { stripeAccountActive: true } });
+  const refused2 = await goLive(oldCourse.id, { kind: 'admin', adminId: 'a', name: 'Test Admin' });
+  o = (await coursePath({ inquiryId: oldInq.id }, full))!;
+  check('old era go-live: Stripe alone is not enough (the agreement), and the page says so', !refused2.ok && refused2.missing === 'agreement' && o.old!.gate?.stripe === true && o.old!.gate.canGoLive === false);
+  await prisma.agreementAcceptance.create({ data: { courseId: oldCourse.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Old Owner', signerTitle: 'Owner', signerEmail: `${TAG}+old@t.local` } });
+  o = (await coursePath({ inquiryId: oldInq.id }, full))!;
+  check('old era: both met → the page shows nothing blocking (no setup checklist for a course with no CourseSetup)', o.old!.gate?.canGoLive === true);
+  const wentOld = await goLive(oldCourse.id, { kind: 'admin', adminId: 'a', name: 'Test Admin' });
+  o = (await coursePath({ inquiryId: oldInq.id }, full))!;
+  check('old era go-live: then it goes live, through the one goLive(), and the page is at Live with no gate left', wentOld.ok && o.stage === 'live' && o.old!.gate === null && !!o.course?.firstWentLiveAt);
   check('a course with no setup opened by its id is not this page’s', (await coursePath({ courseId: 'nope' }, full)) === null);
 
   // ── Which inquiries are of the new setup (the old sheet paths are retired for them) ──
@@ -135,12 +165,14 @@ async function main() {
   check('…with the switch off, only a course that has a setup', isNewSetup({ status: 'pending', builtCourseId: null }, new Set(), false) === false && isNewSetup({ status: 'building', builtCourseId: 'x' }, new Set(['x']), false));
   // An inquiry whose old sheet is out, with no course built: it keeps the old record and Onboarding's old list.
   const sheetOut = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Sheet Owner', email: `${TAG}+sheet@t.local`, courseName: `${TAG} Sheet Out`, city: 'Cary', state: 'NC', status: 'details_requested' } });
-  check('sheet out, no course: the old record, not this page', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'old');
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: sheetOut.id, fromStatus: 'in_review', toStatus: 'details_requested', trigger: 'admin', actorName: 'Cam' } });
+  const so = (await coursePath({ inquiryId: sheetOut.id }, full))!;
+  check('sheet out, no course: this page, old era, the sheet not back yet, at Said yes (the next step is Create)', so.era === 'old' && so.stage === 'yes' && so.old!.sheet.state === 'none' && !!so.old!.sheetSentAt && so.old!.gate === null && so.old!.preview === null);
   check('…and not on the Inquiries open list', !(await openInquiries(full)).some(r => r.id === sheetOut.id));
   await prisma.courseInquiry.update({ where: { id: sheetOut.id }, data: { status: 'details_submitted' } });
-  check('sheet back, no course: still the old record', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'old' && !(await openInquiries(full)).some(r => r.id === sheetOut.id));
+  check('sheet back, no course: still old era, on this page', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'old' && !(await openInquiries(full)).some(r => r.id === sheetOut.id));
   await prisma.courseInquiry.update({ where: { id: sheetOut.id }, data: { status: 'rejected' } });
-  check('…until it is closed: then it is this page’s again (closed)', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'v2');
+  check('…until it is closed: then it is new-setup era (closed)', (await coursePath({ inquiryId: sheetOut.id }, full))!.era === 'v2');
 
   // ── A course still in outreach ──
   const lead = await addCourse({ facts: { courseName: `${TAG} Marrow Brook`, city: 'Goshen', state: 'NY', holes: 18, greenFeeRange: '$38 weekdays', fitTags: ['Phone-only booking'] }, contact: { name: 'Renee Albright', role: 'Parks director', email: `${TAG}+renee@t.local`, decisionMaker: true } }, ADMIN.name);

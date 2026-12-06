@@ -19,6 +19,8 @@ export const P = {
     yes: 'They said yes. Create the course and send the setup link.',
     setup: 'In setup. The steps are below.',
     ready: 'Ready to go live. Set live is below.',
+    oldSetup: 'In setup, from the old setup sheet. What it still needs is below.',
+    oldReady: 'From the old setup sheet. Nothing is blocking: Set live is below.',
     live: 'Live.',
   } as const,
   stageHint: { lead: 'First contact', call: 'On the calendar', followup: 'After the call', yes: 'Create the course', setup: 'Seven steps', live: 'Taking bookings' } as Record<PathStage, string>,
