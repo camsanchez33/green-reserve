@@ -650,7 +650,7 @@ function SystemContent() {
         if (!w) return <p className={s.clr}>Counting test data…</p>;
         // Inquiries made before Nov 23 are test data: the wipe deletes them too (lib/data-reset OUTREACH_START).
         const total = Object.values(w.wiped).reduce((a, n) => a + n, 0) + (w.testInquiries ?? 0);
-        const closes = new Date(w.closesAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+        const closes = new Date(w.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' });
         return (
           <>
             <p className={s.lead}>Every course, golfer, booking, conversation and announcement on the site is test data until launch. This clears all of it in one go, so the site starts clean. Kept: admin logins, goals, expenses, company documents, agreement versions, the audit record and outreach from Nov 23. Stripe is not touched — refund any test charge there. Available until {closes}, then it switches off for good.</p>
