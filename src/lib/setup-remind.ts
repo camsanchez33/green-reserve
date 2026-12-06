@@ -17,6 +17,10 @@
 // text exactly as sent with the link replaced by "[setup link]"), written after the send succeeded; a failed send
 // writes none. nextReminderPreview builds the next one with the same email builder and the same stop rules, so the
 // admin card shows what the owner will get.
+//
+// Cam 2026-12-06: each reminder does a different job by its place in the count (lib/reminder-cadence reminderJob:
+// a nudge, what's waiting, a call offer by reply, then weekly). The send takes its number under the
+// lock as it claims the slot; the preview takes the count plus one, so the card still shows the words that go.
 import { prisma } from './prisma';
 import { setupFacts } from './course-golive';
 import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SETUP_V2_LINK_DAYS } from './setup-link';
@@ -42,13 +46,13 @@ export type RemindResult =
 
 type Refusal = Extract<RemindResult, { ok: false }>;
 type Step = { n: number; key: string; label: string };
-type Target = { course: { id: string; name: string }; operatorId: string; operator: { email: string; lastLoginAt: Date | null }; next: Step };
+type Target = { course: { id: string; name: string }; operatorId: string; operator: { email: string; lastLoginAt: Date | null }; next: Step; done: number; total: number; reminderCount: number };
 
 /** The course, its owner and the step a reminder would name, or why none can go (the one set of stop rules for a
  *  send and for the preview). */
 async function reminderTarget(courseId: unknown, known?: SetupFacts | null): Promise<{ ok: true; t: Target } | Refusal> {
   if (typeof courseId !== 'string' || !courseId) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
-  const course = await prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, operator: { select: { email: true, lastLoginAt: true } }, setup: { select: { readyAt: true } } } });
+  const course = await prisma.course.findFirst({ where: { id: courseId, setup: { isNot: null } }, select: { id: true, name: true, operatorId: true, operator: { select: { email: true, lastLoginAt: true } }, setup: { select: { readyAt: true, reminderCount: true } } } });
   if (!course) return { ok: false, reason: 'not_found', status: 404, error: 'Not found' };
   if (!course.operatorId || !course.operator) return { ok: false, reason: 'no_owner', status: 400, error: 'This course has no owner login' };
   const facts = known !== undefined ? known : await setupFacts(course.id);
@@ -57,10 +61,16 @@ async function reminderTarget(courseId: unknown, known?: SetupFacts | null): Pro
   if (course.setup?.readyAt && facts?.progress?.canGoLive && !facts.live) return { ok: false, reason: 'nothing_left', status: 400, error: 'They are ready to go live. Nothing is left for them to do.' };
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return { ok: false, reason: 'nothing_left', status: 400, error: 'Nothing is left for them to do.' };
-  return { ok: true, t: { course: { id: course.id, name: course.name }, operatorId: course.operatorId, operator: course.operator, next } };
+  return { ok: true, t: { course: { id: course.id, name: course.name }, operatorId: course.operatorId, operator: course.operator, next, done: facts.progress.done, total: facts.progress.total, reminderCount: course.setup?.reminderCount ?? 0 } };
 }
 
 export type ReminderPreview = { stepKey: string; stepLabel: string; to: string; newLink: boolean; subject: string; text: string };
+
+/** The words a reminder is built from that are not the link: which reminder it is (Cam 2026-12-06, each does a
+ *  different job) and the steps done. One place, so the preview and the send can't differ. */
+const wording = (t: Target, reminderNumber: number) => ({
+  courseName: t.course.name, nextStep: t.next.label, reminderNumber, done: t.done, total: t.total,
+});
 
 /** The reminder the owner would get next, built by the same email builder for the step they are on now, with
  *  LINK_PLACEHOLDER in place of the link; null when none would go (the send's own stop rules). Reads only.
@@ -73,7 +83,8 @@ export async function nextReminderPreview(courseId: string, facts?: SetupFacts |
   const newLink = !(operator.lastLoginAt || (await recipientHasPassword(course.id, { operatorId })));
   // Built with a stand-in address (the builder keeps only real links) and redacted exactly as a sent one is.
   const url = `${emailSite()}/dashboard/setup`;
-  const e = setupReminderEmail({ courseName: course.name, nextStep: next.label, url, linkDays: newLink ? SETUP_V2_LINK_DAYS : null });
+  // The next one is the course's count plus one, as the send claims it.
+  const e = setupReminderEmail({ ...wording(r.t, r.t.reminderCount + 1), url, linkDays: newLink ? SETUP_V2_LINK_DAYS : null });
   return { stepKey: next.key, stepLabel: next.label, to: operator.email, newLink, subject: redactLink(e.subject, url), text: redactLink(e.text, url) };
 }
 
@@ -98,9 +109,10 @@ export async function sendSetupReminder(courseId: unknown, opts: { sentBy: strin
   // Claimed before sending, so two presses at once send one reminder. An owner who has never used a link gets a
   // fresh one (a stored link can't be re-sent: only its hash is kept).
   const now = new Date();
-  type Claim = { ok: false } | { ok: true; before: Date | null; link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null };
+  type Claim = { ok: false } | { ok: true; before: Date | null; number: number; link: Awaited<ReturnType<typeof issueSetupLinkV2>> | null };
   const claim: Claim = await withSetupLinkLock(course.id, recipient, async tx => {
-    const before = (await tx.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true } })).lastReminderAt;
+    const row = await tx.courseSetup.findUniqueOrThrow({ where: { courseId: course.id }, select: { lastReminderAt: true, reminderCount: true } });
+    const before = row.lastReminderAt;
     const c = await tx.courseSetup.updateMany({
       where: { courseId: course.id, OR: [{ lastReminderAt: null }, { lastReminderAt: { lte: new Date(now.getTime() - REMIND_EVERY_MS) } }] },
       data: { lastReminderAt: now, reminderCount: { increment: 1 } },
@@ -108,7 +120,8 @@ export async function sendSetupReminder(courseId: unknown, opts: { sentBy: strin
     if (c.count !== 1) return { ok: false };
     const usedOne = !!operator.lastLoginAt || (await recipientHasPassword(course.id, recipient, tx));
     const link = usedOne ? null : await issueSetupLinkV2(course.id, recipient, { sentBy: opts.sentBy, revokeEarlier: false, now, db: tx });
-    return { ok: true, before, link };
+    // This reminder's place in the count (read under the lock, so it is the one just claimed).
+    return { ok: true, before, number: row.reminderCount + 1, link };
   });
   if (!claim.ok) return { ok: false, reason: 'too_soon', status: 429, error: 'A reminder already went in the last 24 hours.' };
   const { link } = claim;
@@ -116,7 +129,7 @@ export async function sendSetupReminder(courseId: unknown, opts: { sentBy: strin
   let sentMail: { subject: string; text: string };
   try {
     sentMail = await sendSetupReminderEmail({
-      to: operator.email, courseName: course.name, nextStep: next.label,
+      ...wording(target.t, claim.number), to: operator.email,
       url, linkDays: link ? SETUP_V2_LINK_DAYS : null, courseId: course.id,
     });
   } catch (err) {
