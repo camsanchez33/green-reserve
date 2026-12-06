@@ -13,6 +13,17 @@ export const REMINDER_DAYS = [2, 4, 7] as const;
 /** After the last of REMINDER_DAYS, one more every this many days until the course is live. */
 export const REMINDER_THEN_EVERY_DAYS = 7;
 
+/** What a setup reminder is for, by which reminder it is (Cam 2026-12-06: "make the day 2, 4, 7 reminders each do a
+ *  different job"). `n` is its place in the course's count, 1 for the first (reminderCount after it is claimed):
+ *  1 (day 2) a short nudge naming the next step, 2 (day 4) what's waiting and how many steps are done with "reply if
+ *  you're stuck", 3 (day 7) an offer of a short call (by reply), and every one after (weekly) brief and plain. lib/email-staff's
+ *  setupReminderEmail writes each; the cron and admin's Remind now both count, so a Remind now is the next job. */
+export type ReminderJob = 'nudge' | 'waiting' | 'call' | 'weekly';
+export function reminderJob(n: number): ReminderJob {
+  const k = Math.floor(n);
+  return k <= 1 ? 'nudge' : k === 2 ? 'waiting' : k === 3 ? 'call' : 'weekly';
+}
+
 /** The chase cron runs once a day at this hour (UTC). vercel.json's "0 14 * * *" for /api/cron/chase-onboarding;
  *  scripts/reminder-cadence-test.ts pins the two equal. */
 export const CHASE_CRON_UTC_HOUR = 14;

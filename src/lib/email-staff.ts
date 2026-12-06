@@ -13,6 +13,7 @@ import { letterEmail, plainEmail, emailSite, emailDate, emailTime, usd, plural, 
 import { welcomeParts, type WelcomeInput } from './team-welcome';
 import { sheetRecap, SHEET_NEXT_STEPS } from './setup-sheet-recap';
 import { ADMIN_EMAIL } from './contact';
+import { reminderJob } from './reminder-cadence';
 
 export type BuiltEmail = { subject: string; html: string; text: string };
 const gr = (subject: string, input: Omit<LetterInput, 'from'>): BuiltEmail => ({ subject: subjectLine(subject), ...letterEmail({ from: 'greenreserve', ...input }) });
@@ -636,12 +637,44 @@ export function signInEmailChangedEmail(d: { courseName: string; when: string })
 }
 
 /** Admin's "Email them a reminder": the step they are on. `url` is a fresh setup link when they have never used one. */
-export function setupReminderEmail(d: { courseName: string; nextStep: string; url: string; linkDays: number | null }): BuiltEmail {
-  return gr(`${d.courseName}: next, ${d.nextStep}`, {
-    line: `Next for ${d.courseName}: ${d.nextStep}.`,
-    button: { label: `Set up ${d.courseName}`, url: d.url },
-    after: d.linkDays ? [`The link works once and expires in ${plural(d.linkDays, 'day')}.`] : [],
-  });
+/** Cam 2026-12-06: each setup reminder does a different job, chosen by which reminder it is (`reminderJob` in
+ *  lib/reminder-cadence: the 1st a nudge, the 2nd what's waiting, the 3rd a call, then weekly). `reminderNumber`
+ *  is this reminder's place in the course's count (1 for the first). `done` / `total`: setup steps done, of all.
+ *  The call is offered by reply, never by a Cal.com link (final review 2026-12-06: a booking there from an existing
+ *  owner opens a new prospect lead and asks the intake questions again). The setup link is always the button; the
+ *  expiry line goes with a fresh link, which is also how "where you left off" is decided (a fresh link goes only to
+ *  an owner who never used one, so they have nowhere to have left off). lib/setup-remind's preview uses this same
+ *  builder, so the admin card shows the words that go. */
+export function setupReminderEmail(d: { courseName: string; nextStep: string; url: string; linkDays: number | null; reminderNumber: number; done: number; total: number }): BuiltEmail {
+  const c = d.courseName, step = d.nextStep;
+  const button = { label: `Set up ${c}`, url: d.url };
+  const after = d.linkDays ? [`The link works once and expires in ${plural(d.linkDays, 'day')}.`] : [];
+  switch (reminderJob(d.reminderNumber)) {
+    case 'nudge':
+      return gr(`${c}: next, ${step}`, {
+        line: `Next for ${c}: ${step}.`,
+        paragraphs: [`When you have a few minutes, the link below opens your setup${d.linkDays ? '' : ' where you left off'}.`],
+        button, after,
+      });
+    case 'waiting':
+      return gr(`${c} is waiting on ${step}`, {
+        line: `${c}: ${d.done} of ${plural(d.total, 'step')} done.`,
+        paragraphs: [`What’s waiting on you is ${step}.`, 'If you’re stuck on it, or on anything else, just reply to this email.'],
+        button, after,
+      });
+    case 'call':
+      return gr(`${c}: finish your setup on a short call`, {
+        line: `Want to finish setting up ${c} together?`,
+        paragraphs: [`Next is ${step}. If it’s easier, reply to this email and we’ll set up a short call to go through the rest with you.`],
+        button, after,
+      });
+    case 'weekly':
+      return gr(`${c}: setup reminder`, {
+        line: `${c}: ${step} is next.`,
+        paragraphs: ['Reply to this email if anything’s in the way.'],
+        button, after,
+      });
+  }
 }
 
 /** To admin@: an owner pressed We're ready to go live in their setup. The course is NOT live until admin sets it live. */

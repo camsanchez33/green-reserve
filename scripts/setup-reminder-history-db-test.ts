@@ -5,7 +5,8 @@
 //  2. A failed send writes none (and gives the slot back, as before).
 //  3. GET ?courseId= returns the history (newest first) and the next reminder built by the same email builder;
 //     support sees the words, a viewer gets dates, who and the step only.
-//  4. The preview is what the next send actually sends; none for a live course.
+//  4. The preview is what the next send actually sends, for each reminder's own wording (Cam 2026-12-06: the 1st a
+//     nudge, the 2nd what's waiting, the 3rd a call offered by reply, then weekly); none for a live course.
 // Real database; Resend is stubbed. Run: npx tsx scripts/setup-reminder-history-db-test.ts
 import { NextRequest } from 'next/server';
 
@@ -27,6 +28,9 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { if (fai
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-reminder-history-0123456789abcdef';
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
+// Set, to prove the 3rd reminder never carries it (final review 2026-12-06: the call is offered by reply).
+const CAL = 'https://cal.com/greenreserve-test/setup-call';
+process.env.CALCOM_BOOKING_URL = CAL;
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
@@ -100,8 +104,14 @@ type Next = { stepKey: string; stepLabel: string; newLink: boolean; to: string |
   const r2 = await sendSetupReminder(course.id, { sentBy: null });
   ok('a failed send is reported and writes no record', !r2.ok && r2.reason === 'send_failed' && (await prisma.setupReminder.count({ where: { courseId: course.id } })) === 1, r2);
   ok('…and gives the slot back (count unchanged)', (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).reminderCount === 1);
+  const pvRetry = await nextReminderPreview(course.id);
+  sent.length = 0;
   const retry = await sendSetupReminder(course.id, { sentBy: cam.id, sentByName: `${TAG} Cam` });
   ok('the retry after a failed send goes and is kept', retry.ok && (await prisma.setupReminder.count({ where: { courseId: course.id } })) === 2, retry);
+  const rec2 = await prisma.setupReminder.findFirstOrThrow({ where: { courseId: course.id }, orderBy: { sentAt: 'desc' } });
+  ok('the 2nd reminder says what is waiting and how many steps are done, and the preview was what went', rec2.subject === `${TAG} Tall Pines is waiting on Agreements`
+    && rec2.text.includes('0 of 7 steps done.') && rec2.text.includes('reply to this email') && rec2.text.includes(LINK_PLACEHOLDER) && !/setup\?t=/.test(rec2.text)
+    && !!pvRetry && pvRetry.subject === rec2.subject && pvRetry.text === rec2.text && rec2.text === sent[0]?.text.replace(/\S*\/setup\?t=[A-Za-z0-9_-]+/g, LINK_PLACEHOLDER), { pv: pvRetry?.text, rec: rec2.text });
   const again = await sendSetupReminder(course.id, { sentBy: cam.id, sentByName: `${TAG} Cam` });
   ok('a reminder refused inside 24 hours writes no record', !again.ok && again.reason === 'too_soon' && (await prisma.setupReminder.count({ where: { courseId: course.id } })) === 2, again);
 
@@ -115,7 +125,10 @@ type Next = { stepKey: string; stepLabel: string; newLink: boolean; to: string |
   const r3 = await sendSetupReminder(course.id, { sentBy: null, sentByName: 'ignored' });
   const last = await prisma.setupReminder.findFirstOrThrow({ where: { courseId: course.id }, orderBy: { sentAt: 'desc' } });
   ok('the cron\'s send is kept as automatic (no admin, no name)', r3.ok && last.sentBy === null && last.sentByName === null && last.newLink === false, last);
-  ok('…its plain link is redacted too, and it is what the preview said', !last.text.includes('/dashboard/setup') && last.text.includes(LINK_PLACEHOLDER) && last.text === pv2?.text, last.text);
+  ok('…its plain link is redacted too, and it is what the preview said', !last.text.includes('/dashboard/setup') && last.text.includes(LINK_PLACEHOLDER) && last.text === pv2?.text && last.subject === pv2?.subject, last.text);
+  ok('the 3rd reminder offers a call by reply, with no Cal.com link, kept as sent', last.subject === `${TAG} Tall Pines: finish your setup on a short call`
+    && last.text.includes('reply to this email and we’ll set up a short call') && !sent[0]?.text.includes(CAL) && !sent[0]?.html.includes('cal.com')
+    && last.text === sent[0]?.text.split(`${process.env.NEXT_PUBLIC_URL}/dashboard/setup`).join(LINK_PLACEHOLDER), last.text);
 
   // ---------- 3. GET: history and the words by role ----------
   const sup = await get(support.token);
@@ -123,7 +136,7 @@ type Next = { stepKey: string; stepLabel: string; newLink: boolean; to: string |
   ok('GET (support): the history, newest first, with the words', sup.status === 200 && sup.body.reminderWords === true && sRem.length === 3 && sRem[0].automatic === true && sRem[2].automatic === false
     && sRem[2].sentByName === `${TAG} Cam` && sRem[2].text === rec?.text && sRem[2].subject === rec?.subject && sRem[2].to === MAIL('owner')
     && new Date(sRem[0].sentAt).getTime() >= new Date(sRem[2].sentAt).getTime(), sRem.map(r => ({ a: r.automatic, at: r.sentAt })));
-  ok('GET (support): the next reminder with its words', !!(sup.body.nextReminder as Next)?.text && (sup.body.nextReminder as Next)?.subject === `${TAG} Tall Pines: next, Agreements`);
+  ok('GET (support): the next reminder with its words', !!(sup.body.nextReminder as Next)?.text && (sup.body.nextReminder as Next)?.subject === `${TAG} Tall Pines: setup reminder`, (sup.body.nextReminder as Next)?.subject);
   ok('GET: no answer carries a setup link or token', !/setup\?t=/.test(JSON.stringify(sup.body)));
   const vw = await get(viewer.token);
   const vRem = vw.body.reminders as Rem[];
@@ -131,7 +144,7 @@ type Next = { stepKey: string; stepLabel: string; newLink: boolean; to: string |
   ok('GET (viewer): dates, who and the step only — no address, subject or text', vw.status === 200 && vw.body.reminderWords === false && vRem.length === 3
     && vRem.every(r => r.text === null && r.subject === null && r.to === null && !!r.sentAt && !!r.stepLabel) && vRem[2].sentByName === `${TAG} Cam`, vRem);
   ok('GET (viewer): the next reminder\'s step only', !!vNext && vNext.stepLabel === 'Agreements' && vNext.text === null && vNext.subject === null && vNext.to === null, vNext);
-  ok('GET (viewer): no reminder words anywhere in the answer', !JSON.stringify(vw.body).includes('Next for '));
+  ok('GET (viewer): no reminder words anywhere in the answer', !JSON.stringify(vw.body).includes('Next for ') && !JSON.stringify(vw.body).includes('setup reminder') && !JSON.stringify(vw.body).includes('steps done'));
 
   // ---------- 4b. None for a live course ----------
   const lv = await get(support.token, live.id);
@@ -139,6 +152,15 @@ type Next = { stepKey: string; stepLabel: string; newLink: boolean; to: string |
   for (let i = 0; i < 22; i++) await prisma.setupReminder.create({ data: { courseId: course.id, sentAt: new Date(Date.now() - (30 + i) * DAY), stepKey: 'agreements', stepLabel: 'Agreements', to: MAIL('owner'), subject: 's', text: 't' } });
   const capped = await get(support.token);
   ok('GET: the last 20, newest first', (capped.body.reminders as Rem[]).length === 20 && (capped.body.reminders as Rem[])[0].id === sRem[0].id);
+
+  // ---------- 4c. The 4th and after: the weekly one, previewed as sent ----------
+  await prisma.courseSetup.update({ where: { courseId: course.id }, data: { lastReminderAt: new Date(Date.now() - 8 * DAY) } });
+  const pv4 = await nextReminderPreview(course.id);
+  sent.length = 0;
+  const r4 = await sendSetupReminder(course.id, { sentBy: null });
+  const rec4 = await prisma.setupReminder.findFirstOrThrow({ where: { courseId: course.id }, orderBy: { sentAt: 'desc' } });
+  ok('the 4th reminder is the weekly one, and the preview was what went', r4.ok && rec4.subject === `${TAG} Tall Pines: setup reminder` && rec4.text.includes('Reply to this email if anything’s in the way.')
+    && !!pv4 && pv4.subject === rec4.subject && pv4.text === rec4.text && rec4.text.includes(LINK_PLACEHOLDER) && !rec4.text.includes('/dashboard/setup'), { pv: pv4?.text, rec: rec4.text });
 
   await cleanup();
   const leftovers = await prisma.setupReminder.count({ where: { courseId: { in: [course.id, live.id] } } });

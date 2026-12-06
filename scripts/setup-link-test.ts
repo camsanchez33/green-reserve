@@ -71,7 +71,7 @@ ok('…not with a broken auto no-show', !isSavedCancelPolicy({ ...pol, autoNoSho
 const e = setupLinkEmail({ courseName: 'Pine Hollow', setupUrl: 'https://greenreserve.app/setup?t=TOKEN', linkDays: 7 });
 ok('setup email: subject and one button "Set up <course>"', e.subject === 'Set up Pine Hollow on GreenReserve' && e.html.includes('Set up Pine Hollow') && e.html.includes('setup?t=TOKEN'), e.subject);
 ok('…a plain-text version with the link', e.text.includes('Set up Pine Hollow') && e.text.includes('https://greenreserve.app/setup?t=TOKEN') && e.text.includes('7 days'));
-const r = setupReminderEmail({ courseName: 'Pine Hollow', nextStep: 'Get paid', url: 'https://greenreserve.app/dashboard/setup', linkDays: null });
+const r = setupReminderEmail({ courseName: 'Pine Hollow', nextStep: 'Get paid', url: 'https://greenreserve.app/dashboard/setup', linkDays: null, reminderNumber: 1, done: 2, total: 7 });
 ok('reminder: names the step, one button, no expiry line without a link', r.subject === 'Pine Hollow: next, Get paid' && r.text.includes('Next for Pine Hollow: Get paid.') && !r.text.includes('expires'), r.text);
 const a = courseReadyToGoLiveAdminEmail({ courseName: 'Pine Hollow', courseId: 'c1', ownerName: 'Jo Park' });
 ok('admin alert: ready to go live, who pressed it and the course link', a.subject === 'Pine Hollow is ready to go live' && a.text.includes("Jo Park finished their setup and pressed We're ready to go live") && a.text.includes('/admin/courses/c1'), a.text);

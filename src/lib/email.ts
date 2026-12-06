@@ -430,9 +430,10 @@ export async function sendSignInEmailChanged(data: { to: string; courseName: str
   await getResend().emails.send({ meta: { kind: 'sign_in_email_changed', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(signInEmailChangedEmail(data)) });
 }
 
-/** Onboarding v2: admin's "Email them a reminder" of the step the owner is on. Returns the subject and plain text
+/** Onboarding v2: admin's "Email them a reminder" of the step the owner is on, worded by which reminder it is
+ *  (Cam 2026-12-06, setupReminderEmail). Returns the subject and plain text
  *  that went (lib/setup-remind keeps them, the link redacted, as REMINDER-HISTORY). */
-export async function sendSetupReminderEmail(data: { to: string; courseName: string; nextStep: string; url: string; linkDays: number | null; courseId: string }): Promise<{ subject: string; text: string }> {
+export async function sendSetupReminderEmail(data: Parameters<typeof setupReminderEmail>[0] & { to: string; courseId: string }): Promise<{ subject: string; text: string }> {
   const e = setupReminderEmail(data);
   await getResend().emails.send({ meta: { kind: 'setup_reminder_email', courseId: data.courseId }, from: FROM_ADMIN, to: data.to, ...mail(e) });
   return { subject: e.subject, text: e.text };
