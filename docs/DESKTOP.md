@@ -122,6 +122,11 @@ New-device approval, the first time (the app's cookies are separate from the bro
    factor. From then on `/admin` sends the app straight to the owner's door, so the shortcut isn't needed again
    unless the device is removed ("Remove this device") or the app's data is cleared.
 
+The app (WebView2 on Windows) has its own cookie store, so a fresh install holds no approved owner device and
+`/admin` shows the employee sign-in, which refuses the owner as an unknown account and locks after 5 tries: use
+Ctrl+Shift+O once and approve the device; from then on the site itself redirects the app from `/admin` and
+`/admin/login` to `/admin/cam` before the employee form renders (OWNER-DEVICE-REDIRECT).
+
 Employees use `/admin/login` in the same app as before. Password-reset emails also open in the browser: set the
 password there, then sign in in the app.
 
