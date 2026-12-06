@@ -76,9 +76,9 @@ const yesNoCall = { status: 'in_review', createdAt: days(9), id: 'i4', calls: []
 check('board, new setup: a course that said yes says Create the course, not Book a call', nextStep({ ...yesNoCall })?.label === 'Create the course' && nextStep({ ...yesNoCall, saidYesAt: null })?.key === 'book_call' && nextStep({ ...yesNoCall, newSetup: false })?.key === 'book_call');
 check('…but not when it was closed and restored since that yes', nextStep({ ...yesNoCall, saidYesAt: days(5), events: [{ fromStatus: 'in_review', toStatus: 'rejected', actorName: 'Cam', createdAt: days(3) }, { fromStatus: 'rejected', toStatus: 'in_review', actorName: 'Restored by Cam', createdAt: days(2) }] })?.key === 'book_call');
 const building = { status: 'building', createdAt: days(9), id: 'i2', calls: [], events: [{ fromStatus: 'in_review', toStatus: 'building', actorName: 'Cam', createdAt: days(6) }] };
-check('board, old setup: a built course with no preview says Send the preview', nextStep({ ...building })?.key === 'send_preview');
+check('board, old setup (RETIRE-OLD-INQUIRY): a built course says what blocks going live, never the preview', nextStep({ ...building })?.key === 'check_golive' && nextStep({ ...building, oldGate: { stripe: true, agreement: true } })?.key === 'set_live');
 check('board, new setup: a course in setup says Open setup, never the preview', nextStep({ ...building, newSetup: true })?.label === 'Open setup');
-check('queue, old setup: "Draft created — no preview sent yet" is your move', queueSignal({ ...building }).yourMove && queueSignal({ ...building }).reason.includes('no preview sent yet'));
+check('queue, old setup: a built course with its gate unread is your move, to look (no preview words)', queueSignal({ ...building }).yourMove && !/preview/i.test(queueSignal({ ...building }).reason));
 const ns = queueSignal({ ...building, newSetup: true });
 check('queue, new setup: a course in setup waits on the owner and is not your move', !ns.yourMove && ns.waitingOn === 'them' && !/preview|sheet/i.test(ns.reason), ns);
 const row = buildInquiryQueueRows([{ id: 'i3', courseName: 'X', status: 'in_review', createdAt: days(20), events: [], calls: [{ scheduledAt: days(10), outcome: 'talked' }], newSetup: true }])[0];

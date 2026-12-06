@@ -8,7 +8,8 @@
 // Leads (courses we added that never inquired) and closed inquiries are not onboarding. They stay on the
 // pipeline page.
 
-import { BOARD_STUCK_DAYS, nextStep, type BoardInquiry } from '@/lib/inquiry-board';
+import { BOARD_STUCK_DAYS, nextStep, oldGoLiveStep, type BoardInquiry } from '@/lib/inquiry-board';
+import type { OldGate } from '@/lib/inquiry-status';
 import { REPLY_EVENT_PREFIX } from '@/lib/inquiry-status';
 import { describeChangeEvent } from '@/lib/change-requests';
 
@@ -79,8 +80,16 @@ export function checklist(f: StepFacts) {
 const fmtDay = (d: Date) => d.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
 const fmtClock = (d: Date) => d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
+/** A course of the old setup-sheet era in setup, in words: what its page's Set live waits on (RETIRE-OLD-INQUIRY). */
+function goLiveWords(step: { key: string; label: string }): string {
+  return step.key === 'set_live' ? 'Nothing blocking: set it live' : step.key === 'check_golive' ? 'See what blocks going live' : step.label;
+}
+/** The same for a course with no open inquiry (built from the old sheet, its inquiry closed). */
+export const oldCourseNext = (gate: OldGate | null | undefined) => goLiveWords(oldGoLiveStep(gate));
+
 /** An inquiry's next step: the pipeline's own nextStep(), reworded without jargon. */
 export function inquiryNext(inq: BoardInquiry & { snoozeUntil?: Date | string | null }, now = new Date()): string {
+  // `inq.newSetup` and `inq.oldGate` (lib/new-setup withNewSetup) decide the step of a course in setup.
   const step = nextStep(inq, undefined, now);
   if (!step) return 'Nothing left';
   const upcoming = (inq.calls ?? [])
@@ -95,13 +104,10 @@ export function inquiryNext(inq: BoardInquiry & { snoozeUntil?: Date | string | 
     case 'reply': return 'Reply to their question';
     case 'book_call': return 'Book a call with them';
     case 'send_sheet': return 'Send them the setup sheet';
-    case 'resend_sheet': return 'Follow up on the setup sheet';
-    case 'build': return 'Build their course page';
-    case 'send_preview': return 'Send them the preview of their page';
-    case 'go_live': return 'Finish the setup and make it live';
-    case 'make_changes': return 'Make the changes they asked for';
-    case 'send_updated_preview': return 'Send them the updated preview';
-    case 'resend_preview': return 'Follow up on the preview';
+    // RETIRE-OLD-INQUIRY: the steps a course of the old setup-sheet era has on its one page.
+    case 'create_course': return 'Create the course and send the setup link';
+    case 'waiting_golive': case 'set_live': case 'check_golive': return goLiveWords(step);
+    case 'open_setup': return 'Open setup';
     default: return 'Open the inquiry';
   }
 }

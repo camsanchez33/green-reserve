@@ -7,7 +7,9 @@ import { coursePageDecision, getApprovalState } from '@/lib/approval-state';
 import { hasSetUp } from '@/lib/operator-setup';
 import { courseStatus } from '../courses/directory/status';
 import { dayKey } from '@/lib/admin-day';
-import { STAGES, BY_HAND_STAGE, stageName, needOf, isOverdue, compareRows, checklist, inquiryNext, historyLine, OVERDUE_DAYS, type StepFacts } from './plan';
+import { STAGES, BY_HAND_STAGE, stageName, needOf, isOverdue, compareRows, checklist, inquiryNext, oldCourseNext, historyLine, OVERDUE_DAYS, type StepFacts } from './plan';
+import { coursesWithSetup, isNewSetup } from '@/lib/new-setup';
+import { oldGates } from '@/lib/old-golive';
 
 // ADMIN-REDO page 3 — Onboarding (Cam approved the mockup 2026-11-12). READ-ONLY.
 // Every course from its first inquiry until it goes live, sorted by what it needs (plan.ts), and one course's
@@ -66,10 +68,14 @@ async function loadList(now: Date) {
   ]);
   const hasSchedule = new Set(schedules.map(s => s.courseId));
   const signed = new Set(agreements.map(a => a.courseId));
+  // RETIRE-OLD-INQUIRY: a course built from the old sheet (no CourseSetup), not live, goes live through Set live on its
+  // one page, gated by goLive() on Stripe and the agreement only. Its next step and its Agreement step read that gate.
+  const v2 = await coursesWithSetup(ids);
+  const gates = await oldGates(courses.filter(c => !v2.has(c.id) && !c.active).map(c => c.id));
   const facts = (c: CourseFacts | undefined, approved: boolean, infoIn: boolean): StepFacts => ({
     infoIn: infoIn || !!c, built: !!c, schedule: !!c && hasSchedule.has(c.id), approved: !!c && approved,
     // Signed in at least once (operator-setup's hasSetUp): create-course sets emailVerified before any password exists.
-    login: !!c?.operator && hasSetUp(c.operator), agreement: !!c && signed.has(c.id), stripe: !!c?.stripeAccountActive, live: false,
+    login: !!c?.operator && hasSetUp(c.operator), agreement: !!c && (gates.get(c.id)?.agreement ?? signed.has(c.id)), stripe: !!c?.stripeAccountActive, live: false,
   });
 
   const rows = [];
@@ -85,7 +91,7 @@ async function loadList(now: Date) {
       name: inq.courseName, town: [inq.city, inq.state].filter(Boolean).join(', '), isTest: !!c?.isTest,
       status: inq.status, stage: stageName(inq.status), need: needOf(inq.status),
       daysWaiting: daysSince(stageEnteredAt(inq.status, inq.createdAt, inq.events), now), snoozed,
-      next: inquiryNext(inq, now), steps,
+      next: inquiryNext({ ...inq, newSetup: isNewSetup(inq, v2), oldGate: c ? gates.get(c.id) ?? null : null }, now), steps,
       // Set on the inquiry (stored at noon UTC, so the UTC date is the day picked).
       launch: inq.expectedLaunchAt ? inq.expectedLaunchAt.toISOString().slice(0, 10) : null as string | null,
     });
@@ -106,7 +112,7 @@ async function loadList(now: Date) {
       name: c.name, town: [c.city, c.state].filter(Boolean).join(', '), isTest: c.isTest,
       status: null, stage: inquiryId ? stageName('building') : BY_HAND_STAGE, need: needOf(null),
       daysWaiting: daysSince(c.createdAt, now), snoozed: false,
-      next: steps.todo ?? 'Make the course live', steps,
+      next: v2.has(c.id) ? steps.todo ?? 'Make the course live' : oldCourseNext(gates.get(c.id)), steps,
       // A launch date lives on an inquiry: the closed inquiry this course came from, or none when built by hand.
       launch: inquiryId ? launchOf.get(inquiryId) ?? null : null,
     });

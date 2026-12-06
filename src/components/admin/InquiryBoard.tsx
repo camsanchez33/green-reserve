@@ -1,13 +1,13 @@
 'use client';
 // AW-6a (Cam 2026-10-21: "board by stage"): the Inquiries board. Each card is
 // the course, who to call and their number, the next call if one is booked,
-// and ONE next step. A resend runs in place; every other step opens the
-// inquiry. A card stuck 7+ days in its stage carries the amber left edge.
+// and ONE next step, which opens the course's page (RETIRE-OLD-INQUIRY: the
+// old sheet and preview resends are retired, so nothing is fired from a card).
+// A card stuck 7+ days in its stage carries the amber left edge.
 // AW-6c: Leads come first — "Add a lead" heads the column, and a lead's step,
 // Move to Talking, runs in place.
 import { useState } from 'react';
 import Link from 'next/link';
-import { StatusDot } from '@/components/ui/StatusDot';
 import { Card } from '@/components/ui/Card';
 import { BOARD_COLUMNS, BOARD_STUCK_DAYS, LIVE_ON_BOARD_DAYS, boardColumn, nextStep, type BoardColumn, type BoardInquiry } from '@/lib/inquiry-board';
 import { nextCall, fmtCallTime } from '@/lib/inquiry-call';
@@ -19,8 +19,6 @@ export type BoardCardInquiry = BoardInquiry & {
   wentLiveAt?: string | null; source?: string | null;
 };
 
-type Fire = 'idle' | 'pending' | 'done' | 'error';
-
 export default function InquiryBoard<T extends BoardCardInquiry>({ inquiries, signal, href, canResend, onChanged }: {
   inquiries: T[];
   signal: (inq: T) => QueueSignal;
@@ -30,8 +28,6 @@ export default function InquiryBoard<T extends BoardCardInquiry>({ inquiries, si
   /** Reload after a lead is added or moved on. */
   onChanged: () => void;
 }) {
-  const [fire, setFire] = useState<Record<string, Fire>>({});
-  const [fireError, setFireError] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState<T | null>(null);
   const now = new Date();
@@ -50,25 +46,6 @@ export default function InquiryBoard<T extends BoardCardInquiry>({ inquiries, si
   cols.leads.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   cols.talking.sort((a, b) => compareQueue(signal(a), signal(b)));
   cols.setup.sort((a, b) => compareQueue(signal(a), signal(b)));
-
-  async function resend(inq: T, kind: 'resend_sheet' | 'resend_preview') {
-    // It emails the course — one tap mustn't do that by accident.
-    if (!window.confirm(kind === 'resend_sheet' ? `Email ${inq.courseName} their setup sheet link again?` : `Email ${inq.courseName} their preview again?`)) return;
-    setFire(s => ({ ...s, [inq.id]: 'pending' }));
-    try {
-      const res = kind === 'resend_sheet'
-        ? await fetch('/api/admin/inquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: inq.id, action: 'resend_details' }) })
-        : await fetch('/api/preview/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inquiryId: inq.id }) });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setFireError(s => ({ ...s, [inq.id]: d.error || `Didn’t send (${res.status}).` }));
-      }
-      setFire(s => ({ ...s, [inq.id]: res.ok ? 'done' : 'error' }));
-    } catch {
-      setFireError(s => ({ ...s, [inq.id]: 'Network error — nothing was sent.' }));
-      setFire(s => ({ ...s, [inq.id]: 'error' }));
-    }
-  }
 
   return (
     <>
@@ -91,9 +68,8 @@ export default function InquiryBoard<T extends BoardCardInquiry>({ inquiries, si
               // Today's rule exactly (src/lib/admin-today.ts): a call still ahead is progress, not a stall.
               const callAhead = (inq.calls ?? []).some(x => x.outcome === 'scheduled' && new Date(x.scheduledAt) > now);
               const stuck = c.key !== 'live' && c.key !== 'leads' && s.waitingOn !== 'snoozed' && !callAhead && days >= BOARD_STUCK_DAYS;
-              const firing = fire[inq.id] ?? 'idle';
-              const inPlace = step && step.action !== 'open' && canResend;
               const isLead = step?.action === 'start_talking';
+              const inPlace = isLead && canResend;
               return (
                 <Card key={inq.id} className={`p-3.5 ${stuck ? 'border-l-[3px] border-warn' : ''}`}>
                   <Link href={href(inq)} className="block text-[14px] font-semibold text-ink hover:text-pine truncate">{inq.courseName}</Link>
@@ -106,22 +82,19 @@ export default function InquiryBoard<T extends BoardCardInquiry>({ inquiries, si
                   {stuck && <div className="mt-1 text-[12px] text-warn">{days} days in this stage</div>}
                   {step && (
                     <div className="mt-2.5 flex items-center gap-2">
-                      {firing === 'done' ? (
-                        <span className="text-[12.5px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />Sent</span>
-                      ) : inPlace ? (
+                      {inPlace ? (
                         <button
-                          type="button" disabled={firing === 'pending'}
-                          onClick={() => isLead ? setMoving(inq) : resend(inq, step.action as 'resend_sheet' | 'resend_preview')}
-                          className="text-[12.5px] font-medium text-white bg-pine hover:bg-pine-hover rounded-md px-2.5 py-1.5 disabled:opacity-50"
+                          type="button"
+                          onClick={() => setMoving(inq)}
+                          className="text-[12.5px] font-medium text-white bg-pine hover:bg-pine-hover rounded-md px-2.5 py-1.5"
                         >
-                          {firing === 'pending' ? 'Sending…' : firing === 'error' ? 'Try again' : step.label}
+                          {step.label}
                         </button>
                       ) : (
                         <Link href={step.key === 'reply' ? href(inq) + (href(inq).includes('?') ? '&' : '?') + 'reply=1' : href(inq)} className="text-[12.5px] font-medium text-white bg-pine hover:bg-pine-hover rounded-md px-2.5 py-1.5">{step.label}</Link>
                       )}
                     </div>
                   )}
-                  {firing === 'error' && fireError[inq.id] && <p role="alert" className="mt-1.5 text-[12px] text-bad">{fireError[inq.id]}</p>}
                 </Card>
               );
             })}

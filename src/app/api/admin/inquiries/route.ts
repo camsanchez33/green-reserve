@@ -21,7 +21,8 @@ import { sendCallInvite, issueCallInvite } from '@/lib/call-invite';
 import { calcomBookingUrl, calcomEmbedUrl } from '@/lib/calcom';
 import { rateLimit } from '@/lib/rate-limit';
 import { sendCallScheduledEmail, sendCallRecapEmail, sendInquiryReply } from '@/lib/email';
-import { coursesWithSetup, isNewSetup } from '@/lib/new-setup';
+import { coursesWithSetup, isNewSetup, isOldBuilding } from '@/lib/new-setup';
+import { oldGates } from '@/lib/old-golive';
 import { REPLY_EVENT_PREFIX } from '@/lib/inquiry-status';
 import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS } from '@/lib/operator-setup';
 import { encodeChangeAddressed, encodeRequestReReview } from '@/lib/change-requests';
@@ -82,6 +83,10 @@ export async function GET(req: NextRequest) {
   // One page per course (Cam 2026-12-04): which of these are of the new setup (no setup sheet, no preview), so the
   // board's next step and whose-move never ask for either (lib/new-setup, lib/inquiry-board, lib/inquiry-status).
   const withSetup = await coursesWithSetup(inquiries.map(i => i.builtCourseId).filter((v): v is string => !!v));
+  // RETIRE-OLD-INQUIRY: a course built from the old sheet, in setup, carries its go-live gate, so the board's next
+  // step is the one its page offers (Waiting on Stripe / the agreement, or Ready: Set live).
+  const oldBuilding = (i: { builtCourseId: string | null; status: string }) => isOldBuilding({ ...i, newSetup: isNewSetup(i, withSetup) });
+  const gates = await oldGates(inquiries.filter(oldBuilding).map(i => i.builtCourseId!));
   const rows = inquiries.map(inq => {
     const sheet = parseJson<Record<string, unknown> | null>(inq.detailsJson, null);
     const needs = parseJson<Record<string, unknown> | null>(inq.needsJson, null);
@@ -92,7 +97,7 @@ export async function GET(req: NextRequest) {
     };
     const need = stillNeed(needsInput, sheet, needs, inq.calls);
     const { detailsJson: _detailsJson, needsJson: _needsJson, facilitiesNotes: _facilitiesNotes, events, ...rest } = stripSecrets(inq);
-    return { ...rest, events: events.slice().reverse(), stillNeed: need, newSetup: isNewSetup(inq, withSetup) };
+    return { ...rest, events: events.slice().reverse(), stillNeed: need, newSetup: isNewSetup(inq, withSetup), oldGate: oldBuilding(inq) ? gates.get(inq.builtCourseId!) ?? null : null };
   });
 
   // IC-3 §5: the one-time "organized excel sheet". Same auth as the JSON.

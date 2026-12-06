@@ -15,6 +15,8 @@ import { addCourse, logOutreachCall, saveCallNotes, listOutreach } from '../src/
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 import { withNewSetup, isNewSetup } from '../src/lib/new-setup';
 import { goLive } from '../src/lib/course-golive';
+import { nextStep } from '../src/lib/inquiry-board';
+import { buildInquiryQueueRows } from '../src/lib/inquiry-action-queue';
 import { currentVersion } from '../src/lib/agreements';
 
 const prisma = new PrismaClient();
@@ -143,6 +145,10 @@ async function main() {
   check('old era: the interest form answers the brief had no row for', o.brief!.course.teeTimesPerDay === 60 && o.brief!.course.hasCaddies && o.brief!.course.pricingNotes === 'Seniors $30 on Tuesdays' && o.brief!.needs.some(n => n.k === 'Good times for the call' && n.v === 'Mornings, Tue'));
   const ov = (await coursePath({ inquiryId: oldInq.id }, viewerOnly))!;
   check('old era: a viewer gets the sheet without its contact details (the lesson pro’s name and phone)', ov.old!.sheet.sections.some(sc => sc.title === 'Facilities') && !JSON.stringify(ov.old!.sheet).includes('+19195550199') && !JSON.stringify(ov.old!.sheet).includes('Pat Pro') && JSON.stringify(o.old!.sheet).includes('Pat Pro') && ov.owner === null);
+  // The lists read the same gate (lib/new-setup withNewSetup → lib/old-golive): the board's step and Overview's queue.
+  const listed = async () => (await withNewSetup([{ id: oldInq.id, courseName: oldInq.courseName, status: 'building', builtCourseId: oldCourse.id, createdAt: oldInq.createdAt, events: [], calls: [] }]))[0];
+  let li = await listed();
+  check('lists: the old course carries its gate; approved page, nothing in → Waiting on Stripe and the agreement, theirs to do', !li.newSetup && li.oldGate?.stripe === false && li.oldGate.agreement === false && nextStep(li)?.label === 'Waiting on Stripe and the agreement', li.oldGate);
   // Go-live: the same goLive() Set live calls (PATCH course-detail), gated on Stripe and the agreement, nothing else.
   const refused = await goLive(oldCourse.id, { kind: 'admin', adminId: 'a', name: 'Test Admin' });
   check('old era go-live: refused with no Stripe (the real gate), still not live', !refused.ok && refused.missing === 'stripe' && !(await prisma.course.findUniqueOrThrow({ where: { id: oldCourse.id } })).active);
@@ -153,6 +159,9 @@ async function main() {
   await prisma.agreementAcceptance.create({ data: { courseId: oldCourse.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Old Owner', signerTitle: 'Owner', signerEmail: `${TAG}+old@t.local` } });
   o = (await coursePath({ inquiryId: oldInq.id }, full))!;
   check('old era: both met → the page shows nothing blocking (no setup checklist for a course with no CourseSetup)', o.old!.gate?.canGoLive === true);
+  li = await listed();
+  const qrow = buildInquiryQueueRows([li])[0];
+  check('lists: both met → the board says Ready: Set live and Overview says set it live from the course’s page, the page agrees', nextStep(li)?.key === 'set_live' && !!qrow && /Set it live from the course’s page/.test(qrow.doThis) && !qrow.fire, qrow);
   const wentOld = await goLive(oldCourse.id, { kind: 'admin', adminId: 'a', name: 'Test Admin' });
   o = (await coursePath({ inquiryId: oldInq.id }, full))!;
   check('old era go-live: then it goes live, through the one goLive(), and the page is at Live with no gate left', wentOld.ok && o.stage === 'live' && o.old!.gate === null && !!o.course?.firstWentLiveAt);

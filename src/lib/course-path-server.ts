@@ -6,7 +6,7 @@
 // is worked, for every course (RETIRE-OLD-INQUIRY, Cam 2026-12-06: the old record is gone). A course of the old
 // setup-sheet era (`era: 'old'`: built from its sheet with no CourseSetup, or its sheet out or back with no course yet)
 // opens the same page with `old`: its sheet answers read-only (lib/old-sheet), where the old setup stands, and the go-live
-// gate it really has (goLive()'s two absolutes, read with the same two calls: lib/course-golive).
+// gate it really has (goLive()'s two absolutes, read with the same two calls: lib/old-golive).
 //
 // What it gathers, from where it already lives:
 //   the brief     CourseInquiry's own columns and its CourseContact rows (outreach research included)
@@ -27,8 +27,7 @@ import { SETUP_V2_LINK_DAYS } from './setup-link';
 import { sendCallScheduledEmail, sendPipelineEmail } from './email';
 import { RESUBMIT_ACTOR, RESUBMIT_FIELD_LABEL, decodeResubmit, stageEnteredAt, daysSince } from './inquiry-status';
 import { latestPageDecision, computeOpenChanges, CATEGORY_LABEL, APPROVED_MARKER } from './change-requests';
-import { computeStripeGoLiveCheck } from './go-live-preflight';
-import { hasAcceptedAgreement } from './agreement-gate';
+import { oldGate } from './old-golive';
 import { sheetAnswers, needsRows } from './old-sheet';
 import {
   pathStage, setupEra, saidYesMoment, plainFactsEdit, OLD_SHEET_STATUSES, missingBasics, draftFollowUp, draftMessage, validateEmail, fmtWhen, byNewest, CLOSED_STATUSES, NOTE_BODY_MAX,
@@ -238,14 +237,12 @@ async function oldSetup(inq: OldInquiry, course: PathCourse, full: boolean, now:
       changes: computeOpenChanges(events).map(c => ({ label: CATEGORY_LABEL[c.category] || c.category, detail: c.detail })),
     };
     if (!course.active) {
-      const [stripeCheck, agreement, op] = await Promise.all([
-        computeStripeGoLiveCheck(course.id),
-        hasAcceptedAgreement(course.id),
+      // The one reading of the gate every list shares (lib/old-golive: goLiveGate's two calls).
+      const [g, op] = await Promise.all([
+        oldGate(course.id),
         prisma.course.findUnique({ where: { id: course.id }, select: { operator: { select: { emailVerified: true } } } }),
       ]);
-      // goLiveGate refuses only when the check exists and is not ok.
-      const stripe = !(stripeCheck && !stripeCheck.ok);
-      gate = { stripe, agreement, emailConfirmed: !!op?.operator?.emailVerified, canGoLive: stripe && agreement };
+      gate = { stripe: g.stripe, agreement: g.agreement, emailConfirmed: !!op?.operator?.emailVerified, canGoLive: g.stripe && g.agreement };
     }
   }
   return {
