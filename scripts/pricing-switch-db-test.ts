@@ -108,7 +108,7 @@ async function cleanup() {
     await switchOnWherePriced(built.id);
     const bf = await prisma.course.findUniqueOrThrow({ where: { id: built.id }, select: { hasMemberPricing: true, hasResidentPricing: true } });
     ok('3. a build that wrote a $0 member rate and a resident rate switches both on', bf.hasMemberPricing && bf.hasResidentPricing, bf);
-    ok('3. both admin build paths call it', read('src/app/api/admin/inquiries/route.ts').includes('await switchOnWherePriced(builtCourseId)') && read('src/app/api/admin/create-course/route.ts').includes('await switchOnWherePriced(courseId)'));
+    ok('3. the admin build path calls it (the sheet build is retired: RETIRE-OLD-INQUIRY)', !read('src/app/api/admin/inquiries/route.ts').includes('switchOnWherePriced') && read('src/app/api/admin/create-course/route.ts').includes('await switchOnWherePriced(courseId)'));
 
     // 4. The backfill migration
     const priced = await mkCourse('priced');

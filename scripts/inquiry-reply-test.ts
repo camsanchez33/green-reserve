@@ -36,9 +36,12 @@ const moved = { ...replied, status: 'in_review', events: [{ ...replied.events[0]
 const movedSig = queueSignal(moved, now);
 ok('a reply from an earlier stage does not anchor the new stage', movedSig.reason.startsWith('In review'), movedSig.reason);
 
-const route = readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8');
-const r = route.slice(route.indexOf("if (action === 'reply')"), route.indexOf("if (action === 'add_note')"));
-ok('the reply route sends first and records the reply only after it went', r.indexOf('await sendInquiryReply(') > 0 && r.indexOf('REPLY_EVENT_PREFIX') > r.indexOf('await sendInquiryReply(') && /status: 502/.test(r));
+// RETIRE-OLD-INQUIRY: the reply is the one page's Write to them (sendPathEmail with no call). It sends first, records
+// only after it went, and writes the same ledger line the old reply did.
+const cps = readFileSync('src/lib/course-path-server.ts', 'utf8');
+const r = cps.slice(cps.indexOf('export async function sendPathEmail'));
+ok('Write to them sends first and records the reply only after it went', r.indexOf('await sendPipelineEmail(') > 0 && r.indexOf('REPLY_EVENT_PREFIX') > r.indexOf('await sendPipelineEmail(') && /fail\(502/.test(r) && r.includes('if (!callId) await logEvent(inquiryId, inq.status, `${REPLY_EVENT_PREFIX} by ${admin.name}`);'));
+ok('…and the old reply action is gone from the inquiries route', !readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8').includes("action === 'reply'"));
 const email = readFileSync('src/lib/email.ts', 'utf8');
 const reply = email.slice(email.indexOf('export async function sendInquiryReply'));
 ok('replies go from admin@ and are logged against the inquiry', /from: FROM_ADMIN/.test(reply.slice(0, 1600)) && /kind: 'inquiry_reply', inquiryId/.test(reply.slice(0, 1600)));

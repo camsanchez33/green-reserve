@@ -325,12 +325,16 @@ export async function PATCH(req: NextRequest) {
     const due = !updated.welcomeEmailSentAt && !!updated.operator;
     golive = { emailDue: due, emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner', emailSent: null, emailError: null, emailTo: updated.operator?.email ?? null };
     if (due && updated.operator) {
+      // Emails redo (kept from the retired mark_live): an owner who already had dashboard access gets the short
+      // go-live email, without the dashboard map.
+      const hasDashboardAccess = (await prisma.inquiryStatusEvent.count({ where: { inquiry: { builtCourseId: courseId }, actorName: { startsWith: 'Dashboard access sent' } } })) > 0;
       try {
         await sendCourseLiveOrientationEmail({
           operatorName: updated.operator.name,
           operatorEmail: updated.operator.email,
           courseName: updated.name,
           courseSlug: updated.slug,
+          tour: !hasDashboardAccess,
         });
         await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
         golive.emailSent = true;
