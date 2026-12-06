@@ -2,7 +2,7 @@
 // Every schema model is named in exactly one of WIPED_TABLES / KEPT_TABLES; a
 // test course's activity is cleared while its setup and every other course
 // are untouched; a course not marked as a test is refused; the launch wipe
-// closes on Dec 1 and, run inside a transaction that is then rolled back,
+// closes at 8 AM Eastern on Dec 7 and, run inside a transaction that is then rolled back,
 // empties every wiped table and leaves the kept ones alone.
 // Needs a database. Run: npx tsx scripts/data-reset-db-test.ts
 import { readFileSync } from 'fs';
@@ -94,9 +94,10 @@ async function main() {
     && /await wipeAll\(\)/.test(readFileSync('src/app/api/admin/data-reset/route.ts', 'utf8')));
   check('…and it is audited, and takes no date from the request', /auditAdmin\(session, \{ action: 'inquiries_clear'/.test(post) && !/body\??\.before/.test(post) && /clearTestInquiries\(\)/.test(post));
 
-  // The launch wipe closes at the end of Dec 1 Eastern (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01).
-  check('the launch wipe is open before Dec 1', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
-  check('the launch wipe is closed from midnight at the end of Dec 1 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-02T05:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-02T04:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
+  // The launch wipe closes at 8 AM Eastern, Mon Dec 7 (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01;
+  // reopened for the final run-through, Cam 2026-12-06).
+  check('the launch wipe is open before 8 AM Eastern Dec 7', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
+  check('the launch wipe is closed from 8 AM Monday Dec 7 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-07T13:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-07T12:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
   const t = await seedCourse('test', true);
   const r = await seedCourse('real', false);
 
@@ -153,12 +154,18 @@ async function main() {
   ] });
   const checkin = await prisma.call.create({ data: { kind: 'checkin', courseId: t.course.id, scheduledAt: new Date('2030-01-02T15:00:00Z') } });
   const bothCall = await prisma.call.create({ data: { kind: 'discovery', inquiryId: built.id, courseId: t.course.id, scheduledAt: new Date('2030-01-03T15:00:00Z') } });
+  // Emails about inquiries: a reply to the kept lead, one naming the built inquiry and its course, one to a lead made
+  // before outreach (deleted), and a course-only booking email (wiped).
+  const sentLead = await prisma.sentMessage.create({ data: { channel: 'email', kind: 'inquiry_reply', to: `${TAG}-lead@test.local`, inquiryId: lead.id, status: 'sent' } });
+  const sentBuilt = await prisma.sentMessage.create({ data: { channel: 'email', kind: 'pipeline_email', to: `${TAG}-built@test.local`, inquiryId: built.id, courseId: t.course.id, status: 'sent' } });
+  const sentPre = await prisma.sentMessage.create({ data: { channel: 'email', kind: 'inquiry_reply', to: `${TAG}-pre@test.local`, inquiryId: preLead.id, status: 'sent' } });
+  const sentCourse = await prisma.sentMessage.create({ data: { channel: 'email', kind: 'booking_confirmation', to: `${TAG}-golfer@test.local`, courseId: t.course.id, status: 'sent' } });
 
   // The launch wipe itself, rolled back so the rest of the test run keeps its data.
   await prisma.adminGoal.create({ data: { metric: 'courses_live', target: 1, dueAt: new Date('2030-01-01T00:00:00Z'), createdBy: TAG } });
   const keptBefore = await prisma.adminGoal.count();
   const ROLLBACK = new Error('rollback');
-  type Outreach = { contacts: number; preContacts: number; preLead: boolean; preBuilt: boolean; preTouches: number; lead: string | undefined; touches: number; discovery: boolean; checkin: boolean; both: string | null | undefined; built: { status: string; builtCourseId: string | null } | null; builtEvent: string | undefined; unlinked: number };
+  type Outreach = { sentLead: boolean; sentBuiltCourse: string | null | undefined; sentPre: boolean; sentCourse: boolean; sentKept: number; contacts: number; preContacts: number; preLead: boolean; preBuilt: boolean; preTouches: number; lead: string | undefined; touches: number; discovery: boolean; checkin: boolean; both: string | null | undefined; built: { status: string; builtCourseId: string | null } | null; builtEvent: string | undefined; unlinked: number };
   let inside: { wipedLeft: number; keptLeft: number; ok: boolean; nextCourse: number; refSeqsLeft: number; outreach: Outreach } | null = null;
   try {
     await prisma.$transaction(async tx => {
@@ -168,6 +175,11 @@ async function main() {
       const keptLeft = await tx.adminGoal.count();
       const ev = await tx.inquiryStatusEvent.findFirst({ where: { inquiryId: built.id }, orderBy: { createdAt: 'desc' } });
       const outreach: Outreach = {
+        sentLead: !!(await tx.sentMessage.findUnique({ where: { id: sentLead.id } })),
+        sentBuiltCourse: (await tx.sentMessage.findUnique({ where: { id: sentBuilt.id } }))?.courseId,
+        sentPre: !!(await tx.sentMessage.findUnique({ where: { id: sentPre.id } })),
+        sentCourse: !!(await tx.sentMessage.findUnique({ where: { id: sentCourse.id } })),
+        sentKept: await tx.sentMessage.count({ where: { inquiryId: { not: null } } }),
         contacts: await tx.courseContact.count({ where: { inquiryId: lead.id } }),
         preContacts: await tx.courseContact.count({ where: { inquiryId: preLead.id } }),
         preLead: !!(await tx.courseInquiry.findUnique({ where: { id: preLead.id } })),
@@ -186,7 +198,7 @@ async function main() {
       const op = await tx.courseOperator.create({ data: { name: 'After wipe', email: `${TAG}-afterwipe@test.local`, password: 'x' } });
       const first = await tx.course.create({ data: { name: 'After wipe', slug: `${TAG}-afterwipe`, operatorId: op.id, address: '1', city: 'T', state: 'CA', zipCode: '90210', holes: 18 }, select: { number: true } });
       const seq = [{ n: BigInt(first.number ?? -1) }];
-      inside = { ok: w.ok, wipedLeft: Number(left[0].n), keptLeft, nextCourse: Number(seq[0].n), refSeqsLeft: Number(refSeqs[0].n), outreach };
+      inside = { ok: w.ok, wipedLeft: Number(left[0].n) - outreach.sentKept, keptLeft, nextCourse: Number(seq[0].n), refSeqsLeft: Number(refSeqs[0].n), outreach };
       throw ROLLBACK;
     }, { timeout: 60_000 });
   } catch (e) { if (e !== ROLLBACK) throw e; }
@@ -201,6 +213,8 @@ async function main() {
   check('…and keeps the lead\'s contacts (KEEP-OUTREACH, #462)', !!o && o.contacts === 2, o);
   check('…and a lead made before outreach takes its contacts with it', !!o && o.preContacts === 0, o);
   check('…and a course check-in call goes with its course', !!o && !o.checkin, o);
+  check('…and keeps the emails sent about a kept inquiry, with no course on them (KEEP-OUTREACH)', !!o && o.sentLead && o.sentBuiltCourse === null, o);
+  check('…and an email about an inquiry made before outreach, or about a course only, goes', !!o && !o.sentPre && !o.sentCourse, o);
   check('…and an inquiry call that also named the course stays, with no course on it', !!o && o.both === null, o);
   check('…and an inquiry built into a wiped course stays, unlinked and archived with a status event', !!o && o.built?.status === 'archived' && o.built?.builtCourseId === null && o.builtEvent === 'live->archived' && o.unlinked >= 1, o);
   check('(rolled back here: the test courses are still there)', (await prisma.course.count({ where: { slug: { startsWith: TAG } } })) === 2);

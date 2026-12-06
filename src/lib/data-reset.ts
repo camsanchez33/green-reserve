@@ -22,10 +22,11 @@ import { PIPELINE_STATUSES } from './lifecycle';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** The launch wipe refuses from this moment: midnight at the end of Dec 1, 2026, Eastern (EST, UTC−5).
- *  Cam 2026-10-30 moved it from Nov 1: "push the deadline back" — Dec 1. Cam 2026-12-01 reopened it for that one
- *  day ("yes no real courses yet reopen it") so the test courses go from the records too, not only their activity. */
-export const WIPE_ALL_UNTIL = new Date('2026-12-02T05:00:00Z');
+/** The launch wipe refuses from this moment: 8 AM Monday Dec 7, 2026, Eastern (EST, UTC−5), before the first
+ *  outreach email. Cam 2026-10-30 moved it from Nov 1: "push the deadline back" — Dec 1. Cam 2026-12-01 reopened it
+ *  for that one day ("yes no real courses yet reopen it"). Cam 2026-12-06 reopened it until Monday 8 AM Eastern for
+ *  the final run-through (no real course yet): wipe once for a clean start, once after to clear the test course. */
+export const WIPE_ALL_UNTIL = new Date('2026-12-07T13:00:00Z');
 /** KEEP-OUTREACH: outreach prep starts Nov 23, 2026 (midnight Eastern). An inquiry made before it is test data. */
 export const OUTREACH_START = new Date('2026-11-23T05:00:00Z');
 /** Typed exactly to confirm the launch wipe. */
@@ -113,7 +114,7 @@ export type WipeResult = { ok: true; cleared: TableCounts; inquiriesUnlinked: nu
  * Runs in its own transaction unless the caller passes one.
  */
 export async function wipeAll(now = new Date(), db?: Prisma.TransactionClient): Promise<WipeResult> {
-  if (!wipeAllOpen(now)) return { ok: false, error: 'The launch wipe closed on Dec 1 — real courses are on the site now. Reset a single test course instead.' };
+  if (!wipeAllOpen(now)) return { ok: false, error: 'The launch wipe closed at 8 AM Eastern on Dec 7 — real courses are on the site now. Reset a single test course instead.' };
   if (!db) return prisma.$transaction(tx => wipeAll(now, tx), { timeout: 120_000, maxWait: 10_000 });
   // First statement: nothing writes a call or an inquiry until the wipe commits or rolls back.
   await db.$executeRawUnsafe(`LOCK TABLE "Call", "CourseInquiry" IN ACCESS EXCLUSIVE MODE`);
@@ -134,11 +135,19 @@ export async function wipeAll(now = new Date(), db?: Prisma.TransactionClient): 
   await db.$executeRawUnsafe(`DROP TABLE IF EXISTS "_wipe_kept_call"`);
   await db.$executeRawUnsafe(`CREATE TEMP TABLE "_wipe_kept_call" ON COMMIT DROP AS SELECT * FROM "Call" WHERE "inquiryId" IS NOT NULL`);
   await db.$executeRawUnsafe(`UPDATE "_wipe_kept_call" SET "courseId" = NULL`);
+  // KEEP-OUTREACH: emails sent about a kept inquiry (reply sent, inquiry notification, pipeline and outreach emails)
+  // are the inquiry's timeline, so they stay with it, with no course or booking on them. SentMessage has no foreign
+  // keys, so only rows whose inquiry still exists are kept (one made before outreach was deleted above).
+  await db.$executeRawUnsafe(`DROP TABLE IF EXISTS "_wipe_kept_sent"`);
+  await db.$executeRawUnsafe(`CREATE TEMP TABLE "_wipe_kept_sent" ON COMMIT DROP AS SELECT * FROM "SentMessage" WHERE "inquiryId" IN (SELECT "id" FROM "CourseInquiry")`);
+  await db.$executeRawUnsafe(`UPDATE "_wipe_kept_sent" SET "courseId" = NULL, "bookingId" = NULL`);
   // BOOKING-REF (Cam 2026-11-12): the course-number counter is wiped with the courses, so the next
   // course is GR1 again.
   await db.$executeRawUnsafe(`TRUNCATE TABLE ${[...WIPED_TABLES, 'Call'].map(t => `"${t}"`).join(', ')} RESTRICT`);
   await db.$executeRawUnsafe(`INSERT INTO "Call" SELECT * FROM "_wipe_kept_call"`);
   await db.$executeRawUnsafe(`DROP TABLE "_wipe_kept_call"`);
+  await db.$executeRawUnsafe(`INSERT INTO "SentMessage" SELECT * FROM "_wipe_kept_sent"`);
+  await db.$executeRawUnsafe(`DROP TABLE "_wipe_kept_sent"`);
   // Each course's booking-number sequence ("bookref_<id>") goes with its course. TRUNCATE fires no
   // delete trigger, so drop them here, in the same transaction.
   await db.$executeRawUnsafe(`DO $$ DECLARE r RECORD; BEGIN
@@ -179,7 +188,7 @@ export async function previewClearTestInquiries(before: Date = OUTREACH_START) {
  * earlier one). Closes with the launch wipe.
  */
 export async function clearTestInquiries(now = new Date(), before: Date = OUTREACH_START): Promise<{ ok: true; cleared: Awaited<ReturnType<typeof previewClearTestInquiries>> } | { ok: false; error: string }> {
-  if (!wipeAllOpen(now)) return { ok: false, error: 'Clearing test inquiries closed on Dec 1 — every inquiry now is a real lead.' };
+  if (!wipeAllOpen(now)) return { ok: false, error: 'Clearing test inquiries closed at 8 AM Eastern on Dec 7 — every inquiry now is a real lead.' };
   if (before.getTime() > OUTREACH_START.getTime()) return { ok: false, error: 'Only inquiries made before outreach starts (Nov 23) can be cleared.' };
   const cleared = await previewClearTestInquiries(before);
   const r = await prisma.courseInquiry.deleteMany({ where: clearableInquiries(before) });

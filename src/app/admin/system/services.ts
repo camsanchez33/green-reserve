@@ -190,7 +190,7 @@ export function tools(o: { isOwner: boolean; orphans: Orphans; versions: Version
 
   const w = o.wipe;
   const total = w ? Object.values(w.wiped).reduce((a, n) => a + n, 0) + (w.testInquiries ?? 0) : 0;
-  const closes = w ? new Date(w.closesAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }) : '';
+  const closes = w ? new Date(w.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' }) : '';
   out.push({ id: 'wipe', g: 'owner', t: 'Before launch: clear test data', does: 'Starts the site clean',
     st: o.wiped !== null ? 'ok' : '',
     state: o.wiped !== null ? `Cleared ${o.wiped.toLocaleString()} records` : !w ? (o.wipeErr ? CANT : 'Loading…') : !w.open ? 'Closed' : `Open until ${closes} · ${total.toLocaleString()} records` });

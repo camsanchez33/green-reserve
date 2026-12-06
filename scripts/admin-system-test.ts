@@ -62,7 +62,7 @@ const orphans = { checked: false, items: [], acknowledged: [], note: '' };
 check('a manager sees only the Data check among the owner tools', tools({ isOwner: false, orphans, versions: null, versionsErr: '', wipe: null, wipeErr: '', wiped: null }).map(t => t.id).join() === 'data');
 const own = tools({ isOwner: true, orphans, versions: null, versionsErr: 'no', wipe: { open: true, closesAt: '2026-12-01T05:00:00Z', confirmWords: 'WIPE TEST DATA', wiped: { Course: 14, Booking: 4798 }, kept: {} }, wipeErr: '', wiped: null });
 check('the owner sees all three tools', own.map(t => t.id).join() === 'data,agree,wipe');
-check('the wipe line says until when and how many', own[2].state === 'Open until Dec 1 · 4,812 records', own[2].state);
+check('the wipe line says until when and how many', own[2].state === 'Open until Dec 1, 12 AM · 4,812 records', own[2].state);
 
 // Every feature of the old System page is still on it, folded into its service.
 const page = page0();

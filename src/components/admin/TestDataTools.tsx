@@ -52,7 +52,7 @@ export function LaunchWipeCard() {
   if (!preview) return <p className="text-[13.5px] text-ink-muted">Counting test data…</p>;
 
   const total = Object.values(preview.wiped).reduce((a, b) => a + b, 0);
-  const closes = new Date(preview.closesAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+  const closes = new Date(preview.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' });
   return (
     <div className="flex flex-col gap-3 text-[14px]">
       <p className="text-ink-soft">
