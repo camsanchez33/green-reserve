@@ -1476,6 +1476,40 @@ async function main() {
     const b = await api('/api/cam/login', { method: 'POST', cookie: `gr_owner_device=${token}`, body });
     check('…with the password step done, the same request reaches the passkey check', b.status === 400 && /passkey/.test(String((b.body as { error?: string })?.error)));
     await prisma.adminUser.update({ where: { id: data.adminOwner.id }, data: { twoFactorCode: null, twoFactorCodeExpiry: null, twoFactorAttempts: 0 } });
+
+    // OWNER-DEVICE-REDIRECT (Cam 2026-12-06): the employee sign-in, asked for by an approved owner device while signed
+    // out, is a real 307 to the owner's door (no form first); every other browser gets the page exactly as before.
+    const page = async (path: string, cookie?: string) => {
+      const res = await fetch(`${BASE_URL}${path}`, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+      await res.text();
+      return { status: res.status, location: res.headers.get('location') };
+    };
+    const dev = `gr_owner_device=${token}`;
+    const to = (r: { location: string | null }) => (r.location ? new URL(r.location, BASE_URL).pathname + new URL(r.location, BASE_URL).search : null);
+    const l1 = await page('/admin/login', dev);
+    check('Approved owner device → /admin/login → 307 /admin/cam', l1.status === 307 && to(l1) === '/admin/cam');
+    const l2 = await page('/admin?source=app', dev);
+    check('Approved owner device → /admin?source=app → 307 /admin/cam?source=app', l2.status === 307 && to(l2) === '/admin/cam?source=app');
+    const l3 = await page('/admin/login?reason=session_ended', dev);
+    check('Approved owner device → /admin/login?reason=… → 307 /admin/cam (nothing else carried)', l3.status === 307 && to(l3) === '/admin/cam');
+    const l4 = await page('/admin/cam?source=app', dev);
+    check('Approved owner device → /admin/cam itself renders (no loop)', l4.status === 200);
+    const l5 = await page('/admin/forgot-password', dev);
+    check('Approved owner device → /admin/forgot-password renders', l5.status === 200);
+    for (const [label, cookie] of [['no cookie', undefined], ['forged device', 'gr_owner_device=isoltest-forged-device']] as const) {
+      const r = await page('/admin/login', cookie);
+      check(`${label} → /admin/login → the employee form (200, no redirect)`, r.status === 200 && !r.location);
+    }
+    await prisma.ownerDevice.update({ where: { tokenHash: sha256(token) }, data: { revokedAt: new Date() } });
+    const l6 = await page('/admin/login', dev);
+    check('Revoked owner device → /admin/login → the employee form', l6.status === 200 && !l6.location);
+    await prisma.ownerDevice.update({ where: { tokenHash: sha256(token) }, data: { revokedAt: null } });
+    await prisma.adminUser.update({ where: { id: data.adminOwner.id }, data: { role: 'manager' } });
+    const l7 = await page('/admin/login', dev);
+    check('Demoted owner’s device → /admin/login → the employee form', l7.status === 200 && !l7.location);
+    await prisma.adminUser.update({ where: { id: data.adminOwner.id }, data: { role: 'owner' } });
+    const l8 = await page('/admin', `${viewerCookie}; ${dev}`);
+    check('Signed-in employee on an approved owner device → /admin is not sent to the owner door', !(l8.status === 307 && to(l8)?.startsWith('/admin/cam')));
   }
 
   console.log('\n── Member cross-course session isolation ─────────────────────────');
