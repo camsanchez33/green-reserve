@@ -13,7 +13,7 @@
 // Stripe is not touched: money already charged stays in Stripe.
 //
 // KEEP-OUTREACH (Cam 2026-11-18, "Keep outreach data"): the outreach pipeline (inquiries and
-// everything hung off them) survives the launch wipe, so a target list entered from Nov 23 is still
+// everything hung off them) survives the launch wipe, so a target list entered from OUTREACH_START is still
 // there on Dec 1. An inquiry whose course is wiped is unlinked and archived, the way deletePair()
 // does for one course. The test inquiries made before then go with clearTestInquiries().
 import type { Prisma } from '@prisma/client';
@@ -27,8 +27,10 @@ type Db = Prisma.TransactionClient | typeof prisma;
  *  for that one day ("yes no real courses yet reopen it"). Cam 2026-12-06 reopened it until Monday 8 AM Eastern for
  *  the final run-through (no real course yet): wipe once for a clean start, once after to clear the test course. */
 export const WIPE_ALL_UNTIL = new Date('2026-12-07T13:00:00Z');
-/** KEEP-OUTREACH: outreach prep starts Nov 23, 2026 (midnight Eastern). An inquiry made before it is test data. */
-export const OUTREACH_START = new Date('2026-11-23T05:00:00Z');
+/** KEEP-OUTREACH: an inquiry made before outreach starts is test data. Was 2026-11-23 (midnight Eastern); Cam 2026-12-06
+ *  moved it to 8 AM Eastern Mon Dec 7, the first outreach email ("i want all the inquiries gone because they are all
+ *  FAKE ... we havent started yet"), the same moment the launch wipe closes. */
+export const OUTREACH_START = new Date('2026-12-07T13:00:00Z');
 /** Typed exactly to confirm the launch wipe. */
 export const WIPE_CONFIRM_WORDS = 'WIPE TEST DATA';
 
@@ -189,7 +191,7 @@ export async function previewClearTestInquiries(before: Date = OUTREACH_START) {
  */
 export async function clearTestInquiries(now = new Date(), before: Date = OUTREACH_START): Promise<{ ok: true; cleared: Awaited<ReturnType<typeof previewClearTestInquiries>> } | { ok: false; error: string }> {
   if (!wipeAllOpen(now)) return { ok: false, error: 'Clearing test inquiries closed at 8 AM Eastern on Dec 7 — every inquiry now is a real lead.' };
-  if (before.getTime() > OUTREACH_START.getTime()) return { ok: false, error: 'Only inquiries made before outreach starts (Nov 23) can be cleared.' };
+  if (before.getTime() > OUTREACH_START.getTime()) return { ok: false, error: 'Only inquiries made before outreach starts (8 AM Mon Dec 7) can be cleared.' };
   const cleared = await previewClearTestInquiries(before);
   const r = await prisma.courseInquiry.deleteMany({ where: clearableInquiries(before) });
   return { ok: true, cleared: { ...cleared, inquiries: r.count } };

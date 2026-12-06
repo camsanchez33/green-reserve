@@ -73,7 +73,7 @@ async function main() {
   const crossing = fks.filter(f => kept.has(unq(f.src)) && wiped.has(unq(f.dst))).map(f => `${unq(f.src)} -> ${unq(f.dst)}`);
   check('no kept table points into a wiped one, except Call -> Course (handled by wipeAll)', crossing.every(x => x === 'Call -> Course'), crossing);
 
-  check('outreach starts at midnight Eastern on Nov 23', OUTREACH_START.toISOString() === '2026-11-23T05:00:00.000Z');
+  check('outreach starts at 8 AM Eastern on Dec 7 (every inquiry before it is test data)', OUTREACH_START.toISOString() === '2026-12-07T13:00:00.000Z');
   // The wipe locks Call and CourseInquiry before anything else, so a call booked mid-wipe can't fall between the
   // copy and the TRUNCATE (final-reviewer reproduced that loss without the lock).
   const lib = readFileSync('src/lib/data-reset.ts', 'utf8');
@@ -89,7 +89,7 @@ async function main() {
     before('requireOwner(session)') && before('stepUpRequired(session)') && before("needReason('inquiries_clear'") && before('CONFIRM_WORDS')
     && /requireOwner\(session\)/.test(iqRoute.slice(0, iqRoute.indexOf('export async function POST'))));
   const sys = readFileSync('src/app/admin/system/page.tsx', 'utf8');
-  check('the wipe card counts the inquiries made before Nov 23 in what it deletes', /w\.testInquiries \?\? 0\)\.toLocaleString/.test(sys) && /reduce\(\(a, n\) => a \+ n, 0\) \+ \(w\.testInquiries \?\? 0\)/.test(sys));
+  check('the wipe card counts the test inquiries in what it deletes', /w\.testInquiries \?\? 0\)\.toLocaleString/.test(sys) && /reduce\(\(a, n\) => a \+ n, 0\) \+ \(w\.testInquiries \?\? 0\)/.test(sys));
   check('the wipe runs in its own transaction when the route calls it', /if \(!db\) return prisma\.\$transaction\(tx => wipeAll\(now, tx\)/.test(body)
     && /await wipeAll\(\)/.test(readFileSync('src/app/api/admin/data-reset/route.ts', 'utf8')));
   check('…and it is audited, and takes no date from the request', /auditAdmin\(session, \{ action: 'inquiries_clear'/.test(post) && !/body\??\.before/.test(post) && /clearTestInquiries\(\)/.test(post));
@@ -137,15 +137,15 @@ async function main() {
 
   // The outreach pipeline the launch wipe keeps: a lead with a touch and a discovery call, an inquiry built into
   // the test course, and the course's own check-in call.
-  // Made during outreach (from Nov 23): kept. Made before it: test data, deleted by the wipe even when built.
-  const during = new Date('2026-11-24T15:00:00Z');
+  // Made during outreach (from 8 AM Dec 7): kept. Made before it: test data, deleted by the wipe even when built.
+  const during = new Date('2026-12-08T15:00:00Z');
   const lead = await seedInquiry('lead', { status: 'lead', createdAt: during });
   await prisma.outreachTouch.create({ data: { inquiryId: lead.id, at: new Date(), channel: 'email', direction: 'out' } });
   const discovery = await prisma.call.create({ data: { kind: 'discovery', inquiryId: lead.id, scheduledAt: new Date('2030-01-01T15:00:00Z') } });
   const built = await seedInquiry('built', { status: 'live', builtCourseId: t.course.id, createdAt: during });
   const preBuilt = await seedInquiry('prebuilt', { status: 'live', builtCourseId: r.course.id, createdAt: new Date('2026-11-10T15:00:00Z') });
   await prisma.outreachTouch.create({ data: { inquiryId: preBuilt.id, at: new Date('2026-11-10T16:00:00Z'), channel: 'call', direction: 'out' } });
-  const preLead = await seedInquiry('prelead', { status: 'lead', createdAt: new Date('2026-11-22T15:00:00Z') });
+  const preLead = await seedInquiry('prelead', { status: 'lead', createdAt: new Date('2026-12-06T15:00:00Z') });
   // Inquiries data (#462): contacts are kept with their lead, and go with a lead made before outreach.
   await prisma.courseContact.createMany({ data: [
     { inquiryId: lead.id, name: 'Kept One', email: `${TAG}-kept1@test.local`, decisionMaker: true },
@@ -234,7 +234,7 @@ async function main() {
   await prisma.courseContact.create({ data: { inquiryId: fresh2.id, name: 'Kept (new)' } });
   const late2 = await clearTestInquiries(new Date(WIPE_ALL_UNTIL.getTime() + 1), cutoff);
   const tooLate = await clearTestInquiries(new Date('2026-11-20T12:00:00Z'), new Date(OUTREACH_START.getTime() + 1));
-  check('the clear can never reach an inquiry made from Nov 23 on', !tooLate.ok);
+  check('the clear can never reach an inquiry made from outreach start on', !tooLate.ok);
   check('clearing test inquiries closes with the launch wipe', !late2.ok && !!(await prisma.courseInquiry.findUnique({ where: { id: oldTest.id } })));
   const pv = await previewClearTestInquiries(cutoff);
   check('the clear preview counts what it deletes and what it keeps', pv.inquiries === 1 && pv.calls === 1 && pv.touches === 1 && pv.contacts === 1 && pv.keptBuilt === 1, pv);
