@@ -22,7 +22,7 @@ const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' :
     ok(`${f.split('/').slice(-2).join('/')} shows the page for either token`, readFileSync(f, 'utf8').includes('verifyViewToken('));
   }
   const client = readFileSync('src/app/courses/[slug]/CourseBookingClient.tsx', 'utf8');
-  ok('the approve / request-changes bar never shows on a look', client.includes('{previewMode && !previewMode.look && !course.is_live && ('));
+  ok('the approve / request-changes bar never shows on a look', client.includes('{previewMode && !previewMode.look && !course.is_live && !course.opens_text && ('));
   const route = readFileSync('src/app/api/admin/course-look/route.ts', 'utf8');
   ok('the look link needs an admin login with Pipeline or Courses', route.includes('resolveAdminSession()') && route.includes("areaGate(session, 'courses')") && route.includes("hasArea(session, 'pipeline')"));
   if (failed) { console.error(`${failed} failed`); process.exit(1); }
