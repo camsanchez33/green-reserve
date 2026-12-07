@@ -9,6 +9,8 @@
 //  4. page_done refuses without real data and stamps with it (rates, cancel, basics, extras); look always stamps and
 //     "Logo added" reads the real logo; rates needs schedule.edit; counter-mode
 //     pages answer 409; cancel is the owner's alone; every stamp is audited.
+//  4b. Steps 4-6 before counter mode (SETUP-COUNTERS-FORMS): counters, pins_just_me / pins_team and the device actions
+//      save answers, stamp their pages, are audited, and change nothing else (no Takes cash, no go-live, no sign-in).
 //  5. extras saves both answers and stamps.
 //  6. ready (We're ready to go live, Cam 2026-12-03: admin approves): a manager gets 403; refusals mapped to the
 //     owner's words; success never sets the course live, stamps readyAt once and tells admin@ once; the frame then
@@ -18,6 +20,8 @@
 // Real database; Resend and Stripe are stubbed. Run: npx tsx scripts/setup-owner-db-test.ts
 import { NextRequest } from 'next/server';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
+import { countersLine, readCountersAnswers } from '../src/lib/setup-counters';
 
 let jar: Record<string, string> = {};
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -259,6 +263,83 @@ async function cleanup() {
   ok('page_done of an unknown page → 400', (await sPost({ action: 'page_done', page: 'everything' })).status === 400);
   await asStaff(starter);
   ok('page_done by staff without settings.edit → 403', (await sPost({ action: 'page_done', page: 'basics' })).status === 403);
+
+  // ---------- 4b. steps 4-6 can be answered before counter mode (SETUP-COUNTERS-FORMS, Cam 2026-12-07) ----------
+  {
+    await asOwner();
+    const row = () => prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } });
+    const step = (j: { progress: { steps: { key: string; state: string }[] } }, k: string) => j.progress.steps.find(x => x.key === k)!.state;
+    const glRow = (j: { progress: { goLive: { key: string; line: string }[] } }, k: string) => j.progress.goLive.find(x => x.key === k)!.line;
+    const v0 = await (await sGet()).json();
+    ok('GET: nothing answered yet: counters null, no devices, steps 4-6 later', v0.counters === null && v0.pinsJustMe === false && Array.isArray(v0.devices) && v0.devices.length === 0 && ['counters', 'pins', 'devices'].every(k => step(v0, k) === 'later'), v0.counters);
+    const takesCashBefore = (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).takesCash;
+
+    // Your counters
+    const c0 = await sPost({ action: 'counters', answers: { runs: 'both', proShopRegisters: 2 } });
+    ok('counters with a question unanswered → 400 in plain words, nothing saved or stamped', c0.status === 400 && typeof (await c0.json()).error === 'string' && (await row()).countersAnswers === null && !(await stamp('counters')));
+    const answers = { runs: 'both', proShopRegisters: 2, snackBarRegisters: 1, payments: 'cash_card', floatCents: 15000, closeOut: 'other', closeOutOther: '  Night drop  box ' };
+    const c1 = await sPost({ action: 'counters', answers });
+    const c1j = await c1.json();
+    const r1 = await row();
+    ok('counters saves the whole answer and stamps countersDoneAt and tabsDoneAt', c1.status === 200 && !!r1.countersDoneAt && !!r1.tabsDoneAt && (r1.countersAnswers as Record<string, unknown>).floatCents === 15000 && (r1.countersAnswers as Record<string, unknown>).closeOutOther === 'Night drop box', r1.countersAnswers);
+    ok('…the view carries it back, Your counters is done, and Go live is not blocked by it', c1j.counters.runs === 'both' && c1j.pages.counters === true && c1j.pages.tabs === true && step(c1j, 'counters') === 'done' && glRow(c1j, 'counters') === 'Can wait');
+    ok('…audited once, in words', (await prisma.courseSettingChange.findMany({ where: { courseId: course.id, field: 'setup.counters' } })).map(x => `${x.before}|${x.after}`).join() === '|Pro shop, 2 registers · Snack bar, 1 register · Cash and card · $150 in each register · Night drop box');
+    const firstStamp = r1.countersDoneAt!.getTime();
+    const c2 = await sPost({ action: 'counters', answers: { runs: 'pro_shop', proShopRegisters: 1, payments: 'card_only', floatCents: 999, closeOut: 'bank' } });
+    const r2 = await row();
+    ok('changing the answer later replaces it, keeps the first stamp, drops what no longer applies', c2.status === 200 && r2.countersDoneAt!.getTime() === firstStamp && countersLine(readCountersAnswers(r2.countersAnswers)) === 'Pro shop, 1 register · Card only' && (r2.countersAnswers as Record<string, unknown>).floatCents === null && (r2.countersAnswers as Record<string, unknown>).closeOut === null, r2.countersAnswers);
+    ok('…saving the same answer again writes no second change row', (await sPost({ action: 'counters', answers: r2.countersAnswers })).status === 200 && (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'setup.counters' } })) === 2);
+    ok('…and "card only" here never flips the course\'s Takes cash switch', (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).takesCash === takesCashBefore);
+    await asStaff(manager);
+    ok('a manager (settings.edit) may answer Your counters', (await sPost({ action: 'counters', answers: { runs: 'neither' } })).status === 200 && ((await row()).countersAnswers as Record<string, unknown>).runs === 'neither');
+    await asStaff(starter);
+    ok('staff without settings.edit → 403', (await sPost({ action: 'counters', answers: { runs: 'neither' } })).status === 403 && (await sPost({ action: 'device_add', name: 'x', type: 'phone' })).status === 403 && (await sPost({ action: 'pins_just_me' })).status === 403);
+
+    // Managers and counter PINs. Park this course's staff so "nobody on the team" is real, then bring them back.
+    await asStaff(manager);
+    ok('pins_just_me and pins_team by a manager → 403 (who works here is the owner\'s)', (await sPost({ action: 'pins_just_me' })).status === 403 && (await sPost({ action: 'pins_team' })).status === 403 && !(await stamp('pins')));
+    await asOwner();
+    const parked = new Date();
+    await prisma.courseStaff.updateMany({ where: { courseId: course.id, removedAt: null }, data: { removedAt: parked } });
+    const p0 = await sPost({ action: 'pins_team' });
+    ok('pins_team with nobody on the team → 409, not stamped', p0.status === 409 && (await p0.json()).error === 'Add someone first, or choose Just me for now.' && !(await stamp('pins')));
+    const p1 = await sPost({ action: 'pins_just_me' });
+    const p1j = await p1.json();
+    ok('pins_just_me records the choice and stamps pinsDoneAt', p1.status === 200 && p1j.pinsJustMe === true && p1j.pages.pins === true && step(p1j, 'pins') === 'done' && (await row()).pinsJustMe === true);
+    ok('…with Your counters and PINs both answered, "Counters and PINs set" reads Ready', glRow(p1j, 'counters') === 'Ready');
+    await prisma.courseStaff.updateMany({ where: { courseId: course.id, removedAt: parked }, data: { removedAt: null } });
+    const p2 = await sPost({ action: 'pins_team' });
+    ok('pins_team once someone is on the team: the page stays done and Just me is off', p2.status === 200 && (await p2.json()).pinsJustMe === false && (await row()).pinsJustMe === false && !!(await stamp('pins')));
+    ok('…audited', (await prisma.courseSettingChange.findMany({ where: { courseId: course.id, field: 'setup.pinsJustMe' }, orderBy: { createdAt: 'asc' } })).map(x => `${x.before}>${x.after}`).join() === '>true,true>false');
+    ok('no PIN, hash or sign-in event came of any of it', (await prisma.securityEvent.count({ where: { userAgent: 'test-browser', createdAt: { gte: parked } } })) === 0);
+
+    // Set up your devices
+    ok('device_add needs a name and a kind → 400', (await sPost({ action: 'device_add', name: ' ', type: 'computer' })).status === 400 && (await sPost({ action: 'device_add', name: 'Till', type: 'fridge' })).status === 400);
+    const d1 = await (await sPost({ action: 'device_add', name: '  Front   desk ', type: 'computer' })).json();
+    const d2 = await (await sPost({ action: 'device_add', name: 'My phone', type: 'phone' })).json();
+    ok('device_add lists them, not installed, and the page is not done yet', d2.devices.length === 2 && d1.devices[0].name === 'Front desk' && d2.devices.every((d: { installedAt: string | null }) => d.installedAt === null) && d2.pages.devices === false && step(d2, 'devices') === 'later');
+    const [desk, phone] = d2.devices as { id: string }[];
+    await asStaff(manager);
+    const d3 = await (await sPost({ action: 'device_installed', id: phone.id, installed: true })).json();
+    ok('Done on this device (a manager, on the phone): the page is done, but it is not the owner\'s own phone', d3.pages.devices === true && step(d3, 'devices') === 'done' && glRow(d3, 'devices') === 'Ready' && d3.devices[1].installedByOwner === false && glRow(d3, 'ownerApp') === 'Can wait');
+    await asOwner();
+    await sPost({ action: 'device_installed', id: phone.id, installed: false });
+    ok('undo with no other device installed: not done again', !(await stamp('devices')) && (await (await sGet()).json()).pages.devices === false);
+    const d4 = await (await sPost({ action: 'device_installed', id: phone.id, installed: true })).json();
+    ok('Done on this device by the owner on a phone: "Your own phone has the app" is Ready', d4.devices[1].installedByOwner === true && glRow(d4, 'ownerApp') === 'Ready' && d4.pages.devices === true);
+    const d5 = await (await sPost({ action: 'device_installed', id: desk.id, installed: true })).json();
+    const d6 = await (await sPost({ action: 'device_remove', id: phone.id })).json();
+    ok('removing one device keeps the page done while another is installed', d5.devices.filter((d: { installedAt: string | null }) => d.installedAt).length === 2 && d6.devices.length === 1 && d6.pages.devices === true && glRow(d6, 'ownerApp') === 'Can wait');
+    const gone = await sPost({ action: 'device_installed', id: phone.id, installed: true });
+    ok('a device no longer on the list → 409; a missing id → 400', gone.status === 409 && (await sPost({ action: 'device_remove' })).status === 400 && (await sPost({ action: 'device_installed', id: desk.id })).status === 400);
+    await prisma.courseSetup.update({ where: { courseId: course.id }, data: { devicesList: Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, name: `Device ${i}`, type: 'tablet', installedAt: null, installedByOwner: false })) } });
+    ok('at most 20 devices → 409', (await sPost({ action: 'device_add', name: 'One more', type: 'tablet' })).status === 409);
+    ok('…device changes are audited', (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'setup.devices' } })) >= 6);
+    const liveNow = (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active;
+    ok('none of it set the course live or pressed ready', liveNow === false && (await row()).readyAt === null);
+    // Back to a clean slate for the sections below.
+    await prisma.courseSetup.update({ where: { courseId: course.id }, data: { countersAnswers: Prisma.DbNull, pinsJustMe: null, devicesList: Prisma.DbNull, countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null } });
+  }
 
   // ---------- 5. extras ----------
   await asStaff(manager);

@@ -1,7 +1,7 @@
 'use client';
 // Onboarding v2, PR 4: the setup frame's one-fact pages, as the approved mockup draws them.
 //   Get paid: the Connect with Stripe button (from=setup, so Stripe returns to this page), the owner's alone.
-//   Your counters, Managers and counter PINs, Set up your devices: Can wait until counter mode is built; no forms.
+//   Your counters, Managers and counter PINs, Set up your devices: their own forms, in ./CounterPages.
 //   Go live: the checklist from the setup API (Ready / Blocking / Can wait, a Fix link to the row's page).
 import { useState, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
@@ -56,26 +56,6 @@ export function PaidPage({ connected, owner, stripeParam }: { connected: boolean
         </div>
       )}
     </Box>
-  );
-}
-
-/** What each counter-mode page will ask, in the mockup's words; counter mode isn't built, so each Can wait. */
-const LATER: Partial<Record<FramePageId, string[]>> = {
-  counters: ['Do you have a pro shop, a snack bar, or both?', 'Do you take cash and card, or card only?', 'How much cash do you leave in each register overnight?', 'How do you take the rest out at close?'],
-  tabs: ['What each counter shows'],
-  pins: ['Owners and managers', 'Manager and owner PINs', 'Counter PINs'],
-  devices: ['Each counter’s device', 'Managers and owners'],
-};
-
-export function LaterPage({ page }: { page: FramePageId }) {
-  return (
-    <Card className="max-w-[720px] py-1.5">
-      {(LATER[page] ?? []).map((q, i) => (
-        <div key={q} className={'grid grid-cols-[minmax(0,1fr)_auto] gap-4 items-center px-3.5 py-[11px] text-[13.5px] ' + (i ? 'border-t border-line' : '')}>
-          <span className="font-medium text-ink-soft">{q}</span><StateWord tone="neutral">Can wait</StateWord>
-        </div>
-      ))}
-    </Card>
   );
 }
 

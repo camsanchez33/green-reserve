@@ -4,6 +4,7 @@
 // a step that is one fact (Agreements, Get paid, Go live) is one page of its own. The page ids are the API's own
 // (FIX_PAGE in lib/setup-owner, the stripe return's ?step=paid), so a Fix link or Stripe's return lands on its page.
 import { SETUP_V2_STEPS, type PageKey, type StepKey } from '@/lib/setup-steps';
+import type { CountersAnswers, SetupDevice } from '@/lib/setup-counters';
 
 export type FramePageId = PageKey | 'agreements' | 'paid' | 'live';
 export type FramePage = { id: FramePageId; label: string; step: StepKey; stepIndex: number };
@@ -43,6 +44,10 @@ export type FrameView = {
   pages: Partial<Record<PageKey, boolean>>;
   hasMemberships: boolean | null;
   runsEvents: boolean | null;
+  /** Steps 4-6 as answered (SETUP-COUNTERS-FORMS, lib/setup-counters): null / false / [] until they are. */
+  counters: CountersAnswers | null;
+  pinsJustMe: boolean;
+  devices: SetupDevice[];
   fix: Record<string, string>;
   canPressGoLive: boolean;
   /** The owner pressed We're ready to go live and admin has not set the course live yet. */
@@ -68,7 +73,8 @@ export function startPage(v: FrameView, asked: string | null): FramePageId {
 }
 
 /** What Continue sends for a page: step 2's first four pages stamp page_done; the switches page sends its answers
- *  (the server stamps it); every other page saves through its own component, or is a fact the server reads. */
+ *  (the server stamps it); every other page saves through its own component (steps 4-6 save each answer as it is
+ *  given, and Continue always moves on: they are optional until counter mode), or is a fact the server reads. */
 export function continueAction(id: FramePageId): 'page_done' | 'extras' | null {
   if (id === 'extras') return 'extras';
   return isCoursePage(id) ? 'page_done' : null;

@@ -8,7 +8,7 @@ export const LINK_DAYS = 7;
 
 export const T = {
   missing: 'This course has no setup to show here. It may not exist, it may be in the old setup, or your login can’t open it.',
-  stepsFoot: (live: boolean) => `${live ? 'Every check passed when it went live.' : 'Set live needs every Blocking check under step 7 to be ready.'} Counters, PINs and devices come with counter mode and can wait.`,
+  stepsFoot: (live: boolean) => `${live ? 'Every check passed when it went live.' : 'Set live needs every Blocking check under step 7 to be ready.'} The owner can answer Counters, PINs and devices now; they are set up with counter mode and don’t block Set live.`,
   // Who's setting it up
   usedNote: (first: string, on: string) => `${first} set a password on ${on} and signs in at greenreserve.app now. No link needed.`,
   linkNeedsManager: 'Sending or turning off a link needs a manager login.',
