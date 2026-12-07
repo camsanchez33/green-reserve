@@ -124,6 +124,18 @@ ok('v4: an approved Stripe name under GitHub is refused', !v4with('github', 'str
 ok('v4: an approved name with no connector is refused', !isReadToolName('stripe_api_read') && !isReadToolName('issue_read', ''));
 ok('v4: approved names match their connector in any case or wording', isReadToolName('issue_read', 'GitHub') && isReadToolName('stripe_api_read', 'stripe-mcp') && isReadToolName('notion-get-suggested-edit', 'Notion'));
 
+// Re-review (2026-12-07): a connector prefix doesn't hide a denied name; any log reader is refused; the connector tie is
+// on whole words of the server name.
+for (const n of ['github_get_job_logs', 'mcp_get_job_logs', 'gh_get_job_logs', 'github-getJobLogs', 'github_mcp_get_job_logs', 'stripe_stripe_api_write', 'resend-list-api-keys', 'get_workflow_job_logs', 'get_workflow_run_logs', 'list_logs', 'getLogs']) { const r = v4with('github', n); ok(`v4: refused (prefixed denied name or a log reader): ${n}`, !r.ok, r); }
+ok('v4: none of Cam\'s turned-on names carries a denied fragment (logs included)', Object.values(V4_ON).flat().every(n => !/logs/.test(n.toLowerCase().replace(/[^a-z0-9]+/g, ''))));
+ok('v4: the connector tie is on whole words (notgithub, githubx, stripey fail)', !isReadToolName('issue_read', 'notgithub') && !isReadToolName('issue_read', 'githubx') && !isReadToolName('stripe_api_read', 'stripey') && v4with('github', 'issue_read').ok);
+{
+  const a = clone(V4) as typeof V4; a.tools.find(x => x.mcp_server_name === 'github')!.mcp_server_name = 'notgithub';
+  ok('v4: Cam\'s GitHub tools under a toolset named notgithub = refused', !checkReadOnly(a).ok);
+  const b = clone(V4) as typeof V4; b.tools.find(x => x.mcp_server_name === 'github')!.mcp_server_name = 'GitHub-MCP';
+  ok('v4: the same tools under GitHub-MCP pass', checkReadOnly(b).ok, checkReadOnly(b));
+}
+
 // ── Config ──
 const KEYED = { ANTHROPIC_API_KEY: 'k' };
 ok('config: missing IDs = not set up, no crash', !supportAgentConfig({ ...KEYED }).ok);

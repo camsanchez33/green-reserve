@@ -49,9 +49,9 @@ export const APPROVED_READ_TOOLS = [
 ] as const;
 
 /**
- * The connector each approved name belongs to: the toolset's mcp_server_name must contain this word (any case). The
- * exact server names in Cam's Console aren't recorded here, so it is a contains match ("github", "GitHub MCP"…); the
- * same name under any other connector is refused.
+ * The connector each approved name belongs to: one whole word of the toolset's mcp_server_name (lowercased, split on
+ * anything that isn't a letter) must be this. The exact server names in Cam's Console aren't recorded here, so
+ * "github", "GitHub" and "github-mcp" pass while "notgithub" does not; the same name under any other connector is refused.
  */
 export const APPROVED_TOOL_SERVER: Record<(typeof APPROVED_READ_TOOLS)[number], string> = {
   issue_read: 'github', pull_request_read: 'github', actions_get: 'github', actions_list: 'github', projects_get: 'github',
@@ -68,8 +68,11 @@ export const DENIED_TOOLS = [
   'get_secret_scanning_alert', 'list_secret_scanning_alerts', 'get_job_logs', 'list-api-keys', 'list-oauth-grants', 'get-webhook', 'stripe_api_write',
 ] as const;
 
-/** Refused anywhere in a name (matched with separators removed, so api-key, api_key and apiKey all hit `apikey`). */
-export const DENIED_WORDS = ['secret', 'apikey', 'token', 'oauth', 'credential', 'webhook'] as const;
+/**
+ * Refused anywhere in a name (matched with separators removed, so api-key, api_key and apiKey all hit `apikey`). `logs`
+ * (Build, 2026-12-07): log readers can return secrets a job printed.
+ */
+export const DENIED_WORDS = ['secret', 'apikey', 'token', 'oauth', 'credential', 'webhook', 'logs'] as const;
 
 /** Connector names that may come before the verb (besides the toolset's own mcp_server_name). */
 const CONNECTOR_WORDS = new Set(['stripe', 'resend', 'twilio', 'notion', 'github', 'gh', 'slack', 'cal', 'calcom', 'mcp']);
@@ -86,14 +89,15 @@ export function toolWords(name: string): string[] {
 const APPROVED = new Set<string>(APPROVED_READ_TOOLS);
 const APPROVED_WORDS = APPROVED_READ_TOOLS.map(n => toolWords(n));
 const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '');
-/** Each denied name squashed, less a trailing "s": get_job_log, getJobLogs, get.job.logs and get-job-logs-v2 all start with it. */
+/** Each denied name squashed, less a trailing "s": refused anywhere in a squashed name, so get_job_log, getJobLogs,
+ * get-job-logs-v2 and github_mcp_get_job_logs (a connector prefix) all hit it. */
 const DENIED_STEMS = DENIED_TOOLS.map(n => squash(n).replace(/s$/, ''));
 
 /** True when a name is denied outright, whatever its verb or spelling. */
 export function isDeniedToolName(name: string): boolean {
   if (typeof name !== 'string' || !TOOL_NAME_CHARS.test(name)) return true;
   const squashed = squash(name);
-  return DENIED_STEMS.some(d => squashed.startsWith(d)) || DENIED_WORDS.some(w => squashed.includes(w));
+  return DENIED_STEMS.some(d => squashed.includes(d)) || DENIED_WORDS.some(w => squashed.includes(w));
 }
 
 /** A leading word that only names a connector, its API or a version (skipped before the verb). */
@@ -109,7 +113,7 @@ export function isReadToolName(name: string, server = ''): boolean {
   if (isDeniedToolName(name)) return false;
   if (APPROVED.has(name)) {
     const home = APPROVED_TOOL_SERVER[name as keyof typeof APPROVED_TOOL_SERVER];
-    if (typeof server === 'string' && server.toLowerCase().includes(home)) return true;
+    if (typeof server === 'string' && server.toLowerCase().split(/[^a-z]+/).includes(home)) return true;
     // Under another connector it is not the tool Cam approved; the check below refuses it.
   }
   const words = toolWords(name);
