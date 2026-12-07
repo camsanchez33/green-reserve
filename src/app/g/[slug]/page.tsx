@@ -12,6 +12,7 @@ import { loadPublicTeeTimes } from '@/lib/public-tee-times';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { Card } from '@/components/ui/Card';
+import { bookingOpenedClause } from '@/lib/booking-open';
 
 const SHOWN = 12;
 const DAYS = 7;
@@ -24,7 +25,7 @@ async function loadGroup(slug: string) {
       name: true, slug: true, description: true,
       courses: {
         // Members-only clubs have no public times to list.
-        where: { active: true, liveStatus: 'live', archivedAt: null, type: { notIn: ['private', 'member'] } },
+        where: { active: true, AND: [bookingOpenedClause()], liveStatus: 'live', archivedAt: null, type: { notIn: ['private', 'member'] } },
         orderBy: { name: 'asc' },
         select: { id: true, name: true, slug: true, city: true, state: true, timezone: true },
       },

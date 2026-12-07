@@ -6,7 +6,7 @@
 //  • How much (Cam: "Up to the course's share"): the round's card charge less
 //    GreenReserve's part of it (the booking fee and shop fee — roundApplicationFeeCents),
 //    less what was already refunded. GreenReserve's fee is never reversed here
-//    (refund_application_fee: false); it follows its own rules (refunded when the
+//    (the refund never asks for it back); it follows its own rules (refunded when the
 //    course calls the round off). A refund that reaches the course's whole share
 //    marks the round refunded.
 //  • A reason is required; the golfer is emailed it. Every refund is a PaymentEvent
@@ -16,7 +16,7 @@
 //    as on any late cancel).
 import Stripe from 'stripe';
 import { prisma } from './prisma';
-import { stripe } from './stripe';
+import { refundOnConnectedAccount } from './stripe';
 import { sendRefundEmail } from './email';
 import { roundChargedTotal, roundApplicationFeeCents } from './shop';
 import { recordMove, chargeWhat } from './money-ledger';
@@ -71,20 +71,21 @@ export async function refundRound(courseId: string, bookingId: string, opts: { a
 
   let refund: Stripe.Refund;
   try {
-    refund = await stripe.refunds.create(
-      { payment_intent: b.roundPaymentIntentId, amount: amountCents, refund_application_fee: false, metadata: { bookingId, reason: reason.slice(0, 480), by: `operator:${opts.actorName}` } },
+    refund = await refundOnConnectedAccount({
+      paymentIntentId: b.roundPaymentIntentId, connectedAccountId: b.course.stripeAccountId, amountCents, platformFee: 'keep',
+      metadata: { bookingId, reason: reason.slice(0, 480), by: `operator:${opts.actorName}` },
       // Keyed on what was refunded before, not the amount: two refunds started at once from the same
       // state share a key, so Stripe refunds once (a different amount gets its "same key, different
       // request" refusal) — never two that together pass the course's share.
-      { stripeAccount: b.course.stripeAccountId, idempotencyKey: `staff-refund-${bookingId}-${already}` },
-    );
+      idempotencyKey: `staff-refund-${bookingId}-${already}`,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await prisma.paymentEvent.create({ data: { bookingId, kind: 'refund_failed', amountCents, actor: 'operator', actorName: opts.actorName, detail: `${reason} — Stripe: ${message}` } }).catch(() => {});
     return fail(502, `Stripe refused the refund: ${message}`);
   }
   const full = amountCents >= left;
-  // LEDGER-1: the course's share back; GreenReserve keeps its fee (refund_application_fee: false).
+  // LEDGER-1: the course's share back; GreenReserve keeps its fee (platformFee 'keep': no refund_application_fee).
   await recordMove({ courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: 'staff', note: reason });
   // Two taps at once send the same idempotency key, so Stripe returns one refund twice: record it once.
   const seen = await prisma.paymentEvent.findFirst({ where: { bookingId, kind: 'refund', stripeId: refund.id }, select: { id: true, actor: true } });
@@ -120,10 +121,11 @@ export async function waiveLateFee(courseId: string, bookingId: string, opts: { 
   if (!claimed.count) return fail(409, 'That fee was just given back.');
   let refund: Stripe.Refund;
   try {
-    refund = await stripe.refunds.create(
-      { payment_intent: b.cancellationFeeChargeId, metadata: { bookingId, reason: reason.slice(0, 480), by: `operator:${opts.actorName}`, kind: 'late_fee_waived' } },
-      { stripeAccount: b.course.stripeAccountId, idempotencyKey: `staff-waive-${bookingId}` },
-    );
+    refund = await refundOnConnectedAccount({
+      paymentIntentId: b.cancellationFeeChargeId, connectedAccountId: b.course.stripeAccountId, platformFee: 'keep',
+      metadata: { bookingId, reason: reason.slice(0, 480), by: `operator:${opts.actorName}`, kind: 'late_fee_waived' },
+      idempotencyKey: `staff-waive-${bookingId}`,
+    });
   } catch (err) {
     await prisma.booking.update({ where: { id: bookingId }, data: { paymentStatus: 'cancellation_fee_charged', cancellationFeeApplies: b.cancellationFeeApplies } });
     return fail(502, `Stripe refused the refund: ${err instanceof Error ? err.message : String(err)}`);

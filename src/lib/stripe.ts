@@ -1,6 +1,7 @@
 // @brain money-movement
 // Every charge, refund and SetupIntent GreenReserve makes goes through here.
 import Stripe from 'stripe';
+import { feeBackCents } from './money-ledger';
 
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn('STRIPE_SECRET_KEY not set — payments will not work');
@@ -118,22 +119,62 @@ export async function chargeOneIntent(opts: {
   }
 }
 
-/** Refunds a charge that was created via chargeOnConnectedAccount — must be issued against the same connected account, not the platform account. */
+/** What Stripe holds on a PaymentIntent's charge: what it took, GreenReserve's application fee on it, and what has gone back. */
+export type ChargeFacts = { chargedCents: number; appFeeCents: number; refundedCents: number };
+
+/** Reads a charge's own figures from Stripe, on the account that made it. Throws when the intent never charged. */
+export async function chargeFacts(paymentIntentId: string, connectedAccountId: string): Promise<ChargeFacts> {
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] }, { stripeAccount: connectedAccountId });
+  const charge = pi.latest_charge && typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
+  // A definite no, as Stripe's own refusal of such a refund would be (callers tell a refusal from a lost reply by the error's class).
+  if (!charge) throw new Stripe.errors.StripeInvalidRequestError({ message: 'This payment has no charge on it to refund.', type: 'invalid_request_error' } as never);
+  return { chargedCents: charge.amount, appFeeCents: Math.max(0, charge.application_fee_amount ?? 0), refundedCents: charge.amount_refunded ?? 0 };
+}
+
+/** A refund, with GreenReserve's share of it that Stripe gave back (0 when the charge carried no application fee, or the fee is kept). */
+export type ConnectedRefund = Stripe.Refund & { platformFeeBackCents: number };
+
+/**
+ * THE refund of a charge on a course's account (every refund path goes through here; must be issued
+ * against the same connected account, not the platform account).
+ *
+ * `refund_application_fee` is decided from the charge itself, never assumed: Stripe REFUSES a refund
+ * that asks for the application fee back on a charge that has none ("has no application fee to refund")
+ * — it is not a no-op. Holds, late fees and rounds on a no-fee course carry none, so every one of those
+ * refunds failed while the flag was sent always (2026-12-07). The flag goes only when the charge's
+ * application_fee_amount is above 0; Stripe then gives the fee back pro rata, and platformFeeBackCents
+ * is that share (money-ledger's feeBackCents), so the ledger records what Stripe actually did.
+ *
+ * platformFee 'keep' (a course's own refund of a round; the fee follows its own rules): the flag is
+ * never sent, which is Stripe's default, and nothing is read first.
+ */
 export async function refundOnConnectedAccount(opts: {
   paymentIntentId: string;
   connectedAccountId: string;
   amountCents?: number; // omit to refund in full
   /** AUDIT-1: a stable key per (booking, charge, purpose) so a retry or a double tap never refunds twice — a PARTIAL refund would otherwise succeed again. */
   idempotencyKey?: string;
-}) {
-  // Review (security, HIGH): every refund of a round charge must give back
-  // GreenReserve's application fee pro rata — the refund primitive
-  // (refund-booking.ts) already did, this path (cancellations) did not, so
-  // the course was paying our $1.50/player on rounds it had refunded. The
-  // cancellation-fee charge this also refunds carried no application fee, so
-  // the flag is a no-op there.
-  return stripe.refunds.create(
-    { payment_intent: opts.paymentIntentId, amount: opts.amountCents, refund_application_fee: true },
-    { stripeAccount: opts.connectedAccountId, ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) }
+  metadata?: Record<string, string>;
+  /** 'back' (default): GreenReserve's fee goes back pro rata when the charge has one. 'keep': it stays. */
+  platformFee?: 'back' | 'keep';
+  /**
+   * Paths that used to send the flag always: a request under their key for a charge with no fee was
+   * always refused by Stripe, and Stripe refuses a key reused with different params for 24 hours. So
+   * the flag-less request goes under `<key>-nofee` — a refund owed from before the fix goes through at
+   * once, and it can never be a second refund (no request under the bare key ever succeeded on such a
+   * charge). A path that never sent the flag on a no-fee charge keeps its key as it is ('same').
+   */
+  noFeeKey?: 'suffix' | 'same';
+  /** The charge's figures, when the caller already read them (saves the lookup). */
+  facts?: ChargeFacts;
+}): Promise<ConnectedRefund> {
+  const keep = opts.platformFee === 'keep';
+  const facts = keep ? null : opts.facts ?? await chargeFacts(opts.paymentIntentId, opts.connectedAccountId);
+  const feeBack = !!facts && facts.appFeeCents > 0;
+  const key = !opts.idempotencyKey ? undefined : keep || feeBack || opts.noFeeKey === 'same' ? opts.idempotencyKey : `${opts.idempotencyKey}-nofee`;
+  const refund = await stripe.refunds.create(
+    { payment_intent: opts.paymentIntentId, amount: opts.amountCents, ...(feeBack ? { refund_application_fee: true } : {}), ...(opts.metadata ? { metadata: opts.metadata } : {}) },
+    { stripeAccount: opts.connectedAccountId, ...(key ? { idempotencyKey: key } : {}) }
   );
+  return Object.assign(refund, { platformFeeBackCents: feeBack && facts ? feeBackCents(refund.amount, facts.chargedCents, facts.appFeeCents) : 0 });
 }

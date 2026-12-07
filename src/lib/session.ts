@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { ALL_KEYS, deniedMessage, type PermissionKey } from './staff-permissions';
 import { resolveMemberPermissions } from './team-access';
+import { loginActor } from './actor';
 
 export const ACTIVE_COURSE_COOKIE = 'gr_active_course';
 
@@ -22,6 +23,12 @@ export interface ResolvedSession {
   isStaff: boolean;
   /** SP-A: what this login may do. Owners have every key. */
   permissions: PermissionKey[];
+  /** COUNTER-MODE: who is acting (lib/actor). The row id of the person signed in. */
+  actorId: string;
+  /** Their name on that row ('' when none). */
+  actorName: string;
+  /** What the text columns store (soldBy, closedBy …): the sign-in email for an owner or staff login. */
+  actorLabel: string;
 }
 
 /** SP-A: true when the login holds the permission (owners always do). */
@@ -105,10 +112,10 @@ export async function liveOperatorSession(): Promise<DashboardSession | null> {
  */
 export async function staffAuthRow(staffId: string) {
   const rows = await prisma.$queryRaw<{
-    active: boolean; removedAt: Date | null; sessionVersion: number; courseId: string; permissions: string[]; permissionsSetAt: Date | null;
+    active: boolean; removedAt: Date | null; sessionVersion: number; courseId: string; name: string; permissions: string[]; permissionsSetAt: Date | null;
     lastActiveAt: Date | null; roleId: string | null; grantKeys: string[]; revokeKeys: string[];
     roleRowId: string | null; roleCourseId: string | null; rolePermissions: string[] | null; staffLastSeenAt: Date | null;
-  }[]>`SELECT s."active", s."removedAt", s."sessionVersion", s."courseId", s."permissions", s."permissionsSetAt", s."lastActiveAt",
+  }[]>`SELECT s."active", s."removedAt", s."sessionVersion", s."courseId", s."name", s."permissions", s."permissionsSetAt", s."lastActiveAt",
       s."roleId", s."grantKeys", s."revokeKeys", r."id" AS "roleRowId", r."courseId" AS "roleCourseId", r."permissions" AS "rolePermissions",
       c."staffLastSeenAt"
     FROM "CourseStaff" s
@@ -128,8 +135,8 @@ export async function staffAuthRow(staffId: string) {
  * "staff seen" time, in ONE query. `course` is empty for an operator with none. Pinned like staffAuthRow.
  */
 export async function operatorAuthRow(operatorId: string) {
-  const rows = await prisma.$queryRaw<{ sessionVersion: number; id: string | null; staffLastSeenAt: Date | null }[]>`
-    SELECT o."sessionVersion", c."id", c."staffLastSeenAt"
+  const rows = await prisma.$queryRaw<{ sessionVersion: number; name: string; id: string | null; staffLastSeenAt: Date | null }[]>`
+    SELECT o."sessionVersion", o."name", c."id", c."staffLastSeenAt"
     FROM "CourseOperator" o
     LEFT JOIN "Course" c ON c."operatorId" = o."id"
     WHERE o."id" = ${operatorId}
@@ -137,6 +144,7 @@ export async function operatorAuthRow(operatorId: string) {
   if (!rows.length) return null;
   return {
     sessionVersion: rows[0].sessionVersion,
+    name: rows[0].name,
     course: rows.filter((r): r is typeof r & { id: string } => r.id !== null).map(r => ({ id: r.id, staffLastSeenAt: r.staffLastSeenAt })),
   };
 }
@@ -176,6 +184,7 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
       staffId: session.staffId,
       isStaff: true,
       permissions: resolveMemberPermissions(row),
+      ...loginActor(session.staffId, session.email, row.name),
     };
   }
 
@@ -203,5 +212,6 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
     staffId: null,
     isStaff: false,
     permissions: [...ALL_KEYS],
+    ...loginActor(session.operatorId, session.email, operator.name),
   };
 }

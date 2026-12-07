@@ -3,7 +3,9 @@
 // These already have their own fully-branded header — the global Nav must
 // return null entirely here, the same as it does on /admin and /dashboard.
 export function isCourseWorld(pathname: string): boolean {
-  return /^\/courses\/[^/]+/.test(pathname); // course detail (not /courses index)
+  // Course detail (not /courses index), and the owner/admin preview of it (/preview/<id>), which must look
+  // exactly like the live booking page: no GreenReserve nav or footer (Cam 2026-12-07).
+  return /^\/courses\/[^/]+/.test(pathname) || /^\/preview\/[^/]+/.test(pathname);
 }
 
 // Booking mode: other pages a golfer reaches via a course's own website

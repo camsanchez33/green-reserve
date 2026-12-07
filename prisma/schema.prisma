@@ -148,6 +148,17 @@ model Course {
   hasTournaments             Boolean               @default(false)
   stripeAccountId            String                @default("")
   stripeAccountActive        Boolean               @default(false)
+  /// STATEMENT-NAME (Cam 2026-12-07): the name golfers see on their card statement for this course's charges, as it
+  /// stands on the course's Stripe account (settings.payments.statement_descriptor; "" = none known yet).
+  statementDescriptor        String                @default("")
+  /// The short name card charges carry before "* TEE TIME" (settings.card_payments.statement_descriptor_prefix).
+  /// A charge sends its suffix only when this is set (lib/statement-suffix).
+  statementPrefix            String                @default("")
+  /// Who set it: '' (none yet) | 'auto' (GreenReserve, from the course name; follows a rename) | 'owner' (the owner
+  /// typed it on Get paid, or changed it at Stripe; never overwritten).
+  statementSetBy             String                @default("")
+  /// Why GreenReserve could not set a name (Stripe's reason, or no usable letters in the course name). "" = none.
+  statementError             String                @default("")
   /// POS-3 R3: the Stripe Terminal location on the course's account that its card readers belong to ("" = none yet).
   terminalLocationId         String                @default("")
   /// READER-1 (Cam 2026-12-07): when Stripe last reported one of the course's registered card readers online
@@ -244,6 +255,9 @@ model Course {
   firstWentLiveAt            DateTime?
   offlineAt                  DateTime?
   welcomeEmailSentAt         DateTime?
+  /// OPENS-LATER (Cam 2026-12-07): when a course set live opens its booking page to golfers. Null: open as soon as it is
+  /// active (every course before this). Read only through isPubliclyBookable() (src/lib/booking-open.ts).
+  bookingOpensAt             DateTime?
   adminNotes                 String                @default("")
   archivedAt                 DateTime?
   archivedBy                 String?
@@ -2921,6 +2935,18 @@ model SetupLink {
   expiresAt  DateTime
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
+
+  /// SETUP-LINK-CODE (Cam 2026-12-07): the emailed 6-digit code this link needs before a password can be set
+  /// (lib/setup-link-code). codeHash is an HMAC under the server secret, bound to this link's id, never the code;
+  /// one live code per link (a new one replaces it), cleared when it is used or runs out of tries.
+  codeHash       String?
+  codeExpiresAt  DateTime?
+  codeAttempts   Int       @default(0)
+  codeSentAt     DateTime?
+  /// When a right code was typed, and the SHA-256 of the proof left in that browser's cookie. Set-password needs
+  /// both: a recent codeVerifiedAt and the cookie whose hash this is.
+  codeVerifiedAt DateTime?
+  codeProofHash  String?
 
   @@index([courseId])
 }

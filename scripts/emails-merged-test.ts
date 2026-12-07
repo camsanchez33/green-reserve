@@ -26,12 +26,17 @@ check('dashboard access, already signs in: straight to the dashboard, no passwor
 check('…both callers that told the two apart now send setupUrl: null', readFileSync('src/app/api/admin/inquiries/route.ts', 'utf8').includes('if (alreadyIn) await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName: inquiry.courseName, setupUrl: null,') && readFileSync('src/app/api/preview/send/route.ts', 'utf8').includes('if (hasSetUp(op)) await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName, setupUrl: null,'));
 
 // Going live: one email; the dashboard map only for an owner who hadn't had access.
-const tour = S.goLiveEmail({ courseName: 'Maple Run', courseSlug: 'maple-run', tour: true });
-const short = S.goLiveEmail({ courseName: 'Maple Run', courseSlug: 'maple-run', tour: false });
-check('go-live with the map of the dashboard, and LQ-2’s fee words', head(tour, 'Maple Run is live on GreenReserve.') && has(tour, 'Where everything lives', 'greenreserve.app/courses/maple-run', S.FEE_SENTENCES, 'Open your dashboard&nbsp;&rarr;'));
-check('both go-live versions link to the booking page', [tour, short].every(e => e.html.includes('href="https://greenreserve.app/courses/maple-run"') && e.text.includes('See your booking page: https://greenreserve.app/courses/maple-run')));
-check('go-live, short, for an owner who already had access', head(short, 'Maple Run is live on GreenReserve.') && !has(short, 'Where everything lives') && has(short, "You're live! Maple Run is now bookable on GreenReserve"));
-check('…Set live (course-detail, the one go-live path) picks the short one exactly when dashboard access was sent', readFileSync('src/lib/setup-answers.ts', 'utf8').includes('tour: !hasDashboardAccess }') && readFileSync('src/lib/setup-answers.ts', 'utf8').includes("actorName: { startsWith: 'Dashboard access sent' }") && readFileSync('src/app/api/admin/course-detail/route.ts', 'utf8').includes('mail = await goLivePlanNow(courseId);') && readFileSync('src/app/api/admin/course-detail/route.ts', 'utf8').includes('await sendCourseLiveOrientationEmail({ ...mail.send });'));
+// OPENS-LATER (Cam 2026-12-07): the dashboard opens now, the booking page at the time admin chose.
+const opensAt = new Date('2026-12-10T14:00:00Z'); // Thursday, Dec 10 at 9:00 AM Eastern
+const tour = S.goLiveEmail({ courseName: 'Maple Run', courseSlug: 'maple-run', tour: true, opensAt, timezone: 'America/New_York' });
+const short = S.goLiveEmail({ courseName: 'Maple Run', courseSlug: 'maple-run', tour: false, opensAt, timezone: 'America/New_York' });
+check('go-live says when the booking page opens and where it will be', [tour, short].every(e => e.text.includes('Your booking page opens Thursday, Dec 10 at 9:00 AM at greenreserve.app/courses/maple-run') && e.subject.includes('Your booking page opens Thursday, Dec 10 at 9:00 AM')));
+check('go-live with where things are, LQ-2’s fee words and one dashboard button', head(tour, 'Maple Run is live on GreenReserve.') && has(tour, 'Where things are', 'Tee sheet', 'Schedule', 'Settings', 'Team', S.FEE_SENTENCES, 'Open your dashboard&nbsp;&rarr;') && (tour.html.match(/Open your dashboard/g) ?? []).length === 1);
+check('go-live names only labels the dashboard has (Closed days is under Schedule)', has(tour, 'Open Schedule, then Closed days') && !/Payments → |Members|Bookings:/.test(tour.text));
+check('go-live, short, for an owner who already had access: no map', head(short, 'Maple Run is live on GreenReserve.') && !has(short, 'Where things are') && has(short, S.FEE_SENTENCES));
+const nowEmail = S.goLiveEmail({ courseName: 'Maple Run', courseSlug: 'maple-run', tour: false, opensAt: null, timezone: 'America/New_York' });
+check('go-live with no opening time says golfers can book now', nowEmail.text.includes('golfers can book at greenreserve.app/courses/maple-run') && !nowEmail.text.includes('opens'));
+check('…Set live (course-detail, the one go-live path) picks the short one exactly when dashboard access was sent', readFileSync('src/lib/setup-answers.ts', 'utf8').includes('tour: !hasDashboardAccess, opensAt') && readFileSync('src/lib/setup-answers.ts', 'utf8').includes("actorName: { startsWith: 'Dashboard access sent' }") && readFileSync('src/app/api/admin/course-detail/route.ts', 'utf8').includes('mail = await goLivePlanNow(courseId, opensAt);') && readFileSync('src/app/api/admin/course-detail/route.ts', 'utf8').includes('await sendCourseLiveOrientationEmail({ ...mail.send });'));
 check('no banned fee phrase', !/keep 100%|never touches your Stripe|our only fee/i.test(tour.text));
 
 // After the call: one plain email from Cam.
@@ -47,7 +52,7 @@ const senders = (src.match(/^export async function send\w+\(/gm) ?? []).length;
   // +1: sendStaffLoginLinkEmail (audit 2026-11-24 L7: Admin's resend staff login, moved into lib/email from its own Resend client).
   // +1: sendOwnerTwoFactorChanged (audit 2026-11-24 M6, the owner's authenticator or recovery codes changed).
   // +1: sendPipelineEmail (one page per course, Cam 2026-12-04: the after-call email admin edits and sends).
-  check(`email.ts has 85 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert, +1 no-show heads-up NS-HEADSUP, +1 no-show charged NS-CHARGED-EMAIL; +3 onboarding v2: setup link, setup reminder, went-live alert; +1 the pipeline's after-call email; +1 sign-in email changed, Cam 2026-12-05; +1 the daily admin digest, Cam 2026-12-07; +1 call logged summary to the admin inbox, Cam 2026-12-07; -1 the morning digest, folded into the daily one, DIGEST-FOLD; +1 the signed-agreement PDF follow-up, AGREEMENT-PDF)`, senders === 85, senders);
+  check(`email.ts has 86 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert, +1 no-show heads-up NS-HEADSUP, +1 no-show charged NS-CHARGED-EMAIL; +3 onboarding v2: setup link, setup reminder, went-live alert; +1 the pipeline's after-call email; +1 sign-in email changed, Cam 2026-12-05; +1 the daily admin digest, Cam 2026-12-07; +1 call logged summary to the admin inbox, Cam 2026-12-07; -1 the morning digest, folded into the daily one, DIGEST-FOLD; +1 the setup link's code, SETUP-LINK-CODE, Cam 2026-12-07; +1 the signed-agreement PDF follow-up, AGREEMENT-PDF)`, senders === 86, senders);
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 if (failed) process.exit(1);

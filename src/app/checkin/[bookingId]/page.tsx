@@ -13,7 +13,6 @@ import { lookPicked, lookSiteVars, lookBandHex, lookMode, lookText, type Booking
 import { useLookBackground } from '@/components/golfer/useLookBackground';
 import { CourseHeaderBar } from '@/components/CourseHeaderBar';
 import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
-import { BILLING_EMAIL } from '@/lib/contact';
 
 // BOOKING-LOOK-1: the card reads the look's card colour (white on Light, as CARD was).
 const CARD_L = 'bg-card rounded-lg shadow-card';
@@ -39,6 +38,8 @@ function cardStyleFor(look: 'light' | 'dark') {
 
 type CheckInInfo = {
   golferName: string; courseName: string; courseSlug: string; courseAddress: string; brandColor: string; heroImageUrl?: string; logoUrl?: string;
+  /** The course's own number: a refund is the course's to make, so that is who a golfer is sent to. */
+  coursePhone?: string;
   /** BOOKING-LOOK-1: the course's look (Course.bookingLook / bookingAccent); absent or no accent = today's light page. */
   booking_look?: { look?: 'light' | 'dark'; accent?: BookingAccent | null } | null;
   date: string; time: string; players: number; holes: number; productLabel?: string | null; status: string;
@@ -289,7 +290,7 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
                 attempted. Now it only says so when it went through. */}
             {result?.feeRefundFailed && (
               <div className="bg-warn/5 border border-warn/20 rounded-md p-4 mb-6 text-left">
-                <p className="text-warn text-xs">Your earlier ${(result.feeRefundAmount / 100).toFixed(2)} late-cancellation fee is owed back to you, but the refund did not go through automatically. The course has been notified — if it hasn&apos;t appeared within a few days, contact them or {BILLING_EMAIL}.</p>
+                <p className="text-warn text-xs">Your earlier ${(result.feeRefundAmount / 100).toFixed(2)} late-cancellation fee is owed back to you, but the refund did not go through. It will be tried again automatically. If it hasn&apos;t reached your card within a few days, {info.coursePhone ? <>call {info.courseName} at <a href={`tel:${info.coursePhone}`} className="underline">{info.coursePhone}</a></> : <>contact {info.courseName}</>}.</p>
               </div>
             )}
             {!onAccount && <p className="text-xs text-ink mb-4">A receipt has been emailed to you.</p>}

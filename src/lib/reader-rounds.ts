@@ -19,7 +19,7 @@
 // minutes is settled from Stripe by the next thing that touches the round.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
-import { stripe } from './stripe';
+import { stripe, refundOnConnectedAccount } from './stripe';
 import { courseStripe, ownReader, stripeMessage } from './card-reader';
 import { performCheckIn, READER_STALE_MS as READER_STALE, notBeingCharged, BEING_CHARGED } from './checkin-booking';
 import { ensureShopTax } from './round-shop-tax';
@@ -160,11 +160,8 @@ async function finalize(courseId: string, bookingId: string, pi: Stripe.PaymentI
   // LEDGER-1: the tap took the money, so it is on the ledger before it goes back.
   await recordMove({ courseId: b.courseId, what: 'round', direction: 'in', method: 'card_present', account: 'course', amountCents: pi.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: pi.id, bookingId, actor: actor.type, note: 'card reader, a second payment' });
   try {
-    const refund = await stripe.refunds.create(
-      { payment_intent: pi.id, refund_application_fee: true, metadata: { bookingId, why: 'reader_duplicate' } },
-      { stripeAccount: account, idempotencyKey: `reader-dup-refund-${pi.id}` },
-    );
-    await recordMove({ courseId: b.courseId, what: 'round', direction: 'out', method: 'card_present', account: 'course', amountCents: refund.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: refund.id, bookingId, actor: 'system', note: 'card reader, a second payment given back' });
+    const refund = await refundOnConnectedAccount({ paymentIntentId: pi.id, connectedAccountId: account, metadata: { bookingId, why: 'reader_duplicate' }, idempotencyKey: `reader-dup-refund-${pi.id}` });
+    await recordMove({ courseId: b.courseId, what: 'round', direction: 'out', method: 'card_present', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: 'system', note: 'card reader, a second payment given back' });
     await recordPaymentEvent({ bookingId, kind: 'duplicate_refunded', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Card reader payment refunded — the round was already paid or cancelled' }).catch(() => {});
     await release(bookingId, stamp);
     return { status: 'refunded', message: 'This round was already paid or cancelled, so the card payment was refunded in full.' };

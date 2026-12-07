@@ -7,6 +7,7 @@
 import { readFileSync } from 'fs';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { chargeCutoffHold } from '../src/lib/cutoff-hold';
 import { dueNoShowCharges, dueAutoNoShows, noShowClosed } from '../src/lib/no-show-fee';
 import { performCheckIn } from '../src/lib/checkin-booking';
@@ -37,11 +38,14 @@ s.paymentIntents.create = async (p: { amount: number }, o: { idempotencyKey?: st
   const seen = byKey.get(key); if (seen) return seen;
   inFlight.add(key);
   const pi = { id: `pi_${TAG}_${++n}`, amount: p.amount, status: 'succeeded' };
+  made.set(pi.id, { amount: p.amount, fee: (p as { application_fee_amount?: number }).application_fee_amount ?? 0 });
   charges.push({ key: o.idempotencyKey, amount: p.amount });
   if (duringCharge) { const f = duringCharge; duringCharge = null; await f(); }
   inFlight.delete(key); byKey.set(key, pi);
   return pi;
 };
+const made = new Map<string, { amount: number; fee: number }>();
+stubChargeFacts(id => made.get(id) ?? null);
 s.refunds.create = async (p: { payment_intent: string; amount?: number }) => { refunds.push(p.payment_intent); return { id: `re_${++n}`, amount: p.amount ?? 1000 }; };
 
 async function cleanup() {

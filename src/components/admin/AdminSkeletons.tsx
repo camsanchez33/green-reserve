@@ -154,7 +154,7 @@ const KEYS: Record<string, AdminNavKey> = {
   bookings: 'bookings', problems: 'problems', goals: 'goals', inquiries: 'pipeline', onboarding: 'pipeline', courses: 'courses',
   groups: 'groups', employees: 'employees', announcements: 'announcements', messages: 'support', profile: 'profile', revenue: 'revenue',
   expenses: 'expenses', finance: 'finance', support: 'support', business: 'business', golfers: 'golfers', system: 'system',
-  'company-documents': 'company', audit: 'audit', activity: 'audit', security: 'security',
+  'company-documents': 'company', audit: 'audit', activity: 'audit', security: 'security', 'support-agent': 'agent',
 };
 const TITLES: Partial<Record<AdminNavKey, string>> = {
   overview: 'Overview', bookings: 'Bookings', courses: 'Golf courses', golfers: 'Golfers', revenue: 'Revenue', finance: 'Financial analytics',

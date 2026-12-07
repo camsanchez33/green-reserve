@@ -37,6 +37,7 @@ export const ADMIN_PAGE_GATES: [string, Gate][] = [
   ['/admin/audit', { roles: OWNER_ONLY }],
   ['/admin/security', { roles: OWNER_ONLY }],
   ['/admin/company-documents', { roles: OWNER_ONLY }],
+  ['/admin/support-agent', { roles: OWNER_ONLY }],
 ];
 
 function gateFor(href: string): Gate | null {

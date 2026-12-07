@@ -24,6 +24,7 @@ import { facilityLines } from './facilities';
 import { agreementStatus } from './agreement-gate';
 import { isBookableSchedule } from './course-golive';
 import { todayIn, US_TIMEZONES } from './course-time';
+import { defaultBookingOpensAt, formatOpensAt } from './booking-open';
 import { bookingLookOf, BOOKING_ACCENT_LABELS } from './booking-look';
 import { goLiveEmail, FEE_SENTENCES } from './email-staff';
 import { emailSite } from './email-layout';
@@ -120,7 +121,7 @@ const ANSWER_SELECT = {
   autoNoShowMinutes: true, checkInWindowHours: true,
   logoUrl: true, heroPhotoUrl: true, heroImageUrl: true, brandColor: true, bookingLook: true, bookingAccent: true, description: true, website: true, dresscode: true,
   hasMemberPricing: true, hasResidentPricing: true, residentCounty: true, residentState: true,
-  stripeAccountId: true, stripeAccountActive: true, active: true, firstWentLiveAt: true,
+  stripeAccountId: true, stripeAccountActive: true, active: true, firstWentLiveAt: true, bookingOpensAt: true,
   setup: true,
   schedules: { orderBy: { startTime: 'asc' as const }, select: { tierName: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, holes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, memberRateWeekdayCents: true, memberRateWeekendCents: true, residentRateWeekdayCents: true, residentRateWeekendCents: true, cartFeeCents: true, cartFeeWeekendCents: true, active: true, productId: true, product: { select: { label: true, active: true } } } },
   teeSets: { orderBy: { sortOrder: 'asc' as const }, select: { name: true, yardage: true, rating: true, slope: true } },
@@ -266,6 +267,7 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
       live: [
         { k: 'Asked to go live', v: c.setup?.readyAt ? day(c.setup.readyAt) : c.active ? 'Answered' : 'Not yet' },
         { k: 'First went live', v: c.firstWentLiveAt ? day(c.firstWentLiveAt) : 'Never' },
+        ...(c.active && c.bookingOpensAt ? [{ k: 'Booking page opens', v: formatOpensAt(c.bookingOpensAt, c.timezone) }] : []),
         { k: 'Booking page', v: `${emailSite().replace(/^https?:\/\//, '')}/courses/${c.slug}` },
       ],
     },
@@ -274,37 +276,43 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
 
 // ── The go-live email: one rule, used by the send and by the preview ──
 
-export type GoLiveEmailArgs = { operatorName: string; operatorEmail: string; courseName: string; courseSlug: string; tour: boolean };
+export type GoLiveEmailArgs = { operatorName: string; operatorEmail: string; courseName: string; courseSlug: string; tour: boolean; opensAt: Date | null; timezone: string };
 export type GoLiveEmailPlan = {
   /** One goes only the first time (welcomeEmailSentAt unset) and only to a course with an owner login. */
   due: boolean;
   whyNot: 'welcomed' | 'no_owner' | null;
   /** What sendCourseLiveOrientationEmail is called with; null when none is due. */
   send: GoLiveEmailArgs | null;
+  /** OPENS-LATER: when the booking page opens to golfers, as chosen in the review (what the email says and Set live writes). */
+  opensAt: Date | null;
 };
 
 /** Which go-live email Set live sends for this course, if any. Emails redo (kept from the retired mark_live): an
  *  owner who already had dashboard access gets the short go-live email, without the dashboard map. */
-export async function goLiveEmailPlan(courseId: string, course: { name: string; slug: string; welcomeEmailSentAt: Date | null; operator: { name: string; email: string } | null }): Promise<GoLiveEmailPlan> {
-  if (course.welcomeEmailSentAt) return { due: false, whyNot: 'welcomed', send: null };
-  if (!course.operator) return { due: false, whyNot: 'no_owner', send: null };
+export async function goLiveEmailPlan(courseId: string, course: { name: string; slug: string; timezone: string; welcomeEmailSentAt: Date | null; operator: { name: string; email: string } | null }, opensAt: Date | null): Promise<GoLiveEmailPlan> {
+  if (course.welcomeEmailSentAt) return { due: false, whyNot: 'welcomed', send: null, opensAt };
+  if (!course.operator) return { due: false, whyNot: 'no_owner', send: null, opensAt };
   const hasDashboardAccess = (await prisma.inquiryStatusEvent.count({ where: { inquiry: { builtCourseId: courseId }, actorName: { startsWith: 'Dashboard access sent' } } })) > 0;
   return {
     due: true, whyNot: null,
-    send: { operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug, tour: !hasDashboardAccess },
+    send: { operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug, tour: !hasDashboardAccess, opensAt, timezone: course.timezone },
+    opensAt,
   };
 }
 
-/** What the admin reviewed of the email: which version (null: none is due), to whom, and a hash of the exact subject
- *  and text the builder made. The Set live request must carry it back; the route builds the email again and refuses
+/** What the admin reviewed: when the booking page opens (OPENS-LATER, an ISO instant), and of the email which version
+ *  (null: none is due), to whom, and a hash of the exact subject and text the builder made (which say the open date). The Set live request must carry it back; the route builds the email again and refuses
  *  on any difference (a renamed course, a changed address or slug, dashboard access sent meanwhile, already live). */
-export type GoLiveReviewed = { version: 'tour' | 'short' | null; to: string | null; hash: string | null };
+/** How far behind the clock a chosen opening time may be: the review stays open a while. */
+export const OPENS_GRACE_MS = 10 * 60_000;
+export type GoLiveReviewed = { version: 'tour' | 'short' | null; to: string | null; hash: string | null; opensAt: string | null };
 /** The email a plan sends, from the one builder, with what a review of it carries. */
 export function goLiveBuilt(plan: GoLiveEmailPlan): { email: ReturnType<typeof goLiveEmail> | null; reviewed: GoLiveReviewed } {
-  if (!plan.send) return { email: null, reviewed: { version: null, to: null, hash: null } };
+  const opensAt = plan.opensAt ? plan.opensAt.toISOString() : null;
+  if (!plan.send) return { email: null, reviewed: { version: null, to: null, hash: null, opensAt } };
   const email = goLiveEmail(plan.send);
   const hash = createHash('sha256').update(`${email.subject}\n${email.text}`, 'utf8').digest('hex');
-  return { email, reviewed: { version: plan.send.tour ? 'tour' : 'short', to: plan.send.operatorEmail, hash } };
+  return { email, reviewed: { version: plan.send.tour ? 'tour' : 'short', to: plan.send.operatorEmail, hash, opensAt } };
 }
 /** Read `reviewed` off a request body; null when it is missing or not in the shape above. */
 export function readReviewed(v: unknown): GoLiveReviewed | null {
@@ -312,20 +320,32 @@ export function readReviewed(v: unknown): GoLiveReviewed | null {
   const r = v as Record<string, unknown>;
   const none = r.version === null && r.to === null && r.hash === null;
   const some = (r.version === 'tour' || r.version === 'short') && typeof r.to === 'string' && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash);
-  return none || some ? { version: r.version as GoLiveReviewed['version'], to: r.to as string | null, hash: r.hash as string | null } : null;
+  const opens = r.opensAt === null || (typeof r.opensAt === 'string' && parseOpensAt(r.opensAt) !== null);
+  return (none || some) && opens ? { version: r.version as GoLiveReviewed['version'], to: r.to as string | null, hash: r.hash as string | null, opensAt: r.opensAt as string | null } : null;
 }
-export const sameReviewed = (a: GoLiveReviewed, b: GoLiveReviewed) => a.version === b.version && a.to === b.to && a.hash === b.hash;
-const PLAN_SELECT = { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } as const;
+export const sameReviewed = (a: GoLiveReviewed, b: GoLiveReviewed) => a.version === b.version && a.to === b.to && a.hash === b.hash && a.opensAt === b.opensAt;
+/** An ISO instant (what the picker sends) as a Date; null when it is not one. */
+export function parseOpensAt(v: unknown): Date | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(v)) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+const PLAN_SELECT = { name: true, slug: true, timezone: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } as const;
 /** The plan for the course as it is now (null: no such course). */
-export async function goLivePlanNow(courseId: string): Promise<GoLiveEmailPlan | null> {
+export async function goLivePlanNow(courseId: string, opensAt: Date | null): Promise<GoLiveEmailPlan | null> {
   const c = await prisma.course.findUnique({ where: { id: courseId }, select: PLAN_SELECT });
-  return c ? goLiveEmailPlan(courseId, c) : null;
+  return c ? goLiveEmailPlan(courseId, c, opensAt) : null;
 }
+export const OPENS_REQUIRED_ERROR = 'Choose when the booking page opens. Nothing was set live.';
+export const OPENS_PAST_ERROR = 'The booking page can’t open in the past. Choose a later time. Nothing was set live.';
 export const REVIEW_REQUIRED_ERROR = 'Review the go-live email first. Nothing was set live.';
 export const REVIEW_CHANGED_ERROR = 'The go-live email changed since you reviewed it. Nothing was set live. Review it again.';
 
 export type GoLivePreview = {
   courseId: string;
+  /** OPENS-LATER: the time the booking page opens in this review (the picker's value, or the default), the default,
+   *  the earliest the picker allows (now), the course's zone, and the words the email and the review use for it. */
+  opens: { at: string; default: string; earliest: string; timezone: string; text: string };
   email: {
     due: boolean; whyNot: 'welcomed' | 'no_owner' | null;
     /** 'tour': with the map of the dashboard; 'short': they already had dashboard access. */
@@ -338,6 +358,8 @@ export type GoLivePreview = {
   live: {
     /** Where golfers book once it is live. */
     bookingUrl: string;
+    /** When golfers can: "Thursday, Dec 10 at 9:00 AM" in the course's zone. */
+    opensText: string;
     /** The first day with a tee time golfers can book, "Tue, Dec 8, 2026"; null when there is none yet. */
     firstBookable: string | null;
     firstBookableNote: string;
@@ -348,7 +370,7 @@ export type GoLivePreview = {
 };
 
 /** What Set live will do, read before it is pressed. null when the course doesn't exist. Reads only. */
-export async function goLivePreview(courseId: string, now: Date = new Date()): Promise<GoLivePreview | null> {
+export async function goLivePreview(courseId: string, now: Date = new Date(), chosen: Date | null = null): Promise<GoLivePreview | null> {
   const c = await prisma.course.findUnique({
     where: { id: courseId },
     select: {
@@ -360,7 +382,10 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
     },
   });
   if (!c) return null;
-  const plan = await goLiveEmailPlan(courseId, c);
+  const dflt = defaultBookingOpensAt(now, c.timezone);
+  // The picker's choice, when it is a real time not behind the clock; else the default.
+  const at = chosen && chosen.getTime() >= now.getTime() - OPENS_GRACE_MS ? chosen : dflt;
+  const plan = await goLiveEmailPlan(courseId, c, at);
   const { email: built, reviewed } = goLiveBuilt(plan);
 
   const today = todayIn(c.timezone, now);
@@ -386,6 +411,7 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
 
   return {
     courseId,
+    opens: { at: at.toISOString(), default: dflt.toISOString(), earliest: now.toISOString(), timezone: c.timezone, text: formatOpensAt(at, c.timezone) },
     email: {
       due: plan.due, whyNot: plan.whyNot, version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null,
       from: ADMIN_EMAIL, to: c.operator?.email ?? null, toName: c.operator?.name ?? null,
@@ -394,6 +420,7 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
     },
     live: {
       bookingUrl: `${emailSite()}/courses/${c.slug}`,
+      opensText: formatOpensAt(at, c.timezone),
       firstBookable,
       firstBookableNote: firstBookable ? `Golfers can book ${c.publicAdvanceDays} days ahead.` : 'No open tee time is on the sheet from today on. Check Rates and tee times before setting it live.',
       policy: { headline: said.headline, lines: said.lines },

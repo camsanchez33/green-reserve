@@ -11,6 +11,7 @@ import { loggedInAt, liveMembershipFor, residentOn } from '@/lib/member-session'
 import { windowFor, withinWindow, outsideWindowBody } from '@/lib/booking-window';
 import { rulesFor, walkingAllowedAt } from '@/lib/booking-rules';
 import { applyTierRates, readLineRates, lineKey, isWeekend } from '@/lib/tier-rates';
+import { isPubliclyBookable } from '@/lib/booking-open';
 
 export async function GET(
   req: NextRequest,
@@ -23,6 +24,8 @@ export async function GET(
 
   const course = await prisma.course.findUnique({ where: { slug: courseSlug } });
   if (!course) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // OPENS-LATER: a course whose booking page has not opened shows members nothing either.
+  if (!isPubliclyBookable(course)) return NextResponse.json({ error: 'Course not found' }, { status: 404 });
 
   // Cam 2026-11-18: only this course's log-in (gr_member); there are no golfer accounts. Residents log in: the
   // session is a proven email; its live membership here is read now (lib/member-session).

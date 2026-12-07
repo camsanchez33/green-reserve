@@ -23,18 +23,31 @@
 // link is the same factor as the emailed code; an owner who gets codes by text signs in normally). A manager
 // (CourseStaff, which has no second factor) is signed in as the staff sign-in does. The session is the normal
 // gr_operator cookie (setDashboardSessionCookie, the login route's options).
+//
+// SETUP-LINK-CODE (Cam 2026-12-07; rules in lib/setup-link-code): the link alone no longer sets a password. The
+// page asks for a 6-digit code (sendSetupLinkCode emails it to the link's own address), the person types it
+// (verifySetupLinkCode), and useSetupLink refuses unless that code was verified for THIS link, in THIS browser,
+// in the last SETUP_CODE_VERIFIED_MS. Events: 'setup_code_sent', 'setup_code_send_failed', 'second_factor_failed' (a wrong code), 'locked_out' (the link revoked after 20 wrong codes),
+// 'setup_code_verified', and the 'password_changed' above. Every refused link still gets the one answer; the code
+// answers are given only to a link that works, which the open door already tells apart.
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { after, type NextResponse } from 'next/server';
-import { sendPasswordChangedNotification } from './email';
+import { sendPasswordChangedNotification, sendSetupLinkCodeEmail } from './email';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { hashToken } from './token-hash';
+import { hashToken, tokenMatches } from './token-hash';
 import { emailSite } from './email-layout';
 import { securityEvent, linkRefusalEvent } from './security-events';
-import { rateLimit, clientIp } from './rate-limit';
+import { rateLimit, rateLimitCount, clientIp } from './rate-limit';
 import { validatePasswordStrength } from './password';
 import { signToken, signStaffToken } from './auth';
+import {
+  SETUP_CODE_TTL_MS, SETUP_CODE_MAX_TRIES, SETUP_CODE_VERIFIED_MS, SETUP_CODES_PER_LINK_HOUR, SETUP_CODES_PER_IP_HOUR,
+  SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_WRONG_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S,
+  SETUP_CODE_TRIES_PER_IP, SETUP_CODE_TRIES_WINDOW_S, SETUP_CODE_WRONG, SETUP_CODE_NEEDED, SETUP_CODE_TOO_MANY, SETUP_CODE_SEND_FAILED,
+  newSetupCode, hashSetupCode, setupCodeMatches, newSetupProof, readSetupProof, maskEmail,
+} from './setup-link-code';
 
 export const SETUP_V2_LINK_DAYS = 7;
 export const SETUP_LINK_FAILS_PER_IP = 10;
@@ -220,17 +233,21 @@ async function addressBlocked(req: Request): Promise<boolean> {
   } catch { return false; /* fails open, like every sign-in limiter */ }
 }
 
-export type LinkFailure = { ok: false; status: 400 | 429; error: string };
-type Checked = { ok: true; link: LinkRow & { id: string; role: string; openedAt: Date | null }; facts: RecipientFacts } | LinkFailure;
+/** `wrongCode`: the link works but the code typed doesn't. `needCode`: the link works but no code was verified for
+ *  it in this browser lately. Both are said only to a working link. */
+export type LinkFailure = { ok: false; status: 400 | 429 | 502; error: string; wrongCode?: true; needCode?: true };
+type CodeState = { codeHash: string | null; codeExpiresAt: Date | null; codeAttempts: number; codeVerifiedAt: Date | null; codeProofHash: string | null };
+type Door = 'open' | 'use' | 'code send' | 'code check';
+type Checked = { ok: true; link: LinkRow & CodeState & { id: string; role: string; openedAt: Date | null }; facts: RecipientFacts } | LinkFailure;
 
-async function refuse(req: Request, door: 'open' | 'use', link: { email: string; operatorId: string | null; staffId: string | null } | null, why: string): Promise<LinkFailure> {
+async function refuse(req: Request, door: Door, link: { email: string; operatorId: string | null; staffId: string | null } | null, why: string): Promise<LinkFailure> {
   await rateLimit(failKey(req), SETUP_LINK_FAILS_PER_IP, SETUP_LINK_FAIL_WINDOW_S);
   await linkRefusalEvent(req, { surface: 'course', email: link?.email ?? null, accountId: link?.operatorId ?? link?.staffId ?? null, detail: `setup link ${door}, ${why}` });
   return { ok: false, status: 400, error: SETUP_LINK_FAILED };
 }
 
 /** The same reads for every token, valid or not, so the answer's timing doesn't separate them. */
-async function check(req: Request, token: unknown, door: 'open' | 'use', now: Date): Promise<Checked> {
+async function check(req: Request, token: unknown, door: Door, now: Date): Promise<Checked> {
   if (await addressBlocked(req)) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: 'setup link' });
     return { ok: false, status: 429, error: SETUP_LINK_RATE_LIMITED };
@@ -252,7 +269,7 @@ async function check(req: Request, token: unknown, door: 'open' | 'use', now: Da
  * Opening the link (/setup?t=…): checks it and stamps openedAt the first time. It does not spend it. The
  * answer names who it is for, so the frame can say whose password is being set; only a working link gets it.
  */
-export async function redeemSetupLink(req: Request, token: unknown, now = new Date()): Promise<{ ok: true; courseId: string; email: string; role: SetupRole; recipient: SetupRecipient } | LinkFailure> {
+export async function redeemSetupLink(req: Request, token: unknown, now = new Date()): Promise<{ ok: true; courseId: string; email: string; maskedEmail: string; codeVerified: boolean; role: SetupRole; recipient: SetupRecipient } | LinkFailure> {
   const c = await check(req, token, 'open', now);
   if (!c.ok) return c;
   const { link } = c;
@@ -260,7 +277,113 @@ export async function redeemSetupLink(req: Request, token: unknown, now = new Da
   const role: SetupRole = link.operatorId ? 'owner' : 'manager';
   await securityEvent(req, { kind: 'setup_link_opened', surface: 'course', email: link.email, accountId: link.operatorId ?? link.staffId, detail: `${role}, setup link` });
   const recipient: SetupRecipient = link.operatorId ? { operatorId: link.operatorId } : { staffId: link.staffId! };
-  return { ok: true, courseId: link.courseId, email: link.email, role, recipient };
+  return { ok: true, courseId: link.courseId, email: link.email, maskedEmail: maskEmail(link.email), codeVerified: codeVerifiedHere(req, link, now), role, recipient };
+}
+
+// ---------- The emailed code (SETUP-LINK-CODE) ----------
+
+/** Was a right code typed for this link, in this browser (its proof cookie), inside the window? */
+function codeVerifiedHere(req: Request, link: CodeState, now: Date): boolean {
+  if (!link.codeVerifiedAt || now.getTime() - link.codeVerifiedAt.getTime() >= SETUP_CODE_VERIFIED_MS) return false;
+  return tokenMatches(readSetupProof(req), link.codeProofHash);
+}
+
+const eventFor = (link: { email: string; operatorId: string | null; staffId: string | null }) => ({ surface: 'course' as const, email: link.email, accountId: link.operatorId ?? link.staffId });
+
+/**
+ * "Send me a code": a fresh 6-digit code to the link's own address (never one from the request), replacing any
+ * earlier code. Capped per address and per link; both caps fail closed. Only a pressed button calls this, never a
+ * page load. The code is stored (as its HMAC) before the email goes and taken back if the send fails.
+ */
+export async function sendSetupLinkCode(req: Request, token: unknown, now = new Date()): Promise<{ ok: true } | LinkFailure> {
+  const c = await check(req, token, 'code send', now);
+  if (!c.ok) return c;
+  const { link } = c;
+  const ip = clientIp(req).slice(0, 64);
+  const tooMany = async (): Promise<LinkFailure> => {
+    await securityEvent(req, { kind: 'rate_limited', ...eventFor(link), detail: 'setup link code, send' });
+    return { ok: false, status: 429, error: SETUP_CODE_TOO_MANY };
+  };
+  if (!(await rateLimit(`setup-code:send:ip:${ip}`, SETUP_CODES_PER_IP_HOUR, 3600)) || !(await rateLimit(`setup-code:send:link:${link.id}`, SETUP_CODES_PER_LINK_HOUR, 3600))) return tooMany();
+  // The link's whole life (it lasts 7 days): fails closed like the two above. Waiting doesn't help here, so once the
+  // link really is over it (read back from the counter: a broken counter refuses the send but revokes nothing) the
+  // link is revoked and the answer is the link's one answer, "ask GreenReserve to send you a new one".
+  const lifeKey = `setup-code:send:life:${link.id}`;
+  if (!(await rateLimit(lifeKey, SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S))) {
+    let over = false;
+    try {
+      const rows = await prisma.$queryRaw<{ count: number }[]>`SELECT "count" FROM "RateLimit" WHERE "key" = ${lifeKey}`;
+      over = Number(rows[0]?.count ?? 0) > SETUP_CODES_PER_LINK_LIFE;
+    } catch { /* the counter is unreachable: refuse this send, revoke nothing */ }
+    if (!over) return tooMany();
+    const revoked = await prisma.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null }, data: { revokedAt: now, codeHash: null, codeExpiresAt: null, codeProofHash: null } });
+    if (revoked.count) await securityEvent(req, { kind: 'locked_out', ...eventFor(link), detail: `setup link revoked after ${SETUP_CODES_PER_LINK_LIFE} codes sent` });
+    return refuse(req, 'code send', link, 'over its lifetime of codes, revoked');
+  }
+  const code = newSetupCode();
+  const codeHash = hashSetupCode(link.id, code);
+  const stored = await prisma.setupLink.updateMany({
+    where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
+    data: { codeHash, codeExpiresAt: new Date(now.getTime() + SETUP_CODE_TTL_MS), codeAttempts: 0, codeSentAt: now },
+  });
+  if (stored.count !== 1) return refuse(req, 'code send', link, 'used or revoked at the same moment');
+  try {
+    await sendSetupLinkCodeEmail({ email: link.email, code, courseId: link.courseId });
+  } catch (err) {
+    console.error(JSON.stringify({ ev: 'setup_code.send_fail', error: err instanceof Error ? err.message : String(err) }));
+    // The code that never arrived is ended (only if it is still the live one: a newer send keeps its own).
+    await prisma.setupLink.updateMany({ where: { id: link.id, codeHash }, data: { codeHash: null, codeExpiresAt: null } });
+    await securityEvent(req, { kind: 'setup_code_send_failed', ...eventFor(link), detail: `${link.operatorId ? 'owner' : 'manager'}, setup link` });
+    return { ok: false, status: 502, error: SETUP_CODE_SEND_FAILED };
+  }
+  await securityEvent(req, { kind: 'setup_code_sent', ...eventFor(link), detail: `${link.operatorId ? 'owner' : 'manager'}, setup link` });
+  return { ok: true };
+}
+
+/**
+ * The code typed back. A try is claimed BEFORE the guess is compared (one conditional update, as the member log-in
+ * code), so parallel guesses never compare more than SETUP_CODE_MAX_TRIES times; the try that reaches the cap ends
+ * the code. A right code is used up at once and answers with the proof for this browser's cookie. Every other
+ * outcome is the same answer (SETUP_CODE_WRONG); why goes to the security log only.
+ */
+export async function verifySetupLinkCode(req: Request, token: unknown, codeRaw: unknown, now = new Date()): Promise<{ ok: true; proof: string } | LinkFailure> {
+  const c = await check(req, token, 'code check', now);
+  if (!c.ok) return c;
+  const { link } = c;
+  if (!(await rateLimit(`setup-code:try:ip:${clientIp(req).slice(0, 64)}`, SETUP_CODE_TRIES_PER_IP, SETUP_CODE_TRIES_WINDOW_S))) {
+    await securityEvent(req, { kind: 'rate_limited', ...eventFor(link), detail: 'setup link code, tries' });
+    return { ok: false, status: 429, error: SETUP_LINK_RATE_LIMITED };
+  }
+  const wrong = async (why: string): Promise<LinkFailure> => {
+    await securityEvent(req, { kind: 'second_factor_failed', ...eventFor(link), detail: `setup link code, ${why}` });
+    return { ok: false, status: 400, error: SETUP_CODE_WRONG, wrongCode: true };
+  };
+  const code = typeof codeRaw === 'string' ? codeRaw.replace(/\D/g, '') : '';
+  if (!link.codeHash || !link.codeExpiresAt) return wrong('no live code');
+  if (link.codeExpiresAt.getTime() <= now.getTime()) return wrong('expired');
+  if (link.codeAttempts >= SETUP_CODE_MAX_TRIES) return wrong('out of tries');
+  const live = { id: link.id, codeHash: link.codeHash, usedAt: null, revokedAt: null };
+  const claimed = await prisma.setupLink.updateMany({ where: { ...live, codeAttempts: { lt: SETUP_CODE_MAX_TRIES } }, data: { codeAttempts: { increment: 1 } } });
+  if (claimed.count !== 1) return wrong('replaced or out of tries at the same moment');
+  if (!setupCodeMatches(link.id, code, link.codeHash)) {
+    const ended = await prisma.setupLink.updateMany({ where: { ...live, codeAttempts: { gte: SETUP_CODE_MAX_TRIES } }, data: { codeHash: null, codeExpiresAt: null } });
+    // Wrong codes over the link's whole life: at SETUP_CODE_WRONG_PER_LINK_LIFE the link itself is revoked, and
+    // GreenReserve sends a new one. This try still gets the wrong-code answer; the next gets the link's one answer.
+    // (A broken counter revokes nothing: the five tries per code still hold.)
+    const total = await rateLimitCount(`setup-code:wrong:life:${link.id}`, SETUP_CODE_WRONG_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S);
+    if (total.used >= SETUP_CODE_WRONG_PER_LINK_LIFE) {
+      const revoked = await prisma.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null }, data: { revokedAt: now, codeHash: null, codeExpiresAt: null, codeProofHash: null } });
+      if (revoked.count) await securityEvent(req, { kind: 'locked_out', ...eventFor(link), detail: `setup link revoked after ${SETUP_CODE_WRONG_PER_LINK_LIFE} wrong codes` });
+      return wrong('wrong, the link is revoked');
+    }
+    return wrong(ended.count ? 'wrong, the code is ended' : 'wrong');
+  }
+  const proof = newSetupProof();
+  // Used once: the same statement that records the verification clears the code, and only one caller can win it.
+  const used = await prisma.setupLink.updateMany({ where: live, data: { codeHash: null, codeExpiresAt: null, codeAttempts: 0, codeVerifiedAt: now, codeProofHash: hashToken(proof) } });
+  if (used.count !== 1) return wrong('used at the same moment');
+  await securityEvent(req, { kind: 'setup_code_verified', ...eventFor(link), detail: `${link.operatorId ? 'owner' : 'manager'}, setup link` });
+  return { ok: true, proof };
 }
 
 class LinkRace extends Error {}
@@ -284,6 +407,15 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
   const c = await check(req, token, 'use', now);
   if (!c.ok) return c;
   const { link } = c;
+  // SETUP-LINK-CODE: no password without a code verified for this link, in this browser, lately. Said only to a
+  // working link; it does not count against the address (the person is mid-way, not guessing links).
+  if (!codeVerifiedHere(req, link, now)) {
+    await linkRefusalEvent(req, { ...eventFor(link), detail: 'setup link use, no verified code' });
+    return { ok: false, status: 400, error: SETUP_CODE_NEEDED, needCode: true };
+  }
+  // The claim below re-checks the same verification in its own statement, so one that is replaced or runs out
+  // between this read and the write loses.
+  const verified = { codeProofHash: link.codeProofHash, codeVerifiedAt: { gt: new Date(now.getTime() - SETUP_CODE_VERIFIED_MS) } };
   const hashed = await bcrypt.hash(newPassword, 12);
 
   if (link.operatorId) {
@@ -293,7 +425,7 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
     const firstPassword = !op.lastLoginAt && (await prisma.setupLink.count({ where: { operatorId: op.id, usedAt: { not: null }, id: { not: link.id } } })) === 0;
     try {
       await prisma.$transaction(async tx => {
-        const claim = await tx.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now, openedAt: link.openedAt ?? now } });
+        const claim = await tx.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now }, ...verified }, data: { usedAt: now, openedAt: link.openedAt ?? now, codeProofHash: null } });
         if (claim.count !== 1) throw new LinkRace();
         await tx.courseOperator.update({ where: { id: op.id }, data: {
           // SD-5: a new password signs every existing session out. Any older reset or setup link dies with it.
@@ -321,7 +453,7 @@ export async function useSetupLink(req: Request, token: unknown, newPassword: un
   let sv = 0;
   try {
     await prisma.$transaction(async tx => {
-      const claim = await tx.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now, openedAt: link.openedAt ?? now } });
+      const claim = await tx.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null, expiresAt: { gt: now }, ...verified }, data: { usedAt: now, openedAt: link.openedAt ?? now, codeProofHash: null } });
       if (claim.count !== 1) throw new LinkRace();
       // As reset-password does for staff: the lockout cleared, Invited ends (passwordSetAt), every other session signed out.
       const upd = await tx.courseStaff.updateMany({ where: { id: st.id, courseId: link.courseId, active: true, removedAt: null, disabledAt: null }, data: {

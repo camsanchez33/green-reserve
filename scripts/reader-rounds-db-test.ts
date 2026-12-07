@@ -6,6 +6,7 @@
 import Stripe from 'stripe';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { startRoundOnReader, roundReaderStatus, cancelRoundOnReader } from '../src/lib/reader-rounds';
 import { performCheckIn } from '../src/lib/checkin-booking';
 import { settleAtCounter } from '../src/lib/counter-pay';
@@ -32,6 +33,7 @@ s.paymentIntents.create = async (p: { amount: number; payment_method_types: stri
   intents.set(pi.id, pi); return { ...pi };
 };
 s.paymentIntents.retrieve = async (id: string) => ({ ...intents.get(id)! });
+stubChargeFacts(); // the charge's own figures, read off `intents`
 s.paymentIntents.cancel = async (id: string) => { const pi = intents.get(id)!; if (pi.status === 'succeeded') throw new Stripe.errors.StripeInvalidRequestError({ message: 'already succeeded', type: 'invalid_request_error' } as never); pi.status = 'canceled'; return { ...pi }; };
 s.paymentIntents.capture = async (id: string) => { intents.get(id)!.status = 'succeeded'; return { ...intents.get(id)! }; };
 s.paymentIntents.search = async (p: { query: string }, o: { stripeAccount: string }) => {

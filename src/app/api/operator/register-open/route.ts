@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({})) as { action?: unknown; startingCashCents?: unknown; reason?: unknown };
   const mode = body.action === 'fix' ? 'fix' : 'open';
   { const denied = requirePermission(session, mode === 'fix' ? 'shop.open_fix' : 'shop.open'); if (denied) return denied; }
-  const r = await openRegister(session.courseId, { startingCashCents: body.startingCashCents, reason: body.reason }, session.email, mode);
+  const r = await openRegister(session.courseId, { startingCashCents: body.startingCashCents, reason: body.reason }, session.actorLabel, mode);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json(r.value);
 }

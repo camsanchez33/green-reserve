@@ -53,6 +53,7 @@ import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { issueSetupLinkV2, SETUP_LINK_FAILED } from '../src/lib/setup-link';
 import { currentVersion } from '../src/lib/agreements';
 import { ALL_KEYS } from '../src/lib/staff-permissions';
+import { codeVerifiedCookie } from './setup-code-helper';
 import { POST as openPOST } from '../src/app/api/setup/open/route';
 import { POST as usePOST } from '../src/app/api/setup/use/route';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/operator/setup/route';
@@ -66,9 +67,12 @@ let failed = 0;
 const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 let ipN = 0;
 const ip = () => `203.0.113.${(ipN++ % 250) + 1}`;
-const jpost = (url: string, body: unknown, raw = false) => new NextRequest(url, { method: 'POST', body: raw ? String(body) : JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-real-ip': ip(), 'user-agent': 'test-browser' } });
+const jpost = (url: string, body: unknown, raw = false, cookie = '') => new NextRequest(url, { method: 'POST', body: raw ? String(body) : JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-real-ip': ip(), 'user-agent': 'test-browser', ...(cookie ? { cookie } : {}) } });
 const open = (b: unknown, raw = false) => openPOST(jpost('http://localhost/api/setup/open', b, raw));
-const use = (b: unknown) => usePOST(jpost('http://localhost/api/setup/use', b));
+const use = (b: unknown, cookie = '') => usePOST(jpost('http://localhost/api/setup/use', b, false, cookie));
+// SETUP-LINK-CODE (2026-12-07): from the browser that already typed the link's emailed code (that step is tested in
+// scripts/setup-link-code-db-test.ts).
+const useVerified = async (b: { token: string; password: string }) => use(b, await codeVerifiedCookie(b.token));
 const sGet = () => setupGET();
 const sPost = (b: unknown) => setupPOST(jpost('http://localhost/api/operator/setup', b));
 const tokOf = (url: string) => new URL(url).searchParams.get('t')!;
@@ -127,7 +131,7 @@ async function cleanup() {
   // ---------- 2. open / use through the routes ----------
   const o1 = await open({ token: tok0 });
   const oj = await o1.json();
-  ok('open: a working link answers only course name, first name and first-password', o1.status === 200 && JSON.stringify(Object.keys(oj).sort()) === JSON.stringify(['courseName', 'firstName', 'firstPassword']) && oj.courseName === `${TAG} Pine Hollow` && oj.firstName === 'Jo' && oj.firstPassword === true, oj);
+  ok('open: a working link answers only course name, first name, first-password, the masked email and whether the code was typed here', o1.status === 200 && JSON.stringify(Object.keys(oj).sort()) === JSON.stringify(['codeVerified', 'courseName', 'email', 'firstName', 'firstPassword']) && oj.courseName === `${TAG} Pine Hollow` && oj.firstName === 'Jo' && oj.firstPassword === true && oj.email === 's•••@t.local' && oj.codeVerified === false, oj);
   ok('…no email, course id or token in it', !JSON.stringify(oj).includes(MAIL('owner')) && !JSON.stringify(oj).includes(course.id) && !JSON.stringify(oj).includes(tok0));
   const generic = JSON.stringify({ error: SETUP_LINK_FAILED });
   const fails = [await open({ token: 'A'.repeat(43) }), await open({ token: 'garbage' }), await open({}), await open('not json', true), await open({ token: 42 })];
@@ -138,7 +142,7 @@ async function cleanup() {
   const missingPw = await use({ token: tok0 });
   ok('use: no password is "Missing fields", as reset-password', missingPw.status === 400 && (await missingPw.json()).error === 'Missing fields');
   sent.length = 0;
-  const u1 = await use({ token: tok0, password: PW });
+  const u1 = await useVerified({ token: tok0, password: PW });
   const uj = await u1.json();
   const cookies = u1.headers.get('set-cookie') ?? '';
   ok('use: a first-time owner is signed in and sent to /dashboard/setup', u1.status === 200 && uj.ok === true && uj.redirect === '/dashboard/setup' && /gr_operator=[^;]+;/.test(cookies), { uj, cookies: cookies.replace(/=[^;]{20,}/g, '=…') });
@@ -156,7 +160,7 @@ async function cleanup() {
   const o2 = await (await open({ token: tok1 })).json();
   ok('open: an owner with a password of their own → firstPassword false', o2.firstPassword === false, o2);
   sent.length = 0; afterTasks.length = 0;
-  const u3 = await use({ token: tok1, password: PW + 'x' });
+  const u3 = await useVerified({ token: tok1, password: PW + 'x' });
   const u3j = await u3.json();
   await Promise.all(afterTasks);
   ok('use: replacing a password sends them to /dashboard/login with no session cookie', u3.status === 200 && u3j.redirect === '/dashboard/login' && !(u3.headers.get('set-cookie') ?? '').includes('gr_operator='), u3j);
@@ -167,13 +171,13 @@ async function cleanup() {
   // A text-code owner sets the password but signs in normally.
   const smsOp = await prisma.courseOperator.create({ data: { name: 'Text Owner', email: MAIL('sms'), password: 'x', twoFactorMethod: 'sms', phone: '+15185550142' } });
   const smsCourse = await prisma.course.create({ data: { name: `${TAG} Sms`, slug: `${TAG}-sms`, operatorId: smsOp.id, setup: { create: {} } } });
-  const u4 = await use({ token: tokOf((await issueSetupLinkV2(smsCourse.id, { operatorId: smsOp.id })).url), password: PW });
+  const u4 = await useVerified({ token: tokOf((await issueSetupLinkV2(smsCourse.id, { operatorId: smsOp.id })).url), password: PW });
   ok('use: an owner with text codes → /dashboard/login, no cookie', u4.status === 200 && (await u4.json()).redirect === '/dashboard/login' && !(u4.headers.get('set-cookie') ?? '').includes('gr_operator='));
   // A manager's link signs them in (staff session), with no active-course cookie.
   const invited = await prisma.courseStaff.create({ data: { courseId: course.id, email: MAIL('inv'), password: 'x', name: 'Ivy Invited', invitedAt: new Date() } });
   const mTok = tokOf((await issueSetupLinkV2(course.id, { staffId: invited.id })).url);
   const mo = await (await open({ token: mTok })).json();
-  const mu = await use({ token: mTok, password: PW });
+  const mu = await useVerified({ token: mTok, password: PW });
   const muCookies = mu.headers.get('set-cookie') ?? '';
   ok('a manager\'s link: open says Ivy, first password; use signs them in to /dashboard/setup', mo.firstName === 'Ivy' && mo.firstPassword === true && mu.status === 200 && (await mu.json()).redirect === '/dashboard/setup' && muCookies.includes('gr_operator=') && !muCookies.includes('gr_active_course'), mo);
 

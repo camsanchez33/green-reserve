@@ -8,6 +8,7 @@ import { bookingIdForFeeCharge } from '@/lib/access-fee';
 import { logStripeWebhook } from '@/lib/cron-log';
 import { mirrorMove } from '@/lib/money-ledger';
 import { stampStripeStep } from '@/lib/setup-stripe-step';
+import { syncStatementName } from '@/lib/statement-name-sync';
 import { settleReaderSession, expireReaderSession, closeRefundedReaderOrder } from '@/lib/reader-orders';
 
 // MP-6b: this handled exactly ONE event type (account.updated), so the first
@@ -57,6 +58,9 @@ export async function POST(req: NextRequest) {
         // Before the flag is written: a setup whose Get paid step this flips has moved (lib/setup-stripe-step; never throws).
         await stampStripeStep({ stripeAccountId: account.id, stripeAccountActive: !isActive });
         await prisma.course.updateMany({ where: { stripeAccountId: account.id }, data: { stripeAccountActive: isActive } });
+        // STATEMENT-NAME: an account with no name for card statements gets one from the course name; a name already
+        // there (the owner's) is only recorded (lib/statement-name-sync; never throws).
+        await syncStatementName({ stripeAccountId: account.id }, { account });
         break;
       }
 

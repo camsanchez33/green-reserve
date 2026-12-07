@@ -40,6 +40,8 @@ export default function Footer() {
   // GOLFER-REDO (Cam 2026-11-11): a course's booking page and its Course info tab carry the course's own footer — one footer only.
   // Its Log in and Your <Course> pages do too (golfer items 2 and 6).
   if (/^\/courses\/[^/]+(\/info|\/login|\/member)?\/?$/.test(pathname)) return null;
+  // The owner/admin preview of the booking page carries the course's own footer too, with nothing of GreenReserve's (Cam 2026-12-07).
+  if (/^\/preview\/[^/]+/.test(pathname)) return null;
   // The Book page wears the course's look (Light or Dark) and carries its own footer in it (BookClient).
   if (pathname === '/book' || pathname === '/book/') return null;
   // The golfer pages on the course look carry their own footer (LookFooter; wearsCourseLook above).

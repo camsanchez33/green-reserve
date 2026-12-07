@@ -77,8 +77,13 @@ export const D = {
 
 /** What Set live answers (PATCH course-detail active:true): the go-live email's real outcome, never assumed. A failed
  *  send is `failed` (the page keeps it on screen, with emailFailedNotice's words); none due says why. */
-export type LiveAnswer = { emailDue?: unknown; emailWhyNot?: unknown; emailSent?: unknown; emailError?: unknown; emailTo?: unknown };
+export type LiveAnswer = { emailDue?: unknown; emailWhyNot?: unknown; emailSent?: unknown; emailError?: unknown; emailTo?: unknown; bookingOpensText?: unknown };
 export function liveSaid(name: string, first: string, b: LiveAnswer): { text: string; failed: boolean } {
+  const r = liveSaidEmail(name, first, b);
+  // OPENS-LATER: the dashboard is open, the booking page opens later: say when.
+  return typeof b.bookingOpensText === 'string' && b.bookingOpensText ? { ...r, text: `${r.text} Golfers can book from ${b.bookingOpensText}.` } : r;
+}
+function liveSaidEmail(name: string, first: string, b: LiveAnswer): { text: string; failed: boolean } {
   if (b.emailSent === false) return { text: `${name} is live. ${emailFailedNotice({ emailError: b.emailError }, typeof b.emailTo === 'string' ? b.emailTo : '')}`, failed: true };
   if (b.emailSent === true) return { text: T.wentLive(name, first), failed: false };
   if (b.emailDue === false) return { text: b.emailWhyNot === 'no_owner' ? `${name} is live. No email went: it has no owner login.` : `${name} is live. No email sent: ${first} was already welcomed when it first went live.`, failed: false };
