@@ -10,7 +10,7 @@ const SRC = 'public/home/shots/features';
 const OUT = path.join(SRC, 'film');
 mkdirSync(OUT, { recursive: true });
 // Not used by a film: the tee sheet film is a live page, and these captures are in no scene.
-const SKIP = /^(try-|tee-sheet-|analytics-golfers|events-new-3|memberships-new-2|memberships-new-3|payments-2-card|payments-2-agree|.*-crop\.png$)/;
+const SKIP = /^(try-|tee-sheet-(?!2\.png$)|analytics-golfers|events-new-3|memberships-new-2|memberships-new-3|payments-2-card|payments-2-agree|.*-crop\.png$)/;
 for (const f of readdirSync(SRC).filter(n => n.endsWith('.png') && !SKIP.test(n))) {
   const name = f.replace(/\.png$/, '');
   const img = sharp(path.join(SRC, f));
@@ -26,6 +26,7 @@ console.log('film images written to', OUT);
 // SHOTS[...].from has the same rectangles; scripts/feature-films-test.ts checks they match). Each is written as a PNG (what the
 // plain page draws, through next/image) and as a WebP beside the film's pictures.
 const CROPS = {
+  'pro-shop-4-total': ['pro-shop-4', [0, 1760, 1170, 2532]], // the booking-page film's total and Book step
   'payments-1-crop': ['payments-1', [0, 1250, 1170, 2330]],
   'payments-2-card': ['payments-2', [0, 660, 1170, 1245]],
   'payments-2-agree': ['payments-2', [0, 1700, 1170, 2030]],
