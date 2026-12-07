@@ -36,7 +36,7 @@ export const READ_TOOL_REFUSED_WORDS = [
 
 /**
  * Read tools whose names the verb rule can't match, by exact name only (a suffix, as in stripe_api_read_all, is not
- * this tool and is refused). Cam approved 2026-12-07: GitHub's consolidated read tools, Stripe's read-only API tools
+ * this tool and is refused), and only under their own connector (APPROVED_TOOL_SERVER). Cam approved 2026-12-07: GitHub's consolidated read tools, Stripe's read-only API tools
  * (stripe_api_read only calls GET; writes go through stripe_api_write, which is denied) and its account picker, and
  * Notion's suggested-edit reader. Adding a name here widens what the agent may do: it needs Cam.
  */
@@ -47,6 +47,21 @@ export const APPROVED_READ_TOOLS = [
   // the reader of a suggested edit); both only read.
   'list_available_accounts_or_orgs', 'notion-get-suggested-edit',
 ] as const;
+
+/**
+ * The connector each approved name belongs to: the toolset's mcp_server_name must contain this word (any case). The
+ * exact server names in Cam's Console aren't recorded here, so it is a contains match ("github", "GitHub MCP"…); the
+ * same name under any other connector is refused.
+ */
+export const APPROVED_TOOL_SERVER: Record<(typeof APPROVED_READ_TOOLS)[number], string> = {
+  issue_read: 'github', pull_request_read: 'github', actions_get: 'github', actions_list: 'github', projects_get: 'github',
+  projects_list: 'github', github_support_docs_search: 'github',
+  stripe_api_read: 'stripe', stripe_api_search: 'stripe', stripe_api_details: 'stripe', stripe_analytics: 'stripe',
+  list_available_accounts_or_orgs: 'stripe', 'notion-get-suggested-edit': 'notion',
+};
+
+/** MCP's tool-name characters. Anything else (a Cyrillic о, a zero-width space) is refused before any other check. */
+const TOOL_NAME_CHARS = /^[A-Za-z0-9_.-]+$/;
 
 /** Refused even though they look like reads: they return secrets, logs that can hold secrets, or write. */
 export const DENIED_TOOLS = [
@@ -69,34 +84,48 @@ export function toolWords(name: string): string[] {
 }
 
 const APPROVED = new Set<string>(APPROVED_READ_TOOLS);
-const DENIED = new Set<string>(DENIED_TOOLS);
 const APPROVED_WORDS = APPROVED_READ_TOOLS.map(n => toolWords(n));
+const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** Each denied name squashed, less a trailing "s": get_job_log, getJobLogs, get.job.logs and get-job-logs-v2 all start with it. */
+const DENIED_STEMS = DENIED_TOOLS.map(n => squash(n).replace(/s$/, ''));
 
-/** True when a name is denied outright, whatever its verb. */
+/** True when a name is denied outright, whatever its verb or spelling. */
 export function isDeniedToolName(name: string): boolean {
-  const lower = name.toLowerCase();
-  if (DENIED.has(lower)) return true;
-  const squashed = lower.replace(/[^a-z0-9]+/g, '');
-  return DENIED_WORDS.some(w => squashed.includes(w));
+  if (typeof name !== 'string' || !TOOL_NAME_CHARS.test(name)) return true;
+  const squashed = squash(name);
+  return DENIED_STEMS.some(d => squashed.startsWith(d)) || DENIED_WORDS.some(w => squashed.includes(w));
 }
+
+/** A leading word that only names a connector, its API or a version (skipped before the verb). */
+const isPrefixWord = (w: string, serverWords: Set<string>) => serverWords.has(w) || CONNECTOR_WORDS.has(w) || w === 'api' || /^v\d+$/.test(w);
+const isNoiseWord = (w: string) => w === 'mcp' || /^v\d+$/.test(w);
 
 /**
  * True when an MCP tool's name says it only reads. `server` is the toolset's mcp_server_name. Order: denied (always
  * refused) → an exact approved name → never a longer name built on an approved one → the verb rule.
  */
 export function isReadToolName(name: string, server = ''): boolean {
-  if (typeof name !== 'string' || !name || name.length > 128) return false;
+  if (typeof name !== 'string' || !TOOL_NAME_CHARS.test(name) || name.length > 128) return false;
   if (isDeniedToolName(name)) return false;
-  if (APPROVED.has(name)) return true;
+  if (APPROVED.has(name)) {
+    const home = APPROVED_TOOL_SERVER[name as keyof typeof APPROVED_TOOL_SERVER];
+    if (typeof server === 'string' && server.toLowerCase().includes(home)) return true;
+    // Under another connector it is not the tool Cam approved; the check below refuses it.
+  }
   const words = toolWords(name);
   if (!words.length) return false;
-  // stripe_api_read_all, Stripe-API-Read, actions_list_and_run…: not the approved tool (it was not an exact match above),
-  // and the verb rule must not wave it through.
-  if (APPROVED_WORDS.some(a => words.length >= a.length && a.every((w, k) => words[k] === w))) return false;
   const serverWords = new Set(toolWords(server));
   let i = 0;
   // Up to three leading words that only name the connector or its API (`twilio_api_v2010_fetch_account`).
-  while (i < words.length - 1 && i < 3 && (serverWords.has(words[i]) || CONNECTOR_WORDS.has(words[i]) || words[i] === 'api' || /^v\d+$/.test(words[i]))) i++;
+  while (i < words.length - 1 && i < 3 && isPrefixWord(words[i], serverWords)) i++;
+  // Exact name only: anything built on an approved name that wasn't accepted above is refused, from any start inside
+  // the connector prefix and with mcp / version words in it ignored: stripe_api_read_all, Stripe-API-Read,
+  // mcp_stripe_api_read_all, stripe_stripe_api_read_all, stripe_api_v1_read_all, github_issue_read, an approved name
+  // under the wrong connector.
+  for (let k = 0; k <= i; k++) {
+    const cand = [...words.slice(k, i).filter(w => !isNoiseWord(w)), ...words.slice(i)];
+    if (APPROVED_WORDS.some(a => cand.length >= a.length && a.every((w, j) => cand[j] === w))) return false;
+  }
   if (!VERBS.has(words[i])) return false;
   return !words.some(w => REFUSED.has(w));
 }

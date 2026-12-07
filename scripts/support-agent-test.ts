@@ -114,6 +114,16 @@ ok('v4: a turned-on tool with an unknown policy is refused', !v4with('stripe', '
 ok('v4: the approved list is exactly the one Cam approved', [...APPROVED_READ_TOOLS].sort().join() === ['issue_read', 'pull_request_read', 'actions_get', 'actions_list', 'projects_get', 'projects_list', 'github_support_docs_search', 'stripe_api_read', 'stripe_api_search', 'stripe_api_details', 'stripe_analytics', 'list_available_accounts_or_orgs', 'notion-get-suggested-edit'].sort().join());
 ok('v4: twilio__ (double underscore) prefixes read like any connector', isReadToolName('twilio__search', 'twilio') && isReadToolName('twilio__retrieve', 'twilio') && !isReadToolName('twilio__send_message', 'twilio') && !isReadToolName('twilio__create', 'twilio'));
 
+// Final review (2026-12-07): spelling variants of denied names, non-ASCII look-alikes, approved names built on from inside
+// the connector prefix, and approved names under the wrong connector.
+for (const n of ['get_job_logs', 'get-job-logs', 'getJobLogs', 'GetJobLogs', 'get.job.logs', 'get_job_log', 'GET_JOB_LOGS', 'get_job_logs_v2', 'list_api_key', 'listApiKeys', 'list.oauth.grant', 'get_webhooks', 'stripeApiWrite', 'stripe-api-write', 'Stripe_Api_Write', 'list_secret_scanning_alert', 'getSecretScanningAlert']) { const r = v4with('github', n); ok(`v4: a spelling of a denied name is refused: ${n}`, !r.ok, r); }
+for (const n of ['get_job_lоgs', 'list-api-kеys', 'get_ѕecret_value', 'get-webhoоk', 'get_customer_dеlete', 'get_se​cret', 'list customers']) { ok(`v4: a name outside MCP's characters is refused: ${JSON.stringify(n)}`, !isReadToolName(n, 'github') && !v4with('github', n).ok); }
+for (const n of ['mcp_stripe_api_read_all', 'stripe_stripe_api_read_all', 'stripe_api_v1_read_all', 'mcp_stripe_api_read', 'stripe_api_v1_read', 'github_issue_read', 'issue-read', 'ISSUE_READ', 'notion_get_suggested_edit']) ok(`v4: built on an approved name from inside the prefix = refused: ${n}`, !isReadToolName(n, n.includes('issue') ? 'github' : n.includes('notion') ? 'notion' : 'stripe'));
+ok('v4: an approved GitHub name under Stripe is refused', !v4with('stripe', 'issue_read').ok && !isReadToolName('actions_list', 'stripe'));
+ok('v4: an approved Stripe name under GitHub is refused', !v4with('github', 'stripe_api_read').ok && !isReadToolName('list_available_accounts_or_orgs', 'notion'));
+ok('v4: an approved name with no connector is refused', !isReadToolName('stripe_api_read') && !isReadToolName('issue_read', ''));
+ok('v4: approved names match their connector in any case or wording', isReadToolName('issue_read', 'GitHub') && isReadToolName('stripe_api_read', 'stripe-mcp') && isReadToolName('notion-get-suggested-edit', 'Notion'));
+
 // ── Config ──
 const KEYED = { ANTHROPIC_API_KEY: 'k' };
 ok('config: missing IDs = not set up, no crash', !supportAgentConfig({ ...KEYED }).ok);
