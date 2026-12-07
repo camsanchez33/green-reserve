@@ -75,6 +75,7 @@ export const ACTION_LABELS: Record<string, string> = {
   owner_sign_in_email_notice_failed: 'A sign-in email change notice didn’t send',
   // READER-1 (api/admin/reader-orders)
   reader_order_ordered: 'Mark a course’s card reader ordered', reader_order_shipped: 'Mark a course’s card reader shipped',
+  reader_order_refunded: 'Mark a course’s card reader order refunded or cancelled',
   reader_register: 'Register a card reader for a course',
   // reads, recorded (Cam 2026-11-18)
   golfer_view: 'Viewed golfer',

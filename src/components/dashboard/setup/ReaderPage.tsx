@@ -141,7 +141,7 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
           <label className={FIELD_LABEL + ' sm:col-span-2'}>ZIP<input value={ship.zip} onChange={set('zip')} maxLength={10} inputMode="numeric" autoComplete="postal-code" className={FIELD + ' tabular-nums'} /></label>
         </div>
         <div className="px-4 pt-3 pb-2.5 border-t border-line flex flex-col gap-2">
-          {!err && (paidParam === 'cancelled' || order?.status === 'pending') && <p className={NOTE} role="status">{paidParam === 'cancelled' ? SAY.cancelled : SAY.pending}</p>}
+          {!err && (paidParam === 'cancelled' || order?.status === 'pending') && <p className={NOTE} role="status">{order?.unsure ? SAY.unsure : paidParam === 'cancelled' ? SAY.cancelled : SAY.pending}</p>}
           {!accessLoaded ? null : !owner ? <p className="text-[13.5px] text-ink">{SAY.ownerOnly}</p>
             : !reader.stripeReady ? <p className="text-[13.5px] text-ink">{SAY.needStripe} <button type="button" className={LINK} onClick={() => onGo('paid')}>Get paid</button></p>
             : (

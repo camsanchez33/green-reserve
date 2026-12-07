@@ -18,18 +18,24 @@
 // in Stripe's Dashboard shop, ship it to the course, registered to the course's Terminal location (made here once
 // the order is paid, lib/card-reader ensureTerminalLocation). paid -> ordered -> shipped are admin's marks, each
 // audited; registered is set when the reader is registered with its code (lib/card-reader registerReader, the
-// same code Settings uses) or is seen on the course's location after it shipped.
+// same code Settings uses) or when a reader the course did not have when the order shipped appears on its location
+// (never whatever reader happens to be there: readersAtShip). An order that is refunded or called off is closed by
+// admin's mark or by Stripe's charge.refunded, which frees the course's open slot.
+//
+// The payment is confirmed by the platform webhook, so the pay button refuses until STRIPE_PLATFORM_WEBHOOK_SECRET
+// is set. And a pending order is never called unpaid on our word: the owner's page reads its Checkout Session from
+// Stripe (syncPending) and settles it, closes it, or says it is still being checked.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
 import { stripe } from './stripe';
-import { recordMove } from './money-ledger';
+import { recordMove, HARDWARE } from './money-ledger';
 import { readerSwitch } from './reader-switch';
 import { REAL_COURSE } from './real-courses';
 import { auditAdmin } from './admin-audit';
 import type { AdminSession } from './admin-session';
 import { ensureTerminalLocation, listReaders } from './card-reader';
 import {
-  READERS, OWED_ORDER_STATUSES, isReaderModel, parseShipTo, shipToLine,
+  READERS, READER_SAY, OWED_ORDER_STATUSES, isReaderModel, parseShipTo, shipToLine,
   type ReaderModel, type ReaderOrderStatus, type ReaderStepView, type ShipTo,
 } from './reader-catalog';
 
@@ -90,7 +96,7 @@ export async function settleReaderSession(session: Stripe.Checkout.Session, now 
   }
   // LEDGER-1: the PaymentIntent id is unique, so the webhook and the owner's return write one row between them.
   await recordMove({
-    courseId: order.courseId, what: 'hardware', direction: 'in', method: 'card', account: 'platform',
+    courseId: order.courseId, what: HARDWARE, direction: 'in', method: 'card', account: 'platform',
     amountCents, stripeId: pi || session.id, actor: 'system', at: now,
     note: `${READERS[order.model as ReaderModel]?.name ?? 'Card reader'}, paid to GreenReserve${taxCents ? ` (includes ${(taxCents / 100).toFixed(2)} sales tax)` : ''}`,
   });
@@ -106,27 +112,40 @@ export async function expireReaderSession(session: Stripe.Checkout.Session): Pro
 }
 
 /**
+ * What Stripe says of a pending order's Checkout Session, acted on: 'paid' (settled here), 'closed' (expired at
+ * Stripe, or never handed out: cancelled here), 'open' (still payable, not paid), or 'unknown' (Stripe could not be
+ * read: nobody may say it was or was not charged).
+ */
+async function syncPending(open: Pick<OrderRow, 'id' | 'checkoutSessionId'>): Promise<{ state: 'paid' | 'closed' | 'unknown' } | { state: 'open'; session: Stripe.Checkout.Session }> {
+  // No session id: Checkout was never handed to the browser (the id is saved before the link is returned).
+  if (!open.checkoutSessionId) { await cancelPending(open.id); return { state: 'closed' }; }
+  let s: Stripe.Checkout.Session;
+  try { s = await stripe.checkout.sessions.retrieve(open.checkoutSessionId); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return { state: 'unknown' }; }
+  if (sessionPaid(s)) return (await settleReaderSession(s)).settled ? { state: 'paid' } : { state: 'unknown' };
+  if (s.status === 'open') return { state: 'open', session: s };
+  if (s.status !== 'expired') return { state: 'unknown' };
+  await cancelPending(open.id);
+  return { state: 'closed' };
+}
+
+/**
  * What to do with the course's pending order before a new Checkout: 'paid' (Stripe says it was paid: settled),
  * a url (the same reader and address: carry on with the same session), 'closed' (expired at Stripe and cancelled
  * here), or 'unknown' (Stripe could not say: nothing new may be started).
  */
 async function closeOrReusePending(open: OrderRow, want: { model: ReaderModel; shipTo: ShipTo }): Promise<'paid' | 'closed' | 'unknown' | { url: string }> {
-  // No session id: Checkout was never handed to the browser (the id is saved before the link is returned).
-  if (!open.checkoutSessionId) { await cancelPending(open.id); return 'closed'; }
   const read = async () => stripe.checkout.sessions.retrieve(open.checkoutSessionId!);
-  let s: Stripe.Checkout.Session;
-  try { s = await read(); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return 'unknown'; }
-  if (sessionPaid(s)) { await settleReaderSession(s); return 'paid'; }
-  if (s.status === 'open') {
-    if (s.url && open.model === want.model && sameShip(shipOf(open), want.shipTo)) return { url: s.url };
-    try {
-      s = await stripe.checkout.sessions.expire(open.checkoutSessionId);
-    } catch {
-      // Expire refuses a session that just completed: ask again what it is.
-      try { s = await read(); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return 'unknown'; }
-    }
-    if (sessionPaid(s)) { await settleReaderSession(s); return 'paid'; }
+  const now = await syncPending(open);
+  if (now.state !== 'open') return now.state;
+  let s = now.session;
+  if (s.url && open.model === want.model && sameShip(shipOf(open), want.shipTo)) return { url: s.url };
+  try {
+    s = await stripe.checkout.sessions.expire(open.checkoutSessionId!);
+  } catch {
+    // Expire refuses a session that just completed: ask again what it is.
+    try { s = await read(); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return 'unknown'; }
   }
+  if (sessionPaid(s)) { await settleReaderSession(s); return 'paid'; }
   if (s.status !== 'expired') return 'unknown';
   await cancelPending(open.id);
   return 'closed';
@@ -143,6 +162,8 @@ export async function startReaderCheckout(courseId: string, owner: { operatorId:
   if (!ship.ok) return fail(400, ship.error);
   const base = (process.env.NEXT_PUBLIC_URL || '').replace(/\/+$/, '');
   if (!base) return fail(500, 'Server misconfigured: NEXT_PUBLIC_URL is not set.');
+  // The payment is confirmed by the platform webhook: without its signing secret nothing may be sold.
+  if (!process.env.STRIPE_PLATFORM_WEBHOOK_SECRET) { log('reader_order.checkout.no_platform_webhook', { courseId }); return fail(503, READER_SAY.notOpen); }
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, operatorId: true, stripeAccountId: true, stripeAccountActive: true } });
   if (!course || course.operatorId !== owner.operatorId) return fail(403, 'Forbidden');
   if (!course.stripeAccountId || !course.stripeAccountActive) return fail(409, 'Connect Stripe on Get paid first. Your reader is set up on your own Stripe account.');
@@ -229,9 +250,13 @@ export async function confirmReaderCheckout(courseId: string, sessionId: unknown
   }
 }
 
-/** A reader was registered with its code (lib/card-reader registerReader): a shipped order is done. Never throws. */
+/**
+ * A reader was registered with its code just now (lib/card-reader registerReader), so after the order shipped: the
+ * course's shipped order is done, unless that reader is already another order's. Never throws.
+ */
 export async function noteReaderRegistered(courseId: string, readerId: string, now = new Date()): Promise<void> {
   try {
+    if (!readerId || (await prisma.readerOrder.count({ where: { courseId, readerId } })) > 0) return;
     await prisma.readerOrder.updateMany({ where: { openKey: courseId, status: 'shipped' }, data: { status: 'registered', registeredAt: now, readerId, openKey: null } });
   } catch (e) {
     log('reader_order.registered.fail', { courseId, error: errText(e) });
@@ -254,7 +279,7 @@ export async function refreshReaderOnline(courseId: string): Promise<{ hasReader
   try {
     const r = await listReaders(courseId);
     if (!r.ok) return null;
-    if (r.value.length) await noteReaderRegistered(courseId, r.value[0].id);
+    await closeShippedOrder(courseId, r.value.map(x => x.id));
     return { hasReader: r.value.length > 0, online: r.value.some(x => x.online) };
   } catch (e) {
     log('reader_order.refresh.fail', { courseId, error: errText(e) });
@@ -262,15 +287,37 @@ export async function refreshReaderOnline(courseId: string): Promise<{ hasReader
   }
 }
 
+/**
+ * A reader sent already registered needs no code. A shipped order closes on a reader that is on the course's
+ * location now, was NOT there when the order was marked shipped (readersAtShip) and is not another order's reader.
+ * When what the course had at shipping is not known, nothing is guessed: only a code registration closes it.
+ */
+async function closeShippedOrder(courseId: string, readerIds: string[]): Promise<void> {
+  if (!readerIds.length) return;
+  const open = await prisma.readerOrder.findUnique({ where: { openKey: courseId }, select: { status: true, readersAtShip: true } });
+  if (open?.status !== 'shipped' || !Array.isArray(open.readersAtShip)) return;
+  const before = new Set(open.readersAtShip.map(String));
+  const linked = new Set((await prisma.readerOrder.findMany({ where: { courseId, readerId: { not: '' } }, select: { readerId: true } })).map(o => o.readerId));
+  const fresh = readerIds.find(id => !before.has(id) && !linked.has(id));
+  if (fresh) await noteReaderRegistered(courseId, fresh);
+}
+
 /** The owner's "Your card reader" page, or null while READER_SALES_ON is off (the page does not exist). */
 export async function readerStepView(courseId: string): Promise<ReaderStepView | null> {
   if (!readerSwitch.salesOn()) return null;
   const read = () => Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, select: { isTest: true, name: true, address: true, city: true, state: true, zipCode: true, stripeAccountId: true, stripeAccountActive: true, terminalLocationId: true, readerOnlineAt: true } }),
-    prisma.readerOrder.findFirst({ where: { courseId, status: { not: 'cancelled' } }, orderBy: { createdAt: 'desc' } }),
+    prisma.readerOrder.findFirst({ where: { courseId, status: { notIn: ['cancelled', 'refunded'] } }, orderBy: { createdAt: 'desc' } }),
   ]);
   let [course, order] = await read();
   if (!course) return null;
+  // A pending order is what Stripe says it is, never what we assume: paid is settled, expired is closed.
+  let unsure = false;
+  if (order?.status === 'pending') {
+    const now = await syncPending(order);
+    unsure = now.state === 'unknown';
+    if (now.state === 'paid' || now.state === 'closed') { [course, order] = await read(); if (!course) return null; }
+  }
   const stripeReady = !!course.stripeAccountId && course.stripeAccountActive;
   // Stripe is asked only while the answer can change something: a location with no reader seen online yet, or a
   // reader on its way. Once one has been online the stamp stands (Settings and the register keep it current).
@@ -287,7 +334,7 @@ export async function readerStepView(courseId: string): Promise<ReaderStepView |
     hasReader,
     passed: paidFor || hasReader,
     stripeReady,
-    order: o ? { id: o.id, model: o.model as ReaderModel, status: o.status as ReaderOrderStatus, amountCents: o.amountCents, taxCents: o.taxCents, shipTo: shipOf(o), paidAt: o.paidAt?.toISOString() ?? null, shippedAt: o.shippedAt?.toISOString() ?? null } : null,
+    order: o ? { id: o.id, model: o.model as ReaderModel, status: o.status as ReaderOrderStatus, ...(unsure ? { unsure: true } : {}), amountCents: o.amountCents, taxCents: o.taxCents, shipTo: shipOf(o), paidAt: o.paidAt?.toISOString() ?? null, shippedAt: o.shippedAt?.toISOString() ?? null } : null,
     defaultShipTo: { name: course.name, line1: course.address, line2: '', city: course.city, state: course.state, zip: course.zipCode },
     taxOn: readerSwitch.taxOn(),
   };
@@ -314,7 +361,7 @@ export type AdminReaderOrder = {
 export async function adminReaderOrders(opts: { courseId?: string } = {}): Promise<AdminReaderOrder[]> {
   const rows = await prisma.readerOrder.findMany({
     where: opts.courseId
-      ? { courseId: opts.courseId, status: { in: [...OWED_ORDER_STATUSES, 'registered'] } }
+      ? { courseId: opts.courseId, status: { in: [...OWED_ORDER_STATUSES, 'registered', 'refunded'] } }
       : { status: { in: [...OWED_ORDER_STATUSES] }, course: { ...REAL_COURSE } },
     orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }], take: 200,
     include: { course: { select: { name: true, isTest: true, terminalLocationId: true, stripeAccountId: true } } },
@@ -342,20 +389,27 @@ export async function readersPaidNotOrdered(now = new Date()): Promise<{ course:
 }
 
 /**
- * Admin marks an order ordered (from paid, with Stripe's order number if they have it) or shipped (from paid or
- * ordered). One conditional write, so two presses are one change; each change is audited. No money moves here.
+ * Admin marks an order ordered (from paid, with Stripe's order number if they have it), shipped (from paid or
+ * ordered) or refunded (from paid, ordered or shipped: the sale was refunded in Stripe or called off; the course's
+ * open slot is freed so it can order again). One conditional write, so two presses are one change; each change is
+ * audited. No money moves here: a refund itself is made in Stripe's Dashboard, on GreenReserve's own account.
+ * Shipped also notes which readers the course already has, so only a reader that appears later closes the order.
  */
-export async function markReaderOrder(admin: Pick<AdminSession, 'adminId' | 'name'>, orderId: string, to: 'ordered' | 'shipped', orderNumber?: unknown, now = new Date()): Promise<Result<{ status: ReaderOrderStatus }>> {
+export async function markReaderOrder(admin: Pick<AdminSession, 'adminId' | 'name'>, orderId: string, to: 'ordered' | 'shipped' | 'refunded', orderNumber?: unknown, now = new Date()): Promise<Result<{ status: ReaderOrderStatus }>> {
   const order = await prisma.readerOrder.findUnique({ where: { id: orderId }, select: { id: true, courseId: true, status: true, stripeOrderNumber: true, model: true } });
   if (!order) return fail(404, 'Not found');
-  const from = to === 'ordered' ? ['paid'] : ['paid', 'ordered'];
+  const from = to === 'ordered' ? ['paid'] : to === 'shipped' ? ['paid', 'ordered'] : ['paid', 'ordered', 'shipped'];
   const number = typeof orderNumber === 'string' ? orderNumber.trim().slice(0, 60) : '';
+  let atShip: string[] | null = null;
+  if (to === 'shipped') { const had = await listReaders(order.courseId).catch(() => null); atShip = had?.ok ? had.value.map(x => x.id) : null; }
   const r = await prisma.readerOrder.updateMany({
     where: { id: orderId, status: { in: from } },
-    data: to === 'ordered' ? { status: 'ordered', orderedAt: now, ...(number ? { stripeOrderNumber: number } : {}) } : { status: 'shipped', shippedAt: now, ...(number ? { stripeOrderNumber: number } : {}) },
+    data: to === 'ordered' ? { status: 'ordered', orderedAt: now, ...(number ? { stripeOrderNumber: number } : {}) }
+      : to === 'shipped' ? { status: 'shipped', shippedAt: now, ...(atShip ? { readersAtShip: atShip } : {}), ...(number ? { stripeOrderNumber: number } : {}) }
+      : { status: 'refunded', cancelledAt: now, openKey: null },
   });
   if (r.count !== 1) {
-    return fail(409, order.status === to ? `Already marked ${to}.` : order.status === 'registered' ? 'This reader is already registered.' : order.status === 'shipped' ? 'This reader has already shipped.' : 'This order isn’t paid.');
+    return fail(409, order.status === to ? `Already marked ${to}.` : order.status === 'registered' ? 'This reader is already registered.' : order.status === 'refunded' ? 'This order was refunded.' : order.status === 'shipped' ? 'This reader has already shipped.' : 'This order isn’t paid.');
   }
   await auditAdmin(admin, {
     action: `reader_order_${to}`, targetType: 'reader_order', targetId: orderId, courseId: order.courseId,
@@ -363,4 +417,21 @@ export async function markReaderOrder(admin: Pick<AdminSession, 'adminId' | 'nam
     detail: `${READERS[order.model as ReaderModel]?.name ?? 'Card reader'} marked ${to}${number ? ` (order ${number})` : ''}`,
   });
   return { ok: true, value: { status: to } };
+}
+
+/**
+ * Stripe says the reader's charge was refunded in full (the platform webhook's charge.refunded): the order is
+ * closed and the course's open slot freed. The money's way back is the ledger's own mirror row (mirrorMove).
+ * A registered order stays registered (the course has the reader). Never throws.
+ */
+export async function closeRefundedReaderOrder(paymentIntentId: string, now = new Date()): Promise<boolean> {
+  if (!paymentIntentId) return false;
+  try {
+    const r = await prisma.readerOrder.updateMany({ where: { paymentIntentId, status: { in: [...OWED_ORDER_STATUSES] } }, data: { status: 'refunded', cancelledAt: now, openKey: null } });
+    if (r.count) log('reader_order.refunded_in_stripe', { paymentIntentId });
+    return r.count === 1;
+  } catch (e) {
+    log('reader_order.refund_close.fail', { paymentIntentId, error: errText(e) });
+    return false;
+  }
 }

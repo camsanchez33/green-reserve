@@ -8,7 +8,7 @@ import { bookingIdForFeeCharge } from '@/lib/access-fee';
 import { logStripeWebhook } from '@/lib/cron-log';
 import { mirrorMove } from '@/lib/money-ledger';
 import { stampStripeStep } from '@/lib/setup-stripe-step';
-import { settleReaderSession, expireReaderSession } from '@/lib/reader-orders';
+import { settleReaderSession, expireReaderSession, closeRefundedReaderOrder } from '@/lib/reader-orders';
 
 // MP-6b: this handled exactly ONE event type (account.updated), so the first
 // chargeback was invisible until the bank letter, and a refund issued from the
@@ -72,6 +72,8 @@ export async function POST(req: NextRequest) {
           const ended = await endPacksRefundedOutside(piOf(charge.payment_intent));
           if (ended) console.log(JSON.stringify({ ev: 'round_packs.ended_by_outside_refund', paymentIntentId: piOf(charge.payment_intent), lines: ended }));
         }
+        // READER-1: a card reader's charge (GreenReserve's own account) refunded in full closes its order.
+        if (!event.account && charge.refunded) await closeRefundedReaderOrder(piOf(charge.payment_intent));
         const booking = await bookingForPi(piOf(charge.payment_intent));
         if (!booking) break;
         // FB-3: a refund of GreenReserve's separately-charged fee is a

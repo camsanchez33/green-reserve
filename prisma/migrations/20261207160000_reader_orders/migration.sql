@@ -24,6 +24,7 @@ CREATE TABLE "ReaderOrder" (
     "orderedById" TEXT NOT NULL DEFAULT '',
     "stripeOrderNumber" TEXT NOT NULL DEFAULT '',
     "readerId" TEXT NOT NULL DEFAULT '',
+    "readersAtShip" JSONB,
     "paidAt" TIMESTAMP(3),
     "orderedAt" TIMESTAMP(3),
     "shippedAt" TIMESTAMP(3),

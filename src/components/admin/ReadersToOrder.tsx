@@ -10,14 +10,14 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 
 type Order = {
-  id: string; courseId: string; courseName: string; isTest: boolean; modelName: string; status: 'paid' | 'ordered' | 'shipped' | 'registered';
+  id: string; courseId: string; courseName: string; isTest: boolean; modelName: string; status: 'paid' | 'ordered' | 'shipped' | 'registered' | 'refunded';
   amountCents: number; shipTo: string; paidAt: string | null; orderedAt: string | null; shippedAt: string | null; registeredAt: string | null;
   stripeOrderNumber: string; locationId: string;
 };
 const API = '/api/admin/reader-orders';
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }) : '');
 const STATE: Record<Order['status'], { tone: 'warn' | 'neutral' | 'ok'; word: string }> = {
-  paid: { tone: 'warn', word: 'Paid, not ordered' }, ordered: { tone: 'neutral', word: 'Ordered' }, shipped: { tone: 'neutral', word: 'Shipped' }, registered: { tone: 'ok', word: 'Registered' },
+  paid: { tone: 'warn', word: 'Paid, not ordered' }, ordered: { tone: 'neutral', word: 'Ordered' }, shipped: { tone: 'neutral', word: 'Shipped' }, registered: { tone: 'ok', word: 'Registered' }, refunded: { tone: 'neutral', word: 'Refunded or cancelled' },
 };
 const act = 'text-xs font-medium text-pine hover:underline disabled:opacity-50 disabled:no-underline';
 
@@ -50,7 +50,7 @@ export function ReadersToOrder({ courseId, className = '' }: { courseId?: string
   }
 
   if (!orders?.length) return null;
-  const owed = orders.filter(o => o.status !== 'registered');
+  const owed = orders.filter(o => o.status !== 'registered' && o.status !== 'refunded');
   return (
     <section className={className} aria-label="Readers to order">
       <div className="flex items-center justify-between gap-3 px-5 py-3">
@@ -82,6 +82,11 @@ export function ReadersToOrder({ courseId, className = '' }: { courseId?: string
               )}
               <button type="button" className={act} disabled={!!busy} onClick={() => post(o.id + 's', { action: 'shipped', orderId: o.id }, 'Marked shipped.')}>{busy === o.id + 's' ? 'Saving…' : 'Mark shipped'}</button>
             </span>
+          )}
+          {(o.status === 'paid' || o.status === 'ordered' || o.status === 'shipped') && (
+            <span><button type="button" className={act + ' !text-ink-muted'} disabled={!!busy}
+              onClick={() => { if (confirm('Mark this order refunded or cancelled? Refund the payment in Stripe first; this only closes the order.')) post(o.id + 'r', { action: 'refunded', orderId: o.id }, 'Marked refunded or cancelled.'); }}>
+              {busy === o.id + 'r' ? 'Saving…' : 'Mark refunded / cancelled'}</button></span>
           )}
         </div>
       ))}

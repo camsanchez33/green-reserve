@@ -51,12 +51,13 @@ import { READER_ROW_LABEL, READER_ROW_WAIT, READER_ROW_ORDER, READER_ROW_OFFLINE
 import { currentVersion } from '../src/lib/agreements';
 import { ALL_KEYS } from '../src/lib/staff-permissions';
 import { goLive } from '../src/lib/course-golive';
+import { sendSetupReminder, nextReminderPreview } from '../src/lib/setup-remind';
 import { platformFeesCents, OURS } from '../src/lib/platform-fees';
 import { ledgerRowsRange } from '../src/lib/ledger-view';
 import { buildDailyDigest } from '../src/lib/admin-digest';
 import { adminDailyDigestEmail } from '../src/lib/email-staff';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
-import { FRAME_PAGES, framePages, nextPage, prevPage, startPage, pageDone, type FrameView } from '../src/components/dashboard/setup/setup-pages';
+import { FRAME_PAGES, framePages, nextPage, prevPage, startPage, pageDone, pagePassed, pageOpen, firstOpenPage, lockReason, type FrameView } from '../src/components/dashboard/setup/setup-pages';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/operator/setup/route';
 import { POST as orderPOST } from '../src/app/api/operator/reader-order/route';
 import { GET as adminGET, POST as adminPOST } from '../src/app/api/admin/reader-orders/route';
@@ -117,6 +118,7 @@ s.terminal.readers.create = async (params: Record<string, unknown>, opts?: Recor
   return r;
 };
 const pay = (id: string) => { const se = sessions.get(id)!; se.status = 'complete'; se.payment_status = 'paid'; se.payment_intent = `pi_${id}`; return se; };
+const refundedEvt = (pi: string, amount: number, refundId: string) => ({ id: `evt_${refundId}`, object: 'event', type: 'charge.refunded', data: { object: { id: `ch_${pi}`, object: 'charge', payment_intent: pi, amount, amount_refunded: amount, refunded: true, refunds: { data: [{ id: refundId, amount, status: 'succeeded', reason: 'requested_by_customer', metadata: {} }] } } } });
 const completed = (se: Sess, account?: string) => ({ id: `evt_${se.id}_${Math.random()}`, object: 'event', type: 'checkout.session.completed', ...(account ? { account } : {}), data: { object: se } });
 
 const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTime: '07:00', endTime: '17:00', intervalMinutes: 10, greenFeeWeekdayCents: 4000, greenFeeWeekendCents: 5000 };
@@ -147,7 +149,7 @@ async function cleanup() {
     const c = await prisma.course.create({ data: {
       name: `${TAG} ${key}`, slug: `${TAG}-${key}`, operatorId: op.id, address: '1 Club Rd', city: 'Albany', state: 'NY', zipCode: '12203',
       stripeAccountId: `acct_${TAG}_${key}`, stripeAccountActive: true,
-      setup: { create: { ratesDoneAt: now, cancelDoneAt: now } }, ...extra,
+      setup: { create: { basicsDoneAt: now, ratesDoneAt: now, cancelDoneAt: now, lookDoneAt: now, extrasDoneAt: now, hasMemberships: false, runsEvents: false } }, ...extra,
     } });
     await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: c.id } });
     await prisma.agreementAcceptance.create({ data: { courseId: c.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Jo', signerTitle: 'Owner', signerEmail: MAIL('sig') } });
@@ -205,6 +207,13 @@ async function cleanup() {
   const withReader = framePages(true);
   ok('on: "Your card reader" is the page after Set up your devices and before Go live, in step 6', nextPage('devices', withReader) === 'reader' && nextPage('reader', withReader) === 'live' && prevPage('live', withReader) === 'reader' && withReader.find(p => p.id === 'reader')?.stepIndex === 5 && startPage(on as FrameView, 'reader') === 'reader' && pageDone(on as FrameView, 'reader') === false);
   ok('on, not required: still no Go live row, and step 6 is as before', !glRow(on) && step(on, 'devices') === 'later');
+  ok('on, not required: the order rule never holds anyone on the reader page', pagePassed(on as FrameView, 'reader') && pageOpen(on as FrameView, 'live') && lockReason(on as FrameView, 'reader') === null);
+  // The payment is confirmed by the platform webhook: with no signing secret for it, nothing is sold.
+  const secret = process.env.STRIPE_PLATFORM_WEBHOOK_SECRET;
+  delete process.env.STRIPE_PLATFORM_WEBHOOK_SECRET;
+  const noHook = await order({ action: 'checkout', model: 's700', shipTo: SHIP });
+  ok('STRIPE_PLATFORM_WEBHOOK_SECRET unset → 503, no order, nothing reaches Stripe', noHook.status === 503 && created.length === 0 && (await orders(A.c.id)).length === 0, await noHook.json());
+  process.env.STRIPE_PLATFORM_WEBHOOK_SECRET = secret;
 
   const c1 = await order({ action: 'checkout', model: 's700', shipTo: SHIP });
   const c1j = await c1.json();
@@ -278,6 +287,7 @@ async function cleanup() {
   ok('course B can’t confirm course A’s payment (404), and sees only its own order', (await order({ action: 'confirm', sessionId: paid.checkoutSessionId })).status === 404 && (await sGet()).reader.order.id === ob.id);
   await asOwner(A);
   ok('course A sees only its own order', (await sGet()).reader.order.id === paid.id);
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'reader-order:' } } });
   ok('the course in the body is ignored: the order is the session’s course', (await order({ action: 'checkout', model: 's700', shipTo: SHIP, courseId: T.c.id })).status === 409 && (await orders(T.c.id)).length === 0);
   // An event whose metadata names another course than the order's is refused.
   const forged = { ...paidSess, id: 'cs_test_forged', payment_intent: 'pi_forged', metadata: { ...paidSess.metadata, courseId: B.c.id } };
@@ -339,6 +349,12 @@ async function cleanup() {
   const reqB = await sGet();
   ok('required, paid and not shipped: "Card reader set up" is Blocking and says why they wait', glRow(reqB)?.line === 'Blocking' && glRow(reqB)?.ready === false && glRow(reqB)?.note === READER_ROW_WAIT && reqB.progress.goLive.find((r: { key: string }) => r.key === 'reader').label === READER_ROW_LABEL && reqB.progress.canGoLive === false && reqB.canPressGoLive === false && reqB.reader.required === true, glRow(reqB));
   ok('…the row’s Fix opens the reader page, and step 6 is Waiting (not Optional)', reqB.fix.reader === 'reader' && step(reqB, 'devices') === 'waiting');
+  ok('…a waiting step 6 does not trap the owner: the reader page is passed, Go live opens and shows the row', pagePassed(reqB as FrameView, 'reader') && pagePassed(reqB as FrameView, 'devices') && firstOpenPage(reqB as FrameView) === 'live' && startPage(reqB as FrameView, 'live') === 'live' && lockReason(reqB as FrameView, 'reader') === null);
+  // Nothing to remind them of while the reader is on its way: the cron, a manual send and the preview share the rule.
+  await prisma.courseSetup.update({ where: { courseId: B.c.id }, data: { lastReminderAt: null } });
+  sent.length = 0;
+  const remB = await sendSetupReminder(B.c.id, { sentBy: null });
+  ok('…no setup reminder goes while step 6 waits on the reader (send and preview)', !remB.ok && remB.reason === 'nothing_left' && sent.length === 0 && (await nextReminderPreview(B.c.id)) === null, remB);
   const askB = await setupPOST(jpost('http://localhost/api/operator/setup', { action: 'ready' }));
   const askBj = await askB.json();
   ok('…the owner’s We’re ready to go live is refused, naming the row', askB.status === 400 && JSON.stringify(askBj.blocking) === JSON.stringify([READER_ROW_LABEL]), askBj);
@@ -349,6 +365,9 @@ async function cleanup() {
   const N = await mkCourse('n');
   await asOwner(N);
   const reqN = await sGet();
+  ok('…the order rule holds them on the reader page (not on the optional devices page), Go live stays shut', pagePassed(reqN as FrameView, 'devices') && firstOpenPage(reqN as FrameView) === 'reader' && !pageOpen(reqN as FrameView, 'live') && startPage(reqN as FrameView, 'live') === 'reader' && lockReason(reqN as FrameView, 'reader') === 'Order your card reader first, or connect one you already have.' && firstOpenPage(reqN as FrameView, id => id === 'reader') === 'live', { first: firstOpenPage(reqN as FrameView), dev: pagePassed(reqN as FrameView, 'devices'), steps: reqN.progress.steps.map((x: { key: string; state: string }) => x.key + ':' + x.state), reader: reqN.reader });
+  const remN = await sendSetupReminder(N.c.id, { sentBy: null });
+  ok('…and they are still reminded (the step is theirs to do)', remN.ok === true && remN.nextStep === 'Set up your devices', remN);
   ok('required, nothing ordered: Blocking, "order your card reader", step 6 is To do', glRow(reqN)?.line === 'Blocking' && glRow(reqN)?.note === READER_ROW_ORDER && step(reqN, 'devices') === 'todo' && reqN.reader.passed === false, reqN.progress.steps);
 
   // A test course is never held.
@@ -396,6 +415,74 @@ async function cleanup() {
   await asOwner(B);
   const pre = await sGet();
   ok('a pre-registered reader that comes online: no code needed, the order is registered and Go live is Ready', pre.reader.ready === true && pre.reader.order.status === 'registered' && glRow(pre)?.line === 'Ready' && (await orders(B.c.id))[0].readerId === 'tmr_prereg1' && (await goLive(B.c.id, { kind: 'admin', adminId: 'x', name: 'x' })).ok === true);
+
+  // ---------- 7b. A pending order is what Stripe says, never "nothing was charged" on our word ----------
+  readerSwitch.required = () => false;
+  const P = await mkCourse('p');
+  await asOwner(P);
+  readers = [];
+  await order({ action: 'checkout', model: 's700', shipTo: SHIP });
+  const [op1] = await orders(P.c.id);
+  ok('pending and still open at Stripe: shown as unpaid, not unsure', (await sGet()).reader.order.status === 'pending' && (await sGet()).reader.order.unsure === undefined);
+  retrieveFails = true;
+  const unsure = await sGet();
+  ok('pending and Stripe can’t be read: flagged unsure (the page never says nothing was charged)', unsure.reader.order.status === 'pending' && unsure.reader.order.unsure === true);
+  retrieveFails = false;
+  pay(op1.checkoutSessionId!); // paid at Stripe; the webhook never arrives and the owner never returns through ?paid=
+  const healed = await sGet();
+  ok('pending but PAID at Stripe (no webhook, no return): opening the page settles it', healed.reader.order.status === 'paid' && healed.reader.passed === true && (await orders(P.c.id))[0].status === 'paid' && (await moves(P.c.id)).length === 1 && (await moves(P.c.id))[0].what === 'hardware');
+  ok('…and reading it again writes nothing more', (await sGet()).reader.order.status === 'paid' && (await moves(P.c.id)).length === 1);
+
+  // Refunded or called off: admin's mark, or Stripe's charge.refunded, closes the order and frees the slot.
+  await asAdmin(adminNoArea);
+  ok('mark refunded: a manager without Courses → 403', (await aPost({ action: 'refunded', orderId: op1.id })).status === 403 && (await orders(P.c.id))[0].status === 'paid');
+  await asAdmin(adminMgr);
+  const rf = await aPost({ action: 'refunded', orderId: op1.id });
+  const rfd = (await orders(P.c.id))[0];
+  ok('admin marks it refunded / cancelled: closed, slot freed, audited, no money moved by the mark', rf.status === 200 && rfd.status === 'refunded' && rfd.openKey === null && !!rfd.cancelledAt && (await prisma.adminAuditLog.count({ where: { courseId: P.c.id, action: 'reader_order_refunded', targetId: op1.id } })) === 1 && (await moves(P.c.id)).length === 1);
+  ok('…again → 409; and it can’t be marked ordered or shipped', (await aPost({ action: 'refunded', orderId: op1.id })).status === 409 && (await aPost({ action: 'ordered', orderId: op1.id })).status === 409 && (await aPost({ action: 'shipped', orderId: op1.id })).status === 409);
+  await asOwner(P);
+  const afterRefund = await sGet();
+  const reorder = await order({ action: 'checkout', model: 's710', shipTo: SHIP });
+  ok('…the owner’s page is back to picking, and they can order again', afterRefund.reader.order === null && afterRefund.reader.passed === false && reorder.status === 200 && (await orders(P.c.id)).filter(o => o.openKey).length === 1);
+  const op2 = (await orders(P.c.id))[1];
+  await hook(completed(pay(op2.checkoutSessionId!)));
+  const h3 = await hook(refundedEvt(`pi_${op2.checkoutSessionId}`, 29900, `re_${TAG}_1`));
+  const mp = await moves(P.c.id);
+  ok('Stripe’s charge.refunded (platform webhook) closes the order and frees the slot', h3.status === 200 && (await orders(P.c.id))[1].status === 'refunded' && (await orders(P.c.id))[1].openKey === null);
+  ok('…and the money back is its own ledger row (hardware, out), still outside the fee totals', mp.length === 3 && mp.filter(m => m.direction === 'out' && m.what === 'hardware' && m.amountCents === 29900 && m.stripeId === `re_${TAG}_1`).length === 1 && (await platformFeesCents(wide.from, wide.to, P.c.id)) === 0, mp.map(m => [m.what, m.direction, m.amountCents]));
+  ok('…the same event again changes nothing', (await hook(refundedEvt(`pi_${op2.checkoutSessionId}`, 29900, `re_${TAG}_1`))).status === 200 && (await moves(P.c.id)).length === 3);
+
+  // ---------- 7c. A course that already has a reader: its old reader never closes the new order ----------
+  const E = await mkCourse('e', { terminalLocationId: `tml_${TAG}_e`, readerOnlineAt: now });
+  const oldReader = { id: 'tmr_old1', label: 'Old', status: 'online', device_type: 'stripe_s700', serial_number: 'S7-0', location: `tml_${TAG}_e` };
+  readers = [oldReader];
+  await asOwner(E);
+  await order({ action: 'checkout', model: 's700', shipTo: SHIP });
+  const [oe] = await orders(E.c.id);
+  await hook(completed(pay(oe.checkoutSessionId!)));
+  await asAdmin(adminMgr);
+  await aPost({ action: 'shipped', orderId: oe.id });
+  ok('marked shipped: the readers the course already had are noted on the order', JSON.stringify((await orders(E.c.id))[0].readersAtShip) === '["tmr_old1"]');
+  await asOwner(E);
+  const stillShipped = await sGet();
+  ok('the reader it already had does NOT close the shipped order', stillShipped.reader.order.status === 'shipped' && (await orders(E.c.id))[0].status === 'shipped' && (await orders(E.c.id))[0].readerId === '');
+  readers = [oldReader, { ...oldReader, id: 'tmr_new1', label: 'New', serial_number: 'S7-9' }];
+  const closed = await sGet();
+  ok('the reader that appears after it shipped does, and is the one linked', closed.reader.order.status === 'registered' && (await orders(E.c.id))[0].readerId === 'tmr_new1');
+  // And when what the course had at shipping is not known, nothing is guessed.
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'reader-order:' } } });
+  await order({ action: 'checkout', model: 's710', shipTo: SHIP });
+  const oe2 = (await orders(E.c.id))[1];
+  await hook(completed(pay(oe2.checkoutSessionId!)));
+  await prisma.readerOrder.update({ where: { id: oe2.id }, data: { status: 'shipped', shippedAt: now } });
+  readers = [...readers, { ...oldReader, id: 'tmr_new2', label: 'Unknown' }];
+  ok('shipped with the earlier readers unknown: a reader on the location never closes it by itself', (await sGet()).reader.order.status === 'shipped');
+  const byCode = await readersPOST(jpost('http://localhost/api/operator/card-readers', { code: 'fig-lime-date', label: 'Second counter' }));
+  const linkedIds = (await orders(E.c.id)).map(o => o.readerId);
+  ok('…a code registration does, with the reader just registered (never one already linked)', byCode.status === 200 && (await orders(E.c.id))[1].status === 'registered' && linkedIds[1].startsWith('tmr_readerordertest') && linkedIds[1] !== linkedIds[0]);
+  readers = [];
+  readerSwitch.required = () => true;
 
   // The pay button is capped per course (12 an hour), so a stuck page can't keep opening Stripe sessions.
   await asOwner(N);

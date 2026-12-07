@@ -35,8 +35,9 @@ export const READERS: Record<ReaderModel, ReaderInfo> = {
 
 export const readerPrice = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
-/** The order's life, in order. 'pending' = Checkout open and nothing paid; 'cancelled' = a Checkout never paid. */
-export type ReaderOrderStatus = 'pending' | 'paid' | 'ordered' | 'shipped' | 'registered' | 'cancelled';
+/** The order's life, in order. 'pending' = Checkout open and nothing paid; 'cancelled' = a Checkout never paid;
+ *  'refunded' = paid, then refunded or called off. */
+export type ReaderOrderStatus = 'pending' | 'paid' | 'ordered' | 'shipped' | 'registered' | 'cancelled' | 'refunded';
 /** An order that still holds the course's one open slot. */
 export const OPEN_ORDER_STATUSES: readonly ReaderOrderStatus[] = ['pending', 'paid', 'ordered', 'shipped'];
 /** Paid for and not registered yet: GreenReserve owes the course a reader. */
@@ -64,7 +65,7 @@ export function parseShipTo(v: unknown): { ok: true; value: ShipTo } | { ok: fal
   return { ok: true, value };
 }
 
-/** What the owner's page shows (GET /api/operator/setup `reader`, lib/reader-orders readerView). */
+/** What the owner's page shows (GET /api/operator/setup `reader`, lib/reader-orders readerStepView). */
 export type ReaderStepView = {
   /** READER_REQUIRED applies to this course (never a test course): Go live waits for a reader. */
   required: boolean;
@@ -77,7 +78,8 @@ export type ReaderStepView = {
   /** Stripe is connected, so a reader can be registered (and bought). */
   stripeReady: boolean;
   /** The open or latest order, or null. */
-  order: { id: string; model: ReaderModel; status: ReaderOrderStatus; amountCents: number; taxCents: number; shipTo: ShipTo; paidAt: string | null; shippedAt: string | null } | null;
+  /** `unsure`: a pending order whose payment Stripe could not confirm either way just now (never say "nothing was charged"). */
+  order: { id: string; model: ReaderModel; status: ReaderOrderStatus; unsure?: boolean; amountCents: number; taxCents: number; shipTo: ShipTo; paidAt: string | null; shippedAt: string | null } | null;
   /** The address the form starts from: the course's own. */
   defaultShipTo: ShipTo;
   /** Sales tax is added at checkout (READER_TAX_ON). */
@@ -95,6 +97,8 @@ export const READER_SAY = {
   taxNote: 'Sales tax is added at checkout.',
   paidTo: 'Paid to GreenReserve by card, on Stripe’s secure page.',
   pending: 'Your payment didn’t finish. Nothing was charged. You can pay again below.',
+  unsure: 'We’re checking your payment with Stripe. Refresh this page in a minute before paying again.',
+  notOpen: 'Card reader orders aren’t open yet. GreenReserve is finishing its setup; try again soon.',
   paid: 'Paid. We’re ordering your reader now.',
   ordered: 'Your reader is ordered. It ships in 3 to 7 days.',
   shipped: 'Your reader is on its way. When it arrives, plug it in and connect it to the internet.',

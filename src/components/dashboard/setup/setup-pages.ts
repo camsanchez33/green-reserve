@@ -104,7 +104,7 @@ export function pageDone(v: FrameView, id: FramePageId): boolean {
 export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePageId) => boolean = () => false): boolean {
   const p = pageOf(id);
   const st = stepState(v, p.step);
-  if (id === 'reader') return !v.reader?.required || v.reader.passed;
+  if (id === 'reader') return passFor(id) || !v.reader?.required || v.reader.passed;
   if (p.step === READER_PAGE.step && v.reader?.required && !v.reader.ready) return true;
   if (st === 'later' || id === 'live' || passFor(id)) return true;
   if (id === 'paid') return st === 'done' || st === 'waiting';

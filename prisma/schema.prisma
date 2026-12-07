@@ -2919,8 +2919,9 @@ model SetupLink {
 /// GreenReserve's own Stripe account (a Checkout Session, never the course's connected account, no application fee),
 /// then admin orders the reader in Stripe's Dashboard shop, ships it to shipTo* and it is registered to the course's
 /// Terminal location. status: pending (Checkout open, nothing paid) | paid | ordered | shipped | registered |
-/// cancelled (a Checkout that was never paid). openKey is the courseId while the order is open (pending to
-/// shipped) and null once it is registered or cancelled; it is unique, so a course has one open order at a time.
+/// cancelled (a Checkout that was never paid) | refunded (paid, then refunded or called off; admin's mark, or
+/// Stripe's charge.refunded). openKey is the courseId while the order is open (pending to
+/// shipped) and null once it is registered, cancelled or refunded; it is unique, so a course has one open order at a time.
 /// amountCents is what the course paid in all, taxCents the sales tax inside it (0 while READER_TAX_ON is off).
 model ReaderOrder {
   id              String    @id @default(cuid())
@@ -2947,6 +2948,10 @@ model ReaderOrder {
   stripeOrderNumber String  @default("")
   /// The Terminal reader this order became (tmr_...), once registered.
   readerId        String    @default("")
+  /// The ids of the readers the course already had when this order was marked shipped (a JSON array), so only a
+  /// reader that appears AFTER it can close the order. null = not known (Stripe could not be read then): the
+  /// order then closes only when a reader is registered with its code.
+  readersAtShip   Json?
   paidAt          DateTime?
   orderedAt       DateTime?
   shippedAt       DateTime?

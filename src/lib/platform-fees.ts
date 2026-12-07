@@ -13,14 +13,15 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { PLATFORM_TZ } from './admin-day';
+import { HARDWARE } from './money-ledger';
 
 /** A ledger row that carries a GreenReserve part, real courses only — Revenue's own filter. */
-export const OURS = { platformFeeCents: { gt: 0 }, what: { not: 'hardware' }, course: { isTest: false } } as const;
+export const OURS = { platformFeeCents: { gt: 0 }, what: { not: HARDWARE }, course: { isTest: false } } as const;
 
 /** The rows to read: one course's (any course, test included), or every real course's. */
 export function oursWhere(courseIds?: string | string[]): Prisma.MoneyMoveWhereInput {
   if (courseIds === undefined) return OURS;
-  return { platformFeeCents: { gt: 0 }, what: { not: 'hardware' }, courseId: typeof courseIds === 'string' ? courseIds : { in: courseIds } };
+  return { platformFeeCents: { gt: 0 }, what: { not: HARDWARE }, courseId: typeof courseIds === 'string' ? courseIds : { in: courseIds } };
 }
 
 type DirSum = { direction: string; _sum: { platformFeeCents: number | null } };
@@ -49,7 +50,7 @@ export async function platformFeesPerDay(from: Date, to: Date): Promise<{ day: s
     SELECT to_char((m."at" AT TIME ZONE 'UTC') AT TIME ZONE ${PLATFORM_TZ}, 'YYYY-MM-DD') AS day,
            SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
     FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-    WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> 'hardware' AND m."at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${to}::timestamptz AT TIME ZONE 'UTC')
+    WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> ${HARDWARE} AND m."at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${to}::timestamptz AT TIME ZONE 'UTC')
     GROUP BY 1`;
   return rows.map(r => ({ day: r.day, cents: Number(r.cents) }));
 }

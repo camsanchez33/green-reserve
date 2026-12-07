@@ -15,6 +15,8 @@ import { registerReader } from '@/lib/card-reader';
 // GET             every order GreenReserve still owes a reader on (paid, ordered, shipped), real courses only.
 // GET ?courseId=  that course's orders, the registered ones too (a test course shows on its own page).
 // POST { action: 'ordered' | 'shipped', orderId, orderNumber? }  the next mark, once (lib/reader-orders markReaderOrder).
+// POST { action: 'refunded', orderId }  "Mark refunded / cancelled": the sale was refunded in Stripe's Dashboard or
+//                 called off. It closes the order and frees the course to order again. It moves no money itself.
 // POST { action: 'register', courseId, code, label? }  the reader's registration code, through the same
 //                 registerReader Settings uses (lib/card-reader): it registers the reader to the course's location
 //                 on the course's own Stripe account. Nothing here charges, refunds or cancels anything.
@@ -48,7 +50,7 @@ export async function POST(req: NextRequest) {
   if ('res' in g) return g.res;
   const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
 
-  if (body.action === 'ordered' || body.action === 'shipped') {
+  if (body.action === 'ordered' || body.action === 'shipped' || body.action === 'refunded') {
     if (typeof body.orderId !== 'string' || !body.orderId) return NextResponse.json({ error: 'Missing order' }, { status: 400 });
     const r = await markReaderOrder(g.session, body.orderId, body.action, body.orderNumber);
     if (!r.ok) return r.status === 404 ? notFound() : NextResponse.json({ error: r.error }, { status: r.status });
