@@ -69,7 +69,6 @@ const BOOLEANS = new Set([
   // AMENITIES-2 (Cam 2026-12-07): food and drink as three yes/no answers (lib/facilities).
   'hasRestaurant', 'hasBar', 'hasSnackBar',
 ]);
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /** A URL a golfer may be sent to: http(s) only, or blank. Bare domains get https://. */
 export function normalizeHttpUrl(v: unknown): string | null {
@@ -144,11 +143,6 @@ export function validateSettingsPatch(body: Record<string, unknown>, allowed: st
     if (key in ENUMS) {
       const s = String(v ?? '');
       if (!ENUMS[key].includes(s)) return { ok: false, error: `${key} must be one of: ${ENUMS[key].join(', ')}.` };
-      data[key] = s; continue;
-    }
-    if (key === 'brandColor') {
-      const s = String(v ?? '').trim();
-      if (!HEX_COLOR.test(s)) return { ok: false, error: 'brandColor must be a six-digit hex colour like #173B2A.' };
       data[key] = s; continue;
     }
     if (URL_FIELDS.has(key)) {

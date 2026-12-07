@@ -7,7 +7,7 @@ import { type WelcomeInput } from './team-welcome';
 import { prisma } from './prisma';
 import { roundChargeCents } from './booking-fees';
 import { courseFrom, type EmailCourse } from './email-layout';
-import { BOOKING_ACCENT_COLOURS, bookingLookOf } from './booking-look';
+import { BOOKING_ACCENT_COLOURS, bookingLookOf, courseColour } from './booking-look';
 import {
   bookingConfirmationEmail, bookingModifiedEmail, reminderEmail, cancellationWarningEmail, cancellationEmail,
   cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
@@ -123,7 +123,7 @@ export async function emailCourse(ref: { bookingId?: string | null; courseId?: s
         name: c.name || courseName,
         address: [c.address, c.city, stateZip].map(x => (x ?? '').trim()).filter(Boolean).join(', '),
         phone: (c.proShopPhone || c.phone || '').trim(),
-        accent: preset ? preset.acc : c.brandColor,
+        accent: courseColour(c) ?? undefined,
         onAccent: preset ? preset.onAcc : undefined,
       },
       booking,
