@@ -47,6 +47,7 @@ import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
 import { hashToken } from '../src/lib/token-hash';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, revokeEarlierSetupLinks, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
+import { codeVerifiedCookie } from './setup-code-helper';
 import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
 import { POST as changePwPOST } from '../src/app/api/operator/change-password/route';
 import { goLive, askToGoLive, setupFacts } from '../src/lib/course-golive';
@@ -64,6 +65,9 @@ const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' :
 let ipN = 0;
 const freshIp = () => `198.51.${100 + Math.floor(Math.random() * 50)}.${(ipN++ % 250) + 1}`;
 const req = (ip = freshIp()) => new Request('http://localhost/setup', { headers: { 'x-real-ip': ip, 'user-agent': 'test-browser' } });
+// SETUP-LINK-CODE (2026-12-07): a request from the browser that already typed this link's emailed code (the step
+// itself is tested in scripts/setup-link-code-db-test.ts).
+const vreq = async (token: string, ip = freshIp()) => new Request('http://localhost/setup', { headers: { 'x-real-ip': ip, 'user-agent': 'test-browser', cookie: await codeVerifiedCookie(token) } });
 const post = (body: unknown) => setupPOST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), undefined as never);
 const getStatus = (courseId: string) => setupGET(new NextRequest(`http://localhost/api/admin/course-setup?courseId=${courseId}`));
 // Set live must carry what was reviewed of the go-live email (SETUP-ANSWERS, Cam 2026-12-07): here, the email as it is now.
@@ -149,7 +153,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const weak = await useSetupLink(req(), firstToken, 'short');
   ok('use: a weak password is refused with the password rule, the link unspent', !weak.ok && weak.error.startsWith('Password must') && !(await prisma.setupLink.findUniqueOrThrow({ where: { id: linkRow.id } })).usedAt);
   const svBefore = course.operator!.sessionVersion;
-  const used = await useSetupLink(req(), firstToken, PW);
+  const used = await useSetupLink(await vreq(firstToken), firstToken, PW);
   const opAfter = await prisma.courseOperator.findUniqueOrThrow({ where: { id: course.operatorId! } });
   ok('use: signs a first-time owner (email codes) straight in, to the setup frame', used.ok && used.signedIn && !!used.session && used.redirect === '/dashboard/setup', used);
   const claims = used.ok && used.session ? await verifyToken(used.session) : null;
@@ -166,7 +170,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const smsOp = await prisma.courseOperator.create({ data: { name: 'Text Owner', email: MAIL('sms'), password: 'x', twoFactorMethod: 'sms', phone: '+15185550142' } });
   const smsCourse = await prisma.course.create({ data: { name: 'Sms GC', slug: `${TAG}-sms`, operatorId: smsOp.id, setup: { create: {} } } });
   const smsTok = new URL((await issueSetupLinkV2(smsCourse.id, { operatorId: smsOp.id })).url).searchParams.get('t')!;
-  const smsUse = await useSetupLink(req(), smsTok, PW);
+  const smsUse = await useSetupLink(await vreq(smsTok), smsTok, PW);
   ok('an owner with text codes: password set, no session from the link', smsUse.ok && !smsUse.signedIn && smsUse.session === null && (await bcrypt.compare(PW, (await prisma.courseOperator.findUniqueOrThrow({ where: { id: smsOp.id } })).password)), smsUse);
 
   // ---------- 4. Every refusal is the same ----------
@@ -212,7 +216,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
 
   // ---------- A manager's link, and Team revoking it ----------
   const mgrTok = await tokOf(smsCourse.id, { staffId: staff.id });
-  const mgrUse = await useSetupLink(req(), mgrTok, PW);
+  const mgrUse = await useSetupLink(await vreq(mgrTok), mgrTok, PW);
   const staffAfter = await prisma.courseStaff.findUniqueOrThrow({ where: { id: staff.id } });
   const mgrClaims = mgrUse.ok && mgrUse.session ? await verifyToken(mgrUse.session) : null;
   ok('a manager’s link sets their password and signs them in as staff', mgrUse.ok && mgrUse.role === 'manager' && mgrClaims?.type === 'staff' && mgrClaims?.staffId === staff.id && mgrClaims?.sv === staffAfter.sessionVersion && !!staffAfter.passwordSetAt && (await bcrypt.compare(PW, staffAfter.password)), mgrClaims);
@@ -365,7 +369,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const rm2 = await post({ action: 'remind', courseId: c2.id });
   ok('…and a second within 24 hours is refused, nothing sent', rm2.status === 429 && sent.length === 1 && (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: c2.id } })).reminderCount === 1);
   await prisma.courseSetup.update({ where: { courseId: c2.id }, data: { lastReminderAt: new Date(Date.now() - 25 * 3_600_000) } });
-  await useSetupLink(req(), t3, PW);
+  await useSetupLink(await vreq(t3), t3, PW);
   sent.length = 0;
   const rm3 = await post({ action: 'remind', courseId: c2.id });
   ok('…after 24 hours it goes again; an owner who has used a link gets the setup frame, no new link', rm3.status === 200 && sent.length === 1 && sent[0].text.includes('/dashboard/setup') && !tokenIn(sent[0]));
@@ -453,18 +457,19 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   // A link minted before they had a password (an old one), used afterwards: it is a change, so they are told.
   sent.length = 0;
   const oldTok = new URL((await issueSetupLinkV2(r3c.id, { operatorId: r3op.id })).url).searchParams.get('t')!;
-  const u3 = await useSetupLink(req(), oldTok, PW);
+  const u3 = await useSetupLink(await vreq(oldTok), oldTok, PW);
   await tick();
   ok('R3: using a link over an existing password is not a first password, and sends “password changed”', u3.ok && u3.firstPassword === false && sent.filter(s => s.to === MAIL('back') && /password was changed/.test(s.subject)).length === 1, { u3, sent: sent.map(s => s.subject) });
   sent.length = 0;
   const sTok = new URL((await issueSetupLinkV2(r3c.id, { staffId: r3staff.id })).url).searchParams.get('t')!;
-  const u3s = await useSetupLink(req(), sTok, PW);
+  const u3s = await useSetupLink(await vreq(sTok), sTok, PW);
   await tick();
   ok('R3: …a manager’s too', u3s.ok && u3s.firstPassword === false && sent.filter(s => s.to === MAIL('mgr2') && /password was changed/.test(s.subject)).length === 1);
   const r3new = await prisma.courseOperator.create({ data: { name: 'New Owner', email: MAIL('newb'), password: 'x' } });
   const r3nc = await prisma.course.create({ data: { name: 'New GC', slug: `${TAG}-newb`, operatorId: r3new.id, setup: { create: {} } } });
   sent.length = 0;
-  const u3n = await useSetupLink(req(), new URL((await issueSetupLinkV2(r3nc.id, { operatorId: r3new.id })).url).searchParams.get('t')!, PW);
+  const u3nTok = new URL((await issueSetupLinkV2(r3nc.id, { operatorId: r3new.id })).url).searchParams.get('t')!;
+  const u3n = await useSetupLink(await vreq(u3nTok), u3nTok, PW);
   await tick();
   ok('R3: a first password sends no “password changed”', u3n.ok && u3n.firstPassword === true && sent.length === 0);
 
@@ -474,7 +479,8 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const r10a = await post({ action: 'resend', courseId: r3c.id, staffId: legacy.id });
   ok('R10: a staff login made before invites (no invitedAt) already has a password: no link', r10a.status === 200 && (await r10a.json()).alreadySetUp === true && (await prisma.setupLink.count({ where: { staffId: legacy.id } })) === 0);
   sent.length = 0;
-  const u10a = await useSetupLink(req(), new URL((await issueSetupLinkV2(r3c.id, { staffId: legacy.id })).url).searchParams.get('t')!, PW);
+  const u10aTok = new URL((await issueSetupLinkV2(r3c.id, { staffId: legacy.id })).url).searchParams.get('t')!;
+  const u10a = await useSetupLink(await vreq(u10aTok), u10aTok, PW);
   await tick();
   ok('R10: …and a link used over it is a change, with the notice', u10a.ok && u10a.firstPassword === false && sent.filter(s => s.to === MAIL('legacy') && /password was changed/.test(s.subject)).length === 1);
   const invited = await prisma.courseStaff.create({ data: { courseId: r3c.id, email: MAIL('invited'), password: 'x', name: 'Ivy Invited', invitedAt: new Date() } });
@@ -483,7 +489,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   const t10 = tokenIn(sent[0]);
   ok('R10: an invited manager who never set one gets a link', r10b.status === 200 && (await r10b.json()).alreadySetUp === false && !!t10);
   sent.length = 0;
-  const u10b = await useSetupLink(req(), t10, PW);
+  const u10b = await useSetupLink(await vreq(t10), t10, PW);
   await tick();
   ok('R10: …and using it is a first password, no notice', u10b.ok && u10b.firstPassword === true && sent.length === 0);
 

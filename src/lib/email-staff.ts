@@ -136,6 +136,19 @@ export function twoFactorCodeEmail(d: { code: string }): BuiltEmail {
   });
 }
 
+/** SETUP-LINK-CODE (Cam 2026-12-07): the code a setup link asks for before a password is chosen. The subject is
+ *  "Your GreenReserve code: 123456" and the code sits alone on its own line, which is what mail apps read to offer
+ *  it in the box (CODE-AUTOFILL). */
+export function setupLinkCodeEmail(d: { code: string }): BuiltEmail {
+  return gr(`Your GreenReserve code: ${d.code}`, {
+    preheader: 'It works for 10 minutes.',
+    line: 'Your setup code',
+    code: d.code,
+    paragraphs: ['Enter this code on your setup page to choose your password. It works for 10 minutes.'],
+    after: [`Didn’t open your setup link? Email ${ADMIN_EMAIL}.`],
+  });
+}
+
 export function passwordChangedEmail(d: { email: string; admin?: boolean }): BuiltEmail {
   const what = d.admin ? 'admin account' : 'dashboard';
   return gr(d.admin ? 'Your GreenReserve admin password was changed' : 'Your GreenReserve password was changed', {
