@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FIELD, LINK } from '@/components/dashboard/settings/ui';
 import { isStandalone, SAFARI_INSTALL_TEXT, useInstallApp } from '@/components/pwa/install-store';
 import { DEVICE_NAME_MAX, DEVICE_TYPES, DEVICE_TYPE_LABEL, INSTALL_STEPS, MAX_DEVICES, PAIRING_COMES_LATER, SAY, type DeviceType } from '@/lib/setup-counters';
+import { detectInstallKind, INSTALL_KINDS, INSTALL_KIND_LABEL, WindowsInstall, type InstallKind } from './WindowsDownload';
 import { StateWord } from './OtherPages';
 import { GHOST, LABEL, NOTE, NotAnswered, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import type { FrameView } from './setup-pages';
@@ -21,6 +22,9 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
   const { state: install, install: runInstall } = useInstallApp();
   const [standalone, setStandalone] = useState(false);
   useEffect(() => { setStandalone(isStandalone()); }, [install]);
+  const [kind, setKind] = useState<InstallKind>('computer');
+  const [browserOpen, setBrowserOpen] = useState(false);
+  useEffect(() => { setKind(detectInstallKind(navigator.userAgent, navigator.maxTouchPoints || 0)); }, []);
 
   // One request at a time, for the buttons here AND the frame's Continue: `flight` is the request on its way and
   // `typed` the name not added yet (cleared the moment its add succeeds, before anyone waiting on it goes on).
@@ -57,7 +61,6 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
     return () => { saveRef.current = null; };
   });
   const installed = devices.filter(d => d.installedAt).length;
-  const kinds = DEVICE_TYPES.filter(t => !devices.length || devices.some(d => d.type === t));
   const state = !devices.length ? <NotAnswered />
     : installed ? <StateWord tone="ok">{installed} of {devices.length} installed</StateWord>
     : <StateWord tone="neutral">None installed yet</StateWord>;
@@ -103,12 +106,16 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
               : <span className={NOTE}>{SAY.followSteps}</span>}
           </span>
         </div>
-        {kinds.map(t => (
-          <div key={t} className="px-4 py-3 border-t border-line">
-            <span className={LABEL}>{INSTALL_STEPS[t].title}</span>
-            <ol className={'mt-1.5 pl-5 list-decimal flex flex-col gap-1 ' + NOTE}>{INSTALL_STEPS[t].steps.map(s => <li key={s}>{s}</li>)}</ol>
+        <div className="px-4 py-3 border-t border-line">
+          <div role="group" aria-label="Kind of device" className="flex flex-wrap gap-x-4 gap-y-1 mb-2">
+            {INSTALL_KINDS.map(k => (
+              <button key={k} type="button" aria-pressed={kind === k} className={(kind === k ? LINK : 'text-[13px] text-ink-muted hover:text-ink underline-offset-[3px] hover:underline') + ' min-h-[44px] px-1'} onClick={() => { setKind(k); setBrowserOpen(false); }}>{INSTALL_KIND_LABEL[k]}</button>
+            ))}
           </div>
-        ))}
+          {kind === 'windows'
+            ? <WindowsInstall browserOpen={browserOpen} onBrowser={() => setBrowserOpen(o => !o)}><BrowserSteps t="computer" /></WindowsInstall>
+            : <BrowserSteps t={kind} />}
+        </div>
       </Sheet>
 
       <Sheet title="Pairing to counters">
@@ -121,3 +128,12 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
   );
 }
 
+
+function BrowserSteps({ t }: { t: DeviceType }) {
+  return (
+    <div className="mt-1">
+      <span className={LABEL}>{INSTALL_STEPS[t].title}</span>
+      <ol className={'mt-1.5 pl-5 list-decimal flex flex-col gap-1 ' + NOTE}>{INSTALL_STEPS[t].steps.map(s => <li key={s}>{s}</li>)}</ol>
+    </div>
+  );
+}
