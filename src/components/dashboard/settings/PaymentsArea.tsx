@@ -198,22 +198,37 @@ export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
 
   return (
     <>
-      <Group id="cancel" setup="cancellation-policy" title="Cancellations"
-        note={ctx.owner ? (setup ? undefined : 'Owner only. Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.') : 'Only the course owner’s login can change the cancellation policy.'}>
+      {/* CANCEL-GROUPS (Cam 2026-12-07, "this page should be more structured"): the policy in the order a course thinks
+          — Cancelling, No-shows, Reminders and weather, then What golfers see. Layout only: the same rows, conditions,
+          popups and saves as before. "Card at booking" stays a row (CARD-1: an explicit choice; "No card" zeroes both
+          fees, and with no card it is the only way back to the fee rows). */}
+      <Group id="cancel" setup="cancellation-policy" title="Cancelling"
+        note={ctx.owner ? (setup ? undefined : 'Owner only.') : 'Only the course owner’s login can change the cancellation policy.'}>
         <Row id="cancel-card" label="Card at booking" note="Golfers save a card online so a fee can be taken if they cancel late or don’t show." value={t.cardNeeded ? 'Asked for, nothing charged until check-in' : 'Not asked for'} onOpen={ownerEdit('card')} />
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
         {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
+      </Group>
+
+      <Group id="cancel-noshow" title="No-shows">
         {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight to a group not checked in or paid." value={noShow ? `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}` : 'Off'} onOpen={ownerEdit('noshow')} />}
         <Row id="cancel-auto" label="Mark no-shows earlier" note="Open groups are marked at midnight regardless." value={f.autoNoShowMinutes ? `${f.autoNoShowMinutes} minutes after the time` : 'Off'} onOpen={ownerEdit('auto')} />
         <Row id="cancel-repeat" label="Repeat no-shows" note="Those golfers can no longer book online." value={repeatOn
           ? `Phone only after ${[f.onlineBlockNoShows && plural(Number(f.onlineBlockNoShows), 'no-show'), f.onlineBlockLateCancels && plural(Number(f.onlineBlockLateCancels), 'late cancel')].filter(Boolean).join(' or ')} in ${plural(Number(f.onlineBlockMonths ?? 12), 'month')}`
           : 'Off'} onOpen={ownerEdit('repeat')} />
+      </Group>
+
+      <Group id="cancel-remind" title="Reminders and weather">
         <Row id="cancel-checkin" label={t.cardNeeded ? 'Check-in reminder' : 'Pay link'} note={t.cardNeeded ? 'Golfers get their check-in link this long before their time.' : 'Golfers get a link this long before their time to check in and pay.'} value={`${hrs(Number(f.checkInWindowHours ?? 3))} before`} onOpen={ownerEdit('checkin')} />
         <Row id="cancel-rain" label="Rain checks" note="Your rain check policy, in your words." value={s(f.rainCheckPolicy).trim() || <Muted>Not set</Muted>} onOpen={ownerEdit('rain')} />
+      </Group>
+
+      {/* describePolicy()'s lines exactly as generated (termsOf), never hand-written; the card line under them is the
+          owner's explanation of SP-B (cardRequired), not golfer wording. */}
+      <Group id="cancel-golfers" title="What golfers see"
+        note={ctx.owner && !setup ? 'Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.' : undefined}>
         <div className="border-t border-line px-3 py-[11px]">
-          <span className="block text-[13.5px] font-medium text-ink-soft mb-1">What golfers read</span>
-          <ul className="flex flex-col gap-0.5 text-[13px] text-ink">{t.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          {!setup && <p className="mt-1.5 text-[12.5px] text-ink-soft">{t.cardNeeded ? 'A card is saved at booking because a fee above can be charged.' : 'No card is asked for at booking; there is nothing to charge it for.'} Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.</p>}
+          <ul className="flex flex-col gap-1 text-[13.5px] text-ink">{t.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          <p className="mt-2 text-[12.5px] text-ink-soft">{t.cardNeeded ? 'Because you charge a late or no-show fee, golfers save a card when they book.' : 'No fee to charge, so golfers book without a card.'}{!setup && ' Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.'}</p>
         </div>
       </Group>
 

@@ -37,7 +37,7 @@ const AREAS: { key: Area; title: string; sub: string; intro: string; sections: [
     sections: [['rules', 'Booking rules'], ['carts', 'Carts'], ['email', 'Confirmation email']] },
   { key: 'payments', title: 'Payments', sub: 'Cancellations, sales tax, the register and card readers',
     intro: 'What golfers are charged when plans change, and how you take payment at the counter. New policies apply to new bookings only.',
-    sections: [['cancel', 'Cancellations'], ['tax', 'Sales tax'], ['register', 'Register']] },
+    sections: [['cancel', 'Cancelling'], ['cancel-noshow', 'No-shows'], ['cancel-remind', 'Reminders and weather'], ['cancel-golfers', 'What golfers see'], ['tax', 'Sales tax'], ['register', 'Register']] },
   // ASSIST-1 (Cam 2026-11-24): the course's assistant, for staff and for golfers.
   { key: 'assistant', title: 'Assistant', sub: 'Your staff’s assistant, golfer questions, your notes',
     intro: 'What your assistant answers, for your staff and for golfers on your booking page. It only ever uses your own course’s information.',
@@ -65,7 +65,7 @@ const INDEX: [string, Area | 'staff', string, string?][] = [
   ['Walking and carts note', 'booking', 'r-carts-walk'], ['How carts are charged', 'booking', 'r-carts-charge', 'per cart rider'], ['Cart numbers', 'booking', 'r-carts-num'],
   ['Starter’s sheet', 'booking', 'r-carts-starter', 'starter columns'], ['Confirmation email', 'booking', 'g-email', 'note arrival'],
   ['Card at booking', 'payments', 'r-cancel-card'], ['Free cancellation', 'payments', 'g-cancel', 'cancel policy'], ['Late cancellation', 'payments', 'g-cancel', 'fee'],
-  ['No-show', 'payments', 'g-cancel', 'fee'], ['Mark no-shows earlier', 'payments', 'r-cancel-auto'], ['Repeat no-shows', 'payments', 'r-cancel-repeat', 'phone only block'],
+  ['No-show', 'payments', 'g-cancel-noshow', 'fee'], ['Mark no-shows earlier', 'payments', 'r-cancel-auto'], ['Repeat no-shows', 'payments', 'r-cancel-repeat', 'phone only block'],
   ['Check-in reminder', 'payments', 'r-cancel-checkin', 'pay link'], ['Rain checks', 'payments', 'r-cancel-rain', 'weather'], ['Sales tax', 'payments', 'g-tax'],
   ['Takes cash', 'payments', 'r-register-cash', 'register drawer'], ['Card readers', 'payments', 'r-register-readers', 'terminal'],
   ['Assistant for your staff', 'assistant', 'r-assistant-staff', 'ai chat birdie'], ['Golfer questions', 'assistant', 'r-assistant-golfer', 'ai chat bot booking page'],
