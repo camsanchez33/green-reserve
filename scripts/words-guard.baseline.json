@@ -52,7 +52,7 @@
   "src/app/dashboard/page.tsx": 1337,
   "src/app/dashboard/payments/page.tsx": 0,
   "src/app/dashboard/reset-password/page.tsx": 95,
-  "src/app/dashboard/settings/page.tsx": 342,
+  "src/app/dashboard/settings/page.tsx": 347,
   "src/app/dashboard/shop/page.tsx": 576,
   "src/app/dashboard/sign/page.tsx": 26,
   "src/app/dashboard/starter/page.tsx": 22,
