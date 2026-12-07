@@ -1,0 +1,317 @@
+'use client';
+// CADDIE (Cam 2026-12-07): the course dashboard's assistant, in the same place and with the same behaviour as before
+// (W2-1: the 56px corner circle on every screen, the › beside it that tucks it to an edge tab, remembered per
+// browser; Escape closes; "Ask the assistant" links on other pages open it with the question typed in). Its name is
+// Caddie and its picture is CaddieIcon. Answers stream in; a drafted change is the same confirm card as before
+// (ConfirmCard), whose button calls the page's own route; Caddie itself never changes anything.
+//
+// Fallback: while CADDIE_AGENT_ID is unset, GET /api/operator/caddie says { caddie: false } and this renders the
+// current assistant (BirdieWidget) unchanged. Links: dashboard pages only, as before (lib/caddie-links); any other
+// address stays plain text. Nothing is stored by us: the conversation lives here and at Anthropic until "+" deletes it.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import BirdieWidget from '@/components/birdie/BirdieWidget';
+import { ConfirmCard } from '@/components/birdie/ConfirmCard';
+import CaddieIcon from './CaddieIcon';
+import { INPUT_COMPACT } from '@/components/ui/field';
+import { confirmLeave } from '@/lib/unsaved-guard';
+import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
+import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
+import { caddieLinkParts } from '@/lib/caddie-links';
+
+type Reads = { key: string; label: string; on: boolean };
+// CADDIE-ACCEPT: until the course owner accepts the notice once, the owner sees it with Accept and staff a plain line.
+type Meta = { caddie: true; enabled: boolean; greeting: string; chips: string[]; readsLine: string; reads: Reads[]; accepted: boolean; owner: boolean; notice: string | null };
+type Ev = { t?: string; id?: string; text?: string; card?: unknown; state?: string };
+type Answer = { order: string[]; texts: Record<string, string>; cards: { id: string; card: ProposalCard }[]; errors: { id: string; text: string }[]; status: string };
+type Turn = { role: 'user'; text: string } | { role: 'assistant'; answer: Answer; pending: boolean; note?: string };
+
+const OPEN_KEY = 'birdie:open';
+const TUCK_KEY = 'birdie:tucked';
+const MAX_CHARS = 1500; // MAX_MESSAGE_CHARS in lib/caddie
+const emptyAnswer = (): Answer => ({ order: [], texts: {}, cards: [], errors: [], status: '' });
+
+const ENDED: Record<string, string> = {
+  budget: 'This conversation reached its limit. Start a new one with +.',
+  failed: 'Caddie couldn’t finish that one. Try again.',
+  ended: 'This conversation has ended. Start a new one with +.',
+};
+
+// SD-8d: in-app links bypass beforeunload, so ask first (a new-tab click leaves nothing behind).
+function guardLink(e: React.MouseEvent) {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!confirmLeave()) e.preventDefault();
+}
+
+function renderLinks(text: string, key: string, plain = false) {
+  return caddieLinkParts(text).map((p, i) => {
+    if (p.kind === 'text') return <span key={`${key}${i}`}>{p.text}</span>;
+    return plain
+      ? <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="font-medium text-pine hover:underline">{p.text}</Link>
+      : <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-pine border border-pine/30 hover:bg-pine/5 rounded-lg px-2.5 py-1 transition-colors">{p.text} <span aria-hidden="true">→</span></Link>;
+  });
+}
+// A money answer ends "From [Revenue](/dashboard/money)": its source, a small muted line.
+const SOURCE_RE = /(^|\n)(From \[[^\n]*)$/;
+function renderReply(text: string) {
+  const src = SOURCE_RE.exec(text);
+  if (!src) return renderLinks(text, 'b');
+  return [...renderLinks(text.slice(0, src.index), 'b'), <span key="src" className="block mt-1.5 text-[12px] text-ink-muted">{renderLinks(src[2], 's', true)}</span>];
+}
+
+export default function CaddieWidget() {
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [tucked, setTucked] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showKnows, setShowKnows] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptErr, setAcceptErr] = useState('');
+  const sessionRef = useRef<string | null>(null);
+  /** Event ids already shown in earlier turns: a poll returns the whole conversation, and those stay where they are. */
+  const shown = useRef(new Set<string>());
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/operator/caddie', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: (Meta | { caddie: false }) | null) => {
+        if (cancelled || !d) return;
+        if (d.caddie === false) setFallback(true);
+        else if (d.enabled) setMeta(d);
+      })
+      .catch(() => { /* no assistant is a valid state; nothing to show */ });
+    try { if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true); if (localStorage.getItem(TUCK_KEY) === '1') setTucked(true); } catch { /* storage unavailable */ }
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [turns, open]);
+
+  const close = useCallback(() => { setOpen(false); try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ } }, []);
+  const show = () => { setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ } };
+  const tuck = () => { setTucked(true); try { localStorage.setItem(TUCK_KEY, '1'); } catch { /* ignore */ } };
+
+  // AN-3: "Ask the assistant" links on other pages open the panel with the question typed in (not sent).
+  useEffect(() => {
+    if (!meta) return;
+    markBirdieReady();
+    const onAsk = (e: Event) => {
+      const q = (e as CustomEvent<{ question?: string }>).detail?.question;
+      if (typeof q !== 'string') return;
+      setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
+      if (q.trim()) setInput(q.slice(0, MAX_CHARS));
+      setTimeout(() => inputRef.current?.focus(), 0);
+    };
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_EVENT, onAsk);
+  }, [meta]);
+
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, close]);
+
+  /** "+": a new conversation. The old one is deleted at Anthropic first. */
+  const fresh = useCallback(async () => {
+    if (busy) return;
+    const old = sessionRef.current;
+    sessionRef.current = null; shown.current = new Set(); setTurns([]);
+    if (!old) return;
+    try { await fetch('/api/operator/caddie', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: old }) }); }
+    catch { /* a conversation that couldn't be deleted now is deleted after a day, when the course next starts one */ }
+  }, [busy]);
+
+  const ask = useCallback(async (raw: string) => {
+    const q = raw.trim();
+    if (!q || busy) return;
+    setInput('');
+    const answer = emptyAnswer();
+    const ids = new Set<string>();
+    const paint = (pending: boolean, note?: string) => setTurns(t => {
+      const copy = t.slice();
+      copy[copy.length - 1] = { role: 'assistant', answer: { ...answer, order: [...answer.order], texts: { ...answer.texts }, cards: [...answer.cards], errors: [...answer.errors] }, pending, note };
+      return copy;
+    });
+    setTurns(t => [...t, { role: 'user', text: q }, { role: 'assistant', answer: emptyAnswer(), pending: true }]);
+    setBusy(true);
+    const finals = new Set<string>();
+    const apply = (e: Ev) => {
+      const id = typeof e.id === 'string' ? e.id : '';
+      if (!id || shown.current.has(id)) return;
+      if (e.t === 'delta' && typeof e.text === 'string' && !finals.has(id)) { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = (answer.texts[id] ?? '') + e.text; ids.add(id); }
+      else if (e.t === 'text' && typeof e.text === 'string') { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = e.text; finals.add(id); ids.add(id); answer.status = ''; }
+      else if (e.t === 'status' && typeof e.text === 'string') answer.status = e.text;
+      else if (e.t === 'card' && isProposalCard(e.card) && !answer.cards.some(c => c.id === id)) { answer.cards.push({ id, card: e.card }); ids.add(id); }
+      else if (e.t === 'error' && typeof e.text === 'string' && !answer.errors.some(x => x.id === id)) { answer.errors.push({ id, text: e.text }); ids.add(id); }
+    };
+    let finished = false;
+    let note: string | undefined;
+    const ended = (state: string) => {
+      if (ENDED[state]) { note = ENDED[state]; sessionRef.current = null; shown.current = new Set(); }
+    };
+    try {
+      let id = sessionRef.current;
+      if (!id) {
+        const r = await fetch('/api/operator/caddie', { method: 'POST' });
+        const d = await r.json().catch(() => null);
+        if (!r.ok || typeof d?.sessionId !== 'string') { note = d?.error || 'Caddie couldn’t start. Try again.'; finished = true; return; }
+        id = sessionRef.current = d.sessionId as string;
+      }
+      const r = await fetch('/api/operator/caddie/turn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: id, text: q }) });
+      if (!r.ok || !r.body) {
+        const d = await r.json().catch(() => null);
+        note = d?.error || `Caddie couldn’t answer (${r.status}).`;
+        if (d?.code === 'gone') { sessionRef.current = null; shown.current = new Set(); }
+        finished = true;
+        return;
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+          let e: Ev | null = null;
+          try { e = JSON.parse(line) as Ev; } catch { continue; }
+          if (e.t === 'end') { finished = e.state !== 'working'; if (finished) ended(e.state ?? ''); }
+          else apply(e);
+        }
+        paint(true);
+      }
+      // The stream stopped early (time limit or a dropped link): ask for the conversation until the turn is over.
+      for (let i = 0; !finished && i < 120 && alive.current; i++) {
+        await new Promise(res => setTimeout(res, 2500));
+        try {
+          const p = await fetch(`/api/operator/caddie/turn?sessionId=${encodeURIComponent(id)}`, { cache: 'no-store' });
+          const d = await p.json().catch(() => null);
+          if (!p.ok) { note = d?.error || 'Lost the conversation. Start a new one with +.'; finished = true; break; }
+          for (const e of (d.events ?? []) as Ev[]) apply(e);
+          paint(true);
+          if (d.state !== 'working') { finished = true; ended(d.state); }
+        } catch { /* a dropped check: try again on the next tick */ }
+      }
+      if (!finished) note = 'Still working after a long time. Ask again in a moment.';
+    } catch {
+      note = 'Network error. Check your connection and try again.';
+    } finally {
+      for (const x of ids) shown.current.add(x);
+      if (!note && !answer.order.length && !answer.cards.length && !answer.errors.length) note = 'No answer came back. Ask again?';
+      answer.status = '';
+      paint(false, note);
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const accept = async () => {
+    setAccepting(true); setAcceptErr('');
+    try {
+      const r = await fetch('/api/operator/caddie/accept', { method: 'POST' });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.accepted) setMeta(m => (m ? { ...m, accepted: true, notice: null } : m));
+      else setAcceptErr(d?.error || 'Couldn’t turn Caddie on. Try again.');
+    } catch { setAcceptErr('Network error. Try again.'); }
+    finally { setAccepting(false); }
+  };
+
+  if (fallback) return <BirdieWidget />;
+  if (!meta) return null;
+
+  return (
+    <>
+      {!open && tucked && (
+        <button type="button" onClick={show} aria-label="Open Caddie"
+          className="fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-white border border-r-0 border-line rounded-l-md px-1.5 py-3 text-[12px] font-semibold text-pine hover:bg-paper [writing-mode:vertical-rl]">
+          Caddie
+        </button>
+      )}
+      {!open && !tucked && (
+        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-5 md:right-5 z-40 flex items-end gap-1.5">
+          <button type="button" onClick={tuck} aria-label="Tuck Caddie away" title="Tuck Caddie away"
+            className="mb-1 w-9 h-9 rounded-full bg-white border border-line text-ink-muted hover:text-ink text-[13px] leading-none flex items-center justify-center">›</button>
+          <button type="button" onClick={show} aria-label="Ask Caddie"
+            className="w-14 h-14 rounded-full bg-white border border-pine/30 hover:border-pine/60 transition-colors flex flex-col items-center justify-center gap-0.5 text-pine"
+            style={{ boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>
+            <CaddieIcon className="w-6 h-6" />
+            <span className="text-[11px] font-semibold leading-none">Ask</span>
+          </button>
+        </div>
+      )}
+      {open && (
+        // UI-KIT-4: the panel floats, so it is glass (.op-glass) in both looks; 8px corners.
+        <div role="dialog" aria-label="Caddie" className="op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col">
+          <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
+            <span className="text-pine shrink-0"><CaddieIcon className="w-7 h-7" /></span>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-ink leading-tight">Caddie</div>
+              <div className="text-[12px] text-ink-soft truncate">Your course&apos;s assistant. Ask in plain words.</div>
+            </div>
+            <button type="button" onClick={fresh} disabled={busy} aria-label="New conversation" title="New conversation" className="ml-auto text-ink-muted hover:text-ink disabled:opacity-40 transition-colors text-[18px] leading-none w-5">+</button>
+            <button type="button" onClick={close} aria-label="Close" className="text-ink-muted hover:text-ink transition-colors text-[18px] leading-none w-5">×</button>
+          </div>
+          <div className="px-4 py-2 border-b border-line text-[12px] text-ink-soft">
+            <div className="flex items-start gap-2">
+              <span className="min-w-0 flex-1">{meta.readsLine}</span>
+              <button type="button" onClick={() => setShowKnows(v => !v)} aria-expanded={showKnows} className="shrink-0 font-medium text-pine hover:underline">What it reads</button>
+            </div>
+            {showKnows && (
+              <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+                {meta.reads.map(r => (
+                  <div key={r.key} className="contents"><dt className="text-ink">{r.label}</dt><dd className={'text-right ' + (r.on ? '' : 'text-ink-muted')}>{r.on ? 'read when asked' : r.key === 'other' ? 'never' : 'not your access'}</dd></div>
+                ))}
+              </dl>
+            )}
+          </div>
+          <div ref={listRef} aria-live="polite" aria-atomic="false" className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[200px]">
+            {!meta.accepted && (
+              <div className="text-sm text-ink">
+                <p>{meta.notice}</p>
+                {meta.owner && <button type="button" onClick={accept} disabled={accepting} className="mt-2.5 h-9 px-3 rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">{accepting ? 'Turning on…' : 'Accept'}</button>}
+                {acceptErr && <p className="mt-2 text-bad">{acceptErr}</p>}
+              </div>
+            )}
+            {meta.accepted && <div className="text-sm text-ink">{meta.greeting}</div>}
+            {meta.accepted && turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>}
+            {meta.accepted && turns.length === 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {meta.chips.map(c => (
+                  <button key={c} type="button" onClick={() => ask(c)} className="text-xs text-ink border border-line hover:border-pine/40 hover:bg-paper rounded-md px-2.5 py-1.5 transition-colors text-left">{c}</button>
+                ))}
+              </div>
+            )}
+            {turns.map((t, i) => t.role === 'user' ? (
+              <div key={i} className="flex justify-end"><div className="max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-pine text-white">{t.text}</div></div>
+            ) : (
+              <div key={i} className="flex justify-start">
+                <div className="max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-paper border border-line text-ink">
+                  {t.answer.order.length === 0 && t.pending ? <span className="text-ink-muted">{t.answer.status || 'Thinking…'}</span> : renderReply(t.answer.order.map(id => t.answer.texts[id]).join('\n\n'))}
+                  {t.pending && t.answer.order.length > 0 && t.answer.status ? <span className="block mt-1 text-ink-muted">{t.answer.status}</span> : null}
+                  {t.answer.cards.map(c => <ConfirmCard key={c.id} card={c.card} />)}
+                  {t.answer.errors.map(x => <span key={x.id} className="block mt-1 text-bad">{x.text}</span>)}
+                  {t.note ? <span className={'block ' + (t.answer.order.length ? 'mt-1 ' : '') + 'text-bad'}>{t.note}</span> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+          {meta.accepted && <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={e => { e.preventDefault(); ask(input); }}>
+            <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className={`${INPUT_COMPACT} flex-1 min-w-0`} maxLength={MAX_CHARS} disabled={busy} aria-label="Message Caddie" />
+            <button type="submit" disabled={busy || !input.trim()} className="h-9 px-3 rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
+          </form>}
+        </div>
+      )}
+    </>
+  );
+}

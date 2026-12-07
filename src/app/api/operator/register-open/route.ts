@@ -14,11 +14,12 @@ export async function GET() {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   // Home asks a course that runs a pro shop (Settings) or sells something (an active item).
   const [course, item] = await Promise.all([
-    prisma.course.findUnique({ where: { id: session.courseId }, select: { hasProShop: true } }),
+    prisma.course.findUnique({ where: { id: session.courseId }, select: { hasProShop: true, takesCash: true } }),
     prisma.shopItem.findFirst({ where: { courseId: session.courseId, active: true }, select: { id: true } }),
   ]);
   const hasShop = !!course?.hasProShop || !!item;
-  return NextResponse.json({ ...r.value, hasShop, canOpen: can(session, 'shop.open'), canFix: can(session, 'shop.open_fix') }, { headers: { 'Cache-Control': 'no-store' } });
+  // Cam 2026-12-07: with cash off there is no register to count, so the card hides (lib/takes-cash).
+  return NextResponse.json({ ...r.value, hasShop, takesCash: !!course?.takesCash, canOpen: can(session, 'shop.open'), canFix: can(session, 'shop.open_fix') }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {

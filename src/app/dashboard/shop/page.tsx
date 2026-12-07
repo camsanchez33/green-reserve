@@ -174,6 +174,9 @@ export default function ShopPage() {
   const [customs, setCustoms] = useState<Custom[]>([]);
   // DRAWER-1: the register sells only while it's open (null until known).
   const [regStatus, setRegStatus] = useState<'not_open' | 'open' | 'closed' | null>(null);
+  // CASH-OFF-REGISTER (Cam 2026-12-07: "Takes cash OFF means no cash anywhere"): with cash off the shop offers no Cash and
+  // no Close out (there is no drawer to count). null until the register's read says (OpenRegister or the Sales read).
+  const [takesCash, setTakesCash] = useState<boolean | null>(null);
   const [regReadFailed, setRegReadFailed] = useState(false); // the register's state couldn't be read (OpenRegister says why)
   // A sale refused because the register was closed meanwhile (another login closed out): read it again, so the
   // Open/Reopen card replaces the cart instead of every retry failing the same way.
@@ -476,8 +479,10 @@ export default function ShopPage() {
   const canReturn = canRefund || access.can('shop.return');
   // Recording cash is the counter-payment power, as on the tee sheet.
   const canCash = access.can('sheet.counter_payment');
+  // Cash itself (not On account, which is the same power) also needs the course to take cash.
+  const cashOn = canCash && takesCash !== false;
   const payChoices = (['reader', 'cash', 'account', 'sms', 'email'] as const)
-    .filter(k => (k !== 'cash' || canCash) && (k !== 'reader' || readers.length > 0) && (k !== 'account' || (canCash && accountsOn)));
+    .filter(k => (k !== 'cash' || cashOn) && (k !== 'reader' || readers.length > 0) && (k !== 'account' || (canCash && accountsOn)));
   // MEM-ACCT 1b: "On account" shows only when some tier has member accounts on.
   useEffect(() => {
     if (!access.loaded || !canCash) return;
@@ -492,10 +497,16 @@ export default function ShopPage() {
   const canSellShop = access.can('shop.sell');
   useEffect(() => {
     if (view !== 'sales' || !access.loaded || !canSellShop) return;
-    dfetch<{ status: 'not_open' | 'open' | 'closed' }>('/api/operator/register-open').then(r => { if (r.ok) setRegStatus(r.data.status); });
+    dfetch<{ status: 'not_open' | 'open' | 'closed'; takesCash?: boolean }>('/api/operator/register-open').then(r => {
+      if (!r.ok) return;
+      const off = r.data.takesCash === false;
+      setTakesCash(!off); setRegStatus(off ? 'open' : r.data.status);
+    });
   }, [view, access.loaded, canSellShop]);
-  useEffect(() => { if (access.loaded && !canCash) setPay(p => (p === 'cash' ? (readers.length ? 'reader' : 'sms') : p)); }, [access.loaded, canCash, readers.length]);
-  useEffect(() => { if (pay === 'reader' && !readers.length) setPay(canCash ? 'cash' : 'sms'); }, [pay, readers.length, canCash]);
+  useEffect(() => { if (access.loaded && !cashOn) setPay(p => (p === 'cash' ? (readers.length ? 'reader' : 'sms') : p)); }, [access.loaded, cashOn, readers.length]);
+  useEffect(() => { if (pay === 'reader' && !readers.length) setPay(cashOn ? 'cash' : 'sms'); }, [pay, readers.length, cashOn]);
+  // Cash turned off with Close out showing: back to the Register (nothing to count).
+  useEffect(() => { if (takesCash === false && view === 'close') setView('register'); }, [takesCash, view]);
   const readerName = (id: string) => readers.find(x => x.id === id)?.label ?? 'the card reader';
   const needContact = pay === 'sms' ? customer.phone.replace(/\D/g, '').length < 10 : pay === 'email' ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim()) : false;
   // Accuracy (figures audit 2026-11-08): the shop's "today" is what the shop sold — green fees taken in cash on the
@@ -529,7 +540,7 @@ export default function ShopPage() {
               <SlidingTabs look="line" label="Pro shop" value={view} onChange={k => { if (k !== view) { setError(''); setNote(''); } setView(k); }}
                 tabs={[['register', 'Register'], ['sales', 'Sales'],
                   ...((access.can('shop.sell') || access.can('shop.catalog')) ? [['stock', 'Stock'] as const] : []),
-                  ...(access.can('shop.close') ? [['close', 'Close out'] as const] : [])] as [typeof view, string][]} />
+                  ...(access.can('shop.close') && takesCash !== false ? [['close', 'Close out'] as const] : [])] as [typeof view, string][]} />
             </div>
 
             {loadError && (
@@ -550,7 +561,7 @@ export default function ShopPage() {
 
             {/* DRAWER-1 (Cam 2026-11-09: "shouldn't be able to start taking charges until the register is open"): until
                 it's open (or reopened after a close-out) the register shows only the opening — the server refuses sales too. */}
-            {view === 'register' && <div className="mt-5 space-y-3"><RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey} where="register" onStatus={setRegStatus} onLoadFailed={e => setRegReadFailed(!!e)} /></div>}
+            {view === 'register' && <div className="mt-5 space-y-3"><RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey} where="register" onStatus={setRegStatus} onLoadFailed={e => setRegReadFailed(!!e)} onTakesCash={setTakesCash} /></div>}
             {/* SHELL-SPEED: the register's grey outline until we know whether it is open. */}
             {/* ...and the reason instead when it can't be known: the register's state or this login's access didn't load. */}
             {access.failed && <div className="mt-4"><LoadError message="Access didn&apos;t load." onRetry={() => window.location.reload()} /></div>}
@@ -706,7 +717,7 @@ export default function ShopPage() {
                     )}
                     {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — cash or on account only. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
                     {quoteError && <p className="text-[13px] text-bad mb-2" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
-                    <button type="button" onClick={() => { setError(''); setNote(''); setStep('pay'); }} disabled={empty || (!priced && !(quoteDown && canCash)) || payChoices.length === 0}
+                    <button type="button" onClick={() => { setError(''); setNote(''); setStep('pay'); }} disabled={empty || (!priced && !(quoteDown && cashOn)) || payChoices.length === 0}
                       className="w-full min-h-[56px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[17px] disabled:opacity-50">{chargeLabel}</button>
                     {step === null && error && <p className="mt-3 text-[13px] text-bad" role="alert">{error}</p>}
                     {step === null && note && <p className="mt-3 text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
@@ -832,7 +843,7 @@ export default function ShopPage() {
                                       <button type="button" onClick={() => readerAct('reader_simulate', 'declined')} disabled={busy === 'reader'} className={QUIET_BTN}>Simulate a decline</button>
                                     </>
                                   )}
-                                  {onReader.state !== 'waiting' && canCash && <button type="button" onClick={async () => { await act(onReader.sale, 'paid_cash'); setStep(null); }} disabled={!!busy} className={QUIET_BTN}>Took cash instead</button>}
+                                  {onReader.state !== 'waiting' && cashOn && <button type="button" onClick={async () => { await act(onReader.sale, 'paid_cash'); setStep(null); }} disabled={!!busy} className={QUIET_BTN}>Took cash instead</button>}
                                   {onReader.state !== 'waiting' && <button type="button" onClick={async () => { await act(onReader.sale, 'void'); setStep(null); }} disabled={!!busy} className={QUIET_BAD}>Void</button>}
                                 </div>
                               </div>
@@ -988,13 +999,13 @@ export default function ShopPage() {
                 {isPaid(s) && <button type="button" onClick={() => { setReceipt(receipt?.id === s.id ? null : { id: s.id, via: s.customerEmail || !s.customerPhone ? 'email' : 'sms', to: s.customerEmail || s.customerPhone }); setRefund(null); setError(''); }} disabled={!!busy} className={BTN + 'bg-pine hover:bg-pine-hover text-white'}>Receipt</button>}
                 {isPaid(s) && (canRefund || (canReturn && s.lines.some(l => !l.round && l.quantity > l.returnedQty))) && left > 0 && <button type="button" onClick={() => { setRefund(refund?.id === s.id ? null : { id: s.id, amount: (left / 100).toFixed(2), reason: '', restock: false, confirm: false }); setReceipt(null); setError(''); }} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>Refund</button>}
                 {/* Dead end 23: a cash sale rung up by mistake, the same day (the server also checks the close-out). */}
-                {(s.status === 'paid_account' || (s.status === 'paid_cash' && regStatus === 'open')) && !s.roundsCents && s.refundedCents === 0 && paidToday(s.paidAt) && <button type="button" onClick={() => act(s, 'void_cash')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>}
+                {(s.status === 'paid_account' || (s.status === 'paid_cash' && regStatus === 'open' && takesCash !== false)) && !s.roundsCents && s.refundedCents === 0 && paidToday(s.paidAt) && <button type="button" onClick={() => act(s, 'void_cash')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>}
                 {s.status === 'open' && (
                   <>
                     {s.link
                       ? <button type="button" onClick={() => act(s, 'resend', s.customerPhone ? 'sms' : 'email')} disabled={!!busy} className={BTN + 'bg-pine hover:bg-pine-hover text-white'}>Send the pay link again</button>
                       : readers.length > 0 && <button type="button" onClick={() => { setOnReader({ sale: s, readerId: readerId || readers[0].id, state: 'cancelled', message: '' }); setPay('reader'); setStep('take'); setView('register'); setError(''); }} disabled={!!busy || onReader?.state === 'waiting'} className={BTN + 'bg-pine hover:bg-pine-hover text-white'}>Card reader</button>}
-                    {canCash && <button type="button" onClick={() => act(s, 'paid_cash')} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>They paid cash</button>}
+                    {cashOn && <button type="button" onClick={() => act(s, 'paid_cash')} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>They paid cash</button>}
                     <button type="button" onClick={() => act(s, 'void')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>
                   </>
                 )}
@@ -1043,7 +1054,7 @@ export default function ShopPage() {
                 are added and changed — the register only sells them. Round packs are turned off (lib/round-packs-switch). */}
             {view === 'stock' && (access.can('shop.sell') || access.can('shop.catalog')) && <div className="mt-5"><StockTab refreshKey={loads} onChanged={load} /></div>}
             {/* POS-3 R4: count the drawer at the end of the day (blind until saved). */}
-            {view === 'close' && access.can('shop.close') && <RegisterClose page />}
+            {view === 'close' && access.can('shop.close') && takesCash !== false && <RegisterClose page />}
           </div>
         )}
       </main>

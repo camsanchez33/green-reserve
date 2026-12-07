@@ -2,7 +2,9 @@
 // POS-7 (Cam 2026-11-09, "use it on other tab bars"): the Pro shop's sliding tab highlight, shared. The marker
 // moves to the tab picked — a raised pill (`look="pill"`) or a 2px underline (`look="line"`) — measured from the
 // tab's own box, re-measured once the font swaps in and on resize; off with reduced motion. One row always: on a
-// phone the bar scrolls sideways rather than wrap (a wrapped row would split the marker).
+// phone the bar scrolls sideways rather than wrap (a wrapped row would split the marker). No visible scrollbar
+// (Cam 2026-12-07: the up/down arrows beside Grid / List / Calendar): overflow-x:auto made the y axis scroll too, because
+// the underline sat 1px below the box; y is hidden, the underline sits on the box's bottom edge, and the bar's scrollbar is hidden.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -29,11 +31,11 @@ export function SlidingTabs<K extends string>({ tabs, value, onChange, look = 'l
   void look; // UI-KIT-4: every tab bar is the underline (2px green); `look` stays so call sites need no edit
   return (
     <div role="tablist" aria-label={label} ref={bar} data-more={more} onScroll={edge}
-      className={'relative inline-flex max-w-full overflow-x-auto whitespace-nowrap gap-1 border-b border-line max-md:data-[more=true]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] ' + className}>
+      className={'relative inline-flex max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap gap-1 shadow-[inset_0_-1px_0_var(--color-line)] max-md:data-[more=true]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] ' + className}>
       {box && (
         <span aria-hidden="true"
           className="absolute h-0.5 bg-[var(--op-focus,var(--color-fairway))] transition-[left,width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
-          style={{ left: box.left, width: box.width, bottom: -1 }} />
+          style={{ left: box.left, width: box.width, bottom: 0 }} />
       )}
       {tabs.map(([k, l]) => (
         <button key={k} ref={el => { refs.current[k] = el; }} type="button" role="tab" aria-selected={value === k} onClick={() => onChange(k)}

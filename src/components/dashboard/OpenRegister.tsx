@@ -13,7 +13,7 @@ import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 type Row = { startingCashCents: number; reason: string; openedBy: string; createdAt: string; kind?: string; leftCents?: number | null };
 type Handoff = { day: string; leaveInCents: number; depositCents: number | null; note: string; closedBy: string; at: string };
-type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; canOpen: boolean; canFix: boolean };
+type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; takesCash?: boolean; canOpen: boolean; canFix: boolean };
 const dayWord = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
@@ -23,7 +23,8 @@ const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'n
 /** Today's register: open it (Home, Register), or see and change its locked starting cash (Close out). */
 // onLoadFailed (SHELL-SPEED review fix): told when the register's state couldn't be read ('' once it reads), so a page
 // waiting on onStatus (the Pro shop's outline) can stop waiting.
-export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void }) {
+// onTakesCash (CASH-OFF-REGISTER, Cam 2026-12-07): told whether the course takes cash, so the Pro shop drops Cash and Close out.
+export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesCash }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void; onTakesCash?: (takesCash: boolean) => void }) {
   const access = useDashboardAccess();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -38,13 +39,17 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
   const opened = useRef(onOpened); opened.current = onOpened;
   const statusCb = useRef(onStatus); statusCb.current = onStatus;
   const failedCb = useRef(onLoadFailed); failedCb.current = onLoadFailed;
+  const cashCb = useRef(onTakesCash); cashCb.current = onTakesCash;
   // Prefill the count with what was left, once.
   const prefilled = useRef(false);
 
   const load = useCallback(async () => {
     const r = await dfetch<Data>('/api/operator/register-open');
     if (r.ok) {
-      setData(r.data); setLoadError(''); failedCb.current?.(''); statusCb.current?.(r.data.status);
+      setData(r.data); setLoadError(''); failedCb.current?.(''); cashCb.current?.(r.data.takesCash !== false);
+      // Cash off (Cam 2026-12-07): there is no register to open, so the page acts as if it is open (card sales need no
+      // open register on the server either, lib/register-open requireRegisterOpen).
+      statusCb.current?.(r.data.takesCash === false ? 'open' : r.data.status);
       if (r.data.current && r.data.status !== 'not_open') opened.current?.(r.data.current.startingCashCents);
       if (!prefilled.current && r.data.status !== 'open' && r.data.handoff) { prefilled.current = true; setAmount((r.data.handoff.leaveInCents / 100).toFixed(2)); }
     } else { setLoadError(r.error); failedCb.current?.(r.error); }
@@ -57,7 +62,8 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
   if (loadError) return (
     <p role="alert" className={'text-[13px] ' + (where === 'home' ? 'text-warn' : 'text-bad')}>Couldn&apos;t check the register — {loadError} <button type="button" onClick={load} className="underline font-medium">Retry</button></p>
   );
-  if (!data || (where === 'home' && !data.hasShop)) return null;
+  // Cam 2026-12-07: cash off means no register to open, anywhere it shows.
+  if (!data || data.takesCash === false || (where === 'home' && !data.hasShop)) return null;
 
   const cents = toCents(amount);
   async function send(action: 'open' | 'fix') {

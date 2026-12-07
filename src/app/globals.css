@@ -288,9 +288,12 @@ body {
    page. In flow, so the page's own scroll box still fills the rest of the screen. */
 @media screen {
 .op-look:has(.op-rail) .op-band { position: relative; z-index: 20; height: 48px; }
+.op-look:has(.op-rail) .op-band { padding-left: max(24px, calc(var(--op-name-w, 0px) + 36px - var(--op-rail-w))); }
 /* The ribbon's colour is drawn full-width behind it (a fixed layer), so the page's own overflow box can't clip it. */
 .op-look:has(.op-rail) .op-band::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: -1; background-color: #1E1E1E; box-shadow: 0 1px 0 rgb(255 255 255 / .08); }
-.op-look:has(.op-rail) .op-band-id { position: fixed; left: 16px; top: 0; height: 48px; width: calc(var(--op-rail-w) - 24px); display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; color: #F2F2F2; }
+.op-look:has(.op-rail) .op-band-id { position: fixed; left: 16px; top: 0; height: 48px; width: auto; max-width: 360px; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; color: #F2F2F2; }
+.op-look:has(.op-rail) .op-band-device { font-size: 12px; font-weight: 400; color: rgb(242 242 242 / .55); white-space: nowrap; }
+.op-look:has(.op-rail) .op-band-device:empty { display: none; }
 .op-look:has(.op-rail) .op-band-id span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-look:has(.op-rail) .op-rail { top: 48px; }
 /* Search fields are v4 fields (UI-KIT-4): the soft fill, 8px, a transparent 1px edge that turns green on focus, no shadow;
