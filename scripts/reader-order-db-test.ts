@@ -98,7 +98,8 @@ s.checkout.sessions.create = async (params: Record<string, unknown>, opts?: Reco
   sessions.set(id, se);
   return se;
 };
-s.checkout.sessions.retrieve = async (id: string) => { if (retrieveFails) throw new Error('stripe down'); const se = sessions.get(id); if (!se) throw new Error('no such session'); return se; };
+const seen: { retrieve?: Record<string, unknown>; list?: Record<string, unknown> } = {};
+s.checkout.sessions.retrieve = async (id: string, _p?: unknown, o?: Record<string, unknown>) => { seen.retrieve = o; if (retrieveFails) throw new Error('stripe down'); const se = sessions.get(id); if (!se) throw new Error('no such session'); return se; };
 s.checkout.sessions.expire = async (id: string) => {
   expireCalls++;
   if (expireFails) throw new Error('stripe down');
@@ -110,7 +111,7 @@ s.checkout.sessions.expire = async (id: string) => {
 s.customers.create = async (params: Record<string, unknown>, opts?: Record<string, unknown>) => { customers.push({ params, opts }); return { id: `cus_${TAG}_${customers.length}` }; };
 s.accounts.retrieve = async () => ({ details_submitted: true, charges_enabled: true, payouts_enabled: true, capabilities: { card_payments: 'active' } });
 s.terminal.locations.create = async (_p: unknown, opts?: Record<string, unknown>) => { locationCreates.push({ opts }); return { id: `tml_${TAG}_${String(opts?.stripeAccount).slice(-1)}` }; };
-s.terminal.readers.list = async () => ({ data: readers });
+s.terminal.readers.list = async (_p: unknown, o?: Record<string, unknown>) => { seen.list = o; return { data: readers }; };
 s.terminal.readers.create = async (params: Record<string, unknown>, opts?: Record<string, unknown>) => {
   readerCreates.push({ params, opts });
   const r = { id: `tmr_${TAG}${readerCreates.length}`, label: String(params.label), status: 'online', device_type: 'stripe_s700', serial_number: 'S7-1', location: String(params.location) };
@@ -483,6 +484,41 @@ async function cleanup() {
   const byCode = await readersPOST(jpost('http://localhost/api/operator/card-readers', { code: 'fig-lime-date', label: 'Second counter' }));
   const linkedIds = (await orders(E.c.id)).map(o => o.readerId);
   ok('…a code registration does, with the reader just registered (never one already linked)', byCode.status === 200 && (await orders(E.c.id))[1].status === 'registered' && linkedIds[1].startsWith('tmr_readerordertest') && linkedIds[1] !== linkedIds[0]);
+  // A dispute on a reader's charge is in the ledger too (the platform endpoint must send these events).
+  const pie = `pi_${oe.checkoutSessionId}`;
+  const disp = (type: string) => hook({ id: `evt_dp_${type}`, object: 'event', type, data: { object: { id: `dp_${TAG}_1`, object: 'dispute', payment_intent: pie, amount: 29900, reason: 'fraudulent' } } });
+  const before = (await moves(E.c.id)).length;
+  const d1 = await disp('charge.dispute.funds_withdrawn');
+  const d2 = await disp('charge.dispute.funds_reinstated');
+  await disp('charge.dispute.funds_withdrawn');
+  const dm = (await moves(E.c.id)).filter(m => m.stripeId?.startsWith(`dp_${TAG}_1`));
+  ok('a dispute on the reader’s charge: money out and back are mirrored as hardware rows on GreenReserve’s account, once each', d1.status === 200 && d2.status === 200 && (await moves(E.c.id)).length === before + 2 && dm.length === 2 && dm.every(m => m.what === 'hardware' && m.account === 'platform' && m.amountCents === 29900) && dm.some(m => m.direction === 'out') && dm.some(m => m.direction === 'in') && (await platformFeesCents(wide.from, wide.to, E.c.id)) === 0, dm);
+
+  // Page-view reads of Stripe are one quick try (8 s, no retry); the register's own reader list is not.
+  seen.retrieve = seen.list = undefined;
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'reader-order:' } } });
+  const Q = await mkCourse('q', { terminalLocationId: `tml_${TAG}_q` });
+  await asOwner(Q);
+  await order({ action: 'checkout', model: 's700', shipTo: SHIP });
+  seen.retrieve = undefined;
+  await sGet();
+  ok('the owner’s page reads the pending session and the readers with { timeout: 8000, maxNetworkRetries: 0 }', seen.retrieve?.timeout === 8000 && seen.retrieve?.maxNetworkRetries === 0 && seen.list?.timeout === 8000 && seen.list?.maxNetworkRetries === 0 && seen.list?.stripeAccount === `acct_${TAG}_q`, seen);
+  await readersGET();
+  ok('…Settings’ and the register’s reader list is unchanged (no short timeout)', seen.list?.timeout === undefined && seen.list?.stripeAccount === `acct_${TAG}_q`);
+  readerSwitch.required = () => true;
+  seen.list = undefined;
+  await goLive(Q.c.id, { kind: 'admin', adminId: 'x', name: 'x' });
+  ok('…and so does the go-live gate’s reader check', seen.list?.timeout === 8000 && seen.list?.maxNetworkRetries === 0);
+  readerSwitch.required = () => false;
+  // A pending order with no session yet (a pay press between making it and saving its session) is left alone by a page view for 2 minutes.
+  const [oq] = await orders(Q.c.id);
+  await prisma.readerOrder.update({ where: { id: oq.id }, data: { checkoutSessionId: null } });
+  const young = await sGet();
+  ok('a page view does not cancel a fresh pending order that has no session yet (shown as being checked)', young.reader.order?.id === oq.id && young.reader.order.unsure === true && (await orders(Q.c.id))[0].status === 'pending');
+  await prisma.readerOrder.update({ where: { id: oq.id }, data: { createdAt: new Date(Date.now() - 3 * 60_000) } });
+  const old = await sGet();
+  ok('…once it is older than 2 minutes, the page view closes it', old.reader.order === null && (await orders(Q.c.id))[0].status === 'cancelled' && (await orders(Q.c.id))[0].openKey === null);
+
   readers = [];
   readerSwitch.required = () => true;
 

@@ -18,10 +18,15 @@ import { settleReaderSession, expireReaderSession, closeRefundedReaderOrder } fr
 // refund and dispute events to arrive at all — `event.account` is set on those.
 //
 // READER-1 (Cam 2026-12-07): a course pays GreenReserve for its card reader with a Checkout Session on
-// GreenReserve's OWN account, so its events (checkout.session.completed / .expired) are platform events: they come
-// from a second Stripe endpoint ("Your account", not Connect) that points at this same URL and has its own signing
-// secret, STRIPE_PLATFORM_WEBHOOK_SECRET. A payload is accepted when either secret verifies it. Those events are
-// handled only when they carry no `event.account` (a connected account's Checkout is never a reader order).
+// GreenReserve's OWN account, so its events are platform events: they come from a second Stripe endpoint ("Your
+// account", not Connect) that points at this same URL and has its own signing secret,
+// STRIPE_PLATFORM_WEBHOOK_SECRET. A payload is accepted when either secret verifies it. That endpoint must send:
+//   checkout.session.completed, checkout.session.expired   the order is paid, or its Checkout ran out unpaid
+//   charge.refunded                                         the refund's ledger row (mirrorMove); a full refund closes the order
+//   charge.dispute.funds_withdrawn, charge.dispute.funds_reinstated   a dispute's money out, and back, in the ledger
+// The Checkout events are handled only when they carry no `event.account` (a connected account's Checkout is never
+// a reader order). The refund and dispute cases are the existing ones: mirrorMove finds the reader's charge by its
+// PaymentIntent and writes the row as 'hardware' on GreenReserve's account.
 
 const piOf = (v: string | Stripe.PaymentIntent | null | undefined) => (typeof v === 'string' ? v : v?.id ?? '');
 

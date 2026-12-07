@@ -33,7 +33,7 @@ import { readerSwitch } from './reader-switch';
 import { REAL_COURSE } from './real-courses';
 import { auditAdmin } from './admin-audit';
 import type { AdminSession } from './admin-session';
-import { ensureTerminalLocation, listReaders } from './card-reader';
+import { ensureTerminalLocation, listReaders, QUICK } from './card-reader';
 import {
   READERS, READER_SAY, OWED_ORDER_STATUSES, isReaderModel, parseShipTo, shipToLine,
   type ReaderModel, type ReaderOrderStatus, type ReaderStepView, type ShipTo,
@@ -46,6 +46,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isUnique = (e: unknown) => (e as { code?: string } | null)?.code === 'P2002';
 
 export const READER_ORDER_KIND = 'reader_order';
+/** How long a page view leaves a pending order with no Checkout Session alone (a pay press may still be saving it). */
+export const PENDING_GRACE_MS = 2 * 60_000;
 const ALREADY = 'Your reader is already paid for. Nothing more was charged.';
 const BUSY = 'Your order changed at the same moment. Refresh and try again.';
 const STRIPE_DOWN = 'Stripe didn’t answer. Nothing was charged. Try again.';
@@ -116,11 +118,18 @@ export async function expireReaderSession(session: Stripe.Checkout.Session): Pro
  * Stripe, or never handed out: cancelled here), 'open' (still payable, not paid), or 'unknown' (Stripe could not be
  * read: nobody may say it was or was not charged).
  */
-async function syncPending(open: Pick<OrderRow, 'id' | 'checkoutSessionId'>): Promise<{ state: 'paid' | 'closed' | 'unknown' } | { state: 'open'; session: Stripe.Checkout.Session }> {
-  // No session id: Checkout was never handed to the browser (the id is saved before the link is returned).
-  if (!open.checkoutSessionId) { await cancelPending(open.id); return { state: 'closed' }; }
+async function syncPending(open: Pick<OrderRow, 'id' | 'checkoutSessionId' | 'createdAt'>, opts: { view?: boolean } = {}): Promise<{ state: 'paid' | 'closed' | 'unknown' } | { state: 'open'; session: Stripe.Checkout.Session }> {
+  // No session id: Checkout was never handed to the browser (the id is saved before the link is returned). A page
+  // view leaves such an order alone for PENDING_GRACE_MS: a pay press may be between making the order and saving
+  // its session, and reading the page must not pull the order from under it.
+  if (!open.checkoutSessionId) {
+    if (opts.view && Date.now() - open.createdAt.getTime() < PENDING_GRACE_MS) return { state: 'unknown' };
+    await cancelPending(open.id);
+    return { state: 'closed' };
+  }
   let s: Stripe.Checkout.Session;
-  try { s = await stripe.checkout.sessions.retrieve(open.checkoutSessionId); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return { state: 'unknown' }; }
+  // One quick try, no retry: a timeout is 'unknown' (the page says the payment is being checked).
+  try { s = await stripe.checkout.sessions.retrieve(open.checkoutSessionId, {}, QUICK); } catch (e) { log('reader_order.session.read_fail', { orderId: open.id, error: errText(e) }); return { state: 'unknown' }; }
   if (sessionPaid(s)) return (await settleReaderSession(s)).settled ? { state: 'paid' } : { state: 'unknown' };
   if (s.status === 'open') return { state: 'open', session: s };
   if (s.status !== 'expired') return { state: 'unknown' };
@@ -277,7 +286,7 @@ export function readerGate(c: { isTest: boolean; readerOnlineAt: Date | null; re
  */
 export async function refreshReaderOnline(courseId: string): Promise<{ hasReader: boolean; online: boolean } | null> {
   try {
-    const r = await listReaders(courseId);
+    const r = await listReaders(courseId, { quick: true });
     if (!r.ok) return null;
     await closeShippedOrder(courseId, r.value.map(x => x.id));
     return { hasReader: r.value.length > 0, online: r.value.some(x => x.online) };
@@ -314,7 +323,7 @@ export async function readerStepView(courseId: string): Promise<ReaderStepView |
   // A pending order is what Stripe says it is, never what we assume: paid is settled, expired is closed.
   let unsure = false;
   if (order?.status === 'pending') {
-    const now = await syncPending(order);
+    const now = await syncPending(order, { view: true });
     unsure = now.state === 'unknown';
     if (now.state === 'paid' || now.state === 'closed') { [course, order] = await read(); if (!course) return null; }
   }

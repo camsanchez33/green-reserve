@@ -31,6 +31,8 @@ const fail = (status: number, error: string) => ({ ok: false as const, status, e
 /** Test keys: simulated readers and "Simulate a tap" are offered. Never with live keys. */
 export const terminalTestMode = () => (process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_');
 export const SIMULATED_CODE = 'simulated-wpe';
+/** One quick try, no retry (as lib/payment-detail): for reads a page view waits on. */
+export const QUICK = { timeout: 8_000, maxNetworkRetries: 0 } as const;
 
 export type ReaderView = { id: string; label: string; online: boolean; device: string; simulated: boolean; serial: string };
 const view = (r: Stripe.Terminal.Reader): ReaderView => ({
@@ -55,12 +57,13 @@ export const stripeMessage = (err: unknown, fallback: string) => {
 };
 
 /** The course's readers, from Stripe (the source of truth). Empty until one is connected. */
-export async function listReaders(courseId: string): Promise<Result<ReaderView[]>> {
+export async function listReaders(courseId: string, opts: { quick?: boolean } = {}): Promise<Result<ReaderView[]>> {
   const c = await courseStripe(courseId);
   if (!c.ok) return c.status === 409 ? { ok: true, value: [] } : c;
   if (!c.value.terminalLocationId) return { ok: true, value: [] };
   try {
-    const list = await stripe.terminal.readers.list({ location: c.value.terminalLocationId, limit: 20 }, { stripeAccount: c.value.account });
+    // READER-1 `quick`: a page view or the go-live gate asks once, briefly; a slow Stripe never holds them up.
+    const list = await stripe.terminal.readers.list({ location: c.value.terminalLocationId, limit: 20 }, { stripeAccount: c.value.account, ...(opts.quick ? QUICK : {}) });
     await stampReaderOnline(courseId, c.value.readerOnlineAt, list.data);
     return { ok: true, value: list.data.map(view) };
   } catch (err) {

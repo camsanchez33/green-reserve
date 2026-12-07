@@ -61,8 +61,10 @@ async function reminderTarget(courseId: unknown, known?: SetupFacts | null): Pro
   if (course.setup?.readyAt && facts?.progress?.canGoLive && !facts.live) return { ok: false, reason: 'nothing_left', status: 400, error: 'They are ready to go live. Nothing is left for them to do.' };
   const next = facts?.progress?.next;
   if (!facts?.progress || facts.live || !next) return { ok: false, reason: 'nothing_left', status: 400, error: 'Nothing is left for them to do.' };
-  // The step they are on is waiting on someone else (READER-1: their card reader is on its way; or Stripe is
-  // reviewing their details): there is nothing to remind them of. One rule for the cron, a manual send and the preview.
+  // READER-1: the step they are on is Waiting on someone else, so there is nothing to remind them of. In practice
+  // that is step 6 while their card reader is on its way (the facts read it from the database), for the cron, a
+  // manual send and the preview alike. It does NOT stop reminders while Stripe reviews their details: Get paid is
+  // Waiting only when the caller's facts were read from Stripe (stripeStarted), which the cron and a send don't do.
   if (facts.progress.steps.find(s => s.key === next.key)?.state === 'waiting') return { ok: false, reason: 'nothing_left', status: 400, error: 'Nothing is left for them to do right now. This step is waiting on someone else.' };
   return { ok: true, t: { course: { id: course.id, name: course.name }, operatorId: course.operatorId, operator: course.operator, next, done: facts.progress.done, total: facts.progress.total, reminderCount: course.setup?.reminderCount ?? 0 } };
 }
