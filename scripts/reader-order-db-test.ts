@@ -99,6 +99,8 @@ s.checkout.sessions.create = async (params: Record<string, unknown>, opts?: Reco
   return se;
 };
 const seen: { retrieve?: Record<string, unknown>; list?: Record<string, unknown> } = {};
+/** What the stubs were last called with (read through a function: the stubs set it, so TypeScript can't narrow it). */
+const got = (k: 'retrieve' | 'list'): Record<string, unknown> | undefined => seen[k];
 s.checkout.sessions.retrieve = async (id: string, _p?: unknown, o?: Record<string, unknown>) => { seen.retrieve = o; if (retrieveFails) throw new Error('stripe down'); const se = sessions.get(id); if (!se) throw new Error('no such session'); return se; };
 s.checkout.sessions.expire = async (id: string) => {
   expireCalls++;
@@ -502,13 +504,13 @@ async function cleanup() {
   await order({ action: 'checkout', model: 's700', shipTo: SHIP });
   seen.retrieve = undefined;
   await sGet();
-  ok('the owner’s page reads the pending session and the readers with { timeout: 8000, maxNetworkRetries: 0 }', seen.retrieve?.timeout === 8000 && seen.retrieve?.maxNetworkRetries === 0 && seen.list?.timeout === 8000 && seen.list?.maxNetworkRetries === 0 && seen.list?.stripeAccount === `acct_${TAG}_q`, seen);
+  ok('the owner’s page reads the pending session and the readers with { timeout: 8000, maxNetworkRetries: 0 }', got('retrieve')?.timeout === 8000 && got('retrieve')?.maxNetworkRetries === 0 && got('list')?.timeout === 8000 && got('list')?.maxNetworkRetries === 0 && got('list')?.stripeAccount === `acct_${TAG}_q`, seen);
   await readersGET();
-  ok('…Settings’ and the register’s reader list is unchanged (no short timeout)', seen.list?.timeout === undefined && seen.list?.stripeAccount === `acct_${TAG}_q`);
+  ok('…Settings’ and the register’s reader list is unchanged (no short timeout)', got('list')?.timeout === undefined && got('list')?.stripeAccount === `acct_${TAG}_q`);
   readerSwitch.required = () => true;
   seen.list = undefined;
   await goLive(Q.c.id, { kind: 'admin', adminId: 'x', name: 'x' });
-  ok('…and so does the go-live gate’s reader check', seen.list?.timeout === 8000 && seen.list?.maxNetworkRetries === 0);
+  ok('…and so does the go-live gate’s reader check', got('list')?.timeout === 8000 && got('list')?.maxNetworkRetries === 0);
   readerSwitch.required = () => false;
   // A pending order with no session yet (a pay press between making it and saving its session) is left alone by a page view for 2 minutes.
   const [oq] = await orders(Q.c.id);
