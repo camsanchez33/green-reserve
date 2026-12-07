@@ -55,7 +55,7 @@ import { sendSetupReminder, nextReminderPreview } from '../src/lib/setup-remind'
 import { platformFeesCents, OURS } from '../src/lib/platform-fees';
 import { ledgerRowsRange } from '../src/lib/ledger-view';
 import { buildDailyDigest } from '../src/lib/admin-digest';
-import { adminDailyDigestEmail } from '../src/lib/email-staff';
+import { adminDailyDigestEmail, type DailyDigest } from '../src/lib/email-staff';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 import { FRAME_PAGES, framePages, nextPage, prevPage, startPage, pageDone, pagePassed, pageOpen, firstOpenPage, lockReason, type FrameView } from '../src/components/dashboard/setup/setup-pages';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/operator/setup/route';
@@ -121,6 +121,8 @@ const pay = (id: string) => { const se = sessions.get(id)!; se.status = 'complet
 const refundedEvt = (pi: string, amount: number, refundId: string) => ({ id: `evt_${refundId}`, object: 'event', type: 'charge.refunded', data: { object: { id: `ch_${pi}`, object: 'charge', payment_intent: pi, amount, amount_refunded: amount, refunded: true, refunds: { data: [{ id: refundId, amount, status: 'succeeded', reason: 'requested_by_customer', metadata: {} }] } } } });
 const completed = (se: Sess, account?: string) => ({ id: `evt_${se.id}_${Math.random()}`, object: 'event', type: 'checkout.session.completed', ...(account ? { account } : {}), data: { object: se } });
 
+const EMPTY_DIGEST: DailyDigest = { date: '2031-03-10', summary: '', problems: [], calls: [], replies: [], stuck: [], stuckDays: 7, ready: [], needs: [],
+  fees: { day: '2031-03-09', rounds: 0, cents: 0, byCourse: [] }, money: { daysIn: 10, volume: 0, volumeLastMonth: 0, fees: 0, feesLastMonth: 0, net: 0, netLastMonth: 0 }, pipeline: [] };
 const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTime: '07:00', endTime: '17:00', intervalMinutes: 10, greenFeeWeekdayCents: 4000, greenFeeWeekendCents: 5000 };
 const SHIP = { name: 'Pine Hollow Pro Shop', line1: '12 Fairway Dr', line2: '', city: 'Troy', state: 'ny', zip: '12180' };
 
@@ -180,7 +182,7 @@ async function cleanup() {
   const off = await sGet();
   ok('off: the setup API has no reader page and Go live no reader row', off.reader === null && !glRow(off) && off.progress.canGoLive === true, off.progress.goLive);
   ok('off: the frame has its pages as before (no "Your card reader")', framePages(false) === FRAME_PAGES && !FRAME_PAGES.some(p => p.id === 'reader') && nextPage('devices') === 'live' && startPage(off as FrameView, 'reader') !== 'reader');
-  ok('off: the daily digest has no reader section', (await buildDailyDigest(now)).readers === undefined && !adminDailyDigestEmail({ date: '2031-03-10', calls: [], replies: [], stuck: [], stuckDays: 7, ready: [], fees: { day: '2031-03-09', rounds: 0, cents: 0, byCourse: [] } }).text.includes('Card readers'));
+  ok('off: the daily digest has no reader section', (await buildDailyDigest(now)).readers === undefined && !adminDailyDigestEmail(EMPTY_DIGEST).text.includes('Card readers'));
 
   // ---------- 2. Access to pay ----------
   readerSwitch.salesOn = () => true;
@@ -324,7 +326,7 @@ async function cleanup() {
   ok('…a test course’s order shows on its own course page', tList.length === 1 && tList[0].id === otPaid.id);
   const digestPaid = (await buildDailyDigest(now)).readers ?? [];
   ok('the daily digest lists readers paid and not ordered (real courses only)', digestPaid.filter(r => r.course.startsWith(TAG)).length === 2 && !digestPaid.some(r => r.course === `${TAG} t`) && digestPaid.find(r => r.course === `${TAG} a`)?.href === `/admin/courses/${A.c.id}?tab=setup`, digestPaid);
-  const mail = adminDailyDigestEmail({ date: '2031-03-10', calls: [], replies: [], stuck: [], stuckDays: 7, ready: [], fees: { day: '2031-03-09', rounds: 0, cents: 0, byCourse: [] }, readers: [{ course: 'Pine Hollow', model: READERS.s710.name, days: 2, href: '/admin/courses/x?tab=setup' }] });
+  const mail = adminDailyDigestEmail({ ...EMPTY_DIGEST, readers: [{ course: 'Pine Hollow', model: READERS.s710.name, days: 2, href: '/admin/courses/x?tab=setup' }] });
   ok('…worded in the email', mail.text.toLowerCase().includes('card readers to order (1)') && mail.text.includes('Stripe Reader S710 · paid 2 days ago · not ordered yet'), mail.text.slice(0, 900));
 
   const mo = await aPost({ action: 'ordered', orderId: paid.id, orderNumber: ' HW-1001 ' });
