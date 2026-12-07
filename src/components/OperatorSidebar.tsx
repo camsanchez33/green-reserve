@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
-import BirdieWidget from '@/components/birdie/BirdieWidget';
+// CADDIE (Cam 2026-12-07): the corner assistant. It renders the current assistant (BirdieWidget) unchanged until CADDIE_AGENT_ID is set.
+import CaddieWidget from '@/components/caddie/CaddieWidget';
 import { confirmLeave } from '@/lib/unsaved-guard';
 import AgreementNotice from '@/components/dashboard/AgreementNotice';
 import { recordTabVisit } from '@/lib/dashboard-visits';
@@ -244,7 +245,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     <>
     <AnnouncementBanner />
     {/* BIRDIE_AI_SPEC B1: renders nothing until /api/birdie/chat says it is on. */}
-    <BirdieWidget />
+    <CaddieWidget />
     <AgreementNotice />
     <Toaster />
     {/* UI-STYLE (Cam 2026-11-26): no search in the sidebar. On a computer the golfer search sits in a header band at the top
