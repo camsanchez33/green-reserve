@@ -45,6 +45,7 @@ export const ACTION_LABELS: Record<string, string> = {
   course_offline: 'Take a course offline', inquiry_delete: 'Delete an inquiry', inquiry_expected_launch: 'Set when a course expects to go live', inquiry_add_touch: 'Log an outreach touch', support_reply: 'Reply to a course in Support', expense_delete: 'Delete an expense',
   company_document_delete: 'Delete a company document', goal_delete: 'Remove a goal', course_group_delete: 'Delete a course group',
   schedule_delete: 'Delete a schedule',
+  support_agent_start: 'Start a support agent conversation', support_agent_delete: 'Delete a support agent conversation',
   data_wipe: 'Clear all test data before launch', course_reset: 'Reset a test course', course_test_mark: 'Mark a course as a test course', course_sample_fill: 'Fill a test course with sample data',
   inquiries_clear: 'Clear the test inquiries before outreach',
   // recorded without a reason
