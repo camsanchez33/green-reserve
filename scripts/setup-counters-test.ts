@@ -9,8 +9,9 @@ import {
   parseNewDevice, readDevices, anyInstalled, ownerPhoneInstalled, devicesLine, INSTALL_STEPS, SAVED_FOR_COUNTER_MODE, PINS_COME_LATER,
   PAIRING_COMES_LATER, MAX_FLOAT_CENTS, SAY, type SetupDevice,
 } from '../src/lib/setup-counters';
-import { setupV2Progress, type SetupFields, type SetupSnapshot } from '../src/lib/setup-steps';
+import { setupV2Progress, COUNTER_ROW_ANSWERED, COUNTER_ROW_OPTIONAL, type SetupFields, type SetupSnapshot } from '../src/lib/setup-steps';
 import { stepLines, COUNTER_ANSWERED, COUNTER_NOT_ANSWERED } from '../src/app/admin/onboarding/setup-page';
+import { stepRows } from '../src/app/admin/setup-v2';
 import type { SetupV2Status } from '../src/app/admin/setup-v2';
 
 let failed = 0;
@@ -69,7 +70,12 @@ check('Your counters answered (both its pages stamped): the step is done', st(sn
 check('Managers and PINs, and Devices, each done by their own stamp', st(snap({ pinsDoneAt: T }), 'pins') === 'done' && st(snap({ devicesDoneAt: T }), 'devices') === 'done' && st(snap({ pinsDoneAt: T }), 'devices') === 'later');
 check('answered steps count in "x of 7"', setupV2Progress(snap({})).done === 2 && setupV2Progress(snap({ countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T, devicesDoneAt: T })).done === 5);
 check('unanswered, they are never the next step and never block going live', (() => { const p = setupV2Progress(snap({ basicsDoneAt: T, ratesDoneAt: T, cancelDoneAt: T, lookDoneAt: T, extrasDoneAt: T })); return p.canGoLive && p.next?.key === 'live' && p.goLive.every(r => r.line !== 'Blocking'); })());
-check('Go live\'s rows read Ready once answered', row(snap({ countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T }), 'counters').line === 'Ready' && row(snap({ countersDoneAt: T, tabsDoneAt: T }), 'counters').line === 'Can wait' && row(snap({ devicesDoneAt: T }), 'devices').line === 'Ready' && row(snap({}, { ownerAppInstalled: true }), 'ownerApp').line === 'Ready');
+const answeredAll = snap({ countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T, devicesDoneAt: T });
+check('Go live\'s counter rows read Answered once answered, with what that means', ['counters', 'devices'].every(k => row(answeredAll, k).line === 'Answered' && row(answeredAll, k).note === COUNTER_ROW_ANSWERED) && COUNTER_ROW_ANSWERED === 'Used when counter mode arrives');
+check('…never Ready while counter mode is not built: no PIN exists and nothing is paired', ['counters', 'devices'].every(k => row(answeredAll, k).ready === false && row(answeredAll, k).line !== 'Ready'));
+check('…half answered or unanswered they are optional, and none of it blocks going live', row(snap({ countersDoneAt: T, tabsDoneAt: T }), 'counters').line === 'Can wait' && row(snap({}), 'devices').note === COUNTER_ROW_OPTIONAL && ['counters', 'devices'].every(k => row(answeredAll, k).line !== 'Blocking') && setupV2Progress(snap({ ratesDoneAt: T, cancelDoneAt: T, countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T, devicesDoneAt: T })).canGoLive);
+check('…the other rows carry no note and still read Ready', row(snap({}, { ownerAppInstalled: true }), 'ownerApp').line === 'Ready' && row(snap({}), 'logo').note === undefined && row(snap({}), 'rates').note === undefined);
+check('once counter mode is built the same rows are Ready or Blocking again (the stamps must be re-derived first: DECISIONS)', row({ ...answeredAll, countersBuilt: true }, 'counters').line === 'Ready' && row(snap({}, { countersBuilt: true }), 'devices').line === 'Blocking' && row({ ...answeredAll, countersBuilt: true }, 'devices').note === undefined);
 
 // ── Admin's step lines ──
 const status = (setup: Partial<SetupFields>): SetupV2Status => ({ courseId: 'c', live: false, progress: setupV2Progress(snap(setup)), checks: { ratesReal: false, cancelReal: false }, setup: { startedAt: T, reminderCount: 0, lastReminderAt: null, hasMemberships: null, runsEvents: null }, links: [] });
@@ -77,6 +83,10 @@ const lines0 = stepLines(status({}), { owner: 'Pat Owner', waiting: 'Pat' });
 const lines1 = stepLines(status({ countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T }), { owner: 'Pat Owner', waiting: 'Pat' });
 check('admin: unanswered steps 4-6 say they are not answered and optional, never Blocking', [3, 4, 5].every(i => lines0[i].word === 'Can wait' && lines0[i].note === COUNTER_NOT_ANSWERED && lines0[i].tone === 'neutral'));
 check('admin: answered steps read Done, with what happens next', [3, 4].every(i => lines1[i].done && lines1[i].word === 'Done' && lines1[i].note === COUNTER_ANSWERED) && !lines1[5].done && lines1[5].note === COUNTER_NOT_ANSWERED);
+const tracker0 = stepRows(status({}), 'Pat Owner');
+const tracker1 = stepRows(status({ countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T }), 'Pat Owner');
+check('admin: the course page tracker says the same words as the Onboarding page, never a bare Can wait', [3, 4, 5].every(i => tracker0[i].word === lines0[i].word && tracker0[i].note === lines0[i].note && tracker0[i].note === COUNTER_NOT_ANSWERED) && [3, 4].every(i => tracker1[i].word === 'Done' && tracker1[i].note === lines1[i].note) && !read('src/app/admin/setup-v2.ts').includes('note: COUNTER_MODE'));
+check('admin: Go live\'s rows under step 7 carry Answered and its meaning', lines1[6].subs.find(x => x.key === 'counters')?.word === 'Answered' && lines1[6].subs.find(x => x.key === 'counters')?.note === COUNTER_ROW_ANSWERED && lines1[6].subs.find(x => x.key === 'devices')?.word === 'Can wait');
 check('admin: the foot no longer says they only "can wait"', read('src/app/admin/onboarding/setup-terms.ts').includes('The owner can answer Counters, PINs and devices now'));
 
 // ── The owner's pages ──
@@ -95,7 +105,11 @@ check('…the owner only; a manager is told who adds people', pages.includes('if
 check('"Just me for now" and "Done on this device" are there', pages.includes('>Just me for now</button>') && pages.includes('>Done on this device</button>'));
 check('this device offers the real install (PWA-INSTALL), from the shared store', pages.includes('useInstallApp()') && pages.includes('SAFARI_INSTALL_TEXT[install]'));
 check('look: Garamond headings, no placeholder words, no large radii, state as StatusDot words', pages.includes('font-serif') && !/placeholder=/.test(pages) && !/rounded-(xl|2xl|3xl)|font-black|tracking-widest/.test(pages) && pages.includes("import { StateWord } from './OtherPages'"));
-check('Continue saves a started form first (and shows what is missing), so nothing typed is dropped', frame.includes('continuePage(page, { save: pageSave.current ?? undefined,') && pages.includes('saveRef.current = dirty ? submit : null;') && pages.includes("saveRef.current = name.trim() ? () => act({ action: 'device_add'"));
+check('Continue saves a started form first (and shows what is missing), so nothing typed is dropped', frame.includes('continuePage(page, { save: pageSave.current ?? undefined,') && pages.includes('saveRef.current = dirty ? submit : null;') && pages.includes('saveRef.current = name.trim() ? addTyped : null;'));
+check('Add device then Continue before the answer never adds it twice: one request at a time, Continue waits for it', pages.includes('while (flight.current) { const e = await flight.current; if (e) return e; }') && pages.includes("if (!e && body.action === 'device_add') typeName('')") && pages.includes('if (flight.current) return false;') && !pages.includes("() => act({ action: 'device_add'"));
+check('Your counters: Save then Continue shares one request too', pages.includes('if (flight.current) return flight.current;'));
+check('a never-saved form can be cancelled back to empty once something is picked (an optional page never traps the owner)', pages.includes('{(saved || changed) && <button') && pages.includes('onClick={cancel}>Cancel</button>') && pages.includes('setD(draftOf(saved)); setErr(\'\');') && pages.includes('if (saved) setEditing(false);'));
+check('the owner\'s Go live checklist shows the row\'s note and no Fix on an answered row', other.includes('{r.note && <small') && other.includes("!r.ready && r.line !== 'Answered' && view.fix[r.key]"));
 check('the frame draws steps 4-6 from CounterPages and sends their answers to the setup API', frame.includes('<CounterPage page={page} view={view} act={act}') && frame.includes("dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify(body) })"));
 check('the route validates with the same lib and logs each change', route.includes('parseCountersAnswers(body.answers)') && route.includes("'setup.counters'") && route.includes("'setup.pinsJustMe'") && route.includes("'setup.devices'"));
 check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcrypt|pinHash|securityEvent/.test((route + read('src/lib/setup-counters.ts')).replace(/\/\/.*$/gm, '')));

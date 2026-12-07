@@ -24,7 +24,7 @@
 //   GAP dates      no date a step or page was finished; no "who" on a sent link (only an admin id).
 import type { GoLiveCheck, GoLiveRowKey, StepKey } from '@/lib/setup-steps';
 import { REMINDER_DAYS, REMINDER_THEN_EVERY_DAYS, reminderDueDay, reminderDueAt, nextCronRun } from '@/lib/reminder-cadence';
-import { REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SentReminderRow, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
+import { COUNTER_ANSWERED, COUNTER_NOT_ANSWERED, REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SentReminderRow, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
@@ -101,10 +101,8 @@ export function statusLine(s: SetupV2Status, o: { owner: string | null; waiting:
 export type SubLine = { key: string; label: string; note: string; word: string; tone: Tone };
 export type StepLine = { n: number; key: StepKey; label: string; done: boolean; current: boolean; later: boolean; note: string; waitingOn: string | null; word: string; tone: Tone; subs: SubLine[] };
 
-/** Steps 4-6 (SETUP-COUNTERS-FORMS, Cam 2026-12-07): the owner can answer them now; what they set up is built with
- *  counter mode, and until then they never block Set live. Done = the owner answered that step. */
-export const COUNTER_ANSWERED = 'Answered by the owner. Set up when counter mode turns on.';
-export const COUNTER_NOT_ANSWERED = 'Not answered yet. Optional until counter mode.';
+/** Steps 4-6: the words are the course page tracker's too, so they live in ../setup-v2. */
+export { COUNTER_ANSWERED, COUNTER_NOT_ANSWERED };
 
 const lineTone = (line: GoLiveCheck['line']): Tone => (line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral');
 const PAGE_ROW: Record<string, GoLiveRowKey> = { rates: 'rates', cancel: 'cancel' };
@@ -141,7 +139,7 @@ export function stepLines(s: SetupV2Status, o: { owner: string | null; waiting: 
         return { key: pg.key, label: pg.label, note: '', word: w, tone: pg.done ? 'ok' : w === 'Blocking' ? 'bad' : 'neutral' };
       });
     }
-    if (st.key === 'live' && !s.live) subs = p.goLive.map(r => ({ key: r.key, label: r.label, note: '', word: r.line, tone: lineTone(r.line) }));
+    if (st.key === 'live' && !s.live) subs = p.goLive.map(r => ({ key: r.key, label: r.label, note: r.note ?? '', word: r.line, tone: lineTone(r.line) }));
     return { n: st.n, key: st.key, label: st.label, done, current, later, note, waitingOn: current && !(st.key === 'live' && p.canGoLive) ? o.waiting : null, word, tone, subs };
   });
 }

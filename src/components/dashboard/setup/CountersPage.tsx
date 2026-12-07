@@ -1,7 +1,7 @@
 'use client';
 // SETUP-COUNTERS-FORMS (Cam 2026-12-07), step 4 of the setup frame: Your counters (the form, and the saved answers
 // with Change) and What each counter shows (read from those answers). See ./CounterPages.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { FIELD, LINK, PRIMARY } from '@/components/dashboard/settings/ui';
 import {
@@ -68,6 +68,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const fb = useSaveFeedback();
+  const flight = useRef<Promise<string | null> | null>(null);
   const set = (p: Partial<Draft>) => { setD(x => ({ ...x, ...p })); setErr(''); };
 
   /** Checks the form and sends it: the refusal to show, or null once it is saved. */
@@ -77,10 +78,18 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
     const answers = { runs: d.runs, proShopRegisters: d.pro, snackBarRegisters: d.snack, payments: d.payments, floatCents: cents, closeOut: d.closeOut, closeOutOther: d.other };
     const checked = parseCountersAnswers(answers);
     if (!checked.ok) return checked.error;
+    // Save pressed, then Continue before the answer: the second press waits for the first, never sends it again.
+    if (flight.current) return flight.current;
     setBusy(true);
-    const e = await act({ action: 'counters', answers: checked.value });
-    setBusy(false);
-    return e;
+    const p = act({ action: 'counters', answers: checked.value }).finally(() => { flight.current = null; setBusy(false); });
+    flight.current = p;
+    return p;
+  }
+  /** Cancel: back to what is saved (the saved answers, or the empty form of a page never answered), so an owner
+   *  who picked a tile on this optional page can always leave it. */
+  function cancel() {
+    setD(draftOf(saved)); setErr('');
+    if (saved) setEditing(false);
   }
   async function save() {
     if (busy) return;
@@ -91,7 +100,8 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
     if (await fb.pause()) setEditing(false);
   }
   // Continue saves a form that was started (and says what is missing), so pressing it never drops what was typed.
-  const dirty = editing && d.runs != null && JSON.stringify(d) !== JSON.stringify(draftOf(saved));
+  const changed = JSON.stringify(d) !== JSON.stringify(draftOf(saved));
+  const dirty = editing && d.runs != null && changed;
   useEffect(() => {
     saveRef.current = dirty ? submit : null;
     return () => { saveRef.current = null; };
@@ -161,7 +171,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
       )}
       <div className="px-4 pt-3 pb-2.5 border-t border-line flex flex-wrap items-center gap-3">
         {err ? <p role="alert" className="flex-1 min-w-[200px] text-[13px] text-bad">{err}</p> : <span className={'flex-1 min-w-[200px] ' + NOTE}>{SAY.setUpLater}</span>}
-        {saved && <button type="button" className={LINK + ' min-h-[44px] px-1'} onClick={() => { setEditing(false); setErr(''); }}>Cancel</button>}
+        {(saved || changed) && <button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={busy} onClick={cancel}>Cancel</button>}
         <SaveButton type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY + ' min-w-[110px] min-h-[44px]'}>Save</SaveButton>
       </div>
     </Sheet>

@@ -20,11 +20,19 @@
 // (2026-12-03): while counter mode is not built (countersBuilt false) "Counters and PINs set" and "Every counter's
 // device is ready" are Can wait, or no course could go live before counter mode ships; once it is built they
 // block. The owner's Go live can be pressed only when no Blocking row is unready and the course is not live.
+//
+// Those two rows are never Ready while counter mode is not built (Build 2026-12-07, SETUP-COUNTERS-FORMS review):
+// the owner can answer steps 4-6 now, but no PIN exists and no device is paired, so an answered row reads
+// 'Answered' with COUNTER_ROW_ANSWERED under it, and stays not ready and not blocking. The *DoneAt stamps of steps
+// 4-6 mean "answered" only; whoever turns countersBuilt on must re-derive or clear them first (docs/DECISIONS.md).
 
 export type StepKey = 'agreements' | 'course' | 'paid' | 'counters' | 'pins' | 'devices' | 'live';
 export type PageKey = 'basics' | 'rates' | 'cancel' | 'look' | 'extras' | 'counters' | 'tabs' | 'pins' | 'devices';
 export type StepState = 'done' | 'waiting' | 'todo' | 'later';
-export type GoLiveLine = 'Ready' | 'Blocking' | 'Can wait';
+export type GoLiveLine = 'Ready' | 'Blocking' | 'Can wait' | 'Answered';
+/** Under a counter row of the Go live checklist while counter mode is not built: answered, and not answered. */
+export const COUNTER_ROW_ANSWERED = 'Used when counter mode arrives';
+export const COUNTER_ROW_OPTIONAL = 'Optional until counter mode';
 export type GoLiveRowKey = 'agreements' | 'stripe' | 'rates' | 'cancel' | 'counters' | 'devices' | 'logo' | 'ownerApp';
 
 /** The CourseSetup fields this list reads (a Prisma CourseSetup row fits it). */
@@ -90,7 +98,9 @@ export type StepStatus = {
 };
 
 /** One row of Go live's "Before golfers can book". `step` is where its Fix goes. */
-export type GoLiveCheck = { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; line: GoLiveLine };
+export type GoLiveCheck = { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; line: GoLiveLine;
+  /** What an 'Answered' or optional counter row means, shown beside its word. */
+  note?: string };
 
 export type SetupProgress = {
   steps: StepStatus[];
@@ -115,17 +125,23 @@ export function setupV2PageDone(setup: SetupFields | null, page: PageKey): boole
 /** The Go live checklist: label, whether it is ready, and whether an unready row blocks. */
 function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
   const pd = (p: PageKey) => setupV2PageDone(s.setup, p);
-  const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean }[] = [
+  // Before counter mode a counter row is only ever answered: nothing it names (a PIN, a paired device) exists yet.
+  const counter = (answered: boolean) => (s.countersBuilt ? { ready: answered, blocks: true } : { ready: false, blocks: false, answered });
+  const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean; answered?: boolean }[] = [
     { key: 'agreements', label: 'Agreements signed', step: 'agreements', ready: s.agreementsSigned, blocks: true },
     { key: 'stripe', label: 'Stripe connected', step: 'paid', ready: s.stripeActive, blocks: true },
     { key: 'rates', label: 'Rates and tee times set', step: 'course', ready: pd('rates'), blocks: true },
     { key: 'cancel', label: 'Cancellation policy set', step: 'course', ready: pd('cancel'), blocks: true },
-    { key: 'counters', label: 'Counters and PINs set', step: 'counters', ready: pd('counters') && pd('pins'), blocks: s.countersBuilt },
-    { key: 'devices', label: 'Every counter’s device is ready', step: 'devices', ready: pd('devices'), blocks: s.countersBuilt },
+    { key: 'counters', label: 'Counters and PINs set', step: 'counters', ...counter(pd('counters') && pd('pins')) },
+    { key: 'devices', label: 'Every counter’s device is ready', step: 'devices', ...counter(pd('devices')) },
     { key: 'logo', label: 'Logo added', step: 'course', ready: s.logoAdded ?? pd('look'), blocks: false },
     { key: 'ownerApp', label: 'Your own phone has the app', step: 'devices', ready: !!s.ownerAppInstalled, blocks: false },
   ];
-  return rows.map(r => ({ key: r.key, label: r.label, step: r.step, ready: r.ready, line: r.ready ? 'Ready' : r.blocks ? 'Blocking' : 'Can wait' }));
+  return rows.map(r => {
+    const line: GoLiveLine = r.ready ? 'Ready' : r.blocks ? 'Blocking' : r.answered ? 'Answered' : 'Can wait';
+    const note = r.answered === undefined ? undefined : r.answered ? COUNTER_ROW_ANSWERED : COUNTER_ROW_OPTIONAL;
+    return { key: r.key, label: r.label, step: r.step, ready: r.ready, line, ...(note ? { note } : {}) };
+  });
 }
 
 export function setupV2Progress(s: SetupSnapshot): SetupProgress {

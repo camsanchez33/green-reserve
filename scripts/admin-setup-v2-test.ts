@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'fs';
 import { setupV2Progress, type SetupFields } from '../src/lib/setup-steps';
 import {
   loadSetupV2, setupV2On, setupSummary, stepRows, waitingOn, reminderBlocked,
-  linkRows, daysSince, loadSetupList, indexWaiting, indexSetup, isReadyToGoLive, SETUP_API, COUNTER_MODE, type SetupV2Status, type SetupLinkRow,
+  linkRows, daysSince, loadSetupList, indexWaiting, indexSetup, isReadyToGoLive, SETUP_API, COUNTER_MODE, COUNTER_NOT_ANSWERED, type SetupV2Status, type SetupLinkRow,
 } from '../src/app/admin/setup-v2';
 
 let failed = 0;
@@ -64,7 +64,7 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   const r0 = stepRows(fresh, 'Dale Whitfield');
   check('the current step is Waiting, on the owner\'s first name', r0[0].word === 'Waiting' && r0[0].note === 'Waiting on Dale' && r0[0].current);
   check('later steps are To do (not mapped from internal states)', r0[1].word === 'To do' && r0[2].word === 'To do' && r0[6].word === 'To do' && r0.filter(x => x.current).length === 1);
-  check('steps 4–6 (later, before counter mode) read Can wait, with "Comes with counter mode"', [3, 4, 5].every(i => r0[i].word === 'Can wait' && r0[i].note === COUNTER_MODE && r0[i].tone === 'neutral'));
+  check('steps 4–6 (later, before counter mode) read Can wait with "Not answered yet. Optional until counter mode." under it, never bare', [3, 4, 5].every(i => r0[i].word === 'Can wait' && r0[i].note === COUNTER_NOT_ANSWERED && r0[i].tone === 'neutral') && COUNTER_NOT_ANSWERED === 'Not answered yet. Optional until counter mode.' && COUNTER_MODE === 'Comes with counter mode');
   check('no other step reads Can wait', [0, 1, 2, 6].every(i => r0[i].word !== 'Can wait'));
   const mid = status({ setup: allCourse, agreementsSigned: true });
   check('two done → "2 of 7 · next: Get paid", both Done', setupSummary(mid) === '2 of 7 · next: Get paid' && stepRows(mid, 'Dale')[0].word === 'Done' && stepRows(mid, 'Dale')[1].word === 'Done');

@@ -2,7 +2,7 @@
 // SETUP-COUNTERS-FORMS (Cam 2026-12-07), step 6 of the setup frame: the devices the course will use, today's install
 // steps (PWA-INSTALL: the browser's own install; no installer link), Done on this device. Pairing a device to a
 // counter comes with counter mode, so that part is one line. See ./CounterPages.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FIELD, LINK } from '@/components/dashboard/settings/ui';
 import { isStandalone, SAFARI_INSTALL_TEXT, useInstallApp } from '@/components/pwa/install-store';
 import { DEVICE_NAME_MAX, DEVICE_TYPES, DEVICE_TYPE_LABEL, INSTALL_STEPS, MAX_DEVICES, PAIRING_COMES_LATER, SAY, type DeviceType } from '@/lib/setup-counters';
@@ -22,21 +22,38 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
   const [standalone, setStandalone] = useState(false);
   useEffect(() => { setStandalone(isStandalone()); }, [install]);
 
-  async function send(key: string, body: Record<string, unknown>) {
-    if (busy) return false;
+  // One request at a time, for the buttons here AND the frame's Continue: `flight` is the request on its way and
+  // `typed` the name not added yet (cleared the moment its add succeeds, before anyone waiting on it goes on).
+  const flight = useRef<Promise<string | null> | null>(null);
+  const typed = useRef('');
+  const typeName = (v: string) => { typed.current = v; setName(v); };
+  function run(key: string, body: Record<string, unknown>): Promise<string | null> {
     setBusy(key); setErr('');
-    const e = await act(body);
-    setBusy('');
+    const p = act(body)
+      .then(e => { if (!e && body.action === 'device_add') typeName(''); return e; })
+      .finally(() => { flight.current = null; setBusy(''); });
+    flight.current = p;
+    return p;
+  }
+  async function send(key: string, body: Record<string, unknown>) {
+    if (flight.current) return false;
+    const e = await run(key, body);
     if (e) { setErr(e); return false; }
     return true;
   }
-  async function add() {
-    if (!name.trim()) { setErr(SAY.deviceName); return; }
-    if (await send('add', { action: 'device_add', name: name.trim(), type })) setName('');
+  function add() {
+    if (!typed.current.trim()) { setErr(SAY.deviceName); return; }
+    send('add', { action: 'device_add', name: typed.current.trim(), type });
   }
-  // Continue adds a device that was typed but not added yet, so pressing it never drops it.
+  /** Continue adds a device that was typed but not added yet, so pressing it never drops it. Add device pressed and
+   *  then Continue before the answer: Continue waits for that add and finds nothing left to add (never twice). */
+  async function addTyped(): Promise<string | null> {
+    while (flight.current) { const e = await flight.current; if (e) return e; }
+    const n = typed.current.trim();
+    return n ? run('add', { action: 'device_add', name: n, type }) : null;
+  }
   useEffect(() => {
-    saveRef.current = name.trim() ? () => act({ action: 'device_add', name: name.trim(), type }) : null;
+    saveRef.current = name.trim() ? addTyped : null;
     return () => { saveRef.current = null; };
   });
   const installed = devices.filter(d => d.installedAt).length;
@@ -65,7 +82,7 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
         {devices.length < MAX_DEVICES && (
           <form className="px-4 pt-3 pb-2.5 border-t border-line grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_170px_auto] gap-3 items-end" onSubmit={e => { e.preventDefault(); add(); }}>
             <label className="flex flex-col gap-1.5 text-[12.5px] text-ink-muted">Device name
-              <input value={name} onChange={e => { setName(e.target.value); setErr(''); }} maxLength={DEVICE_NAME_MAX} autoComplete="off" className={FIELD} />
+              <input value={name} onChange={e => { typeName(e.target.value); setErr(''); }} maxLength={DEVICE_NAME_MAX} autoComplete="off" className={FIELD} />
             </label>
             <label className="flex flex-col gap-1.5 text-[12.5px] text-ink-muted">Kind
               <select value={type} onChange={e => setType(e.target.value as DeviceType)} className={FIELD}>{DEVICE_TYPES.map(t => <option key={t} value={t}>{DEVICE_TYPE_LABEL[t]}</option>)}</select>
