@@ -20,6 +20,7 @@ import { CoursePage } from './CoursePages';
 import { PaidPage, GoLivePage } from './OtherPages';
 import { CounterPage } from './CounterPages';
 import { ReaderPage } from './ReaderPage';
+import { GateProvider, makeGate } from './SetupRows';
 import { SetupBand, SetupRail, SetupStrip, StepList, type RailStep } from './SetupRail';
 import {
   framePages, continuePage, firstOpenPage, isCoursePage, lockReason, nextPage, pageDone, pageIndex, pageOf, pageOpen, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
@@ -59,6 +60,8 @@ export default function SetupFrame() {
   const fb = useSaveFeedback();
   /** Steps 4-6: the open page's unsaved form, saved by Continue before it moves on (null when nothing is typed). */
   const pageSave = useRef<(() => Promise<string | null>) | null>(null);
+  /** Basics and Cancellations save each answer as it is left: Continue waits for those saves and stops on a failed one. */
+  const gate = useRef(makeGate());
   const pageRef = useRef<FramePageId | null>(null);
   pageRef.current = page;
   // READER-1: "Your card reader" is a page only while the setup API returns one (READER_SALES_ON).
@@ -125,6 +128,7 @@ export default function SetupFrame() {
     // SETUP-ORDER: a page not reached yet is not opened; the first page not passed is.
     const v = viewRef.current;
     const id = v && !pageOpen(v, want, passFor) ? firstOpenPage(v, passFor) : want;
+    gate.current.reset();
     setPage(id); setErr(''); setMopen(false); fb.reset();
     router.replace(`/dashboard/setup?step=${id}`, { scroll: false });
     window.scrollTo({ top: 0 });
@@ -159,6 +163,7 @@ export default function SetupFrame() {
       return;
     }
     setBusy(true);
+    if ((page === 'basics' || page === 'cancel') && !(await gate.current.settle())) { setBusy(false); setErr('Fix the highlighted answer first.'); fb.fail(); return; }
     // Continue on Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves
     // on (so does a manager without schedule.edit on Rates). Logo and photos' page_done always stamps.
     const e = await continuePage(page, { save: pageSave.current ?? undefined, markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });
@@ -243,7 +248,7 @@ export default function SetupFrame() {
         <h1 className="font-serif text-[30px] md:text-[34px] font-semibold leading-none text-ink">{title}</h1>
         {/* Who this login is decides Go live and which pages it stamps: if that didn't load, say so rather than hide. */}
         {access.failed && <FormError message="Your login’s access didn’t load." onRetry={() => window.location.reload()} />}
-        <div className="flex-1 flex flex-col gap-3.5 w-full max-w-[980px] min-w-0">{body}</div>
+        <div className="flex-1 flex flex-col gap-3.5 w-full max-w-[980px] min-w-0"><GateProvider value={gate.current}>{body}</GateProvider></div>
         <footer className="sticky bottom-0 z-[12] -mx-4 md:-mx-6 mt-2.5 px-4 md:px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] bg-page border-t border-line flex items-center gap-3.5">
           {pageIndex(page, pages) > 0 && (
             <button type="button" onClick={() => go(prevPage(page, pages)!)} aria-label="Back"
