@@ -245,7 +245,7 @@ export default function CaddieWidget() {
           <button type="button" onClick={show} aria-label="Ask Caddie"
             className="w-14 h-14 rounded-full bg-white border border-pine/30 hover:border-pine/60 transition-colors flex flex-col items-center justify-center gap-0.5 text-pine"
             style={{ boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>
-            <CaddieIcon className="w-6 h-6" />
+            <CaddieIcon className="w-7 h-7" />
             <span className="text-[11px] font-semibold leading-none">Ask</span>
           </button>
         </div>

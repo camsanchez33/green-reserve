@@ -4,8 +4,8 @@
 //
 // Enforced here, not left to Console settings:
 //   - before a conversation starts, the agent is fetched and checkCaddieAgent() (lib/caddie-guard) must pass: no MCP,
-//     no built-in toolset, no skills, no multiagent, exactly the seven custom tools. The session is pinned to the exact
-//     version that passed and created with NO vault, no files, a hard spend cap (budget) and metadata naming the
+//     no built-in toolset, no skills, no multiagent, exactly the seven custom tools (or those plus get_help). The
+//     session is pinned to the exact version that passed and created with NO vault, no files, a hard spend cap (budget) and metadata naming the
 //     course and the login; every later call re-reads the session and checks it again (checkCaddieSession): ours,
 //     this course, this login, nothing attached, the same version, its own snapshot of the agent passing the guard;
 //   - every custom tool call runs on our server for the signed-in login's course with that login's permissions

@@ -49,6 +49,14 @@ export const OPERATOR_KNOWLEDGE = `
 - Nothing is charged at booking. Golfers save a card when the course's policy has a fee (otherwise no card); the green fee is charged at check-in (staff check-in on the Tee Sheet, or the golfer's own check-in link from their confirmation email). Counter payments can be marked "paid at the counter".
 - The check-in window (how early a golfer can self check in) is in Settings.
 
+## Pro shop (/dashboard/shop)
+- Tabs: Register (ring up walk-up sales; open it first with the day's starting cash), Sales, Stock, and Close out (count the drawer against what it should hold).
+- Stock is the one place shop items are added and changed; the register sells from the same list. Adding or changing items needs the login's "Edit the shop catalog" permission.
+- Add one item: Pro shop → Stock → "+ Add" → "One item": name, price, category, photo, sizes, barcode, how many on hand and the sales tax type.
+- Add a bunch of items at once: Pro shop → Stock → "+ Add" → "Many at once", then upload what the shop already has: a spreadsheet saved as CSV (from Excel or Numbers: File → Save As → CSV first), a PDF invoice (under 3 MB) or a photo of a price sheet. Every row lands in one table to check and fix (name, category, price, stock, barcode); rows that look wrong are flagged and "Rows to check" shows only those; a barcode on two rows must be fixed first. Nothing is added until you press "Add N items". Only the owner's login saves costs.
+- A delivery came in: open the item on Stock → "New stock", enter how many came in (the cost of one is optional) → "Add to stock". To set the count you actually have, use "Current inventory" → "Save the count".
+- "Remind me when it's down to" sets a reorder point: the item shows Low on Stock and the owner gets an email. "Hide from the register" takes an item off the register without deleting it. The Filter on Stock shows Sold out, Low, Hidden or one category; "Recent deliveries" is under the list.
+
 ## Stripe (/dashboard/money?tab=payouts)
 - Payments shows whether Stripe is connected and lets you connect or finish onboarding. Green fees go to the course's own Stripe account; GreenReserve's $1.50 per player service fee is paid by the golfer.
 - Payouts follow Stripe's schedule; the Payments page lists what was collected.
