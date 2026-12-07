@@ -17,17 +17,22 @@ export interface DashboardAccess {
   isStaff: boolean;
   permissions: PermissionKey[];
   can: (key: PermissionKey) => boolean;
+  /** COUNTER-MODE part 3: set when this is a counter tablet's PIN session (null for an email login). */
+  counter: CounterAccess | null;
 }
 
-type Raw = { isStaff: boolean; permissions: PermissionKey[] };
+/** What the rail needs at a counter (from /api/operator/my-courses). `pin`: 'staff' shows only the counter's tabs. */
+export type CounterAccess = { name: string; counterName: string; person: string; pin: 'staff' | 'login' | 'owner'; tabs: string[]; idleMs: number; activityEveryMs: number };
+
+type Raw = { isStaff: boolean; permissions: PermissionKey[]; counter: CounterAccess | null };
 let pending: Promise<Raw | null> | null = null;
 
 function load(): Promise<Raw | null> {
   if (!pending) {
     // SHELL-SPEED (Cam 2026-11-30): the same request as the dashboard sidebar's course list, sent once between them.
-    pending = sharedRead<{ isStaff?: boolean; permissions?: PermissionKey[] }>('/api/operator/my-courses')
+    pending = sharedRead<{ isStaff?: boolean; permissions?: PermissionKey[]; counter?: CounterAccess | null }>('/api/operator/my-courses')
       .then(r => (r.ok && r.data ? r.data : Promise.reject(new Error(String(r.status))))) // an unreadable body is a failure, never "owner"
-      .then(d => ({ isStaff: !!d?.isStaff, permissions: Array.isArray(d?.permissions) ? d.permissions : [] }))
+      .then(d => ({ isStaff: !!d?.isStaff, permissions: Array.isArray(d?.permissions) ? d.permissions : [], counter: d?.counter && typeof d.counter === 'object' && Array.isArray(d.counter.tabs) ? d.counter : null }))
       .catch(() => { pending = null; return null; });
   }
   return pending;
@@ -48,5 +53,6 @@ export function useDashboardAccess(): DashboardAccess {
     isStaff: raw ? raw.isStaff : true,
     permissions,
     can: (key) => !!raw && (!raw.isStaff || permissions.includes(key)),
+    counter: raw?.counter ?? null,
   };
 }
