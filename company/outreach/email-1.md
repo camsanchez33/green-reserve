@@ -16,15 +16,15 @@ bold, and every outreach email ends with Cam's signature below, word for word, i
 
 Good morning,
 
-I'm Cam, founder of GreenReserve. We offer public golf courses online tee-time booking for free with no setup fee, no monthly fee and no commission.
+My name is Cam Sanchez; I am a sophomore in college, and over the past year i have been building GreenReserve. We offer golf courses with a free online booking software, no setup fee, no monthly fee and no commission.
 
-I noticed golfers at {Course short name} call ahead to book. With GreenReserve you get:
-- A booking page with your course's name, logo and colors.
-- One tee sheet for online, phone and walk-in bookings.
-- Online payments paid straight to your course
-- And more
+I noticed that your course takes tee times by phone. With GreenReserve you can:
 
-Learn more about what we offer: **[greenreserve.app](https://greenreserve.app)**
+- Run your course in one place: A tee sheet and POS system to manage tee times, store sales, and payments.
+- Let golfers book anytime: A branded online booking page where golfers can reserve tee times 24/7.
+- See what’s working: An analytics dashboard to track performance, spot trends, and identify opportunities to improve your business.
+
+Learn more about what we provide: **[greenreserve.app](https://greenreserve.app)**
 
 If you are interested, book a call and demo here: **[greenreserve.app/demo](https://greenreserve.app/demo)**
 
@@ -40,13 +40,13 @@ admin@greenreserve.app
 {Postal address — the OUTREACH_POSTAL_ADDRESS setting; never written in this repo}
 [GreenReserve wordmark, 191 × 22]
 
-The "I noticed…" line must be true for that course (from their website or a call). If it isn't, write a
-true one or leave the sentence out.
+Cam's text, word for word (Cam 2026-12-07: "keep it the way i had it"). The "I noticed…" line must be true for that
+course (from their website or a call); if it isn't, write a true one or leave the sentence out.
 
 ### HTML for Gmail drafts (use exactly this shape)
 
 ```html
-<div dir="ltr"><font face="times new roman, serif">Good morning,<br><br>I'm Cam, founder of GreenReserve. We offer public golf courses online tee-time booking for free with no setup fee, no monthly fee and no commission.<br><br>I noticed golfers at {Course short name} call ahead to book. With GreenReserve you get:<br>- A booking page with your course's name, logo and colors.<br>- One tee sheet for online, phone and walk-in bookings.<br>- Online payments paid straight to your course<br>- And more<br><br>Learn more about what we offer: <a href="https://greenreserve.app"><b>greenreserve.app</b></a><br><br>If you are interested, book a call and demo here: <a href="https://greenreserve.app/demo"><b>greenreserve.app/demo</b></a><br><br>Feel free to respond to this email with any questions.<br></font><br>
+<div dir="ltr"><font face="times new roman, serif">Good morning,<br><br>My name is Cam Sanchez; I am a sophomore in college, and over the past year i have been building GreenReserve. We offer golf courses with a free online booking software, no setup fee, no monthly fee and no commission.<br><br>I noticed that your course takes tee times by phone. With GreenReserve you can:<br><ul><li>Run your course in one place: A tee sheet and POS system to manage tee times, store sales, and payments.</li><li>Let golfers book anytime: A branded online booking page where golfers can reserve tee times 24/7.</li><li>See what’s working: An analytics dashboard to track performance, spot trends, and identify opportunities to improve your business.</li></ul>Learn more about what we provide: <a href="https://greenreserve.app"><b>greenreserve.app</b></a><br><br>If you are interested, book a call and demo here: <a href="https://greenreserve.app/demo"><b>greenreserve.app/demo</b></a><br><br>Feel free to respond to this email with any questions.<br></font><br>
 <font face="garamond, times new roman, serif">-- <br><br>Best,<br><br><b>Cam Sanchez</b><br>Founder | <b>GreenReserve LLC</b><br><a href="mailto:admin@greenreserve.app">admin@greenreserve.app</a><br>{postal address}<br><br></font>
 <img src="https://greenreserve.app/brand/email-wordmark-3x.png" alt="GreenReserve" width="191" height="22"></div>
 ```
