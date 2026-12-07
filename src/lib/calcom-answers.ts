@@ -36,7 +36,7 @@ export const ROLE_OPTIONS = [
  * In form order (Cam 2026-12-07: first name and last name as separate boxes, email, phone number, location as two
  * boxes, city and state, website, position at the course, additional notes; the course name stays, Build's call,
  * because the brief needs it). Cal.com's own Name (set to first and last name), Email and Phone number fields come
- * first; these are the questions added after them. Cam 2026-12-05: the form does NOT ask holes, how they take tee
+ * first and its own Additional notes last; these are the questions added between them. Cam 2026-12-05: the form does NOT ask holes, how they take tee
  * times today or green fees; those stay brief basics admin fills in on the call, and the webhook never maps them
  * even if a question with that identifier is added.
  */
@@ -46,8 +46,14 @@ export const CALCOM_QUESTIONS: CalcomQuestion[] = [
   { id: 'state', label: 'State', type: 'short', required: true, hint: 'NY' },
   { id: 'website', label: 'Website', type: 'short', required: false, was: ['Course website'] },
   { id: 'role', label: 'Position at the course', type: 'select', required: true, options: ROLE_OPTIONS, was: ['Your role at the course'] },
-  { id: 'anything-else', label: 'Additional notes', type: 'long', required: false, was: ['Anything you want us to know before the call?'] },
 ];
+/**
+ * Additional notes is Cal.com's OWN question (identifier `notes`, label "Additional notes", on every event type), so
+ * Cam adds none: one notes box, not two. The custom `anything-else` question the form had until 2026-12-07 is still
+ * read, after Cal.com's own.
+ */
+export const CALCOM_NOTES_ID = 'notes';
+export const OLD_NOTES: CalcomQuestion = { id: 'anything-else', label: 'Additional notes', type: 'long', required: false, was: ['Anything you want us to know before the call?'] };
 /** The one "Town and state" box the form had until 2026-12-07. Still read, when the booking has no City or State answer. */
 export const OLD_TOWN_STATE: CalcomQuestion = { id: 'town-state', label: 'Town and state', type: 'short', required: false };
 
@@ -125,14 +131,17 @@ const CODES = new Set(Object.values(STATES));
 const stateCode = (s: string): string | null => {
   const t = s.replace(/\./g, '').trim();
   if (/^[a-z]{2}$/i.test(t) && CODES.has(t.toUpperCase())) return t.toUpperCase();
-  return STATES[key(t)] ?? null;
+  // Own keys only: a stranger typing "constructor" must get null, not something off Object.prototype.
+  const k = key(t);
+  return Object.hasOwn(STATES, k) ? STATES[k] : null;
 };
 /**
  * The State box: a two-letter code in any case ("ny", "N.Y.") or the full name ("New York") becomes the code the
- * rest of the app stores ("NY"). Anything else (a province, a typo) is kept as typed, capped.
+ * rest of the app stores ("NY"); a ZIP typed after it is dropped ("NY 12946"). Anything else (a province, a typo)
+ * is kept as typed, capped.
  */
 export const cleanState = (input: string): string => {
-  const v = oneLine(input, 100);
+  const v = oneLine(input, 100).replace(/[\s,]+\d{5}(-\d{4})?$/, '').trim();
   return stateCode(v) ?? cut(v, LIMITS.state).trim();
 };
 
@@ -186,7 +195,7 @@ export function briefFromAnswers(a: Map<string, string>): CalcomBrief {
   if (site) b.website = site;
   const role = oneLine(pick(oneLine(answerFor(a, q.role), 100), ROLE_OPTIONS), 100);
   if (role) b.role = role;
-  const notes = paragraphs(answerFor(a, q['anything-else']), NOTES_MAX);
+  const notes = paragraphs(a.get(key(CALCOM_NOTES_ID)) || answerFor(a, OLD_NOTES), NOTES_MAX);
   if (notes) b.notes = notes;
   return b;
 }
@@ -272,6 +281,9 @@ export function readCalcomPhone(p: BookingPeople): string {
   return '';
 }
 
+/** The same name, whatever its case or spacing. Whole strings, so two names in any script are only equal when they are. */
+const sameName = (x: string, y: string) => { const n = (v: string) => v.toLowerCase().replace(/\s+/g, ' ').trim(); return n(x) === n(y); };
+
 export type ContactFields = { firstName: string; lastName: string; contactName: string; phone: string };
 /**
  * The update for the inquiry's own contact, from who booked: only what is empty, and only when the booker IS that
@@ -285,7 +297,7 @@ export function fillContact(current: ContactFields, who: { name: CalcomName; pho
   if (!opts.bookerIsPrimary) return patch;
   const empty = (v: string | null | undefined) => !v || !v.trim();
   const n = who.name;
-  if (n.firstName && empty(current.firstName) && empty(current.lastName) && (empty(current.contactName) || key(current.contactName) === key(n.name))) {
+  if (n.firstName && empty(current.firstName) && empty(current.lastName) && (empty(current.contactName) || sameName(current.contactName, n.name))) {
     patch.firstName = n.firstName;
     if (n.lastName) patch.lastName = n.lastName;
     if (empty(current.contactName)) patch.contactName = n.name;

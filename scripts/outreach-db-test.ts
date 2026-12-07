@@ -420,6 +420,27 @@ async function main() {
   check('phone: a lead’s contact who booked gets the phone; their name on record, the other contact and the lead’s own phone are untouched', l1?.contacts[1].phone === '+15555550119' && l1.contacts[1].name === 'Vic Second' && l1.contacts[0].phone === '(555) 010-0001' && l1.phone === '' && l1.firstName === '', l1);
   check('provenance: the lead’s timeline says Phone', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: lp, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: Phone');
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid19}` } });
+  // A contact row with an email and no name yet: the booking names it. Cal.com's own notes box and a state with a ZIP.
+  const lnm = await mk('Lead Nameless');
+  await prisma.courseInquiry.update({ where: { id: lnm }, data: { city: '', state: '' } });
+  await prisma.courseContact.create({ data: { inquiryId: lnm, name: '', email: 'wes.nameless@example.com', sortOrder: 0 } });
+  await prisma.courseContact.create({ data: { inquiryId: lnm, name: '', email: 'xan.other@example.com', sortOrder: 1 } });
+  const uid21 = `${TAG}-uid-21`, uid22 = `${TAG}-uid-22`;
+  const r21 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid21, startTime: start.toISOString(), attendees: [{ name: 'Wes Nameless', email: 'Wes.Nameless@example.com' }], responses: ans({ name: { firstName: 'Wes', lastName: 'Nameless' }, city: 'Lake Placid', state: 'NY 12946', notes: 'From Cal.com’s own notes box.' }) } });
+  const ln = await prisma.courseInquiry.findUnique({ where: { id: lnm }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
+  check('contact row: a nameless contact who booked gets the name; the other nameless row does not', r21.status === 200 && ln?.contacts[0].name === 'Wes Nameless' && ln.contacts[1].name === '' && ln.contactName === '' && ln.firstName === '', ln?.contacts);
+  check('notes: Cal.com’s own Additional notes fills "They wrote"; a ZIP after the state is dropped', ln?.additionalNotes === 'From Cal.com’s own notes box.' && ln.city === 'Lake Placid' && ln.state === 'NY', ln);
+  check('provenance: the timeline says Name', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: lnm, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: Town, State, Name, What they wrote');
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid22, rescheduleUid: uid21, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'W Changed', email: 'wes.nameless@example.com' }], responses: ans({ name: { firstName: 'W', lastName: 'Changed' } }) } });
+  check('contact row: a name on record is never overwritten', (await prisma.courseContact.findFirst({ where: { inquiryId: lnm, email: 'wes.nameless@example.com' } }))?.name === 'Wes Nameless');
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid21}`, `calcom:${uid22}`] } } });
+  // A state box holding a word every object has ("constructor"): kept as text, and the demo opens WITH its answers.
+  const uid23 = `${TAG}-uid-23`;
+  await prisma.courseInquiry.deleteMany({ where: { email: 'cora.structor@example.com' } });
+  const r23 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid23, startTime: start.toISOString(), attendees: [{ name: 'Cora Structor', email: 'cora.structor@example.com' }], responses: ans({ 'course-name': `${TAG} Proto GC`, city: 'toString', state: 'constructor', notes: 'Kept.' }) } });
+  const pr = await prisma.courseInquiry.findFirst({ where: { email: 'cora.structor@example.com' } });
+  check('state: "constructor" is stored as the text typed, and the answers are kept', r23.status === 200 && pr?.state === 'constructor' && pr.city === 'toString' && pr.courseName === `${TAG} Proto GC` && pr.additionalNotes === 'Kept.', pr);
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid23}` } });
   await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid20, startTime: new Date(start.getTime() + 2 * 86_400_000).toISOString(), attendees: [{ name: 'Uma First', email: 'uma.first@example.com', phoneNumber: '+15555550120' }] } });
   const l2 = await prisma.courseContact.findFirst({ where: { inquiryId: lp, email: 'uma.first@example.com' } });
   check('phone: a contact’s phone on record is never overwritten', l2?.phone === '(555) 010-0001' && (await prisma.call.count({ where: { createdBy: `calcom:${uid20}`, inquiryId: lp } })) === 1, l2);

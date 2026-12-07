@@ -36,12 +36,22 @@ type Payload = {
   rescheduleUid?: string;
 };
 
+/**
+ * What went wrong, for the log, without what was being saved: a Prisma error's message carries the whole create or
+ * update call (the booker's name, phone, email and answers), so only its class and code are ever logged.
+ */
+function errTag(err: unknown): string {
+  const e = err && typeof err === 'object' ? err as { name?: unknown; code?: unknown } : {};
+  const name = typeof e.name === 'string' ? e.name.slice(0, 80) : 'Error';
+  return typeof e.code === 'string' ? `${name} ${e.code.slice(0, 20)}` : name;
+}
+
 const fmtWhen = (d: Date) => d.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 
 async function timeline(inquiryId: string, status: string, text: string) {
   await prisma.inquiryStatusEvent.create({
     data: { inquiryId, fromStatus: status, toStatus: status, trigger: 'course', actorName: text },
-  }).catch(err => console.error('Cal.com timeline event failed:', err));
+  }).catch(err => console.error('Cal.com timeline event failed:', errTag(err)));
 }
 
 /** Inquiries data: who booked, for the Calls tab. Business contact the course gave Cal.com. */
@@ -101,7 +111,7 @@ async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, a
     const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : []), ...(phoned ? ['contactPhone'] : []), ...(named ? ['contactRowName'] : []), ...(noted ? ['note'] : [])]);
     if (line) await timeline(inquiryId, status, line);
   } catch (err) {
-    console.error('Cal.com booking answers not saved:', err);
+    console.error('Cal.com booking answers not saved:', errTag(err));
   }
 }
 
@@ -271,7 +281,7 @@ export async function POST(req: NextRequest) {
     });
     const made = await openDemo(brief).catch(async err => {
       if (!Object.keys(brief).length) throw err;
-      console.error('Cal.com demo booking: inquiry not made with its answers, making it without them:', err);
+      console.error('Cal.com demo booking: inquiry not made with its answers, making it without them:', errTag(err));
       return openDemo({});
     });
     return NextResponse.json({ ok: true, created: made.call, inquiry: made.inquiry });

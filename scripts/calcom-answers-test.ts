@@ -4,7 +4,7 @@
 //   npx tsx scripts/calcom-answers-test.ts
 import { readFileSync } from 'node:fs';
 import {
-  CALCOM_QUESTIONS, OLD_TOWN_STATE, filledLine, demoFilledKeys, readCalcomAnswers, briefFromAnswers, fillEmpty, fillContact, readCalcomName, readCalcomPhone, cleanState,
+  CALCOM_QUESTIONS, OLD_TOWN_STATE, OLD_NOTES, CALCOM_NOTES_ID, filledLine, demoFilledKeys, readCalcomAnswers, briefFromAnswers, fillEmpty, fillContact, readCalcomName, readCalcomPhone, cleanState,
   parseTownState, bookingNote, NOTES_MAX, type BriefFields, type ContactFields,
 } from '../src/lib/calcom-answers';
 import { calcomEmbedUrl } from '../src/lib/calcom-url';
@@ -18,15 +18,22 @@ const EMPTY: BriefFields = { courseName: '', city: '', state: '', website: '', c
 
 // ── The list (Cam 2026-12-05: no holes, no booking method, no green fee) ──
 const ids = CALCOM_QUESTIONS.map(q => q.id);
-check('the questions, in order (Cam 2026-12-07: city and state are two boxes)', ids.join(' ') === 'course-name city state website role anything-else', ids);
-check('the labels Cam asked for', CALCOM_QUESTIONS.map(q => q.label).join('|') === 'Course name|City|State|Website|Position at the course|Additional notes');
-check('website and notes are optional, the rest required', CALCOM_QUESTIONS.filter(q => !q.required).map(q => q.id).join(' ') === 'website anything-else');
+check('the questions, in order (Cam 2026-12-07: city and state are two boxes)', ids.join(' ') === 'course-name city state website role', ids);
+check('the labels Cam asked for', CALCOM_QUESTIONS.map(q => q.label).join('|') === 'Course name|City|State|Website|Position at the course');
+check('website is optional, the rest required', CALCOM_QUESTIONS.filter(q => !q.required).map(q => q.id).join(' ') === 'website');
 check('identifiers are Cal.com-safe (lower case, digits, hyphens)', ids.every(id => /^[a-z0-9-]+$/.test(id)));
 check('every select has options', CALCOM_QUESTIONS.every(q => q.type !== 'select' || (q.options?.length ?? 0) >= 2));
 const doc = readFileSync('docs/CALCOM.md', 'utf8');
 check('docs/CALCOM.md names every identifier, label and option exactly', CALCOM_QUESTIONS.every(q => doc.includes('`' + q.id + '`') && doc.includes(q.label) && (q.options ?? []).every(o => doc.includes(o.label))),
   CALCOM_QUESTIONS.filter(q => !doc.includes('`' + q.id + '`') || !doc.includes(q.label) || !(q.options ?? []).every(o => doc.includes(o.label))).map(q => q.id));
 check('docs/CALCOM.md gives each question its own line: identifier, then its label and Required/Optional', CALCOM_QUESTIONS.every(q => new RegExp('Identifier `' + q.id + '`\\n   - Input type: (Short Text|Long Text|Select)\\n   - Label: ' + q.label.replace(/[?.]/g, '\\$&') + '\\n(   - [^\\n]*\\n)*?   - ' + (q.required ? 'Required' : 'Optional') + '\\n').test(doc)));
+const DOC_TYPE = { short: 'Short Text', long: 'Long Text', select: 'Select' } as const;
+const block = (id: string) => { const at = doc.indexOf('Identifier `' + id + '`\n'); return at < 0 ? '' : doc.slice(at).split('\n\n')[0]; };
+check('docs/CALCOM.md gives each question the input type the code expects', CALCOM_QUESTIONS.every(q => block(q.id).split('\n')[1] === `   - Input type: ${DOC_TYPE[q.type]}`), CALCOM_QUESTIONS.map(q => block(q.id).split('\n')[1]));
+const order = (text: string, parts: string[]) => parts.every((x, i) => text.indexOf(x) >= 0 && (i === 0 || text.indexOf(x) > text.indexOf(parts[i - 1])));
+check('docs/CALCOM.md lists the questions in the code’s order, City then State', order(doc.slice(doc.indexOf('## The questions')), CALCOM_QUESTIONS.map(q => 'Identifier `' + q.id + '`')) && ids.indexOf('state') === ids.indexOf('city') + 1);
+check('docs/CALCOM.md: the form top to bottom is name, email, phone, course, city, state, website, position, notes', order(doc.slice(doc.indexOf('## The form, top to bottom'), doc.indexOf('## Set it up')), ['First name', 'Last name', 'Email', 'Phone number', '(`course-name`)', '(`city`)', '(`state`)', '(`website`)', '(`role`)', '`' + CALCOM_NOTES_ID + '`']));
+check('docs/CALCOM.md: one notes box, Cal.com’s own; the custom one is not a question to add but is named as still read', doc.includes('identifier `' + CALCOM_NOTES_ID + '`') && !doc.includes('Identifier `' + OLD_NOTES.id + '`') && doc.includes('`' + OLD_NOTES.id + '`') && doc.includes('one notes box'));
 check('docs/CALCOM.md says how to split the name, names the phone field and the old box still read', doc.includes('First name') && doc.includes('Last name') && doc.includes('`attendeePhoneNumber`') && doc.includes('`' + OLD_TOWN_STATE.id + '`'));
 
 const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -72,6 +79,19 @@ check('labels match too: the new ones and the ones the questions had before', ((
   && (() => { const x = briefFromAnswers(readCalcomAnswers({ customInputs: { 'Course website': 'old.example.com', 'Your role at the course': 'Head pro', 'Anything you want us to know before the call?': 'Old' } })); return x.website === 'old.example.com' && x.role === 'Head pro' && x.notes === 'Old'; })());
 check('a hidden or object City/State answer is ignored', cs('Albany', { firstName: 'x' } as never) === 'Albany|' && brief({ city: { label: 'x', value: 'Hidden', isHidden: true }, state: r('NY') }).city === undefined);
 
+// ── Additional notes: Cal.com's own question (`notes`), the form's one notes box ──
+check('notes: Cal.com’s own Additional notes (responses.notes) is what they wrote', brief({ notes: r('Two courses.\r\n\r\n\r\n\r\nOne pro shop.', 'additional_notes') }).notes === 'Two courses.\n\nOne pro shop.' && brief({ notes: 'Bare' }).notes === 'Bare' && brief({ Notes: r('Cased') }).notes === 'Cased');
+check('notes: the old custom question is still read, alone, and by its old label', brief({ 'anything-else': r('Old box') }).notes === 'Old box' && briefFromAnswers(readCalcomAnswers({ customInputs: { 'Anything you want us to know before the call?': 'Older' } })).notes === 'Older');
+check('notes: with both sent, Cal.com’s own wins; an empty or hidden one falls back to the old', brief({ notes: r('Own'), 'anything-else': r('Custom') }).notes === 'Own' && brief({ notes: r(''), 'anything-else': r('Custom') }).notes === 'Custom' && brief({ notes: { label: 'x', value: 'Hidden', isHidden: true }, 'anything-else': r('Custom') }).notes === 'Custom');
+check('notes: capped and cleaned like any answer', (brief({ notes: `a\u202E\u0000b ${'x'.repeat(5000)}` }).notes ?? '').length === NOTES_MAX && brief({ notes: `a\u202E\u0000b` }).notes === 'ab' && brief({ notes: { a: 1 } }).notes === undefined);
+
+// ── Words that are properties of every object are not states (a stranger types them) ──
+const PROTO = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf', 'toLocaleString', 'Constructor', 'to string'];
+check('state: "constructor" and its kind stay text, never a function', PROTO.every(w => typeof cleanState(w) === 'string' && cleanState(w) === w), PROTO.map(w => typeof cleanState(w)));
+check('town and state: "X, constructor" has a string state (none)', PROTO.every(w => { const t = parseTownState(`X, ${w}`); return t.state === '' && typeof t.city === 'string' && t.city === `X, ${w}`; }), PROTO.map(w => parseTownState(`X, ${w}`)));
+check('… and through a whole booking every brief value is a string', PROTO.every(w => Object.values(brief({ city: w, state: w, 'town-state': `X, ${w}`, role: w, 'course-name': w, notes: w, website: w })).every(v => typeof v === 'string')) && PROTO.every(w => Object.values(brief({ 'town-state': `X, ${w}` })).every(v => typeof v === 'string')));
+check('state: a ZIP typed after it is dropped', st('NY 12946') === 'NY' && st('New York, 12946-1234') === 'NY' && st('ny 12946') === 'NY' && st('Ontario 12345') === 'Ontario' && st('12946') === '12946', [st('NY 12946'), st('New York, 12946-1234'), st('Ontario 12345'), st('12946')]);
+
 // ── Who booked: the name, split or not (Cal.com's Name field) ──
 const nm = (p: Parameters<typeof readCalcomName>[0]) => { const n = readCalcomName(p); return `${n.firstName}|${n.lastName}|${n.name}`; };
 check('name: { firstName, lastName } under value (the split Name field)', nm({ responses: { name: r({ firstName: ' Glenn ', lastName: 'Mabry' }) }, attendees: [{ name: 'Glenn Mabry' }] }) === 'Glenn|Mabry|Glenn Mabry', nm({ responses: { name: r({ firstName: ' Glenn ', lastName: 'Mabry' }) } }));
@@ -97,6 +117,10 @@ const glenn = { name: readCalcomName({ responses: { name: { firstName: 'Glenn', 
 check('contact: an empty contact takes first, last, the joined name and the phone', JSON.stringify(fillContact(NOBODY, glenn, P)) === JSON.stringify({ firstName: 'Glenn', lastName: 'Mabry', contactName: 'Glenn Mabry', phone: '+15555550100' }), fillContact(NOBODY, glenn, P));
 check('contact: the same name on record takes first/last and keeps its own spelling', JSON.stringify(fillContact({ ...NOBODY, contactName: 'glenn  mabry', phone: '555' }, glenn, P)) === JSON.stringify({ firstName: 'Glenn', lastName: 'Mabry' }));
 check('contact: another name on record is left alone; the empty phone still fills', JSON.stringify(fillContact({ ...NOBODY, contactName: 'Dana Whitfield' }, glenn, P)) === JSON.stringify({ phone: '+15555550100' }));
+const named = (first: string, last: string) => ({ name: readCalcomName({ responses: { name: { firstName: first, lastName: last } } }), phone: '' });
+check('contact: names outside the Latin alphabet are compared whole: a different one on record is left alone', Object.keys(fillContact({ ...NOBODY, contactName: '王 芳' }, named('李', '伟'), P)).length === 0 && Object.keys(fillContact({ ...NOBODY, contactName: 'Олег Иванов' }, named('Анна', 'Петрова'), P)).length === 0 && Object.keys(fillContact({ ...NOBODY, contactName: '!!!' }, named('Glenn', 'Mabry'), P)).length === 0);
+check('… and the same one takes first/last (any case or spacing)', JSON.stringify(fillContact({ ...NOBODY, contactName: ' олег   иванов ' }, named('Олег', 'Иванов'), P)) === JSON.stringify({ firstName: 'Олег', lastName: 'Иванов' }) && JSON.stringify(fillContact({ ...NOBODY, contactName: '李 伟' }, named('李', '伟'), P)) === JSON.stringify({ firstName: '李', lastName: '伟' }));
+check('contact: punctuation counts: "Glenn Mabry-Jones" on record is not "Glenn Mabry Jones"', Object.keys(fillContact({ ...NOBODY, contactName: 'Glenn Mabry-Jones' }, named('Glenn', 'Mabry Jones'), P)).length === 0);
 check('contact: a first or last name on record is never overwritten or completed', Object.keys(fillContact({ firstName: 'G', lastName: '', contactName: 'Glenn Mabry', phone: '1' }, glenn, P)).length === 0 && Object.keys(fillContact({ firstName: '', lastName: 'Mabry', contactName: '', phone: '1' }, glenn, P)).length === 0);
 check('contact: a phone on record is never overwritten', !('phone' in fillContact({ ...NOBODY, phone: '(555) 010-2201' }, glenn, P)));
 check('contact: someone other than the inquiry’s contact booking fills nothing', Object.keys(fillContact(NOBODY, glenn, { bookerIsPrimary: false })).length === 0);
@@ -172,6 +196,11 @@ check('someone other than the inquiry’s contact booking does not set its role'
 check('provenance: the fields filled, in plain words, once each', filledLine(['note', 'city', 'state', 'contactTitle', 'contactRole', 'additionalNotes']) === 'Filled in from the Cal.com booking: Town, State, Role, What they wrote, A note' && filledLine([]) === null && filledLine(['holes']) === null);
 check('provenance: a demo names what its answers gave', filledLine(demoFilledKeys(b)) === 'Filled in from the Cal.com booking: Course name, Town, State, Website, Role, What they wrote' && demoFilledKeys({}).length === 0);
 check('no answers → no update', Object.keys(fillEmpty(EMPTY, {}, P)).length === 0);
+
+// ── The webhook's logs never carry what was being saved (a Prisma error prints the whole call: name, phone, email) ──
+const route = readFileSync('src/app/api/calcom/webhook/route.ts', 'utf8');
+const logs = route.split('\n').filter(l => l.includes('console.error('));
+check('webhook: every console.error logs a fixed message or errTag(err), never the error itself', logs.length >= 4 && logs.every(l => /console\.error\('[^']*'(, errTag\(err\))?\)/.test(l) && !/,\s*err\s*\)/.test(l)), logs);
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);
