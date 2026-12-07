@@ -67,9 +67,9 @@ check('the rail shows "x of 7 done" from the API\'s progress', rail.includes('{d
 check('Back is an arrow with a label, not a word', frame.includes('aria-label="Back"') && frame.includes('<ArrowLeft />'));
 
 // ── Step 2 renders the real components in their setup mode ──
-check('Course basics = CourseArea setup="basics"', course.includes("from '@/components/dashboard/settings/CourseArea'") && course.includes('<CourseArea ctx={ctx} setup="basics" />'));
+check('Course basics = the setup-only BasicsPage rows (SETUP-LAYOUT)', course.includes("from './BasicsPage'") && course.includes("if (page === 'basics') return <BasicsPage ctx={ctx} />;"));
 check('Logo and photos = CourseArea setup="look"', course.includes('<CourseArea ctx={ctx} setup="look" />'));
-check('Cancellations and no-shows = PaymentsArea setup', course.includes("from '@/components/dashboard/settings/PaymentsArea'") && course.includes('<PaymentsArea ctx={ctx} setup />'));
+check('Cancellations and no-shows = the setup-only CancelPage rows (SETUP-LAYOUT)', course.includes("from './CancelPage'") && course.includes("if (page === 'cancel') return <CancelPage ctx={ctx} />;"));
 check('Rates and tee times = the Schedule editor in setup mode, and nothing else (AMENITIES-2: range balls live under Amenities)', course.includes("from '@/components/dashboard/schedule/ScheduleEditor'") && course.includes("if (page === 'rates') return <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />;") && !course.includes('RangeBallsSetup'));
 check('AMENITIES-2: one place for range balls — the RangeBallsSetup card is gone, the buckets sit under Amenities → Driving range', !existsSync('src/components/dashboard/setup/RangeBallsSetup.tsx') && courseArea.includes('<RangeBuckets />'));
 check('AMENITIES-2: no "Sell range balls with tee times" / "Offer them on your booking page" option left for owners', !/Sell range balls with tee times|Offer them on your booking page|sellRangeOnline/.test([buckets, courseArea, course, frame].join('\n').split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n')));
