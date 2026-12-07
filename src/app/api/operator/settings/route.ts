@@ -5,6 +5,9 @@ import { courseToWire, courseMoneyFromWire } from '@/lib/course-wire';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { validateSettingsPatch } from '@/lib/settings-validation';
 import { windowHorizonDays, generateForLongerWindow, OPERATOR_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
+import { gettingAround } from '@/lib/facilities';
+import { checkNameAddress, checkAddressChange, identityChanges, NAME_ADDRESS_FIELDS } from '@/lib/course-identity';
+import { renamedSlug } from '@/lib/course-identity-db';
 
 // Never cache — the dashboard's live/draft status must reflect the DB the
 // moment admin flips it, not a stale response served to an already-open tab.
@@ -30,7 +33,9 @@ export async function GET() {
 
   // MP-3 B2b: cents at rest, dollars on the wire — the settings form was not
   // changed and still sends/receives dollar field names.
-  return NextResponse.json({ ...operatorSafe(courseToWire(course)), twoFactorMethod, twoFactorPhone });
+  // AMENITIES-2: walking and riding carts, as the course's prices on Schedule say (shown, not edited, in Amenities).
+  const rows = await prisma.teeTimeSchedule.findMany({ where: { courseId: session.courseId, active: true }, select: { walkingAllowed: true, walkingWeekend: true, cartFeeCents: true, cartFeeWeekendCents: true } });
+  return NextResponse.json({ ...operatorSafe(courseToWire(course)), twoFactorMethod, twoFactorPhone, gettingAround: gettingAround(rows) });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -58,13 +63,26 @@ export async function PATCH(req: NextRequest) {
   if (session.isStaff && ('timezone' in body || 'type' in body)) {
     return NextResponse.json({ error: 'The time zone and the course type can only be changed from the course owner’s login.' }, { status: 403 });
   }
+  const identityNow = NAME_ADDRESS_FIELDS.some(k => k in body) ? await prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true, active: true, firstWentLiveAt: true, shopTaxOn: true } }) : null;
+  const identity = checkNameAddress(body, identityNow);
+  // COURSE-IDENTITY (Cam 2026-12-07): the owner changes the name and address directly; a staff login can't (a value
+  // sent back unchanged is not a change).
+  if (session.isStaff && (!identity.ok || Object.keys(identity.data).length)) {
+    return NextResponse.json({ error: 'The course’s name and address can only be changed from the course owner’s login.' }, { status: 403 });
+  }
+  if (!identity.ok) return NextResponse.json({ error: identity.error }, { status: 400 });
+  // COURSE-IDENTITY, sales tax: the address is the place of sale for register tax (lib/sales-tax), read at each sale.
+  // A live or taxed course keeps a full address, and a new state or ZIP with tax on needs the owner's confirm (409).
+  if (identityNow) {
+    const addr = checkAddressChange(identityNow, identity.data, body.confirmTaxAddress);
+    if (!addr.ok) return NextResponse.json({ error: addr.error, ...(addr.confirm ? { confirm: addr.confirm } : {}) }, { status: addr.status });
+  }
   // Whitelist what can be updated
   const allowed = [
-    // SD-8: name/address/city/state/zipCode are NOT here. They are what
-    // GreenReserve listed and what golfers search for, so an operator asks us
-    // (Settings shows them read-only with a Request a change button) and admin
-    // makes the change through /api/admin/courses. Without this the read-only
-    // row would be decoration a crafted request walks straight past.
+    // COURSE-IDENTITY (Cam 2026-12-07, replacing SD-8's ask-GreenReserve rule): name/address/city/state/zipCode
+    // are the owner's to edit (staff refused above), checked by checkNameAddress, and every change is recorded with
+    // its old and new value (below) and shows in the admin course feed.
+    'name','address','city','state','zipCode',
     'phone','website','description',
     'holes','par','yardage','slope','courseRating','type',
     'hasMemberPricing','memberAdvanceDays','memberGraceDays','counterMemberRate',
@@ -78,7 +96,8 @@ export async function PATCH(req: NextRequest) {
     // SP-B: the cancellation & card policy (money: noShowFee goes through courseMoneyFromWire below).
     'lateFeeBasis','lateFeeTiming','noShowFeeBasis','autoNoShowMinutes','onlineBlockNoShows','onlineBlockLateCancels','onlineBlockMonths',
     'dresscode','minPlayers','maxPlayers',
-    'hasDrivingRange','drivingRangeType','rangeBallsFree','hasPuttingGreen','hasShortGameArea',
+    // rangeBallsFree is not here: it only follows the bucket list (lib/range-buckets withRangeFlag), never a client.
+    'hasDrivingRange','drivingRangeType','hasPuttingGreen','hasShortGameArea',
     // RANGE-1 (Cam 2026-11-18): "Sell range balls with tee times" — golfers pay for them, so the owner's call (below).
     'sellRangeOnline',
     'hasProShop','proShopPhone',
@@ -87,6 +106,7 @@ export async function PATCH(req: NextRequest) {
     'teeTimeAlertsOn',
     'takesCash','restaurantType','hasCartGirl','hasLessons','hasClubRental',
     'hasPushCartRental','hasBagStorage','hasLockerRoom','hasGpsCarts',
+    'hasRestaurant','hasBar','hasSnackBar',
     'hasTournaments','tournamentFrequency','hasCaddies','caddieType','caddieNote',
     'amenities',
     'brandColor','establishedYear','giftCardUrl',
@@ -125,19 +145,31 @@ export async function PATCH(req: NextRequest) {
     }
   }
   Object.assign(data, money);
+  Object.assign(data, identity.data);
   // The resident booking window is logged when it changes (CourseSettingChange); a save that sends the same value
   // writes no row. The actor is the signed-in login's own row, never the request.
-  const actor = 'residentAdvanceDays' in data
+  const logged = 'residentAdvanceDays' in data || NAME_ADDRESS_FIELDS.some(k => k in data) || 'timezone' in data || 'phone' in data;
+  const actor = logged
     ? session.isStaff
       ? { type: 'staff' as const, id: session.staffId ?? '', name: (await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { name: true } }))?.name ?? '' }
       : { type: 'operator' as const, id: session.operatorId ?? '', name: (await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } }))?.name ?? '' }
     : null;
   const horizonBefore = touchesWindow(OPERATOR_WINDOW_FIELDS, data) ? await windowHorizonDays(session.courseId) : null;
   const updated = await prisma.$transaction(async tx => {
-    const before = actor ? await tx.course.findUnique({ where: { id: session.courseId }, select: { residentAdvanceDays: true } }) : null;
+    const before = actor ? await tx.course.findUnique({ where: { id: session.courseId }, select: { residentAdvanceDays: true, name: true, address: true, city: true, state: true, zipCode: true, timezone: true, phone: true, slug: true } }) : null;
+    // The booking link follows a new name only while the course has never gone live (lib/course-identity).
+    if (typeof data.name === 'string' && before && data.name !== before.name) {
+      const slug = await renamedSlug(tx, session.courseId, data.name);
+      if (slug) data.slug = slug;
+    }
     const row = await tx.course.update({ where: { id: session.courseId }, data });
     if (actor && before && before.residentAdvanceDays !== row.residentAdvanceDays) {
       await tx.courseSettingChange.create({ data: { courseId: session.courseId, actorType: actor.type, actorId: actor.id, actorName: actor.name.slice(0, 120), field: 'residentAdvanceDays', before: before.residentAdvanceDays == null ? '' : String(before.residentAdvanceDays), after: row.residentAdvanceDays == null ? '' : String(row.residentAdvanceDays) } });
+    }
+    // COURSE-IDENTITY: every name, address, time zone, phone (and so slug) change keeps its old and new value.
+    const changes = actor && before ? identityChanges(before, row, ['name', 'address', 'city', 'state', 'zipCode', 'timezone', 'phone', 'slug']) : [];
+    if (actor && changes.length) {
+      await tx.courseSettingChange.createMany({ data: changes.map(c => ({ courseId: session.courseId, actorType: actor.type, actorId: actor.id, actorName: actor.name.slice(0, 120), ...c })) });
     }
     return row;
   });

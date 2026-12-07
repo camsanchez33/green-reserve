@@ -60,6 +60,8 @@ export async function taxStatus(courseId: string): Promise<TaxStatus> {
   };
 }
 
+const ADDRESS_INCOMPLETE = 'Your course address is incomplete. Add the street, city, state and ZIP in Settings → Your course, then try again.';
+
 /**
  * Set the course up for Stripe Tax: its address as the head office (with
  * general merchandise, tax added on top, as the defaults), and a state
@@ -69,7 +71,7 @@ export async function taxStatus(courseId: string): Promise<TaxStatus> {
 export async function setUpTax(courseId: string, states: string[]): Promise<{ ok: true; status: TaxStatus } | { ok: false; error: string }> {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, address: true, city: true, state: true, zipCode: true } });
   if (!course?.stripeAccountId) return { ok: false, error: 'Connect your Stripe account first (Money → Getting paid).' };
-  if (!course.address || !course.city || !course.state || !course.zipCode) return { ok: false, error: 'Your course address is incomplete — message us to fix it, then try again.' };
+  if (!course.address || !course.city || !course.state || !course.zipCode) return { ok: false, error: ADDRESS_INCOMPLETE };
   // Settings data (Cam 2026-11-17): the address's state is the DEFAULT the page preselects
   // (taxStatus().addressState) — never filled in here, so a malformed request can't register a state.
   const want = [...new Set(states.map(s => String(s).trim().toUpperCase()))].filter(s => (US_STATES as readonly string[]).includes(s));
@@ -95,6 +97,9 @@ export async function setUpTax(courseId: string, states: string[]): Promise<{ ok
 
 export async function setTaxOn(courseId: string, on: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
   if (on) {
+    // The address is the place of sale for every taxed sale (quoteShopTax): never on with part of it missing.
+    const c = await prisma.course.findUnique({ where: { id: courseId }, select: { address: true, city: true, state: true, zipCode: true } });
+    if (!c?.address?.trim() || !c.city?.trim() || !c.state?.trim() || !c.zipCode?.trim()) return { ok: false, error: ADDRESS_INCOMPLETE };
     const s = await taxStatus(courseId);
     if (!s.active || !s.states.length) return { ok: false, error: 'Finish setting up sales tax first.' };
   }

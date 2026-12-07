@@ -1,11 +1,15 @@
 'use client';
 // SETTINGS-6: Your course — Name and location, Booking Page, Facilities. Every field the old "Your course",
 // "Course layout" and "Facilities" sections had is a row here; see the PR for where each went.
-import { useEffect, useState } from 'react';
+// COURSE-IDENTITY (Cam 2026-12-07): the owner edits the name, full address, time zone and phone right here (in
+// Settings and setup's Course basics); there is no "ask GreenReserve" step. AMENITIES-2 (same day): Amenities is a
+// short structured form (lib/facilities), with the range buckets under Driving range.
+import { useEffect, useState, type ReactNode } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { downscaleImage } from '@/lib/image-resize';
 import { US_TIMEZONES } from '@/lib/course-time';
-import { facilityLines, RANGE_TYPES, FOOD_TYPES, TOURNAMENT_FREQ, type FacilityFields } from '@/lib/facilities';
+import { amenityGroups, amenitiesFrom, amenityPatch, AMENITY_GROUPS, OTHER_MAX, RANGE_CHOICES, WALKING_WORDS, type Amenities, type FacilityFields, type GettingAround, type RangeKind, type YesNoKey } from '@/lib/facilities';
+import { US_STATES, TAX_ADDRESS_NOTICE, taxAddressKey } from '@/lib/course-identity';
 import { askBirdie, useBirdieReady } from '@/lib/birdie/ask';
 import { toast } from '@/components/dashboard/Toast';
 import { ImageUpload } from '@/components/dashboard/ImageUpload';
@@ -16,59 +20,56 @@ import { BookingPagePreview } from './BookingPagePreview';
 import { BookingPageSetup, PAGE_HELP, type LookPop } from './BookingPageSetup';
 import { uploadWithProgress, uploadErrorText, UploadProgress } from '@/components/dashboard/upload';
 import { type Ctx, type Course, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, LINK, plural } from './ui';
+import { SetupSwitch } from '@/components/dashboard/setup/SetupSwitch';
 
 type Photo = { id: string; url: string; sortOrder: number };
 const s = (v: unknown) => (v == null ? '' : String(v));
 /** The brand colour picker's default (the course has none yet). */
 const DEFAULT_COLOUR = '#173B2A';
-const cents = (v: unknown) => Math.round(Number(v || 0) * 100);
-export const facilityPreview = (f: Course) => facilityLines({
-  ...(f as FacilityFields),
-  clubRentalRateCents: cents(f.clubRentalRate), pushCartRateCents: cents(f.pushCartRate),
-  caddieLooperRateCents: cents(f.caddieLooperRate), caddieForeRateCents: cents(f.caddieForeRate),
-});
+/** The course's amenities in golfers' words, flat (the row's summary and the description assistant's facts). */
+export const facilityPreview = (f: Course) => amenityGroups(f as FacilityFields, (f.gettingAround as GettingAround) ?? null).flatMap(g => g.items);
+/** The fields the Amenities form saves (lib/facilities amenityPatch). */
+export const FACILITY_FIELDS = Object.keys(amenityPatch(amenitiesFrom({})));
 
-const FACILITY_GROUPS: { title: string; items: { key: string; label: string }[] }[] = [
-  { title: 'Practice', items: [
-    { key: 'hasDrivingRange', label: 'Driving range' },
-    { key: 'hasPuttingGreen', label: 'Putting green' },
-    { key: 'hasShortGameArea', label: 'Chipping and short-game area' },
-  ] },
-  { title: 'Shop, rentals and help', items: [
-    { key: 'hasProShop', label: 'Pro shop' },
-    { key: 'hasLessons', label: 'Lessons' },
-    { key: 'hasClubRental', label: 'Club rental' },
-    { key: 'hasPushCartRental', label: 'Push carts' },
-    { key: 'hasCaddies', label: 'Caddies' },
-  ] },
-  { title: 'Clubhouse and carts', items: [
-    { key: 'hasGpsCarts', label: 'GPS in the carts' },
-    { key: 'hasBagStorage', label: 'Bag storage' },
-    { key: 'hasLockerRoom', label: 'Locker room' },
-    { key: 'hasTournaments', label: 'Tournaments' },
-  ] },
-];
-export const FACILITY_FIELDS = [
-  'hasDrivingRange', 'drivingRangeType', 'rangeBallsFree', 'hasPuttingGreen', 'hasShortGameArea',
-  'hasProShop', 'proShopPhone', 'hasLessons', 'hasClubRental', 'clubRentalRate',
-  'hasPushCartRental', 'pushCartRate', 'hasBagStorage', 'hasLockerRoom', 'hasGpsCarts',
-  'hasTournaments', 'tournamentFrequency', 'restaurantType', 'hasCartGirl',
-  'hasCaddies', 'caddieType', 'caddieLooperRate', 'caddieForeRate', 'caddieNote', 'amenities',
-];
+type Pop = '' | 'name' | 'address' | 'tz' | 'phone' | 'look' | 'logo' | 'colour' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
 
-type Pop = '' | 'ask' | 'tz' | 'phone' | 'look' | 'logo' | 'colour' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
-
-/** Name and address go through GreenReserve: the existing change-request channel (thread, activity ledger, email). */
-function AskPopup({ onClose }: { onClose: () => void }) {
-  const [text, setText] = useState('');
+/** The full address: street, city, state and ZIP, saved together (the settings route checks and records them). */
+function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
+  const f = ctx.form;
+  const [a, setA] = useState({ address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode) });
+  const set = (k: keyof typeof a) => (e: { target: { value: string } }) => setA(x => ({ ...x, [k]: e.target.value }));
+  const whole = !!(a.address.trim() && a.city.trim() && a.state && a.zipCode.trim());
+  // Sales tax on: the register taxes each sale at this address, so a new state or ZIP is confirmed by the owner
+  // first (the settings route refuses it without the confirm, 409).
+  // `asked`: the route asked for the confirm although this page's copy didn't show sales tax on (an older copy).
+  const [asked, setAsked] = useState(false);
+  const taxMoves = (f.shopTaxOn === true || asked) && (a.state !== s(f.state).toUpperCase() || a.zipCode.trim() !== s(f.zipCode).trim());
+  const [agreed, setAgreed] = useState(false);
+  async function save() {
+    const e = await ctx.save(taxMoves && agreed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a);
+    if (e === TAX_ADDRESS_NOTICE && !asked) { setAsked(true); setAgreed(false); return 'Confirm the new address for sales tax, then save.'; }
+    return e;
+  }
   return (
-    <EditPopup title="Ask GreenReserve for a change" saveLabel="Send" savedText="Sent. We’ll reply on Help." canSave={!!text.trim()} onClose={onClose}
-      hint="Your name and address are what golfers search for, so GreenReserve checks them before they change. We reply on Help."
-      onSave={async () => {
-        const r = await dfetch('/api/operator/request-changes', { method: 'POST', body: JSON.stringify({ items: [{ category: 'course_details', detail: text.trim() }] }) });
-        return r.ok ? null : r.error;
-      }}>
-      <Field label="What should we change?"><textarea value={text} onChange={e => setText(e.target.value)} rows={4} maxLength={2000} className={FIELD + ' resize-y'} autoFocus /></Field>
+    <EditPopup title="Address" hint="Used for directions and to find courses near a golfer." onClose={onClose} canSave={whole && (!taxMoves || agreed)}
+      onSave={save}>
+      <Field label="Street address"><input value={a.address} onChange={set('address')} autoComplete="street-address" maxLength={200} className={FIELD} autoFocus /></Field>
+      <Field label="City"><input value={a.city} onChange={set('city')} autoComplete="address-level2" maxLength={100} className={FIELD} /></Field>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+        <Field label="State">
+          <select value={a.state} onChange={set('state')} autoComplete="address-level1" className={FIELD}>
+            <option value="" disabled />
+            {US_STATES.map(st => <option key={st} value={st}>{st}</option>)}
+          </select>
+        </Field>
+        <Field label="ZIP code"><input value={a.zipCode} onChange={set('zipCode')} inputMode="numeric" autoComplete="postal-code" maxLength={10} className={FIELD} /></Field>
+      </div>
+      {taxMoves && (
+        <label className="flex items-start gap-2.5 text-[13px] text-ink">
+          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-[3px] accent-pine" />
+          <span>{TAX_ADDRESS_NOTICE}</span>
+        </label>
+      )}
     </EditPopup>
   );
 }
@@ -175,95 +176,52 @@ function SelectPopup({ ctx, field, title, hint, options, onClose }: { ctx: Ctx; 
   );
 }
 
-/** The whole facilities checklist; ticking a line opens its one or two details. Saves the facility fields only. */
+/** AMENITIES-2: what a golfer deciding where to play needs, grouped, each a yes/no or a short pick, in one column of
+ *  rows. Walking and riding carts are shown from Schedule, not asked. With a range, the bucket list sits right under it
+ *  ("Range buckets you sell"); a range with a bucket on sale sells its balls: the server sets
+ *  Course.rangeBallsFree from the list in the bucket's own write (lib/range-buckets withRangeFlag); this form never
+ *  sends it. */
 function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
-  const [f, setF] = useState<Course>(() => Object.fromEntries(FACILITY_FIELDS.map(k => [k, ctx.form[k]])));
-  const set = (k: string, v: unknown) => setF(x => ({ ...x, [k]: v }));
-  const tog = (k: string) => setF(x => ({ ...x, [k]: !x[k] }));
-  const money = (k: string, label: string) => (
-    <label className="flex items-center gap-2 text-[13px] text-ink-soft whitespace-nowrap">{label} $
-      <input inputMode="decimal" value={s(f[k] || '')} onChange={e => set(k, e.target.value === '' ? null : Number(e.target.value))} placeholder="optional" className={FIELD + ' !w-28'} /></label>
+  const [a, setA] = useState<Amenities>(() => amenitiesFrom(ctx.form as FacilityFields));
+  // An older course's lines read together can be longer than a new line may be: it keeps every word it had.
+  const [otherMax] = useState(() => Math.max(OTHER_MAX, a.other.length));
+  const around = (ctx.form.gettingAround as GettingAround) ?? null;
+  const set = <K extends keyof Amenities>(k: K, v: Amenities[K]) => setA(x => ({ ...x, [k]: v }));
+  const ranges = RANGE_CHOICES.concat(a.range === 'toptracer' ? [{ key: 'toptracer', label: 'Toptracer bays' }] : a.range === 'yes' ? [{ key: 'yes', label: 'Yes, surface not set' }] : []);
+  const line = (id: string, label: string, control: ReactNode, note?: string) => (
+    <div className="flex items-center justify-between gap-4 min-h-[44px] py-1">
+      <span className="min-w-0"><span id={id} className="block text-[14px] text-ink">{label}</span>{note && <small className="block text-[12.5px] text-ink-soft">{note}</small>}</span>
+      {control}
+    </div>
   );
-  const preview = facilityPreview({ ...ctx.form, ...f });
+  // Named by the row's own label (aria-labelledby), so a phone keeps the 40×24 switch (SetupSwitch says why).
+  const yesNo = (k: YesNoKey, label: string) => line(`am-${k}`, label, <SetupSwitch on={a[k]} onChange={v => set(k, v)} labelledBy={`am-${k}`} />);
   return (
-    <EditPopup title="Amenities" size="xl" hint="Listed on your booking page so golfers know what to expect. Prices are shown, never charged."
-      onClose={onClose} onSave={() => ctx.save({ ...f, amenities: ((f.amenities as string[]) || []).map(l => l.trim()).filter(Boolean) })}>
-      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_260px] md:items-start">
-        <div className="flex flex-col gap-3">
-          {FACILITY_GROUPS.map(g => (
-            <fieldset key={g.title} className="border-t border-line pt-3 first:border-0 first:pt-0">
-              <legend className="text-[13px] font-semibold text-ink mb-1">{g.title}</legend>
-              {g.items.map(it => (
-                <div key={it.key} className="py-1.5">
-                  <label className="flex items-center gap-2.5 text-[14px] text-ink cursor-pointer min-h-[32px]">
-                    <input type="checkbox" checked={!!f[it.key]} onChange={() => tog(it.key)} className="accent-pine w-4 h-4" />{it.label}
-                  </label>
-                  {!!f[it.key] && it.key === 'hasDrivingRange' && (
-                    <div className="pl-[26px] mt-2 flex flex-wrap items-center gap-3">
-                      <select value={s(f.drivingRangeType)} onChange={e => set('drivingRangeType', e.target.value)} className={FIELD + ' !w-auto'} aria-label="Type of range">
-                        <option value="">Type of range…</option>
-                        {Object.entries(RANGE_TYPES).map(([k, v]) => <option key={k} value={k}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>)}
-                      </select>
-                      <label className="flex items-center gap-2 text-[13px] text-ink-soft"><input type="checkbox" checked={f.rangeBallsFree !== false} onChange={() => set('rangeBallsFree', f.rangeBallsFree === false)} className="accent-pine" />Balls included with a round</label>
-                    </div>
-                  )}
-                  {/* RANGE-1: the bucket list and the online switch (Dashboard lane: move into the rebuilt Settings / Pro shop). */}
-                  {!!f[it.key] && it.key === 'hasDrivingRange' && <div className="pl-[26px]"><RangeBuckets /></div>}
-                  {!!f[it.key] && it.key === 'hasProShop' && <div className="pl-[26px] mt-2 max-w-xs"><input type="tel" value={s(f.proShopPhone)} onChange={e => set('proShopPhone', e.target.value)} aria-label="Pro shop phone (optional)" className={FIELD} /></div>}
-                  {!!f[it.key] && it.key === 'hasClubRental' && <div className="pl-[26px] mt-2">{money('clubRentalRate', 'Price')}</div>}
-                  {!!f[it.key] && it.key === 'hasPushCartRental' && <div className="pl-[26px] mt-2">{money('pushCartRate', 'Price')}</div>}
-                  {!!f[it.key] && it.key === 'hasCaddies' && (
-                    <div className="pl-[26px] mt-2 flex flex-col gap-2">
-                      <select value={s(f.caddieType) || 'looper'} onChange={e => set('caddieType', e.target.value)} className={FIELD + ' !w-auto'} aria-label="Caddie type">
-                        <option value="looper">Caddies carry the bag</option><option value="fore_caddie">Fore caddies</option><option value="both">Both</option>
-                      </select>
-                      <div className="flex flex-wrap gap-3">
-                        {f.caddieType !== 'fore_caddie' && money('caddieLooperRate', 'Per bag')}
-                        {(f.caddieType === 'fore_caddie' || f.caddieType === 'both') && money('caddieForeRate', 'Fore caddie')}
-                      </div>
-                      <input value={s(f.caddieNote)} onChange={e => set('caddieNote', e.target.value)} aria-label="Caddie note (optional)" className={FIELD} />
-                    </div>
-                  )}
-                  {!!f[it.key] && it.key === 'hasTournaments' && (
-                    <div className="pl-[26px] mt-2 max-w-xs">
-                      <select value={s(f.tournamentFrequency)} onChange={e => set('tournamentFrequency', e.target.value)} className={FIELD} aria-label="How often">
-                        <option value="">How often? (optional)</option>
-                        {Object.entries(TOURNAMENT_FREQ).map(([k, v]) => <option key={k} value={k}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>)}
-                      </select>
-                    </div>
-                  )}
+    <EditPopup title="Amenities" size="lg" hint="Listed on your booking page so golfers know what to expect."
+      onClose={onClose} onSave={() => ctx.save(amenityPatch(a))}>
+      <div className="flex flex-col gap-4">
+        {AMENITY_GROUPS.map(g => (
+          <fieldset key={g.title} className="flex flex-col">
+            <legend className="w-full pb-1 mb-1 border-b border-line text-[13px] font-semibold text-ink-soft">{g.title}</legend>
+            {g.title === 'Getting around' && <>
+              {line('am-walk', 'Walking', <span className="text-[13.5px] font-medium text-ink">{around ? WALKING_WORDS[around.walking] : <Muted>Not set yet</Muted>}</span>, 'From your prices on Schedule.')}
+              {line('am-carts', 'Riding carts', <span className="text-[13.5px] font-medium text-ink">{around ? (around.carts ? 'Yes' : 'No') : <Muted>Not set yet</Muted>}</span>, 'From your prices on Schedule.')}
+            </>}
+            {g.items.map(it => it.key === 'range'
+              ? <div key="range">
+                  {line('am-range', it.label, (
+                    <select value={a.range} onChange={e => set('range', e.target.value as RangeKind)} aria-labelledby="am-range" className={FIELD + ' !w-auto min-w-[150px]'}>
+                      {ranges.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
+                    </select>
+                  ))}
+                  {a.range !== 'none' && <div className="pb-2"><RangeBuckets /></div>}
                 </div>
-              ))}
-            </fieldset>
-          ))}
-          <fieldset className="border-t border-line pt-3">
-            <legend className="text-[13px] font-semibold text-ink mb-1">Food and drink</legend>
-            <div className="grid sm:grid-cols-2 gap-1.5">
-              {Object.entries(FOOD_TYPES).map(([k, v]) => (
-                <label key={k} className="flex items-center gap-2.5 text-[14px] text-ink cursor-pointer min-h-[32px]">
-                  <input type="radio" name="food" checked={(f.restaurantType || 'none') === k} onChange={() => set('restaurantType', k)} className="accent-pine" />{v}
-                </label>
-              ))}
-            </div>
-            {['snack_bar', 'bar', 'full'].includes(s(f.restaurantType)) && (
-              <label className="flex items-center gap-2.5 text-[14px] text-ink cursor-pointer min-h-[32px] mt-1">
-                <input type="checkbox" checked={!!f.hasCartGirl} onChange={() => tog('hasCartGirl')} className="accent-pine w-4 h-4" />A beverage cart on the course as well
-              </label>
-            )}
+              : <div key={it.key}>{yesNo(it.key as YesNoKey, it.label)}</div>)}
           </fieldset>
-          <div className="border-t border-line pt-3">
-            <Field label="Anything else" hint="One per line, e.g. Dog-friendly or Simulator bay.">
-              <textarea value={((f.amenities as string[]) || []).join('\n')} onChange={e => set('amenities', e.target.value.split('\n'))} rows={3} className={FIELD + ' resize-y'} />
-            </Field>
-          </div>
-        </div>
-        <div className="md:sticky md:top-0">
-          <div className="text-[12.5px] text-ink-muted mb-1.5">On your booking page</div>
-          <div className="rounded-[10px] border border-line p-3 text-[13px]">
-            {preview.length ? <ul className="list-disc pl-5 space-y-0.5 text-ink">{preview.map((l, i) => <li key={i}>{l}</li>)}</ul>
-              : <p className="text-ink-soft">Nothing ticked yet, so golfers see no Facilities part.</p>}
-          </div>
-        </div>
+        ))}
+        <Field label="Anything else (optional)">
+          <input value={a.other} onChange={e => set('other', e.target.value)} maxLength={otherMax} className={FIELD} />
+        </Field>
       </div>
     </EditPopup>
   );
@@ -305,9 +263,9 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
 
   return (
     <>
-      {show('identity') && <Group id="identity" title="Name and location" note={setup ? undefined : 'GreenReserve checks the name and address before they change, because golfers search by them.'}>
-        <Row id="identity-name" label="Name" note="On your booking page, receipts and every email." value={s(f.name) || notSet} onOpen={edit('ask')} />
-        <Row id="identity-address" label="Address" note="Used for directions and to find courses near a golfer." value={address || notSet} onOpen={edit('ask')} />
+      {show('identity') && <Group id="identity" title="Name and location">
+        <Row id="identity-name" label="Name" note={ownerNote('On your booking page, receipts and every email.')} value={s(f.name) || notSet} onOpen={ownerEdit('name')} />
+        <Row id="identity-address" label="Address" note={ownerNote('Used for directions and to find courses near a golfer.')} value={address || notSet} onOpen={ownerEdit('address')} />
         {!setup && <Row id="identity-status" label="Status" note="GreenReserve puts your page live once it's approved and payments are connected." value={s(f.liveStatus) === 'live' ? 'Live to golfers' : 'Not live yet'} />}
         <Row id="identity-tz" label="Time zone" note={ownerNote('Every tee time, report and email uses this clock.')} value={tz ? tz.label : s(f.timezone)} onOpen={ownerEdit('tz')} />
         <Row id="identity-phone" setup="phone" label="Phone" note="Shown to golfers who need to call you." value={s(f.phone) || notSet} onOpen={edit('phone')} />
@@ -337,10 +295,11 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
           value={f.holes ? `${f.holes} holes${f.par ? ` · par ${f.par}` : ''}` : notSet} onOpen={() => setPop('layout')} />
         <Row id="fac-tees" setup="teesets" label="Tees" note="Listed on your booking page with yardage, rating and slope."
           value={tees === null ? '…' : tees.length ? tees.map(t => t.yardage ? `${t.name} ${t.yardage.toLocaleString('en-US')}` : t.name).join(' · ') : notSet} onOpen={() => setPop('layout')} />
-        <Row id="fac-amen" label="Amenities" note="Listed on your booking page so golfers know what to expect." value={facilities.length ? facilities.join(' · ') : <Muted>None ticked</Muted>} onOpen={edit('amen')} />
+        <Row id="fac-amen" label="Amenities" note="Listed on your booking page so golfers know what to expect." value={facilities.length ? facilities.join(' · ') : <Muted>None yet</Muted>} onOpen={edit('amen')} />
       </Group>}
 
-      {pop === 'ask' && <AskPopup onClose={close} />}
+      {pop === 'name' && <TextEdit ctx={ctx} field="name" title="Name" maxLength={120} hint="On your booking page, receipts and every email." onClose={close} />}
+      {pop === 'address' && <AddressPopup ctx={ctx} onClose={close} />}
       {pop === 'tz' && <SelectPopup ctx={ctx} field="timezone" title="Time zone" hint="Your tee sheet's today, and the check-in and cancellation clocks, all run on this." options={US_TIMEZONES.map(z => [z.id, `${z.label} — ${z.id}`])} onClose={close} />}
       {pop === 'phone' && <TextEdit ctx={ctx} field="phone" title="Phone" type="tel" onClose={close} />}
       {pop === 'look' && <LookPopup ctx={ctx} onClose={close} />}

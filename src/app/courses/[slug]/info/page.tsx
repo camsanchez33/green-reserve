@@ -41,7 +41,11 @@ export default async function CourseInfoPage({ params }: { params: Promise<{ slu
   const photos: Photo[] = course.photos ?? [];
   const teeSets: TeeSet[] = course.tee_sets ?? [];
   const nines: Nine[] = course.nines ?? [];
-  const facilities: string[] = course.facilities ?? [];
+  // AMENITIES-2 (Cam 2026-12-07): the structured amenities, in their groups.
+  const facilityGroups: { title: string; items: string[] }[] = course.facility_groups ?? [];
+  // With prices on Schedule, walking is a line under Facilities → Getting around; the Walking block stays only for a
+  // course's own walking note, or a course with no prices yet.
+  const showWalking = !facilityGroups.some(g => g.title === 'Getting around' && g.items.some(i => /walking/i.test(i))) || !!course.walking_note?.trim();
   const dress: string[] = course.dress_code ?? [];
   const typeLabel = TYPE_LABELS[course.type] ?? 'Public';
   const facts = [
@@ -74,18 +78,18 @@ export default async function CourseInfoPage({ params }: { params: Promise<{ slu
                 </div>
               ))}
             </dl>
-            <div className="grid sm:grid-cols-2 gap-6 mt-6 pt-6 border-t border-line text-sm">
-              <div>
+            {(showWalking || dress.length > 0) && <div className="grid sm:grid-cols-2 gap-6 mt-6 pt-6 border-t border-line text-sm">
+              {showWalking && <div>
                 <h3 className="font-semibold text-ink mb-1">Walking</h3>
                 <p className="text-ink-soft">{walkingWords(course.walking_policy)}{course.walking_note?.trim() ? ` ${course.walking_note.trim()}` : ''}</p>
-              </div>
+              </div>}
               {dress.length > 0 && (
                 <div>
                   <h3 className="font-semibold text-ink mb-1">Dress code</h3>
                   <ul className="text-ink-soft list-disc pl-5 space-y-0.5">{dress.map((l, i) => <li key={i}>{l}</li>)}</ul>
                 </div>
               )}
-            </div>
+            </div>}
           </section>
         )}
 
@@ -129,12 +133,17 @@ export default async function CourseInfoPage({ params }: { params: Promise<{ slu
           </section>
         )}
 
-        {facilities.length > 0 && (
+        {facilityGroups.length > 0 && (
           <section>
             <h2 className="font-serif font-semibold text-ink text-[28px] leading-none mb-4">Facilities</h2>
-            <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1.5 text-sm text-ink list-disc pl-5">
-              {facilities.map((a, i) => <li key={i}>{a}</li>)}
-            </ul>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5 text-sm">
+              {facilityGroups.map(g => (
+                <div key={g.title}>
+                  <h3 className="font-semibold text-ink mb-1">{g.title}</h3>
+                  <ul className="text-ink-soft space-y-0.5">{g.items.map((a, i) => <li key={i}>{a}</li>)}</ul>
+                </div>
+              ))}
+            </div>
           </section>
         )}
       </div>

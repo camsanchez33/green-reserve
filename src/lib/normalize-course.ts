@@ -1,5 +1,5 @@
 import { policyFrom } from './cancel-policy';
-import { facilityLines } from '@/lib/facilities';
+import { amenityGroups, gettingAround } from '@/lib/facilities';
 import { centsToDollarsOr0 } from './money';
 import { walkingSummary } from './walking';
 import { golferConditionLines } from './course-conditions';
@@ -24,6 +24,7 @@ export function normalizeDbCourse(c: any, startingGreenFee = 0, extras?: Booking
     ? c.schedules.filter((r: { tierName?: unknown; startTime?: unknown }) => typeof r?.tierName === 'string' && /twilight/i.test(r.tierName) && typeof r.startTime === 'string' && /^\d{2}:\d{2}$/.test(r.startTime) && r.startTime > '12:00')
         .map((r: { startTime: string }) => r.startTime).sort()
     : [];
+  const around = gettingAround(Array.isArray(c.schedules) ? c.schedules.filter((r: { walkingAllowed?: unknown }) => typeof r?.walkingAllowed === 'boolean') : []);
   return {
     twilight_start: twilightStarts[0] ?? null,
     id: c.id,
@@ -42,8 +43,11 @@ export function normalizeDbCourse(c: any, startingGreenFee = 0, extras?: Booking
     description: c.description,
     // The booking page reads this as a list; a joined string crashed it (.filter on a string).
     amenities: Array.isArray(c.amenities) ? c.amenities.map((a: unknown) => String(a)) : [],
-    // Settings rework (Cam 2026-10-19): everything the course ticked under Facilities, in golfers' words.
-    facilities: facilityLines(c),
+    // AMENITIES-2 (Cam 2026-12-07): the structured amenities in golfers' words, grouped (Practice, Getting around, Food
+    // and drink, Shop and services, Clubhouse); `facilities` is the same lines flat. Walking and riding carts come from
+    // the running price rows, as on Schedule.
+    facility_groups: amenityGroups(c, around),
+    facilities: amenityGroups(c, around).flatMap(g => g.items),
     // CART-1 (Cam 2026-10-24): walking is set per price-table cell, so About sums up the running schedule rows.
     walking_allowed: walking !== 'never',
     cart_required: walking === 'never',

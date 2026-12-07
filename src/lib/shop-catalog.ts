@@ -4,7 +4,9 @@
 // options). An option's name is "<item> — <option>", so every receipt, sale
 // line and booking line that copies a name reads right without knowing about
 // options. Server only; the route (api/operator/shop-items) does the auth.
+import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { withRangeFlag } from './range-buckets';
 import { validItemInput, MAX_ITEM_PRICE_CENTS } from './shop';
 import { MAX_IMPORT_ITEMS, MAX_OPTIONS, type ImportItem } from './shop-import';
 import { isTaxCategory } from './tax-categories';
@@ -149,7 +151,9 @@ export async function updateItem(courseId: string, id: string, body: Record<stri
   if (it.options.some(o => o.id && !mine.has(o.id))) return null;
   const clash = await skuClash(courseId, [it], [id, ...existing.options.map(o => o.id)]);
   if (clash) return fail(clash);
-  await prisma.$transaction(async tx => {
+  // A range bucket's `active` moves Course.rangeBallsFree with it, in this write (lib/range-buckets withRangeFlag).
+  const flagged = <T,>(tx: Prisma.TransactionClient, write: () => Promise<T>) => (existing.rangeBalls != null ? withRangeFlag(tx, courseId, write) : write());
+  await prisma.$transaction(tx => flagged(tx, async () => {
     await tx.shopItem.update({ where: { id }, data: { name: it.name, category: it.category, priceCents: it.priceCents, ...(keepItem && !it.options.length ? {} : { stockCount: it.stockCount }), sku: it.sku, taxCategory: it.taxCategory, active } });
     const keep = new Set<string>();
     for (const [i, o] of it.options.entries()) {
@@ -162,7 +166,7 @@ export async function updateItem(courseId: string, id: string, body: Record<stri
       if (o._count.sales + o._count.saleLines > 0) await tx.shopItem.update({ where: { id: o.id }, data: { active: false } });
       else await tx.shopItem.delete({ where: { id: o.id } });
     }
-  });
+  }));
   return { ok: true as const };
 }
 
@@ -172,7 +176,13 @@ export async function updateItem(courseId: string, id: string, body: Record<stri
  * was sold", and the sale paths refuse any option whose item is hidden.
  */
 export async function setItemActive(courseId: string, id: string, active: boolean) {
-  const n = await prisma.shopItem.updateMany({ where: { courseId, id }, data: { active } });
+  const row = await prisma.shopItem.findFirst({ where: { courseId, id }, select: { rangeBalls: true } });
+  if (!row) return null;
+  // A range bucket shown or hidden from the catalog moves Course.rangeBallsFree in the same write (withRangeFlag).
+  const n = await prisma.$transaction(tx => {
+    const write = () => tx.shopItem.updateMany({ where: { courseId, id }, data: { active } });
+    return row.rangeBalls != null ? withRangeFlag(tx, courseId, write) : write();
+  });
   return n.count ? { ok: true as const } : null;
 }
 
@@ -184,7 +194,10 @@ export async function deleteItem(courseId: string, id: string) {
   // RANGE-1: a range bucket is only hidden — bookings hold it as booked (Booking.rangeBuckets) with no foreign key.
   if (sold > 0 || existing.rangeBalls != null) {
     // Hiding the item is enough — its options can't be sold while it's hidden.
-    await prisma.shopItem.update({ where: { id }, data: { active: false } });
+    await prisma.$transaction(tx => {
+      const write = () => tx.shopItem.update({ where: { id }, data: { active: false } });
+      return existing.rangeBalls != null ? withRangeFlag(tx, courseId, write) : write();
+    });
     return { ok: true as const, hidden: true };
   }
   await prisma.shopItem.delete({ where: { id } }); // options go with it (onDelete: Cascade)

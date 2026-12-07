@@ -3,7 +3,9 @@
 // already built"), each in its setup mode — never a copy:
 //   Course basics              = Settings → Your course: Name and location, Facilities (CourseArea setup="basics")
 //   Rates and tee times        = the Schedule editor without Promotions, Demand pricing or member and resident rows
-//                                (ScheduleEditor setup), and under it the Range balls section (RangeBuckets setup)
+//                                (ScheduleEditor setup). Range balls are not here any more (AMENITIES-2, Cam 2026-12-07:
+//                                "it says range balls here and then overlaps with the amenities"): the range buckets
+//                                sit under Course basics → Amenities → Driving range.
 //   Cancellations and no-shows = Settings → Payments' four policy cards, What golfers see (describePolicy()) first
 //                                (PaymentsArea setup)
 //   Logo and photos            = Settings → Your course → Booking Page (CourseArea setup="look")
@@ -16,7 +18,6 @@ import { PaymentsArea } from '@/components/dashboard/settings/PaymentsArea';
 import ScheduleEditor from '@/components/dashboard/schedule/ScheduleEditor';
 import { Card } from '@/components/ui/Card';
 import { SetupSwitch } from './SetupSwitch';
-import { RangeBallsSetup } from './RangeBallsSetup';
 import type { CoursePageId } from './setup-pages';
 
 const SIDE: [string, string][] = [['identity', 'Name and location'], ['facilities', 'Facilities']];
@@ -54,22 +55,15 @@ function Extras({ mem, ev, onChange, canEdit, busy }: { mem: boolean; ev: boolea
   );
 }
 
-export function CoursePage({ page, ctx, extras, onSaved, onSettingsSaved, onScheduleDirty }: {
+export function CoursePage({ page, ctx, extras, onSaved, onScheduleDirty }: {
   page: CoursePageId; ctx: Ctx;
   extras: { mem: boolean; ev: boolean; onChange: (mem: boolean, ev: boolean) => void; busy: boolean };
-  /** Course fields saved outside ctx.save (Range balls): the frame merges them into its copy of the course. */
-  onSettingsSaved: (fields: Record<string, unknown>) => void;
   /** A save on this page went through: the frame stamps page_done. */
   onSaved: () => void;
   onScheduleDirty: (dirty: boolean) => void;
 }) {
   if (page === 'basics') return <Basics ctx={ctx} />;
-  if (page === 'rates') return (
-    <>
-      <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />
-      <RangeBallsSetup onSaved={onSettingsSaved} />
-    </>
-  );
+  if (page === 'rates') return <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />;
   if (page === 'cancel') return <div className="flex flex-col gap-3.5 max-w-[780px]"><PaymentsArea ctx={ctx} setup /></div>;
   // Logo and photos takes the frame's full width: its cards sit beside the booking page preview.
   if (page === 'look') return <div className="flex flex-col gap-3.5"><CourseArea ctx={ctx} setup="look" /></div>;

@@ -90,7 +90,7 @@ async function makeCourse(n: string, kind: Kind, op: Record<string, unknown> = {
   const operator = await prisma.courseOperator.create({ data: {
     name: 'Jo Park', email: MAIL(n), password: await bcrypt.hash(PW, 4), emailVerified: true, onboardingStep: 1, ...op,
     course: { create: {
-      slug: `${TAG}-${n}`, name: `${TAG} ${n}`, city: 'Town', state: 'VT', active: live, liveStatus: live ? 'live' : 'draft',
+      slug: `${TAG}-${n}`, name: `${TAG} ${n}`, address: '1 Main St', city: 'Town', state: 'VT', zipCode: '05001', active: live, liveStatus: live ? 'live' : 'draft',
       firstWentLiveAt: kind === 'v2live' || kind === 'v2once' ? new Date(Date.now() - 5 * DAY) : null,
       archivedAt: kind === 'v2archived' ? new Date() : null,
       ...(kind === 'old' ? {} : { setup: { create: { startedAt: new Date(Date.now() - setupStartedDaysAgo * DAY) } } }),

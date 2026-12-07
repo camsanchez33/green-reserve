@@ -37,7 +37,7 @@ async function cleanup() {
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
 }
 async function mk(slug: string, operatorId: string) {
-  const c = await prisma.course.create({ data: { name: `${TAG} ${slug}`, slug: `${TAG}-${slug}`, operatorId, stripeAccountActive: true, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } } } });
+  const c = await prisma.course.create({ data: { name: `${TAG} ${slug}`, slug: `${TAG}-${slug}`, address: '1 Main St', city: 'Town', state: 'VT', zipCode: '05001', operatorId, stripeAccountActive: true, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } } } });
   await prisma.agreementAcceptance.create({ data: { courseId: c.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: 'Jo', signerTitle: 'Owner', signerEmail: `${TAG}@t.local` } });
   await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: c.id } });
   return c;

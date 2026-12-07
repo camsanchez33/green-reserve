@@ -21,7 +21,7 @@ import { PaidPage, GoLivePage } from './OtherPages';
 import { CounterPage } from './CounterPages';
 import { SetupBand, SetupRail, SetupStrip, StepList, type RailStep } from './SetupRail';
 import {
-  FRAME_PAGES, continuePage, isCoursePage, nextPage, pageDone, pageIndex, pageOf, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
+  FRAME_PAGES, continuePage, firstOpenPage, isCoursePage, lockReason, nextPage, pageDone, pageIndex, pageOf, pageOpen, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
   type FrameView, type FramePageId,
 } from './setup-pages';
 
@@ -60,12 +60,15 @@ export default function SetupFrame() {
   const pageSave = useRef<(() => Promise<string | null>) | null>(null);
   const pageRef = useRef<FramePageId | null>(null);
   pageRef.current = page;
+  // The newest view, for Continue's order check right after its own page_done answered.
+  const viewRef = useRef<FrameView | null>(null);
+  viewRef.current = view;
 
   const load = useCallback(async () => {
     const r = await dfetch<FrameView>('/api/operator/setup');
     if (r.status === 404) { router.replace('/dashboard'); return null; }
     if (!r.ok) { setLoadErr(r.error); return null; }
-    setLoadErr(''); setView(r.data);
+    setLoadErr(''); setView(r.data); viewRef.current = r.data;
     return r.data;
   }, [router]);
   // Only the newest read of the course lands: a reply to an older request, or one sent before a save was merged in,
@@ -78,44 +81,53 @@ export default function SetupFrame() {
     if (r.ok && r.data) { setForm(r.data); setFormLoaded(true); setFormErr(''); }
     else if (!r.ok) setFormErr(r.error);
   }, []);
-  /** A save made outside the settings ctx (Range balls): its fields go into the frame's copy, so no later page
-   *  (Course basics' Amenities) saves the old values back over it. */
-  const mergeSaved = useCallback((p: Course) => { formSeq.current++; setForm(f => ({ ...f, ...p })); }, []);
   useEffect(() => {
-    load().then(v => {
-      if (!v) return;
-      setExtras({ mem: !!v.hasMemberships, ev: !!v.runsEvents });
-      setPage(startPage(v, params.get('step')));
-    });
+    load().then(v => { if (v) setExtras({ mem: !!v.hasMemberships, ev: !!v.runsEvents }); });
     loadForm();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = useCallback((id: FramePageId) => {
-    setPage(id); setErr(''); setMopen(false); fb.reset();
-    router.replace(`/dashboard/setup?step=${id}`, { scroll: false });
-    window.scrollTo({ top: 0 });
-    // Every page opens on the course as it is saved now, never on a copy another page has since changed.
-    loadForm();
-  }, [router, fb, loadForm]);
 
   /** page_done for step 2's pages (the switches page sends its answers); the server's refusal comes back as text. */
   const markDone = useCallback(async (id: FramePageId, answers = extras): Promise<string | null> => {
     const body = id === 'extras' ? { action: 'extras', hasMemberships: answers.mem, runsEvents: answers.ev } : { action: 'page_done', page: id };
     const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) return r.error;
-    setView(r.data);
+    setView(r.data); viewRef.current = r.data;
     return null;
   }, [extras]);
   /** Steps 4-6 (SETUP-COUNTERS-FORMS): one answer sent to the setup API; the new view comes back, or its refusal. */
   const act = useCallback(async (body: Record<string, unknown>): Promise<string | null> => {
     const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) return r.error;
-    setView(r.data);
+    // The ref too: Continue reads the order rule from it (lockReason) before the next render.
+    setView(r.data); viewRef.current = r.data;
     return null;
   }, []);
   /** Whether this login's page_done would be refused by the route, so Continue moves on without stamping: the
    *  cancellation policy is the owner's (SP-A), and Rates also needs schedule.edit. A manager reads those pages. */
   const stampsPage = useCallback((id: FramePageId) => !(id === 'cancel' && !owner) && !(id === 'rates' && !access.can('schedule.edit')), [owner, access]);
+  /** SETUP-ORDER: the pages this login may move past without finishing them (setup-pages pagePassed): the ones it
+   *  can't stamp, and Get paid, which only the owner connects. */
+  const passFor = useCallback((id: FramePageId) => !stampsPage(id) || (id === 'paid' && !owner), [stampsPage, owner]);
+  // The first page opens once both the setup and who this login is have loaded (a page further on than the first
+  // one not passed lands there instead: setup-pages startPage).
+  useEffect(() => {
+    if (!view || !(access.loaded || access.failed) || page) return;
+    const first = startPage(view, params.get('step'), passFor);
+    setPage(first);
+    // A link to a page not reached yet shows where the owner really is.
+    if (params.get('step') && params.get('step') !== first) router.replace(`/dashboard/setup?step=${first}`, { scroll: false });
+  }, [view, access.loaded, access.failed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = useCallback((want: FramePageId) => {
+    // SETUP-ORDER: a page not reached yet is not opened; the first page not passed is.
+    const v = viewRef.current;
+    const id = v && !pageOpen(v, want, passFor) ? firstOpenPage(v, passFor) : want;
+    setPage(id); setErr(''); setMopen(false); fb.reset();
+    router.replace(`/dashboard/setup?step=${id}`, { scroll: false });
+    window.scrollTo({ top: 0 });
+    // Every page opens on the course as it is saved now, never on a copy another page has since changed.
+    loadForm();
+  }, [router, fb, loadForm, passFor]);
   /** After a page's own save succeeds: stamp it quietly (a 409 only means more is needed; Continue says so).
    *  Cancellations is stamped only by Continue: seeing describePolicy()'s wording and moving on is the acceptance. */
   const savedOn = useCallback(() => {
@@ -126,7 +138,8 @@ export default function SetupFrame() {
   const ctx: Ctx = {
     form,
     merge: p => { setForm(f => ({ ...f, ...p })); savedOn(); },
-    save: async p => { const e = await saveSettings(p); if (!e) { setForm(f => ({ ...f, ...p })); loadForm(); savedOn(); } return e; },
+    // A save that went through clears Continue's last refusal (it may be the very thing just added, e.g. the address).
+    save: async p => { const e = await saveSettings(p); if (!e) { setForm(f => ({ ...f, ...p })); loadForm(); setErr(''); savedOn(); } return e; },
     canEdit: access.can('settings.edit'), owner, accessLoaded: access.loaded, email: '', goArea: () => undefined,
   };
 
@@ -149,6 +162,10 @@ export default function SetupFrame() {
     setBusy(false);
     if (e) { setErr(e); fb.fail(); return; }
     const next = nextPage(page);
+    // SETUP-ORDER: Continue moves on only once this page is passed (Agreements signed, Stripe details sent, a page
+    // saved and stamped); the server's own refusal, when it had one, was shown above.
+    const locked = viewRef.current ? lockReason(viewRef.current, page, passFor) : null;
+    if (locked) { setErr(locked); fb.fail(); return; }
     fb.ok();
     if (next && await fb.pause()) go(next);
   }
@@ -175,14 +192,20 @@ export default function SetupFrame() {
   );
 
   const cur = pageOf(page);
-  const steps: RailStep[] = SETUP_V2_STEPS.map(s => ({
-    state: stepState(view, s.key),
-    pagesDone: Object.fromEntries(FRAME_PAGES.filter(p => p.step === s.key).map(p => [p.id, pageDone(view, p.id)])),
-  }));
+  const steps: RailStep[] = SETUP_V2_STEPS.map(s => {
+    const inStep = FRAME_PAGES.filter(p => p.step === s.key);
+    return {
+      state: stepState(view, s.key),
+      pagesDone: Object.fromEntries(inStep.map(p => [p.id, pageDone(view, p.id)])),
+      // SETUP-ORDER: a step or page not reached yet shows, muted, and doesn't open.
+      pagesOpen: Object.fromEntries(inStep.map(p => [p.id, pageOpen(view, p.id, passFor)])),
+      open: inStep.some(p => pageOpen(view, p.id, passFor)),
+    };
+  });
   const onGo = (i: number, id?: FramePageId) => {
     if (id) return go(id);
     const inStep = FRAME_PAGES.filter(p => p.stepIndex === i);
-    go((inStep.find(p => !pageDone(view, p.id)) ?? inStep[0]).id);
+    go((inStep.find(p => !pageDone(view, p.id) && pageOpen(view, p.id, passFor)) ?? inStep[0]).id);
   };
   const isLive = page === 'live';
   const title = isLive && view.live ? `${name} is live` : cur.label;
@@ -195,9 +218,9 @@ export default function SetupFrame() {
   let body: React.ReactNode;
   if (page === 'agreements') body = <div className="max-w-[860px]"><SignAgreements onSigned={async () => { await load(); go(nextPage('agreements')!); }} /></div>;
   else if (isCoursePage(page)) body = page === 'rates' || page === 'extras' || formLoaded
-    ? <CoursePage page={page} ctx={ctx} extras={{ ...extras, onChange: onExtras, busy: extrasBusy }} onSaved={savedOn} onSettingsSaved={mergeSaved} onScheduleDirty={setSchedDirty} />
+    ? <CoursePage page={page} ctx={ctx} extras={{ ...extras, onChange: onExtras, busy: extrasBusy }} onSaved={savedOn} onScheduleDirty={setSchedDirty} />
     : formErr ? <FormError message={formErr} onRetry={loadForm} /> : <SettingsAreaSkeleton />;
-  else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} owner={owner} stripeParam={params.get('stripe')} />;
+  else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} reviewing={stepState(view, 'paid') === 'waiting'} owner={owner} stripeParam={params.get('stripe')} />;
   else if (page === 'live') body = <GoLivePage view={view} slug={String(form.slug ?? '')} onFix={go} />;
   else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} />;
 

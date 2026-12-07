@@ -93,6 +93,7 @@ const COURSE_SELECT = {
   hasProShop: true, hasLessons: true, hasClubRental: true, clubRentalRateCents: true, hasPushCartRental: true,
   pushCartRateCents: true, hasCaddies: true, caddieType: true, caddieLooperRateCents: true, caddieForeRateCents: true,
   caddieNote: true, hasBagStorage: true, hasLockerRoom: true, hasGpsCarts: true, restaurantType: true, hasCartGirl: true,
+  hasRestaurant: true, hasBar: true, hasSnackBar: true, // AMENITIES-2: the saved answers (and the mark that the form was saved)
   hasTournaments: true, tournamentFrequency: true, amenities: true, memberLoginOn: true, liveStatus: true, stripeAccountId: true, stripeAccountActive: true,
   assistantStaffOn: true, assistantGolferOn: true, assistantTone: true, assistantGolferTopics: true, assistantUnknownLine: true,
   assistantGolferDailyLimit: true,
@@ -230,7 +231,7 @@ export async function buildCourseBrief(courseId: string, audience: BriefAudience
     key: 'range', label: 'Range buckets', count: String(buckets.length),
     body: buckets.length
       ? buckets.map(b => `- ${line(b.name, 60)}${b.rangeBalls ? ` (${b.rangeBalls} balls)` : ''}: ${usd(b.priceCents)}`)
-      : [course.hasDrivingRange ? (course.rangeBallsFree ? '- Range balls are included.' : '- Range balls are sold in the pro shop.') : '- No driving range.'],
+      : [course.hasDrivingRange ? '- The course has a driving range and lists no bucket prices. Don’t say range balls are free or included.' : '- No driving range.'],
   });
 
   blocks.push({

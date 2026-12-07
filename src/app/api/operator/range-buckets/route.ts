@@ -3,7 +3,7 @@ import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { validItemInput } from '@/lib/shop';
-import { courseBuckets, MAX_BUCKET_BALLS } from '@/lib/range-buckets';
+import { courseBuckets, withRangeFlag, MAX_BUCKET_BALLS } from '@/lib/range-buckets';
 
 // RANGE-1 (Cam 2026-11-17: "the course names its own buckets: any number, each with a name, ball count and price").
 // The course's ONE bucket list: pro-shop items with rangeBalls set, in the "Range" category, so the register sells
@@ -55,10 +55,12 @@ export async function POST(req: NextRequest) {
   const courseId = g.session.courseId;
   const count = await prisma.shopItem.count({ where: { courseId, rangeBalls: { not: null }, parentId: null } });
   if (count >= MAX_LIST) return NextResponse.json({ error: `Up to ${MAX_LIST} buckets — hide one you no longer sell first.` }, { status: 400 });
-  const item = await prisma.shopItem.create({
+  // AMENITIES-2: a bucket on sale means the course sells its balls. The flag is set in the same write as the bucket
+  // (lib/range-buckets withRangeFlag), so checkout-options can never list a bucket at $0.
+  const item = await prisma.$transaction(tx => withRangeFlag(tx, courseId, () => tx.shopItem.create({
     data: { courseId, name: v.name, category: CATEGORY, priceCents: v.priceCents, rangeBalls: balls, sortOrder: count },
     select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true },
-  });
+  })));
   return NextResponse.json({ bucket: item });
 }
 
@@ -87,6 +89,8 @@ export async function PATCH(req: NextRequest) {
     data.active = body.active;
   }
   if (!Object.keys(data).length) return NextResponse.json({ error: 'Nothing to change.' }, { status: 400 });
-  const bucket = await prisma.shopItem.update({ where: { id }, data, select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true } });
+  // The same write keeps Course.rangeBallsFree in step with the list (withRangeFlag), so "Sell again" can't leave a
+  // bucket on sale at $0.
+  const bucket = await prisma.$transaction(tx => withRangeFlag(tx, g.session.courseId, () => tx.shopItem.update({ where: { id }, data, select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true } })));
   return NextResponse.json({ bucket });
 }

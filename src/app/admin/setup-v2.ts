@@ -85,7 +85,7 @@ export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] 
   } catch { return null; }
 }
 
-/** The index's "Waiting on": the API's first name, 'Stripe' or 'GreenReserve'; nothing when live or nothing is left. */
+/** The index's "Waiting on": the API's first name or 'Stripe'; nothing when live, nothing is left, or ready to go live. */
 export const indexWaiting = (r: SetupListRow) => (r.live ? null : r.waitingOn || null);
 
 /** The owner pressed We're ready to go live and the course is not live yet: admin's Set live is the approval
@@ -135,7 +135,7 @@ export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'> & { setup?:
   const who = waitingOn(p, owner);
   const ready = !s.live && s.setup?.readyAt ? s.setup.readyAt : null;
   return p.steps.map(st => {
-    // Go live once the owner pressed We're ready to go live: waiting on GreenReserve's Set live (Cam 2026-12-03).
+    // Go live once the owner pressed We're ready to go live: admin's Set live is the approval (Cam 2026-12-03).
     if (st.key === 'live' && ready) return { n: st.n, key: st.key, label: st.label, word: 'Waiting', tone: 'warn', note: `${READY_WORD} since ${day(ready)}`, current: false };
     const done = st.state === 'done' || (st.key === 'live' && s.live);
     const current = !done && !s.live && p.next?.n === st.n;

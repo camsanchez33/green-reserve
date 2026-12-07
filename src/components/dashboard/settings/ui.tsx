@@ -40,7 +40,7 @@ export const PRIMARY = 'bg-pine hover:bg-pine-hover text-white rounded-[10px] te
 
 const Pen = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-    className="flex-none mt-[3px] text-ink-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
+    className="flex-none mt-[3px] text-ink-muted opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
     <path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" />
   </svg>
 );
@@ -61,8 +61,8 @@ const ROW = 'w-full grid grid-cols-1 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr
 /** Label over value (the confirmation email's narrow column). */
 const ROW_STACK = 'w-full grid grid-cols-1 gap-1 items-start px-3 py-[11px] border-t border-line text-[13.5px] text-left';
 
-/** One setting. With `onOpen` it is a button that opens its own popup (a pencil shows on hover); without, it is
- *  read only and plain. */
+/** One setting. With `onOpen` it is a button that opens its own popup (a muted pencil always shows, full on hover:
+ *  Cam 2026-12-07, an editable row must look editable without a mouse over it); without, it is read only and plain. */
 export function Row({ id, label, note, value, onOpen, setup, stack }: { id: string; label: string; note?: ReactNode; value: ReactNode; onOpen?: () => void; setup?: string; stack?: boolean }) {
   const inner = (
     <>

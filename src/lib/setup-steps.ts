@@ -15,7 +15,7 @@
 // PINs, Set up your devices while counter mode is not built).
 //
 // The Go live gate (the mockup's checks(); blocking is per checklist row, not per step). Blocking until ready:
-// Agreements signed, Stripe connected, Rates and tee times set, Cancellation policy set, Counters and PINs set,
+// Agreements signed, Stripe connected, Name and full address set (GO-LIVE-ADDRESS, Cam 2026-12-07), Rates and tee times set, Cancellation policy set, Counters and PINs set,
 // Every counter's device is ready. Can wait: Logo added, Your own phone has the app. Build's interim decision
 // (2026-12-03): while counter mode is not built (countersBuilt false) "Counters and PINs set" and "Every counter's
 // device is ready" are Can wait, or no course could go live before counter mode ships; once it is built they
@@ -33,7 +33,7 @@ export type GoLiveLine = 'Ready' | 'Blocking' | 'Can wait' | 'Answered';
 /** Under a counter row of the Go live checklist while counter mode is not built: answered, and not answered. */
 export const COUNTER_ROW_ANSWERED = 'Used when counter mode arrives';
 export const COUNTER_ROW_OPTIONAL = 'Optional until counter mode';
-export type GoLiveRowKey = 'agreements' | 'stripe' | 'rates' | 'cancel' | 'counters' | 'devices' | 'logo' | 'ownerApp';
+export type GoLiveRowKey = 'agreements' | 'stripe' | 'basics' | 'rates' | 'cancel' | 'counters' | 'devices' | 'logo' | 'ownerApp';
 
 /** The CourseSetup fields this list reads (a Prisma CourseSetup row fits it). */
 export type SetupFields = { [K in PageKey as `${K}DoneAt`]: Date | string | null } & {
@@ -61,6 +61,9 @@ export type SetupSnapshot = {
   logoAdded?: boolean;
   /** The owner's own phone has the app installed ("Your own phone has the app"). Omitted: not yet. */
   ownerAppInstalled?: boolean;
+  /** The course has its name and full address (street, city, state, ZIP) saved. Omitted: read from Course basics'
+   *  doneAt. */
+  nameAddressSet?: boolean;
 };
 
 export type SetupPage = { key: PageKey; label: string };
@@ -130,6 +133,9 @@ function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
   const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean; answered?: boolean }[] = [
     { key: 'agreements', label: 'Agreements signed', step: 'agreements', ready: s.agreementsSigned, blocks: true },
     { key: 'stripe', label: 'Stripe connected', step: 'paid', ready: s.stripeActive, blocks: true },
+    // GO-LIVE-ADDRESS (Cam 2026-12-07, a test course was "Ready to go live" with no full address): the name and full
+    // address block going live, read from the course itself, not only the page's stamp.
+    { key: 'basics', label: 'Name and full address set', step: 'course', ready: s.nameAddressSet ?? pd('basics'), blocks: true },
     { key: 'rates', label: 'Rates and tee times set', step: 'course', ready: pd('rates'), blocks: true },
     { key: 'cancel', label: 'Cancellation policy set', step: 'course', ready: pd('cancel'), blocks: true },
     { key: 'counters', label: 'Counters and PINs set', step: 'counters', ...counter(pd('counters') && pd('pins')) },

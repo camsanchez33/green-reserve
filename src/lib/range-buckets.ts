@@ -4,7 +4,7 @@
 // tee time — added online or at checkout — they ride INSIDE the round's own price, as CART-3's buckets did:
 // Booking.rangeBallsTotal (part of totalAmount), paid with the round wherever the round is paid. Each booking keeps
 // its buckets as booked in Booking.rangeBuckets, so a later price change never reaches it. The old Course
-// small/medium/large price columns are no longer read. Browser-safe: no Prisma values, only types.
+// small/medium/large price columns are no longer read. Browser-safe: no Prisma values, only types (courseBuckets and withRangeFlag take the caller's client).
 //
 // A booking made before RANGE-1 has only rangeBallsSize ("small:2") + rangeBallsTotal: it reads as ONE line "as
 // booked" at exactly that total — kept whole or taken off whole, never re-priced (no price is ever made up for it).
@@ -64,6 +64,21 @@ export async function courseBuckets(db: Prisma.TransactionClient | { shopItem: P
     orderBy: [{ active: 'desc' }, { sortOrder: 'asc' }, { priceCents: 'asc' }, { name: 'asc' }],
     select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true },
   });
+}
+
+/**
+ * AMENITIES-2: the ONE place Course.rangeBallsFree is written. Inside the caller's transaction: lock the Course row
+ * first (so two writers of the same course's buckets go one after the other), run the caller's write to a range
+ * bucket, then set the flag from the count of buckets on sale (one or more on sale → false; none → true). Every
+ * writer of a range bucket's `active` goes through here (the range-buckets route and lib/shop-catalog), and no
+ * settings route accepts the flag, so a bucket on sale is never listed at $0 at checkout.
+ */
+export async function withRangeFlag<T>(tx: Prisma.TransactionClient, courseId: string, write: () => Promise<T>): Promise<T> {
+  await tx.$queryRaw`SELECT id FROM "Course" WHERE id = ${courseId} FOR UPDATE`;
+  const out = await write();
+  const onSale = await tx.shopItem.count({ where: { courseId, rangeBalls: { not: null }, parentId: null, active: true } });
+  await tx.course.update({ where: { id: courseId }, data: { rangeBallsFree: onSale === 0 } });
+  return out;
 }
 
 /** Whether the course sells buckets with online bookings (and so which list the booking page gets). */

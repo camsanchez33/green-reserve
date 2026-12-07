@@ -13,7 +13,7 @@
 //   - FIX_PAGE: the page each Go live row's Fix opens (the mockup's checks(), 4th column).
 import { prisma } from './prisma';
 import { stripe } from './stripe';
-import { isBookableSchedule, isSavedCancelPolicy, setupFacts, type SetupFacts } from './course-golive';
+import { isBookableSchedule, isSavedCancelPolicy, nameAddressComplete, setupFacts, type SetupFacts } from './course-golive';
 import type { GoLiveRowKey, PageKey } from './setup-steps';
 import { isStripeFullyActive } from './stripe-return';
 import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevice } from './setup-counters';
@@ -21,7 +21,7 @@ import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevic
 /** Where a Go live row's Fix goes: a page of step 2, a counter-mode page, or the one-fact steps. */
 export type FixTarget = PageKey | 'agreements' | 'paid';
 export const FIX_PAGE: Record<GoLiveRowKey, FixTarget> = {
-  agreements: 'agreements', stripe: 'paid', rates: 'rates', cancel: 'cancel',
+  agreements: 'agreements', stripe: 'paid', basics: 'basics', rates: 'rates', cancel: 'cancel',
   counters: 'counters', devices: 'devices', logo: 'look', ownerApp: 'devices',
 };
 
@@ -46,8 +46,6 @@ export type PageCourse = {
 };
 export type PageSetup = { hasMemberships: boolean | null; runsEvents: boolean | null };
 
-const filled = (v: string | null | undefined) => typeof v === 'string' && v.trim() !== '';
-
 /**
  * Pure: why this page can't be marked done yet (the owner-facing reason), or null when it can.
  *   basics: name, address, city, state and zip are all set.
@@ -62,7 +60,7 @@ const filled = (v: string | null | undefined) => typeof v === 'string' && v.trim
 export function pageDataMissing(page: SetupPageNow, c: PageCourse, s: PageSetup): string | null {
   switch (page) {
     case 'basics':
-      return [c.name, c.address, c.city, c.state, c.zipCode].every(filled) ? null : 'Add the course’s name and full address first.';
+      return nameAddressComplete(c) ? null : 'Add the course’s name and full address first.';
     case 'rates':
       return c.schedules.some(isBookableSchedule) ? null : 'Add at least one bookable schedule with a price first.';
     case 'cancel':
