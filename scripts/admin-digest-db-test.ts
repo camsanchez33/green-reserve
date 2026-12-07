@@ -315,8 +315,8 @@ async function main() {
   const cn = readFileSync('src/app/api/operator/stripe/connect/route.ts', 'utf8');
   check('the owner starting Stripe’s form, and coming back from it, stamp the step', cb.includes('await stampStripeStep({ id: course.id });') && (cn.match(/await stampStripeStep\(\{ id: course\.id \}\);/g) ?? []).length === 2);
   check('the stamp is the only thing added to the Stripe webhook’s account case', /await stampStripeStep\(\{ stripeAccountId: account\.id, stripeAccountActive: !isActive \}\);\n\s+await prisma\.course\.updateMany\(\{ where: \{ stripeAccountId: account\.id \}, data: \{ stripeAccountActive: isActive \} \}\);/.test(readFileSync('src/app/api/stripe/webhook/route.ts', 'utf8')));
-  check('the column is one additive, nullable migration', /^ALTER TABLE "CourseSetup" ADD COLUMN "stripeStepAt" TIMESTAMP\(3\);$/m.test(readFileSync('prisma/migrations/20261207120000_setup_stripe_step/migration.sql', 'utf8'))
-    && readFileSync('prisma/migrations/20261207120000_setup_stripe_step/migration.sql', 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('--')).length === 1);
+  check('the column is one additive, nullable migration', /^ALTER TABLE "CourseSetup" ADD COLUMN "stripeStepAt" TIMESTAMP\(3\);$/m.test(readFileSync('prisma/migrations/20261207150000_setup_stripe_step/migration.sql', 'utf8'))
+    && readFileSync('prisma/migrations/20261207150000_setup_stripe_step/migration.sql', 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('--')).length === 1);
 
   // ---- Check-in calls: live courses only ----
   check('a check-in call with a course that is not live is not listed', !names(d.calls).includes('Offline Now') && names(d.calls).includes('Live Oaks'), names(d.calls));
