@@ -13,7 +13,7 @@ import { loadDocument, signableDocuments, type AgreementDocument, type LoadedDoc
 import { agreementStatus } from './agreement-gate';
 import { logAgreementAccepted } from './course-timeline';
 import { renderAgreementPdf } from './agreement-pdf';
-import { sendSignedAgreementsEmail } from './email';
+import { sendSignedAgreementsEmail, sendSignedAgreementPdfFollowupEmail } from './email';
 import { ADMIN_EMAIL } from '@/lib/contact';
 
 export type SignInput = {
@@ -111,17 +111,17 @@ export async function recordSigning(input: SignInput): Promise<SignResult> {
   return { ok: true, signed: rows, alreadyCurrent };
 }
 
-/** Render one acceptance's PDF and store it privately; returns the Blob URL. */
-async function renderAndStore(acceptanceId: string): Promise<string | null> {
-  const row = await prisma.agreementAcceptance.findUnique({ where: { id: acceptanceId }, include: { course: { select: { name: true, legalName: true } } } });
-  if (!row) return null;
+const pdfFilename = (title: string, version: string) => `${title.replace(/[^A-Za-z0-9]+/g, '-')}-v${version}.pdf`;
+
+/** Render one acceptance's PDF from its row. `permanent` = it will never render (missing version, or the file on disk is not the text that was signed). */
+async function renderRow(row: NonNullable<Awaited<ReturnType<typeof loadRow>>>): Promise<{ pdf: Buffer; doc: LoadedDocument } | { permanent: string }> {
   let doc: LoadedDocument;
-  try { doc = loadDocument(row.document as AgreementDocument, row.version); } catch { return null; }
+  try { doc = loadDocument(row.document as AgreementDocument, row.version); } catch { return { permanent: `no ${row.document} ${row.version} on disk` }; }
   if (doc.hash !== row.textHash && row.textHash) {
     // The file on disk is not the text that was signed — never render a
     // different text under a signature. Leave pdfUrl empty; the row stands.
-    console.error(`agreement pdf: hash mismatch for ${acceptanceId} (${row.document} ${row.version})`);
-    return null;
+    console.error(`agreement pdf: hash mismatch for ${row.id} (${row.document} ${row.version})`);
+    return { permanent: 'hash mismatch' };
   }
   const pdf = await renderAgreementPdf(doc, {
     courseName: row.course.name, legalName: row.course.legalName,
@@ -129,15 +129,31 @@ async function renderAndStore(acceptanceId: string): Promise<string | null> {
     acceptedAt: row.acceptedAt, ip: row.ip, acceptanceId: row.id,
     authorityAttested: row.authorityAttested, marketingOptOut: row.marketingOptOut, legacy: row.legacy,
   });
+  return { pdf, doc };
+}
+const loadRow = (id: string) => prisma.agreementAcceptance.findUnique({ where: { id }, include: { course: { select: { name: true, legalName: true, isTest: true } } } });
+
+/**
+ * Render one acceptance's PDF and store it privately; returns the Blob URL and the bytes. `followupOwed` (the hourly
+ * retry) records, in the same write as the URL, that the signed email said "will follow" and a follow-up is owed.
+ */
+async function renderAndStore(acceptanceId: string, opts: { followupOwed?: boolean } = {}): Promise<{ url: string; pdf: Buffer } | null> {
+  const row = await loadRow(acceptanceId);
+  if (!row) return null;
+  const rendered = await renderRow(row);
+  if ('permanent' in rendered) { await giveUp(row.id, rendered.permanent); return null; }
   // Private store only (lib/private-blob). Unset = leave pdfUrl empty; the
   // hourly cron retries PDFs once the store exists, and the signature stands.
   const token = privateBlobToken();
   if (!token) { console.error(`agreement pdf: private Blob store not configured, ${acceptanceId} pending`); return null; }
-  const blob = await put(`agreements/${row.courseId}/${row.document}-${row.version}-${row.id}.pdf`, pdf, {
-    access: 'private', contentType: 'application/pdf', addRandomSuffix: false, token,
+  const blob = await put(`agreements/${row.courseId}/${row.document}-${row.version}-${row.id}.pdf`, rendered.pdf, {
+    access: 'private', contentType: 'application/pdf', addRandomSuffix: false, allowOverwrite: true, token,
   });
-  await prisma.agreementAcceptance.update({ where: { id: row.id }, data: { pdfUrl: blob.url } });
-  return blob.url;
+  await prisma.agreementAcceptance.update({
+    where: { id: row.id },
+    data: { pdfUrl: blob.url, ...(opts.followupOwed && !row.pdfFollowupSentAt && !row.course.isTest ? { pdfFollowupDueAt: new Date() } : {}) },
+  });
+  return { url: blob.url, pdf: rendered.pdf };
 }
 
 /**
@@ -157,19 +173,9 @@ export async function deliverAgreementPdfs(courseId: string, acceptanceIds: stri
     try { title = loadDocument(row.document as AgreementDocument, row.version).title; } catch { /* keep id */ }
     summary.push({ title, version: row.version });
     try {
-      const url = await renderAndStore(id);
-      if (!url) { pending.push(title); continue; }
-      // Re-render for the attachment rather than round-tripping the blob.
-      const doc = loadDocument(row.document as AgreementDocument, row.version);
-      const full = await prisma.agreementAcceptance.findUnique({ where: { id }, include: { course: { select: { name: true, legalName: true } } } });
-      if (!full) continue;
-      const pdf = await renderAgreementPdf(doc, {
-        courseName: full.course.name, legalName: full.course.legalName,
-        signerName: full.signerName, signerTitle: full.signerTitle, signerEmail: full.signerEmail,
-        acceptedAt: full.acceptedAt, ip: full.ip, acceptanceId: full.id,
-        authorityAttested: full.authorityAttested, marketingOptOut: full.marketingOptOut, legacy: full.legacy,
-      });
-      attachments.push({ filename: `${title.replace(/[^A-Za-z0-9]+/g, '-')}-v${row.version}.pdf`, content: pdf });
+      const stored = await renderAndStore(id);
+      if (!stored) { pending.push(title); continue; }
+      attachments.push({ filename: pdfFilename(title, row.version), content: stored.pdf });
     } catch (e) {
       console.error(`agreement pdf: render/store failed for ${id}:`, e);
       pending.push(title);
@@ -191,16 +197,109 @@ export async function deliverAgreementPdfs(courseId: string, acceptanceIds: stri
   }
 }
 
-/** Hourly: acceptances still without a PDF (render failed, or Blob was down) get another go. */
-export async function retryMissingAgreementPdfs(limit = 10): Promise<{ tried: number; stored: number }> {
-  const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
-  const rows = await prisma.agreementAcceptance.findMany({
-    where: { pdfUrl: null, legacy: false, acceptedAt: { lt: twoMinutesAgo } },
-    select: { id: true }, orderBy: { acceptedAt: 'asc' }, take: limit,
+const STALE_CLAIM_MS = 15 * 60_000;
+const MAX_ATTEMPTS = 8;
+
+/** A permanent error (it will never render): stop retrying it, so it cannot hold a slot. The signature stands. */
+async function giveUp(id: string, why: string) {
+  console.error(`agreement pdf: giving up on ${id}: ${why}`);
+  await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfGaveUpAt: new Date() } });
+}
+
+/** A failed try: count it and back off (30 min doubling, capped at 6 h); after MAX_ATTEMPTS give up. */
+async function noteFailure(id: string) {
+  const r = await prisma.agreementAcceptance.update({ where: { id }, data: { pdfAttempts: { increment: 1 } }, select: { pdfAttempts: true } });
+  if (r.pdfAttempts >= MAX_ATTEMPTS) { await giveUp(id, `${r.pdfAttempts} failed attempts`); return; }
+  const wait = Math.min(6 * 3600_000, 30 * 60_000 * 2 ** (r.pdfAttempts - 1));
+  await prisma.agreementAcceptance.update({ where: { id }, data: { pdfNextAttemptAt: new Date(Date.now() + wait) } });
+}
+
+/**
+ * The follow-up for a document the signed email called "still being prepared": one email to the operator (copy to the
+ * admin inbox) with the PDF attached. The claim (claimedAt) stops two runs both sending and is reclaimable once it is
+ * older than 15 minutes, so a run killed mid-send cannot strand the row; the sent stamp is written only after the email
+ * was accepted. A failed send releases the claim and the row backs off. If the stamp write fails after Resend took the
+ * email (or the run dies between the two), the retry sends again with the same Resend idempotency key, which Resend
+ * dedupes for 24 hours, so the operator still gets one copy.
+ */
+async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
+  const now = new Date();
+  const claim = await prisma.agreementAcceptance.updateMany({
+    where: { id, pdfFollowupSentAt: null, pdfFollowupDueAt: { not: null }, OR: [{ pdfFollowupClaimedAt: null }, { pdfFollowupClaimedAt: { lt: new Date(now.getTime() - STALE_CLAIM_MS) } }] },
+    data: { pdfFollowupClaimedAt: now },
   });
-  let stored = 0;
-  for (const r of rows) {
-    try { if (await renderAndStore(r.id)) stored++; } catch (e) { console.error(`agreement pdf retry failed for ${r.id}:`, e); }
+  if (claim.count === 0) return false;
+  try {
+    const row = await loadRow(id);
+    if (!row) throw new Error('acceptance not found');
+    const course = await prisma.course.findUnique({ where: { id: row.courseId }, select: { operator: { select: { email: true } } } });
+    const to = course?.operator?.email;
+    if (!to) throw new Error('course has no operator email');
+    let attachment = pdf;
+    if (!attachment) {
+      const rendered = await renderRow(row);
+      if ('permanent' in rendered) { await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfFollowupClaimedAt: null } }); await giveUp(id, rendered.permanent); return false; }
+      attachment = rendered.pdf;
+    }
+    let title: string = row.document;
+    try { title = loadDocument(row.document as AgreementDocument, row.version).title; } catch { /* keep id */ }
+    await sendSignedAgreementPdfFollowupEmail({
+      acceptanceId: id, operatorEmail: to, courseName: row.course.name, legalName: row.course.legalName,
+      signerName: row.signerName, acceptedAt: row.acceptedAt, title, version: row.version,
+      attachment: { filename: pdfFilename(title, row.version), content: attachment },
+    });
+    await prisma.agreementAcceptance.update({ where: { id }, data: { pdfFollowupSentAt: new Date() } });
+    return true;
+  } catch (e) {
+    console.error(`agreement pdf: follow-up email failed for ${id}:`, e);
+    await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfFollowupClaimedAt: null } });
+    await noteFailure(id);
+    return false;
   }
-  return { tried: rows.length, stored };
+}
+
+/**
+ * Hourly: acceptances still without a PDF (render failed, or Blob was down) get another go, and each one that was
+ * pending when the signed email went out gets its PDF follow-up once stored (also a follow-up that is owed but unsent:
+ * the PDF stored, the email failed or the run died). Signed before the fix: pdfUrl is null, so they are picked up here
+ * like any other pending row. One bad row cannot hold the queue: rows that failed are backed off, permanent errors
+ * (hash mismatch, missing version) and rows past MAX_ATTEMPTS are given up, fresh rows come first, and test courses
+ * get their PDF stored but never a follow-up.
+ */
+export async function retryMissingAgreementPdfs(limit = 10): Promise<{ tried: number; stored: number; followups: number }> {
+  if (!privateBlobToken()) { console.error('agreement pdf: private Blob store not configured, retry skipped'); return { tried: 0, stored: 0, followups: 0 }; }
+  const now = new Date();
+  const twoMinutesAgo = new Date(now.getTime() - 2 * 60_000);
+  const rows = await prisma.agreementAcceptance.findMany({
+    where: {
+      legacy: false, pdfGaveUpAt: null,
+      AND: [
+        { OR: [{ pdfNextAttemptAt: null }, { pdfNextAttemptAt: { lte: now } }] },
+        { OR: [
+          { pdfUrl: null, acceptedAt: { lt: twoMinutesAgo } },
+          { pdfFollowupDueAt: { not: null }, pdfFollowupSentAt: null, course: { isTest: false },
+            OR: [{ pdfFollowupClaimedAt: null }, { pdfFollowupClaimedAt: { lt: new Date(now.getTime() - STALE_CLAIM_MS) } }] },
+        ] },
+      ],
+    },
+    select: { id: true, pdfUrl: true }, orderBy: [{ pdfAttempts: 'asc' }, { acceptedAt: 'asc' }], take: limit,
+  });
+  let stored = 0, followups = 0;
+  for (const r of rows) {
+    try {
+      let pdf: Buffer | undefined;
+      if (!r.pdfUrl) {
+        const done = await renderAndStore(r.id, { followupOwed: true });
+        if (!done) { await noteFailureUnlessGivenUp(r.id); continue; }
+        stored++; pdf = done.pdf;
+      }
+      if (await sendPdfFollowup(r.id, pdf)) followups++;
+    } catch (e) { console.error(`agreement pdf retry failed for ${r.id}:`, e); await noteFailure(r.id).catch(() => {}); }
+  }
+  return { tried: rows.length, stored, followups };
+}
+
+async function noteFailureUnlessGivenUp(id: string) {
+  const r = await prisma.agreementAcceptance.findUnique({ where: { id }, select: { pdfGaveUpAt: true } });
+  if (r && !r.pdfGaveUpAt) await noteFailure(id);
 }

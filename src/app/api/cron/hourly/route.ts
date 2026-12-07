@@ -225,7 +225,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   const noShowHeadsUps = await sendNoShowHeadsUps(now);
 
   // ─── 4: Agreement PDFs that never made it to storage ─────────────────────────
-  let agreementPdfs = { tried: 0, stored: 0 };
+  let agreementPdfs = { tried: 0, stored: 0, followups: 0 };
   try { agreementPdfs = await retryMissingAgreementPdfs(); } catch (err) { console.error('Agreement PDF retry failed:', err); }
 
   // ─── 5: Day-0 notice of an agreement bump (AG-3) — idempotent via noticeSentAt ───
