@@ -76,7 +76,7 @@ export function slugForRename(c: { slug: string; firstWentLiveAt: Date | null; a
 
 
 /** The sentence the owner confirms when sales tax is on and the address's state or ZIP changes. */
-export const TAX_ADDRESS_NOTICE = 'Sales tax at your register will use the new address.';
+export const TAX_ADDRESS_NOTICE = 'Sales tax at your register will use the new address. If it’s in a state you haven’t registered in, set that up under Payments → Sales tax.';
 /** What the client sends back as `confirmTaxAddress` to confirm: the very state and ZIP being saved, so a confirm
  *  for one address never passes a different one. */
 export const taxAddressKey = (state: unknown, zipCode: unknown) => `${String(state ?? '').trim().toUpperCase()} ${String(zipCode ?? '').trim()}`;

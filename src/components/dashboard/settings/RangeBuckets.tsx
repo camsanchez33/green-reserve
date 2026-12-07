@@ -52,7 +52,7 @@ function Row({ b, onSaved }: { b: Bucket; onSaved: (b: Bucket) => void }) {
 }
 
 /** The list and its add row, under "Range buckets you sell". `onChange` hears the list after it loads and after
- *  every save (the Amenities form keeps Course.rangeBallsFree in step: a range with a bucket on sale sells its balls). */
+ *  every save. Course.rangeBallsFree follows the list on the server, in each bucket's own write. */
 export function RangeBuckets({ onChange }: { onChange?: (buckets: Bucket[]) => void } = {}) {
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');

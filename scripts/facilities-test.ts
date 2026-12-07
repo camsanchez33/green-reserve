@@ -93,7 +93,8 @@ const info = readFileSync('src/app/courses/[slug]/info/page.tsx', 'utf8');
 const booking = readFileSync('src/app/courses/[slug]/CourseBookingClient.tsx', 'utf8');
 check('one form for setup and Settings: CourseArea\'s AmenitiesPopup, built from lib/facilities', area.includes('function AmenitiesPopup(') && area.includes('amenitiesFrom(ctx.form') && area.includes('amenityPatch(a)'));
 check('no free-text list left in the form, one optional line', !area.includes('One per line, e.g.') && area.includes('Anything else (optional)'));
-check('the range buckets sit under Driving range in the form', area.includes("{a.range !== 'none' && <div className=\"pb-2\"><RangeBuckets onChange={onBuckets} /></div>}"));
+check('the range buckets sit under Driving range in the form', area.includes("{a.range !== 'none' && <div className=\"pb-2\"><RangeBuckets /></div>}"));
+check('the form never sends rangeBallsFree (the server sets it from the bucket list)', !/rangeBallsFree\s*:/.test(area) && !('rangeBallsFree' in amenityPatch(amenitiesFrom({}))));
 check('booking page lists facilities in groups, no tinted pills', info.includes('>Facilities</h2>') && info.includes('facilityGroups.map(g =>') && !booking.includes('backgroundColor: `${accent}10`, color: accent'));
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }

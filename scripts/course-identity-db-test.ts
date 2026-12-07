@@ -42,6 +42,9 @@ import { PATCH as opPATCH } from '../src/app/api/operator/settings/route';
 import { PATCH as adminPATCH } from '../src/app/api/admin/course-settings/route';
 import { POST as setupPOST } from '../src/app/api/operator/setup/route';
 import { POST as bucketPOST, PATCH as bucketPATCH } from '../src/app/api/operator/range-buckets/route';
+import { PATCH as itemPATCH, DELETE as itemDELETE } from '../src/app/api/operator/shop-items/route';
+import { GET as checkoutOptionsGET } from '../src/app/api/operator/checkout-options/route';
+import { setTaxOn } from '../src/lib/sales-tax';
 import { checkAddressChange, slugForRename, taxAddressKey, TAX_ADDRESS_NOTICE } from '../src/lib/course-identity';
 
 const TAG = 'courseident';
@@ -179,7 +182,7 @@ async function clean() {
   ok('owner: with sales tax off, a new ZIP on a live course saves with no confirm', (await opPatch({ zipCode: '07431' })).status === 200 && (await rowOf(course.id)).zipCode === '07431');
   await prisma.course.update({ where: { id: course.id }, data: { shopTaxOn: true } });
   const noFlag = await opPatch({ zipCode: '07401' });
-  ok('sales tax on, new ZIP, no confirm → 409 with the sentence, nothing saved', noFlag.status === 409 && noFlag.body.error === 'Sales tax at your register will use the new address.' && noFlag.body.error === TAX_ADDRESS_NOTICE && noFlag.body.confirm === 'taxAddress' && (await rowOf(course.id)).zipCode === '07431', noFlag.body);
+  ok('sales tax on, new ZIP, no confirm → 409 with the sentence, nothing saved', noFlag.status === 409 && noFlag.body.error === 'Sales tax at your register will use the new address. If it’s in a state you haven’t registered in, set that up under Payments → Sales tax.' && noFlag.body.error === TAX_ADDRESS_NOTICE && noFlag.body.confirm === 'taxAddress' && (await rowOf(course.id)).zipCode === '07431', noFlag.body);
   ok('…a confirm for a different address doesn’t pass (409)', (await opPatch({ zipCode: '07401', confirmTaxAddress: taxAddressKey('NJ', '07431') })).status === 409 && (await opPatch({ zipCode: '07401', confirmTaxAddress: true })).status === 409);
   const yes = await opPatch({ zipCode: '07401', confirmTaxAddress: taxAddressKey('NJ', '07401') });
   ok('…confirmed for that very address → saved, and recorded', yes.status === 200 && (await rowOf(course.id)).zipCode === '07401' && (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'zipCode', after: '07401' } })) === 1, yes.body);
@@ -206,6 +209,35 @@ async function clean() {
   ok('stopping the only bucket → none on sale → true', stop.status === 200 && (await rowOf(course.id)).rangeBallsFree === true);
   const again = (await bucketPATCH(req('http://localhost/api/operator/range-buckets', 'PATCH', { id: bucket.id, active: true })))!;
   ok('selling it again → false, in that request', again.status === 200 && (await rowOf(course.id)).rangeBallsFree === false);
+
+  // ---------- 8 (catalog path). every writer of a bucket's `active` moves the flag; no client value sets it ----------
+  await prisma.course.update({ where: { id: course.id }, data: { hasDrivingRange: true } });
+  const listed = async () => { const r = (await checkoutOptionsGET())!; return ((await r.json()).range ?? []) as { id: string; priceCents: number }[]; };
+  const item = (b: unknown) => itemPATCH(req('http://localhost/api/operator/shop-items', 'PATCH', b));
+  ok('check-in lists the bucket at its list price', JSON.stringify((await listed()).map(b => b.priceCents)) === '[500]', await listed());
+  await bucketPATCH(req('http://localhost/api/operator/range-buckets', 'PATCH', { id: bucket.id, active: false }));
+  ok('hidden in Amenities: not listed, flag true', (await listed()).length === 0 && (await rowOf(course.id)).rangeBallsFree === true);
+  const shown = (await item({ id: bucket.id, active: true }))!;
+  ok('shown again from the pro-shop catalog (PATCH /api/operator/shop-items): the flag follows in that write', shown.status === 200 && (await rowOf(course.id)).rangeBallsFree === false, shown.status);
+  ok('…and check-in prices it at the list price, never $0', JSON.stringify((await listed()).map(b => b.priceCents)) === '[500]', await listed());
+  await item({ id: bucket.id, active: false });
+  ok('hidden from the catalog → flag true', (await rowOf(course.id)).rangeBallsFree === true);
+  const full = (await item({ id: bucket.id, name: 'Small', category: 'Range', priceCents: 600, active: true }))!;
+  ok('a full catalog edit that shows it again → flag false, listed at the new price', full.status === 200 && (await rowOf(course.id)).rangeBallsFree === false && JSON.stringify((await listed()).map(b => b.priceCents)) === '[600]', { status: full.status, listed: await listed() });
+  const del = (await itemDELETE(req('http://localhost/api/operator/shop-items', 'DELETE', { id: bucket.id })))!;
+  ok('deleting a bucket from the catalog hides it → flag true', del.status === 200 && (await del.json()).hidden === true && (await rowOf(course.id)).rangeBallsFree === true);
+  await item({ id: bucket.id, active: true });
+  const sent = await opPatch({ rangeBallsFree: true, phone: '201-555-0180' });
+  ok('the settings route ignores rangeBallsFree from a client (the rest of the save goes through)', sent.status === 200 && (await rowOf(course.id)).rangeBallsFree === false && (await rowOf(course.id)).phone === '201-555-0180', sent.body);
+  ok('…a listed bucket still rings up at its price', JSON.stringify((await listed()).map(b => b.priceCents)) === '[600]');
+  jar = { admin_session: await signAdminToken({ adminId: mgr.id, email: mgr.email, name: mgr.name, role: 'manager', mfa: true, sv: 0 } as never) };
+  ok('admin’s settings route ignores it too', (await adPatch({ courseId: course.id, rangeBallsFree: true, phone: '201-555-0181' })).status === 200 && (await rowOf(course.id)).rangeBallsFree === false);
+
+  // ---------- 6 (switch). sales tax can't be turned on with part of the address missing ----------
+  await prisma.course.update({ where: { id: other.id }, data: { shopTaxOn: false, address: '', city: 'Mahwah', state: 'NJ', zipCode: '07430' } });
+  const on = await setTaxOn(other.id, true);
+  ok('setTaxOn(true) with no street → refused in plain words, still off', !on.ok && /address is incomplete/.test(on.error) && (await rowOf(other.id)).shopTaxOn === false, on);
+  ok('setTaxOn(false) is never refused', (await setTaxOn(other.id, false)).ok);
 
   await clean();
   await prisma.$disconnect();

@@ -4,7 +4,7 @@
 // COURSE-IDENTITY (Cam 2026-12-07): the owner edits the name, full address, time zone and phone right here (in
 // Settings and setup's Course basics); there is no "ask GreenReserve" step. AMENITIES-2 (same day): Amenities is a
 // short structured form (lib/facilities), with the range buckets under Driving range.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { downscaleImage } from '@/lib/image-resize';
 import { US_TIMEZONES } from '@/lib/course-time';
@@ -14,7 +14,7 @@ import { askBirdie, useBirdieReady } from '@/lib/birdie/ask';
 import { toast } from '@/components/dashboard/Toast';
 import { ImageUpload } from '@/components/dashboard/ImageUpload';
 import CourseLayoutTab from '@/components/dashboard/CourseLayoutTab';
-import { RangeBuckets, type RangeBucket } from './RangeBuckets';
+import { RangeBuckets } from './RangeBuckets';
 import { BookingLookRow, BookingLookPopup } from './BookingLookSetting';
 import { BookingPagePreview } from './BookingPagePreview';
 import { BookingPageSetup, PAGE_HELP, type LookPop } from './BookingPageSetup';
@@ -28,8 +28,8 @@ const s = (v: unknown) => (v == null ? '' : String(v));
 const DEFAULT_COLOUR = '#173B2A';
 /** The course's amenities in golfers' words, flat (the row's summary and the description assistant's facts). */
 export const facilityPreview = (f: Course) => amenityGroups(f as FacilityFields, (f.gettingAround as GettingAround) ?? null).flatMap(g => g.items);
-/** The fields the Amenities form saves (lib/facilities amenityPatch) plus the range-balls flag it keeps in step. */
-export const FACILITY_FIELDS = Object.keys(amenityPatch(amenitiesFrom({}))).concat('rangeBallsFree');
+/** The fields the Amenities form saves (lib/facilities amenityPatch). */
+export const FACILITY_FIELDS = Object.keys(amenityPatch(amenitiesFrom({})));
 
 type Pop = '' | 'name' | 'address' | 'tz' | 'phone' | 'look' | 'logo' | 'colour' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
 
@@ -66,7 +66,7 @@ function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
       </div>
       {taxMoves && (
         <label className="flex items-start gap-2.5 text-[13px] text-ink">
-          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-[3px]" />
+          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-[3px] accent-pine" />
           <span>{TAX_ADDRESS_NOTICE}</span>
         </label>
       )}
@@ -178,25 +178,15 @@ function SelectPopup({ ctx, field, title, hint, options, onClose }: { ctx: Ctx; 
 
 /** AMENITIES-2: what a golfer deciding where to play needs, grouped, each a yes/no or a short pick, in one column of
  *  rows. Walking and riding carts are shown from Schedule, not asked. With a range, the bucket list sits right under it
- *  ("Range buckets you sell"); a range with a bucket on sale sells its balls, so Course.rangeBallsFree follows the
- *  list (the same fact the old "Do you sell range balls?" Yes/No set). */
+ *  ("Range buckets you sell"); a range with a bucket on sale sells its balls: the server sets
+ *  Course.rangeBallsFree from the list in the bucket's own write (lib/range-buckets withRangeFlag); this form never
+ *  sends it. */
 function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   const [a, setA] = useState<Amenities>(() => amenitiesFrom(ctx.form as FacilityFields));
   // An older course's lines read together can be longer than a new line may be: it keeps every word it had.
   const [otherMax] = useState(() => Math.max(OTHER_MAX, a.other.length));
-  const [buckets, setBuckets] = useState<RangeBucket[] | null>(null);
-  const firstList = useRef(true);
   const around = (ctx.form.gettingAround as GettingAround) ?? null;
   const set = <K extends keyof Amenities>(k: K, v: Amenities[K]) => setA(x => ({ ...x, [k]: v }));
-  const ballsFree = (list: RangeBucket[]) => !list.some(b => b.active);
-  // A bucket added or stopped saves itself; the range-balls flag follows straight away (not only on Save), so a
-  // bucket on sale is never rung up at $0 at checkout because the popup was closed with Cancel.
-  async function onBuckets(list: RangeBucket[]) {
-    setBuckets(list);
-    if (firstList.current) { firstList.current = false; return; }
-    const free = ballsFree(list);
-    if (free !== (ctx.form.rangeBallsFree !== false)) await ctx.save({ rangeBallsFree: free });
-  }
   const ranges = RANGE_CHOICES.concat(a.range === 'toptracer' ? [{ key: 'toptracer', label: 'Toptracer bays' }] : a.range === 'yes' ? [{ key: 'yes', label: 'Yes, surface not set' }] : []);
   const line = (id: string, label: string, control: ReactNode, note?: string) => (
     <div className="flex items-center justify-between gap-4 min-h-[44px] py-1">
@@ -208,7 +198,7 @@ function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   const yesNo = (k: YesNoKey, label: string) => line(`am-${k}`, label, <SetupSwitch on={a[k]} onChange={v => set(k, v)} labelledBy={`am-${k}`} />);
   return (
     <EditPopup title="Amenities" size="lg" hint="Listed on your booking page so golfers know what to expect."
-      onClose={onClose} onSave={() => ctx.save({ ...amenityPatch(a), ...(a.range !== 'none' && buckets ? { rangeBallsFree: ballsFree(buckets) } : {}) })}>
+      onClose={onClose} onSave={() => ctx.save(amenityPatch(a))}>
       <div className="flex flex-col gap-4">
         {AMENITY_GROUPS.map(g => (
           <fieldset key={g.title} className="flex flex-col">
@@ -224,7 +214,7 @@ function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
                       {ranges.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
                     </select>
                   ))}
-                  {a.range !== 'none' && <div className="pb-2"><RangeBuckets onChange={onBuckets} /></div>}
+                  {a.range !== 'none' && <div className="pb-2"><RangeBuckets /></div>}
                 </div>
               : <div key={it.key}>{yesNo(it.key as YesNoKey, it.label)}</div>)}
           </fieldset>

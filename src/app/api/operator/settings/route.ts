@@ -96,7 +96,8 @@ export async function PATCH(req: NextRequest) {
     // SP-B: the cancellation & card policy (money: noShowFee goes through courseMoneyFromWire below).
     'lateFeeBasis','lateFeeTiming','noShowFeeBasis','autoNoShowMinutes','onlineBlockNoShows','onlineBlockLateCancels','onlineBlockMonths',
     'dresscode','minPlayers','maxPlayers',
-    'hasDrivingRange','drivingRangeType','rangeBallsFree','hasPuttingGreen','hasShortGameArea',
+    // rangeBallsFree is not here: it only follows the bucket list (lib/range-buckets withRangeFlag), never a client.
+    'hasDrivingRange','drivingRangeType','hasPuttingGreen','hasShortGameArea',
     // RANGE-1 (Cam 2026-11-18): "Sell range balls with tee times" — golfers pay for them, so the owner's call (below).
     'sellRangeOnline',
     'hasProShop','proShopPhone',

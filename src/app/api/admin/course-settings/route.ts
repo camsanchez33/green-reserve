@@ -51,7 +51,8 @@ export async function PATCH(req: NextRequest) {
     'walkingAllowed','walkingNote','cartRequired',
     'cancellationHours','rainCheckPolicy','publicAdvanceDays',
     'dresscode','minPlayers','maxPlayers',
-    'hasDrivingRange','drivingRangeType','rangeBallsFree','hasPuttingGreen','hasShortGameArea',
+    // rangeBallsFree is not here: it only follows the bucket list (lib/range-buckets withRangeFlag), never a client.
+    'hasDrivingRange','drivingRangeType','hasPuttingGreen','hasShortGameArea',
     'hasProShop','proShopPhone','restaurantType','hasCartGirl','hasLessons','hasClubRental',
     'hasPushCartRental','hasBagStorage','hasLockerRoom','hasGpsCarts',
     'hasRestaurant','hasBar','hasSnackBar',
