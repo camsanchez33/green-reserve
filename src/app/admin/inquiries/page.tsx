@@ -31,6 +31,7 @@ import { setupV2Probe, loadSetupList, type SetupListRow, type SetupProbe } from 
 import { pipelineRows, missingParts, type Outreach, type OldRow, type PipelineInput } from './pipeline';
 import { CreateCourseDialog } from '../onboarding/SetupDialogs';
 import { STAGES, EMPTY, NO_CALLS, PARTIAL, NOTHING, type Stage } from './pipeline-terms';
+import { ReadersToOrder } from '@/components/admin/ReadersToOrder';
 
 type Who = { name: string; role: string; email: string; phone: string; decides: boolean };
 export type CallRow = {
@@ -155,6 +156,9 @@ function PipelineInner() {
               )}
             </section>
           )}
+
+          {/* READER-1: card readers courses have paid for and we still owe them (nothing while READER_SALES_ON is off). */}
+          <ReadersToOrder className={`${g.glass} ${iq.sec}`} />
 
           {o && !o.ok && <LoadError error={o.error} status={o.status} retry={load} busy={busy} />}
           {(missing.talking || missing.setup) && (

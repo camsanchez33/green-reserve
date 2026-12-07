@@ -115,6 +115,8 @@ export function waitingOn(p: SetupProgress, owner: string | null | undefined): s
   if (!p.next) return null;
   const cur = p.steps.find(x => x.n === p.next!.n);
   if (cur?.key === 'paid' && cur.state === 'waiting') return 'Stripe';
+  // READER-1: the owner has paid for the card reader and it has not shipped yet.
+  if (cur?.key === 'devices' && cur.state === 'waiting') return 'the card reader';
   return firstName(owner) || 'the owner';
 }
 

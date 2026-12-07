@@ -132,7 +132,7 @@ check('daySeries: per-day sums placed by day', JSON.stringify(daySeries([{ day: 
 // Source guards: the route reads GreenReserve's money from the ledger, real courses only.
 const route = readFileSync('src/app/api/admin/revenue/route.ts', 'utf8');
 const fees = readFileSync('src/lib/platform-fees.ts', 'utf8');
-check('route: ledger rows are GreenReserve\'s part on real courses (the one definition, lib/platform-fees)', /const OURS = \{ platformFeeCents: \{ gt: 0 \}, course: \{ isTest: false \} \}/.test(fees) && /import \{ OURS, platformFeesPerDay \} from '@\/lib\/platform-fees'/.test(route));
+check('route: ledger rows are GreenReserve\'s part on real courses (the one definition, lib/platform-fees)', /const OURS = \{ platformFeeCents: \{ gt: 0 \}, what: \{ not: HARDWARE \}, course: \{ isTest: false \} \}/.test(fees) && /import \{ OURS, platformFeesPerDay \} from '@\/lib\/platform-fees'/.test(route));
 check('route: payouts and payout problems only on the owner branch', route.indexOf('coursePayoutProblems') > route.indexOf('if (!isOwner) return NextResponse.json(base);'));
 check('route: the problemsCount badge mode is retired', !route.includes('problemsCount'));
 check('route: the older periods keep their UTC days in period.from/to (the old page\'s exports read them)', /shownFrom = dayStr\(w\.current\.start\); shownTo = dayStr\(w\.current\.end\)/.test(route));

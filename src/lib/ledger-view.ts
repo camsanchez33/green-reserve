@@ -17,6 +17,7 @@ import { addDaysStr, todayIn } from './course-time';
 // The labels live in a pure file so the browser can import them without this file's
 // database and Stripe imports (security audit 2026-11-24).
 import { moveLabel, methodLabel } from './ledger-labels';
+import { HARDWARE } from './money-ledger';
 export { moveLabel, methodLabel };
 
 /** A season fits (the date picker's "This season" preset). */
@@ -54,7 +55,8 @@ export class TooManyRows extends Error {}
 
 async function movesIn(courseId: string, from: Date, to: Date): Promise<Row[]> {
   const rows = await prisma.moneyMove.findMany({
-    where: { courseId, at: { gte: from, lt: to } }, orderBy: { at: 'asc' }, take: LEDGER_MAX_ROWS + 1,
+    // READER-1: a card reader the course bought from GreenReserve is the course's own purchase, not money it took.
+    where: { courseId, what: { not: HARDWARE }, at: { gte: from, lt: to } }, orderBy: { at: 'asc' }, take: LEDGER_MAX_ROWS + 1,
     select: { id: true, at: true, what: true, direction: true, method: true, account: true, amountCents: true, platformFeeCents: true, stripeId: true, bookingId: true, saleId: true, membershipId: true, eventPaymentId: true, actor: true, note: true },
   });
   if (rows.length > LEDGER_MAX_ROWS) throw new TooManyRows();

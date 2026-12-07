@@ -12,6 +12,11 @@
 // course before v2) is gated exactly as before.
 //
 // What goLive() does after the gate: sets the course live (active, liveStatus 'live') and the two first-go-live
+// READER-1 (Cam 2026-12-07): while READER_REQUIRED is on (lib/reader-switch), a v2 course that is not a test course
+// must also have a card reader set up: the Blocking row "Card reader set up" (lib/setup-steps), read from
+// Course.readerOnlineAt. The gate first asks Stripe for the course's readers (refreshReaderOnline), so the row is
+// what Stripe says now, or, if Stripe can't be reached, the last time it said one was online.
+//
 // hooks every path already had (CS-1's first check-in call 14 days out, MP-5e's firstWentLiveAt), each only when
 // unset, and it clears CourseSetup.readyAt (the owner's request is answered). An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
 // so neither admin path changes behaviour.
@@ -25,6 +30,8 @@ import { ownerPhoneInstalled, readDevices } from './setup-counters';
 import { policyFrom, describePolicy, isLateFeeTiming, isFeeBasis } from './cancel-policy';
 import { CANCELLATION_HOURS_MAX } from './settings-validation';
 import { sendCourseReadyToGoLiveAlert } from './email';
+import { readerSwitch } from './reader-switch';
+import { readerGate, refreshReaderOnline } from './reader-orders';
 
 export const GO_LIVE_STRIPE_ERROR = 'Stripe must be connected before this course can go live — no exceptions.';
 export const GO_LIVE_AGREEMENT_ERROR = 'The operator must accept the Operator Agreement before this course can go live — no exceptions.';
@@ -99,6 +106,8 @@ export async function setupFacts(courseId: string, known?: { agreementsSigned: b
 export const SETUP_FACTS_SELECT = {
   active: true, operatorId: true, logoUrl: true,
   name: true, address: true, city: true, state: true, zipCode: true,
+  // READER-1: the reader facts Go live's row reads (lib/reader-orders readerGate).
+  isTest: true, readerOnlineAt: true, readerOrders: { where: { openKey: { not: null } }, select: { status: true } },
   cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
   noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
   setup: true,
@@ -124,6 +133,8 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
     // "Your own phone has the app": a phone on Set up your devices that the owner's own login marked installed
     // (SETUP-COUNTERS-FORMS, Cam 2026-12-07). A Can wait row, so it never gates going live.
     ownerAppInstalled: ownerPhoneInstalled(readDevices(s.devicesList)),
+    // READER-1: undefined (no row, no gate) unless READER_REQUIRED is on and this is not a test course.
+    reader: readerGate(course),
   });
 }
 
@@ -154,6 +165,8 @@ async function goLiveGate(courseId: string, requireSetup: boolean): Promise<GoLi
 
   const hasSetup = (await prisma.courseSetup.count({ where: { courseId } })) > 0;
   if (hasSetup || requireSetup) {
+    // READER-1: ask Stripe now, so "Card reader set up" is read from a fresh Course.readerOnlineAt below.
+    if (readerSwitch.required()) await refreshReaderOnline(courseId);
     const facts = await setupFacts(courseId, { agreementsSigned: agreementOk, stripeActive: !!stripeCheck?.ok });
     if (!facts?.progress) return { ok: false, status: 404, error: 'Not found', missing: 'setup' };
     const blocking = blockingRows(facts.progress);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { HARDWARE } from '@/lib/money-ledger';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireOwner, ownerGateError } from '@/lib/admin-session';
 import { prorateExpenseCents, isExpenseCategory, type ExpenseCategory } from '@/lib/expenses';
@@ -39,13 +40,13 @@ export async function GET(req: NextRequest) {
              CASE WHEN m."what" = 'booking_fee' AND (b."noShowAt" IS NOT NULL OR b."status" = 'cancelled') THEN 'booking_fee_no_show_late' ELSE m."what" END AS what,
              SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId" LEFT JOIN "Booking" b ON b."id" = m."bookingId"
-      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')
+      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> ${HARDWARE} AND m."at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY 1, 2`,
     prisma.$queryRaw<CourseMonthRow[]>`
       SELECT to_char((m."at" AT TIME ZONE 'UTC') AT TIME ZONE ${PLATFORM_TZ}, 'YYYY-MM') AS month, m."courseId",
              SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."at" >= (${p.current.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')
+      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> ${HARDWARE} AND m."at" >= (${p.current.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY 1, 2`,
     prisma.$queryRaw<BookingMonthRow[]>`
       SELECT to_char((b."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${PLATFORM_TZ}, 'YYYY-MM') AS month, b."courseId", COUNT(*)::bigint AS n
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
     prisma.$queryRaw<{ cents: bigint | null }[]>`
       SELECT SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."at" >= (${p.prior.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${p.prior.end}::timestamptz AT TIME ZONE 'UTC')`,
+      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> ${HARDWARE} AND m."at" >= (${p.prior.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${p.prior.end}::timestamptz AT TIME ZONE 'UTC')`,
     // A part split off a group is not another booking made (analytics.ts's and Golf Courses' rule), as above.
     prisma.booking.count({ where: { status: { in: ['confirmed', 'completed'] }, splitFromId: null, createdAt: { gte: p.prior.start, lt: p.prior.end }, ...ON_REAL_COURSE } }),
   ]);

@@ -5,8 +5,9 @@
 // (FIX_PAGE in lib/setup-owner, the stripe return's ?step=paid), so a Fix link or Stripe's return lands on its page.
 import { SETUP_V2_STEPS, type GoLiveLine, type PageKey, type StepKey } from '@/lib/setup-steps';
 import type { CountersAnswers, SetupDevice } from '@/lib/setup-counters';
+import type { ReaderStepView } from '@/lib/reader-catalog';
 
-export type FramePageId = PageKey | 'agreements' | 'paid' | 'live';
+export type FramePageId = PageKey | 'agreements' | 'paid' | 'live' | 'reader';
 export type FramePage = { id: FramePageId; label: string; step: StepKey; stepIndex: number };
 
 const ONE_FACT: Partial<Record<StepKey, FramePageId>> = { agreements: 'agreements', paid: 'paid', live: 'live' };
@@ -17,6 +18,21 @@ export const FRAME_PAGES: readonly FramePage[] = SETUP_V2_STEPS.flatMap((s, i) =
     ? s.pages.map(p => ({ id: p.key as FramePageId, label: p.label, step: s.key, stepIndex: i }))
     : [{ id: ONE_FACT[s.key] as FramePageId, label: s.label, step: s.key, stepIndex: i }]);
 
+/**
+ * READER-1 (Cam 2026-12-07): "Your card reader", the last page of Set up your devices and so the last page before
+ * Go live. It is not one of the step list's pages: it exists only while the server says so (the setup API's
+ * `reader` is not null, READER_SALES_ON), so the frame asks for its pages with framePages(). Why a page inside
+ * step 6 and not an eighth step: the reader is a device, the approved seven steps and "x of 7" stay as they are
+ * everywhere they are shown (the rail, admin's tracker, the reminder emails), and it still comes right before Go live.
+ */
+export const READER_PAGE: FramePage = (() => {
+  const at = FRAME_PAGES.findIndex(p => p.id === 'devices');
+  return { id: 'reader' as const, label: 'Your card reader', step: FRAME_PAGES[at].step, stepIndex: FRAME_PAGES[at].stepIndex };
+})();
+const PAGES_WITH_READER: readonly FramePage[] = FRAME_PAGES.flatMap(p => (p.id === 'devices' ? [p, READER_PAGE] : [p]));
+/** The frame's pages for this course: with "Your card reader" when the setup API returned one. */
+export const framePages = (withReader: boolean): readonly FramePage[] => (withReader ? PAGES_WITH_READER : FRAME_PAGES);
+
 /** The rail's seven step names, from the one list. */
 export const STEP_LABELS: readonly string[] = SETUP_V2_STEPS.map(s => s.label);
 
@@ -25,11 +41,12 @@ export const COURSE_PAGES = ['basics', 'rates', 'cancel', 'look', 'extras'] as c
 export type CoursePageId = typeof COURSE_PAGES[number];
 export const isCoursePage = (id: string): id is CoursePageId => (COURSE_PAGES as readonly string[]).includes(id);
 
-export const isFramePage = (v: unknown): v is FramePageId => typeof v === 'string' && FRAME_PAGES.some(p => p.id === v);
-export const pageOf = (id: FramePageId): FramePage => FRAME_PAGES.find(p => p.id === id)!;
-export const pageIndex = (id: FramePageId) => FRAME_PAGES.findIndex(p => p.id === id);
-export const nextPage = (id: FramePageId): FramePageId | null => FRAME_PAGES[pageIndex(id) + 1]?.id ?? null;
-export const prevPage = (id: FramePageId): FramePageId | null => FRAME_PAGES[pageIndex(id) - 1]?.id ?? null;
+type Pages = readonly FramePage[];
+export const isFramePage = (v: unknown, pages: Pages = FRAME_PAGES): v is FramePageId => typeof v === 'string' && pages.some(p => p.id === v);
+export const pageOf = (id: FramePageId): FramePage => PAGES_WITH_READER.find(p => p.id === id)!;
+export const pageIndex = (id: FramePageId, pages: Pages = FRAME_PAGES) => pages.findIndex(p => p.id === id);
+export const nextPage = (id: FramePageId, pages: Pages = FRAME_PAGES): FramePageId | null => pages[pageIndex(id, pages) + 1]?.id ?? null;
+export const prevPage = (id: FramePageId, pages: Pages = FRAME_PAGES): FramePageId | null => pages[pageIndex(id, pages) - 1]?.id ?? null;
 
 /** What the frame reads from GET /api/operator/setup (lib/setup-owner OwnerSetupView), as far as it needs. */
 export type FrameView = {
@@ -48,11 +65,16 @@ export type FrameView = {
   counters: CountersAnswers | null;
   pinsJustMe: boolean;
   devices: SetupDevice[];
+  /** READER-1: the "Your card reader" page; null or absent while READER_SALES_ON is off (then there is no such page). */
+  reader?: ReaderStepView | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
   /** The owner pressed We're ready to go live and admin has not set the course live yet. */
   waitingForApproval: boolean;
 };
+
+/** This course's pages: with "Your card reader" when the setup API returned one. */
+export const pagesFor = (v: Pick<FrameView, 'reader'>): Pages => framePages(!!v.reader);
 
 export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(s => s.key === step)?.state ?? 'todo';
 
@@ -60,6 +82,8 @@ export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(
 export function pageDone(v: FrameView, id: FramePageId): boolean {
   const p = pageOf(id);
   if (p.id === 'agreements' || p.id === 'paid' || p.id === 'live') return stepState(v, p.step) === 'done';
+  // Paid for, or a reader is already connected.
+  if (p.id === 'reader') return !!v.reader?.passed;
   return !!v.pages[p.id as PageKey];
 }
 
@@ -71,10 +95,17 @@ export function pageDone(v: FrameView, id: FramePageId): boolean {
  * reviews them, read from Stripe by the setup API as before; charges enabled stays a Go live check only); Go live is
  * the last page. `passFor` lets a login move past a page it may not finish itself (a manager on Cancellations, or
  * on Rates without schedule.edit, or on Get paid, which is the owner's), as the frame already let them.
+ *
+ * READER-1: "Your card reader" is passed once the reader is paid for (or one is connected), and always while no reader
+ * is required. So an owner whose reader is on its way goes on to Go live, where the row says why they wait: a
+ * waiting step 6 never traps them. And while the reader is what keeps step 6 from being 'later', the devices page
+ * itself stays as optional as it was (it still comes with counter mode).
  */
 export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePageId) => boolean = () => false): boolean {
   const p = pageOf(id);
   const st = stepState(v, p.step);
+  if (id === 'reader') return passFor(id) || !v.reader?.required || v.reader.passed;
+  if (p.step === READER_PAGE.step && v.reader?.required && !v.reader.ready) return true;
   if (st === 'later' || id === 'live' || passFor(id)) return true;
   if (id === 'paid') return st === 'done' || st === 'waiting';
   return pageDone(v, id);
@@ -82,12 +113,13 @@ export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePag
 
 /** The first page not passed, in order (Go live when every page before it is passed). */
 export function firstOpenPage(v: FrameView, passFor?: (id: FramePageId) => boolean): FramePageId {
-  return FRAME_PAGES.find(p => !pagePassed(v, p.id, passFor))?.id ?? 'live';
+  return pagesFor(v).find(p => !pagePassed(v, p.id, passFor))?.id ?? 'live';
 }
 
 /** A page can be opened when every page before it is passed: pages already passed stay open to go back and edit. */
 export function pageOpen(v: FrameView, id: FramePageId, passFor?: (id: FramePageId) => boolean): boolean {
-  return pageIndex(id) <= pageIndex(firstOpenPage(v, passFor));
+  const pages = pagesFor(v);
+  return pageIndex(id, pages) <= pageIndex(firstOpenPage(v, passFor), pages);
 }
 
 /** Why Continue can't move on from a page (it is not passed yet), in the owner's words, or null. */
@@ -95,13 +127,14 @@ export function lockReason(v: FrameView, id: FramePageId, passFor?: (id: FramePa
   if (pagePassed(v, id, passFor)) return null;
   if (id === 'agreements') return 'Sign the agreements first.';
   if (id === 'paid') return 'Connect with Stripe and send your details first.';
+  if (id === 'reader') return 'Order your card reader first, or connect one you already have.';
   return 'Finish this page first.';
 }
 
 /** Where the frame opens: the ?step= page when it names one that is open, else the first page not passed. A link to a
  *  page further on lands on the first page not passed. */
 export function startPage(v: FrameView, asked: string | null, passFor?: (id: FramePageId) => boolean): FramePageId {
-  if (isFramePage(asked) && pageOpen(v, asked, passFor)) return asked;
+  if (isFramePage(asked, pagesFor(v)) && pageOpen(v, asked, passFor)) return asked;
   return firstOpenPage(v, passFor);
 }
 

@@ -17,11 +17,15 @@ import { isBookableSchedule, isSavedCancelPolicy, nameAddressComplete, setupFact
 import type { GoLiveRowKey, PageKey } from './setup-steps';
 import { isStripeFullyActive } from './stripe-return';
 import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevice } from './setup-counters';
+import { readerStepView } from './reader-orders';
+import type { ReaderStepView } from './reader-catalog';
 
 /** Where a Go live row's Fix goes: a page of step 2, a counter-mode page, or the one-fact steps. */
-export type FixTarget = PageKey | 'agreements' | 'paid';
+export type FixTarget = PageKey | 'agreements' | 'paid' | 'reader';
 export const FIX_PAGE: Record<GoLiveRowKey, FixTarget> = {
   agreements: 'agreements', stripe: 'paid', basics: 'basics', rates: 'rates', cancel: 'cancel',
+  // READER-1: "Your card reader", the frame's last page of Set up your devices (only while READER_SALES_ON).
+  reader: 'reader',
   counters: 'counters', devices: 'devices', logo: 'look', ownerApp: 'devices',
 };
 
@@ -110,6 +114,9 @@ export type OwnerSetupView = {
   counters: CountersAnswers | null;
   pinsJustMe: boolean;
   devices: SetupDevice[];
+  /** READER-1: the "Your card reader" page (lib/reader-orders readerStepView); null while READER_SALES_ON is off,
+   *  and then the frame has no such page. */
+  reader: ReaderStepView | null;
   /** The page each Go live row's Fix opens, keyed by the row. */
   fix: Record<GoLiveRowKey, FixTarget>;
   /** Only the owner presses We're ready to go live (a manager sees the checklist), only for the first go-live of
@@ -129,6 +136,8 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
   ]);
   if (!course || !setup) return null;
   const stripeStarted = await stripeStartedFor(course);
+  // READER-1: read first (it may ask Stripe about the course's readers), so the facts below see what it found.
+  const reader = await readerStepView(courseId);
   const facts = await setupFacts(courseId, undefined, { stripeStarted });
   if (!facts?.progress) return null;
   const pages = {} as Record<PageKey, boolean>;
@@ -143,6 +152,7 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     counters: readCountersAnswers(setup.countersAnswers),
     pinsJustMe: setup.pinsJustMe === true,
     devices: readDevices(setup.devicesList),
+    reader,
     fix: FIX_PAGE,
     // askToGoLive's refusals: an archived course, or one live before, is set live again only by admin.
     // Waiting only while the request stands AND nothing blocks (review): if something breaks after the press, the

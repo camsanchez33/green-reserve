@@ -150,6 +150,9 @@ model Course {
   stripeAccountActive        Boolean               @default(false)
   /// POS-3 R3: the Stripe Terminal location on the course's account that its card readers belong to ("" = none yet).
   terminalLocationId         String                @default("")
+  /// READER-1 (Cam 2026-12-07): when Stripe last reported one of the course's registered card readers online
+  /// (lib/card-reader listReaders stamps it; cleared when the course has no reader left). null = never seen online.
+  readerOnlineAt             DateTime?
   /// W2-7 part B (Cam 2026-10-20): pro-shop sales tax through Stripe Tax on the
   /// course's own Stripe account. On only once its Stripe tax settings are
   /// active (head office + at least one state registration) — set in
@@ -304,6 +307,7 @@ model Course {
   memberStatements           MemberStatement[]
   /// Onboarding v2: the owner's setup progress (one row) and the setup links sent for it.
   setup                      CourseSetup?
+  readerOrders               ReaderOrder[]
   setupLinks                 SetupLink[]
   setupReminders             SetupReminder[]
 
@@ -2496,7 +2500,8 @@ model MoneyMove {
   course           Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   /// When the money moved.
   at               DateTime @default(now())
-  /// round | hold | late_fee | no_show_fee | booking_fee | shop | dues | event
+  /// round | hold | late_fee | no_show_fee | booking_fee | shop | dues | event | account | hardware (READER-1:
+  /// a card reader the course bought from GreenReserve; always a platform-account row)
   what             String
   /// in (the course or GreenReserve took it) | out (given back)
   direction        String
@@ -2907,4 +2912,54 @@ model SetupLink {
   createdAt  DateTime  @default(now())
 
   @@index([courseId])
+}
+
+/// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): a card reader a course
+/// bought from GreenReserve in setup (lib/reader-orders). GreenReserve is the seller: the course pays on
+/// GreenReserve's own Stripe account (a Checkout Session, never the course's connected account, no application fee),
+/// then admin orders the reader in Stripe's Dashboard shop, ships it to shipTo* and it is registered to the course's
+/// Terminal location. status: pending (Checkout open, nothing paid) | paid | ordered | shipped | registered |
+/// cancelled (a Checkout that was never paid) | refunded (paid, then refunded or called off; admin's mark, or
+/// Stripe's charge.refunded). openKey is the courseId while the order is open (pending to
+/// shipped) and null once it is registered, cancelled or refunded; it is unique, so a course has one open order at a time.
+/// amountCents is what the course paid in all, taxCents the sales tax inside it (0 while READER_TAX_ON is off).
+model ReaderOrder {
+  id              String    @id @default(cuid())
+  courseId        String
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  openKey         String?   @unique
+  /// s700 | s710
+  model           String
+  status          String    @default("pending")
+  priceCents      Int
+  amountCents     Int       @default(0)
+  taxCents        Int       @default(0)
+  shipName        String
+  shipLine1       String
+  shipLine2       String    @default("")
+  shipCity        String
+  shipState       String
+  shipZip         String
+  checkoutSessionId String? @unique
+  paymentIntentId String?   @unique
+  /// The owner (CourseOperator id) who started the purchase.
+  orderedById     String    @default("")
+  /// Stripe's hardware order number, typed by admin when the reader is ordered (optional).
+  stripeOrderNumber String  @default("")
+  /// The Terminal reader this order became (tmr_...), once registered.
+  readerId        String    @default("")
+  /// The ids of the readers the course already had when this order was marked shipped (a JSON array), so only a
+  /// reader that appears AFTER it can close the order. null = not known (Stripe could not be read then): the
+  /// order then closes only when a reader is registered with its code.
+  readersAtShip   Json?
+  paidAt          DateTime?
+  orderedAt       DateTime?
+  shippedAt       DateTime?
+  registeredAt    DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([courseId, createdAt])
+  @@index([status, paidAt])
 }

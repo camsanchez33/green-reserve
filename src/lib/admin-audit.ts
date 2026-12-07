@@ -73,6 +73,10 @@ export const ACTION_LABELS: Record<string, string> = {
   setup_remind: 'Email a course a setup reminder', setup_revoke: 'Cancel a setup link',
   setup_owner_email: 'Correct a course owner’s email before they sign in', owner_sign_in_email: 'Change a course owner’s sign-in email',
   owner_sign_in_email_notice_failed: 'A sign-in email change notice didn’t send',
+  // READER-1 (api/admin/reader-orders)
+  reader_order_ordered: 'Mark a course’s card reader ordered', reader_order_shipped: 'Mark a course’s card reader shipped',
+  reader_order_refunded: 'Mark a course’s card reader order refunded or cancelled',
+  reader_register: 'Register a card reader for a course',
   // reads, recorded (Cam 2026-11-18)
   golfer_view: 'Viewed golfer',
 };

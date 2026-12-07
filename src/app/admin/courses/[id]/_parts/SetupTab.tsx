@@ -16,6 +16,8 @@ import { SetupChecks, GoingLive, BuildFindings, Documents, TeeSheetAndSchedule }
 import { useCourse } from './context';
 import { SetupV2Tracker } from './SetupV2Tracker';
 import { CourseDetails } from '@/app/admin/onboarding/CourseDetails';
+import { ReadersToOrder } from '@/components/admin/ReadersToOrder';
+import { CARD } from '@/components/ui/Card';
 import { SaveButton, useSaveFeedback, useSaveOutcome } from '@/components/ui/SaveButton';
 
 export function SetupTab() {
@@ -33,6 +35,8 @@ export function SetupTab() {
               {setupV2.mode === 'on' && <SetupV2Tracker v2={setupV2} />}
               {/* COURSE-IDENTITY (Cam 2026-12-07): name, full address, time zone and phone, edited here by admin. */}
               <CourseDetails courseId={c.id} onSaved={loadDetail} />
+              {/* READER-1: the card reader this course paid GreenReserve for (nothing while READER_SALES_ON is off). */}
+              <ReadersToOrder courseId={c.id} className={CARD} />
               {/* AW-7: the four checks first, then what's left to go live. */}
               {setupV2.mode === 'off' && <>
               <SetupChecks />

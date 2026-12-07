@@ -8,7 +8,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { SETUP_V2_STEPS } from '../src/lib/setup-steps';
 import { SETUP_V2_ON } from '../src/lib/onboarding-switch';
-import { FRAME_PAGES, STEP_LABELS, COURSE_PAGES, continuePage, continueAction, showGoLiveButton, startPage, firstOpenPage, pageOpen, pagePassed, lockReason, READY_LABEL, type FrameView, type FramePageId } from '../src/components/dashboard/setup/setup-pages';
+import { FRAME_PAGES, framePages, STEP_LABELS, COURSE_PAGES, continuePage, continueAction, showGoLiveButton, startPage, firstOpenPage, pageOpen, pagePassed, lockReason, READY_LABEL, type FrameView, type FramePageId } from '../src/components/dashboard/setup/setup-pages';
 import type { PageKey, StepKey } from '../src/lib/setup-steps';
 
 /** A frame view with the given step states and done pages (the rest 'todo', not done). */
@@ -42,7 +42,8 @@ check('the rail\'s seven labels are SETUP_V2_STEPS\'s, in order', STEP_LABELS.jo
 check('the rail draws its steps from SETUP_V2_STEPS (no list of its own)', rail.includes('SETUP_V2_STEPS.map((s, i)') && !/'Managers and counter PINs'/.test(rail) && !/'Get paid'/.test(frame + rail));
 check('the frame\'s pages, in order', FRAME_PAGES.map(p => p.id).join() === 'agreements,basics,rates,cancel,look,extras,paid,counters,tabs,pins,devices,live', FRAME_PAGES.map(p => p.id));
 check('every page is labelled from the step list', FRAME_PAGES.every(p => { const s = SETUP_V2_STEPS[p.stepIndex]; return s.pages.length ? s.pages.some(x => x.key === p.id && x.label === p.label) : s.label === p.label; }));
-check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).every(t => FRAME_PAGES.some(p => p.id === t)), FIX_PAGE);
+// READER-1: the reader row's Fix is "Your card reader", a page only while the setup API returns one (framePages(true)).
+check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).every(t => framePages(true).some(p => p.id === t)) && Object.entries(FIX_PAGE).every(([k, t]) => k === 'reader' || FRAME_PAGES.some(p => p.id === t)), FIX_PAGE);
 // SETUP-ORDER with SETUP-COUNTERS-FORMS: before counter mode steps 4–6 are 'later' until every page of the step is
 // answered, then 'done' (lib/setup-steps). Either way they never hold the order up.
 {
