@@ -8,6 +8,7 @@ import ProblemRow, { type ProblemInfo } from './ProblemRow';
 import { useAdminSession } from '@/lib/admin-session-context';
 import g from './admin-glass.module.css';
 import OwnerAssistant from '@/components/admin/OwnerAssistant';
+import DigestNow from '@/components/admin/DigestNow';
 import { OverviewSkeleton } from '@/components/admin/AdminSkeletons';
 
 // ADMIN-REDO Overview (Cam 2026-11-11, the "green glass" mockup,
@@ -132,6 +133,7 @@ export default function AdminOverview() {
       <main className={g.main}>
         <div className={g.head}>
           <h1>Overview</h1>
+          {role === 'owner' && <DigestNow />}
         </div>
 
         {error && (

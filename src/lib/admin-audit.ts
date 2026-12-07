@@ -67,6 +67,7 @@ export const ACTION_LABELS: Record<string, string> = {
   problem_snooze: 'Snooze a problem', problem_unsnooze: 'Unsnooze a problem',
   dispute_evidence: 'Download a dispute evidence pack',
   cron_rerun: 'Re-run a scheduled job',
+  digest_send_now: 'Email the daily admin digest now',
   // Onboarding v2 (api/admin/course-setup)
   setup_create_and_send: 'Create a course and send its setup link', setup_resend: 'Send a setup link again',
   setup_remind: 'Email a course a setup reminder', setup_revoke: 'Cancel a setup link',

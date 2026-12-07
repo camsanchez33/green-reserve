@@ -25,6 +25,7 @@ import {
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
   setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
+  adminDailyDigestEmail, type DailyDigest,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -880,6 +881,12 @@ export async function sendAdminUrgentAlert(data: { findings: { title: string; de
 
 export async function sendAdminDigest(data: { summary: string; facts: DigestFacts }) {
   await getResend().emails.send({ meta: { kind: 'admin_digest' }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(adminDigestEmail(data)) });
+}
+
+/** ADMIN-DAILY-DIGEST (Cam 2026-12-07): the daily admin digest, to the admin inbox only. Recorded as a SentMessage
+ *  (kind admin_daily_digest) by getResend, like every email. lib/admin-digest decides when; it throws on a refusal. */
+export async function sendAdminDailyDigest(digest: DailyDigest) {
+  await getResend().emails.send({ meta: { kind: 'admin_daily_digest' }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(adminDailyDigestEmail(digest)) });
 }
 
 /** W2-9: a player's group in an event — sent from the event's player list. Replies go to the course (the staff who sent it). */
