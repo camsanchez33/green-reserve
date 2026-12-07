@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import { logSent, type SendMeta } from '@/lib/sent-messages';
-import { ADMIN_EMAIL, NOREPLY_EMAIL, OUTREACH_POSTAL_ADDRESS } from '@/lib/contact';
+import { ADMIN_EMAIL, NOREPLY_EMAIL } from '@/lib/contact';
+import { OUTREACH_POSTAL_ADDRESS } from '@/lib/outreach-address';
 import { type ConfirmationParts } from './confirmation-parts';
 import { type WelcomeInput } from './team-welcome';
 import { prisma } from './prisma';

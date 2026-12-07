@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import { esc } from '../src/lib/email-layout';
 import * as S from '../src/lib/email-staff';
 import { welcomeParts } from '../src/lib/team-welcome';
-import { OUTREACH_POSTAL_ADDRESS, postalAddressFrom } from '../src/lib/contact';
+import { OUTREACH_POSTAL_ADDRESS, postalAddressFrom } from '../src/lib/outreach-address';
 
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.app';
 let failed = 0;
@@ -101,7 +101,7 @@ for (const c of cases) {
 
 // ---------- Outreach: refuses while the postal address is empty ----------
 check('with the variable cleared, the postal address is empty, so outreach is off', OUTREACH_POSTAL_ADDRESS === '');
-check('the postal address is read from OUTREACH_POSTAL_ADDRESS, never written in the public code', /OUTREACH_POSTAL_ADDRESS = postalAddressFrom\(process\.env\.OUTREACH_POSTAL_ADDRESS\)/.test(readFileSync('src/lib/contact.ts', 'utf8')));
+check('the postal address is read from OUTREACH_POSTAL_ADDRESS, never written in the public code', /OUTREACH_POSTAL_ADDRESS = postalAddressFrom\(process\.env\.OUTREACH_POSTAL_ADDRESS\)/.test(readFileSync('src/lib/outreach-address.ts', 'utf8')));
 check('the address is tidied: spaces and line breaks collapse, ends trimmed', postalAddressFrom('  1 Main St\n Albany  ') === '1 Main St Albany' && postalAddressFrom(undefined) === '' && postalAddressFrom('   ') === '');
 check('the address is capped at 200 characters', postalAddressFrom('x'.repeat(300)).length === 200);
 let threw = '';
