@@ -102,19 +102,16 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
    *  being sold somewhere is named in the line (TIME-PRICE-ROUNDS, review 2026-12-07). */
   function removeColumn(i: number, col: number): boolean {
     const d = dayAt(plan, i);
-    const names = columnNames(d);
-    const span = (x: SaleChange) => (x.to ? `from ${fmtTime(x.from)} to ${fmtTime(x.to)}` : `after ${fmtTime(x.from)}`);
-    const say = (list: SaleChange[], verb: string) => list.map(x => `${labelOf(x.key)} ${verb} ${span(x)}`).join('; ');
+    // "Back 9 (11:00 AM–3:00 PM)": the round and the stretch of its day that changes.
+    const say = (list: SaleChange[]) => listOf(list.map(x => `${labelOf(x.key)} (${fmtTime(x.from)}–${fmtTime(x.to ?? d.last)})`));
     const out = removePriceColumn(d, col, plan.rounds);
     const on = out.nowOn.filter(x => sold.some(r => r.key === x.key));
     if (on.length) {
-      const one = new Set(on.map(x => x.key)).size === 1;
-      toast(`${say(on, 'isn’t sold')}. Removing ${names[col]} would put ${one ? 'it' : 'them'} on sale then at ${one ? 'its' : 'their'} earlier price. To sell ${one ? 'it' : 'them'} then, pick Same as before in ${names[col]} first; otherwise keep this price.`, 'warn');
+      toast(`${say(on)} would go on sale. Set Same as before there first.`, 'warn');
       return false;
     }
     const off = out.nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
-    const many = new Set(off.map(x => x.key)).size > 1;
-    setNote(off.length ? `${say(off, 'is now not sold')} — change ${many ? 'them' : 'it'} there` : '');
+    setNote(off.length ? `${say(off)} ${off.length > 1 ? 'are' : 'is'} no longer sold` : '');
     edit(p => put(p, i, removePriceColumn(dayAt(p, i), col, p.rounds).day));
     return true;
   }
