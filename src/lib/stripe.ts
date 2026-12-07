@@ -14,8 +14,6 @@ export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_place
 // only a number (every email, through email-golfer) no longer loads the Stripe SDK. Re-exported here so
 // every existing import keeps working; ACCESS_FEE_CENTS was the same 150 in both files and is now one.
 export { ACCESS_FEE_CENTS, MEMBERSHIP_FEE_RATE, membershipFeeCents } from './booking-fees';
-import { statementSuffix } from './statement-suffix';
-import type { ChargeKind } from './statement-name';
 
 /**
  * Charges a card the platform saved (via SetupIntent on a platform Customer)
@@ -38,12 +36,6 @@ export async function chargeOnConnectedAccount(opts: {
   amountCents: number;
   applicationFeeCents: number;
   description: string;
-  /**
-   * STATEMENT-NAME: what the charge is, for the words after the course's name on the golfer's card statement
-   * ("TEE TIME", "NO SHOW"…; lib/statement-name). Two callers that can share one idempotency key must pass the
-   * same kind: Stripe refuses a reused key whose request differs.
-   */
-  kind: ChargeKind;
   /**
    * Dedup key so a double-click, race, or overlapping cron run can never
    * charge the same booking twice — Stripe returns the original request's
@@ -70,7 +62,6 @@ export async function chargeOnConnectedAccount(opts: {
       off_session: true,
       application_fee_amount: opts.applicationFeeCents > 0 ? opts.applicationFeeCents : undefined,
       description: opts.description,
-      ...(await statementSuffix(opts.kind, opts.connectedAccountId)),
       // Review: lets a retry find a charge that succeeded but never reported back.
       metadata: opts.metadata,
     },
@@ -89,18 +80,14 @@ export async function chargeOneIntent(opts: {
   existingIntentId: string; intentKey: string; onCreated: (id: string) => Promise<unknown>;
   customerId: string; paymentMethodId: string; connectedAccountId: string;
   amountCents: number; applicationFeeCents: number; description: string; metadata?: Record<string, string>;
-  /** STATEMENT-NAME: dues carry "DUES" after the course's name; a member's statement carries the name alone. */
-  kind?: ChargeKind;
 }): Promise<{ id: string; amount: number; status: string; application_fee_amount?: number | null }> {
   const acct = { stripeAccount: opts.connectedAccountId };
-  // Only a NEW intent takes the words: one made before them is confirmed as it was made.
-  const suffix = opts.existingIntentId ? {} : await statementSuffix(opts.kind, opts.connectedAccountId);
   let pi = opts.existingIntentId
     ? await stripe.paymentIntents.retrieve(opts.existingIntentId, {}, acct)
     : await stripe.paymentIntents.create({
         amount: opts.amountCents, currency: 'usd', payment_method_types: ['card'],
         application_fee_amount: opts.applicationFeeCents > 0 ? opts.applicationFeeCents : undefined,
-        description: opts.description, metadata: opts.metadata, ...suffix,
+        description: opts.description, metadata: opts.metadata,
       }, { ...acct, idempotencyKey: opts.intentKey });
   if (!opts.existingIntentId) await opts.onCreated(pi.id);
   // The amount changed since it was made (a course edited its dues): an unpaid intent is stopped and
@@ -114,7 +101,7 @@ export async function chargeOneIntent(opts: {
     pi = await stripe.paymentIntents.create({
       amount: opts.amountCents, currency: 'usd', payment_method_types: ['card'],
       application_fee_amount: opts.applicationFeeCents > 0 ? opts.applicationFeeCents : undefined,
-      description: opts.description, metadata: opts.metadata, ...(await statementSuffix(opts.kind, opts.connectedAccountId)),
+      description: opts.description, metadata: opts.metadata,
     }, { ...acct, idempotencyKey: `${opts.intentKey}-after-${pi.id}` });
     await opts.onCreated(pi.id);
   }

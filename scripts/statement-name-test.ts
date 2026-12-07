@@ -1,6 +1,9 @@
-// STATEMENT-NAME (Cam 2026-12-07): the name on golfers' card statements, by Stripe's rules. Pure.
+// STATEMENT-NAME (Cam 2026-12-07): the name on golfers' card statements, by Stripe's rules. Pure (and a read of the
+// charge code: no charge on a course's account sends a per-charge suffix, so the statement reads the full name).
 // Run: npx tsx scripts/statement-name-test.ts
-import { statementNameFor, checkStatementName, prefixFor, statementLine, STATEMENT_SUFFIX, PREFIX_MAX, DESCRIPTOR_MAX, type ChargeKind } from '../src/lib/statement-name';
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { join } from 'path';
+import { statementNameFor, checkStatementName, prefixFor, PREFIX_MAX } from '../src/lib/statement-name';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
@@ -13,13 +16,9 @@ const legal = (n: { descriptor: string; prefix: string }) =>
   && n.prefix.length >= 2 && n.prefix.length <= 10 && /[A-Z]/.test(n.prefix) && !BANNED.test(n.prefix) && /^[\x20-\x7E]+$/.test(n.prefix)
   && n.descriptor === n.descriptor.trim() && n.prefix === n.prefix.trim();
 
-ok('the short name stops at 9 so the longest suffix (11) fits in 22 with "* "', PREFIX_MAX === 9 && Math.max(...Object.values(STATEMENT_SUFFIX).map(s => s.length)) === 11);
-ok('the one map: TEE TIME, PRO SHOP, DUES, NO SHOW, LATE CANCEL (and the cutoff hold reads TEE TIME)',
-  STATEMENT_SUFFIX.round === 'TEE TIME' && STATEMENT_SUFFIX.shop === 'PRO SHOP' && STATEMENT_SUFFIX.dues === 'DUES' && STATEMENT_SUFFIX.no_show === 'NO SHOW' && STATEMENT_SUFFIX.late_cancel === 'LATE CANCEL' && STATEMENT_SUFFIX.hold === 'TEE TIME' && STATEMENT_SUFFIX.booking_fee === 'BOOKING FEE');
-ok('every suffix has a letter, none of Stripe’s banned characters, and fits whole after any short name', (Object.keys(STATEMENT_SUFFIX) as ChargeKind[]).every(k => /[A-Z]/.test(STATEMENT_SUFFIX[k]) && !BANNED.test(STATEMENT_SUFFIX[k]) && 'X'.repeat(PREFIX_MAX).length + 2 + STATEMENT_SUFFIX[k].length <= DESCRIPTOR_MAX));
+ok('the short name stops at 9 (Stripe allows 10)', PREFIX_MAX === 9);
 
 eq('a plain name; the short name ends on a whole word', 'Maple Run Golf Club', 'MAPLE RUN GOLF CLUB', 'MAPLE RUN');
-ok('…and the statement reads MAPLE RUN* TEE TIME', statementLine('MAPLE RUN') === 'MAPLE RUN* TEE TIME' && statementLine('MAPLE RUN', 'late_cancel') === 'MAPLE RUN* LATE CANCEL' && statementLine('MAPLE RUN', 'late_cancel').length <= 22);
 eq('an apostrophe is removed, not turned into a space', "St. Andrew's", 'ST. ANDREWS', 'ST. ANDRE');
 eq('a curly apostrophe too', 'O’Brien’s Golf', 'OBRIENS GOLF', 'OBRIENS');
 eq('every banned character goes: < > \\ \' " *', 'Pebble <Beach> "Links"* \\ \'North\'', 'PEBBLE BEACH LINKS', 'PEBBLE');
@@ -52,6 +51,23 @@ ok('non-Latin characters are refused', !chk('GOLF ゴルフ').ok && !chk('CHÂTE
 ok('nothing, or not a string, is refused', !chk('').ok && !chk(undefined).ok && !chk(42).ok && !chk({ name: 'x' }).ok);
 ok('other punctuation Stripe allows is kept, and the short name never ends on it', (() => { const r = chk('MRGC#1 / North'); return r.ok && r.descriptor === 'MRGC#1 / NORTH' && r.prefix === 'MRGC#1'; })(), chk('MRGC#1 / North'));
 ok('prefixFor always has a letter and 2 to 9 characters', ['MAPLE RUN GOLF', '1757 GOLF', '123456789 GOLF CLUB', 'AB CD EF GH IJ', 'A1234'].every(d => { const p = prefixFor(d); return p.length >= 2 && p.length <= 9 && /[A-Z]/.test(p); }));
+
+// No per-charge suffix on a course's charges (final review 2026-12-07: a suffix read from Course.statementPrefix at
+// charge time changes the request under a fixed idempotency key once the course gets its name, and Stripe refuses
+// the retry). The only statement_descriptor_suffix left anywhere in src is GreenReserve's own booking fee, on
+// GreenReserve's account (no stripeAccount), word for word as before.
+const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(f) ? [p] : []; });
+const files = walk('src').map(f => ({ f: f.replace(/\\/g, '/'), s: readFileSync(f, 'utf8') }));
+const withSuffix = files.filter(x => /statement_descriptor_suffix/.test(x.s)).map(x => x.f).sort();
+ok('statement_descriptor_suffix appears only in the platform booking fee (booking-fee, access-fee)', JSON.stringify(withSuffix) === JSON.stringify(['src/lib/access-fee.ts', 'src/lib/booking-fee.ts']), withSuffix);
+ok('…there it is the literal BOOKING FEE, once each, and those charges are on GreenReserve’s account (no stripeAccount)', ['src/lib/access-fee.ts', 'src/lib/booking-fee.ts'].every(f => {
+  const s = readFileSync(f, 'utf8');
+  return (s.match(/statement_descriptor_suffix/g) ?? []).length === 1 && s.includes("statement_descriptor_suffix: 'BOOKING FEE',") && !/stripeAccount/.test(s);
+}));
+const creators = files.filter(x => /paymentIntents\.create|charges\.create/.test(x.s)).map(x => x.f);
+ok('every file that creates a PaymentIntent or charge was looked at (none of the course ones sends a suffix)', creators.length >= 5 && creators.filter(f => !/(access|booking)-fee\.ts$/.test(f)).every(f => !/statement_descriptor_suffix|statementSuffix/.test(readFileSync(f, 'utf8'))), creators);
+ok('lib/statement-suffix is gone and nothing imports it', !existsSync('src/lib/statement-suffix.ts') && files.every(x => !/statement-suffix/.test(x.s)));
+ok('chargeOnConnectedAccount and chargeOneIntent take no kind of charge', !/\bkind\??:\s*ChargeKind/.test(readFileSync('src/lib/stripe.ts', 'utf8')) && !/ChargeKind|STATEMENT_SUFFIX/.test(files.map(x => x.s).join('\n')));
 
 if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nstatement-name: ALL PASS');

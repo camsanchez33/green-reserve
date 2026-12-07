@@ -9,7 +9,9 @@
 //     nor the database. A refusal by Stripe is shown in Stripe's words and recorded; nothing changes.
 //  4. A rename carries to the statement only when GreenReserve set the name; the owner's own is never replaced, and
 //     a refusal by Stripe never blocks the rename.
-//  5. Every charge path sends its suffix from the one map, and none when the account has no name on record.
+//  5. No charge path sends a per-charge suffix, on an account with a name or without one, so every statement reads
+//     the full name; and a charge retried under its idempotency key after the course got its name sends exactly
+//     the same request (the stub refuses a changed one, as Stripe does).
 // Run: npx tsx scripts/statement-name-db-test.ts
 import { readFileSync } from 'fs';
 import { NextRequest } from 'next/server';
@@ -41,7 +43,6 @@ import { performCheckIn } from '../src/lib/checkin-booking';
 import { performCancellation } from '../src/lib/cancel-booking';
 import { chargeCutoffHold } from '../src/lib/cutoff-hold';
 import { saleIntent } from '../src/lib/shop-sales';
-import { STATEMENT_SUFFIX, type ChargeKind } from '../src/lib/statement-name';
 import { GET as connectGET } from '../src/app/api/operator/stripe/connect/route';
 import { GET as nameGET, PATCH as namePATCH } from '../src/app/api/operator/stripe/statement-name/route';
 import { PATCH as settingsPATCH } from '../src/app/api/operator/settings/route';
@@ -57,7 +58,8 @@ type Acct = { id: string; settings: { payments: { statement_descriptor: string |
 const accounts = new Map<string, Acct>();
 const creates: { settings?: Settings }[] = [];
 const updates: { id: string; settings?: Settings }[] = [];
-const intents: { p: Record<string, unknown>; account?: string }[] = [];
+const intents: { p: Record<string, unknown>; account?: string; key?: string }[] = [];
+const sentUnderKey = new Map<string, string>(); // Stripe compares a reused idempotency key's request
 let refuse: string | null = null; // Stripe's refusal for a statement name, when set
 let n = 0;
 const refusal = () => Object.assign(new Error(refuse ?? ''), { type: 'StripeInvalidRequestError', param: 'settings[payments][statement_descriptor]' });
@@ -73,13 +75,24 @@ st.accounts.create = async (p: { settings?: Settings }) => { creates.push(p); if
 st.accounts.retrieve = async (id: string) => put(id);
 st.accounts.update = async (id: string, p: { settings?: Settings }) => { updates.push({ id, ...p }); if (refuse && p.settings) throw refusal(); return put(id, p.settings); };
 st.accountLinks.create = async () => ({ url: 'https://connect.stripe.test/onboard' });
-st.paymentMethods.create = async () => ({ id: `pm_clone_${++n}` });
-st.paymentIntents.create = async (p: Record<string, unknown>, o?: { stripeAccount?: string }) => { intents.push({ p, account: o?.stripeAccount }); return { id: `pi_${TAG}_${++n}`, amount: p.amount, status: p.confirm ? 'succeeded' : 'requires_payment_method', application_fee_amount: p.application_fee_amount ?? 0, created: Math.floor(Date.now() / 1000) }; };
+const clones = new Map<string, string>(); // the clone is made under its own key, so Stripe replays it on a retry
+st.paymentMethods.create = async (_p: unknown, o?: { idempotencyKey?: string }) => {
+  const id = (o?.idempotencyKey && clones.get(o.idempotencyKey)) || `pm_clone_${++n}`;
+  if (o?.idempotencyKey) clones.set(o.idempotencyKey, id);
+  return { id };
+};
+st.paymentIntents.create = async (p: Record<string, unknown>, o?: { stripeAccount?: string; idempotencyKey?: string }) => {
+  if (o?.idempotencyKey) {
+    const was = sentUnderKey.get(o.idempotencyKey), now = JSON.stringify([p, o.stripeAccount]);
+    if (was !== undefined && was !== now) throw Object.assign(new Error('Keys for idempotent requests can only be used with the same parameters they were first used with.'), { type: 'StripeIdempotencyError' });
+    sentUnderKey.set(o.idempotencyKey, now);
+  }
+  intents.push({ p, account: o?.stripeAccount, key: o?.idempotencyKey }); return { id: `pi_${TAG}_${++n}`, amount: p.amount, status: p.confirm ? 'succeeded' : 'requires_payment_method', application_fee_amount: p.application_fee_amount ?? 0, created: Math.floor(Date.now() / 1000) }; };
 st.paymentIntents.confirm = async (id: string) => ({ id, amount: 0, status: 'succeeded' });
 st.paymentIntents.retrieve = async (id: string) => ({ id, amount: 0, status: 'requires_payment_method' });
 st.paymentIntents.search = async () => ({ data: [] });
 st.refunds.create = async (p: { amount?: number }) => ({ id: `re_${TAG}_${++n}`, amount: p.amount ?? 0, status: 'succeeded' });
-const lastSuffix = () => intents[intents.length - 1]?.p.statement_descriptor_suffix;
+const noSuffix = (from: number) => intents.slice(from).every(x => !('statement_descriptor_suffix' in x.p) && !('statement_descriptor' in x.p));
 
 const req = (url: string, method: string, body?: unknown) => new NextRequest(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), headers: { 'content-type': 'application/json', 'user-agent': 'test-browser' } });
 const call = async (r: Response) => ({ status: r.status, body: await r.json() });
@@ -150,7 +163,7 @@ async function clean() {
   const c2 = await row(refusedCourse.id);
   ok('Stripe refuses the name at creation: the account is still created, without one', made2.status === 200 && creates.length === before + 2 && !!creates[before].settings && !creates[before + 1].settings && !!c2.stripeAccountId, { made2, n: creates.length - before });
   ok('…the reason is kept in Stripe’s words, and no name is recorded', c2.statementError === 'The statement descriptor must reflect your business name.' && c2.statementDescriptor === '' && c2.statementPrefix === '' && c2.name === 'Hollow Pines', c2);
-  ok('…Get paid shows the reason (and sets the name once Stripe takes it)', await getName().then(async r => r.status === 200 && r.body.line === 'HOLLOW* TEE TIME' && r.body.error === '' && (await row(refusedCourse.id)).statementSetBy === 'auto'));
+  ok('…Get paid shows the reason (and sets the name once Stripe takes it)', await getName().then(async r => r.status === 200 && r.body.line === 'HOLLOW PINES' && r.body.error === '' && (await row(refusedCourse.id)).statementSetBy === 'auto'));
 
   // ---------- 2. existing accounts: the webhook ----------
   const legacy = await mk('Cedar Ridge Golf Course', 'c', { stripeAccountId: `acct_${TAG}_legacy`, stripeAccountActive: true });
@@ -205,11 +218,11 @@ async function clean() {
 
   await as('owner', loadOnly.id);
   const loaded = await getName();
-  ok('the owner’s next Get paid page load sets the name on an account that has none', loaded.status === 200 && loaded.body.line === 'MAPLE RUN* TEE TIME' && loaded.body.descriptor === 'MAPLE RUN GOLF CLUB' && loaded.body.setBy === 'auto' && updates.length === u + 1 && updates[u].id === loadOnly.stripeAccountId, { loaded, sent: updates.slice(u) });
+  ok('the owner’s next Get paid page load sets the name on an account that has none', loaded.status === 200 && loaded.body.line === 'MAPLE RUN GOLF CLUB' && loaded.body.descriptor === 'MAPLE RUN GOLF CLUB' && loaded.body.setBy === 'auto' && updates.length === u + 1 && updates[u].id === loadOnly.stripeAccountId, { loaded, sent: updates.slice(u) });
   u = updates.length;
-  ok('…a second load sends nothing', (await getName()).body.line === 'MAPLE RUN* TEE TIME' && updates.length === u);
+  ok('…a second load sends nothing', (await getName()).body.line === 'MAPLE RUN GOLF CLUB' && updates.length === u);
   await as('owner', theirs.id);
-  ok('…and a page load never replaces the owner’s own name', await getName().then(r => r.body.descriptor === 'WB GOLF AND TENNIS' && r.body.line === 'WB GOLF AN* TEE TIME' && r.body.setBy === 'owner') && updates.length === u);
+  ok('…and a page load never replaces the owner’s own name', await getName().then(r => r.body.descriptor === 'WB GOLF AND TENNIS' && r.body.line === 'WB GOLF AND TENNIS' && r.body.setBy === 'owner') && updates.length === u);
 
   await as('owner', loadOnly.id);
   for (const [bad, why] of [["ST. ANDREW'S", /\*/], ['12345', /letter/], ['ABCD', /5 to 22/], ['A'.repeat(23), /5 to 22/], ['GOLF ゴルフ', /plain English/], ['', /Type the name/], [42, /Type the name/]] as const) {
@@ -219,7 +232,7 @@ async function clean() {
   ok('…a body that isn’t JSON: 400', (await namePATCH(new NextRequest('http://localhost/api/operator/stripe/statement-name', { method: 'PATCH', body: 'not json' }))).status === 400 && updates.length === u);
   const edited = await patchName({ name: ' maple run gc ', courseId: course.id });
   const e1 = await row(loadOnly.id);
-  ok('the owner’s Edit: 200, sent to THEIR course’s account (never one named in the request), full and short together', edited.status === 200 && edited.body.line === 'MAPLE RUN* TEE TIME' && edited.body.descriptor === 'MAPLE RUN GC' && updates.length === u + 1 && updates[u].id === loadOnly.stripeAccountId
+  ok('the owner’s Edit: 200, sent to THEIR course’s account (never one named in the request), full and short together', edited.status === 200 && edited.body.line === 'MAPLE RUN GC' && edited.body.descriptor === 'MAPLE RUN GC' && updates.length === u + 1 && updates[u].id === loadOnly.stripeAccountId
     && updates[u].settings?.payments?.statement_descriptor === 'MAPLE RUN GC' && updates[u].settings?.card_payments?.statement_descriptor_prefix === 'MAPLE RUN', { edited, sent: updates.slice(u) });
   ok('…recorded as the owner’s', e1.statementDescriptor === 'MAPLE RUN GC' && e1.statementSetBy === 'owner' && e1.statementError === '', e1);
   const audit = await prisma.courseSettingChange.findMany({ where: { courseId: loadOnly.id, field: 'statementDescriptor' } });
@@ -259,41 +272,47 @@ async function clean() {
   const r3 = await row(loadOnly.id);
   ok('renaming a course whose owner set the statement name: saved, and their name is NOT replaced', renamed3.status === 200 && r3.name === 'Maple Run Country Club' && updates.length === u && r3.statementDescriptor === 'MAPLE RUN GC' && r3.statementSetBy === 'owner', { r3, sent: updates.slice(u) });
 
-  // ---------- 5. every charge path ----------
-  const acct = loadOnly.stripeAccountId; // has a short name on record
-  const bare = picky.stripeAccountId;    // has none
+  // ---------- 5. every charge path: no suffix, so the statement reads the full name ----------
+  const acct = loadOnly.stripeAccountId; // has a name on record (and on the account)
   const base = { customerId: 'cus_x', paymentMethodId: 'pm_x', amountCents: 1000, applicationFeeCents: 0, description: 'x' };
-  for (const k of Object.keys(STATEMENT_SUFFIX) as ChargeKind[]) {
-    await chargeOnConnectedAccount({ ...base, connectedAccountId: acct, kind: k });
-    ok(`chargeOnConnectedAccount ${k}: "${STATEMENT_SUFFIX[k]}", on the course’s account`, lastSuffix() === STATEMENT_SUFFIX[k] && intents[intents.length - 1].account === acct, intents[intents.length - 1]);
-  }
-  await chargeOnConnectedAccount({ ...base, connectedAccountId: bare, kind: 'round' });
-  ok('an account with no name on record: the charge goes out with NO suffix (as before)', !('statement_descriptor_suffix' in intents[intents.length - 1].p), intents[intents.length - 1]);
-  ok('no charge ever sends a full statement_descriptor (Stripe refuses it on card charges)', intents.every(i => !('statement_descriptor' in i.p)));
+  let i = intents.length;
+  await chargeOnConnectedAccount({ ...base, connectedAccountId: acct });
+  ok('chargeOnConnectedAccount on an account with a name: no statement_descriptor_suffix, no statement_descriptor', intents.length === i + 1 && noSuffix(i) && intents[i].account === acct, intents.slice(i));
+
+  // The flip the review found: a charge first tried before the course had a name, retried under the same key after.
+  const flip = await mk('Spruce Hollow Golf Club', 'h', { stripeAccountId: `acct_${TAG}_flip`, stripeAccountActive: true });
+  put(flip.stripeAccountId);
+  i = intents.length;
+  const first = await chargeOnConnectedAccount({ ...base, connectedAccountId: flip.stripeAccountId, idempotencyKey: `checkin-${TAG}-flip-pm_x` }).then(() => 'ok', (e: Error) => e.message);
+  await accountUpdated(flip.stripeAccountId);
+  const named = await row(flip.id);
+  const retry = await chargeOnConnectedAccount({ ...base, connectedAccountId: flip.stripeAccountId, idempotencyKey: `checkin-${TAG}-flip-pm_x` }).then(() => 'ok', (e: Error) => e.message);
+  ok('a charge retried under its key after the course got its name sends the very same request (Stripe replays it, never refuses it)',
+    first === 'ok' && retry === 'ok' && named.statementPrefix === 'SPRUCE' && intents.length === i + 2 && JSON.stringify(intents[i].p) === JSON.stringify(intents[i + 1].p) && noSuffix(i), { first, retry, named, sent: intents.slice(i) });
 
   // Check-in: the charge Cam saw.
   const tt = await prisma.teeTime.create({ data: { courseId: loadOnly.id, date: todayIn('UTC'), time: '23:50', holes: 18, greenFeeCents: 7150, cartFeeCents: 0, playersAvailable: 4, playersBooked: 2 } });
   const booking = (extra: Record<string, unknown> = {}) => prisma.booking.create({ data: { courseId: loadOnly.id, teeTimeId: tt.id, golferName: 'Pat Card', golferEmail: `${TAG}@g.local`, players: 2,
     greenFeeTotal: 14300, cartFeeTotal: 0, accessFeeTotal: 0, totalAmount: 14300, status: 'confirmed', paymentStatus: 'card_on_file', stripeCustomerId: 'cus_x', stripePaymentMethodId: 'pm_x', ...extra } });
-  let i = intents.length;
+  i = intents.length;
   const checked = await performCheckIn((await booking()).id, { type: 'staff', id: null });
-  ok('check-in charges $143.00 with "TEE TIME"', !('error' in checked) && intents.length === i + 1 && intents[i].p.amount === 14300 && intents[i].p.statement_descriptor_suffix === 'TEE TIME' && intents[i].account === acct, { checked, sent: intents.slice(i) });
+  ok('check-in charges $143.00 on the course’s account with no suffix (the statement reads the full name)', !('error' in checked) && intents.length === i + 1 && intents[i].p.amount === 14300 && intents[i].account === acct && noSuffix(i), { checked, sent: intents.slice(i) });
 
-  // The cutoff hold (cron) and a late cancel under the cron's own key: the SAME kind, or Stripe refuses the shared key.
+  // The cutoff hold (cron), a late cancel under the cron's own key, and a late cancel on its own.
   const soon = new Date(Date.now() + 2 * 3600_000);
   const st2 = await prisma.teeTime.create({ data: { courseId: loadOnly.id, date: soon.toISOString().slice(0, 10), time: soon.toISOString().slice(11, 16), holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 2 } });
   const held = await booking({ teeTimeId: st2.id, cancellationFeeTotal: 2000, cancellationFeeApplies: true, cancellationHoursAtBooking: 24, lateFeeTimingAtBooking: 'hold_at_cutoff' });
   i = intents.length;
   const hold = await chargeCutoffHold(held.id);
-  ok('the cutoff hold says "TEE TIME" (most are given back at check-in; never LATE CANCEL)', hold === 'charged' && intents.length === i + 1 && intents[i].p.statement_descriptor_suffix === 'TEE TIME' && intents[i].p.amount === 2000, { hold, sent: intents.slice(i) });
+  ok('the cutoff hold: no suffix', hold === 'charged' && intents.length === i + 1 && intents[i].p.amount === 2000 && noSuffix(i), { hold, sent: intents.slice(i) });
   const racing = await booking({ teeTimeId: st2.id, cancellationFeeTotal: 2000, cancellationFeeApplies: true, cancellationHoursAtBooking: 24, lateFeeTimingAtBooking: 'hold_at_cutoff' });
   i = intents.length;
   await performCancellation(racing.id, { type: 'golfer', id: null }, { notifySlotAlerts: false });
-  ok('a late cancel charging that hold under the cron’s key sends the cron’s own words', intents.length === i + 1 && intents[i].p.statement_descriptor_suffix === 'TEE TIME' && intents[i].p.amount === 2000, intents.slice(i));
+  ok('a late cancel charging that hold under the cron’s key: no suffix', intents.length === i + 1 && intents[i].p.amount === 2000 && noSuffix(i), intents.slice(i));
   const late = await booking({ teeTimeId: st2.id, cancellationFeeTotal: 1500, cancellationFeeApplies: true, cancellationHoursAtBooking: 24, lateFeeTimingAtBooking: 'late_cancel' });
   i = intents.length;
   await performCancellation(late.id, { type: 'golfer', id: null }, { notifySlotAlerts: false });
-  ok('a late-cancellation fee charged on the cancel says "LATE CANCEL"', intents.length === i + 1 && intents[i].p.statement_descriptor_suffix === 'LATE CANCEL' && intents[i].p.amount === 1500, intents.slice(i));
+  ok('a late-cancellation fee charged on the cancel: no suffix', intents.length === i + 1 && intents[i].p.amount === 1500 && noSuffix(i), intents.slice(i));
 
   // Pro shop: the pay link and the card reader.
   const sale = await prisma.shopSale.create({ data: { courseId: loadOnly.id, totalCents: 2500 } });
@@ -301,27 +320,18 @@ async function clean() {
   await saleIntent(sale.id, '', 2500, 0, 'Maple Run', acct, 'card');
   const sale2 = await prisma.shopSale.create({ data: { courseId: loadOnly.id, totalCents: 2500 } });
   await saleIntent(sale2.id, '', 2500, 0, 'Maple Run', acct, 'card_present');
-  ok('a pro shop sale says "PRO SHOP" on the pay link and on the card reader', intents.length === i + 2 && intents[i].p.statement_descriptor_suffix === 'PRO SHOP' && intents[i + 1].p.statement_descriptor_suffix === 'PRO SHOP' && JSON.stringify(intents[i + 1].p.payment_method_types) === '["card_present"]', intents.slice(i));
+  ok('a pro shop sale, on the pay link and on the card reader: no suffix', intents.length === i + 2 && JSON.stringify(intents[i + 1].p.payment_method_types) === '["card_present"]' && noSuffix(i), intents.slice(i));
 
   // Dues and member statements (ONE intent per term or statement).
   const one = { existingIntentId: '', onCreated: async () => {}, customerId: 'cus_x', paymentMethodId: 'pm_x', connectedAccountId: acct, amountCents: 50000, applicationFeeCents: 500, description: 'x' };
   i = intents.length;
-  await chargeOneIntent({ ...one, intentKey: `${TAG}-dues`, kind: 'dues' });
-  ok('membership dues say "DUES"', intents.length === i + 1 && intents[i].p.statement_descriptor_suffix === 'DUES', intents.slice(i));
+  await chargeOneIntent({ ...one, intentKey: `${TAG}-dues` });
   await chargeOneIntent({ ...one, intentKey: `${TAG}-statement` });
-  ok('a member’s monthly statement carries the course’s name alone (no suffix)', !('statement_descriptor_suffix' in intents[intents.length - 1].p));
-
-  // The callers not driven above pass their kind from the one map.
+  ok('dues and a member’s statement (chargeOneIntent): no suffix', intents.length === i + 2 && noSuffix(i), intents.slice(i));
+  ok('no charge in this whole run sent a statement_descriptor_suffix or statement_descriptor', noSuffix(0) && intents.length > 0);
+  // The card-reader round and dues paths are read in scripts/statement-name-test.ts (every intent create in src).
   const src = (f: string) => readFileSync(f, 'utf8');
-  ok('no-show fee: kind no_show', /description: `No-show fee[^\n]*\n\s*kind: 'no_show',/.test(src('src/lib/no-show-fee.ts')));
-  ok('a round at the card reader: TEE TIME', src('src/lib/reader-rounds.ts').includes("...(await statementSuffix('round', c.value.account)),"));
-  ok('dues at the card reader: DUES', src('src/lib/dues-reader.ts').includes("...(await statementSuffix('dues', c.value.account)),"));
-  ok('dues by pay link and the automatic renewal: kind dues (they share one intent)', /kind: 'dues',/.test(src('src/lib/dues-payment.ts')) && /kind: 'dues',/.test(src('src/lib/membership-autorenew.ts')));
-  ok('GreenReserve’s own booking fee reads the same map', src('src/lib/booking-fee.ts').includes('statement_descriptor_suffix: STATEMENT_SUFFIX.booking_fee') && src('src/lib/access-fee.ts').includes('statement_descriptor_suffix: STATEMENT_SUFFIX.booking_fee'));
-  const lib = readFileSync('src/lib/stripe.ts', 'utf8');
-  const literal = ['src/lib/stripe.ts', 'src/lib/shop-sales.ts', 'src/lib/reader-rounds.ts', 'src/lib/dues-reader.ts', 'src/lib/event-payments.ts', 'src/lib/booking-fee.ts', 'src/lib/access-fee.ts', 'src/lib/checkin-booking.ts', 'src/lib/cancel-booking.ts', 'src/lib/no-show-fee.ts', 'src/lib/cutoff-hold.ts']
-    .filter(f => /statement_descriptor_suffix: ['"`]/.test(src(f)));
-  ok('no charge path types its own suffix: the words come only from the map', literal.length === 0 && lib.includes('statementSuffix(opts.kind, opts.connectedAccountId)'), literal);
+  ok('reader rounds and reader dues send no suffix', ['src/lib/reader-rounds.ts', 'src/lib/dues-reader.ts'].every(f => !/statement_descriptor_suffix|statementSuffix/.test(src(f))));
 
   await clean();
   await prisma.$disconnect();

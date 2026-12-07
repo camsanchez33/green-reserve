@@ -1,6 +1,6 @@
 // STATEMENT-NAME (Cam 2026-12-07: a $143 check-in charge showed on his card as "ONLINE PAYMENTS BY STRIPE").
 // The name a golfer sees on a card statement for a course's charges. Pure: no Stripe, no database (the account and
-// the Course row are lib/statement-name-sync; the per-charge lookup is lib/statement-suffix).
+// the Course row are lib/statement-name-sync).
 //
 // Stripe's rules (docs.stripe.com/get-started/account/statement-descriptors and /connect/statement-descriptors,
 // read 2026-12-07):
@@ -8,32 +8,20 @@
 //     none of < > \ ' " *
 //   the short name for card charges (settings.card_payments.statement_descriptor_prefix): 2 to 10 characters, the
 //     same characters, at least one letter
-//   a card charge shows SHORT NAME + "* " + SUFFIX, cut at 22 characters without an error. Our longest suffix is
-//     11 characters, so our short names stop at 9 (22 - 2 - 11) and no suffix is ever cut.
-//   a suffix is for card payments only, and must hold a letter too.
-
-/** The words after the course's short name, per kind of charge. ONE map: every charge path reads it. */
-export const STATEMENT_SUFFIX = {
-  /** A round: check-in, collect payment, a round paid at the card reader. */
-  round: 'TEE TIME',
-  /** The card held at the cancellation cutoff. Most are given back at check-in, so it never says LATE CANCEL. */
-  hold: 'TEE TIME',
-  /** Pro shop sales: the pay link and the card reader. */
-  shop: 'PRO SHOP',
-  /** Membership dues: the pay link, the renewal, the card reader. */
-  dues: 'DUES',
-  no_show: 'NO SHOW',
-  late_cancel: 'LATE CANCEL',
-  /** GreenReserve's own booking fee, on GreenReserve's account (not the course's name). */
-  booking_fee: 'BOOKING FEE',
-} as const;
-export type ChargeKind = keyof typeof STATEMENT_SUFFIX;
+//   a card charge with no per-charge suffix shows the FULL name. A short name shows only as SHORT NAME + "* " +
+//     SUFFIX, and no charge of ours sends a suffix (the review of 2026-12-07: a suffix read at charge time changes
+//     the request under a fixed idempotency key once a course gets its name, and Stripe refuses the retry). So every
+//     charge on a course's account reads the full name: "MAPLE RUN GOLF CLUB".
 
 export const DESCRIPTOR_MIN = 5;
 export const DESCRIPTOR_MAX = 22;
 export const PREFIX_MIN = 2;
-/** Stripe allows 10; ours stops where the longest suffix still fits whole in 22 characters. */
-export const PREFIX_MAX = Math.min(10, DESCRIPTOR_MAX - 2 - Math.max(...Object.values(STATEMENT_SUFFIX).map(s => s.length)));
+/**
+ * Stripe allows 10. The short name is set with the full one (Stripe resets it whenever the full name changes) but
+ * shows only beside a per-charge suffix, which no charge sends; 9 leaves room for an 11-character one if that ever
+ * changes.
+ */
+export const PREFIX_MAX = 9;
 
 export type StatementName = { descriptor: string; prefix: string };
 
@@ -89,6 +77,3 @@ export function checkStatementName(input: unknown): ({ ok: true } & StatementNam
   if (!hasLetter(s)) return { ok: false, error: 'The name needs at least one letter.' };
   return { ok: true, descriptor: s, prefix: prefixFor(s) };
 }
-
-/** What a card statement shows for a charge: "MAPLE RUN* TEE TIME". */
-export const statementLine = (prefix: string, kind: ChargeKind = 'round') => `${prefix}* ${STATEMENT_SUFFIX[kind]}`;

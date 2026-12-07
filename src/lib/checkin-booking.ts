@@ -401,7 +401,6 @@ async function chargeBooking(
         amountCents: roundChargeCents(booking),
         applicationFeeCents: roundApplicationFeeCents(booking),
         description: `Round charge - ${booking.course.name} - booking ${booking.id}`,
-        kind: 'round',
         metadata: { bookingId: booking.id },
         // Unchanged on purpose: the key is the booking + payment method, NOT
         // the entry point, so a collect followed by a check-in (or a retry

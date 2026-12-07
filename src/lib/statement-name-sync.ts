@@ -15,7 +15,7 @@
 import type Stripe from 'stripe';
 import { stripe } from './stripe';
 import { prisma } from './prisma';
-import { statementNameFor, checkStatementName, statementLine, type StatementName } from './statement-name';
+import { statementNameFor, checkStatementName, type StatementName } from './statement-name';
 
 const SELECT = { id: true, name: true, stripeAccountId: true, statementDescriptor: true, statementPrefix: true, statementSetBy: true, statementError: true } as const;
 type Row = { id: string; name: string; stripeAccountId: string; statementDescriptor: string; statementPrefix: string; statementSetBy: string; statementError: string };
@@ -48,12 +48,12 @@ async function save(course: Row, next: Partial<State>): Promise<State> {
   return want;
 }
 
-/** What Get paid shows. */
+/** What Get paid shows. `line` is what a golfer's statement reads: the full name (no charge sends a suffix). */
 export function statementView(s: State) {
   return {
     descriptor: s.statementDescriptor,
     prefix: s.statementPrefix,
-    line: s.statementPrefix ? statementLine(s.statementPrefix) : '',
+    line: s.statementDescriptor,
     setBy: s.statementSetBy,
     error: s.statementError,
   };

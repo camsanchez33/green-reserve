@@ -100,7 +100,6 @@ export async function payDuesByCard(opts: {
       amountCents: due.totalCents,
       applicationFeeCents: due.feeCents,
       description: `Membership dues - ${m.tier?.name ?? m.membershipType} - ${m.course.name}`,
-      kind: 'dues',
       metadata: { membershipId: m.id },
     });
     if (pi.status === 'processing') {

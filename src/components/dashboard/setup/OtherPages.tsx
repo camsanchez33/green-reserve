@@ -70,7 +70,7 @@ function StatementName() {
         <div className="px-3.5 pt-3 pb-2.5 border-t border-line flex flex-col gap-2">
           <label className="text-[13px] font-medium text-ink" htmlFor="statement-name">Name on card statements</label>
           <input id="statement-name" value={name} onChange={e => setName(e.target.value.toUpperCase())} maxLength={22} autoComplete="off" className={FIELD} />
-          <p className="text-[12.5px] text-ink-soft">5 to 22 letters, numbers and spaces. Card charges show a short form of it, then what the charge was for.</p>
+          <p className="text-[12.5px] text-ink-soft">5 to 22 letters, numbers and spaces. Golfers’ card statements show it exactly as typed here.</p>
           {err && <p role="alert" className="text-[12.5px] text-bad">{err}</p>}
           <div className="flex items-center gap-3.5">
             <button type="button" onClick={save} disabled={busy || !name.trim()} className={PRIMARY}>{busy ? 'Saving…' : 'Save'}</button>

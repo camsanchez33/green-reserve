@@ -49,7 +49,7 @@ export function autoRenewTermsText(o: { courseName: string; tierName: string; te
 }
 
 // The real one is lib/stripe chargeOneIntent: ONE PaymentIntent per term (duesIntentId), shared with the pay link.
-type Charger = (o: { existingIntentId: string; intentKey: string; onCreated: (id: string) => Promise<unknown>; customerId: string; paymentMethodId: string; connectedAccountId: string; amountCents: number; applicationFeeCents: number; description: string; kind?: 'dues'; metadata: Record<string, string> }) => Promise<{ id: string; amount: number; status: string; application_fee_amount?: number | null }>;
+type Charger = (o: { existingIntentId: string; intentKey: string; onCreated: (id: string) => Promise<unknown>; customerId: string; paymentMethodId: string; connectedAccountId: string; amountCents: number; applicationFeeCents: number; description: string; metadata: Record<string, string> }) => Promise<{ id: string; amount: number; status: string; application_fee_amount?: number | null }>;
 
 /** The one intent's key for a membership's next term (the pay link and the renewal share it). */
 export const duesIntentKey = (id: string, lastPaidAt: Date | null) => `dues-intent-${id}-${lastPaidAt ? lastPaidAt.getTime() : 'first'}`;
@@ -196,7 +196,6 @@ export async function chargeRenewal(membershipId: string, charge: Charger, now =
       customerId: m.savedCustomerId, paymentMethodId: m.savedPaymentMethodId, connectedAccountId: m.course.stripeAccountId,
       amountCents: r.totalCents, applicationFeeCents: r.feeCents,
       description: `Membership renewal - ${m.tier.name} - ${m.course.name}`,
-      kind: 'dues',
       metadata: { membershipId: m.id, autoRenew: 'true' },
     });
   } catch (err) {

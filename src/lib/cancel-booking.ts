@@ -178,8 +178,7 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
     else {
       try {
         // AUDIT-1: the very key the crons use (lib/hold-key), so a cancel racing them is still one charge.
-        const holdKey = !!hold && booking.paymentStatus === 'card_on_file';
-        const feeKey = holdKey
+        const feeKey = hold && booking.paymentStatus === 'card_on_file'
           ? await holdChargeKey(booking.id, booking.stripePaymentMethodId as string)
           : `latefee-${booking.id}-${booking.stripePaymentMethodId}`;
         const charge = () => chargeOnConnectedAccount({
@@ -189,9 +188,6 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
           amountCents: Math.round(booking.cancellationFeeTotal),
           applicationFeeCents: 0,
           description: `Late-cancellation fee - ${booking.course.name} - booking ${booking.id}`,
-          // STATEMENT-NAME: under the crons' hold key this must be the cron's own kind ('hold'), or Stripe refuses the
-          // shared key; a fee charged only here, on the late cancel, says LATE CANCEL.
-          kind: holdKey ? 'hold' : 'late_cancel',
           // The crons' key only while a cron could still be racing this cancel
           // (card_on_file). After a hold was taken and refunded (collectPayment),
           // reusing it would make Stripe replay the refunded PaymentIntent.
