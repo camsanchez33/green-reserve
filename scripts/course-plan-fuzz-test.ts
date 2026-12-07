@@ -9,9 +9,12 @@
 //      compile(read(compile(plan))) = compile(plan) — for one, two and three sets of days with different modes.
 //   5. Rows nobody kept a plan for (every course before this) read back with no mode on them.
 //   6. A price changed on a row elsewhere is taken into the kept plan; the result still compiles to the rows.
+//   7. One row changed elsewhere in a way the plan cannot follow (last or first tee, gap, days, paused) or renamed:
+//      every OTHER set of days reads back exactly as kept, and a save neither puts a tee time on sale nor takes
+//      one off for any other set of days or any other round. "Not sold then" never goes back on sale.
 //
 // Pure, seeded (the same plans every run). Run: npx tsx scripts/course-plan-fuzz-test.ts
-import { compilePlan, readPlan, checkPlan, normalizePlan, syncModes, withMode, daysOf, snap, columnNames, emptyCell, type CoursePlan, type DayPlan, type PriceCell, type PlanRound, type CompiledRow } from '../src/lib/course-plan';
+import { compilePlan, readPlan, readPlanKept, checkPlan, normalizePlan, syncModes, withMode, daysOf, snap, columnNames, emptyCell, type CoursePlan, type DayPlan, type PriceCell, type PlanRound, type CompiledRow } from '../src/lib/course-plan';
 import { desiredSlots } from '../src/lib/tee-sheet-engine';
 import { scheduleMoneyForCreate } from '../src/lib/schedule-wire';
 
@@ -207,6 +210,56 @@ for (const sets of [1, 2, 3]) for (const windows of [false, true]) for (const on
   }
   check(`6. ${n} plans with one row repriced elsewhere: every mode and round window kept`, n > 2000 && lost === 0, `${lost}`);
   check('6. …and the plan read back compiles to exactly the repriced rows', wrong === 0, `${wrong}`);
+}
+
+// 7. One row changed elsewhere (the assistant's schedule card: first or last tee, gap, days, pause; the admin row
+//    editor: a rename). The re-review's fuzzer, on random plans.
+{
+  type LiveRow = Omit<CompiledRow, 'active'> & { active: boolean };
+  const edits: Record<string, (r: LiveRow, d: DayPlan) => void> = {
+    'last tee 30 minutes later': r => { r.endTime = toTime(toMin(r.endTime) + 30); },
+    'last tee earlier': (r, d) => { r.endTime = toTime(Math.max(toMin(r.startTime), toMin(r.endTime) - 2 * d.interval)); },
+    'first tee later': (r, d) => { r.startTime = toTime(Math.min(toMin(r.endTime), toMin(r.startTime) + 2 * d.interval)); },
+    'another gap': r => { r.intervalMinutes += 1; },
+    'other days': r => { r.daysOfWeek = r.daysOfWeek.slice(0, 1); },
+    'paused': r => { r.active = false; },
+    'renamed': r => { r.tierName = 'Renamed'; },
+  };
+  const setsOf = (p: CoursePlan) => [p.usual, ...p.different];
+  for (const [label, edit] of Object.entries(edits)) {
+    let n = 0, otherSetRead = 0, otherSold = 0, offBack = 0, said = 0, example = '';
+    for (let i = 0; i < 1500; i++) {
+      const p = mkPlan(ALL, rnd() < 0.4, pick([2, 3]), true);
+      if (checkPlan(p, rounds)) continue;
+      const sent = normalizePlan(p);
+      const rows: LiveRow[] = compilePlan(sent, rounds).map(r => ({ ...r, daysOfWeek: [...r.daysOfWeek] }));
+      if (!rows.length) continue;
+      const hit = rows[Math.floor(rnd() * rows.length)];
+      const hitDays = hit.daysOfWeek.join(), hitKey = hit.productId;
+      const hitSet = setsOf(sent).findIndex(d => daysOf(sent, d).join() === hitDays);
+      const before = JSON.stringify(hit);
+      edit(hit, setsOf(sent)[hitSet]);
+      if (JSON.stringify(hit) === before) continue;
+      n++;
+      const got = readPlanKept(rows.map(r => ({ ...r })), rounds, JSON.parse(JSON.stringify(sent)));
+      const back = got.plan;
+      if (got.setAside !== (label !== 'renamed')) said++;
+      // The page still has the kept sets of days, and every other one is the kept one to the letter.
+      if (setsOf(back).length !== setsOf(sent).length || !same(back.rounds, sent.rounds) || setsOf(back).some((d, j) => j !== hitSet && !same(label === 'renamed' ? { ...d, days: 0 } : d, label === 'renamed' ? { ...setsOf(sent)[j], days: 0 } : setsOf(sent)[j]))) { otherSetRead++; example ||= JSON.stringify(p); }
+      // A save: every row that is not the touched round on the touched days is written as it was.
+      const again = compilePlan(back, rounds);
+      const others = (rs: CompiledRow[]) => sorted(rs.filter(r => !(r.daysOfWeek.join() === hitDays && r.productId === hitKey)).map(r => ({ ...r, tierName: '' })));
+      if (!same(others(again), others(compilePlan(sent, rounds)))) { otherSold++; example ||= JSON.stringify(p); }
+      // And for the touched round on the touched days, nothing "not sold then" in the kept plan is sold after the save.
+      const kept = new Set<string>(), now = new Set<string>();
+      for (const date of [WED, SAT, MON]) { for (const k of slots(compilePlan(sent, rounds), date).keys()) kept.add(date + k); for (const k of slots(again, date).keys()) now.add(date + k); }
+      if (label !== 'last tee 30 minutes later' && [...now].some(k => !kept.has(k))) { offBack++; example ||= JSON.stringify(p); }
+    }
+    check(`7. ${n} plans, one row ${label} elsewhere: every other set of days reads back exactly as kept`, n > 500 && otherSetRead === 0, `${otherSetRead} ${example}`);
+    check(`7. ${label}: a save writes every other round and set of days as it was`, otherSold === 0, `${otherSold} ${example}`);
+    check(`7. ${label}: a save puts nothing on sale that the kept plan did not sell`, offBack === 0, `${offBack} ${example}`);
+    check(`7. ${label}: the page ${label === 'renamed' ? 'says nothing (the name is taken in)' : 'says times were changed outside it'}`, said === 0, `${said}`);
+  }
 }
 
 // syncModes is stable: the page's cells never change under a second pass.

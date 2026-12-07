@@ -31,7 +31,7 @@ import { Promotions } from '@/components/dashboard/schedule/Promotions';
 import { DemandLocked } from '@/components/dashboard/schedule/DemandLocked';
 import { ClosedDays, type Blackout } from '@/components/dashboard/schedule/ClosedDays';
 import { Popup, PopupFoot, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
-import { readPlan, checkPlan, normalizePlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
+import { readPlanKept, checkPlan, normalizePlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
 import { ScheduleBodySkeleton } from '@/components/dashboard/PageSkeletons';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
@@ -86,6 +86,8 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const [rows, setRows] = useState<Row[]>([]);
   // TIME-PRICE-ROUNDS: the plan as last saved (kept beside the rows); readPlan uses it while it still matches them.
   const [keptPlan, setKeptPlan] = useState<unknown>(null);
+  // Rows were changed outside this page since its last save, so part of the plan was read from the rows.
+  const [setAside, setSetAside] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [plan, setPlan] = useState<CoursePlan | null>(null);
@@ -160,7 +162,9 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const roundsKey = rounds.map(r => r.key).join(',');
   useEffect(() => {
     if (loading || !productsLoaded || loadError) return;
-    const p = splitWeek(readPlan(rows, rounds, keptPlan));
+    const read = readPlanKept(rows, rounds, keptPlan);
+    setSetAside(read.setAside);
+    const p = splitWeek(read.plan);
     // Nothing saved yet: the suggested plan counts as unsaved, so the save pill shows.
     setSaved(rows.length ? JSON.stringify(p) : '');
     const on = turnOn.current;
@@ -274,6 +278,9 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
           {tab === 'closed' && (
             <ClosedDays blackouts={blackouts} error={blackoutError} reload={loadBlackouts} canEdit={canEdit}
               publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
+          )}
+          {planTab && plan && setAside && !loadError && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-ink"><StatusDot status="warn" />Some times were changed outside this page; check the prices below before saving.</p>
           )}
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (

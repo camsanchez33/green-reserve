@@ -138,6 +138,21 @@ export function addPriceColumn(d: DayPlan, at: string, name: string | null, show
   return { day: { ...d, changes, prices }, col };
 }
 
+/** Column `col` (after the first) taken out. `nowOff` lists the rounds a later "same" of which lost its price with it
+ *  (the column before is "not sold then") and so is not sold either now, with the time that starts from; the page
+ *  says so for rounds not on screen. */
+export function removePriceColumn(d: DayPlan, col: number): { day: DayPlan; nowOff: { key: string; at: string }[] } {
+  const nowOff: { key: string; at: string }[] = [];
+  const changes = d.changes.filter((_, j) => j !== col - 1);
+  const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => {
+    const next = syncModes(cells.filter((_, j) => j !== col));
+    const j = next.findIndex((c, x) => x >= col && c.mode === 'off' && cells[x + 1]?.mode === 'same');
+    if (j > 0) nowOff.push({ key: k, at: changes[j - 1].at });
+    return [k, next];
+  }));
+  return { day: { ...d, changes, prices }, nowOff };
+}
+
 const CELL_KEYS = ['weekday', 'weekend', 'cart', 'cartWeekend', 'walk', 'walkWeekend', 'memberWeekday', 'memberWeekend', 'residentWeekday', 'residentWeekend',
   'seniorWeekday', 'seniorWeekend', 'juniorWeekday', 'juniorWeekend', 'mode'] as const;
 
@@ -209,9 +224,10 @@ export function compilePlan(plan: CoursePlan, rounds: PlanRound[]): CompiledRow[
   return compileFrom(plan, rounds).map(x => x.row);
 }
 
-/** Each compiled row with the cell its prices came from: set of days (0 = the usual week), round, column. */
-function compileFrom(plan: CoursePlan, rounds: PlanRound[]): { row: CompiledRow; set: number; key: string; col: number }[] {
-  const rows: { row: CompiledRow; set: number; key: string; col: number }[] = [];
+/** Each compiled row with the cell its prices came from — set of days (0 = the usual week), round, column — and the
+ *  column it is named after. */
+function compileFrom(plan: CoursePlan, rounds: PlanRound[]): { row: CompiledRow; set: number; key: string; col: number; name: number }[] {
+  const rows: { row: CompiledRow; set: number; key: string; col: number; name: number }[] = [];
   const sets = [plan.usual, ...plan.different];
   for (let set = 0; set < sets.length; set++) {
     const d = sets[set];
@@ -243,7 +259,7 @@ function compileFrom(plan: CoursePlan, rounds: PlanRound[]): { row: CompiledRow;
         if (e2 < s) { if (mode !== 'same') head = null; continue; }
         if (mode === 'same' && head && head.endTime === s) { head.endTime = e2; continue; }
         const cell: PriceCell = src!;
-        rows.push({ set, key: r.key, col: srcCol, row: head = {
+        rows.push({ set, key: r.key, col: srcCol, name: i, row: head = {
           productId: r.key || null, daysOfWeek: days, startTime: s, endTime: e2, intervalMinutes: d.interval,
           holes: round.holes, tierName: names[i], active: true,
           // A cell from an older page may lack the weekend values: they follow the weekday ones.
@@ -280,20 +296,55 @@ export function blankPlan(rounds: PlanRound[]): CoursePlan {
 }
 
 const cents = (v: number | null | undefined) => (v == null ? 'x' : String(Math.round(v * 100)));
-/** Where and when a row sells (and its name) — everything about it but its prices and walking. */
-const rowPlace = (r: StoredRow | CompiledRow) => [r.productId ?? '', (r.daysOfWeek.length ? [...new Set(r.daysOfWeek)].sort() : ALL_DAYS).join(''), r.startTime, r.endTime, r.intervalMinutes, r.tierName ?? ''].join('|');
-/** One row as the tee sheet reads it — everything a plan decides. Not its holes: those are the round's, not the plan's. */
-const rowSig = (r: StoredRow | CompiledRow) => [rowPlace(r),
-  r.walkingAllowed !== false, (r.walkingWeekend ?? r.walkingAllowed) !== false, cents(r.greenFeeWeekday), cents(r.greenFeeWeekend), cents(r.cartFee), cents(r.cartFeeWeekend ?? r.cartFee),
+const daysKey = (days: number[]) => (days.length ? [...new Set(days)].sort() : ALL_DAYS).join('');
+/** Where and when a row sells: its round, days, first and last tee, gap. Not its holes: those are the round's. */
+const rowSpot = (r: StoredRow | CompiledRow) => [r.productId ?? '', daysKey(r.daysOfWeek), r.startTime, r.endTime, r.intervalMinutes].join('|');
+/** What a row charges, and whether golfers can walk. */
+const rowMoney = (r: StoredRow | CompiledRow) => [r.walkingAllowed !== false, (r.walkingWeekend ?? r.walkingAllowed) !== false, cents(r.greenFeeWeekday), cents(r.greenFeeWeekend), cents(r.cartFee), cents(r.cartFeeWeekend ?? r.cartFee),
   cents(r.memberRateWeekday), cents(r.memberRateWeekend), cents(r.residentRateWeekday), cents(r.residentRateWeekend),
   cents(r.seniorRateWeekday), cents(r.seniorRateWeekend), cents(r.juniorRateWeekday), cents(r.juniorRateWeekend)].join('|');
 
-/** The plan saved beside the rows, when it is still the plan of these rows: it has to pass checkPlan and compile to
- *  exactly the course's active rows (any order). When only prices or walking were changed on the rows somewhere else
- *  since (the admin, the assistant), the saved plan takes those from the rows and has to compile to exactly the rows
- *  again. Null otherwise — nothing saved, tee times added, moved or removed elsewhere, a round added or removed that
- *  changes what is sold — and the rows are read on their own. */
-export function savedPlanFor(saved: unknown, rows: StoredRow[], rounds: PlanRound[]): CoursePlan | null {
+/** One round's cells in one set of days, read from the rows it has there now, on the columns the kept plan has: a
+ *  column a row begins in is that row's price, a column a row runs on into is "same", a column inside the round's
+ *  hours with no row is "not sold then". Nothing is put on sale that the rows don't sell — except the first column,
+ *  which is always a price (it keeps the kept one). What the columns cannot say (one round's last tee moved past the
+ *  day's, another gap) is left out; the page says times were changed elsewhere. */
+function cellsFromRows(d: DayPlan, r: RoundSale, have: StoredRow[]): PriceCell[] {
+  const old = d.prices[r.key] ?? [];
+  const starts = [d.first, ...d.changes.map(c => snap(d, c.at))];
+  const from = r.from ? snap(d, r.from) : d.first, to = r.to && r.to < d.last ? r.to : d.last;
+  let prev: StoredRow | null = null;
+  return starts.map((start, j) => {
+    const s = start > from ? start : from;
+    const end = starts[j + 1] === undefined ? d.last : toTime(toMin(starts[j + 1]) - d.interval);
+    const e = end < to ? end : to;
+    // None of this column is inside the round's hours: nothing to read, the kept cell stays.
+    if (s > e) { prev = null; return old[j] ?? emptyCell(); }
+    // The row that begins in this column, else one running on into it. A row that only ends AT the column's first
+    // tee (its last tee goes off at its end time) is the column before's, not this one's.
+    const inCol = have.filter(x => x.startTime <= e && (x.endTime > s || (x.endTime === s && s === e))).sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const row = inCol.find(x => x.startTime >= s) ?? inCol[0];
+    if (!row) { prev = null; return j === 0 ? old[0] ?? emptyCell() : { ...(old[j] ?? emptyCell()), mode: 'off' as const }; }
+    const runsOn = j > 0 && row === prev;
+    prev = row;
+    return runsOn ? { ...(old[j] ?? emptyCell()), mode: 'same' as const } : cellOf(row);
+  });
+}
+
+/**
+ * The plan saved beside the rows, as far as it is still the plan of these rows. It is checked round by round within
+ * each set of days, so a change made to one row elsewhere (the assistant's schedule card, the admin row editor) never
+ * touches what any other set of days, or any other round, reads back and sells:
+ *  - a round whose rows in a set are the ones the kept plan compiles to keeps its cells, modes and all;
+ *  - same tee times, other prices or walking: the prices go into the cells those rows came from;
+ *  - a row renamed: the name becomes its column's name;
+ *  - tee times moved, paused or removed for a round in a set: that round's cells in that set are read from its rows
+ *    (cellsFromRows). Rows on days no set of the kept plan has are left out.
+ * `exact` is false when anything had to be read from the rows (the page then says so). Null when there is no kept plan,
+ * it is not a plan any more (checkPlan), or no round in any set still has the rows it compiled to — then the rows are
+ * read on their own.
+ */
+export function keptPlanFor(saved: unknown, rows: StoredRow[], rounds: PlanRound[]): { plan: CoursePlan; exact: boolean } | null {
   try {
     const s = saved as CoursePlan | null;
     if (!s || typeof s !== 'object' || !Array.isArray(s.rounds) || !s.usual || typeof s.usual !== 'object' || !Array.isArray(s.different)) return null;
@@ -302,38 +353,73 @@ export function savedPlanFor(saved: unknown, rows: StoredRow[], rounds: PlanRoun
     const plan: CoursePlan = { ...clean, rounds: rounds.map(r => clean.rounds.find(x => x.key === r.key) ?? { key: r.key, on: false, from: null, to: null }) };
     if (checkPlan(plan, rounds) !== null) return null;
     const active = rows.filter(r => r.active);
-    const want = active.map(rowSig).sort();
-    const isPlanOf = (p: CoursePlan) => { const a = compilePlan(p, rounds).map(rowSig).sort(); return a.length === want.length && a.every((x, i) => x === want[i]); };
-    if (isPlanOf(plan)) return plan;
-    // Same tee times, other prices: each row's prices go into the cell that row was compiled from.
     const made = compileFrom(plan, rounds);
-    const byPlace = new Map(active.map(r => [rowPlace(r), r]));
-    if (made.length !== active.length || byPlace.size !== active.length) return null;
+    const sets = [plan.usual, ...plan.different];
+    const setDays = sets.map(d => (d.closed ? '' : daysOf(plan, d).join('')));
+    const sold = plan.rounds.filter(r => r.on);
     const next: CoursePlan = JSON.parse(JSON.stringify(plan));
-    for (const m of made) {
-      const row = byPlace.get(rowPlace(m.row));
-      if (!row) return null;
-      (m.set === 0 ? next.usual : next.different[m.set - 1]).prices[m.key][m.col] = cellOf(row);
+    const nextSets = [next.usual, ...next.different];
+    // Rows on days no set has, or for a round the plan doesn't sell, are not this plan's.
+    let changed = active.some(r => !setDays.includes(daysKey(r.daysOfWeek)) || !sold.some(x => x.key === (r.productId ?? '')));
+    let matched = 0;
+    for (let i = 0; i < sets.length; i++) {
+      if (!setDays[i]) continue;
+      const mine = active.filter(r => daysKey(r.daysOfWeek) === setDays[i]);
+      const d = nextSets[i];
+      for (const r of sold) {
+        const want = made.filter(m => m.set === i && m.key === r.key);
+        const have = mine.filter(x => (x.productId ?? '') === r.key);
+        const bySpot = new Map(have.map(x => [rowSpot(x), x]));
+        if (want.length === have.length && bySpot.size === have.length && want.every(m => bySpot.has(rowSpot(m.row)))) {
+          for (const m of want) {
+            const row = bySpot.get(rowSpot(m.row))!;
+            if (rowMoney(row) !== rowMoney(m.row)) d.prices[r.key][m.col] = cellOf(row);
+            if (row.tierName && row.tierName !== m.row.tierName) { if (m.name === 0) d.firstName = row.tierName; else d.changes[m.name - 1].name = row.tierName; }
+          }
+          if (want.length) matched++;
+        } else { changed = true; d.prices[r.key] = cellsFromRows(sets[i], r, have); }
+      }
+      for (const k of Object.keys(d.prices)) d.prices[k] = syncModes(d.prices[k]);
     }
-    for (const d of [next.usual, ...next.different]) for (const k of Object.keys(d.prices)) d.prices[k] = syncModes(d.prices[k]);
-    return isPlanOf(next) ? next : null;
+    if (changed) return matched && checkPlan(next, rounds) === null ? { plan: next, exact: false } : null;
+    // Nothing was read from the rows: the plan (with any price or name taken in) has to compile to exactly the rows.
+    const sig = (r: StoredRow | CompiledRow) => `${rowSpot(r)}|${rowMoney(r)}`;
+    const a = compilePlan(next, rounds).map(sig).sort(), b = active.map(sig).sort();
+    return a.length === b.length && a.every((x, j) => x === b[j]) ? { plan: next, exact: true } : null;
   } catch { return null; }
+}
+
+/** The kept plan when it is the plan of these rows as a whole (prices and names changed elsewhere taken in), else null. */
+export function savedPlanFor(saved: unknown, rows: StoredRow[], rounds: PlanRound[]): CoursePlan | null {
+  const kept = keptPlanFor(saved, rows, rounds);
+  return kept?.exact ? kept.plan : null;
 }
 
 /**
  * The course's stored rows read back as a plan. `saved` is the plan stored
- * beside them (CourseSchedulePlan): when it still compiles to exactly these
- * rows it IS the plan, so every "same as before" and "not sold then" comes
- * back as the owner set it, per set of days. Otherwise the plan is rebuilt
- * from the rows (best effort: the page shows what saving would change before
- * anything is written). Rows are grouped by their days; the set covering the
- * most days is the usual week.
+ * beside them (CourseSchedulePlan): while it still compiles to these rows it
+ * IS the plan, so every "same as before" and "not sold then" comes back as
+ * the owner set it, per set of days; where rows were changed elsewhere, only
+ * the round and set of days they belong to is read from the rows
+ * (keptPlanFor). With no kept plan, or one that fits none of the rows, the
+ * plan is rebuilt from the rows alone (best effort; the page shows what
+ * saving would change before anything is written): rows are grouped by their
+ * days, and the set covering the most days is the usual week.
  */
 export function readPlan(stored: StoredRow[], rounds: PlanRound[], saved?: unknown): CoursePlan {
+  return readPlanKept(stored, rounds, saved).plan;
+}
+
+/** readPlan, and whether a kept plan (or part of it) was set aside because times were changed outside the page. */
+export function readPlanKept(stored: StoredRow[], rounds: PlanRound[], saved?: unknown): { plan: CoursePlan; setAside: boolean } {
   const rows = stored.filter(r => r.active);
-  if (!rows.length) return blankPlan(rounds);
-  const kept = saved == null ? null : savedPlanFor(saved, rows, rounds);
-  if (kept) return kept;
+  if (!rows.length) return { plan: blankPlan(rounds), setAside: false };
+  const kept = saved == null ? null : keptPlanFor(saved, rows, rounds);
+  if (kept) return { plan: kept.plan, setAside: !kept.exact };
+  return { plan: planFromRows(rows, rounds), setAside: saved != null };
+}
+
+function planFromRows(rows: StoredRow[], rounds: PlanRound[]): CoursePlan {
   const keyOf = (r: StoredRow) => (r.productId ?? '');
   const byDays = new Map<string, StoredRow[]>();
   for (const r of rows) {

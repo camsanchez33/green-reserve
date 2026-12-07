@@ -5,7 +5,7 @@
 // way the plan cannot follow fall back to reading the rows. Run: npx tsx scripts/course-plan-saved-db-test.ts (needs DATABASE_URL)
 import { prisma } from '../src/lib/prisma';
 import { saveCoursePlan, listSchedules as listWire, savedCoursePlan, updateSchedule, deleteSchedule, planRounds } from '../src/lib/schedule-service';
-import { emptyCell, normalizePlan, readPlan, compilePlan, type CoursePlan } from '../src/lib/course-plan';
+import { emptyCell, normalizePlan, readPlan, readPlanKept, compilePlan, type CoursePlan } from '../src/lib/course-plan';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { readFileSync } from 'fs';
 const TAG = 'tprchk';
@@ -79,10 +79,13 @@ async function cleanup() {
   const pricedRows = compilePlan(priced, rounds);
   ok('…and saving it again writes the rows that are there', JSON.stringify(flat(pricedRows)) === JSON.stringify(flat(await listSchedules(c.id))));
 
-  // Tee times removed elsewhere: the kept plan no longer describes the rows, so the rows are read on their own.
+  // Tee times removed elsewhere: only that round on those days is read from its rows; the page says so.
   await deleteSchedule(row.id, { scopeCourseId: c.id });
   const rowsNow = await listSchedules(c.id);
-  ok('a row removed elsewhere: the kept plan is set aside and the rows are read as they are', JSON.stringify(readPlan(rowsNow, rounds, await savedCoursePlan(c.id))) === JSON.stringify(readPlan(rowsNow, rounds)));
+  const part = readPlanKept(rowsNow, rounds, await savedCoursePlan(c.id));
+  ok('a row removed elsewhere: that round is not sold then on those days, and the page says times were changed', part.setAside && part.plan.usual.prices[p9.id].map(x => x.mode ?? 'own').join() === 'own,off,off,off' && part.plan.usual.changes.length === 3);
+  ok('…the weekend set and the other round read back exactly as kept', JSON.stringify(part.plan.different) === JSON.stringify(priced.different) && JSON.stringify(part.plan.usual.prices[p18.id]) === JSON.stringify(priced.usual.prices[p18.id]) && part.plan.different[0].prices[p18.id][1].mode === 'off');
+  ok('…and saving it writes the rows that are there', JSON.stringify(flat(compilePlan(part.plan, rounds))) === JSON.stringify(flat(rowsNow)));
 
   // A plan that is refused keeps nothing.
   const keptBefore = JSON.stringify(await savedCoursePlan(c.id));
@@ -95,7 +98,7 @@ async function cleanup() {
   const page = readFileSync('src/components/dashboard/schedule/ScheduleEditor.tsx', 'utf8');
   const get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'));
   ok('the kept plan is read behind the schedule.view gate, for the session\'s course only', get.indexOf("requirePermission(session, 'schedule.view')") > 0 && get.indexOf("requirePermission(session, 'schedule.view')") < get.indexOf('savedCoursePlan(session.courseId)'));
-  ok('the page reads the plan with it and sends the plan as it is kept', page.includes("'/api/operator/schedule?plan=1'") && page.includes('readPlan(rows, rounds, keptPlan)') && page.includes('const sent = normalizePlan(plan);') && page.includes('coursePlan: sent'));
+  ok('the page reads the plan with it and sends the plan as it is kept', page.includes("'/api/operator/schedule?plan=1'") && page.includes('readPlanKept(rows, rounds, keptPlan)') && page.includes('Some times were changed outside this page; check the prices below before saving.') && page.includes('const sent = normalizePlan(plan);') && page.includes('coursePlan: sent'));
 
   await cleanup();
   ok('deleting the course takes its kept plan with it', (await prisma.courseSchedulePlan.count({ where: { courseId: c.id } })) === 0);

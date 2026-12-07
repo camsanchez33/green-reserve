@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
 import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
@@ -64,6 +64,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   const [pick, setPick] = useState('');
   const round = sold.find(r => r.key === pick) ?? sold[0];
   const labelOf = (key: string) => rounds.find(r => r.key === key)?.label ?? 'Round';
+  const listOf = (n: string[]) => (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]);
   const [more, setMore] = useState(false);
   const [colDraft, setColDraft] = useState<ColDraft | null>(null);
   const [note, setNote] = useState('');
@@ -92,12 +93,15 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     // period it splits stays not sold (its control says so) and is not named.
     const { day, col } = addPriceColumn(d, t, name, shown);
     const keep = sold.filter(r => r.key !== shown && day.prices[r.key]?.[col]?.mode === 'same').map(r => labelOf(r.key));
-    setNote(keep.length ? `${keep.length === 1 ? keep[0] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1]} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
+    setNote(keep.length ? `${listOf(keep)} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
     return true;
   }
   function removeColumn(i: number, col: number) {
-    setNote('');
-    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, changes: d.changes.filter((_, j) => j !== col - 1), prices: Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, syncModes(cells.filter((_, j) => j !== col))])) }); });
+    // A round not on screen whose later "same" kept the price of the column taken out, after a period it isn't sold in,
+    // is not sold there either now: the line says so.
+    const off = removePriceColumn(dayAt(plan, i), col).nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    setNote(off.length ? `${listOf(off.map(x => labelOf(x.key)))} ${off.length === 1 ? 'is' : 'are'} now not sold after ${fmtTime(off[0].at)} — change ${off.length === 1 ? 'it' : 'them'} there` : '');
+    edit(p => put(p, i, removePriceColumn(dayAt(p, i), col).day));
   }
   function saveColumn(c: ColDraft) {
     const name = c.name.trim() || null;

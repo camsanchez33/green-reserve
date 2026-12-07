@@ -2,7 +2,7 @@
 // price table) and the rows it is stored as. Pure. Run: npx tsx scripts/course-plan-test.ts
 import { setRoundSale, checkRows, compilePlan, readPlan, checkPlan, blankPlan, columnNames, autoName, snap, emptyCell, type CoursePlan, type PlanRound } from '../src/lib/course-plan';
 import assert from 'node:assert/strict';
-import { syncModes, withMode, addPriceColumn, normalizePlan, savedPlanFor } from '../src/lib/course-plan';
+import { syncModes, withMode, addPriceColumn, removePriceColumn, normalizePlan, savedPlanFor, readPlanKept } from '../src/lib/course-plan';
 import { desiredSlots } from '../src/lib/tee-sheet-engine';
 import { scheduleMoneyForCreate } from '../src/lib/schedule-wire';
 
@@ -231,7 +231,32 @@ const afterPrice = readPlan(repriced, rounds, kb.n);
 check('a price changed on a row elsewhere: the saved plan takes the new price and keeps every mode', afterPrice.usual.prices.pb9[0].weekday === 33 && afterPrice.usual.prices.pb9[0].walk === false && afterPrice.usual.prices.pb9[2].mode === 'off' && afterPrice.different[0].prices.pb9[2].mode === undefined
   && eq(compilePlan(afterPrice, rounds).map(r => JSON.stringify(r)).sort(), repriced.map(r => JSON.stringify(r)).sort()));
 const moved = kb.rws.map(r => r.productId === 'pb9' && r.startTime === '07:00' && r.daysOfWeek.length === 5 ? { ...r, startTime: '08:00' } : { ...r });
-check('tee times moved or removed elsewhere: the saved plan is not used', savedPlanFor(kb.n, moved, rounds) === null && savedPlanFor(kb.n, kb.rws.slice(1), rounds) === null && eq(readPlan(moved, rounds, kb.n), readPlan(moved, rounds)));
+check('tee times moved or removed elsewhere: the kept plan is no longer the plan of the rows as a whole', savedPlanFor(kb.n, moved, rounds) === null && savedPlanFor(kb.n, kb.rws.slice(1), rounds) === null);
+// Re-review: a change to one row elsewhere must never touch another set of days, or another round.
+// kb: weekdays, back 9 not sold at twilight; weekends, everything its own price.
+const weekendTw = (r: { productId: string | null; daysOfWeek: number[]; startTime: string }) => r.productId === 'p18' && r.daysOfWeek.length === 2 && r.startTime === '15:00';
+const outside = (label: string, change: (r: (typeof kb.rws)[number]) => Partial<(typeof kb.rws)[number]> & { active?: boolean }, also: (p: CoursePlan) => boolean) => {
+  const rs = kb.rws.map(r => (weekendTw(r) ? { ...r, ...change(r) } : { ...r })) as typeof kb.rws;
+  const got = readPlanKept(rs, rounds, kb.n);
+  const live = rs.filter(r => (r as { active: boolean }).active);
+  const next = compilePlan(got.plan, rounds);
+  check(`${label}: the weekday set reads back exactly as kept, back 9 still not sold at twilight`, eq(got.plan.usual, kb.n.usual) && got.plan.usual.prices.pb9[2].mode === 'off' && eq(got.plan.rounds, kb.n.rounds));
+  check(`${label}: a save sells the same weekday tee times, and the same weekend back 9`, eq([...slots(next, '2030-06-12')], [...slots(live, '2030-06-12')]) && eq(next.filter(r => r.productId === 'pb9').map(r => ({ ...r, tierName: '' })), kb.rws.filter(r => r.productId === 'pb9').map(r => ({ ...r, tierName: '' }))));
+  check(`${label}: ${also.name || 'the weekend set'}`, also(got.plan) && got.setAside === (label !== 'renamed'), JSON.stringify(got.plan.different[0].prices.p18.map(c => `${c.mode ?? 'own'}:${c.weekday}`)));
+};
+outside('last tee moved', () => ({ endTime: '17:30' }), p => p.different[0].prices.p18.map(c => c.mode ?? 'own').join() === 'own,own,own' && p.different[0].last === '17:00');
+outside('paused', () => ({ active: false as never }), p => p.different[0].prices.p18.map(c => c.mode ?? 'own').join() === 'own,own,off');
+outside('first tee moved', () => ({ startTime: '15:30' }), p => p.different[0].prices.p18.map(c => c.mode ?? 'own').join() === 'own,own,own');
+outside('gap changed', () => ({ intervalMinutes: 12 }), p => p.different[0].interval === 10);
+outside('days changed', () => ({ daysOfWeek: [6] }), p => p.different[0].prices.p18[2].mode === 'off' && p.different[0].days.join() === '6,0');
+outside('renamed', () => ({ tierName: 'Sunset' }), p => p.different[0].changes[1].name === 'Sunset' && eq(p.different[0].prices, kb.n.different[0].prices) && compilePlan(p, rounds).filter(r => r.daysOfWeek.length === 2 && r.startTime === '15:00').every(r => r.tierName === 'Sunset'));
+check('a rename alone is still the kept plan, with the name on its column', savedPlanFor(kb.n, kb.rws.map(r => (weekendTw(r) ? { ...r, tierName: 'Sunset' } : { ...r })), rounds)?.different[0].changes[1].name === 'Sunset');
+check('nothing changed elsewhere, or no kept plan: nothing is said', !readPlanKept(kb.rws, rounds, kb.n).setAside && !readPlanKept(kb.rws, rounds).setAside && !readPlanKept(repriced, rounds, kb.n).setAside);
+check('a kept plan that fits none of the rows is set aside whole, and the page says so', readPlanKept(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds, kb.n).setAside && eq(readPlan(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds, kb.n), readPlan(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds)));
+// Removing a column: a round's later "same" that kept the removed price, after a period it is not sold in, is not sold now.
+const gone = removePriceColumn({ ...base.usual, changes: [...base.usual.changes, { at: '16:00', name: null }], prices: { p18: [cellN(65, 85, 20), cellN(55, 75, 20), cellN(40, 50, 15), cellN(30, 40, 15)], pb9: syncModes([cellN(35, 45, 12), { ...cellN(0, 0, 0), mode: 'off' }, cellN(25, 30, 10), { ...cellN(0, 0, 0), mode: 'same' }]) } }, 2);
+check('a column removed: the round whose later "same" lost its price is named, with the time, and is not sold then', eq(gone.nowOff, [{ key: 'pb9', at: '16:00' }]) && gone.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,off,off' && gone.day.changes.map(c => c.at).join() === '11:00,16:00' && gone.day.prices.p18.length === 3);
+check('a column removed with nothing after it lost: no round is named', removePriceColumn(sameTw.usual, 1).nowOff.length === 0 && removePriceColumn(offTw.usual, 2).nowOff.length === 0 && removePriceColumn(offTw.usual, 2).day.prices.pb9.every(c => !c.mode));
 check('a paused row is not the saved plan either', savedPlanFor(kb.n, kb.rws.map((r, i) => ({ ...r, active: i !== 0 })), rounds) === null);
 check('a saved plan that is not a plan is ignored', eq(readPlan(kb.rws, rounds, { rounds: 'x' }), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, 'junk'), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, { rounds: [], usual: {}, different: [] }), readPlan(kb.rws, rounds)));
 const fourth: PlanRound = { key: 'pnew', label: 'Par 3', holes: 9 };
