@@ -13,8 +13,9 @@ import type { CaddieLogin } from './caddie';
 export type CaddieGate = { res: Response } | { session: ResolvedSession; login: CaddieLogin; courseName: string };
 
 /** The login as Caddie's handlers take it. `actor` names the person: o: an owner login, s: a staff login (lib/actor id). */
-export function caddieLoginOf(session: ResolvedSession, timezone: string | null): CaddieLogin {
-  return { courseId: session.courseId, actor: `${session.isStaff ? 's' : 'o'}:${session.actorId}`, timezone, can: key => can(session, key) };
+/** `accepted`: the course owner has accepted Caddie's notice (CADDIE-ACCEPT), read from the course row on every request. */
+export function caddieLoginOf(session: ResolvedSession, timezone: string | null, accepted: boolean): CaddieLogin {
+  return { courseId: session.courseId, actor: `${session.isStaff ? 's' : 'o'}:${session.actorId}`, timezone, accepted, can: key => can(session, key) };
 }
 
 /** `already`: a session the route has just resolved (GET), so it isn't read twice. */
@@ -24,8 +25,8 @@ export async function resolveCaddieLogin(already?: ResolvedSession): Promise<Cad
   const denied = requirePermission(session, 'sheet.view');
   if (denied) return { res: denied };
   if (!birdieEnabled() || personaOff('operator')) return { res: NextResponse.json({ error: 'Caddie is switched off right now.' }, { status: 503 }) };
-  const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, timezone: true, assistantStaffOn: true } });
+  const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, timezone: true, assistantStaffOn: true, caddieAcceptedAt: true } });
   if (!course) return { res: NextResponse.json({ error: 'Course not found.' }, { status: 404 }) };
   if (course.assistantStaffOn === false) return { res: NextResponse.json({ error: 'Your course has the assistant switched off (Settings → Assistant).' }, { status: 503 }) };
-  return { session, login: caddieLoginOf(session, course.timezone ?? null), courseName: course.name };
+  return { session, login: caddieLoginOf(session, course.timezone ?? null, !!course.caddieAcceptedAt), courseName: course.name };
 }

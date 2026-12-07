@@ -28,11 +28,12 @@ export function platformAllows(persona: AssistantPersona, now = new Date()): Pro
 // CADDIE (Cam 2026-12-07): the course dashboard's Managed Agent. Each conversation is a Managed Agents session with
 // its own hard spend cap (CADDIE_SESSION_BUDGET_CENTS, enforced by Anthropic); new conversations are capped per course
 // per course-local day and across the platform per UTC day; every question still counts against the operator
-// persona's caps above and the course's hourly cap (lib/birdie/guardrails). Build's placeholders until Cam sets them.
+// persona's caps above and the course's hourly cap (lib/birdie/guardrails). Cam 2026-12-07: $0.50 a conversation, 50
+// new conversations a day across the platform; 25 per course per day stays.
 // All keys start with "birdie:", so a broken counter refuses (fails closed).
-export const CADDIE_SESSION_BUDGET_CENTS = '100';
+export const CADDIE_SESSION_BUDGET_CENTS = '50';
 export const CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY = 25;
-export const CADDIE_CONVERSATIONS_PER_DAY = 300;
+export const CADDIE_CONVERSATIONS_PER_DAY = 50;
 export const caddieCourseDayKey = (courseId: string, timezone: string | null | undefined, now = new Date()) => `birdie:caddie:course:${courseId}:${todayIn(timezone, now)}`;
 export const caddiePlatformDayKey = (now = new Date()) => `birdie:caddie:platform:${utcDay(now)}`;
 

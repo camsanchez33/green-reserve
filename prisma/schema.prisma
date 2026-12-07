@@ -178,6 +178,10 @@ model Course {
   /// ASSIST-1 (Cam 2026-11-24): Settings → Assistant. The staff assistant is on unless the course turns it off; the
   /// golfer question bot is OFF until the course turns it on. Tone and topics shape the golfer bot only.
   assistantStaffOn           Boolean               @default(true)
+  /// CADDIE-ACCEPT (Cam 2026-12-07): when the course owner accepted Caddie's one-time notice, and which owner login
+  /// (CourseOperator id). Null = not accepted: nobody at the course can start or use Caddie (lib/caddie-accept).
+  caddieAcceptedAt           DateTime?
+  caddieAcceptedBy           String?
   assistantGolferOn          Boolean               @default(false)
   /// 'friendly' | 'brief' | 'formal' (lib/assistant/settings)
   assistantTone              String                @default("friendly")

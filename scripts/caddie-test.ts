@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs';
 import { prisma } from '../src/lib/prisma';
 import { checkCaddieAgent, checkCaddieSession, CADDIE_TOOLS, CADDIE_TAG, COURSE_KEY, ACTOR_KEY, VERSION_KEY } from '../src/lib/caddie-guard';
 import { runCaddieTool, NO_ACCESS, MAX_RESULT_CHARS, DRAFT_KIND_LIST, capResult, type CaddieToolContext } from '../src/lib/caddie-tools';
+import { acceptCaddie, NOT_ACCEPTED_WORDS, CADDIE_NOTICE } from '../src/lib/caddie-accept';
+import { CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_DAY, CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY } from '../src/lib/assistant/caps';
 import { start, send, poll, remove, caddieConfig, caddieSwitchedOn, caddieMeta, toCaddieEvent, type CaddieDeps, type CaddieLogin, type CaddieApi } from '../src/lib/caddie';
 import { caddieLinkParts, isDashboardPath } from '../src/lib/caddie-links';
 import { isProposalCard } from '../src/lib/birdie/proposal-types';
@@ -89,9 +91,9 @@ ok('links: a bare https address is a link (trailing dot left out)', parts.some(p
 ok('links: javascript:, http: and other paths stay text', parts.filter(p => p.kind !== 'text').length === 3 && !isDashboardPath('/dashboardevil') && !isDashboardPath('/admin'));
 
 // ── Fake SDK ──
-type Rec = { sent: unknown[]; created: Record<string, unknown>[]; deleted: string[]; logs: string[]; keys: string[] };
+type Rec = { sent: unknown[]; created: Record<string, unknown>[]; deleted: string[]; logs: string[]; keys: string[]; limits: Record<string, number> };
 function harness(opts: { agent?: unknown; sessions?: Record<string, Record<string, unknown>>; stream?: unknown[]; historyEvents?: unknown[]; listed?: unknown[]; allow?: (k: string) => boolean; runTool?: CaddieDeps['runTool'] } = {}) {
-  const rec: Rec = { sent: [], created: [], deleted: [], logs: [], keys: [] };
+  const rec: Rec = { sent: [], created: [], deleted: [], logs: [], keys: [], limits: {} };
   const sessions = opts.sessions ?? {};
   const api = {
     beta: {
@@ -115,7 +117,7 @@ function harness(opts: { agent?: unknown; sessions?: Record<string, Record<strin
   } as unknown as CaddieApi;
   const deps: CaddieDeps = {
     api, config: { ok: true, config: CFG }, log: e => rec.logs.push(JSON.stringify(e)),
-    allow: async (k: string) => { rec.keys.push(k); return opts.allow ? opts.allow(k) : true; },
+    allow: async (k: string, limit: number) => { rec.keys.push(k); rec.limits[k] = limit; return opts.allow ? opts.allow(k) : true; },
     runTool: opts.runTool, turnBudgetMs: 2000, sleep: async () => {},
   };
   return { deps, rec, sessions };
@@ -133,9 +135,12 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     await prisma.blackout.deleteMany({ where: { courseId: { in: ids } } });
     await prisma.courseBrief.deleteMany({ where: { courseId: { in: ids } } });
     await prisma.course.deleteMany({ where: { id: { in: ids } } });
+    await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
   };
   await cleanup();
-  const mk = (n: string, name: string) => prisma.course.create({ data: { name, slug: `${TAG}-${n}`, address: '1 Main St', city: 'Paramus', state: 'NJ', zipCode: '07652', holes: 18, timezone: 'America/New_York' } });
+  const opA = await prisma.courseOperator.create({ data: { name: 'Olive', email: `${TAG}-a@t.local`, password: 'x' } });
+  const opB = await prisma.courseOperator.create({ data: { name: 'Oscar', email: `${TAG}-b@t.local`, password: 'x' } });
+  const mk = (n: string, name: string) => prisma.course.create({ data: { name, slug: `${TAG}-${n}`, operatorId: n === 'a' ? opA.id : opB.id, address: '1 Main St', city: 'Paramus', state: 'NJ', zipCode: '07652', holes: 18, timezone: 'America/New_York' } });
   const A = await mk('a', 'Alder Creek'), B = await mk('b', 'Birch Hollow');
   const day = addDaysStr(todayIn('America/New_York'), 1);
   const ttA = await prisma.teeTime.create({ data: { courseId: A.id, date: day, time: '08:00', greenFeeCents: 5000, playersAvailable: 4, playersBooked: 2 } });
@@ -208,8 +213,43 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   ok("draft_change: another course's group can't be moved", moveB.isError && !moveB.card, moveB.content);
 
   // ── Handlers with the fake SDK ──
-  const loginA: CaddieLogin = { courseId: A.id, actor: LOGIN_A_ACTOR, timezone: 'America/New_York', can: owner.can };
-  const staffA: CaddieLogin = { courseId: A.id, actor: 's:staff-1', timezone: 'America/New_York', can: frontDesk.can };
+  const loginA: CaddieLogin = { courseId: A.id, actor: LOGIN_A_ACTOR, timezone: 'America/New_York', accepted: true, can: owner.can };
+  const staffA: CaddieLogin = { courseId: A.id, actor: 's:staff-1', timezone: 'America/New_York', accepted: true, can: frontDesk.can };
+
+  // ── CADDIE-ACCEPT: the owner accepts once; nobody uses Caddie before that (server-enforced) ──
+  {
+    const staffBefore: CaddieLogin = { ...staffA, accepted: false };
+    const h = harness();
+    h.sessions['sesn_s0'] = { ...sess(A.id), id: 'sesn_s0', metadata: md(A.id, 's:staff-1') };
+    const r1 = await start(h.deps, staffBefore);
+    const r2 = await send(h.deps, staffBefore, { sessionId: 'sesn_s0', text: 'hi' });
+    const r3 = await poll(h.deps, staffBefore, 'sesn_s0');
+    const b1 = await r1.json() as { error?: string; code?: string };
+    ok('accept: before the owner accepts, staff are refused on start, turn and poll and nothing reaches Anthropic',
+      r1.status === 403 && r2.status === 403 && r3.status === 403 && b1.error === NOT_ACCEPTED_WORDS && b1.code === 'not_accepted' && h.rec.created.length === 0 && h.rec.sent.length === 0, b1);
+    ok('accept: …and so is the owner', (await start(h.deps, { ...loginA, accepted: false })).status === 403 && h.rec.created.length === 0);
+    const logs: string[] = [];
+    const log = (e: Record<string, unknown>) => logs.push(JSON.stringify(e));
+    const st = await acceptCaddie({ courseId: A.id, isStaff: true, operatorId: null }, new Date(), log);
+    ok('accept: a staff login cannot accept', !st.ok && st.status === 403);
+    const other = await acceptCaddie({ courseId: A.id, isStaff: false, operatorId: opB.id }, new Date(), log);
+    ok("accept: another course's owner cannot accept for this course", !other.ok);
+    ok('accept: nothing recorded yet', (await prisma.course.findUnique({ where: { id: A.id }, select: { caddieAcceptedAt: true } }))?.caddieAcceptedAt === null);
+    const first = new Date('2026-12-07T15:00:00Z');
+    const a1 = await acceptCaddie({ courseId: A.id, isStaff: false, operatorId: opA.id }, first, log);
+    const a2 = await acceptCaddie({ courseId: A.id, isStaff: false, operatorId: opA.id }, new Date('2026-12-08T15:00:00Z'), log);
+    const row = await prisma.course.findUnique({ where: { id: A.id }, select: { caddieAcceptedAt: true, caddieAcceptedBy: true } });
+    ok('accept: the owner accepts once; who and when are recorded and a second accept changes nothing',
+      a1.ok && !a1.already && a2.ok && a2.already && row?.caddieAcceptedAt?.toISOString() === first.toISOString() && row?.caddieAcceptedBy === opA.id, { a1, a2, row });
+    ok('accept: the log line carries ids and the outcome, never the notice', logs.some(l => l.includes('"outcome":"accepted"')) && !logs.join().includes('Anthropic'), logs);
+    ok("accept: the other course stays off", (await prisma.course.findUnique({ where: { id: B.id }, select: { caddieAcceptedAt: true } }))?.caddieAcceptedAt === null);
+    ok('accept: the notice is Cam’s wording', CADDIE_NOTICE.startsWith('Caddie is an AI assistant. Its answers can be wrong') && CADDIE_NOTICE.endsWith('a person confirms every change in the dashboard.'));
+    const loginSrc2 = src('src/lib/caddie-login.ts');
+    ok('accept: the login reads acceptance from the course row on every request', loginSrc2.includes('caddieAcceptedAt: true') && loginSrc2.includes('!!course.caddieAcceptedAt'));
+    const acceptRoute = src('src/app/api/operator/caddie/accept/route.ts');
+    ok('accept: the route takes course and owner from the session', acceptRoute.includes('await resolveCaddieLogin()') && acceptRoute.includes('g.session.operatorId') && !/req\.json|body/.test(acceptRoute));
+  }
+  ok('caps (Cam 2026-12-07): $0.50 a conversation, 50 a day across the platform, 25 per course', CADDIE_SESSION_BUDGET_CENTS === '50' && CADDIE_CONVERSATIONS_PER_DAY === 50 && CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY === 25);
 
   ok('start: no login → 401', (await start(harness().deps, null)).status === 401);
   {
@@ -226,7 +266,9 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     const r = await start(h.deps, loginA);
     const p = h.rec.created[0] as { agent?: { type: string; id: string; version: number }; vault_ids?: unknown; metadata?: Record<string, string>; budget?: { max_list_cost?: { amount?: string } }; resources?: unknown };
     ok('start: pinned to the version that passed, no vault, no files, a budget, tagged with course and login', r.status === 200 && p?.agent?.type === 'agent' && p.agent.version === 4 && p.vault_ids === undefined && p.resources === undefined
-      && p.metadata?.[COURSE_KEY] === A.id && p.metadata?.[ACTOR_KEY] === LOGIN_A_ACTOR && p.metadata?.[VERSION_KEY] === '4' && !!p.budget?.max_list_cost?.amount, p);
+      && p.metadata?.[COURSE_KEY] === A.id && p.metadata?.[ACTOR_KEY] === LOGIN_A_ACTOR && p.metadata?.[VERSION_KEY] === '4' && p.budget?.max_list_cost?.amount === '50', p);
+    const lim = (part: string) => Object.entries(h.rec.limits).find(([k]) => k.includes(part))?.[1];
+    ok('caps: a start counts against 50 a day across the platform and 25 for the course', lim('caddie:platform') === 50 && lim('caddie:course') === 25, h.rec.limits);
     ok('caps: every counter key fails closed (birdie:)', h.rec.keys.length >= 3 && h.rec.keys.every(k => k.startsWith('birdie:')), h.rec.keys);
   }
   for (const which of ['caddie:course', 'caddie:platform', 'caddie:start']) {
@@ -334,6 +376,7 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   const m = caddieMeta(frontDesk.can, 'Alder Creek');
   ok('meta: the header follows access (no revenue question for a login without it)', !m.chips.some(c => /came in/.test(c)) && m.reads.find(r => r.key === 'revenue')?.on === false && m.reads.find(r => r.key === 'other')?.on === false);
   ok('the widget is called Caddie and uses CaddieIcon', widget.includes('aria-label="Ask Caddie"') && widget.includes('<CaddieIcon') && widget.includes('>Caddie</div>'));
+  ok('the widget: the owner sees the notice with Accept, staff the plain line, and no input before acceptance', widget.includes('{meta.owner && <button') && widget.includes("'/api/operator/caddie/accept'") && widget.includes('{meta.accepted && <form'));
   ok('CaddieIcon is the one swappable component', src('src/components/caddie/CaddieIcon.tsx').includes('export default function CaddieIcon'));
 
   await cleanup(); await prisma.$disconnect();

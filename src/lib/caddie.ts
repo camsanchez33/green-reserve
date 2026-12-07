@@ -28,6 +28,7 @@ import { unsettled } from './support-agent-guard';
 import type { CaddieToolContext, CaddieToolOutcome } from './caddie-tools';
 import type { ProposalCard } from './birdie/proposal-types';
 import type { PermissionKey } from './staff-permissions';
+import { NOT_ACCEPTED_WORDS } from './caddie-accept';
 import {
   CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY, CADDIE_CONVERSATIONS_PER_DAY, PLATFORM_PER_DAY,
   caddieCourseDayKey, caddiePlatformDayKey, platformDayKey,
@@ -69,10 +70,11 @@ export function caddieConfig(env: Record<string, string | undefined> = process.e
 export const isSessionId = (s: unknown): s is string => typeof s === 'string' && /^sesn_[A-Za-z0-9]{1,100}$/.test(s);
 
 /** The signed-in course login, built by lib/caddie-login from the dashboard session. `actor` is "o:<id>" or "s:<id>". */
-export type CaddieLogin = { courseId: string; actor: string; timezone: string | null; can: (key: PermissionKey) => boolean };
+/** `accepted`: the course owner has accepted Caddie's notice (CADDIE-ACCEPT); until then start, turn and poll refuse. */
+export type CaddieLogin = { courseId: string; actor: string; timezone: string | null; accepted: boolean; can: (key: PermissionKey) => boolean };
 export const isCaddieLogin = (l: unknown): l is CaddieLogin => {
   const x = l as CaddieLogin | null;
-  return !!x && typeof x.courseId === 'string' && x.courseId.length > 0 && typeof x.actor === 'string' && /^[os]:.+/.test(x.actor) && typeof x.can === 'function';
+  return !!x && typeof x.courseId === 'string' && x.courseId.length > 0 && typeof x.actor === 'string' && /^[os]:.+/.test(x.actor) && typeof x.can === 'function' && typeof x.accepted === 'boolean';
 };
 const whoOf = (l: CaddieLogin): CaddieWho => ({ courseId: l.courseId, actor: l.actor });
 
@@ -114,6 +116,8 @@ type Turn = { calls: number; cards: number; tools: string[]; denied: number };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const defaultLog = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
 const SIGN_IN = () => json({ error: 'Sign in to use Caddie.' }, 401);
+/** CADDIE-ACCEPT: the course owner hasn't accepted the notice. Server-enforced on start, turn and poll. */
+const NOT_ACCEPTED = () => json({ error: NOT_ACCEPTED_WORDS, code: 'not_accepted' }, 403);
 
 function apiErrorKind(err: unknown): string {
   const status = (err as { status?: unknown })?.status;
@@ -297,6 +301,7 @@ async function sweep(deps: CaddieDeps, g: { login: CaddieLogin; cfg: CaddieConfi
 /** POST: start a conversation from the stored agent, pinned to the version that passed the check. */
 export async function start(deps: CaddieDeps, login: unknown): Promise<Response> {
   const g = gate(deps, login); if ('res' in g) return g.res;
+  if (!g.login.accepted) return NOT_ACCEPTED();
   const log = deps.log ?? defaultLog;
   const now = (deps.now ?? (() => new Date()))();
   if (!(await deps.allow(`birdie:caddie:start:${g.login.actor}`, 30, 3600))) return json({ error: 'That’s a lot of new conversations. Try again later.' }, 429);
@@ -359,6 +364,7 @@ export async function remove(deps: CaddieDeps, login: unknown, sessionId: unknow
 /** GET (poll): the conversation so far, after answering anything waiting on us. The widget's fallback when a stream ends early. */
 export async function poll(deps: CaddieDeps, login: unknown, sessionId: unknown): Promise<Response> {
   const g = gate(deps, login); if ('res' in g) return g.res;
+  if (!g.login.accepted) return NOT_ACCEPTED();
   if (!isSessionId(sessionId)) return json({ error: 'No conversation.' }, 400);
   if (!(await deps.allow(`birdie:caddie:poll:${g.login.actor}`, 1200, 3600))) return json({ error: 'Too many checks. Wait a minute.' }, 429);
   const own = await ownSession(deps, g, sessionId);
@@ -401,6 +407,7 @@ export async function poll(deps: CaddieDeps, login: unknown, sessionId: unknown)
  */
 export async function send(deps: CaddieDeps, login: unknown, body: unknown): Promise<Response> {
   const g = gate(deps, login); if ('res' in g) return g.res;
+  if (!g.login.accepted) return NOT_ACCEPTED();
   const log = deps.log ?? defaultLog;
   const now = (deps.now ?? (() => new Date()))();
   // The old assistant's caps, on the same counters and, as there, before the question is looked at: the course's

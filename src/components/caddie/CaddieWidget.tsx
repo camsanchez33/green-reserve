@@ -20,7 +20,8 @@ import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
 import { caddieLinkParts } from '@/lib/caddie-links';
 
 type Reads = { key: string; label: string; on: boolean };
-type Meta = { caddie: true; enabled: boolean; greeting: string; chips: string[]; readsLine: string; reads: Reads[] };
+// CADDIE-ACCEPT: until the course owner accepts the notice once, the owner sees it with Accept and staff a plain line.
+type Meta = { caddie: true; enabled: boolean; greeting: string; chips: string[]; readsLine: string; reads: Reads[]; accepted: boolean; owner: boolean; notice: string | null };
 type Ev = { t?: string; id?: string; text?: string; card?: unknown; state?: string };
 type Answer = { order: string[]; texts: Record<string, string>; cards: { id: string; card: ProposalCard }[]; errors: { id: string; text: string }[]; status: string };
 type Turn = { role: 'user'; text: string } | { role: 'assistant'; answer: Answer; pending: boolean; note?: string };
@@ -68,6 +69,8 @@ export default function CaddieWidget() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [showKnows, setShowKnows] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptErr, setAcceptErr] = useState('');
   const sessionRef = useRef<string | null>(null);
   /** Event ids already shown in earlier turns: a poll returns the whole conversation, and those stay where they are. */
   const shown = useRef(new Set<string>());
@@ -214,6 +217,17 @@ export default function CaddieWidget() {
     }
   }, [busy]);
 
+  const accept = async () => {
+    setAccepting(true); setAcceptErr('');
+    try {
+      const r = await fetch('/api/operator/caddie/accept', { method: 'POST' });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.accepted) setMeta(m => (m ? { ...m, accepted: true, notice: null } : m));
+      else setAcceptErr(d?.error || 'Couldn’t turn Caddie on. Try again.');
+    } catch { setAcceptErr('Network error. Try again.'); }
+    finally { setAccepting(false); }
+  };
+
   if (fallback) return <BirdieWidget />;
   if (!meta) return null;
 
@@ -263,9 +277,16 @@ export default function CaddieWidget() {
             )}
           </div>
           <div ref={listRef} aria-live="polite" aria-atomic="false" className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[200px]">
-            <div className="text-sm text-ink">{meta.greeting}</div>
-            {turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>}
-            {turns.length === 0 && (
+            {!meta.accepted && (
+              <div className="text-sm text-ink">
+                <p>{meta.notice}</p>
+                {meta.owner && <button type="button" onClick={accept} disabled={accepting} className="mt-2.5 h-9 px-3 rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">{accepting ? 'Turning on…' : 'Accept'}</button>}
+                {acceptErr && <p className="mt-2 text-bad">{acceptErr}</p>}
+              </div>
+            )}
+            {meta.accepted && <div className="text-sm text-ink">{meta.greeting}</div>}
+            {meta.accepted && turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>}
+            {meta.accepted && turns.length === 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {meta.chips.map(c => (
                   <button key={c} type="button" onClick={() => ask(c)} className="text-xs text-ink border border-line hover:border-pine/40 hover:bg-paper rounded-md px-2.5 py-1.5 transition-colors text-left">{c}</button>
@@ -286,10 +307,10 @@ export default function CaddieWidget() {
               </div>
             ))}
           </div>
-          <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={e => { e.preventDefault(); ask(input); }}>
+          {meta.accepted && <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className={`${INPUT_COMPACT} flex-1 min-w-0`} maxLength={MAX_CHARS} disabled={busy} aria-label="Message Caddie" />
             <button type="submit" disabled={busy || !input.trim()} className="h-9 px-3 rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
-          </form>
+          </form>}
         </div>
       )}
     </>
