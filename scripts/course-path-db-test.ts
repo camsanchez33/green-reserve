@@ -43,7 +43,7 @@ async function main() {
   check('the new tables survive the launch wipe with the pipeline', ['PipelineNote', 'PipelineEmail'].every(t => (KEPT_TABLES as readonly string[]).includes(t) && !(WIPED_TABLES as readonly string[]).includes(t)));
 
   // ── A demo booking: a name, an email and a call; nothing else ──
-  const inq = await prisma.courseInquiry.create({ data: { ...INQ, firstName: 'Glenn', lastName: 'Mabry', contactName: 'Glenn Mabry', email: `${TAG}+glenn@t.local`, courseName: `${TAG} Tall Pines`, city: '', state: '', source: 'Demo booking', additionalNotes: 'Booked a demo on Cal.com from the homepage before filling in the inquiry form.' } });
+  const inq = await prisma.courseInquiry.create({ data: { ...INQ, firstName: 'Glenn', lastName: 'Mabry', contactName: 'Glenn Mabry', email: `${TAG}+glenn@t.local`, courseName: `${TAG} Tall Pines`, city: '', state: '', source: 'Demo booking', additionalNotes: 'Booked a call on Cal.com from the homepage. They left no notes.' } });
   const call = await prisma.call.create({ data: { kind: 'discovery', inquiryId: inq.id, scheduledAt: new Date(Date.now() - 5 * 60_000), bookedByCourse: true, createdBy: 'calcom:abc' } });
   let p = (await coursePath({ inquiryId: inq.id }, full))!;
   check('read: a booked call puts it at Call, new setup, not closed', p.stage === 'call' && p.era === 'v2' && !p.closed && p.nextCallId === call.id, { stage: p.stage });
