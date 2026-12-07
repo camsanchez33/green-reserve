@@ -117,7 +117,7 @@ export type FollowUpInput = {
   courseName: string;
   /** How the call went (lib/outreach CALL_RESULTS), or null for a call logged the old way. */
   result: string | null;
-  /** What was covered: each agenda topic that has a note, in agenda order. */
+  /** What was covered: each agenda topic ticked or noted on the call form, in agenda order (the note may be empty). */
   covered: { topic: string; note: string }[];
   nextStep: string | null;
   followUpAt: string | Date | null;
@@ -146,7 +146,7 @@ export function draftFollowUp(i: FollowUpInput): { subject: string; body: string
     return { subject: clipSubject(`${i.courseName}: sorry I missed you`), body: [hi, 'Sorry I missed you on our call today.', again].join('\n\n') };
   }
   const parts: string[] = [hi, 'Thanks for the time on our call.'];
-  if (i.covered.length) parts.push(['Here is what we covered:', ...i.covered.map(c => `- ${c.topic}: ${c.note.replace(/\s+/g, ' ').trim()}`)].join('\n'));
+  if (i.covered.length) parts.push(['Here is what we covered:', ...i.covered.map(c => { const note = c.note.replace(/\s+/g, ' ').trim(); return note ? `- ${c.topic}: ${note}` : `- ${c.topic}`; })].join('\n'));
   const next: string[] = [];
   if (i.saidYes) {
     next.push(i.courseMade

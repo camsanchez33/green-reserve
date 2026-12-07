@@ -1,9 +1,7 @@
 'use client';
 
 // One page per course (Cam 2026-12-04): the parts of the page where the work is done.
-//   CallGuide      the ONE call guide: the 11-topic agenda (lib/inquiry-call AGENDA) with a note under each topic,
-//                  other notes, how it went, the next step. Notes save as you leave a field; logging is once.
-//                  Routes: POST /api/admin/outreach/calls/[id] save_notes and log (unchanged).
+//   (The call guide is CallForm.tsx: the structured call form, Cam 2026-12-07.)
 //   BookCall       a date and time (Eastern) or the Cal.com link. POST /api/admin/course-path schedule_call;
 //                  the link is PATCH /api/admin/inquiries calcom_link (unchanged).
 //   EmailComposer  the after-call follow-up, drafted by the server from the call; edited here, then sent.
@@ -11,7 +9,7 @@
 //   YesAndCreate   They said yes (POST /api/admin/course-path said_yes), then Create course and send setup link
 //                  (POST /api/admin/course-setup create_and_send, unchanged).
 // Every write is manager+ on its route; this only hides what a login can't do and shows the server's own words.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdminSession } from '@/lib/admin-session-context';
 import { MANAGER_PLUS } from '@/lib/admin-roles';
 import { easternToIso } from '@/lib/inquiry-call';
@@ -20,121 +18,12 @@ import g from '../../admin-glass.module.css';
 import x from '../../onboarding/setup.module.css';
 import { Card } from '../../onboarding/SetupCourse';
 import { SETUP_API } from '../../setup-v2';
-import { api, whenLabel, directionLabel, dateInputToIso, todayInput } from '../shared';
+import { api, todayInput } from '../shared';
 import { EMAIL_SUBJECT_MAX } from '@/lib/course-path';
-import { P, RESULT_OPTIONS } from './path-terms';
+import { P } from './path-terms';
 
-type Call = PathData['calls'][number];
 const PRI = `bg-pine text-white rounded-lg ${x.btn}`;
 const Err = ({ children }: { children: React.ReactNode }) => (children ? <p className={`${x.msg} ${x.badc}`} role="alert">{children}</p> : null);
-
-export function CallGuide({ call, canWrite, onDone }: { call: Call; canWrite: boolean; onDone: (m: string) => void }) {
-  const [notes, setNotes] = useState<Record<string, string>>(() => Object.fromEntries(call.agenda.map(a => [a.key, a.note])));
-  const [other, setOther] = useState(call.notes);
-  const [result, setResult] = useState<string>('');
-  const [nextStep, setNextStep] = useState('');
-  const [when, setWhen] = useState(todayInput(7));
-  const [email, setEmail] = useState('');
-  const [needEmail, setNeedEmail] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [save, setSave] = useState<{ state: 'idle' | 'saving' | 'saved' | 'error'; msg?: string }>({ state: 'idle' });
-  const url = `/api/admin/outreach/calls/${encodeURIComponent(call.id)}`;
-  // What's typed but not yet sent. One save runs at a time (the route rewrites the whole notes blob), and a save that
-  // finds more waiting when it returns runs again; "Saved" shows only when nothing is waiting. Leaving the page (a link,
-  // Back, closing the tab) sends what's waiting with keepalive, so a note is never dropped.
-  const dirty = useRef<{ agenda: Record<string, string>; notes?: string }>({ agenda: {} });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const running = useRef(false);
-  const pending = () => Object.keys(dirty.current.agenda).length > 0 || dirty.current.notes !== undefined;
-  const body = (d: { agenda: Record<string, string>; notes?: string }) => ({ action: 'save_notes', agendaNotes: d.agenda, ...(d.notes !== undefined ? { notes: d.notes } : {}) });
-  const flush = useCallback(async () => {
-    if (running.current || !pending()) return;
-    running.current = true;
-    const d = dirty.current; dirty.current = { agenda: {} };
-    setSave({ state: 'saving' });
-    const res = await api(url, { method: 'POST', body: body(d) });
-    running.current = false;
-    if (!res.ok) {
-      dirty.current = { agenda: { ...d.agenda, ...dirty.current.agenda }, notes: dirty.current.notes ?? d.notes };
-      setSave({ state: 'error', msg: res.error });
-      return;
-    }
-    if (pending()) { flush(); return; }
-    setSave({ state: 'saved' });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
-  const queue = () => { if (timer.current) clearTimeout(timer.current); setSave(v => (v.state === 'saved' ? { state: 'idle' } : v)); timer.current = setTimeout(flush, 1000); };
-  useEffect(() => {
-    const leave = () => {
-      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-      if (!pending()) return;
-      const d = dirty.current; dirty.current = { agenda: {} };
-      try { fetch(url, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body(d)) }); } catch { /* the tab is closing */ }
-    };
-    window.addEventListener('pagehide', leave);
-    return () => { window.removeEventListener('pagehide', leave); leave(); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
-  const editNote = (key: string, v: string) => { setNotes(n => ({ ...n, [key]: v })); dirty.current.agenda[key] = v; queue(); };
-  const editOther = (v: string) => { setOther(v); dirty.current.notes = v; queue(); };
-  const log = async () => {
-    setBusy(true); setErr('');
-    // The log carries every note, so nothing typed a moment ago is waiting behind it.
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    dirty.current = { agenda: {} };
-    const dated = result === 'follow_up' || result === 'no_answer';
-    const r = await api<{ result: string; handoff: { ok: boolean; error?: string } | null }>(url, { method: 'POST', body: {
-      action: 'log', result, nextStep, agendaNotes: notes, notes: other,
-      ...(dated && when ? { followUpAt: dateInputToIso(when) } : {}), ...(result === 'not_now' && when ? { recheckAt: dateInputToIso(when) } : {}),
-      ...(needEmail ? { email: email.trim() } : {}),
-    } });
-    setBusy(false);
-    if (!r.ok) { if (r.body.code === 'email_needed') setNeedEmail(true); setErr(r.error); return; }
-    if (r.data.handoff && !r.data.handoff.ok) { setErr(r.data.handoff.error ?? ''); }
-    onDone('Call logged.');
-  };
-
-  return (
-    <Card title={call.upcoming ? 'Call guide' : 'The call'} sum={<span>{[whenLabel(call.scheduledAt), `${call.durationMin} min`, directionLabel(call.direction), call.phone].filter(Boolean).join(' · ')}</span>}
-      foot={call.upcoming && (call.joinUrl || call.calcom) ? <>
-        {call.joinUrl && <a className={x.ghost} href={call.joinUrl} target="_blank" rel="noopener noreferrer">Join the call</a>}
-        {call.calcom && <a className={x.lnk} href={call.calcom.reschedule} target="_blank" rel="noopener noreferrer">Reschedule or cancel on Cal.com</a>}
-      </> : undefined}>
-      <p className={`${x.msg} ${x.muted}`}>{call.upcoming ? P.guideLead : P.guideLogged}{save.state === 'saving' ? ' · Saving…' : save.state === 'saved' ? <> · <span className={x.okc}>Saved</span></> : save.state === 'error' ? <> · <span className={x.badc} role="alert">Not saved: {save.msg}</span></> : null}</p>
-      {call.agenda.map(a => (
-        <label key={a.key} className={x.topic}>
-          <b>{a.label}</b>
-          <textarea rows={1} value={notes[a.key] ?? ''} disabled={!canWrite} aria-label={`Notes for ${a.short}`}
-            onChange={e => editNote(a.key, e.target.value)} onBlur={flush} />
-        </label>
-      ))}
-      <label className={x.topic}>
-        <b>Other notes</b>
-        <textarea rows={2} value={other} disabled={!canWrite} aria-label="Other notes" onChange={e => editOther(e.target.value)} onBlur={flush} />
-      </label>
-      {call.upcoming && canWrite && (
-        <div className={x.form} style={{ borderTop: '1px solid var(--g-line)', paddingTop: 14 }}>
-          <div className={x.f}><span>How it went</span>
-            <div className={x.opts}>{RESULT_OPTIONS.map(o => <button key={o.key} type="button" aria-pressed={result === o.key} onClick={() => setResult(o.key)}>{o.label}</button>)}</div>
-          </div>
-          {result && result !== 'said_yes' && (
-            <div className={x.two}>
-              <label className={x.f}>Next step<input type="text" value={nextStep} maxLength={300} onChange={e => setNextStep(e.target.value)} /></label>
-              <label className={x.f}>{result === 'not_now' ? 'Recheck on' : 'Follow up on'}<input type="date" value={when} onChange={e => setWhen(e.target.value)} /></label>
-            </div>
-          )}
-          {needEmail && <label className={x.f}>{P.emailNeeded}<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
-          <div className={x.acts}>
-            <button type="button" className={PRI} disabled={!result || busy || !call.due} onClick={log}>{busy ? 'Saving…' : 'Log the call'}</button>
-            {!call.due && <span className={x.note}>{P.guideNotYet}</span>}
-          </div>
-        </div>
-      )}
-      <Err>{err}</Err>
-    </Card>
-  );
-}
 
 export function BookCall({ inquiryId, hasEmail, title, onDone }: { inquiryId: string; hasEmail: boolean; title: string; onDone: (m: string) => void }) {
   const [date, setDate] = useState(todayInput(1));

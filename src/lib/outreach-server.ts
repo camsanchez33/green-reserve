@@ -9,7 +9,7 @@
 import { prisma } from './prisma';
 import { factLabels } from './course-path';
 import { REAL_COURSE } from './real-courses';
-import { LEAD_STATUS, STATUS_LABEL } from './inquiry-status';
+import { LEAD_STATUS, STATUS_LABEL, CLOSED_REASONS } from './inquiry-status';
 import { AGENDA, parseJson, easternToIso } from './inquiry-call';
 import { parseCallAnswers, validateAnswers, summarize, NOTE_MAX, type CallAnswers } from './call-answers';
 import { calcomUidOf, calcomManageLinks } from './calcom';
@@ -285,7 +285,9 @@ export async function saidYes(inquiryId: string, adminName: string, givenEmail?:
 }
 
 /** "Not now": closed with the reason Not now and an optional recheck date (at most two years out). Restore brings it back. */
-export async function notNow(inquiryId: string, adminName: string, recheckRaw?: unknown, noteRaw?: unknown) {
+export async function notNow(inquiryId: string, adminName: string, recheckRaw?: unknown, noteRaw?: unknown, reasonRaw?: unknown) {
+  // The call form's Not a fit (Cam 2026-12-07) closes with the reason picked there; anything else is Not now.
+  const reason = typeof reasonRaw === 'string' && (CLOSED_REASONS as readonly string[]).includes(reasonRaw) ? reasonRaw : NOT_NOW_REASON;
   const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { status: true, adminNotes: true } });
   if (!inq) return fail(404, 'That course is not on the list any more.');
   if (!PRE_SHEET.includes(inq.status)) return fail(409, 'Only a course that has not had the setup sheet can be set to Not now.');
@@ -302,10 +304,10 @@ export async function notNow(inquiryId: string, adminName: string, recheckRaw?: 
   const moved = await prisma.$transaction(async tx => {
     const m = await tx.courseInquiry.updateMany({
       where: { id: inquiryId, status: inq.status },
-      data: { status: 'rejected', closedReason: NOT_NOW_REASON, snoozeUntil: null, nextFollowUpAt: recheck, adminNotes: notes },
+      data: { status: 'rejected', closedReason: reason, snoozeUntil: null, nextFollowUpAt: recheck, adminNotes: notes },
     });
     // Same "<admin> — <reason>" shape as Reject, so the Closed tab reads it the same way.
-    if (m.count) await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: inq.status, toStatus: 'rejected', trigger: 'admin', actorName: `${adminName} — ${NOT_NOW_REASON}${recheck ? ` (recheck ${fmtDate(recheck)})` : ''}` } });
+    if (m.count) await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: inq.status, toStatus: 'rejected', trigger: 'admin', actorName: `${adminName} — ${reason}${recheck ? ` (recheck ${fmtDate(recheck)})` : ''}` } });
     return m;
   });
   if (!moved.count) return fail(409, 'It changed while you were looking — refresh.');
@@ -535,7 +537,7 @@ export async function callDetail(callId: string, viewer: Viewer, now: Date = new
 }
 
 /** Merge per-agenda-item notes into the call's structured answers (fields captured elsewhere are kept). */
-function mergeNotes(existing: CallAnswers, agendaNotes: unknown): CallAnswers | string {
+export function mergeNotes(existing: CallAnswers, agendaNotes: unknown): CallAnswers | string {
   if (agendaNotes == null) return existing;
   if (typeof agendaNotes !== 'object' || Array.isArray(agendaNotes)) return 'Agenda notes must be one note per agenda item.';
   const keys = new Set(AGENDA.map(a => a.key));
@@ -631,7 +633,7 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
     // One page per course (Cam 2026-12-04): the moment they said yes, for an inquiry already past outreach.
     await stampSaidYes(call.inquiryId);
   } else if (result === 'not_now') {
-    const r = await notNow(call.inquiryId, adminName, recheckRaw);
+    const r = await notNow(call.inquiryId, adminName, recheckRaw, undefined, body.closedReason);
     handoff = r.ok ? { ok: true } : { ok: false, error: r.error };
   } else if (followUpAt && (result === 'follow_up' || result === 'no_answer')) {
     await prisma.courseInquiry.update({ where: { id: call.inquiryId }, data: { nextFollowUpAt: followUpAt } });

@@ -354,6 +354,45 @@ export function pipelineEmail(d: { subject: string; body: string; adminName: str
   };
 }
 
+/**
+ * A call was logged on the course's page (Cam 2026-12-07, the structured call form): the summary Cam's ops agent
+ * drafts the follow-up from. INTERNAL ONLY: it carries the contact's details and what was typed on the call, so it
+ * goes to the admin inbox and nowhere else (lib/email sendCallLoggedEmail has no recipient to pass).
+ */
+export type CallLoggedData = {
+  inquiryId: string; courseName: string; town: string;
+  who: { name: string; role: string; email: string; phone: string };
+  when: string; result: string; loggedBy: string;
+  /** "Not a fit" only: the reason picked and the words typed with it. */
+  reason?: string | null;
+  nextStep?: string | null;
+  /** What the result set, in words: "Next call Thu, Dec 10 at 10:00 AM ET", "Check back Thu, Dec 17". */
+  nextDate?: string | null;
+  /** One per agenda topic covered or captured, in agenda order (lib/call-form formLines). */
+  topics: { short: string; text: string; note: string }[];
+  otherNotes?: string | null;
+};
+export function callLoggedEmail(d: CallLoggedData): BuiltEmail {
+  const url = `${site()}/admin/inquiries/${encodeURIComponent(d.inquiryId)}`;
+  const rows: EmailRow[] = [
+    { label: 'Who', value: [[d.who.name, d.who.role].filter(Boolean).join(', '), d.who.email, d.who.phone].filter(Boolean).join('\n') || 'Not known' },
+    { label: 'When', value: d.when },
+    { label: 'Result', value: d.reason ? `${d.result}: ${d.reason}` : d.result },
+  ];
+  if (d.nextStep?.trim()) rows.push({ label: 'Next step', value: d.nextStep.trim() });
+  if (d.nextDate) rows.push({ label: 'Date', value: d.nextDate });
+  const topics: EmailRow[] = d.topics.map(t => ({ label: t.short, value: [t.text, t.note].filter(Boolean).join('\n') || 'Covered' }));
+  return gr(`Call logged: ${d.courseName}`, {
+    preheader: `${d.result}${d.nextDate ? `. ${d.nextDate}` : ''}`.slice(0, 90),
+    line: `Call logged: ${d.courseName}`,
+    paragraphs: [[d.town, `logged by ${d.loggedBy}`].filter(Boolean).join(' · ')],
+    rows,
+    sections: [{ title: 'By agenda topic', ...(topics.length ? { rows: topics } : { notes: [{ text: 'Nothing was captured under the agenda topics.' }] }) }],
+    notes: d.otherNotes?.trim() ? [{ label: 'Other notes', text: d.otherNotes.trim() }] : [],
+    button: { label: 'Open the course', url },
+  });
+}
+
 /** Declined. Deliberately doesn't name the internal close reason, and leaves the door open. */
 export function inquiryDeclinedEmail(d: { contactName: string; courseName: string }): BuiltEmail {
   return {

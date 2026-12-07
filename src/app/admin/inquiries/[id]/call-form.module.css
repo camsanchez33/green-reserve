@@ -1,0 +1,53 @@
+/* The structured call form (Cam 2026-12-07) on the one page per course: the brief on top, the 11 agenda topics each
+   with quick fields, the outcome at the foot. Built on the charcoal tokens (--g-*) and the page's own card
+   (onboarding/setup.module.css): only what the form adds is here. Works from 390 px. */
+
+.part { border-top: 1px solid var(--g-line); padding: 12px var(--pad) 4px; display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.part h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--g-ink); }
+.part span { font-size: 12.5px; color: var(--g-muted); font-variant-numeric: tabular-nums; }
+
+/* Before the call: the brief, compact */
+.brief { margin: 0; padding: 4px var(--pad) 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; font-size: 13.5px; color: var(--g-ink); }
+.brief > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 2px 10px; align-items: baseline; }
+.brief dt { color: var(--g-muted); font-size: 12.5px; }
+.brief dd { margin: 0; overflow-wrap: anywhere; }
+.brief dd a { color: var(--g-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--g-muted); }
+.brief dd small { color: var(--g-muted); font-size: 12.5px; }
+.brief .wide { grid-column: 1 / -1; }
+.quote { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* During the call: one topic */
+.topic { border: 0; border-top: 1px solid var(--g-line); margin: 0; padding: 12px var(--pad) 14px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.th { display: flex; align-items: center; gap: 10px; cursor: pointer; width: fit-content; max-width: 100%; }
+.th input { width: 18px; height: 18px; flex: none; accent-color: var(--g-up); cursor: pointer; }
+.th b { font-size: 14px; font-weight: 600; color: var(--g-ink); }
+.th small { font-size: 12.5px; color: var(--g-muted); font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 14px; align-items: end; }
+.span { grid-column: 1 / -1; }
+.two { grid-column: span 2; }
+.fl { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--g-ink-soft); font-weight: 500; min-width: 0; }
+.fl input, .fl select, .fl textarea { font: inherit; font-size: 14px; font-weight: 400; width: 100%; min-width: 0; }
+.fl textarea { resize: vertical; line-height: 1.5; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips button { font: inherit; font-size: 13px; color: var(--g-ink-soft); background: none; border: 1px solid var(--g-line); border-radius: 8px; padding: 0 12px; min-height: 36px !important; cursor: pointer; }
+.chips button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--g-ink) 45%, transparent); color: var(--g-ink); background: var(--g-active); font-weight: 600; }
+.chips button:focus-visible { outline: 2px solid var(--g-focus); outline-offset: 1px; }
+.chips button:disabled { cursor: default; opacity: .7; }
+.money { display: flex; align-items: center; gap: 6px; }
+.money > span { color: var(--g-muted); font-size: 14px; }
+.nt { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 12.5px; color: var(--g-muted); }
+.nt input { font: inherit; font-size: 13.5px; width: 100%; min-width: 0; }
+
+/* Outcome */
+.out { border-top: 1px solid var(--g-line); padding: 4px var(--pad) 16px; display: flex; flex-direction: column; gap: 12px; }
+.need { font-size: 12.5px; color: var(--g-muted); margin: 0; }
+
+/* The logged call's summary */
+.sline small { display: block; color: var(--g-muted); font-size: 12.5px; }
+
+@media (max-width: 639px) {
+  .brief { grid-template-columns: minmax(0, 1fr); }
+  .brief > div { grid-template-columns: 84px minmax(0, 1fr); }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chips button { min-height: 40px !important; }
+}

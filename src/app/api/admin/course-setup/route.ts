@@ -8,6 +8,8 @@ import { setupV2Switch } from '@/lib/onboarding-switch';
 import { setupFacts } from '@/lib/course-golive';
 import { issueSetupLinkV2, revokeEarlierSetupLinks, revokeSetupLinks, withSetupLinkLock, recipientHasPassword, SetupLinkRecipientError, SETUP_V2_LINK_DAYS } from '@/lib/setup-link';
 import { LEAD_STATUS } from '@/lib/inquiry-status';
+import { callPrefill } from '@/lib/call-form-server';
+import { PREFILL_LABEL } from '@/lib/call-form';
 import { sendSetupLinkEmail, sendSignInEmailChanged } from '@/lib/email';
 import { securityEvent } from '@/lib/security-events';
 import { changeOwnerEmail, changeDay, normalizeOwnerEmail, OWNER_EMAIL_WORDS } from '@/lib/owner-email-change';
@@ -164,7 +166,7 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
   const password = await unusablePasswordHash();
   const slug = await uniqueCourseSlug(slugFromName(courseName) || 'course');
   const adminName = session.name || 'Admin';
-  let made: { courseId: string; operatorId: string } | { already: string };
+  let made: { courseId: string; operatorId: string; prefilled: string[] } | { already: string };
   try {
     made = await prisma.$transaction(async tx => {
       // One at a time per owner email and per inquiry, so a double click makes one course.
@@ -176,6 +178,11 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
         if (hasSetup) return { already: inq.builtCourseId };
         throw new Conflict('This inquiry already has a course.', inq.builtCourseId);
       }
+      // Call answers that are also setup data (Cam 2026-12-07, lib/call-form setupPrefill): holes, par, website and
+      // street address go on the NEW course, so the owner's setup opens with them filled in. Only at creation:
+      // nothing the owner typed exists yet, so nothing is overwritten, and no setup page is marked done by it.
+      // Rates, tee times, memberships and the range stay the owner's to set.
+      const prefill = inquiryId ? await callPrefill(inquiryId, tx) : { course: {}, owner: {} };
       const existing = await tx.courseOperator.findUnique({ where: { email: ownerEmail }, select: { id: true, course: { where: { setup: { isNot: null } }, select: { id: true, name: true } } } });
       if (existing) {
         const same = existing.course.find(c => c.name.trim().toLowerCase() === courseName.toLowerCase());
@@ -189,7 +196,8 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
           email: ownerEmail, password, name: ownerName,
           // As the inquiry build: confirmed when they set their password from the link (lib/setup-link).
           emailVerified: false, verificationToken: randomBytes(32).toString('hex'), onboardingStep: 0,
-          course: { create: { slug, name: courseName, city, state, active: false, liveStatus: 'draft', builtByHand: !inquiryId, setup: { create: {} } } },
+          // `prefill.course`: plain facts from the call form, on a row nobody has typed into yet (above).
+          course: { create: { slug, name: courseName, city, state, active: false, liveStatus: 'draft', builtByHand: !inquiryId, ...prefill.course, setup: { create: {} } } },
         },
         include: { course: { select: { id: true } } },
       });
@@ -197,8 +205,10 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
       if (inquiryId && inq) {
         await tx.courseInquiry.update({ where: { id: inquiryId }, data: { status: 'building', builtCourseId: courseId } });
         await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: inq.status, toStatus: 'building', trigger: 'admin', actorName: adminName } });
+        const filled = (Object.keys(prefill.course) as (keyof typeof PREFILL_LABEL)[]).map(k => PREFILL_LABEL[k]);
+        if (filled.length) await tx.inquiryStatusEvent.create({ data: { inquiryId, fromStatus: 'building', toStatus: 'building', trigger: 'admin', actorName: `Setup filled in from the call: ${filled.join(', ')}` } });
       }
-      return { courseId, operatorId: op.id };
+      return { courseId, operatorId: op.id, prefilled: Object.keys(prefill.course) };
     });
   } catch (e) {
     if (e instanceof Conflict) return NextResponse.json({ error: e.message, ...(e.courseId ? { courseId: e.courseId } : {}) }, { status: 409 });
@@ -218,7 +228,7 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
   }
   await auditAdmin(session, {
     action: 'setup_create_and_send', targetType: 'course', targetId: courseId, courseId,
-    after: { courseName, city, state, ownerName, ownerEmail, inquiryId }, detail: emailError ? 'setup email did not send' : '',
+    after: { courseName, city, state, ownerName, ownerEmail, inquiryId, prefilled: made.prefilled }, detail: emailError ? 'setup email did not send' : '',
   });
   return NextResponse.json({ success: true, courseId, operatorId, sentTo: ownerEmail, emailSent: !emailError, emailError, href: STAFF_HREF(courseId) });
 }

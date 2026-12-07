@@ -25,7 +25,7 @@ import {
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail, type DigestFacts,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
   setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
-  adminDailyDigestEmail, type DailyDigest,
+  adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -518,6 +518,14 @@ export async function sendInquiryReply(data: {
 export async function sendPipelineEmail(data: { inquiryId: string; to: string; subject: string; body: string; adminName: string }) {
   const r = await getResend().emails.send({ meta: { kind: 'pipeline_email', inquiryId: data.inquiryId }, from: FROM_ADMIN, to: data.to, ...mail(pipelineEmail(data)) });
   if (r?.error) throw new Error(r.error.message);
+}
+
+/** A call was logged on the course's page: the summary, to the admin inbox ONLY (it carries contact details, so
+ *  there is no recipient to pass). Throws when Resend refuses it; getResend() has already recorded the failure
+ *  (SentMessage, kind CALL_LOGGED_KIND), and the caller never undoes the log for it. */
+export const CALL_LOGGED_KIND = 'call_logged_summary';
+export async function sendCallLoggedEmail(data: CallLoggedData) {
+  await getResend().emails.send({ meta: { kind: 'call_logged_summary', inquiryId: data.inquiryId }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(callLoggedEmail(data)) });
 }
 
 // IF-1 §3 / SC-2 §1: the confirmation points at picking a call — the

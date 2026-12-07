@@ -11,6 +11,7 @@
 // What it gathers, from where it already lives:
 //   the brief     CourseInquiry's own columns and its CourseContact rows (outreach research included)
 //   calls         Call rows (kind 'discovery'), each with its agenda notes (lib/inquiry-call AGENDA, call-answers)
+//                 and its structured form (lib/call-form: fields per topic, topics covered, the outcome picked)
 //   emails        PipelineEmail (written here, with their words) and SentMessage rows that name the inquiry
 //   notes         PipelineNote, newest first, above the older CourseInquiry.adminNotes text
 //   timeline      status events, outreach touches, calls, emails and notes, newest first
@@ -20,11 +21,12 @@ import { LEAD_STATUS, STATUS_LABEL, ACTIVE_STATUSES, CALL_STATUSES, REPLY_EVENT_
 import { describeChangeEvent } from './change-requests';
 import { AGENDA } from './inquiry-call';
 import { parseCallAnswers, summarize } from './call-answers';
+import { validateForm, redactForm, formLines, lineText, coveredCount, FORM_RESULT_LABEL } from './call-form';
 import { calcomUidOf, calcomManageLinks } from './calcom';
 import { CALL_RESULT_LABEL, NOT_NOW_REASON, EMAIL_RE, courseKind, townLabel, type CallResult } from './outreach';
 import { saidYes, stampSaidYes, lastClosedAt, type Fail, type Viewer } from './outreach-server';
 import { SETUP_V2_LINK_DAYS } from './setup-link';
-import { sendCallScheduledEmail, sendPipelineEmail } from './email';
+import { sendCallScheduledEmail, sendPipelineEmail, CALL_LOGGED_KIND } from './email';
 import { RESUBMIT_ACTOR, RESUBMIT_FIELD_LABEL, decodeResubmit, stageEnteredAt, daysSince, unreviewedResubmit, diffResubmit } from './inquiry-status';
 import { latestPageDecision, computeOpenChanges, CATEGORY_LABEL, APPROVED_MARKER } from './change-requests';
 import { oldGate } from './old-golive';
@@ -47,7 +49,7 @@ const COURSE_SELECT = { id: true, name: true, slug: true, city: true, state: tru
 
 const EMAIL_KIND: Record<string, string> = {
   inquiry_reply: 'Reply sent', inquiry_confirmation: 'Inquiry confirmation sent', call_scheduled_email: 'Call confirmation sent', call_invite: 'Call invite sent',
-  call_recap_email: 'Call recap sent', call_followup_email: 'Call follow-up sent',
+  call_recap_email: 'Call recap sent', call_followup_email: 'Call follow-up sent', [CALL_LOGGED_KIND]: 'Call summary emailed to admin',
 };
 
 /**
@@ -92,7 +94,7 @@ export async function coursePath(ref: { inquiryId?: string | null; courseId?: st
       const stage: PathStage = c.active ? 'live' : 'setup';
       return {
         id: null, courseId: c.id, era: 'v2', name: c.name, town: townLabel(c.city, c.state), stage, status: null, statusLabel: null, closed: null, inOutreach: false,
-        byHand: true, brief: null, calls: [], nextCallId: null, followUp: null, saidYesAt: null, notes: null, emails: [], timeline: [] as TimelineItem[],
+        byHand: true, brief: null, calls: [], nextCallId: null, followUp: null, saidYesAt: null, summaryEmail: null, notes: null, emails: [], timeline: [] as TimelineItem[],
         course: { id: c.id, name: c.name, slug: c.slug, live: c.active, hasSetup: true, firstWentLiveAt: iso(c.firstWentLiveAt) },
         owner: full && c.operator ? { name: c.operator.name, email: c.operator.email } : null, launch: null, today: today(), seesContact: full, messageDraft: null,
         old: null, resubmit: null,
@@ -117,7 +119,9 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     },
   });
   if (!inq) return null;
-  const [course, sent] = await Promise.all([
+  const [summaryMail, course, sent] = await Promise.all([
+    // The logged call's summary to the admin inbox (lib/call-form-server): the latest try, sent or failed.
+    prisma.sentMessage.findFirst({ where: { inquiryId, kind: CALL_LOGGED_KIND }, orderBy: { createdAt: 'desc' }, select: { status: true, error: true, createdAt: true } }),
     inq.builtCourseId ? prisma.course.findUnique({ where: { id: inq.builtCourseId }, select: COURSE_SELECT }) : null,
     // Emails that name the inquiry. (The setup link and reminders name the course: the page reads those from the
     // setup itself, with when each link was opened and used.)
@@ -140,20 +144,32 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
   const calls = inq.calls.map(c => {
     const answers = parseCallAnswers(c.answersJson);
     const uid = calcomUidOf(c.createdBy);
+    // The structured call form (Cam 2026-12-07). What was typed (short text, notes) is support and up; the picks and
+    // numbers are a summary any pipeline login reads.
+    const whole = validateForm(c.formJson);
+    const form = full ? whole : redactForm(whole);
+    const agenda = AGENDA.map(a => ({ key: a.key, label: a.label, short: a.short, note: full ? (answers.items[a.key]?.note || summarize(a.key, answers.items[a.key]) || '') : '' }));
+    const logged = c.outcome !== 'scheduled';
     return {
       id: c.id, scheduledAt: c.scheduledAt.toISOString(), durationMin: c.durationMin, direction: c.direction, phone: full ? c.phone : '',
-      outcome: c.outcome, result: c.result, resultLabel: c.result === 'said_yes' ? 'Said yes' : c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
+      outcome: c.outcome, result: c.result, resultLabel: logged && whole.outcome.result ? FORM_RESULT_LABEL[whole.outcome.result] : c.result === 'said_yes' ? 'Said yes' : c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
       upcoming: c.outcome === 'scheduled', due: c.outcome === 'scheduled' && c.scheduledAt.getTime() <= now.getTime() + 15 * 60_000,
       nextStep: full ? c.nextStep : null, followUpAt: iso(c.followUpAt), notes: full ? c.notes : '', bookedByCourse: c.bookedByCourse,
       joinUrl: full ? c.meetingUrl : null, calcom: full && uid ? calcomManageLinks(uid) : null, attendee: full ? c.attendeeName : null,
       // The ONE call guide: the agenda's topics, each with its note (a detail captured the old way reads as the note).
-      agenda: AGENDA.map(a => ({ key: a.key, label: a.label, short: a.short, note: full ? (answers.items[a.key]?.note || summarize(a.key, answers.items[a.key]) || '') : '' })),
+      agenda,
+      form, covered: coveredCount(whole),
+      // One readable line per topic covered or captured: the timeline's record of the call, and the call summary.
+      lines: formLines(form, Object.fromEntries(agenda.map(a => [a.key, a.note])), full),
+      // Why it was not a fit, as picked; the note typed with it is support and up.
+      reason: logged ? whole.outcome.reason ?? null : null, reasonNote: logged && full ? whole.outcome.reasonNote ?? null : null,
       followUpSent: emailed.has(c.id),
     };
   });
   const scheduled = [...calls].filter(c => c.upcoming).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   const nextCall = scheduled.length ? scheduled[0] : null;
   const lastLogged = calls.find(c => !c.upcoming && c.outcome !== 'cancelled') ?? null;
+  const lastLoggedAt = lastLogged ? inq.calls.find(c => c.id === lastLogged.id)?.completedAt ?? null : null;
   const contactName = inq.firstName || inq.contactName || inq.contacts[0]?.name || '';
 
   // The follow-up waiting to be sent: the latest logged call with no email after it. Drafted from the call.
@@ -164,7 +180,9 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     callId: lastLogged.id, to: inq.email,
     ...draftFollowUp({
       contactName, courseName: inq.courseName, result: lastLogged.result,
-      covered: lastLogged.agenda.filter(a => a.note.trim()).map(a => ({ topic: a.short, note: a.note })),
+      // Topics covered, with the note typed under each. The picks and numbers stay off the email (it never states a
+      // price or a policy): a topic with no note is named only.
+      covered: lastLogged.lines.map(l => ({ topic: l.short, note: l.note })),
       nextStep: lastLogged.nextStep, followUpAt: lastLogged.followUpAt, nextCall: nextCall ? { scheduledAt: nextCall.scheduledAt, direction: nextCall.direction } : null,
       saidYes: !!saidYesAt, courseMade: !!course, linkDays: SETUP_V2_LINK_DAYS,
     }),
@@ -191,7 +209,7 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     ...inq.events.filter(e => !(e.actorName ?? '').startsWith(REPLY_EVENT_PREFIX) || !inq.pipelineEmails.some(m => !m.callId && Math.abs(m.createdAt.getTime() - e.createdAt.getTime()) < 120_000))
       .flatMap((e): TimelineItem[] => { const l = eventLine(e, full); return l ? [{ at: e.createdAt.toISOString(), kind: 'status', ...l }] : []; }),
     ...inq.touches.map((t): TimelineItem => ({ at: t.at.toISOString(), kind: 'touch', text: `${t.direction === 'in' ? 'They' : 'We'} ${t.channel === 'email' ? 'emailed' : t.channel === 'call' ? 'called' : t.channel === 'text' ? 'texted' : t.channel === 'visit' ? 'visited' : `made contact (${t.channel})`}`, detail: full ? t.note : null, by: full ? t.adminName : null })),
-    ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: c.agenda.filter(a => a.note.trim()).map(a => `${a.short}: ${a.note}`) })),
+    ...calls.filter(c => !c.upcoming).map((c): TimelineItem => ({ at: c.scheduledAt, kind: 'call', text: `Call · ${c.resultLabel ?? 'logged'} · ${c.durationMin} min`, detail: full ? [c.nextStep ? `Next: ${c.nextStep}` : '', c.notes].filter(Boolean).join(' · ') || null : null, lines: [...c.lines.map(lineText), ...(c.reason ? [`Not a fit: ${c.reason}${c.reasonNote ? ` — ${c.reasonNote}` : ''}`] : [])] })),
     ...inq.pipelineEmails.map((e): TimelineItem => ({ at: e.createdAt.toISOString(), kind: 'email', text: full ? `Email sent: ${e.subject}` : 'Email sent', detail: full ? e.body : null, by: full ? e.sentByName : null })),
     ...sent.map((m): TimelineItem => ({ at: m.createdAt.toISOString(), kind: 'email', text: EMAIL_KIND[m.kind] ?? `Email sent (${m.kind.replace(/_/g, ' ')})` })),
     ...(full ? inq.pipelineNotes.map((n): TimelineItem => ({ at: n.createdAt.toISOString(), kind: 'note', text: 'Note', detail: n.body, by: n.authorName })) : []),
@@ -212,6 +230,8 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
       fitTags: inq.fitTags, missing: missingBasics(briefCourse),
     },
     calls, nextCallId: nextCall?.id ?? null, followUp, saidYesAt: iso(saidYesAt),
+    // Whether the last call's summary reached the admin inbox; why not is support and up.
+    summaryEmail: summaryMail && lastLoggedAt && summaryMail.createdAt.getTime() >= lastLoggedAt.getTime() - 1000 ? { sent: summaryMail.status === 'sent', at: summaryMail.createdAt.toISOString(), error: full && summaryMail.status !== 'sent' ? summaryMail.error : null } : null,
     notes: full ? { older: inq.adminNotes?.trim() || null, list: inq.pipelineNotes.map(n => ({ id: n.id, body: n.body, authorName: n.authorName, createdAt: n.createdAt.toISOString() })) } : null,
     emails: full ? inq.pipelineEmails.map(e => ({ id: e.id, callId: e.callId, subject: e.subject, body: e.body, toEmail: e.toEmail, sentByName: e.sentByName, createdAt: e.createdAt.toISOString() })) : [],
     timeline,

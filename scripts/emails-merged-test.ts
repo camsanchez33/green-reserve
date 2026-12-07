@@ -47,7 +47,7 @@ const senders = (src.match(/^export async function send\w+\(/gm) ?? []).length;
   // +1: sendStaffLoginLinkEmail (audit 2026-11-24 L7: Admin's resend staff login, moved into lib/email from its own Resend client).
   // +1: sendOwnerTwoFactorChanged (audit 2026-11-24 M6, the owner's authenticator or recovery codes changed).
   // +1: sendPipelineEmail (one page per course, Cam 2026-12-04: the after-call email admin edits and sends).
-  check(`email.ts has 84 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert, +1 no-show heads-up NS-HEADSUP, +1 no-show charged NS-CHARGED-EMAIL; +3 onboarding v2: setup link, setup reminder, went-live alert; +1 the pipeline's after-call email; +1 sign-in email changed, Cam 2026-12-05; +1 the daily admin digest, Cam 2026-12-07)`, senders === 84, senders);
+  check(`email.ts has 85 senders (80 before: 3 removed, 3 merged away; +1 staff login link, +1 owner authenticator alert, +1 no-show heads-up NS-HEADSUP, +1 no-show charged NS-CHARGED-EMAIL; +3 onboarding v2: setup link, setup reminder, went-live alert; +1 the pipeline's after-call email; +1 sign-in email changed, Cam 2026-12-05; +1 the daily admin digest, Cam 2026-12-07; +1 call logged summary to the admin inbox, Cam 2026-12-07)`, senders === 85, senders);
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 if (failed) process.exit(1);
