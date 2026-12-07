@@ -113,15 +113,15 @@ export async function recordSigning(input: SignInput): Promise<SignResult> {
 
 const pdfFilename = (title: string, version: string) => `${title.replace(/[^A-Za-z0-9]+/g, '-')}-v${version}.pdf`;
 
-/** Render one acceptance's PDF from its row (null when the file on disk is not the text that was signed). */
-async function renderRow(row: NonNullable<Awaited<ReturnType<typeof loadRow>>>): Promise<{ pdf: Buffer; doc: LoadedDocument } | null> {
+/** Render one acceptance's PDF from its row. `permanent` = it will never render (missing version, or the file on disk is not the text that was signed). */
+async function renderRow(row: NonNullable<Awaited<ReturnType<typeof loadRow>>>): Promise<{ pdf: Buffer; doc: LoadedDocument } | { permanent: string }> {
   let doc: LoadedDocument;
-  try { doc = loadDocument(row.document as AgreementDocument, row.version); } catch { return null; }
+  try { doc = loadDocument(row.document as AgreementDocument, row.version); } catch { return { permanent: `no ${row.document} ${row.version} on disk` }; }
   if (doc.hash !== row.textHash && row.textHash) {
     // The file on disk is not the text that was signed — never render a
     // different text under a signature. Leave pdfUrl empty; the row stands.
     console.error(`agreement pdf: hash mismatch for ${row.id} (${row.document} ${row.version})`);
-    return null;
+    return { permanent: 'hash mismatch' };
   }
   const pdf = await renderAgreementPdf(doc, {
     courseName: row.course.name, legalName: row.course.legalName,
@@ -131,7 +131,7 @@ async function renderRow(row: NonNullable<Awaited<ReturnType<typeof loadRow>>>):
   });
   return { pdf, doc };
 }
-const loadRow = (id: string) => prisma.agreementAcceptance.findUnique({ where: { id }, include: { course: { select: { name: true, legalName: true } } } });
+const loadRow = (id: string) => prisma.agreementAcceptance.findUnique({ where: { id }, include: { course: { select: { name: true, legalName: true, isTest: true } } } });
 
 /**
  * Render one acceptance's PDF and store it privately; returns the Blob URL and the bytes. `followupOwed` (the hourly
@@ -141,7 +141,7 @@ async function renderAndStore(acceptanceId: string, opts: { followupOwed?: boole
   const row = await loadRow(acceptanceId);
   if (!row) return null;
   const rendered = await renderRow(row);
-  if (!rendered) return null;
+  if ('permanent' in rendered) { await giveUp(row.id, rendered.permanent); return null; }
   // Private store only (lib/private-blob). Unset = leave pdfUrl empty; the
   // hourly cron retries PDFs once the store exists, and the signature stands.
   const token = privateBlobToken();
@@ -151,7 +151,7 @@ async function renderAndStore(acceptanceId: string, opts: { followupOwed?: boole
   });
   await prisma.agreementAcceptance.update({
     where: { id: row.id },
-    data: { pdfUrl: blob.url, ...(opts.followupOwed && !row.pdfFollowupSentAt ? { pdfFollowupDueAt: new Date() } : {}) },
+    data: { pdfUrl: blob.url, ...(opts.followupOwed && !row.pdfFollowupSentAt && !row.course.isTest ? { pdfFollowupDueAt: new Date() } : {}) },
   });
   return { url: blob.url, pdf: rendered.pdf };
 }
@@ -197,13 +197,35 @@ export async function deliverAgreementPdfs(courseId: string, acceptanceIds: stri
   }
 }
 
+const STALE_CLAIM_MS = 15 * 60_000;
+const MAX_ATTEMPTS = 8;
+
+/** A permanent error (it will never render): stop retrying it, so it cannot hold a slot. The signature stands. */
+async function giveUp(id: string, why: string) {
+  console.error(`agreement pdf: giving up on ${id}: ${why}`);
+  await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfGaveUpAt: new Date() } });
+}
+
+/** A failed try: count it and back off (30 min doubling, capped at 6 h); after MAX_ATTEMPTS give up. */
+async function noteFailure(id: string) {
+  const r = await prisma.agreementAcceptance.update({ where: { id }, data: { pdfAttempts: { increment: 1 } }, select: { pdfAttempts: true } });
+  if (r.pdfAttempts >= MAX_ATTEMPTS) { await giveUp(id, `${r.pdfAttempts} failed attempts`); return; }
+  const wait = Math.min(6 * 3600_000, 30 * 60_000 * 2 ** (r.pdfAttempts - 1));
+  await prisma.agreementAcceptance.update({ where: { id }, data: { pdfNextAttemptAt: new Date(Date.now() + wait) } });
+}
+
 /**
  * The follow-up for a document the signed email called "still being prepared": one email to the operator (copy to the
- * admin inbox) with the PDF attached. Idempotent: the sent stamp is claimed (null -> now) before the send, so two runs
- * never both send; a failed send releases the claim and the next hourly run tries again.
+ * admin inbox) with the PDF attached. The claim (claimedAt) stops two runs both sending and is reclaimable once it is
+ * older than 15 minutes, so a run killed mid-send cannot strand the row; the sent stamp is written only after the email
+ * was accepted. A failed send releases the claim and the row backs off.
  */
 async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
-  const claim = await prisma.agreementAcceptance.updateMany({ where: { id, pdfFollowupSentAt: null, pdfFollowupDueAt: { not: null } }, data: { pdfFollowupSentAt: new Date() } });
+  const now = new Date();
+  const claim = await prisma.agreementAcceptance.updateMany({
+    where: { id, pdfFollowupSentAt: null, pdfFollowupDueAt: { not: null }, OR: [{ pdfFollowupClaimedAt: null }, { pdfFollowupClaimedAt: { lt: new Date(now.getTime() - STALE_CLAIM_MS) } }] },
+    data: { pdfFollowupClaimedAt: now },
+  });
   if (claim.count === 0) return false;
   try {
     const row = await loadRow(id);
@@ -212,8 +234,11 @@ async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
     const to = course?.operator?.email;
     if (!to) throw new Error('course has no operator email');
     let attachment = pdf;
-    if (!attachment) attachment = (await renderRow(row))?.pdf;
-    if (!attachment) throw new Error('PDF could not be rendered');
+    if (!attachment) {
+      const rendered = await renderRow(row);
+      if ('permanent' in rendered) { await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfFollowupClaimedAt: null } }); await giveUp(id, rendered.permanent); return false; }
+      attachment = rendered.pdf;
+    }
     let title: string = row.document;
     try { title = loadDocument(row.document as AgreementDocument, row.version).title; } catch { /* keep id */ }
     await sendSignedAgreementPdfFollowupEmail({
@@ -221,28 +246,41 @@ async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
       signerName: row.signerName, acceptedAt: row.acceptedAt, title, version: row.version,
       attachment: { filename: pdfFilename(title, row.version), content: attachment },
     });
+    await prisma.agreementAcceptance.update({ where: { id }, data: { pdfFollowupSentAt: new Date() } });
     return true;
   } catch (e) {
     console.error(`agreement pdf: follow-up email failed for ${id}:`, e);
-    await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfFollowupSentAt: null } });
+    await prisma.agreementAcceptance.updateMany({ where: { id }, data: { pdfFollowupClaimedAt: null } });
+    await noteFailure(id);
     return false;
   }
 }
 
 /**
  * Hourly: acceptances still without a PDF (render failed, or Blob was down) get another go, and each one that was
- * pending when the signed email went out gets its PDF follow-up once stored. Also finishes any follow-up that is
- * owed but not yet sent (the PDF stored, the email failed). Signed before the fix: pdfUrl is null, so they are
- * picked up here like any other pending row.
+ * pending when the signed email went out gets its PDF follow-up once stored (also a follow-up that is owed but unsent:
+ * the PDF stored, the email failed or the run died). Signed before the fix: pdfUrl is null, so they are picked up here
+ * like any other pending row. One bad row cannot hold the queue: rows that failed are backed off, permanent errors
+ * (hash mismatch, missing version) and rows past MAX_ATTEMPTS are given up, fresh rows come first, and test courses
+ * get their PDF stored but never a follow-up.
  */
 export async function retryMissingAgreementPdfs(limit = 10): Promise<{ tried: number; stored: number; followups: number }> {
-  const twoMinutesAgo = new Date(Date.now() - 2 * 60_000);
+  if (!privateBlobToken()) { console.error('agreement pdf: private Blob store not configured, retry skipped'); return { tried: 0, stored: 0, followups: 0 }; }
+  const now = new Date();
+  const twoMinutesAgo = new Date(now.getTime() - 2 * 60_000);
   const rows = await prisma.agreementAcceptance.findMany({
-    where: { legacy: false, OR: [
-      { pdfUrl: null, acceptedAt: { lt: twoMinutesAgo } },
-      { pdfFollowupDueAt: { not: null }, pdfFollowupSentAt: null },
-    ] },
-    select: { id: true, pdfUrl: true }, orderBy: { acceptedAt: 'asc' }, take: limit,
+    where: {
+      legacy: false, pdfGaveUpAt: null,
+      AND: [
+        { OR: [{ pdfNextAttemptAt: null }, { pdfNextAttemptAt: { lte: now } }] },
+        { OR: [
+          { pdfUrl: null, acceptedAt: { lt: twoMinutesAgo } },
+          { pdfFollowupDueAt: { not: null }, pdfFollowupSentAt: null, course: { isTest: false },
+            OR: [{ pdfFollowupClaimedAt: null }, { pdfFollowupClaimedAt: { lt: new Date(now.getTime() - STALE_CLAIM_MS) } }] },
+        ] },
+      ],
+    },
+    select: { id: true, pdfUrl: true }, orderBy: [{ pdfAttempts: 'asc' }, { acceptedAt: 'asc' }], take: limit,
   });
   let stored = 0, followups = 0;
   for (const r of rows) {
@@ -250,11 +288,16 @@ export async function retryMissingAgreementPdfs(limit = 10): Promise<{ tried: nu
       let pdf: Buffer | undefined;
       if (!r.pdfUrl) {
         const done = await renderAndStore(r.id, { followupOwed: true });
-        if (!done) continue;
+        if (!done) { await noteFailureUnlessGivenUp(r.id); continue; }
         stored++; pdf = done.pdf;
       }
       if (await sendPdfFollowup(r.id, pdf)) followups++;
-    } catch (e) { console.error(`agreement pdf retry failed for ${r.id}:`, e); }
+    } catch (e) { console.error(`agreement pdf retry failed for ${r.id}:`, e); await noteFailure(r.id).catch(() => {}); }
   }
   return { tried: rows.length, stored, followups };
+}
+
+async function noteFailureUnlessGivenUp(id: string) {
+  const r = await prisma.agreementAcceptance.findUnique({ where: { id }, select: { pdfGaveUpAt: true } });
+  if (r && !r.pdfGaveUpAt) await noteFailure(id);
 }

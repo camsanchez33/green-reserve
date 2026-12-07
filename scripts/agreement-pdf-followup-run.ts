@@ -76,16 +76,18 @@ async function main() {
   check('subject is "Your signed <title> PDF"', /^Your signed .+ PDF/.test(mailA[0]?.subject ?? '') && (mailA[0]?.subject ?? '').includes(d1.title), mailA[0]?.subject);
   const att = mailA[0]?.attachments ?? [];
   check('the PDF is attached (real %PDF bytes)', att.length === 1 && att[0].filename.endsWith('.pdf') && Buffer.from(att[0].content, 'base64').subarray(0, 5).toString() === '%PDF-', att.map(a => a.filename));
-  check('A is stamped sent', !!a1?.pdfFollowupDueAt && !!a1?.pdfFollowupSentAt, a1);
+  check('A is stamped sent only after the email', !!a1?.pdfFollowupDueAt && !!a1?.pdfFollowupSentAt, a1);
   check('B (already delivered), C (legacy) and the fresh row are untouched',
     (await prisma.agreementAcceptance.findMany({ where: { id: { in: [rb.id, rc.id, fresh.id] } } })).every(r => !r.pdfFollowupDueAt && !r.pdfFollowupSentAt) && !mails.some(m => m.to.includes(B.op.email) || m.to.includes(C.op.email)));
   const d1row = await prisma.agreementAcceptance.findUnique({ where: { id: rd.id } });
   check('D: stored, follow-up refused by Resend, so owed but not marked sent', !!d1row?.pdfUrl && !!d1row.pdfFollowupDueAt && d1row.pdfFollowupSentAt === null, d1row);
 
+  check('D backs off: one attempt counted, next try in the future', d1row?.pdfAttempts === 1 && !!d1row.pdfNextAttemptAt && d1row.pdfNextAttemptAt > new Date(), d1row);
   const r2 = await retryMissingAgreementPdfs();
-  check('next run: still refused, still no duplicate to A, no second upload', mails.filter(m => m.to.includes(A.op.email)).length === 1 && puts.length === 2 && r2.followups === 0, { r2, puts });
+  check('next run: D is backed off (not retried), no duplicate to A, no second upload', mails.filter(m => m.to.includes(A.op.email)).length === 1 && puts.length === 2 && r2.tried === 0 && r2.followups === 0, { r2, puts });
 
   failFor.clear();
+  await prisma.agreementAcceptance.update({ where: { id: rd.id }, data: { pdfNextAttemptAt: new Date(Date.now() - 1000) } }); // the backoff has passed
   const r3 = await retryMissingAgreementPdfs();
   const mailD = mails.filter(m => m.to.includes(D.op.email));
   check('once Resend accepts, D gets its one follow-up without re-uploading', r3.followups === 1 && mailD.length === 1 && puts.length === 2, { r3, mailD: mailD.length, puts: puts.length });
@@ -100,6 +102,43 @@ async function main() {
   await Promise.all([retryMissingAgreementPdfs(), retryMissingAgreementPdfs()]);
   check('two overlapping runs send one follow-up', mails.filter(m => m.to.includes(E.op.email)).length === 1, mails.filter(m => m.to.includes(E.op.email)).length);
   void re;
+
+  // A run killed mid-send leaves a claim and no sent stamp: a fresh claim is respected, a stale one (over 15 minutes) is taken over.
+  const F = await mk('f'), G = await mk('g');
+  const url = 'https://teststore.private.blob.vercel-storage.com/x.pdf';
+  const rf = await row(F.course.id, d1, { pdfUrl: url, pdfFollowupDueAt: old, pdfFollowupClaimedAt: new Date(Date.now() - 20 * 60_000) });
+  const rg = await row(G.course.id, d1, { pdfUrl: url, pdfFollowupDueAt: old, pdfFollowupClaimedAt: new Date(Date.now() - 60_000) });
+  await retryMissingAgreementPdfs();
+  const fAfter = await prisma.agreementAcceptance.findUnique({ where: { id: rf.id } });
+  check('a stale claim is taken over: one follow-up, stamped sent after', mails.filter(m => m.to.includes(F.op.email)).length === 1 && !!fAfter?.pdfFollowupSentAt, fAfter);
+  check('a fresh claim (another run is mid-send) is left alone', mails.filter(m => m.to.includes(G.op.email)).length === 0, rg.id);
+
+  // A test course gets its PDF stored but never a follow-up.
+  const T = await mk('t');
+  await prisma.course.update({ where: { id: T.course.id }, data: { isTest: true } });
+  const rt = await row(T.course.id, d1);
+  await retryMissingAgreementPdfs();
+  const tAfter = await prisma.agreementAcceptance.findUnique({ where: { id: rt.id } });
+  check('test course: PDF stored, no follow-up owed or sent', !!tAfter?.pdfUrl && !tAfter.pdfFollowupDueAt && !tAfter.pdfFollowupSentAt && !mails.some(m => m.to.includes(T.op.email)), tAfter);
+
+  // Starvation: 12 rows that can never render (the signed text is not what is on disk), older than a good pending row.
+  const S = await mk('s');
+  const bad: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const c = await mk(`bad${i}`);
+    bad.push((await row(c.course.id, d1, { textHash: 'not-the-signed-text', acceptedAt: new Date(Date.now() - 3_600_000 - i * 1000) })).id);
+  }
+  void S;
+  const good = await mk('good');
+  const rgood = await row(good.course.id, d1, { acceptedAt: new Date(Date.now() - 30 * 60_000) });
+  const t0 = mails.length;
+  await retryMissingAgreementPdfs(); await retryMissingAgreementPdfs();
+  const badRows = await prisma.agreementAcceptance.findMany({ where: { id: { in: bad } } });
+  const goodAfter = await prisma.agreementAcceptance.findUnique({ where: { id: rgood.id } });
+  check('permanent errors (hash mismatch) are given up on, not retried forever', badRows.every(b => !!b.pdfGaveUpAt && !b.pdfUrl), badRows.map(b => b.pdfGaveUpAt));
+  check('…so 12 bad rows cannot hold the 10 slots: the good row behind them is done', !!goodAfter?.pdfUrl && mails.length === t0 + 1 && mails[mails.length - 1].to.includes(good.op.email), { goodAfter, sent: mails.length - t0 });
+  const again = await retryMissingAgreementPdfs();
+  check('given-up rows are not picked again', again.tried === 0, again);
   blobServer.close();
 }
 

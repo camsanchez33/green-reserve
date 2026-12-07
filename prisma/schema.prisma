@@ -1802,9 +1802,16 @@ model AgreementAcceptance {
   /// URL of the stored PDF (Vercel Blob); set after render, may lag by seconds
   pdfUrl            String?
   /// Set when the hourly retry stores a PDF the signed email had called "still being prepared": a follow-up with the
-  /// PDF is owed. `pdfFollowupSentAt` is stamped (claimed) before it is sent, so it goes once. Null on both = none owed.
-  pdfFollowupDueAt  DateTime?
-  pdfFollowupSentAt DateTime?
+  /// PDF is owed (never for a test course). `pdfFollowupClaimedAt` is the in-flight claim (reclaimable once stale, so a
+  /// run killed mid-send cannot strand it); `pdfFollowupSentAt` is stamped only after the email was accepted.
+  pdfFollowupDueAt     DateTime?
+  pdfFollowupClaimedAt DateTime?
+  pdfFollowupSentAt    DateTime?
+  /// Retry bookkeeping so one bad row cannot hold the queue: failures so far, when it may next be tried (backoff), and
+  /// when it was given up on (a permanent error such as a hash mismatch or a missing version, or too many failures).
+  pdfAttempts          Int       @default(0)
+  pdfNextAttemptAt     DateTime?
+  pdfGaveUpAt          DateTime?
   /// migrated from the old timeline line — no signer, no hash
   legacy            Boolean  @default(false)
   acceptedAt        DateTime @default(now())
