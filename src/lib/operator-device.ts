@@ -21,7 +21,7 @@
 //     device is started and when the owner removes one. Names and renames are not logged (not a security outcome, and
 //     they would crowd the log). Never 'new_device': that is the admin owner's approved devices.
 //   - Caps (rateLimit 'device:' keys, which fail CLOSED): naming and renaming DEVICE_NAMES_PER_HOUR per person; the
-//     ribbon's first-device write once a minute per person and address.
+//     ribbon's first-device write once a minute and ADOPT_PER_DAY a day per person, whatever the address.
 //
 // COUNTER-MODE hook: counter tablets take their counter device's name (CounterDevice.name, counter mode part 2, #675).
 // Part 2 is data and library only (no route sets a counter device's cookie yet); counterDeviceName() below is where
@@ -31,7 +31,7 @@ import type { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { securityEvent } from './security-events';
-import { rateLimit, clientIp } from './rate-limit';
+import { rateLimit } from './rate-limit';
 import { ACTIVE_COURSE_COOKIE, type ResolvedSession } from './session';
 
 export const DEVICE_COOKIE = 'gr_device';
@@ -46,6 +46,8 @@ export const SEEN_EVERY_MS = 15 * 60 * 1000;
 type Who = Pick<ResolvedSession, 'courseId' | 'isStaff' | 'operatorId' | 'staffId' | 'actorId' | 'email'>;
 export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404 | 429; error: string };
 
+/** First devices the ribbon's read may start for one person in a day (and never more than one a minute). */
+export const ADOPT_PER_DAY = 5;
 /** Names and renames one person may send an hour (the one-time step, the ribbon's rename, Team's Rename together). */
 export const DEVICE_NAMES_PER_HOUR = 10;
 const TOO_MANY_NAMES = 'Too many name changes. Try again in an hour.';
@@ -166,8 +168,10 @@ async function startDevice(req: Request, courseId: string, who: { operatorId: st
 export async function adoptSignedInBrowser(req: NextRequest, session: Who, now = new Date()): Promise<{ device: CurrentDevice; token: string } | null> {
   if (req.cookies.has(DEVICE_COOKIE)) return null;
   try {
-    // One a minute per person and address (fails closed): a client that drops cookies can't mint a row per page load.
-    if (!(await rateLimit(`device:adopt:${session.actorId}:${clientIp(req)}`, 1, 60))) return null;
+    // Per PERSON, whatever the address (fails closed): at most one a minute and ADOPT_PER_DAY a day, so a login whose
+    // client drops cookies, or that is used from many addresses, can't mint a row per page load.
+    if (!(await rateLimit(`device:adopt:${session.actorId}`, 1, 60))) return null;
+    if (!(await rateLimit(`device:adopt:day:${session.actorId}`, ADOPT_PER_DAY, 24 * 3600))) return null;
     const who = { operatorId: session.isStaff ? null : session.operatorId, staffId: session.isStaff ? session.staffId : null };
     return await startDevice(req, session.courseId, who, 'dashboard already signed in, first device', now);
   } catch (e) {

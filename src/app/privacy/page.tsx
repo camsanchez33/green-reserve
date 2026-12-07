@@ -85,8 +85,8 @@ export default function PrivacyPolicyPage() {
                 <p>
                   We use only the cookies the service needs: a member sign-in for a course (7 days),
                   staff and admin sign-ins for the dashboards, and a cookie remembering which course a staff login is viewing.
-                  A device cookie that remembers the name you gave this computer or tablet for the course dashboard. It holds no
-                  personal information and lasts up to 400 days. When a
+                  We also set a device cookie that identifies this computer or tablet, so the course dashboard can show the name
+                  you gave it. It holds no personal information and lasts up to 400 days. When a
                   payment form loads, Stripe sets its own fraud-prevention cookies. We use no advertising or tracking cookies.
                 </p>
               </LegalSection>

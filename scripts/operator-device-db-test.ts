@@ -25,9 +25,10 @@ nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'fu
 import { prisma } from '../src/lib/prisma';
 import { hashToken } from '../src/lib/token-hash';
 import { signToken, signStaffToken, signPendingTwoFactorToken } from '../src/lib/auth';
-import { DEVICE_COOKIE, cleanDeviceName, browserLabel, wellFormedToken, newDeviceToken, noteSignInDevice } from '../src/lib/operator-device';
+import { DEVICE_COOKIE, cleanDeviceName, browserLabel, wellFormedToken, newDeviceToken, noteSignInDevice, nameCurrentDevice } from '../src/lib/operator-device';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
 import { securityEvent, securityOverview } from '../src/lib/security-events';
+import { rateLimit } from '../src/lib/rate-limit';
 import { KIND } from '../src/app/admin/security/logic';
 import { POST as login } from '../src/app/api/auth/login/route';
 import { POST as verify2fa } from '../src/app/api/auth/2fa/verify/route';
@@ -61,7 +62,7 @@ async function cleanup() {
   const staff = (await prisma.courseStaff.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(s => s.id);
   const ops = (await prisma.courseOperator.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(o => o.id);
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { accountId: { in: [...staff, ...ops] } }] } });
-  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { contains: '198.51.100.' } }, { key: { in: [...staff, ...ops].map(id => `device:name:${id}`) } }, { key: { startsWith: 'device:adopt:' }, AND: { key: { contains: '198.51.100.' } } }] } });
+  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { contains: '198.51.100.' } }, { key: { in: [...staff, ...ops].map(id => `device:name:${id}`) } }, { key: { in: [...staff, ...ops].flatMap(id => [`device:adopt:${id}`, `device:adopt:day:${id}`]) } }] } });
   await prisma.operatorDevice.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.course.deleteMany({ where: { slug: { startsWith: TAG } } });
@@ -225,10 +226,36 @@ async function cleanup() {
   jar = { ...jar, [DEVICE_COOKIE]: adoptTok! };
   const again = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar));
   jar = { gr_operator: jar.gr_operator };
-  const dropped = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar, MAC_CHROME, '198.51.100.250'));
-  ok('a browser that drops the cookie and reloads within the minute gets no second device (once a minute per person and address)', !cookieOut(dropped, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 1);
+  // The same login, cookie-less, from ANOTHER address within the minute: the cap is per person, so still one row.
+  const dropped = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar, MAC_CHROME, '198.51.100.249'));
+  ok('two cookie-less loads by one login from two addresses within the minute make exactly one device (per person, not per address)', !cookieOut(dropped, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 1);
   jar = { ...jar, [DEVICE_COOKIE]: adoptTok! };
   ok('…and the next load is the same device (no second row, no new cookie)', (await again.json()).needsName === true && !cookieOut(again, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 1);
+
+  // ── the ribbon's first-device write: at most 5 a day per person, even a minute apart ──
+  const dayCodes: boolean[] = [];
+  for (let i = 0; i < 6; i++) {
+    await prisma.rateLimit.deleteMany({ where: { key: `device:adopt:${staffA3.id}` } }); // as if a minute had passed
+    const r = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, { gr_operator: jar.gr_operator }, MAC_CHROME, `198.51.100.${230 + i}`));
+    dayCodes.push(!!cookieOut(r, DEVICE_COOKIE));
+  }
+  ok('…and at most 5 a day per person (the first adoption plus 4 more, then none)', JSON.stringify(dayCodes) === JSON.stringify([true, true, true, true, false, false])
+    && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 5, dayCodes);
+
+  // ── 'device:' caps fail CLOSED: a broken counter refuses, it never uncaps ──
+  const realRaw = prisma.$queryRaw;
+  (prisma as unknown as { $queryRaw: unknown }).$queryRaw = async () => { throw new Error('rate limit table down'); };
+  const quietErr = console.error; console.error = () => {};
+  const closedName = await rateLimit('device:name:probe', 1000, 3600);
+  const closedAdopt = await rateLimit('device:adopt:probe', 1000, 60);
+  const openLogin = await rateLimit('login:op:probe', 1000, 600);
+  // The lib directly: the route's session read also uses $queryRaw, so it could not get this far with it broken.
+  const closedRoute = await nameCurrentDevice(mkReq('/api/operator/devices/current', 'POST', {}, {}),
+    { courseId: courseA.id, isStaff: true, operatorId: null, staffId: staffA3.id, actorId: staffA3.id, email: staffA3.email }, adoptTok, { name: 'While broken' });
+  console.error = quietErr;
+  (prisma as unknown as { $queryRaw: unknown }).$queryRaw = realRaw;
+  ok('a device: key with a throwing counter is refused (fails closed); a login: key still fails open', !closedName && !closedAdopt && openLogin, { closedName, closedAdopt, openLogin });
+  ok('…so naming while the counter is broken is refused (429) and stores nothing', !closedRoute.ok && closedRoute.status === 429 && (await prisma.operatorDevice.count({ where: { name: 'While broken' } })) === 0, closedRoute);
 
   // ── caps: 10 names or renames an hour per person, shared across the doors, then 429 ──
   await prisma.rateLimit.deleteMany({ where: { key: `device:name:${staffA3.id}` } });

@@ -53,8 +53,10 @@ export async function securityEvent(req: Request | null, e: { kind: SecurityKind
     // A password change is never capped (Cam 2026-11-16): every caller is already behind a session and the
     // current password, owner step-up, a single-use link or ADMIN_SECRET, and it may be the only record.
     // The same for access_changed: only a signed-in course owner causes one; and account_email_changed: only admin.
-    // dashboard_device too: each is behind a live sign-in and capped per person (lib/operator-device), so it must not spend
-    // the address's budget and hide that address's failures.
+    // dashboard_device too, so a device row never spends the address's budget and hides that address's failures. What
+    // bounds it instead: a device START at sign-in needs a correct password (plus the owner's code), under the per-address
+    // sign-in limit (login:op, 20 per 10 minutes); a start on the ribbon's read needs a live session and is capped per
+    // person (device:adopt, 1 a minute, 5 a day); a removal needs the signed-in course owner (lib/operator-device).
     if (ip && e.kind !== 'password_changed' && e.kind !== 'access_changed' && e.kind !== 'second_factor_changed' && e.kind !== 'account_email_changed' && e.kind !== 'dashboard_device' && !(await rateLimit(`secev:ip:${ip}`, MAX_EVENTS_PER_IP_HOUR, 3600))) return;
     await prisma.securityEvent.create({
       data: {
