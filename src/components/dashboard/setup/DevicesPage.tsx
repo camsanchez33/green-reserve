@@ -7,12 +7,12 @@ import { FIELD, LINK } from '@/components/dashboard/settings/ui';
 import { isStandalone, SAFARI_INSTALL_TEXT, useInstallApp } from '@/components/pwa/install-store';
 import { DEVICE_NAME_MAX, DEVICE_TYPES, DEVICE_TYPE_LABEL, INSTALL_STEPS, MAX_DEVICES, PAIRING_COMES_LATER, SAY, type DeviceType } from '@/lib/setup-counters';
 import { StateWord } from './OtherPages';
-import { GHOST, LABEL, NOTE, NotAnswered, ROW, Sheet, type SetupAct } from './CounterParts';
+import { GHOST, LABEL, NOTE, NotAnswered, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import type { FrameView } from './setup-pages';
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-export function DevicesPage({ view, act }: { view: FrameView; act: SetupAct }) {
+export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: SetupAct; saveRef: SaveRef }) {
   const devices = view.devices;
   const [name, setName] = useState('');
   const [type, setType] = useState<DeviceType>('computer');
@@ -34,6 +34,11 @@ export function DevicesPage({ view, act }: { view: FrameView; act: SetupAct }) {
     if (!name.trim()) { setErr(SAY.deviceName); return; }
     if (await send('add', { action: 'device_add', name: name.trim(), type })) setName('');
   }
+  // Continue adds a device that was typed but not added yet, so pressing it never drops it.
+  useEffect(() => {
+    saveRef.current = name.trim() ? () => act({ action: 'device_add', name: name.trim(), type }) : null;
+    return () => { saveRef.current = null; };
+  });
   const installed = devices.filter(d => d.installedAt).length;
   const kinds = DEVICE_TYPES.filter(t => !devices.length || devices.some(d => d.type === t));
   const state = !devices.length ? <NotAnswered />

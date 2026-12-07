@@ -1,7 +1,7 @@
 'use client';
 // SETUP-COUNTERS-FORMS (Cam 2026-12-07), step 4 of the setup frame: Your counters (the form, and the saved answers
 // with Change) and What each counter shows (read from those answers). See ./CounterPages.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { FIELD, LINK, PRIMARY } from '@/components/dashboard/settings/ui';
 import {
@@ -9,7 +9,7 @@ import {
   centsToDollars, closeOutLine, counterTabs, dollarsToCents, floatLine, hasProShop, hasSnackBar, parseCountersAnswers, runsLine,
   type CloseOut, type CountersAnswers, type Payments, type Runs,
 } from '@/lib/setup-counters';
-import { Answered, LABEL, NOTE, NotAnswered, ROW, Sheet, type SetupAct } from './CounterParts';
+import { Answered, LABEL, NOTE, NotAnswered, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import type { FrameView, FramePageId } from './setup-pages';
 
 /** One answered question: the question, what was answered (or why it doesn't apply), and its state. */
@@ -61,7 +61,7 @@ const draftOf = (a: CountersAnswers | null): Draft => ({
 const REGISTERS = Array.from({ length: MAX_REGISTERS }, (_, i) => i + 1);
 
 // ── Your counters ──
-export function CountersPage({ view, act }: { view: FrameView; act: SetupAct }) {
+export function CountersPage({ view, act, saveRef }: { view: FrameView; act: SetupAct; saveRef: SaveRef }) {
   const saved = view.counters;
   const [editing, setEditing] = useState(!saved);
   const [d, setD] = useState<Draft>(() => draftOf(saved));
@@ -70,20 +70,32 @@ export function CountersPage({ view, act }: { view: FrameView; act: SetupAct }) 
   const fb = useSaveFeedback();
   const set = (p: Partial<Draft>) => { setD(x => ({ ...x, ...p })); setErr(''); };
 
-  async function save() {
-    if (busy) return;
+  /** Checks the form and sends it: the refusal to show, or null once it is saved. */
+  async function submit(): Promise<string | null> {
     const cents = dollarsToCents(d.float);
-    if (d.runs && d.runs !== 'neither' && d.payments === 'cash_card' && cents == null) { setErr(SAY.floatNeeded); fb.fail(); return; }
+    if (d.runs && d.runs !== 'neither' && d.payments === 'cash_card' && cents == null) return SAY.floatNeeded;
     const answers = { runs: d.runs, proShopRegisters: d.pro, snackBarRegisters: d.snack, payments: d.payments, floatCents: cents, closeOut: d.closeOut, closeOutOther: d.other };
     const checked = parseCountersAnswers(answers);
-    if (!checked.ok) { setErr(checked.error); fb.fail(); return; }
-    setBusy(true); setErr('');
+    if (!checked.ok) return checked.error;
+    setBusy(true);
     const e = await act({ action: 'counters', answers: checked.value });
     setBusy(false);
+    return e;
+  }
+  async function save() {
+    if (busy) return;
+    setErr('');
+    const e = await submit();
     if (e) { setErr(e); fb.fail(); return; }
     fb.ok();
     if (await fb.pause()) setEditing(false);
   }
+  // Continue saves a form that was started (and says what is missing), so pressing it never drops what was typed.
+  const dirty = editing && d.runs != null && JSON.stringify(d) !== JSON.stringify(draftOf(saved));
+  useEffect(() => {
+    saveRef.current = dirty ? submit : null;
+    return () => { saveRef.current = null; };
+  });
 
   if (saved && !editing) {
     const none = saved.runs === 'neither';

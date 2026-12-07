@@ -39,6 +39,8 @@ export function PinsPage({ view, act, owner, accessLoaded }: { view: FrameView; 
     act({ action: 'pins_team' }).then(e => { if (e) setErr(e); });
   }, [owner, people.length, done, view.pinsJustMe, act]);
 
+  // A popup closes only itself: the role popup's own close, arriving after the invite popup opened, leaves that open.
+  const close = (kind: NonNullable<Open>['kind']) => setOpen(o => (o?.kind === kind ? null : o));
   async function justMe() {
     if (busy) return;
     setBusy(true); setErr('');
@@ -90,14 +92,14 @@ export function PinsPage({ view, act, owner, accessLoaded }: { view: FrameView; 
       </Sheet>
 
       {open?.kind === 'pickRole' && team && (
-        <RolePicker suggested={team.suggested} onPick={s => setOpen({ kind: 'role', suggested: s })} onClose={() => setOpen(null)} />
+        <RolePicker suggested={team.suggested} onPick={s => setOpen({ kind: 'role', suggested: s })} onClose={() => close('pickRole')} />
       )}
       {open?.kind === 'role' && (
-        <RolePopup suggested={open.suggested} onClose={() => setOpen(null)}
+        <RolePopup suggested={open.suggested} onClose={() => close('role')}
           onChanged={async () => { const t = await load(); if (t?.roles.some(r => !r.owner)) setOpen({ kind: 'invite' }); }} />
       )}
       {open?.kind === 'invite' && team && (
-        <InvitePopup roles={roles} onClose={() => setOpen(null)} onChanged={async () => { stamped.current = false; await load(); }} />
+        <InvitePopup roles={roles} onClose={() => close('invite')} onChanged={async () => { stamped.current = false; await load(); }} />
       )}
     </>
   );

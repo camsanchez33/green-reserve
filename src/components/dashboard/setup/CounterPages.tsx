@@ -12,13 +12,13 @@
 import { CountersPage, TabsPage } from './CountersPage';
 import { PinsPage } from './PinsPage';
 import { DevicesPage } from './DevicesPage';
-import type { SetupAct } from './CounterParts';
+import type { SaveRef, SetupAct } from './CounterParts';
 import type { FrameView, FramePageId } from './setup-pages';
 
 /** Steps 4-6, by page. */
-export function CounterPage({ page, view, act, owner, accessLoaded, onGo }: { page: FramePageId; view: FrameView; act: SetupAct; owner: boolean; accessLoaded: boolean; onGo: (id: FramePageId) => void }) {
-  if (page === 'counters') return <CountersPage view={view} act={act} />;
+export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRef }: { page: FramePageId; view: FrameView; act: SetupAct; owner: boolean; accessLoaded: boolean; onGo: (id: FramePageId) => void; saveRef: SaveRef }) {
+  if (page === 'counters') return <CountersPage view={view} act={act} saveRef={saveRef} />;
   if (page === 'tabs') return <TabsPage view={view} onGo={onGo} />;
   if (page === 'pins') return <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />;
-  return <DevicesPage view={view} act={act} />;
+  return <DevicesPage view={view} act={act} saveRef={saveRef} />;
 }

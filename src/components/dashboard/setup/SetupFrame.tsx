@@ -56,6 +56,8 @@ export default function SetupFrame() {
   const [schedDirty, setSchedDirty] = useState(false);
   const [extras, setExtras] = useState({ mem: false, ev: false });
   const fb = useSaveFeedback();
+  /** Steps 4-6: the open page's unsaved form, saved by Continue before it moves on (null when nothing is typed). */
+  const pageSave = useRef<(() => Promise<string | null>) | null>(null);
   const pageRef = useRef<FramePageId | null>(null);
   pageRef.current = page;
 
@@ -143,7 +145,7 @@ export default function SetupFrame() {
     setBusy(true);
     // Continue on Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves
     // on (so does a manager without schedule.edit on Rates). Logo and photos' page_done always stamps.
-    const e = await continuePage(page, { markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });
+    const e = await continuePage(page, { save: pageSave.current ?? undefined, markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });
     setBusy(false);
     if (e) { setErr(e); fb.fail(); return; }
     const next = nextPage(page);
@@ -197,7 +199,7 @@ export default function SetupFrame() {
     : formErr ? <FormError message={formErr} onRetry={loadForm} /> : <SettingsAreaSkeleton />;
   else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} owner={owner} stripeParam={params.get('stripe')} />;
   else if (page === 'live') body = <GoLivePage view={view} slug={String(form.slug ?? '')} onFix={go} />;
-  else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} />;
+  else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} />;
 
   return (
     <div className="flex flex-col min-h-screen">
