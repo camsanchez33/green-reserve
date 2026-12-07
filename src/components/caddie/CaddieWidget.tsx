@@ -13,6 +13,7 @@ import Link from 'next/link';
 import BirdieWidget from '@/components/birdie/BirdieWidget';
 import { ConfirmCard } from '@/components/birdie/ConfirmCard';
 import CaddieIcon from './CaddieIcon';
+import css from './CaddieWidget.module.css';
 import { INPUT_COMPACT } from '@/components/ui/field';
 import { confirmLeave } from '@/lib/unsaved-guard';
 import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
@@ -64,6 +65,11 @@ export default function CaddieWidget() {
   const [fallback, setFallback] = useState(false);
   const [open, setOpen] = useState(false);
   const [tucked, setTucked] = useState(false);
+  /** True for the 220 ms the panel takes to shrink back into the button; prefers-reduced-motion skips it. */
+  const [leaving, setLeaving] = useState(false);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,8 +100,21 @@ export default function CaddieWidget() {
 
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [turns, open]);
 
-  const close = useCallback(() => { setOpen(false); try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ } }, []);
-  const show = () => { setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ } };
+  const close = useCallback(() => {
+    try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ }
+    const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { setOpen(false); return; }
+    setLeaving(true);
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => { setOpen(false); setLeaving(false); }, 220);
+  }, []);
+  useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
+  // Closing hands focus back to him (when he is on screen; a tucked tab has no button to focus).
+  useEffect(() => {
+    if (wasOpen.current && !open) askRef.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  const show = () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); setLeaving(false); setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ } };
   const tuck = () => { setTucked(true); try { localStorage.setItem(TUCK_KEY, '1'); } catch { /* ignore */ } };
 
   // AN-3: "Ask the assistant" links on other pages open the panel with the question typed in (not sent).
@@ -105,7 +124,8 @@ export default function CaddieWidget() {
     const onAsk = (e: Event) => {
       const q = (e as CustomEvent<{ question?: string }>).detail?.question;
       if (typeof q !== 'string') return;
-      setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
+      if (leaveTimer.current) clearTimeout(leaveTimer.current);
+      setLeaving(false); setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
       if (q.trim()) setInput(q.slice(0, MAX_CHARS));
       setTimeout(() => inputRef.current?.focus(), 0);
     };
@@ -238,21 +258,20 @@ export default function CaddieWidget() {
           Caddie
         </button>
       )}
-      {!open && !tucked && (
-        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-5 md:right-5 z-40 flex items-end gap-1.5">
+      {!tucked && (
+        // The wrapper stays mounted (no layout shift, focus can return to him); while the chat is open he is folded away.
+        <div className={`${css.wrap} ${open && !leaving ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-5 md:right-5 z-40 flex items-end gap-1.5`}
+          aria-hidden={open && !leaving ? true : undefined} inert={open && !leaving}>
           <button type="button" onClick={tuck} aria-label="Tuck Caddie away" title="Tuck Caddie away"
             className="mb-1 w-9 h-9 rounded-full bg-white border border-line text-ink-muted hover:text-ink text-[13px] leading-none flex items-center justify-center">›</button>
-          <button type="button" onClick={show} aria-label="Ask Caddie"
-            className="w-14 h-14 rounded-full bg-white border border-pine/30 hover:border-pine/60 transition-colors flex flex-col items-center justify-center gap-0.5 text-pine"
-            style={{ boxShadow: '0 1px 2px rgba(0,0,0,.08)' }}>
-            <CaddieIcon className="w-7 h-7" />
-            <span className="text-[11px] font-semibold leading-none">Ask</span>
+          <button ref={askRef} type="button" onClick={show} aria-label="Ask Caddie" className={`${css.mascot} text-pine`}>
+            <span className={css.bob}><CaddieIcon crop="full" className="w-full h-full" /></span>
           </button>
         </div>
       )}
       {open && (
         // UI-KIT-4: the panel floats, so it is glass (.op-glass) in both looks; 8px corners.
-        <div role="dialog" aria-label="Caddie" className="op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col">
+        <div role="dialog" aria-label="Caddie" className={`${css.panel} ${leaving ? css.panelLeaving : ''} op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col`}>
           <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
             <span className="text-pine shrink-0"><CaddieIcon className="w-7 h-7" /></span>
             <div className="min-w-0">

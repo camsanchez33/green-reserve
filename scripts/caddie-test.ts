@@ -224,6 +224,7 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
       (await runCaddieTool('get_help', {}, owner)).isError && (await runCaddieTool('get_help', { topic: 5 }, owner)).isError
       && (await runCaddieTool('get_help', { topic: '   ' }, owner)).isError && (await runCaddieTool('get_help', { topic: 'x'.repeat(201) }, owner)).isError
       && /Unknown field/.test((await runCaddieTool('get_help', { topic: 'stock', courseId: B.id }, owner)).content)
+      && (await runCaddieTool('get_help', { topic: 'stock', constructor: 1 }, owner)).isError
       && (await runCaddieTool('get_help', 'stock', owner)).isError);
     ok('get_help: the result is capped', help.content.length <= HELP_MAX_CHARS);
   }
@@ -505,6 +506,7 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   const m = caddieMeta(frontDesk.can, 'Alder Creek');
   ok('meta: the header follows access (no revenue question for a login without it)', !m.chips.some(c => /came in/.test(c)) && m.reads.find(r => r.key === 'revenue')?.on === false && m.reads.find(r => r.key === 'other')?.on === false);
   ok('the widget is called Caddie and uses CaddieIcon', widget.includes('aria-label="Ask Caddie"') && widget.includes('<CaddieIcon') && widget.includes('>Caddie</div>'));
+  ok('the button is the mascot himself: crop="full", no Ask label, real button, hit area and reduced-motion rule', widget.includes('<CaddieIcon crop="full"') && !widget.includes('>Ask</span>') && widget.includes('type="button" onClick={show} aria-label="Ask Caddie"') && /prefers-reduced-motion:\s*reduce/.test(src('src/components/caddie/CaddieWidget.module.css')) && /min-width:\s*44px/.test(src('src/components/caddie/CaddieWidget.module.css')) && widget.includes("prefers-reduced-motion: reduce"));
   ok('the widget: the owner sees the notice with Accept, staff the plain line, and no input before acceptance', widget.includes('{meta.owner && <button') && widget.includes("'/api/operator/caddie/accept'") && widget.includes('{meta.accepted && <form'));
     { const { caddieHelp } = await import('../src/lib/caddie-help');
     const h = caddieHelp('record a delivery of polos with sizes');
