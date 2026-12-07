@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
   if (await takenInGroup(await groupCourseIds(g.session.courseId), v.value.email)) return NextResponse.json({ error: DUP }, { status: 409 });
   try {
-    const resident = await prisma.courseResident.create({ data: { ...v.value, courseId: g.session.courseId, addedBy: g.session.email }, select: SELECT });
+    const resident = await prisma.courseResident.create({ data: { ...v.value, courseId: g.session.courseId, addedBy: g.session.actorLabel }, select: SELECT });
     return NextResponse.json({ resident: view(resident) });
   } catch (err) {
     if (duplicate(err)) return NextResponse.json({ error: DUP }, { status: 409 });

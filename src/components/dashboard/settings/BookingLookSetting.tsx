@@ -1,6 +1,7 @@
 'use client';
 // Booking page look (Cam 2026-11-18, Settings → Your course → Booking Page): Light or Dark plus one of four
-// preset accents. No red (red means a problem) and no free colour. Saves through
+// preset accents. No red (red means a problem) and no free colour: the accent is the course's one colour (ONE-COLOUR,
+// Cam 2026-12-07), so it also paints receipts, emails and the details page. Saves through
 // PATCH /api/operator/settings/booking-look (settings.edit, written to the course's settings log).
 // Cam 2026-12-07 ("we arent going to be with them"): the choices are drawn, not named — a small picture of each page
 // and a swatch per colour — in Settings' popup and inline on the setup page's Your brand card.
@@ -16,7 +17,7 @@ const TITLE = 'Booking page look';
 export function BookingLookRow({ form, onOpen }: { form: Course; onOpen?: () => void }) {
   const bl = bookingLookOf({ bookingLook: form.bookingLook, bookingAccent: form.bookingAccent });
   return (
-    <Row id="page-booking-look" label={TITLE} note="Buttons use the colour."
+    <Row id="page-booking-look" label={TITLE} note="The colour is also used on receipts, emails and your course details page."
       value={bl.accent ? <span className="inline-flex items-center gap-2">
         <i aria-hidden="true" className="w-4 h-4 rounded-full border border-line" style={{ background: BOOKING_ACCENT_COLOURS[bl.accent][bl.look].acc }} />
         {LOOK_LABELS[bl.look]} · {BOOKING_ACCENT_LABELS[bl.accent]}</span> : <Muted>Not set</Muted>}
@@ -64,9 +65,10 @@ export function BookingLookPicker({ look, accent, onLook, onAccent, disabled }: 
 }
 
 async function saveLook(ctx: Ctx, look: BookingLook, accent: BookingAccent): Promise<string | null> {
-  const r = await dfetch<{ bookingLook: string; bookingAccent: string }>('/api/operator/settings/booking-look', { method: 'PATCH', body: JSON.stringify({ look, accent }) });
+  const r = await dfetch<{ bookingLook: string; bookingAccent: string; brandColor: string }>('/api/operator/settings/booking-look', { method: 'PATCH', body: JSON.stringify({ look, accent }) });
   if (!r.ok) return r.error;
-  ctx.merge({ bookingLook: look, bookingAccent: accent });
+  // ONE-COLOUR: the save also set brandColor, so the preview and band wear the same colour at once.
+  ctx.merge({ bookingLook: look, bookingAccent: accent, ...(r.data?.brandColor ? { brandColor: r.data.brandColor } : {}) });
   return null;
 }
 

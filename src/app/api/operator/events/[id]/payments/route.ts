@@ -65,13 +65,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'record': {
         // Events audit 23: saying money was taken (check, cash, card elsewhere) is a counter-payment power, not just "Run events".
         { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await recordCoursePayment(courseId, id, body, session.email);
+        const r = await recordCoursePayment(courseId, id, body, session.actorLabel);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
       case 'link': {
         if (!event.course.stripeAccountId || !event.course.stripeAccountActive) return bad('Connect Stripe in Settings before sending pay links — or record the payment when it’s taken at the course.', 409);
-        const r = await createPayLink(courseId, id, body, session.email);
+        const r = await createPayLink(courseId, id, body, session.actorLabel);
         if (!r.ok) return bad(r.error, r.status);
         const via = body.via === 'sms' ? 'sms' : body.via === 'email' ? 'email' : null;
         const payUrl = `${process.env.NEXT_PUBLIC_URL}/pay/event/${r.value.id}?token=${r.value.payToken}`;
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { const denied = requirePermission(session, 'money.refund'); if (denied) return denied; }
         if (body.action === 'refund') {
           if (!own) return bad('Pick a payment.');
-          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.email);
+          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel);
           if (!r.ok) return bad(r.error, r.status);
           return NextResponse.json({ ok: true, refund: r.value.status });
         }

@@ -4,7 +4,7 @@
 // Run: npx tsx scripts/booking-page-payload-db-test.ts
 import { readFileSync } from 'fs';
 import { prisma } from '../src/lib/prisma';
-import { readBookingLook, bookingLookOf, hasLivePromo, closedDatesIn, BOOKING_ACCENTS, BOOKING_LOOKS, BOOKING_ACCENT_COLOURS } from '../src/lib/booking-look';
+import { readBookingLook, bookingLookOf, hasLivePromo, closedDatesIn, BOOKING_ACCENTS, BOOKING_LOOKS, BOOKING_ACCENT_COLOURS, accentHex } from '../src/lib/booking-look';
 import { saveBookingLook } from '../src/lib/booking-look-save';
 import { loadPublicCourse } from '../src/lib/public-course';
 import { normalizeDbCourse } from '../src/lib/normalize-course';
@@ -85,7 +85,7 @@ async function cleanup() {
   const route = readFileSync('src/app/api/operator/settings/booking-look/route.ts', 'utf8');
   ok('the save route requires settings.edit', route.includes("requirePermission(session, 'settings.edit')"));
   ok('the save route checks the agreement', route.includes('requireAgreementCurrent('));
-  ok('the actor comes from the login’s own row', /courseStaff\.findUnique|courseOperator\.findUnique/.test(route));
+  ok('the actor comes from the login’s own row', route.includes('const actor = settingActor(session);') && !/actor[^\n]*body\./.test(route));
   const settings = readFileSync('src/app/api/operator/settings/route.ts', 'utf8');
   ok('the generic settings PATCH cannot write the look (one writer)', !settings.includes("'bookingLook'") && !settings.includes("'bookingAccent'"));
   const pub = readFileSync('src/lib/public-course.ts', 'utf8');
@@ -100,8 +100,9 @@ async function cleanup() {
 
   const actor = { type: 'operator' as const, id: op.id, name: 'Pat Owner' };
   const r1 = await saveBookingLook(course.id, { look: 'dark', accent: 'yellow' }, actor);
-  const after = await prisma.course.findUnique({ where: { id: course.id }, select: { bookingLook: true, bookingAccent: true } });
+  const after = await prisma.course.findUnique({ where: { id: course.id }, select: { bookingLook: true, bookingAccent: true, brandColor: true } });
   ok('the save writes both fields', r1?.changed === 2 && after?.bookingLook === 'dark' && after?.bookingAccent === 'yellow');
+  ok('ONE-COLOUR: the same write sets brandColor to the preset hex (yellow = #8A6200)', after?.brandColor === accentHex('yellow') && after?.brandColor === '#8A6200', after);
   const log = await prisma.courseSettingChange.findMany({ where: { courseId: course.id }, orderBy: { field: 'asc' } });
   ok('one audit row per changed field, with who, before and after', log.length === 2
     && log[0].field === 'bookingAccent' && log[0].before === '' && log[0].after === 'yellow'
@@ -111,6 +112,10 @@ async function cleanup() {
   ok('saving the same look writes nothing', r2?.changed === 0 && (await prisma.courseSettingChange.count({ where: { courseId: course.id } })) === 2);
   await saveBookingLook(course.id, { look: 'dark', accent: 'blue' }, actor);
   ok('changing only the colour writes one row', (await prisma.courseSettingChange.count({ where: { courseId: course.id } })) === 3);
+  ok('…and brandColor follows to blue', (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).brandColor === accentHex('blue'));
+  await prisma.course.update({ where: { id: course.id }, data: { brandColor: '#123456' } });
+  const r3 = await saveBookingLook(course.id, { look: 'dark', accent: 'blue' }, actor);
+  ok('an unchanged pair still repairs a stale free hex, with no audit row', r3?.changed === 0 && (await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).brandColor === '#1D4ED8' && (await prisma.courseSettingChange.count({ where: { courseId: course.id } })) === 3);
   ok('an unknown course saves nothing', (await saveBookingLook('nope', { look: 'light', accent: 'green' }, actor)) === null);
 
   // Payload: nothing live, then a code and closed days.

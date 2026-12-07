@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   const r = await closeDay(
     g.session.courseId,
     { day: body.day, openingFloatCents: body.openingFloatCents, countedCashCents: body.countedCashCents, leaveInCents: body.leaveInCents, note: body.note, closes: body.closes },
-    g.session.email,
+    g.session.actorLabel,
     { mayCloseUnopened: can(g.session, 'shop.open_fix') },
   );
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });

@@ -5,6 +5,7 @@ import { courseToWire } from '@/lib/course-wire';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { normalizeHttpUrl, validateSettingsPatch } from '@/lib/settings-validation';
 import { coursePageDecision } from '@/lib/approval-state';
+import { courseColour } from '@/lib/booking-look';
 import { CHANGES_REQUESTED_PREFIX, LEGACY_CHANGES_REQUESTED_MARKER, isChangesRequestedEvent } from '@/lib/change-requests';
 
 // Never cache — the dashboard's live/draft banner reads this and must
@@ -42,7 +43,8 @@ export async function GET() {
 
   // MP-3 B2b: cents at rest, dollars on the wire — the dashboard reads dollar
   // field names (dashboard/settings, dashboard/cancellations).
-  return NextResponse.json({ ...operatorSafe(courseToWire(course)), pageApprovalStatus });
+  // ONE-COLOUR: a chosen accent is the colour, whatever brandColor holds (read side; the rail and setup band read this).
+  return NextResponse.json({ ...operatorSafe(courseToWire(course)), brandColor: courseColour(course) ?? course.brandColor, pageApprovalStatus });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -74,7 +76,7 @@ export async function PATCH(req: NextRequest) {
   // public site while confirmed bookings stand with cards on file, which is
   // exactly what lib/course-closure.ts exists to prevent. The admin archive
   // path goes through that; an operator PATCH never did.
-  const checked = validateSettingsPatch(body, ['type', 'phone', 'description', 'holes', 'par', 'yardage', 'slope', 'brandColor', 'establishedYear']);
+  const checked = validateSettingsPatch(body, ['type', 'phone', 'description', 'holes', 'par', 'yardage', 'slope', 'establishedYear']);
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   Object.assign(body, checked.data);
 
@@ -91,13 +93,12 @@ export async function PATCH(req: NextRequest) {
       par: body.par ? Number(body.par) : course.par,
       yardage: body.yardage ? Number(body.yardage) : course.yardage,
       slope: body.slope ? Number(body.slope) : course.slope,
-      brandColor: body.brandColor ?? course.brandColor,
       establishedYear: body.establishedYear !== undefined ? (body.establishedYear ? Number(body.establishedYear) : null) : course.establishedYear,
     },
   });
   // R-AUTH-010 / R-OPS-010: the same stripped shape as GET — never the raw row
   // (adminNotes, stripeAccountId).
-  return NextResponse.json(operatorSafe(courseToWire(updated)));
+  return NextResponse.json({ ...operatorSafe(courseToWire(updated)), brandColor: courseColour(updated) ?? updated.brandColor });
 }
 
 // SD-8 review (MEDIUM): courseToWire spreads the whole Course row. Two columns

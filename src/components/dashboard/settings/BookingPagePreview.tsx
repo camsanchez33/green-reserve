@@ -41,14 +41,12 @@ function Scaled({ width, label, children }: { width: number; label: string; chil
   );
 }
 
-export function BookingPagePreview({ form, brandColor, fallback, detailsOnly }: {
+export function BookingPagePreview({ form, brandColor, fallback }: {
   form: Course;
   /** The colour to draw: the saved one (or Settings' default when none), or one being picked before it is saved. */
   brandColor: string;
   /** Settings' default colour, drawn when neither colour is a valid #RRGGBB. */
   fallback: string;
-  /** Only the course details page (the colour popup: the page that colour always paints). */
-  detailsOnly?: boolean;
 }) {
   const [wide, setWide] = useState(true);
   useEffect(() => {
@@ -87,7 +85,7 @@ export function BookingPagePreview({ form, brandColor, fallback, detailsOnly }: 
           )}
         </div>
       </Scaled>
-      {!detailsOnly && <Scaled width={width} label="Tee times page">
+      <Scaled width={width} label="Tee times page">
         <div className={g.root} style={{ ...look, minHeight: 0 }}>
           <div className={g.site} style={{ margin: 0, minHeight: 0, border: 0, borderRadius: 0 }}>
             <header className={g.top}><h1>{name}</h1></header>
@@ -105,7 +103,7 @@ export function BookingPagePreview({ form, brandColor, fallback, detailsOnly }: 
             </div>
           </div>
         </div>
-      </Scaled>}
+      </Scaled>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import { cleanCode, autoSubmitGate, domainBoundLine } from '../src/lib/code-input';
 import { staffCodeText } from '../src/lib/sms-copy';
-import { twoFactorCodeEmail, adminTwoFactorEmail, inquirySigninCodeEmail } from '../src/lib/email-staff';
+import { twoFactorCodeEmail, adminTwoFactorEmail, inquirySigninCodeEmail, setupLinkCodeEmail } from '../src/lib/email-staff';
 import { memberLoginCodeEmail } from '../src/lib/email-golfer';
 
 let failed = 0;
@@ -35,6 +35,7 @@ const boxes: { file: string; id: string; kind?: string; webOtp?: boolean }[] = [
   { file: 'src/components/admin/OwnerTwoFactorCard.tsx', id: 'tf-code' },           // owner authenticator set-up
   { file: 'src/app/courses/[slug]/login/LoginClient.tsx', id: 'li-code' },          // member log-in code on a course page
   { file: 'src/app/for-courses/ForCoursesContent.tsx', id: 'signin-code' },         // "is this your course?" code on the sign-up form
+  { file: 'src/components/dashboard/setup/SetupPassword.tsx', id: 'setup-code' },   // the setup link's emailed code (SETUP-LINK-CODE)
 ];
 for (const b of boxes) {
   const src = read(b.file);
@@ -107,12 +108,15 @@ const emails = [
   ['dashboard sign-in code', twoFactorCodeEmail({ code: '482915' })],
   ['admin and owner code', adminTwoFactorEmail({ code: '482915' })],
   ['sign-up form code', inquirySigninCodeEmail({ courseName: 'Maple Run', code: '482915' })],
+  ['setup link code', setupLinkCodeEmail({ code: '482915' })],
   ['member log-in code', memberLoginCodeEmail({ courseName: 'Maple Run', code: '482915' }, { name: 'Maple Run' } as Parameters<typeof memberLoginCodeEmail>[1])],
 ] as const;
 for (const [name, e] of emails) {
   check(`${name} email: the code on its own line in the text part`, e.text.split('\n').includes('482915'));
   check(`${name} email: the code alone in its own block in the HTML`, />482915<\/div>/.test(e.html));
 }
+// SETUP-LINK-CODE (Cam 2026-12-07): the subject mail apps read the code from.
+check('setup link code email: the subject is "Your GreenReserve code: 482915"', setupLinkCodeEmail({ code: '482915' }).subject === 'Your GreenReserve code: 482915');
 
 console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

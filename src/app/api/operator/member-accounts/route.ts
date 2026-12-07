@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     if (d) return d;
     const byBooking = typeof b.bookingId === 'string' && b.bookingId ? await prisma.memberCharge.findFirst({ where: { bookingId: b.bookingId, courseId: session.courseId }, select: { id: true } }) : null;
     if (typeof b.bookingId === 'string' && b.bookingId && !byBooking) return NextResponse.json({ error: 'That round isn’t on an account.' }, { status: 404 });
-    const r = await moveCharge(session.courseId, byBooking?.id ?? b.chargeId, b.toMembershipId, session.email);
+    const r = await moveCharge(session.courseId, byBooking?.id ?? b.chargeId, b.toMembershipId, session.actorLabel);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json({ ok: true, balanceCents: r.balanceCents });
   }
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
   const denied = requirePermission(session, 'money.refund');
   if (denied) return denied;
   if (typeof b.membershipId !== 'string' || !b.membershipId) return NextResponse.json({ error: 'Pick a member.' }, { status: 400 });
-  const r = await creditAccount(session.courseId, b.membershipId, b.amountCents, b.reason, session.email, b.chargeId);
+  const r = await creditAccount(session.courseId, b.membershipId, b.amountCents, b.reason, session.actorLabel, b.chargeId);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json({ ok: true, balanceCents: r.balanceCents });
 }

@@ -69,6 +69,8 @@ export interface CourseDetail {
     teeSets: { id: string; name: string; yardage: number; rating: number; slope: number; perNine: { nine: string; yardage: number }[] }[];
     configured: boolean;
   };
+  /** OPENS-LATER: set live but the booking page has not opened: when it does. */
+  bookingOpens?: { at: string; text: string } | null;
   approval: { status: 'none' | 'approved' | 'changes_requested'; approvedAt: string | null };
   health: { status: CourseHealthStatus; label: string; dot: 'ok' | 'bad' | 'warn' | 'neutral'; reason: string };
   openItems: { unreadMessages: number; openChanges: string[]; hasSchedule: boolean };

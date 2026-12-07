@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
-import { goLiveEmailPlan, goLivePlanNow, goLiveBuilt, readReviewed, sameReviewed, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, type GoLiveEmailPlan } from '@/lib/setup-answers';
+import { isPubliclyBookable, formatOpensAt } from '@/lib/booking-open';
+import { goLivePlanNow, goLiveBuilt, readReviewed, sameReviewed, parseOpensAt, OPENS_GRACE_MS, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, OPENS_REQUIRED_ERROR, OPENS_PAST_ERROR, type GoLiveEmailPlan } from '@/lib/setup-answers';
 import { getApprovalState } from '@/lib/approval-state';
 import { COMPLETED_BOOKING_STATUSES, computeCourseHealth } from '@/lib/course-metrics';
 import { closureImpact, cancelFutureBookingsForClosure, notifyOperatorOfClosure } from '@/lib/course-closure';
@@ -159,6 +160,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     course,
+    // OPENS-LATER: set live, the booking page opens later (null once it has, or for a course with no time).
+    bookingOpens: course.active && course.bookingOpensAt && !isPubliclyBookable(course) ? { at: course.bookingOpensAt.toISOString(), text: formatOpensAt(course.bookingOpensAt, course.timezone) } : null,
     // SP-A: what each person may do, resolved the way the session resolves it (support reads it; the owner edits it).
     // Team (Cam 2026-11-17): a person with a role reads as that role, plus their own overrides.
     staff: staff.map(({ permissions, preset, permissionsSetAt, roleId, grantKeys, revokeKeys, courseRole, courseId: cid, ...st }) => {
@@ -244,7 +247,7 @@ export async function PATCH(req: NextRequest) {
   // gone entirely.
   // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
   // `prior` is read first, so the audit entry below still records the course as it was before.
-  let prior: { active: boolean; liveStatus: string; featured: boolean } | null | undefined;
+  let prior: { active: boolean; liveStatus: string; featured: boolean; bookingOpensAt: Date | null } | null | undefined;
   let mail: GoLiveEmailPlan | null = null;
   if (active === true) {
     // Cam 2026-12-07: Set live is a risky action like the others. The owner must have confirmed it's them in the last
@@ -258,12 +261,17 @@ export async function PATCH(req: NextRequest) {
     // The send below uses this same plan, so what goes is what was compared.
     const reviewed = readReviewed(body.reviewed);
     if (!reviewed) return NextResponse.json({ error: REVIEW_REQUIRED_ERROR, code: 'review_required' }, { status: 400 });
-    mail = await goLivePlanNow(courseId);
+    // OPENS-LATER (Cam 2026-12-07): when the booking page opens is part of what was reviewed. It must be a real time,
+    // not behind the clock; the email is built with it, and `reviewed` carries it too, so a different time is a 409.
+    const opensAt = parseOpensAt(body.bookingOpensAt);
+    if (!opensAt) return NextResponse.json({ error: OPENS_REQUIRED_ERROR, code: 'opens_required' }, { status: 400 });
+    if (opensAt.getTime() < Date.now() - OPENS_GRACE_MS) return NextResponse.json({ error: OPENS_PAST_ERROR, code: 'opens_past' }, { status: 400 });
+    mail = await goLivePlanNow(courseId, opensAt);
     if (mail && !sameReviewed(goLiveBuilt(mail).reviewed, reviewed)) {
       return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
     }
-    prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
-    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name });
+    prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true, bookingOpensAt: true } });
+    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name }, mail?.opensAt ?? null);
     if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
   }
 
@@ -312,7 +320,7 @@ export async function PATCH(req: NextRequest) {
   // that building the directory later re-enables featuring in one line;
   // nothing in the UI calls it today.
   if (featured !== undefined) data.featured = featured;
-  if (prior === undefined) prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
+  if (prior === undefined) prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true, bookingOpensAt: true } });
   const updated = await prisma.course.update({ where: { id: courseId }, data, include: { operator: { select: { name: true, email: true } } } });
 
   // The linked inquiry goes live with its course, from any stage that is not closed (RETIRE-OLD-INQUIRY: Set live is
@@ -342,7 +350,7 @@ export async function PATCH(req: NextRequest) {
     // one for an owner who already had dashboard access, without the dashboard map) is lib/setup-answers
     // goLiveEmailPlan: the one rule the Set live review's preview reads too. `mail` is the plan compared with the
     // review above (the course existed, so it is set), so what admin saw is what goes.
-    mail ??= await goLiveEmailPlan(courseId, updated);
+    mail ??= (await goLivePlanNow(courseId, null))!;
     const due = mail.due;
     golive = { emailDue: due, emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner', emailSent: null, emailError: null, emailTo: updated.operator?.email ?? null };
     if (due && mail.send) {
@@ -368,7 +376,7 @@ export async function PATCH(req: NextRequest) {
   await auditAdmin(session, {
     action: active === true ? 'course_go_live' : active === false ? 'course_offline' : 'course_featured',
     targetType: 'course', targetId: courseId, courseId,
-    ...changedFields(prior ?? {}, { active: updated.active, liveStatus: updated.liveStatus, featured: updated.featured }),
+    ...changedFields(prior ?? {}, { active: updated.active, liveStatus: updated.liveStatus, featured: updated.featured, bookingOpensAt: updated.bookingOpensAt }),
     ...(active === false ? { detail: `${closureCancelled} booking(s) cancelled` } : {}),
     reason: reasonOf(body),
   });
@@ -376,6 +384,8 @@ export async function PATCH(req: NextRequest) {
   return NextResponse.json({
     ...updated,
     ...(golive ?? {}),
+    // OPENS-LATER: when the booking page opens (null when it is open already).
+    ...(active === true ? { bookingOpensText: updated.bookingOpensAt && !isPubliclyBookable(updated) ? formatOpensAt(updated.bookingOpensAt, updated.timezone) : null } : {}),
     ...(active === false
       ? { cancelledBookings: closureCancelled, failedCancellations: closureFailed, operatorNotified }
       : {}),

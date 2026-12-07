@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   const r = await importMembers(session.courseId, read.rows, {
     defaultTierId: typeof body.defaultTierId === 'string' ? body.defaultTierId : '',
     paidByDefault: body.paidByDefault === true,
-    addedBy: session.email,
+    addedBy: session.actorLabel,
   });
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
   console.log(JSON.stringify({ ev: 'members.import', courseId: session.courseId, added: r.added, skipped: r.skipped.length, problems: read.problems.length }));

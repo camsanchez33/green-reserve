@@ -83,7 +83,7 @@ async function main() {
   ok('the preview is inert', pv.includes("setAttribute('inert', '')"));
   ok('the preview stays light', pv.includes('op-keep-light'));
   ok('the preview draws the real CourseHeader, without prefetch', pv.includes("from '@/components/golfer/CourseFrame'") && pv.includes('prefetch={false}'));
-  ok('the combined Logo and colour popup shows both pages; Colour alone shows the details page', area.includes("detailsOnly={part === 'colour'}"));
+  ok('no free colour picker in Settings (ONE-COLOUR)', !area.includes('Pick a colour') && !area.includes("detailsOnly={part === 'colour'}"));
 
   console.log(failed ? `${failed} FAILED` : 'ALL PASS');
   process.exit(failed ? 1 : 0);

@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { recordBookingEvent, teeTimeInstant, type EventActor } from '@/lib/booking-events';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, can, requirePermission } from '@/lib/session';
+import { eventActor } from '@/lib/actor';
 import type { PermissionKey } from '@/lib/staff-permissions';
 import { performCancellation } from '@/lib/cancel-booking';
 import { performCheckIn } from '@/lib/checkin-booking';
@@ -165,10 +166,10 @@ export async function PATCH(req: NextRequest) {
   // charged on its own (lib/access-fee.ts) — for a no-show, at the course's
   // midnight (hourly cron, NS-EOD). The staff action never waits
   // on it or fails because of it — the tee sheet is told what happened.
-  const actorName = session.email;
+  const actorName = session.actorLabel;
   // EV-1: every counter action below is DB-only, so its event is written in the
   // same transaction as the state change.
-  const staff: EventActor = { type: 'staff', id: session.staffId ?? session.operatorId };
+  const staff: EventActor = eventActor(session);
   // ACT-1 (PLATFORM_ROADMAP_SPEC §2): move the group to another tee time.
   // `dryRun` returns what the move would do (price both ways, whether the new
   // time's free-cancellation window has closed) so the sheet can show it
@@ -185,7 +186,7 @@ export async function PATCH(req: NextRequest) {
     const r = await splitBooking(session.courseId, id, Number(splitPlayers), { name: typeof splitName === 'string' ? splitName : '', phone: typeof splitPhone === 'string' ? splitPhone : '', actor: staff });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (thenCash !== true) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, fee: r.note });
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.email, actor: staff });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.actorLabel, actor: staff });
     // The split stands either way; a refused cash sale leaves the new group on the sheet, owing.
     if (!cash.ok) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.error, fee: r.note });
     if (cash.value.skipped.length) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.value.skipped.join(' '), fee: r.note });
@@ -413,7 +414,7 @@ export async function PATCH(req: NextRequest) {
     // checked in, paid, one receipt, and the close-out counts it exactly.
     const r = await ringUpCash(session.courseId, {
       lines: [], bookingIds: [id], walkIns: [], headcounts: cip !== undefined ? { [id]: cip } : undefined,
-      cashTenderedCents, soldBy: session.email, actor: staff,
+      cashTenderedCents, soldBy: session.actorLabel, actor: staff,
     });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.value.skipped.length) return NextResponse.json({ error: r.value.skipped.join(' ') }, { status: 409 });
@@ -421,8 +422,8 @@ export async function PATCH(req: NextRequest) {
   }
 
   const result = action === 'cancel'
-    ? await performCancellation(id, { type: 'staff', id: session.staffId ?? session.operatorId }, waiveFee ? { waiveFee: true } : {})
-    : await performCheckIn(id, { type: 'staff', id: session.staffId ?? session.operatorId }, { ...(paymentMethodId ? { externalPaymentMethodId: paymentMethodId } : {}), ...(cip !== undefined ? { checkedInPlayers: cip } : {}) });
+    ? await performCancellation(id, staff, waiveFee ? { waiveFee: true } : {})
+    : await performCheckIn(id, staff, { ...(paymentMethodId ? { externalPaymentMethodId: paymentMethodId } : {}), ...(cip !== undefined ? { checkedInPlayers: cip } : {}) });
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json(result);
 }
@@ -455,13 +456,13 @@ export async function POST(req: NextRequest) {
     players, cartSelected: body.cartSelected === true, source: body.source === 'phone' ? 'phone' : 'walk_in', late: body.late === true,
     rate: typeof body.rate === 'string' ? body.rate : undefined,
     promoCode: typeof body.promoCode === 'string' ? body.promoCode : undefined,
-  }, { type: 'staff', id: session.staffId ?? session.operatorId });
+  }, eventActor(session));
   if (!made.ok) return NextResponse.json({ error: made.error }, { status: made.status });
   // SMS-1: the golfer said yes to texts when staff read them the script.
   if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
   // CASH-1: "paying cash now" — the booking is made, then its round is rung up in cash.
   if (checkInNow) {
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.email, actor: { type: 'staff', id: session.staffId ?? session.operatorId } });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session) });
     if (!cash.ok || cash.value.skipped.length) {
       const failed = !cash.ok ? cash.error : cash.value.skipped.join(' ');
       return NextResponse.json({ success: true, bookingId: made.id, emailSent: null, cashError: `The group is booked, but the cash wasn’t recorded: ${failed} Take cash from their card on the tee sheet.` }, { status: 207 });

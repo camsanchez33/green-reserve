@@ -40,6 +40,9 @@ async function main() {
   check('once charged, the stored charge wins', (await emailCourse({ bookingId: b.id }, 'x')).booking?.totalCents === 25000);
 
   await prisma.course.update({ where: { id: course.id }, data: { bookingAccent: null } as never });
+  await prisma.course.update({ where: { id: course.id }, data: { bookingAccent: 'green', brandColor: '#123456' } as never });
+  check('ONE-COLOUR: the email colour is the preset’s hex, whatever brandColor holds', (await emailCourse({ courseId: course.id }, 'x')).course.accent === '#1E6B45');
+  await prisma.course.update({ where: { id: course.id }, data: { bookingAccent: null } as never });
   check('no accent saved yet: the course’s brand colour', (await emailCourse({ courseId: course.id }, 'x')).course.accent === '#123456');
   check('by slug too', (await emailCourse({ courseSlug: TAG }, 'x')).course.name === course.name);
   const miss = await emailCourse({ bookingId: 'no-such-booking', courseId: 'no-such-course' }, 'Fallback GC');

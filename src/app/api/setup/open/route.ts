@@ -9,9 +9,12 @@ import { redeemSetupLink, recipientHasPassword } from '@/lib/setup-link';
 //
 // lib/setup-link does the work: the per-address failure limit, the same reads for every token, one answer
 // (SETUP_LINK_FAILED, 400) for every refusal, a security event for every open and refusal. On a working link this
-// answers only what the password step needs: the course's name, the recipient's first name, and whether they are
-// choosing a password for the first time. Never the email, the course id, the token or anything else.
-// The token is never logged.
+// answers only what the page needs: the course's name, the recipient's first name, whether they are choosing a
+// password for the first time, and (SETUP-LINK-CODE, Cam 2026-12-07) where the code will go, masked
+// ("j•••@course.com": the first character and the domain, never the address), and whether this browser has already
+// typed a right code for this link lately (its proof cookie), so a reload goes back to the password form.
+// Opening never sends a code: link scanners and prefetchers open links. Never the course id, the token or anything
+// else. The token is never logged.
 
 export const dynamic = 'force-dynamic';
 
@@ -31,5 +34,7 @@ export async function POST(req: NextRequest) {
     courseName: course?.name ?? '',
     firstName: (person?.name ?? '').trim().split(/\s+/)[0] ?? '',
     firstPassword: !hasPassword,
+    email: r.maskedEmail,
+    codeVerified: r.codeVerified,
   });
 }
