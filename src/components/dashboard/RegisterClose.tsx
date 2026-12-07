@@ -85,11 +85,14 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const [dayOpened, setDayOpened] = useState(true);
   const [canCloseUnopened, setCanCloseUnopened] = useState(false);
   const [recounting, setRecounting] = useState(false);
+  // CASH-OFF-REGISTER (Cam 2026-12-07): a course that doesn't take cash has nothing to count.
+  const [takesCash, setTakesCash] = useState(true);
 
   const load = useCallback(async (d?: string) => {
     setLoadError('');
-    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
+    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean; takesCash?: boolean }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
     if (!r.ok) { setLoadError(r.error); return; }
+    setTakesCash(r.data.takesCash !== false);
     setSummary(r.data.summary); setRecent(r.data.recent); setDay(r.data.summary.day);
     setOpened(r.data.opened ? r.data.opened.startingCashCents : null);
     setStatus(r.data.status ?? null); setTakenBase(r.data.base?.takenBaseCents ?? 0);
@@ -163,7 +166,8 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     <div className="mt-5">
       {loadError && <p className="mb-3 text-sm text-bad" role="alert">{loadError} <button type="button" onClick={() => load(day)} className="underline font-medium">Try again</button></p>}
       {!summary && !loadError && <Card className="p-5"><p className="text-sm text-ink-muted">Adding up the day…</p></Card>}
-      {summary && (
+      {summary && !takesCash && <Card className="p-5"><p className="text-sm text-ink-soft">This course doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
+      {summary && takesCash && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">
             <div className="flex flex-wrap items-center gap-3 mb-3">

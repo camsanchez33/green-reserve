@@ -23,7 +23,8 @@ const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'n
 /** Today's register: open it (Home, Register), or see and change its locked starting cash (Close out). */
 // onLoadFailed (SHELL-SPEED review fix): told when the register's state couldn't be read ('' once it reads), so a page
 // waiting on onStatus (the Pro shop's outline) can stop waiting.
-export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void }) {
+// onTakesCash (CASH-OFF-REGISTER, Cam 2026-12-07): told whether the course takes cash, so the Pro shop drops Cash and Close out.
+export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesCash }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void; onTakesCash?: (takesCash: boolean) => void }) {
   const access = useDashboardAccess();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -38,13 +39,14 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed }: { wher
   const opened = useRef(onOpened); opened.current = onOpened;
   const statusCb = useRef(onStatus); statusCb.current = onStatus;
   const failedCb = useRef(onLoadFailed); failedCb.current = onLoadFailed;
+  const cashCb = useRef(onTakesCash); cashCb.current = onTakesCash;
   // Prefill the count with what was left, once.
   const prefilled = useRef(false);
 
   const load = useCallback(async () => {
     const r = await dfetch<Data>('/api/operator/register-open');
     if (r.ok) {
-      setData(r.data); setLoadError(''); failedCb.current?.('');
+      setData(r.data); setLoadError(''); failedCb.current?.(''); cashCb.current?.(r.data.takesCash !== false);
       // Cash off (Cam 2026-12-07): there is no register to open, so the page acts as if it is open (card sales need no
       // open register on the server either, lib/register-open requireRegisterOpen).
       statusCb.current?.(r.data.takesCash === false ? 'open' : r.data.status);
