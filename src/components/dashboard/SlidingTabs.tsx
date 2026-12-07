@@ -31,7 +31,7 @@ export function SlidingTabs<K extends string>({ tabs, value, onChange, look = 'l
   void look; // UI-KIT-4: every tab bar is the underline (2px green); `look` stays so call sites need no edit
   return (
     <div role="tablist" aria-label={label} ref={bar} data-more={more} onScroll={edge}
-      className={'relative inline-flex max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap gap-1 border-b border-line max-md:data-[more=true]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] ' + className}>
+      className={'relative inline-flex max-w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden whitespace-nowrap gap-1 shadow-[inset_0_-1px_0_var(--color-line)] max-md:data-[more=true]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] ' + className}>
       {box && (
         <span aria-hidden="true"
           className="absolute h-0.5 bg-[var(--op-focus,var(--color-fairway))] transition-[left,width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
