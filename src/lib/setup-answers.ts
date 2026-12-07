@@ -29,6 +29,7 @@ import { goLiveEmail, FEE_SENTENCES } from './email-staff';
 import { emailSite } from './email-layout';
 import { ADMIN_EMAIL } from './contact';
 import { isStripeFullyActive } from './stripe-return';
+import { readCountersAnswers, readDevices, runsLine, floatLine, closeOutLine, counterTabs, PAYMENTS_LABEL, DEVICE_TYPE_LABEL } from './setup-counters';
 
 export type AnswerTone = 'ok' | 'warn' | 'bad' | 'neutral';
 /** One plain row. `word`: a status word at the row's end, in `tone`. `pre`: keep the line breaks. `href`: a file of
@@ -226,6 +227,8 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
   // ── Counters, managers, devices: what the setup keeps for them today is whether each page was finished ──
   const stamp = (k: string, at: Date | null | undefined): AnswerRow => (at ? { k, v: `Finished ${day(at)}`, tone: 'ok', word: 'Done' } : { k, v: 'Not finished', tone: 'neutral' });
   const people = staff.filter(s => s.active);
+  const counters = readCountersAnswers(c.setup?.countersAnswers);
+  const devices = readDevices(c.setup?.devicesList);
 
   return {
     courseId,
@@ -237,13 +240,29 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
       look,
       extras,
       paid: stripeRows({ hasAccount: !!c.stripeAccountId, active: c.stripeAccountActive }, acct),
-      counters: [stamp('Your counters', c.setup?.countersDoneAt)],
-      tabs: [stamp('What each counter shows', c.setup?.tabsDoneAt)],
+      // Steps 4 to 6 (SETUP-COUNTERS-FORMS): what they answered, read and worded by lib/setup-counters alone.
+      counters: [
+        stamp('Your counters', c.setup?.countersDoneAt),
+        ...(counters ? [
+          { k: 'What they run', v: runsLine(counters) },
+          ...(counters.payments ? [{ k: 'Takes', v: PAYMENTS_LABEL[counters.payments] }] : []),
+          ...(floatLine(counters) ? [{ k: 'Left overnight', v: floatLine(counters) }] : []),
+          ...(closeOutLine(counters) ? [{ k: 'At close', v: closeOutLine(counters) }] : []),
+        ] : [{ k: 'Their answers', v: 'Not answered yet' }]),
+      ],
+      tabs: [
+        stamp('What each counter shows', c.setup?.tabsDoneAt),
+        ...(counters ? counterTabs(counters, { hasMemberships: c.setup?.hasMemberships ?? null, runsEvents: c.setup?.runsEvents ?? null }).map(t => ({ k: t.counter, v: t.tabs.join(' · ') })) : []),
+      ],
       pins: [
         stamp('Managers and counter PINs', c.setup?.pinsDoneAt),
+        ...(c.setup?.pinsJustMe ? [{ k: 'Their answer', v: 'Just the owner for now' }] : []),
         { k: 'Team logins', pre: true, v: people.length ? people.map(s => `${s.name} · ${s.role}`).join('\n') : 'None added' },
       ],
-      devices: [stamp('Set up your devices', c.setup?.devicesDoneAt)],
+      devices: [
+        stamp('Set up your devices', c.setup?.devicesDoneAt),
+        { k: 'Devices', pre: true, v: devices.length ? devices.map(d => `${d.name} · ${DEVICE_TYPE_LABEL[d.type]} · ${d.installedAt ? 'app installed' : 'app not installed yet'}`).join('\n') : 'None named' },
+      ],
       live: [
         { k: 'Asked to go live', v: c.setup?.readyAt ? day(c.setup.readyAt) : c.active ? 'Answered' : 'Not yet' },
         { k: 'First went live', v: c.firstWentLiveAt ? day(c.firstWentLiveAt) : 'Never' },
