@@ -269,14 +269,36 @@ async function main() {
   const sLocked = await pad(stuck.token, shared.pin, now);
   const sOpen = await pad(stuck.token, shared.pin, new Date(now.getTime() + 15 * MIN));
   ok('five wrong rows with no lock written: locked for 15 minutes from the last, then open (never locked for good)', !sLocked.ok && sLocked.reason === 'locked' && sOpen.ok, { sLocked, sOpen });
-  let aborted = '';
-  try {
-    await prisma.$transaction(async tx => {
-      await tx.counterPinMiss.create({ data: { deviceId: stuck.deviceId, at: now } });
-      throw new Error('request died');
-    });
-  } catch (e) { aborted = (e as Error).message; }
-  ok('a request that dies half way leaves no wrong try behind (one transaction)', aborted === 'request died' && (await prisma.counterPinMiss.count({ where: { deviceId: stuck.deviceId } })) === 5);
+  // a try is counted BEFORE it is compared: a request that dies during the compare stays counted
+  const cpDelegate = prisma.counterPerson as unknown as { findUnique: (...a: unknown[]) => Promise<unknown> };
+  const origFind = cpDelegate.findUnique;
+  const dieDev = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'die');
+  secrets.push(dieDev.token);
+  let died = '';
+  cpDelegate.findUnique = async () => { throw new Error('request died during the compare'); };
+  try { await pad(dieDev.token, shared.pin, now); } catch (e) { died = (e as Error).message; } finally { cpDelegate.findUnique = origFind; }
+  const dieRow = await prisma.counterDevice.findUnique({ where: { id: dieDev.deviceId } });
+  ok('enterCounterPin dying during the compare (even with a right PIN) leaves the try counted as wrong', died === 'request died during the compare' && (await prisma.counterPinMiss.count({ where: { deviceId: dieDev.deviceId } })) === 1 && dieRow?.pinWrongTotal === 1, { died, total: dieRow?.pinWrongTotal });
+  // a compare slower than Prisma's 5-second transaction timeout: no transaction is open around it, the try counts
+  cpDelegate.findUnique = async (...a: unknown[]) => { await new Promise(r => setTimeout(r, 6000)); return origFind.apply(prisma.counterPerson, a); };
+  let slow: Awaited<ReturnType<typeof pad>> | null = null;
+  let slowErr = '';
+  try { slow = await pad(dieDev.token, wrongPin, now); } catch (e) { slowErr = (e as Error).message; } finally { cpDelegate.findUnique = origFind; }
+  ok('a 6-second compare still answers wrong and the try is counted (no transaction timeout around the compare)', !slowErr && !!slow && !slow.ok && slow.reason === 'wrong' && (await prisma.counterPinMiss.count({ where: { deviceId: dieDev.deviceId } })) === 2, { slow, slowErr });
+  // a right PIN takes back only its own try
+  const rightBack = await pad(dieDev.token, shared.pin, now);
+  ok('a right PIN deletes only its own miss row (the 2 wrong ones stay)', rightBack.ok && (await prisma.counterPinMiss.count({ where: { deviceId: dieDev.deviceId } })) === 2 && (await prisma.counterDevice.findUnique({ where: { id: dieDev.deviceId } }))?.pinWrongTotal === 2);
+  // busy: while another PIN holds the device's lock, the answer is locked at once and nothing is counted
+  let busyPad: Awaited<ReturnType<typeof pad>> | null = null;
+  let busyMs = -1;
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`counter-pad:${dieDev.deviceId}`}))`;
+    const t0 = Date.now();
+    busyPad = await pad(dieDev.token, shared.pin, now);
+    busyMs = Date.now() - t0;
+  }, { timeout: 20_000 });
+  const busyRes = busyPad as Awaited<ReturnType<typeof pad>> | null;
+  ok('a busy device lock answers locked at once (no waiting) and counts nothing', !!busyRes && !busyRes.ok && busyRes.reason === 'locked' && busyMs < 1500 && (await prisma.counterPinMiss.count({ where: { deviceId: dieDev.deviceId } })) === 2, { busyRes, busyMs });
   const due = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'due');
   secrets.push(due.token);
   await prisma.counterPinMiss.createMany({ data: Array.from({ length: 30 }, (_, i) => ({ deviceId: due.deviceId, at: new Date(now.getTime() - (30 - i) * 60_000) })) });
@@ -289,7 +311,7 @@ async function main() {
   const burst = await Promise.all(Array.from({ length: 15 }, () => pad(par.token, wrongPin)));
   const wrongs = burst.filter(b => !b.ok && b.reason === 'wrong').length;
   const parMisses = await prisma.counterPinMiss.count({ where: { deviceId: par.deviceId } });
-  ok('15 guesses at once: exactly 5 compared (4 wrong, 1 lock), the rest locked', wrongs === 4 && parMisses === 5 && burst.every(b => !b.ok && (b.reason === 'wrong' || b.reason === 'locked')), { wrongs, parMisses });
+  ok('15 guesses at once: at most 5 counted and compared, at most 4 answered wrong, the rest locked (or busy)', parMisses >= 1 && parMisses <= 5 && wrongs === Math.min(parMisses, 4) && burst.every(b => !b.ok && (b.reason === 'wrong' || b.reason === 'locked')), { wrongs, parMisses });
 
   // ── device life ──
   const life = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'life');

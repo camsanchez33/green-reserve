@@ -24,10 +24,18 @@
 //     forever, four at a time). The pad's state is worked out from those rows (padState): every 5th wrong PIN in the
 //     window locks the pad, for 15, 30, 60, 120, then 240 minutes (5, 10, 15, 20, 25 wrong); the 30th wrong in 24 hours
 //     removes the device, and so does the 150th wrong over the pairing's life (pinWrongTotal), so staying just under
-//     the daily cap for weeks can't go on either. The owner pairs a removed device again. Each PIN is decided inside
-//     one transaction under a per-device lock (read the state, compare, write the miss), so parallel guesses can't
-//     slip past a lock, and a request that dies half way writes nothing: there is no "try claimed, lock never
-//     written" state, and a removal due but not written (any reason) is written by the next try. Why these numbers:
+//     the daily cap for weeks can't go on either. The owner pairs a removed device again. Every try is COUNTED
+//     BEFORE it is compared (re-review 2026-12-07: writing the miss after the compare let a request that died between
+//     the two, e.g. at a transaction timeout, be a guess nobody counted): a short transaction takes the device's lock
+//     with pg_try_advisory_xact_lock (busy = another PIN is being counted on this device: answer "locked" at once,
+//     never wait), re-reads the state, answers locked or removes the device if due, else writes the miss row and
+//     commits. Only then is the PIN compared, outside any transaction; a right PIN deletes its own miss row again.
+//     A request that dies after counting stays counted as wrong. Nothing is stored that can stick: a lock is worked
+//     out from the rows, and a removal due but not written is written by the next try. While a try is being compared
+//     its miss counts for everyone (a pending 5th try makes the pad read locked until it resolves, and a pending 30th
+//     lets a try made meanwhile remove the device: only after 29 wrong in a day). Lock lengths are
+//     approximate once misses age out of the 24 hours (a lock runs from the last of a multiple of five still in the
+//     window). Why these numbers:
 //     a counter's staff rarely mistype five times in one day on one tablet, and then wait 15 minutes or ask the owner;
 //     a guesser gets at most 29 tries a day and 150 a pairing, which against a course with 20 live PINs is about
 //     0.06% a day and 0.3% a pairing, each removal on record for the owner; 5 tries then 15 minutes matches the rest
@@ -347,7 +355,7 @@ export type PinEntry =
 const DEVICE_GONE = 'This device isn’t set up for a counter any more. Ask the owner to set it up again.';
 
 /** The person behind a hash on this device's course, if their PIN may open THIS counter now; else null. */
-async function personFor(db: Prisma.TransactionClient, device: ValidDevice, pin: string): Promise<CounterActor | null> {
+async function personFor(db: Prisma.TransactionClient | typeof prisma, device: ValidDevice, pin: string): Promise<CounterActor | null> {
   if (!/^\d{6}$/.test(pin)) return null;
   const pinHash = hashPin(device.courseId, pin);
   const p = await db.counterPerson.findUnique({ where: { courseId_pinHash: { courseId: device.courseId, pinHash } } });
@@ -373,14 +381,6 @@ async function personFor(db: Prisma.TransactionClient, device: ValidDevice, pin:
   };
 }
 
-type PadOutcome =
-  | { k: 'ok'; actor: CounterActor }
-  | { k: 'wrong'; triesLeft: number }
-  | { k: 'locked'; until: Date }
-  | { k: 'lock'; until: Date; minutes: number; count: number }
-  | { k: 'removed'; count: number; total: number; wrote: boolean }
-  | { k: 'device' };
-
 /**
  * One PIN typed on a counter device. The course is the DEVICE's, never the request's. Returns who it opened for, or
  * the pad's answer: wrong (with tries left before the next lock), locked (until when), or a device that no longer
@@ -394,49 +394,61 @@ export async function enterCounterPin(req: Request | null, deviceToken: string |
   }
   const pin = String(pinRaw ?? '');
   const since = new Date(now.getTime() - MISS_WINDOW_MS);
-  const out: PadOutcome = await prisma.$transaction(async tx => {
-    // Every PIN on this device waits its turn: the state read below can't go stale before the miss is written.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`counter-pad:${device.id}`}))`;
+  const removeDevice = async (db: Prisma.TransactionClient | typeof prisma) =>
+    (await db.counterDevice.updateMany({ where: { id: device.id, revokedAt: null }, data: { revokedAt: now, revokedBy: '', revokedReason: 'pin_guessing' } })).count === 1;
+  const removedAnswer = async (wrote: boolean, count: number, total: number): Promise<PinEntry> => {
+    if (wrote) await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter device removed for wrong PINs: ${count} in 24 hours, ${total} since pairing, device ${device.id}` });
+    return { ok: false, reason: 'device', error: DEVICE_GONE };
+  };
+  const lockedAnswer = async (until: Date): Promise<PinEntry> => {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: `counter PIN while the pad is locked or busy, device ${device.id}` });
+    return { ok: false, reason: 'locked', error: PIN_LOCKED, until };
+  };
+
+  // 1. Count the try first, in one short transaction that never waits for the device's lock.
+  type Claim = { k: 'busy' } | { k: 'device' } | { k: 'locked'; until: Date } | { k: 'removed'; wrote: boolean; count: number; total: number } | { k: 'claimed'; missId: string };
+  const claim: Claim = await prisma.$transaction(async tx => {
+    const got = await tx.$queryRaw<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`counter-pad:${device.id}`})) AS ok`;
+    if (!got[0]?.ok) return { k: 'busy' as const };
     const d = await tx.counterDevice.findUnique({ where: { id: device.id }, select: { revokedAt: true, pinWrongTotal: true } });
     if (!d || d.revokedAt) return { k: 'device' as const };
     const misses = (await tx.counterPinMiss.findMany({ where: { deviceId: device.id, at: { gt: since, lte: now } }, select: { at: true } })).map(m => m.at);
-    const before = padState(misses, now, d.pinWrongTotal);
-    const remove = async (count: number, total: number): Promise<PadOutcome> => {
-      const r = await tx.counterDevice.updateMany({ where: { id: device.id, revokedAt: null }, data: { revokedAt: now, revokedBy: '', revokedReason: 'pin_guessing' } });
-      return { k: 'removed', count, total, wrote: r.count === 1 };
-    };
+    const st = padState(misses, now, d.pinWrongTotal);
     // A removal that is due but was never written (whatever stopped it) is written now; nothing is compared.
-    if (before.remove) return remove(before.count, d.pinWrongTotal);
-    if (before.lockedUntil) return { k: 'locked' as const, until: before.lockedUntil };
-    const actor = await personFor(tx, device, pin);
-    if (actor) return { k: 'ok' as const, actor };   // a right PIN clears nothing (see the header)
-    await tx.counterPinMiss.create({ data: { deviceId: device.id, at: now } });
+    if (st.remove) return { k: 'removed' as const, wrote: await removeDevice(tx), count: st.count, total: d.pinWrongTotal };
+    if (st.lockedUntil) return { k: 'locked' as const, until: st.lockedUntil };
+    const miss = await tx.counterPinMiss.create({ data: { deviceId: device.id, at: now }, select: { id: true } });
     await tx.counterPinMiss.deleteMany({ where: { deviceId: device.id, at: { lte: since } } });
-    const total = d.pinWrongTotal + 1;
-    await tx.counterDevice.update({ where: { id: device.id }, data: { pinWrongTotal: total } });
-    const after = padState([...misses, now], now, total);
-    if (after.remove) return remove(after.count, total);
-    if (after.lockedUntil) return { k: 'lock' as const, until: after.lockedUntil, minutes: after.lockMinutes ?? 0, count: after.count };
-    return { k: 'wrong' as const, triesLeft: after.triesLeft };
+    await tx.counterDevice.update({ where: { id: device.id }, data: { pinWrongTotal: { increment: 1 } } });
+    return { k: 'claimed' as const, missId: miss.id };
   });
+  if (claim.k === 'busy') return lockedAnswer(now);
+  if (claim.k === 'device') return { ok: false, reason: 'device', error: DEVICE_GONE };
+  if (claim.k === 'locked') return lockedAnswer(claim.until);
+  if (claim.k === 'removed') return removedAnswer(claim.wrote, claim.count, claim.total);
 
-  switch (out.k) {
-    case 'ok':
-      await securityEvent(req, { kind: 'signin_ok', surface: 'course', accountId: out.actor.personId, detail: `counter PIN, device ${device.id}` });
-      return { ok: true, actor: out.actor };
-    case 'wrong':
-      await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: `counter PIN wrong, device ${device.id}` });
-      return { ok: false, reason: 'wrong', error: PIN_WRONG, triesLeft: out.triesLeft };
-    case 'locked':
-      await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: `counter PIN while the pad is locked, device ${device.id}` });
-      return { ok: false, reason: 'locked', error: PIN_LOCKED, until: out.until };
-    case 'lock':
-      await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter PIN pad locked ${out.minutes} min at ${out.count} wrong PINs in 24 hours, device ${device.id}` });
-      return { ok: false, reason: 'locked', error: PIN_LOCKED, until: out.until };
-    case 'removed':
-      if (out.wrote) await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter device removed for wrong PINs: ${out.count} in 24 hours, ${out.total} since pairing, device ${device.id}` });
-      return { ok: false, reason: 'device', error: DEVICE_GONE };
-    default:
-      return { ok: false, reason: 'device', error: DEVICE_GONE };
+  // 2. Compare, outside any transaction. If this request dies from here on, the try stays counted as wrong.
+  const actor = await personFor(prisma, device, pin);
+  if (actor) {
+    // 3. A right PIN takes its own try back (only that row), and nothing else: earlier wrong PINs still count.
+    const gone = await prisma.counterPinMiss.deleteMany({ where: { id: claim.missId } });
+    if (gone.count === 1) await prisma.counterDevice.updateMany({ where: { id: device.id, pinWrongTotal: { gt: 0 } }, data: { pinWrongTotal: { decrement: 1 } } });
+    await securityEvent(req, { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
+    return { ok: true, actor };
   }
+
+  // A wrong PIN: its miss is already written; say what the pad is now.
+  const [misses, d] = await Promise.all([
+    prisma.counterPinMiss.findMany({ where: { deviceId: device.id, at: { gt: since, lte: now } }, select: { at: true } }),
+    prisma.counterDevice.findUnique({ where: { id: device.id }, select: { pinWrongTotal: true } }),
+  ]);
+  const total = d?.pinWrongTotal ?? 0;
+  const after = padState(misses.map(m => m.at), now, total);
+  if (after.remove) return removedAnswer(await removeDevice(prisma), after.count, total);
+  if (after.lockedUntil) {
+    await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter PIN pad locked ${after.lockMinutes} min at ${after.count} wrong PINs in 24 hours, device ${device.id}` });
+    return { ok: false, reason: 'locked', error: PIN_LOCKED, until: after.lockedUntil };
+  }
+  await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: `counter PIN wrong, device ${device.id}` });
+  return { ok: false, reason: 'wrong', error: PIN_WRONG, triesLeft: after.triesLeft };
 }
