@@ -99,7 +99,7 @@ for (const c of cases) {
 }
 
 // ---------- Outreach: refuses while the postal address is empty ----------
-check('the postal address is still owed (empty), so outreach is off', OUTREACH_POSTAL_ADDRESS === '');
+check('the postal address comes from the environment, never from the public code', (process.env.OUTREACH_POSTAL_ADDRESS ? true : OUTREACH_POSTAL_ADDRESS === '') && !/OUTREACH_POSTAL_ADDRESS = '[^']+'/.test(readFileSync('src/lib/contact.ts', 'utf8')));
 let threw = '';
 try { S.outreachEmail({ subject: 'A free tee sheet for Maple Run', paragraphs: ['Hi Sam,'] }, ''); } catch (e) { threw = String((e as Error).message); }
 check('an outreach email with no postal address is refused before it is built', /postal address/.test(threw), threw);

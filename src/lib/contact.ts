@@ -20,6 +20,7 @@ export const BILLING_EMAIL = 'billing@greenreserve.app';
 export const NOREPLY_EMAIL = 'noreply@greenreserve.app';
 
 /** Outreach (emails redo, Cam 2026-11-19): GreenReserve's postal address, printed in the footer of every
- *  outreach email as CAN-SPAM requires. Cam still owes it. While it is empty, sendOutreachEmail() refuses
- *  to send — an outreach email without it would break the law. Fill it in here, nowhere else. */
-export const OUTREACH_POSTAL_ADDRESS = '';
+ *  outreach email as CAN-SPAM requires. While it is empty, sendOutreachEmail() refuses to send — an
+ *  outreach email without it would break the law. It is read from the OUTREACH_POSTAL_ADDRESS environment
+ *  variable (set in Vercel), not written here, because this repository is public (Cam 2026-12-07). */
+export const OUTREACH_POSTAL_ADDRESS = (process.env.OUTREACH_POSTAL_ADDRESS ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
