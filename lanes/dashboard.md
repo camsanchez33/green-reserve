@@ -115,6 +115,9 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
     and `lanes/dashboard/counter-mockup.html`; the decisions and what Build adds first are in `lanes/build.md` →
     "Course onboarding and counter mode". Build's data comes first; the rail tab "Pro shop" is renamed "Register"
     and "drawer" becomes "register" on every dashboard page.
+    Setup steps 4 to 6 (Your counters, Managers and counter PINs, Set up your devices) are real forms now, before
+    counter mode (SETUP-COUNTERS-FORMS, Cam 2026-12-07, `docs/DECISIONS.md`): `src/components/dashboard/setup/`
+    `CountersPage`, `PinsPage`, `DevicesPage`. No row there may read a bare "Can wait".
 
 ## Small follow-ups (do with the next PR that touches the file)
 - **Join online is gone (GOLFER-SIGNIN-RETIRED, Cam via Build 2026-11-18; golfers buy memberships from the course, which adds them).** Golfers can no longer join online, so: remove the "Join online" / "Ask to join" tiles and their hint ("Golfers pay online and are members as soon as it's paid") from `src/components/dashboard/members/MembershipSetup.tsx` and default a new membership to `joinOnline: 'off'`; remove the "Joining" row on `src/app/dashboard/members/page.tsx`. `MembershipTier.joinOnline` stays in the schema. Build then makes `/api/operator/tiers` store `'off'` and drops the dead `joinTier` / `joinableTiers` / `myMembership` helpers in `src/lib/membership-join.ts`.
