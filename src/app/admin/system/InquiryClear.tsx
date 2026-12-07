@@ -1,6 +1,6 @@
 'use client';
 // KEEP-OUTREACH (Cam 2026-11-18): the launch wipe keeps the outreach pipeline, so the test inquiries
-// made before outreach starts (8 AM Eastern Mon Dec 7) are cleared once here. Owner only; the route asks for the
+// made before outreach starts (8 AM Eastern Tue Dec 8) are cleared once here. Owner only; the route asks for the
 // second step, a reason and the words typed exactly (src/app/api/admin/data-reset/inquiries/route.ts).
 import { useCallback, useEffect, useState } from 'react';
 import { adminFetch } from '@/lib/admin-fetch';
@@ -40,7 +40,7 @@ export function InquiryClear({ onCleared }: { onCleared: () => void }) {
   const row = (label: string, n: number) => <div className={s.cnt}><span>{label}</span><b>{n.toLocaleString()}</b></div>;
   return (
     <div className={`${s.box} ${s.bbad}`}>
-      <p className={`${s.clr} ${s.ink}`}>Test inquiries: clear once before outreach starts. Deletes inquiries added before 8 AM Mon Dec 7 with their calls, touches and contacts. The wipe deletes any left.</p>
+      <p className={`${s.clr} ${s.ink}`}>Test inquiries: clear once before outreach starts. Deletes inquiries added before 8 AM Tue Dec 8 with their calls, touches and contacts. The wipe deletes any left.</p>
       {done && <p className={s.toast} role="status">{done}</p>}
       {err && <p className={s.err} role="alert">{err} <button type="button" className={s.ol} onClick={load}>Try again</button></p>}
       {!p && !err && <p className={s.clr}>Counting…</p>}
@@ -52,7 +52,7 @@ export function InquiryClear({ onCleared }: { onCleared: () => void }) {
             {row('touches', p.touches)}
             {row('contacts', p.contacts)}
             {row('kept until the wipe: became a course', p.keptBuilt)}
-            {row('kept: added from Dec 7', p.keptAfter)}
+            {row('kept: added from Dec 8', p.keptAfter)}
           </div>
           {p.inquiries > 0 && (
             <>

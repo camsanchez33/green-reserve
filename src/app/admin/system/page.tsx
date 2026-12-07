@@ -648,12 +648,12 @@ function SystemContent() {
         const w = wipe;
         if (wipeErr) return <p className={s.err} role="alert">{wipeErr} <button type="button" className={s.ol} onClick={loadWipe}>Try again</button></p>;
         if (!w) return <p className={s.clr}>Counting test data…</p>;
-        // Inquiries made before outreach starts (8 AM Dec 7) are test data: the wipe deletes them too (lib/data-reset OUTREACH_START).
+        // Inquiries made before outreach starts (8 AM Dec 8) are test data: the wipe deletes them too (lib/data-reset OUTREACH_START).
         const total = Object.values(w.wiped).reduce((a, n) => a + n, 0) + (w.testInquiries ?? 0);
         const closes = new Date(w.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' });
         return (
           <>
-            <p className={s.lead}>Every course, golfer, booking, conversation and announcement on the site is test data until launch. This clears all of it in one go, so the site starts clean. Kept: admin logins, goals, expenses, company documents, agreement versions, the audit record and outreach from 8 AM Dec 7. Stripe is not touched — refund any test charge there. Available until {closes}, then it switches off for good.</p>
+            <p className={s.lead}>Every course, golfer, booking, conversation and announcement on the site is test data until launch. This clears all of it in one go, so the site starts clean. Kept: admin logins, goals, expenses, company documents, agreement versions, the audit record and outreach from 8 AM Dec 8. Stripe is not touched — refund any test charge there. Available until {closes}, then it switches off for good.</p>
             {wiped !== null && <p className={s.toast} role="status">Cleared {wiped.toLocaleString()} records.</p>}
             <div>
               {WIPE_SUMMARY.map(([t, label]) => <div key={t} className={s.cnt}><span>{label}</span><b>{(w.wiped[t] ?? 0).toLocaleString()}</b></div>)}

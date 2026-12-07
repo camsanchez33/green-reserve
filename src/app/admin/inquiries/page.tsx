@@ -43,7 +43,7 @@ type Old = { rows: OldRow[] };
 // Until outreach starts, every course on the list is test data: Platform activity's "Clear test inquiries" or the launch
 // wipe removes what was added before this. The same moment as OUTREACH_START in lib/data-reset (a server file);
 // scripts/admin-inquiries-page-test.ts keeps the two equal. The line goes away by itself after it.
-const TEST_UNTIL = '2026-12-07T13:00:00Z';
+const TEST_UNTIL = '2026-12-08T13:00:00Z';
 
 type Filter = 'all' | Stage;
 const FILTERS: [Filter, string][] = [['all', 'Everything'], ...STAGES.map((st): [Filter, string] => [st.key, st.label])];
@@ -167,7 +167,7 @@ function PipelineInner() {
 
           {loaded && outreach && (
             <>
-              {Date.now() < Date.parse(TEST_UNTIL) && <p className={iq.foot}>Courses added before outreach starts (8 AM Mon Dec 7) are test data and get cleared.</p>}
+              {Date.now() < Date.parse(TEST_UNTIL) && <p className={iq.foot}>Courses added before outreach starts (8 AM Tue Dec 8) are test data and get cleared.</p>}
               {rows.length === 0 && (
                 <section className={`${g.glass} ${iq.sec}`}><p className={iq.empty} style={{ borderTop: 0 }}>
                   {NOTHING(canWrite)}
