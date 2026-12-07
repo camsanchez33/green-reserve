@@ -204,7 +204,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       case 'signup_move': {
         // W2-9d: off the waiting list (or after a hold ran out) and onto the list. The course decides, even over the expected number.
-        const r = await moveOntoList(courseId, id, String(body.groupKey ?? ''), g.session.actorLabel);
+        const r = await moveOntoList(courseId, id, String(body.groupKey ?? ''), g.session.email);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ...(await load(courseId, id)), moved: r.value.moved, emailed: r.value.emailed });
       }

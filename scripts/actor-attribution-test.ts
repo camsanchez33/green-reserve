@@ -28,7 +28,8 @@ const EMAIL_ALLOWED: Record<string, number> = {
   'src/app/api/operator/agreement/route.ts': 2,     // the agreement's signer email and its acceptance log
   'src/app/api/operator/reader-order/route.ts': 1,  // the Stripe checkout's customer email
   'src/app/api/operator/profile/route.ts': 1,       // the login's own profile
-  'src/app/api/operator/events/[id]/route.ts': 1,   // reply-to on an email the course sends
+  'src/app/api/operator/events/[id]/route.ts': 2,   // reply-to on an email the course sends (reminder, moved onto the list)
+  'src/app/api/operator/events/[id]/payments/route.ts': 2, // reply-to on a pay link the course sends
 };
 
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(n => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(n) ? [p] : []; });
@@ -49,7 +50,9 @@ function sourceRules() {
   ok('…and the allowlist holds nothing stale', Object.keys(EMAIL_ALLOWED).every(f => emailUses[f] === EMAIL_ALLOWED[f]), emailUses);
   ok('no operator route builds the actor id by hand', handBuilt.length === 0, handBuilt);
   const replyTo = readFileSync('src/app/api/operator/events/[id]/route.ts', 'utf8');
-  ok('the one use in the events route is the reply-to', replyTo.includes('replyTo: g.session.email,'));
+  const payLinks = readFileSync('src/app/api/operator/events/[id]/payments/route.ts', 'utf8');
+  ok('the uses in the events route are reply-to addresses (the reminder, and the email when a group is moved onto the list)', replyTo.includes('replyTo: g.session.email,') && replyTo.includes("await moveOntoList(courseId, id, String(body.groupKey ?? ''), g.session.email);"));
+  ok('…and in the event payments route, the pay link\'s reply-to (both sends)', payLinks.includes('await sendLink(courseId, p, event, event.course.name, via, session.email);') && payLinks.includes('await sendLink(courseId, own, event, event.course.name, via, session.email);'));
 
   const session = readFileSync('src/lib/session.ts', 'utf8');
   ok('the session takes the staff actor from the signed token and the row read with it', session.includes('...loginActor(session.staffId, session.email, row.name),'));

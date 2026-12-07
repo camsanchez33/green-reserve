@@ -79,7 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const p = await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: r.value.id } });
         // SMS-1: staff read the script and the payer said yes — record it (verbal) before the link goes.
         if (via === 'sms' && body.smsConsent === 'verbal' && p.payerPhone) await optInAndConfirm(p.payerPhone, { method: 'verbal', courseId, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
-        const err = await sendLink(courseId, p, event, event.course.name, via, session.actorLabel);
+        const err = await sendLink(courseId, p, event, event.course.name, via, session.email);
         // The link exists either way; say if it didn't send so staff can copy it instead.
         return NextResponse.json({ ok: true, payUrl, sent: err ? null : via, sendError: err });
       }
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (!own || own.status !== 'open') return bad('Only an unpaid link can be sent again.', 409);
         const via = body.via === 'sms' ? 'sms' : 'email';
         if (via === 'sms' && body.smsConsent === 'verbal' && own.payerPhone) await optInAndConfirm(own.payerPhone, { method: 'verbal', courseId, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
-        const err = await sendLink(courseId, own, event, event.course.name, via, session.actorLabel);
+        const err = await sendLink(courseId, own, event, event.course.name, via, session.email);
         if (err) return bad(err, 502);
         return NextResponse.json({ ok: true, sent: via });
       }
