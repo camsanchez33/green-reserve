@@ -21,6 +21,10 @@ import { checkReadOnly, unsettled, toClientEvent, isReadToolName, isSandboxReadT
 
 /** Tag on every session we create; a session without it is not ours and is refused. */
 export const SESSION_TAG = { key: 'gr_purpose', value: 'admin-support-agent' } as const;
+/** Metadata key holding the adminId of the owner who started the session; every later call must be that owner. */
+export const OWNER_TAG = 'gr_owner';
+/** Platform-wide ceiling on new conversations per UTC day (each can spend up to SESSION_BUDGET_CENTS): 20 = $100 a day at most. */
+export const CONVERSATIONS_PER_DAY = 20;
 /** Hard spend cap per conversation (docs: Session budgets). Minor units: "500" = $5.00. */
 export const SESSION_BUDGET_CENTS = '500';
 /** How long one streamed turn may run before the page switches to polling (route maxDuration is 300). */
@@ -73,9 +77,16 @@ export type Deps = {
   allow: (key: string, limit: number, windowSeconds: number) => Promise<boolean>;
   log?: (entry: Record<string, unknown>) => void;
   turnBudgetMs?: number;
+  /** Records a start or delete in the admin audit log (routes pass auditAdmin; no message text ever goes in). */
+  audit?: (action: 'support_agent_start' | 'support_agent_delete', sessionId: string) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
 };
 
+export const BUDGET_WORDS = 'This conversation reached its $5 limit. Start a new conversation.';
+export function isBudgetRefusal(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: unknown };
+  return e?.status === 400 && typeof e.message === 'string' && /budget/i.test(e.message);
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const OWNER_ONLY = () => json({ error: 'Owner only.' }, 403);
 const defaultLog = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
@@ -94,15 +105,16 @@ const refuse = (g: Extract<GuardResult, { ok: false }>) => json({ error: `Refuse
  * A session is ours and still read-only: our agent and environment, our tag, nothing mounted, and its own snapshot of
  * the agent passes the guard. Returns the session, or the Response that refuses.
  */
+type LiveOwner = { role: 'owner'; mfa: true; ownerSessionId: string; adminId: string };
 type SessionObj = Awaited<ReturnType<SupportAgentApi['beta']['sessions']['retrieve']>>;
-async function ownSession(deps: Deps, cfg: SupportAgentConfig, sessionId: string, opts: { forDelete?: boolean } = {}): Promise<{ res: Response } | { session: SessionObj }> {
+async function ownSession(deps: Deps, cfg: SupportAgentConfig, owner: LiveOwner, sessionId: string, opts: { forDelete?: boolean } = {}): Promise<{ res: Response } | { session: SessionObj }> {
   let s: Awaited<ReturnType<SupportAgentApi['beta']['sessions']['retrieve']>>;
   try { s = await deps.api!.beta.sessions.retrieve(sessionId); }
   catch (err) {
     const kind = apiErrorKind(err);
     return { res: kind === 'api 404' ? json({ error: 'That conversation is gone. Start a new one.', code: 'gone' }, 404) : json({ error: 'Couldn’t reach Anthropic. Try again.' }, 502) } as const;
   }
-  const mine = s.agent?.id === cfg.agentId && s.environment_id === cfg.environmentId && s.metadata?.[SESSION_TAG.key] === SESSION_TAG.value;
+  const mine = s.agent?.id === cfg.agentId && s.environment_id === cfg.environmentId && s.metadata?.[SESSION_TAG.key] === SESSION_TAG.value && s.metadata?.[OWNER_TAG] === owner.adminId;
   if (!mine) return { res: json({ error: 'That conversation isn’t one of this page’s.' }, 404) } as const;
   if (opts.forDelete) return { session: s } as const;
   if (s.archived_at) return { res: json({ error: 'That conversation is closed. Start a new one.', code: 'gone' }, 409) } as const;
@@ -128,11 +140,13 @@ async function settle(deps: Deps, sessionId: string, events: { id?: unknown; typ
 
 async function history(deps: Deps, sessionId: string) {
   const out: { id?: unknown; type?: unknown; [k: string]: unknown }[] = [];
-  for await (const e of deps.api!.beta.sessions.events.list(sessionId)) {
+  // Newest first, so a cap only ever drops the oldest events: the latest approval requests (the ones that can be
+  // waiting) and their confirmations are always read. Returned oldest first.
+  for await (const e of deps.api!.beta.sessions.events.list(sessionId, { order: 'desc' })) {
     out.push(e as unknown as { id?: unknown; type?: unknown });
     if (out.length >= MAX_HISTORY_EVENTS) break;
   }
-  return out;
+  return out.reverse();
 }
 
 /** A tool call that ran must be a read tool. The guard makes anything else impossible; this is the alarm if it isn't. */
@@ -143,7 +157,6 @@ function ranUnexpected(e: { type?: unknown; name?: unknown; mcp_server_name?: un
   return false;
 }
 
-type LiveOwner = { role: 'owner'; mfa: true; ownerSessionId: string; adminId: string };
 function gateCommon(deps: Deps, owner: OwnerLike): { res: Response } | { owner: LiveOwner; cfg: SupportAgentConfig } {
   if (!isLiveOwner(owner)) return { res: OWNER_ONLY() } as const;
   if (!deps.config.ok) return { res: json({ error: deps.config.problem, code: 'not_set_up' }, 503) } as const;
@@ -174,6 +187,8 @@ export async function start(deps: Deps, owner: OwnerLike): Promise<Response> {
   const g = gateCommon(deps, owner); if ('res' in g) return g.res;
   const log = deps.log ?? defaultLog;
   if (!(await deps.allow(`birdie:support-agent:start:${g.owner.adminId}`, 30, 3600))) return json({ error: 'That’s a lot of new conversations for now. Try again later.' }, 429);
+  // The spend ceiling across all conversations: fails closed (birdie: key), so a broken counter never uncaps spend.
+  if (!(await deps.allow(`birdie:support-agent:day:${new Date().toISOString().slice(0, 10)}`, CONVERSATIONS_PER_DAY, 86_400))) return json({ error: `That’s today’s ${CONVERSATIONS_PER_DAY} conversations. Try again tomorrow.` }, 429);
   let agent: Awaited<ReturnType<SupportAgentApi['beta']['agents']['retrieve']>>;
   try { agent = await deps.api!.beta.agents.retrieve(g.cfg.agentId); }
   catch (err) { log({ ev: 'support_agent.start', outcome: 'error', kind: apiErrorKind(err) }); return json({ error: 'Couldn’t reach Anthropic. Try again.' }, 502); }
@@ -186,13 +201,14 @@ export async function start(deps: Deps, owner: OwnerLike): Promise<Response> {
       environment_id: g.cfg.environmentId,
       vault_ids: g.cfg.vaultIds,
       title: 'GreenReserve admin',
-      metadata: { [SESSION_TAG.key]: SESSION_TAG.value },
+      metadata: { [SESSION_TAG.key]: SESSION_TAG.value, [OWNER_TAG]: g.owner.adminId },
       budget: { type: 'limit', max_list_cost: { amount: SESSION_BUDGET_CENTS, currency: 'USD' } },
     });
     // Belt and braces: the session's own snapshot must pass too (it is what runs).
     const again = checkReadOnly(s.agent);
     if (!again.ok) { log({ ev: 'support_agent.start', outcome: 'refused_snapshot' }); return refuse(again); }
     log({ ev: 'support_agent.start', outcome: 'ok', agentVersion: agent.version, readTools: guard.readTools.length });
+    if (deps.audit) await deps.audit('support_agent_start', s.id);
     return json({ sessionId: s.id });
   } catch (err) {
     log({ ev: 'support_agent.start', outcome: 'error', kind: apiErrorKind(err) });
@@ -204,7 +220,7 @@ export async function start(deps: Deps, owner: OwnerLike): Promise<Response> {
 export async function remove(deps: Deps, owner: OwnerLike, sessionId: unknown): Promise<Response> {
   const g = gateCommon(deps, owner); if ('res' in g) return g.res;
   if (!isSessionId(sessionId)) return json({ error: 'No conversation to delete.' }, 400);
-  const own = await ownSession(deps, g.cfg, sessionId, { forDelete: true });
+  const own = await ownSession(deps, g.cfg, g.owner, sessionId, { forDelete: true });
   if ('res' in own) return own.res;
   const sleep = deps.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)));
   const api = deps.api!;
@@ -218,6 +234,7 @@ export async function remove(deps: Deps, owner: OwnerLike, sessionId: unknown): 
     if (st === 'running' || st === 'rescheduling') return json({ error: 'It’s still stopping. Try again in a moment.' }, 409);
     await api.beta.sessions.delete(sessionId);
     (deps.log ?? defaultLog)({ ev: 'support_agent.delete', outcome: 'ok' });
+    if (deps.audit) await deps.audit('support_agent_delete', sessionId);
     return json({ deleted: true });
   } catch (err) {
     (deps.log ?? defaultLog)({ ev: 'support_agent.delete', outcome: 'error', kind: apiErrorKind(err) });
@@ -230,7 +247,7 @@ export async function poll(deps: Deps, owner: OwnerLike, sessionId: unknown): Pr
   const g = gateCommon(deps, owner); if ('res' in g) return g.res;
   if (!isSessionId(sessionId)) return json({ error: 'No conversation.' }, 400);
   if (!(await deps.allow(`birdie:support-agent:poll:${g.owner.adminId}`, 1200, 3600))) return json({ error: 'Too many checks. Wait a minute.' }, 429);
-  const own = await ownSession(deps, g.cfg, sessionId);
+  const own = await ownSession(deps, g.cfg, g.owner, sessionId);
   if ('res' in own) return own.res;
   try {
     const events = await history(deps, sessionId);
@@ -266,7 +283,7 @@ export async function send(deps: Deps, owner: OwnerLike, body: unknown): Promise
   if (text.length > MAX_MESSAGE_CHARS) return json({ error: `Keep it under ${MAX_MESSAGE_CHARS} characters.` }, 400);
   const log = deps.log ?? defaultLog;
   if (!(await deps.allow(`birdie:support-agent:msg:${g.owner.adminId}`, 60, 3600))) return json({ error: 'That’s a lot of questions for now. Try again later.' }, 429);
-  const own = await ownSession(deps, g.cfg, sessionId);
+  const own = await ownSession(deps, g.cfg, g.owner, sessionId);
   if ('res' in own) return own.res;
   if (own.session.status === 'terminated') return json({ error: 'That conversation has ended. Start a new one.', code: 'gone' }, 409);
 
@@ -285,6 +302,8 @@ export async function send(deps: Deps, owner: OwnerLike, body: unknown): Promise
   } catch (err) {
     abort.abort();
     log({ ev: 'support_agent.turn', outcome: 'error', kind: apiErrorKind(err), ms: Date.now() - started });
+    // A session paused at its budget refuses a new user.message with a 400 naming the budget (docs: Session budgets).
+    if (isBudgetRefusal(err)) return json({ error: BUDGET_WORDS, code: 'gone' }, 409);
     return json({ error: 'Couldn’t send that. Try again.' }, 502);
   }
 

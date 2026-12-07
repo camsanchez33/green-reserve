@@ -5,7 +5,7 @@
 // Run: npx tsx scripts/support-agent-test.ts
 import { readFileSync } from 'node:fs';
 import { checkReadOnly, isReadToolName, unsettled, toClientEvent, READ_TOOL_VERBS } from '../src/lib/support-agent-guard';
-import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
+import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, OWNER_TAG, CONVERSATIONS_PER_DAY, BUDGET_WORDS, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
 import { linkParts, safeHttps } from '../src/app/admin/support-agent/logic';
 
 let failed = 0;
@@ -69,16 +69,16 @@ const KEYED = { ANTHROPIC_API_KEY: 'k' };
 ok('config: missing IDs = not set up, no crash', !supportAgentConfig({ ...KEYED }).ok);
 ok('config: no key = not set up', !supportAgentConfig({ SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_1' }).ok);
 ok('config: no vault = not set up (the connectors sign in only through it)', !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc' }).ok);
-ok('config: Cam\'s Console ID formats pass', supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_01GdL2F7CiATQuXNo8RUmRe6', SUPPORT_ENVIRONMENT_ID: 'env_0141ETqt449uzNdo9h6s5YgA', SUPPORT_VAULT_IDS: 'vlt_011Chneiebt9gH5537tJ28oj' }).ok);
+ok('config: Console-shaped IDs pass (fake values)', supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_01FakeFakeFakeFakeFake0001', SUPPORT_ENVIRONMENT_ID: 'env_01FakeFakeFakeFakeFake0002', SUPPORT_VAULT_IDS: 'vlt_01FakeFakeFakeFakeFake0003' }).ok);
 ok('config: wrong-looking IDs refused', !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'abc', SUPPORT_ENVIRONMENT_ID: 'env_abc' }).ok && !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_a,https://x' }).ok);
 const good = supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_1, vlt_2' });
 ok('config: IDs and vaults read', good.ok && good.config.vaultIds.join() === 'vlt_1,vlt_2', good);
 
 // ── A fake SDK ──
 type Call = { fn: string; args: unknown[] };
-function fake(opts: { agent?: unknown; session?: Record<string, unknown>; history?: unknown[]; stream?: unknown[]; sendData?: unknown[] } = {}) {
+function fake(opts: { agent?: unknown; session?: Record<string, unknown>; history?: unknown[]; stream?: unknown[]; sendData?: unknown[]; sendError?: unknown } = {}) {
   const calls: Call[] = [];
-  const session = { id: 'sesn_1', status: 'idle', archived_at: null, resources: [], environment_id: 'env_abc', metadata: { [SESSION_TAG.key]: SESSION_TAG.value }, agent: clone(READ_ONLY), ...opts.session };
+  const session = { id: 'sesn_1', status: 'idle', archived_at: null, resources: [], environment_id: 'env_abc', metadata: { [SESSION_TAG.key]: SESSION_TAG.value, [OWNER_TAG]: 'a1' }, agent: clone(READ_ONLY), ...opts.session };
   const api = {
     beta: {
       agents: { retrieve: async (...a: unknown[]) => { calls.push({ fn: 'agents.retrieve', args: a }); return opts.agent ?? clone(READ_ONLY); } },
@@ -88,8 +88,8 @@ function fake(opts: { agent?: unknown; session?: Record<string, unknown>; histor
         delete: async (...a: unknown[]) => { calls.push({ fn: 'sessions.delete', args: a }); return { id: 'sesn_1', type: 'session_deleted' }; },
         events: {
           stream: async (...a: unknown[]) => { calls.push({ fn: 'events.stream', args: a }); return (async function* () { for (const e of opts.stream ?? []) yield e; })(); },
-          list: (...a: unknown[]) => { calls.push({ fn: 'events.list', args: a }); return (async function* () { for (const e of opts.history ?? []) yield e; })(); },
-          send: async (...a: unknown[]) => { calls.push({ fn: 'events.send', args: a }); return { data: opts.sendData ?? [{ type: 'user.message', id: 'sevt_mine' }] }; },
+          list: (...a: unknown[]) => { calls.push({ fn: 'events.list', args: a }); const desc = (a[1] as { order?: string } | undefined)?.order === 'desc'; const h = [...(opts.history ?? [])]; if (desc) h.reverse(); return (async function* () { for (const e of h) yield e; })(); },
+          send: async (...a: unknown[]) => { calls.push({ fn: 'events.send', args: a }); if (opts.sendError && JSON.stringify(a).includes('user.message')) throw opts.sendError; return { data: opts.sendData ?? [{ type: 'user.message', id: 'sevt_mine' }] }; },
         },
       },
     },
@@ -97,7 +97,8 @@ function fake(opts: { agent?: unknown; session?: Record<string, unknown>; histor
   return { api, calls };
 }
 const logs: Record<string, unknown>[] = [];
-const depsFor = (api: SupportAgentApi): Deps => ({ api, config: good, allow: async () => true, log: e => { logs.push(e); }, sleep: async () => {} });
+const audits: string[] = [];
+const depsFor = (api: SupportAgentApi): Deps => ({ api, config: good, allow: async () => true, log: e => { logs.push(e); }, sleep: async () => {}, audit: async (a, id) => { audits.push(`${a}:${id}`); } });
 const OWNER = { role: 'owner', mfa: true, ownerSessionId: 'os_1', adminId: 'a1' };
 const sends = (calls: Call[]) => calls.filter(c => c.fn === 'events.send').flatMap(c => ((c.args[1] as { events: Record<string, unknown>[] }).events));
 const read = async (res: Response) => { const t = await res.text(); return t.trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); };
@@ -153,6 +154,8 @@ const read = async (res: Response) => { const t = await res.text(); return t.tri
     ok('start: a read-only agent starts', res.status === 200 && j.sessionId === 'sesn_new', j);
     ok('…pinned to the exact version that passed', JSON.stringify(p?.agent) === JSON.stringify({ type: 'agent', id: 'agent_abc', version: 7 }), p?.agent);
     ok('…in our environment, with the vaults, our tag and a $5 budget', p?.environment_id === 'env_abc' && JSON.stringify(p?.vault_ids) === '["vlt_1","vlt_2"]' && (p?.metadata as Record<string, string>)?.[SESSION_TAG.key] === SESSION_TAG.value && JSON.stringify(p?.budget) === JSON.stringify({ type: 'limit', max_list_cost: { amount: '500', currency: 'USD' } }), p);
+    ok('…tagged with the starting owner', (p?.metadata as Record<string, string>)?.[OWNER_TAG] === 'a1');
+    ok('…and the start is audited with the session ID only', audits.includes('support_agent_start:sesn_new'));
     ok('…no tools, system or model sent on the session', !!p && !('tools' in p) && !('system' in p) && !('model' in p) && !('resources' in p));
   }
   {
@@ -290,12 +293,50 @@ const read = async (res: Response) => { const t = await res.text(); return t.tri
     ok('delete: someone else\'s session is never deleted', (await remove(depsFor(api), OWNER as never, 'sesn_1')).status === 404 && !calls.some(c => c.fn === 'sessions.delete'));
   }
 
+  // (a) Another owner's session (or one with no owner tag) is refused.
+  {
+    const { api, calls } = fake({ session: { metadata: { [SESSION_TAG.key]: SESSION_TAG.value, [OWNER_TAG]: 'someone_else' } } });
+    ok('send: a session started by another admin is refused', (await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' })).status === 404 && !calls.some(c => c.fn === 'events.send'));
+  }
+  {
+    const { api } = fake({ session: { metadata: { [SESSION_TAG.key]: SESSION_TAG.value } } });
+    ok('poll: a session with no owner tag is refused', (await poll(depsFor(api), OWNER as never, 'sesn_1')).status === 404);
+  }
+  // (d) A daily ceiling across all conversations, on a birdie: (fail-closed) key.
+  {
+    const keys: string[] = [];
+    const d = { ...depsFor(fake().api), allow: async (k: string, limit: number) => { keys.push(`${k}|${limit}`); return !k.includes(':day:'); } };
+    const res = await start(d, OWNER as never);
+    ok(`start: a daily ceiling of ${CONVERSATIONS_PER_DAY} on a birdie: key`, res.status === 429 && keys.some(k => /^birdie:support-agent:day:\d{4}-\d{2}-\d{2}\|20$/.test(k)), keys);
+  }
+  // (e) Anthropic's budget refusal reads as the $5 limit.
+  {
+    const { api } = fake({ sendError: Object.assign(new Error('budget: session paused at its budget; only settle events are accepted'), { status: 400 }) });
+    const res = await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' });
+    const j = await res.json();
+    ok('send: a budget 400 = "reached its $5 limit, start a new conversation"', res.status === 409 && j.error === BUDGET_WORDS && j.code === 'gone', j);
+  }
+  // (c) History is read newest first, so a recent approval request is never cut off by the cap.
+  {
+    const many = Array.from({ length: 3500 }, (_, i) => ({ id: `sevt_m${i}`, type: 'agent.thinking' }));
+    const { api, calls } = fake({ session: { status: 'idle' }, history: [...many, { id: 'sevt_late', type: 'agent.mcp_tool_use', name: 'create_refund', mcp_server_name: 'stripe', evaluated_permission: 'ask' }] });
+    await poll(depsFor(api), OWNER as never, 'sesn_1');
+    ok('poll: past the 3000-event cap, the newest approval request is still denied', calls.some(c => c.fn === 'events.list' && (c.args[1] as { order?: string })?.order === 'desc') && sends(calls).some(e => e.tool_use_id === 'sevt_late' && e.result === 'deny'));
+  }
+  // Delete is audited.
+  ok('delete: audited with the session ID only', audits.includes('support_agent_delete:sesn_1'), audits);
+  // (g) The extra money and scheduling words.
+  for (const n of ['get_void_invoice', 'list_finalize', 'search_schedule_message', 'retrieve_reverse_transfer', 'get_transfer', 'list_payout', 'fetch_capture']) ok(`not a read name: ${n}`, !isReadToolName(n));
+
   // Pure helpers.
   ok('unsettled: answered requests are not listed', unsettled([{ id: 'a', type: 'agent.tool_use', evaluated_permission: 'ask' }, { id: 'b', type: 'user.tool_confirmation', tool_use_id: 'a' }]).asks.length === 0);
   ok('client events: a session.error never carries the error\'s own message', JSON.stringify(toClientEvent({ id: 'e', type: 'session.error', error: { type: 'unknown_error', message: 'sk-ant-secret leaked' } })).indexOf('secret') === -1);
   ok('links: https only', safeHttps('https://dashboard.stripe.com/x') !== null && safeHttps('javascript:alert(1)') === null && safeHttps('http://x.com') === null && safeHttps('https://u:p@x.com') === null);
   const lp = linkParts('See [Stripe](https://dashboard.stripe.com/c/1) or https://notion.so/p. Not [bad](javascript:alert(1)) nor http://x.com');
   ok('links: markdown and bare https become links; javascript: and http: stay text', lp.filter(p => 'href' in p).map(p => (p as { href: string }).href).join() === 'https://dashboard.stripe.com/c/1,https://notion.so/p' && lp.map(p => p.text).join('').includes('javascript:alert(1)'), lp);
+  const phish = linkParts('[Stripe dashboard](https://stripe.evil.example/login)').find(p => 'href' in p) as { host: string | null } | undefined;
+  ok('links: a labelled link carries its real host to show beside the label', phish?.host === 'stripe.evil.example', phish);
+  ok('links: the page renders that host', readFileSync('src/app/admin/support-agent/logic.tsx', 'utf8').includes('{p.host ? ` (${p.host})` : \'\'}'));
 
   // The routes: every handler gates to the owner first; the gate is the owner session, plus the area check.
   for (const f of ['src/app/api/admin/support-agent/route.ts', 'src/app/api/admin/support-agent/turn/route.ts']) {

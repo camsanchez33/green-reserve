@@ -26,7 +26,8 @@ export const READ_TOOL_REFUSED_WORDS = [
   'create', 'update', 'delete', 'remove', 'send', 'post', 'put', 'patch', 'write', 'edit', 'insert', 'upsert', 'modify', 'set',
   'add', 'replace', 'rename', 'cancel', 'reschedule', 'refund', 'charge', 'capture', 'pay', 'execute', 'run', 'invoke',
   'trigger', 'merge', 'push', 'publish', 'invite', 'archive', 'restore', 'move', 'duplicate', 'upload', 'reply', 'forward',
-  'revoke', 'grant', 'submit', 'approve', 'reject', 'mark', 'assign', 'enable', 'disable', 'and', 'or', 'then',
+  'revoke', 'grant', 'submit', 'approve', 'reject', 'mark', 'assign', 'enable', 'disable', 'void', 'finalize', 'schedule',
+  'reverse', 'transfer', 'payout', 'and', 'or', 'then',
 ] as const;
 
 /** Connector names that may come before the verb (besides the toolset's own mcp_server_name). */
