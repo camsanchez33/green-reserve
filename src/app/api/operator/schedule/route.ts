@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withPriceSwitchAndWindow } from '@/lib/window-generation';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
-import { listSchedules, createSchedule, updateSchedule, deleteSchedule, saveSchedulePlan, saveCoursePlan, ScheduleConflictError, ScheduleProductError, SchedulePlanError, type SchedulePlan } from '@/lib/schedule-service';
+import { listSchedules, savedCoursePlan, createSchedule, updateSchedule, deleteSchedule, saveSchedulePlan, saveCoursePlan, ScheduleConflictError, ScheduleProductError, SchedulePlanError, type SchedulePlan } from '@/lib/schedule-service';
 import type { CoursePlan } from '@/lib/course-plan';
 
 // A schedule change rebuilds every bookable day (lib/tee-sheet-engine regenerateUpcoming), up to a year ahead; a
@@ -27,10 +27,16 @@ function scheduleError(err: unknown) {
 // now. The session's course is the scope: nothing here can touch another
 // course's rows.
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   { const denied = requirePermission(session, 'schedule.view'); if (denied) return denied; } // SP-A
+  // TIME-PRICE-ROUNDS: the Schedule page also asks for the plan it last saved (?plan=1), which holds what the rows
+  // cannot (a round keeping its earlier price, or not sold, in a time-of-day column).
+  if (req.nextUrl.searchParams.get('plan') === '1') {
+    const [schedules, plan] = await Promise.all([listSchedules(session.courseId), savedCoursePlan(session.courseId)]);
+    return NextResponse.json({ schedules, plan });
+  }
   return NextResponse.json(await listSchedules(session.courseId));
 }
 

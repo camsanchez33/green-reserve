@@ -261,6 +261,7 @@ model Course {
   teeTimes                   TeeTime[]
   bookings                   Booking[]
   schedules                  TeeTimeSchedule[]
+  schedulePlan               CourseSchedulePlan?
   blackouts                  Blackout[]
   memberships                CourseMembership[]
   residents                  CourseResident[]
@@ -975,6 +976,18 @@ model Booking {
   @@index([cancellationFeeChargeId])
   @@index([stripePaymentIntentId])
   @@index([feePaymentIntentId])
+}
+
+/// TIME-PRICE-ROUNDS (Cam 2026-12-07): the Schedule page's plan (lib/course-plan CoursePlan) as the course last
+/// saved it, beside the TeeTimeSchedule rows it compiled to. The rows are what the tee sheet is generated from and
+/// what golfers are charged; this only remembers what the rows cannot hold (per round and set of days: "same as
+/// before" / "not sold then" in a time-of-day column), and is used only while it still compiles to exactly the
+/// course's rows (readPlan). No row = read the plan from the rows, as before.
+model CourseSchedulePlan {
+  courseId  String   @id
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  plan      Json
+  updatedAt DateTime @updatedAt
 }
 
 model TeeTimeSchedule {

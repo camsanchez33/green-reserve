@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
 import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
@@ -86,15 +86,13 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     const t = snap(d, at);
     if (!isTime(at) || t <= d.first || t > d.last) { toast(`Pick a time after ${fmtTime(d.first)} and no later than ${fmtTime(d.last)}.`, 'warn'); return false; }
     if (d.changes.some(c => c.at === t)) { toast(`A price already starts at ${fmtTime(t)}.`, 'warn'); return false; }
-    edit(p => {
-      const d = dayAt(p, i);
-      const changes = [...d.changes, { at: t, name }].sort((a, b) => a.at.localeCompare(b.at));
-      const col = changes.findIndex(c => c.at === t) + 1;
-      const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, syncModes([...cells.slice(0, col), k === round?.key ? withMode(cells[col - 1], undefined) : { ...cells[col - 1], mode: 'same' as const }, ...cells.slice(col)])]));
-      return put(p, i, { ...d, changes, prices, ...(firstName !== undefined ? { firstName } : {}) });
-    });
-    const others = sold.filter(r => r.key !== round?.key).map(r => labelOf(r.key));
-    setNote(others.length ? `${others.length === 1 ? others[0] : others.slice(0, -1).join(', ') + ' and ' + others[others.length - 1]} ${others.length === 1 ? 'keeps' : 'keep'} ${others.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${others.length === 1 ? 'it' : 'them'} there` : '');
+    const shown = round?.key;
+    edit(p => put(p, i, { ...addPriceColumn(dayAt(p, i), t, name, shown).day, ...(firstName !== undefined ? { firstName } : {}) }));
+    // The line names only the rounds that really keep an earlier price in the new column. A round not sold in the
+    // period it splits stays not sold (its control says so) and is not named.
+    const { day, col } = addPriceColumn(d, t, name, shown);
+    const keep = sold.filter(r => r.key !== shown && day.prices[r.key]?.[col]?.mode === 'same').map(r => labelOf(r.key));
+    setNote(keep.length ? `${keep.length === 1 ? keep[0] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1]} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
     return true;
   }
   function removeColumn(i: number, col: number) {
@@ -119,7 +117,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     } else setDay(c.i, { firstName: name });
     setColDraft(null);
   }
-  function removeSet(i: number) { edit(p => ({ ...p, different: p.different.filter((_, k) => k !== i - 1) })); setOpen(0); }
+  function removeSet(i: number) { edit(p => ({ ...p, different: p.different.filter((_, k) => k !== i - 1) })); setOpen(0); setNote(''); }
 
   const priceTable = (i: number, d: DayPlan) => {
     if (!round) return <p className="text-[13.5px] text-ink-muted">Put a round on sale in Bookable rounds to price it.</p>;
@@ -227,7 +225,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
             {sold.map(r => {
               const pr = rounds.find(x => x.key === r.key)!;
               return (
-                <button key={r.key} type="button" role="radio" aria-checked={round?.key === r.key} onClick={() => setPick(r.key)}
+                <button key={r.key} type="button" role="radio" aria-checked={round?.key === r.key} onClick={() => { setPick(r.key); setNote(''); }}
                   className={'text-left rounded-[12px] border px-3.5 py-2 ' + (round?.key === r.key ? 'border-ink shadow-[inset_0_0_0_1px_var(--color-ink)]' : 'border-line bg-paper hover:border-ink-soft')}>
                   <b className="block text-[13px] font-semibold text-ink">{labelOf(r.key)}</b><small className="block text-[11.5px] text-ink-muted">{pr.holes} holes</small>
                 </button>
@@ -258,7 +256,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
         const isOpen = open === i;
         return (
           <div key={i} className="border-t border-line">
-            <button type="button" onClick={() => setOpen(isOpen ? null : i)} aria-expanded={isOpen}
+            <button type="button" onClick={() => { setOpen(isOpen ? null : i); setNote(''); }} aria-expanded={isOpen}
               className="w-full flex justify-between items-center gap-3 p-3 text-left rounded-[10px] hover:bg-paper">
               <span className="min-w-0"><b className="block font-semibold text-[14px] text-ink">{setName(daysOf(plan, d))}</b><small className="block text-[12.5px] text-ink-muted mt-0.5 tabular-nums">{setLine(plan, d)}</small></span>
               <ChevIcon open={isOpen} />
