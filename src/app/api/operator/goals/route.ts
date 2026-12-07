@@ -3,6 +3,7 @@
 // needs money.payments, the same as seeing it. PUT { month, metric, target } — target null removes
 // it (the row stays with no target; nothing is deleted).
 import { NextRequest, NextResponse } from 'next/server';
+import { recorderOf } from '@/lib/actor';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { isGoalMetric, goalMetric, GOAL_MAX } from '@/lib/course-goals';
@@ -21,7 +22,7 @@ export async function PUT(req: NextRequest) {
   const target = body?.target === null ? null : typeof body?.target === 'number' && Number.isInteger(body.target) ? body.target : NaN;
   if (target !== null && !(target > 0 && target <= GOAL_MAX[m.unit]))
     return NextResponse.json({ error: m.unit === 'pct' ? 'Enter a percent from 1 to 100.' : m.unit === 'cents' ? 'Enter the goal in dollars, more than $0.' : 'Enter a number more than 0.' }, { status: 400 });
-  const setBy = session.staffId ?? `operator:${session.operatorId}`;
+  const setBy = recorderOf(session);
   await prisma.courseGoal.upsert({
     where: { courseId_month_metric: { courseId: session.courseId, month, metric } },
     create: { courseId: session.courseId, month, metric, target, setBy },

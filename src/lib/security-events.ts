@@ -30,7 +30,10 @@ export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'secon
   | 'setup_code_send_failed'
   // DEVICE-NAMES (2026-12-07): a dashboard computer or tablet was started (first sign-in on it) or removed by the owner.
   // Names and renames are not logged. Its own kind, not 'new_device' (that is the admin owner's approved devices).
-  | 'dashboard_device';
+  | 'dashboard_device'
+  // COUNTER-MODE part 3 (2026-12-07): a counter tablet's PIN session was ended by its Lock button or the 7-minute idle
+  // lock. Routine (many a day per tablet), so it is left out of the recent-failures read like signin_ok.
+  | 'counter_locked';
 export type SecuritySurface = 'admin' | 'owner' | 'course' | 'golfer' | 'member';
 
 export const SECURITY_KEEP_DAYS = 90;
@@ -136,7 +139,7 @@ export async function securityOverview(now = new Date()) {
     prisma.securityEvent.groupBy({ by: ['kind'], where: { createdAt: { gte: since30 } }, _count: { _all: true } }),
     prisma.securityEvent.groupBy({ by: ['ip'], where: failed30, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 10 }),
     prisma.securityEvent.groupBy({ by: ['email'], where: { ...failed30, email: { not: '' } }, _count: { _all: true }, orderBy: { _count: { email: 'desc' } }, take: 10 }),
-    prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { notIn: ['signin_ok', 'password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed', 'dashboard_device'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),
+    prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { notIn: ['signin_ok', 'password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed', 'dashboard_device', 'counter_locked'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),
     // Password and access changes are read on their own, so 100 newer failures can never push one off the page,
     // and a burst of owner changes can never push a failure off it.
     prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { in: ['password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),

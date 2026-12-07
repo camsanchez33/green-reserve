@@ -2,13 +2,24 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, liveOperatorSession } from '@/lib/session';
 import { ALL_KEYS } from '@/lib/staff-permissions';
+import { IDLE_MS, ACTIVITY_EVERY_MS } from '@/lib/counter-session';
 
 // Lists every course this operator owns, plus which one is currently active
 // (per resolveDashboardSession's cookie logic) — feeds the dashboard's course
 // switcher. Staff belong to exactly one course and never see a switcher.
 export async function GET() {
   const session = await liveOperatorSession(); // audit 2026-11-24 L1: a killed cookie (old sessionVersion) is refused
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!session) {
+    // COUNTER-MODE part 3: no live email login here, so a counter tablet's PIN session if there is one (an email
+    // login, even a dead one, is never passed over for it: resolveDashboardSession only reads the counter session
+    // when this browser has no email login cookie). What the rail needs, never a token or an id.
+    const c = await resolveDashboardSession();
+    if (!c?.counter) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({
+      courses: [], activeCourseId: null, isStaff: true, permissions: c.permissions,
+      counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
+    });
+  }
   // SD-1: the sidebar hides the configuration tabs for staff — no point
   // offering doors that now 403.
   // SP-A: the login's permissions ride along — the sidebar, the tee sheet and

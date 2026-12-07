@@ -1,5 +1,5 @@
-// COUNTER-MODE part 2 (Cam 2026-12-07): counters, counter PINs and the PIN pad's checks. Library only: no route or
-// page calls this yet (part 3 adds the PIN pad and the counter session), and nothing existing reads these tables.
+// COUNTER-MODE part 2 (Cam 2026-12-07): counters, counter PINs and the PIN pad's checks. Part 3 calls them from Team →
+// Counters (/api/operator/counters), the PIN pad (/api/counter/pin) and the counter session (lib/session).
 //
 // Cam's decisions this follows: the course chooses one PIN per person or one shared PIN per counter (both kinds are
 // CounterPerson rows; a course may use either or both); a manager's PIN opens what that manager's login can (a person
@@ -145,8 +145,8 @@ export type CounterDraft = { name: string; kind: CounterKind; takesCash: boolean
  * How setup's answers (CourseSetup.countersAnswers, lib/setup-counters) become counters when counter mode turns on:
  * one counter per register ("Pro shop", or "Pro shop 1", "Pro shop 2" …), cash and the overnight amount from the
  * answers, tabs from counterTabs' rule (pro shop: Tee sheet and Register, plus Memberships and Events when the course
- * said yes; snack bar: Register). Nothing calls this yet: the PR that turns counter mode on creates the rows from it,
- * once per course, and the owner confirms or edits them.
+ * said yes; snack bar: Register). Part 3 makes the rows from it on the owner's first visit to Team → Counters
+ * (lib/counter-admin countersFromSetupOnce), once per course.
  */
 export function countersFromSetup(a: CountersAnswers | null, extras: { hasMemberships: boolean | null; runsEvents: boolean | null }): CounterDraft[] {
   if (!a || a.runs === 'neither') return [];
@@ -167,7 +167,7 @@ export function countersFromSetup(a: CountersAnswers | null, extras: { hasMember
  * (shop.return included: the return is approved by a manager's PIN, which carries that manager's own login), minus
  * what belongs to a tab a counter never shows (Revenue's money.cancellations, Support's messages.use), and minus a
  * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Memberships and Events add
- * nothing: Front desk has no keys there. Nothing calls this yet; part 3's counter session will.
+ * nothing: Front desk has no keys there. Part 3's counter session (lib/session resolveCounterSession) uses it.
  */
 // Build 2026-12-07 under Cam's "no refunds": no cancelling (cancelling a paid round refunds it) and no no-shows
 // (Undo no-show / "still coming" shares sheet.no_show and refunds); both wait for a manager's PIN in part 3.

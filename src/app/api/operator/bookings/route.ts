@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { recordBookingEvent, teeTimeInstant, type EventActor } from '@/lib/booking-events';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, can, requirePermission } from '@/lib/session';
-import { eventActor } from '@/lib/actor';
+import { eventActor, recorderOf } from '@/lib/actor';
 import type { PermissionKey } from '@/lib/staff-permissions';
 import { performCancellation } from '@/lib/cancel-booking';
 import { performCheckIn } from '@/lib/checkin-booking';
@@ -299,7 +299,7 @@ export async function PATCH(req: NextRequest) {
       if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
       const url = `${process.env.NEXT_PUBLIC_URL}/checkin/${id}?token=${token}`;
       // SMS-1: staff read the script and the golfer said yes — record it (verbal) before the link goes.
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
+      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
       try {
         // Every non-code text carries the opt-out line (legal rewrite 2026-10-19).
         await sendSms(to, payLinkText(b.course.name, formatTeeTime(b.teeTime.time), await shortLink('p', url, { courseId: session.courseId }), roundChargeCents(b)), { kind: 'pay_link_text', bookingId: id });
@@ -344,7 +344,7 @@ export async function PATCH(req: NextRequest) {
       if (smsConsent !== 'verbal' && !(await hasSmsConsent(to))) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
       // Audit 2026-11-24 M11: checked before the verbal consent is recorded, so a refused send records nothing.
       if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
+      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
       try {
         await sendSms(to, roundReceiptText(b.course.name, await shortLink('r', url, { courseId: session.courseId }), b.roundChargedCents), { kind: 'round_receipt_text', bookingId: id });
       } catch (err) {
@@ -459,7 +459,7 @@ export async function POST(req: NextRequest) {
   }, eventActor(session));
   if (!made.ok) return NextResponse.json({ error: made.error }, { status: made.status });
   // SMS-1: the golfer said yes to texts when staff read them the script.
-  if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
+  if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: recorderOf(session) });
   // CASH-1: "paying cash now" — the booking is made, then its round is rung up in cash.
   if (checkInNow) {
     const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session) });

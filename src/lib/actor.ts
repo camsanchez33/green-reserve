@@ -25,6 +25,15 @@ export function loginActor(id: string, email: string, name: string | null | unde
   return { actorId: id, actorName: name ?? '', actorLabel: email };
 }
 
+/**
+ * COUNTER-MODE part 3: the older "who" strings a few records keep — SMS consent's recordedBy and a goal's setBy (a staff
+ * login's id, else `operator:<id>`), a golfer message's sentBy (`staff:<id>` / `op:<id>`). Unchanged for email logins;
+ * a counter session (no login of its own) is its `counter:<id>` label in both.
+ */
+type LegacyWho = { isStaff: boolean; staffId: string | null; operatorId: string | null; actorLabel: string; counter?: unknown };
+export const recorderOf = (s: LegacyWho) => (s.counter ? s.actorLabel : s.staffId ?? `operator:${s.operatorId}`);
+export const senderTagOf = (s: LegacyWho) => (s.counter ? s.actorLabel : s.isStaff ? `staff:${s.staffId ?? ''}` : `op:${s.operatorId ?? ''}`);
+
 /** The booking/sale event actor: `{ type: 'staff', id }` for the owner too, as these routes always wrote it. */
 export const eventActor = (s: Pick<SessionActor, 'actorId'>) => ({ type: 'staff' as const, id: s.actorId });
 

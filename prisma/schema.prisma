@@ -3113,6 +3113,9 @@ model CounterDevice {
   /// 'removed' | 'pin_guessing' | 'counter_archived'.
   revokedReason   String    @default("")
   pinWrongTotal   Int       @default(0)
+  /// COUNTER-MODE part 3: SHA-256 of the nonce of the one live counter session on this device (lib/counter-session);
+  /// null when it is locked. Cleared by Lock and the idle lock, replaced by the next right PIN.
+  sessionHash     String?
   pinMisses       CounterPinMiss[]
 
   @@index([courseId])

@@ -23,9 +23,8 @@
 //   - Caps (rateLimit 'device:' keys, which fail CLOSED): naming and renaming DEVICE_NAMES_PER_HOUR per person; the
 //     ribbon's first-device write once a minute and ADOPT_PER_DAY a day per person, whatever the address.
 //
-// COUNTER-MODE hook: counter tablets take their counter device's name (CounterDevice.name, counter mode part 2, #675).
-// Part 2 is data and library only (no route sets a counter device's cookie yet); counterDeviceName() below is where
-// part 3 plugs it in.
+// COUNTER-MODE hook: counter tablets take their counter device's name (CounterDevice.name, counter mode part 2, #675),
+// read by counterDeviceName() below from the counter device cookie part 3 sets at pairing.
 import { randomBytes } from 'crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
@@ -33,6 +32,8 @@ import { hashToken } from './token-hash';
 import { securityEvent } from './security-events';
 import { rateLimit } from './rate-limit';
 import { ACTIVE_COURSE_COOKIE, type ResolvedSession } from './session';
+import { readCounterDevice } from './counter-device';
+import { COUNTER_DEVICE_COOKIE } from './counter-session';
 
 export const DEVICE_COOKIE = 'gr_device';
 /** Browsers cap a cookie's life at 400 days; it is set again at every sign-in, so a used device never runs out. */
@@ -202,18 +203,13 @@ export async function currentDevice(session: Who, token: string | null | undefin
 }
 
 /**
- * COUNTER-MODE hook. Counter mode part 2 (#675) added CounterDevice with a name, as data and library only: no route
- * sets a counter device's cookie yet, so this stays a hook.
- * A counter tablet shows its counter device's name in the ribbon, ahead of any OperatorDevice name. When part 3 sets
- * the counter device's cookie, read it here:
- *   const t = req.cookies.get(<part 3's cookie>)?.value;
- *   const d = await validateCounterDevice(t, now, { courseId });   // lib/counter-device, scoped to this course
- *   return d ? (await prisma.counterDevice.findUnique({ where: { id: d.id }, select: { name: true } }))?.name || null : null;
- * Until then it answers null and every device uses its OperatorDevice name.
+ * COUNTER-MODE hook, wired by part 3: a paired counter tablet shows its counter device's name in the ribbon (the name
+ * given when it was paired, else its counter's), ahead of any OperatorDevice name. Read from the counter device cookie
+ * (lib/counter-session), scoped to this session's course: another course's device, or one removed or expired, is null.
  */
-export async function counterDeviceName(_req: Request, _courseId: string): Promise<string | null> {
-  void _req; void _courseId;
-  return null;
+export async function counterDeviceName(req: NextRequest, courseId: string, now = new Date()): Promise<string | null> {
+  const d = await readCounterDevice(req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, now, { courseId });
+  return d ? d.name || d.counter.name || null : null;
 }
 
 /** The one-time step and the "rename this device" field: name the device this browser is. Owner or staff. */
