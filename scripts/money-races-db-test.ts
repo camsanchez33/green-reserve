@@ -11,6 +11,7 @@ import { chargeCutoffHold } from '../src/lib/cutoff-hold';
 import { chargeNoShow } from '../src/lib/no-show-fee';
 import { holdChargeKey } from '../src/lib/hold-key';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 
 const TAG = 'mnyrace';
 let failed = 0;
@@ -69,6 +70,7 @@ async function cleanup() {
     await prisma.booking.update({ where: { id: raced.id }, data: { status: 'cancelled' } }); // cancelled meanwhile
     return { id: `pi_${TAG}_hold_race`, amount: p.amount, status: 'succeeded' };
   };
+  stubChargeFacts(() => ({ amount: 2000 })); // a hold carries no application fee
   st.refunds.create = async () => ({ id: `re_${TAG}_hold_race`, amount: 2000 });
   const rr = await chargeCutoffHold(raced.id);
   const raceRows = await prisma.paymentEvent.findMany({ where: { bookingId: raced.id } });
@@ -78,7 +80,7 @@ async function cleanup() {
   const keyed = ['src/lib/checkin-booking.ts', 'src/lib/counter-pay.ts', 'src/lib/cancel-booking.ts', 'src/lib/split-booking-db.ts', 'src/lib/cutoff-hold.ts'];
   const unkeyed = keyed.flatMap(f => (src(f).match(/refundOnConnectedAccount\(\{[^}]*\}\)/g) ?? []).filter(call => !call.includes('idempotencyKey')).map(call => `${f}: ${call}`));
   ok('every refund on a course’s account carries an idempotency key', unkeyed.length === 0, unkeyed);
-  ok('…the hold given back at check-in, at the counter and on a waived cancel share one key, so it’s given back once', ['src/lib/checkin-booking.ts', 'src/lib/counter-pay.ts', 'src/lib/cancel-booking.ts'].every(f => src(f).includes('hold-back-')));
+  ok('…the hold given back at check-in, at the counter and on a waived cancel share one key, so it’s given back once', ['src/lib/checkin-booking.ts', 'src/lib/counter-pay.ts', 'src/lib/cancel-booking.ts'].every(f => src(f).includes('idempotencyKey: holdBackKey(')) && src('src/lib/hold-back.ts').includes('`hold-back-${bookingId}-${chargeId}`'));
   ok('a check-in after a full refund is a new charge, not a replay of the refunded one', src('src/lib/checkin-booking.ts').includes("booking.paymentStatus === 'refunded' && booking.roundPaymentIntentId ? `-after-${booking.roundPaymentIntentId}` : ''"));
 
   await cleanup();

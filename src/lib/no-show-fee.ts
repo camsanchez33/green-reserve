@@ -35,7 +35,7 @@
 // the course at about 9pm with the groups dayEndChargeList() says midnight will charge.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
-import { stripe, chargeOnConnectedAccount } from './stripe';
+import { chargeOnConnectedAccount, refundOnConnectedAccount } from './stripe';
 import { recordPaymentEvent } from './refund-booking';
 import { recordBookingEvent, recordBookingEventSafe, teeTimeInstant, type EventActor } from './booking-events';
 import { chargeAccessFeeSeparately, type FeeChargeResult } from './access-fee';
@@ -481,7 +481,7 @@ export async function refundNoShowFee(bookingId: string, actorName?: string): Pr
   const b = await prisma.booking.findUnique({ where: { id: bookingId }, select: { courseId: true, players: true, course: { select: { stripeAccountId: true } } } });
   if (!b?.course.stripeAccountId) return { ok: false, refunded: false, error: 'the course’s Stripe account is not connected' };
   try {
-    const r = await stripe.refunds.create({ payment_intent: live.stripeId, metadata: { bookingId, kind: 'no_show_fee' } }, { stripeAccount: b.course.stripeAccountId, idempotencyKey: `noshowfee-refund-${bookingId}-${live.stripeId}` });
+    const r = await refundOnConnectedAccount({ paymentIntentId: live.stripeId, connectedAccountId: b.course.stripeAccountId, platformFee: 'keep', metadata: { bookingId, kind: 'no_show_fee' }, idempotencyKey: `noshowfee-refund-${bookingId}-${live.stripeId}` });
     await recordMove({ courseId: b.courseId, what: 'no_show_fee', direction: 'out', method: 'card', account: 'course', amountCents: r.amount, stripeId: r.id, bookingId, actor: 'staff', note: actorName ?? '' });
     // After a failed refund the webhook also records this refund (by its id) — once is enough.
     if (!(await prisma.paymentEvent.findFirst({ where: { stripeId: r.id }, select: { id: true } }))) {

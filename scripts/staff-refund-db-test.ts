@@ -57,7 +57,7 @@ async function cleanup() {
   ok('more than the course\'s share is refused, saying how much can go back', !tooMuch.ok && /\$100\.00/.test((tooMuch as { error: string }).error), tooMuch);
 
   const part = await refundRound(c.id, paid.id, { amountCents: 4000, reason: 'Two holes closed', actorName: 'desk@t', actor: STAFF });
-  ok('a part refund goes back through Stripe on the course\'s account, keeping GreenReserve\'s fee', part.ok && calls.at(-1)?.amount === 4000 && calls.at(-1)?.appFee === false && calls.at(-1)?.account === 'acct_test', calls.at(-1));
+  ok('a part refund goes back through Stripe on the course\'s account, keeping GreenReserve\'s fee', part.ok && calls.at(-1)?.amount === 4000 && calls.at(-1)?.appFee === undefined && calls.at(-1)?.account === 'acct_test', calls.at(-1));
   const afterPart = await prisma.booking.findUniqueOrThrow({ where: { id: paid.id } });
   ok('…the round is still paid', afterPart.paymentStatus === 'paid');
   const ev = await prisma.bookingEvent.findFirst({ where: { bookingId: paid.id, type: 'round_refunded' } });

@@ -4,6 +4,7 @@ import { memberPricingOn } from './pricing-switch';
 import { liveMembershipWhere, memberPlayers, splitTotal, partyFees } from './member-rates';
 import { stripe, chargeOnConnectedAccount, refundOnConnectedAccount } from './stripe';
 import { recordBookingEventSafe, teeTimeInstant, type EventActor } from './booking-events';
+import { holdBackKey, holdBackMetadata, noteHoldRefundFailed } from './hold-back';
 import { sendCheckInReceiptEmail } from './email';
 import { feeCoveredCents } from './booking-fees';
 import { refundSeparateAccessFee } from './access-fee';
@@ -452,10 +453,11 @@ async function chargeBooking(
           paymentIntentId: booking.cancellationFeeChargeId,
           connectedAccountId: booking.course.stripeAccountId as string,
           amountCents: share,
-          idempotencyKey: `hold-back-${booking.id}-${booking.cancellationFeeChargeId}`,
+          metadata: holdBackMetadata(booking.id),
+          idempotencyKey: holdBackKey(booking.id, booking.cancellationFeeChargeId),
         });
         feeRefundOk = true;
-        await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: actor.type, note: 'hold given back at check-in' });
+        await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: actor.type, note: 'hold given back at check-in' });
         // EV-1: the cutoff HOLD comes back at check-in — reporting nets this
         // against the cron's fee_charged (reason cutoff_hold).
         await recordBookingEventSafe({
@@ -469,9 +471,11 @@ async function chargeBooking(
       } catch (err) {
         // The round charge already succeeded -- don't fail over a refund
         // hiccup. Log it AND report it, so the person at the counter knows
-        // the golfer is still out the fee until someone issues it in Stripe.
+        // the golfer is still out the fee. It is recorded (refund_failed: the
+        // course's Timeline, admin Problems) and the hourly cron tries it again (lib/hold-back).
         feeRefundError = err instanceof Error ? err.message : String(err);
         console.error(JSON.stringify({ ev: `${ev}.fee_refund.fail`, bookingId, error: feeRefundError }));
+        await noteHoldRefundFailed(bookingId, booking.cancellationFeeChargeId, booking.cancellationFeeTotal, actor.type === 'staff' ? 'operator' : actor.type, feeRefundError);
       }
     }
 

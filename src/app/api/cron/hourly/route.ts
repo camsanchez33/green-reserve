@@ -4,6 +4,7 @@ import { cronAuthFailure } from '@/lib/cron-auth';
 import { cronRoute } from '@/lib/cron-log';
 import { prisma } from '@/lib/prisma';
 import { chargeCutoffHold } from '@/lib/cutoff-hold';
+import { retryOwedHoldRefunds } from '@/lib/hold-back';
 import { sendCheckInLinkOnce } from '@/lib/check-in-email';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { holdsAtCutoff, bookingWindowHours } from '@/lib/cancel-policy';
@@ -45,6 +46,9 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  *
  * 4. AGREEMENT PDFS — AG-2: signed agreements whose courtesy PDF failed to
  *    render or store get another go (the row is the record either way).
+ *
+ * 6b. HOLD REFUNDS — a cutoff hold owed back after the round was paid, whose
+ *    refund failed, is tried again (lib/hold-back).
  *
  * 6. CALL REMINDERS — SC-3: "Talking tomorrow" to the course 24 h before each
  *    scheduled discovery call, once per call (RateLimit key as the belt).
@@ -231,6 +235,11 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   let callReminders = { due: 0, sent: 0, failed: 0, skipped: 0 };
   try { callReminders = await sendCallReminders(now); } catch (err) { console.error('Call reminders failed:', err); }
 
+  // ─── 6b: holds owed back to golfers who have since paid, whose refund failed — the same refund, tried again ──
+  // (lib/hold-back: on the course's account, same idempotency key; a hold already given back is never touched.)
+  let holdRefundsRetried = { refunded: 0, failed: 0 };
+  try { holdRefundsRetried = await retryOwedHoldRefunds(now); } catch (err) { console.error('Hold refund retry failed:', err); }
+
   // ─── 7: W2-7 part B — record sales tax for paid pro-shop sales still missing it ──
   let shopTaxRecorded = 0;
   try { shopTaxRecorded = await recordPendingShopTax(); } catch (err) { console.error('Shop sales tax recording failed:', err); }
@@ -251,5 +260,5 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // nothing above waits on it (never throws; sends capped per course).
   const teeTimeAlerts = await sweepTeeTimeAlerts(now);
 
-  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
+  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, holdRefundsRetried, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
 });

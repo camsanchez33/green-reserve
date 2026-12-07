@@ -8,6 +8,7 @@ import { prisma } from '../src/lib/prisma';
 import { performCancellation } from '../src/lib/cancel-booking';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { sendCheckInLinkOnce } from '../src/lib/check-in-email';
 import { createSchedule, updateSchedule } from '../src/lib/schedule-service';
 
@@ -19,9 +20,12 @@ const st = stripe as unknown as Record<string, Record<string, unknown>>;
 st.paymentMethods.create = async () => ({ id: `pm_clone_${++n}` });
 st.paymentIntents.create = async (p: { amount: number }) => {
   const pi = { id: `pi_lb_${++n}`, amount: p.amount, status: 'succeeded' };
+  made.set(pi.id, { amount: p.amount, fee: (p as { application_fee_amount?: number }).application_fee_amount ?? 0 });
   if (duringCharge) { const f = duringCharge; duringCharge = null; await f(); }
   return pi;
 };
+const made = new Map<string, { amount: number; fee: number }>();
+stubChargeFacts(id => made.get(id) ?? null);
 st.refunds.create = async (p: { payment_intent: string }) => { refunds.push(p.payment_intent); return { id: `re_${++n}`, amount: 1000 }; };
 
 const TAG = 'ledgerbook';

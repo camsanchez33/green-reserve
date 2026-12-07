@@ -11,12 +11,11 @@
 // proportionally by Stripe when `refund_application_fee` is set, so
 // GreenReserve does not keep $1.50/player on a round that was refunded.
 
-import Stripe from 'stripe';
 import { prisma } from './prisma';
-import { stripe } from './stripe';
+import { refundOnConnectedAccount, type ConnectedRefund } from './stripe';
 import { sendRefundEmail } from './email';
-import { roundChargedTotal, roundApplicationFeeCents } from './shop';
-import { recordMove, feeBackCents } from './money-ledger';
+import { roundChargedTotal } from './shop';
+import { recordMove } from './money-ledger';
 
 export type PaymentEventKind =
   | 'refund' | 'refund_failed'
@@ -95,21 +94,17 @@ export async function refundBooking(bookingId: string, opts: {
   const reason = opts.reason.trim();
   if (!reason) return { ok: false, error: 'A reason is required — the golfer sees it.', status: 400 };
 
-  let refund: Stripe.Refund;
+  let refund: ConnectedRefund;
   try {
-    refund = await stripe.refunds.create(
-      {
-        payment_intent: booking.roundPaymentIntentId,
-        amount: amountCents,
-        // Give back GreenReserve's share of what is being refunded, pro rata.
-        refund_application_fee: true,
-        metadata: { bookingId, reason: reason.slice(0, 480), by: `${opts.actor}:${opts.actorName}` },
-      },
-      {
-        stripeAccount: booking.course.stripeAccountId,
-        idempotencyKey: `refund-${bookingId}-${amountCents}-${alreadyRefunded}`,
-      },
-    );
+    // GreenReserve's share of what is being refunded goes back pro rata — when the charge carried one
+    // (lib/stripe reads the charge; a round on a no-fee course has none, and Stripe refuses the flag then).
+    refund = await refundOnConnectedAccount({
+      paymentIntentId: booking.roundPaymentIntentId,
+      connectedAccountId: booking.course.stripeAccountId,
+      amountCents,
+      metadata: { bookingId, reason: reason.slice(0, 480), by: `${opts.actor}:${opts.actorName}` },
+      idempotencyKey: `refund-${bookingId}-${amountCents}-${alreadyRefunded}`,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await recordPaymentEvent({ bookingId, kind: 'refund_failed', amountCents, actor: opts.actor, actorName: opts.actorName, detail: `${reason} — Stripe: ${message}` }).catch(() => {});
@@ -117,8 +112,8 @@ export async function refundBooking(bookingId: string, opts: {
   }
 
   const full = alreadyRefunded + amountCents >= charged;
-  // LEDGER-1: GreenReserve's application fee comes back pro rata (refund_application_fee: true).
-  await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: feeBackCents(refund.amount, charged, roundApplicationFeeCents(booking)), stripeId: refund.id, bookingId, actor: opts.actor === 'operator' ? 'staff' : 'admin', note: reason });
+  // LEDGER-1: GreenReserve's application fee comes back pro rata, as Stripe gave it back (0 on a charge with none).
+  await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: opts.actor === 'operator' ? 'staff' : 'admin', note: reason });
   // The webhook may have recorded this refund id first — one row per refund: it takes this refund's
   // who and why (the webhook only knows "stripe"), and the status flip still happens.
   const seen = await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }).catch(() => null);

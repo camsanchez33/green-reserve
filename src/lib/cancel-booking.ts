@@ -3,6 +3,7 @@ import { prisma } from './prisma';
 import { sendCancellationEmail } from './email';
 import { notifyAlertsFor } from './tee-time-alerts';
 import { refundOnConnectedAccount, chargeOnConnectedAccount } from './stripe';
+import { holdBackKey, holdBackMetadata } from './hold-back';
 import { holdRefundCents, hasShareToRefund } from './split-booking-db';
 import { refundSeparateAccessFee, chargeAccessFeeSeparately } from './access-fee';
 import { refundBookingFee } from './booking-fee';
@@ -11,8 +12,7 @@ import { chargesOnLateCancel, holdsAtCutoff, bookingWindowHours } from './cancel
 import { recordPaymentEvent } from './refund-booking';
 import { recordBookingEvent, recordBookingEventSafe, teeTimeInstant, type EventActor } from './booking-events';
 import { liveNoShowCharge, refundNoShowFee, chargeNoShow } from './no-show-fee';
-import { recordMove, feeBackCents, chargeWhat } from './money-ledger';
-import { roundApplicationFeeCents } from './shop';
+import { recordMove, chargeWhat } from './money-ledger';
 
 export type CancellationOptions = {
   /**
@@ -82,8 +82,8 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
         idempotencyKey: `round-cancel-${bookingId}-${booking.roundPaymentIntentId}`,
       });
       roundRefunded = true;
-      // LEDGER-1: the whole round back, GreenReserve's application fee with it (refund_application_fee).
-      await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: feeBackCents(refund.amount, booking.roundChargedCents ?? refund.amount, roundApplicationFeeCents(booking)), stripeId: refund.id, bookingId, actor: actor.type, note: 'paid round cancelled' });
+      // LEDGER-1: the whole round back, GreenReserve's application fee with it when the charge carried one (lib/stripe decides from the charge).
+      await recordMove({ courseId: booking.courseId, what: 'round', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: actor.type, note: 'paid round cancelled' });
       // The round's refund is a PaymentEvent 'refund', as every other round refund writes it (refundBooking,
       // refundRound, the card reader): the admin golfer record, the refund dialog's "left to refund" and the
       // receipt net it out. The cancel clears roundPaymentIntentId, so the webhook can't find the booking to write
@@ -119,10 +119,10 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
       // PARTIAL-1: a hold shared with a part split off this group gives back only this booking's share.
       const share = await holdRefundCents(booking);
       if (!hasShareToRefund(share)) { feeAlreadyCharged = false; } else {
-      const refund = await refundOnConnectedAccount({ paymentIntentId: booking.cancellationFeeChargeId, connectedAccountId: booking.course.stripeAccountId, amountCents: share, idempotencyKey: `hold-back-${bookingId}-${booking.cancellationFeeChargeId}` });
+      const refund = await refundOnConnectedAccount({ paymentIntentId: booking.cancellationFeeChargeId, connectedAccountId: booking.course.stripeAccountId, amountCents: share, metadata: holdBackMetadata(bookingId), idempotencyKey: holdBackKey(bookingId, booking.cancellationFeeChargeId) });
       feeAlreadyCharged = false;
       feeWaivedRefunded = true;
-      await recordMove({ courseId: booking.courseId, what: await chargeWhat(booking.cancellationFeeChargeId, holdsAtCutoff(booking) ? 'hold' : 'late_fee'), direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: actor.type, note: 'fee waived on cancel' });
+      await recordMove({ courseId: booking.courseId, what: await chargeWhat(booking.cancellationFeeChargeId, holdsAtCutoff(booking) ? 'hold' : 'late_fee'), direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: actor.type, note: 'fee waived on cancel' });
       await recordBookingEventSafe({
         bookingId, courseId: booking.courseId, type: 'fee_refunded', actor,
         amountCents: refund.amount, playerCount: booking.players,
@@ -270,7 +270,7 @@ export async function performCancellation(bookingId: string, actor: EventActor, 
     if (lateFee && after?.cancellationFeeChargeId !== lateFee.id) {
       try {
         const refund = await refundOnConnectedAccount({ paymentIntentId: lateFee.id, connectedAccountId: booking.course.stripeAccountId as string, idempotencyKey: `late-fee-race-${bookingId}-${lateFee.id}` });
-        await recordMove({ courseId: booking.courseId, what: hold ? 'hold' : 'late_fee', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, stripeId: refund.id, bookingId, actor: 'system', note: 'the booking changed while the fee was charged' });
+        await recordMove({ courseId: booking.courseId, what: hold ? 'hold' : 'late_fee', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: 'system', note: 'the booking changed while the fee was charged' });
         // The webhook may have recorded this refund id first — one row per refund. A failed lookup is not a failed refund.
         if (!(await prisma.paymentEvent.findFirst({ where: { stripeId: refund.id }, select: { id: true } }).catch(() => null))) await recordPaymentEvent({ bookingId, kind: 'hold_refunded', amountCents: refund.amount, stripeId: refund.id, actor: 'system', detail: 'Late fee refunded — the booking was cancelled or checked in from another screen while it was being charged' }).catch(() => {});
       } catch (err) {

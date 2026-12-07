@@ -7,6 +7,7 @@
 // Needs a database, no Stripe. Run: npx tsx scripts/shop-fee-test.ts
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION, SHOP_FEE_LABEL } from '../src/lib/booking-fees';
 import { shopFeeOn, namesShopFee } from '../src/lib/shop-fee';
 import { addItemToBooking, roundApplicationFeeCents, roundChargeCents } from '../src/lib/shop';
@@ -49,6 +50,7 @@ s.paymentIntents.create = async (p: { amount: number; application_fee_amount?: n
 s.paymentIntents.retrieve = async (id: string) => ({ ...intents.get(id)! });
 s.paymentIntents.cancel = async (id: string) => { intents.get(id)!.status = 'canceled'; return { ...intents.get(id)! }; };
 s.paymentIntents.confirm = async (id: string) => { const pi = intents.get(id)!; pi.status = 'succeeded'; return { ...pi }; };
+stubChargeFacts(); // the charge's own figures, read off `intents`
 s.refunds.list = async (p: { payment_intent: string }) => ({ data: refunds.filter(r => r.payment_intent === p.payment_intent).map((r, i) => ({ id: `re_${i}`, amount: r.amount ?? 0, status: 'succeeded', metadata: {} })) });
 s.refunds.create = async (p: { payment_intent: string; amount?: number; refund_application_fee?: boolean }) => { refunds.push(p); return { id: `re_${TAG}_${refunds.length}`, amount: p.amount ?? 0, status: 'succeeded' }; };
 
@@ -216,7 +218,7 @@ async function main() {
   await performCheckIn(staffB.id, { type: 'staff', id: op.id });
   const shirtBack = await refundRound(newCourse.id, staffB.id, { amountCents: 5000, reason: 'shirt back', actorName: 't', actor: { type: 'staff', id: op.id } });
   const sr = refunds.at(-1);
-  check('a staff part refund (the shirt) gives back $50 and keeps GreenReserve\'s 50¢ and $3', shirtBack.ok && sr?.amount === 5000 && sr?.refund_application_fee === false, { shirtBack, sr });
+  check('a staff part refund (the shirt) gives back $50 and keeps GreenReserve\'s 50¢ and $3', shirtBack.ok && sr?.amount === 5000 && sr?.refund_application_fee === undefined, { shirtBack, sr });
 
   const counter = await booking(newCourse.id, tt.id);
   await addItemToBooking(newCourse.id, counter.id, shirt.id, 1, 'staff');
