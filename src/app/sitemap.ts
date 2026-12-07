@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { prisma } from '@/lib/prisma';
 import { DEMO_COURSE_SLUGS } from '@/lib/demo-courses';
+import { bookingOpenedClause } from '@/lib/booking-open';
 
 // SD-7: robots.txt has advertised /sitemap.xml since launch and it 404'd —
 // there was no sitemap. Static public pages plus every course page a golfer
@@ -27,7 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     courses = await prisma.course.findMany({
       where: {
-        active: true, liveStatus: 'live', archivedAt: null, isTest: false,
+        active: true, AND: [bookingOpenedClause(new Date())], liveStatus: 'live', archivedAt: null, isTest: false,
         type: { not: 'private' },
         ...(DEMO_COURSE_SLUGS.length ? { slug: { notIn: DEMO_COURSE_SLUGS } } : {}),
       },

@@ -20,6 +20,7 @@ import { todayIn } from './course-time';
 import { eventFeeFor, settleOpenPayment, HOLD_MINUTES } from './event-payments';
 import { sendEventSignupEmail, isPlaceholderEmail, type SignupEmailVariant } from './email';
 import { formatTeeDay, formatTeeTime } from './format';
+import { isPubliclyBookable } from './booking-open';
 
 export { HOLD_MINUTES };
 export const MAX_GROUP = 4;
@@ -62,12 +63,12 @@ export async function signupPage(eventId: string) {
   const e = await prisma.courseEvent.findUnique({
     where: { id: eventId },
     include: {
-      course: { select: { name: true, slug: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, timezone: true, stripeAccountId: true, stripeAccountActive: true, liveStatus: true } },
+      course: { select: { name: true, slug: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, timezone: true, stripeAccountId: true, stripeAccountActive: true, liveStatus: true, active: true, bookingOpensAt: true } },
       entrants: { select: { status: true, holdUntil: true } },
     },
   });
   // Only a live course has public pages (as booking does).
-  if (!e || e.status !== 'planned' || !e.signupOpen || e.course.liveStatus !== 'live') return null;
+  if (!e || e.status !== 'planned' || !e.signupOpen || e.course.liveStatus !== 'live' || !isPubliclyBookable(e.course)) return null;
   const today = todayIn(e.course.timezone);
   const cap = e.players > 0 ? e.players : null;
   const taken = spotsTaken(e.entrants);

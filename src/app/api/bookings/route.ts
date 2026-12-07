@@ -32,6 +32,7 @@ import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { asksForBuckets, courseBuckets, onlineBuckets, snapshotOf } from '@/lib/range-buckets';
 import { confirmationPartsOf } from '@/lib/confirmation-parts';
 import { LIKE_UNSAFE_EMAIL } from '@/lib/like-exact';
+import { isPubliclyBookable } from '@/lib/booking-open';
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
   // Same visibility as the public course page (loadPublicCourse): a course being
   // built, paused or archived takes no online bookings.
   const c0 = teeTimeFull.course;
-  if (!c0.active || c0.liveStatus !== 'live' || c0.archivedAt) return NextResponse.json({ error: 'Tee time not found.' }, { status: 404 });
+  if (!isPubliclyBookable(c0) || c0.liveStatus !== 'live' || c0.archivedAt) return NextResponse.json({ error: 'Tee time not found.' }, { status: 404 });
 
   // A double-tapped Book (findDoubleTap): the same golfer, name and party size booked this exact time
   // in the last two minutes. Answer with that booking, before any code, pack or card is touched; the

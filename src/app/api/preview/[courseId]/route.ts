@@ -1,3 +1,4 @@
+import { isPubliclyBookable, formatOpensAt } from '@/lib/booking-open';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
@@ -65,6 +66,9 @@ export async function GET(
     // Lets the preview banner tell "still pre-live" apart from "already
     // live, stop showing the review-loop controls" (RUN_QUEUE "review loop
     // doesn't understand already-live").
-    is_live: dbCourse.active && dbCourse.liveStatus === 'live',
+    // OPENS-LATER: live means golfers can book now. A course set live whose booking page opens later is not yet, and
+    // says when (opens_text), so the preview never claims golfers see it already.
+    is_live: dbCourse.liveStatus === 'live' && isPubliclyBookable(dbCourse),
+    opens_text: dbCourse.active && dbCourse.liveStatus === 'live' && !isPubliclyBookable(dbCourse) && dbCourse.bookingOpensAt ? formatOpensAt(dbCourse.bookingOpensAt, dbCourse.timezone) : null,
   });
 }

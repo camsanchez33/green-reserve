@@ -10,6 +10,7 @@ import { residentPricingOn } from '@/lib/pricing-switch';
 import { rulesFor, walkingAllowedAt, type RuleCourse } from '@/lib/booking-rules';
 import { dealPct, type DealCourse } from '@/lib/last-minute';
 import { demandPctAt, onlinePublicSeat, dealWins, loadDemand, type DemandCourse, type DemandMap } from '@/lib/demand-pricing';
+import { isPubliclyBookable } from './booking-open';
 
 /**
  * Maps a Prisma TeeTime row (camelCase, real availability counts) onto the
@@ -92,7 +93,7 @@ async function viewerWindow(course: Parameters<typeof windowFor>[0] & Parameters
  */
 export async function loadPublicTeeTimes(slug: string, date: string, opts: { viewer?: boolean } = {}): Promise<PublicTeeTimes> {
   const dbCourse = await prisma.course.findUnique({ where: { slug } });
-  if (!dbCourse || !dbCourse.active || dbCourse.liveStatus !== 'live') {
+  if (!dbCourse || !isPubliclyBookable(dbCourse) || dbCourse.liveStatus !== 'live') {
     return { ok: false, status: 404, body: { error: 'Course not found' } };
   }
 

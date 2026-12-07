@@ -33,6 +33,7 @@ import { consentPhone, recordSmsConsent, textCourse, type SmsScope } from './sms
 import { alertConsentVersionOf, alertSmsConsentText } from './sms-consent-copy';
 import { alertOptInText } from './sms-copy';
 import { formatTeeDay, formatTeeTime } from './format';
+import { isPubliclyBookable } from './booking-open';
 
 /** Parts of the day as the approved sheet draws them (7–11 AM, 11 AM–2 PM, 2–5 PM). Times
  *  before 7 count as morning and after 5 as late day, so every tee time has a part. */
@@ -136,9 +137,9 @@ export async function createAlert(input: CreateAlertInput, member: MemberCtx, no
   if (!courseId) return bad('Missing course');
   const course = await prisma.course.findUnique({
     where: { id: courseId },
-    select: { id: true, name: true, slug: true, active: true, liveStatus: true, timezone: true, teeTimeAlertsOn: true, publicAdvanceDays: true, memberAdvanceDays: true, memberGraceDays: true, minPlayers: true, maxPlayers: true, hasResidentPricing: true, memberLoginOn: true },
+    select: { id: true, name: true, slug: true, active: true, bookingOpensAt: true, liveStatus: true, timezone: true, teeTimeAlertsOn: true, publicAdvanceDays: true, memberAdvanceDays: true, memberGraceDays: true, minPlayers: true, maxPlayers: true, hasResidentPricing: true, memberLoginOn: true },
   });
-  if (!course || !course.active || course.liveStatus !== 'live') return { ok: false, status: 404, body: { error: 'Course not found' } };
+  if (!course || !isPubliclyBookable(course) || course.liveStatus !== 'live') return { ok: false, status: 404, body: { error: 'Course not found' } };
   if (!course.teeTimeAlertsOn) return { ok: false, status: 403, body: { error: 'This course isn’t taking tee time alerts.', alertsOff: true } };
 
   // Who: logged in at THIS course (its email proven) uses the log-in email and needs no confirm;
@@ -359,9 +360,9 @@ export async function notifyAlertsFor(courseId: string, dates: string[], now: Da
 async function notifyInner(courseId: string, dates: string[], now: Date, maxSends: number): Promise<number> {
   const course = await prisma.course.findUnique({
     where: { id: courseId },
-    select: { id: true, name: true, slug: true, active: true, liveStatus: true, timezone: true, teeTimeAlertsOn: true, publicAdvanceDays: true, minPlayers: true, maxPlayers: true, memberLoginOn: true, memberGraceDays: true },
+    select: { id: true, name: true, slug: true, active: true, bookingOpensAt: true, liveStatus: true, timezone: true, teeTimeAlertsOn: true, publicAdvanceDays: true, minPlayers: true, maxPlayers: true, memberLoginOn: true, memberGraceDays: true },
   });
-  if (!course || !course.teeTimeAlertsOn || !course.active || course.liveStatus !== 'live') return 0;
+  if (!course || !course.teeTimeAlertsOn || !isPubliclyBookable(course) || course.liveStatus !== 'live') return 0;
   const { sendTeeTimeAlertEmail } = await import('./email');
   let told = 0;
   const today = todayIn(course.timezone, now);

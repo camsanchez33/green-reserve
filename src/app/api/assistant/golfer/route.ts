@@ -7,6 +7,7 @@ import { readAssistantSettings, unknownLineFor } from '@/lib/assistant/settings'
 import { platformAllows, golferDayAllows, publicIpAllows } from '@/lib/assistant/caps';
 import { assistantClient, systemBlocks, logAssistant, personaOff, ASSISTANT_MODEL, ASSISTANT_EFFORT, FALLBACK_BETA } from '@/lib/assistant/prompt';
 import { GOLFER_PERSONA, GOLFER_MAX_TOKENS, golferCourseBlock, sanitizeGolferHistory, golferReply, policyFromBrief, briefForModel } from '@/lib/assistant/golfer';
+import { isPubliclyBookable } from '@/lib/booking-open';
 
 // ASSIST-6 (Cam 2026-11-24): the golfer question bot on a course's booking page. Public, no sign-in, no tools.
 //
@@ -25,7 +26,7 @@ export const maxDuration = 30;
 
 const SLUG = /^[a-z0-9-]{1,80}$/;
 const COURSE_SELECT = {
-  id: true, name: true, phone: true, proShopPhone: true, timezone: true, active: true, liveStatus: true, archivedAt: true,
+  id: true, name: true, phone: true, proShopPhone: true, timezone: true, active: true, bookingOpensAt: true, liveStatus: true, archivedAt: true,
   assistantStaffOn: true, assistantGolferOn: true, assistantTone: true, assistantGolferTopics: true, assistantUnknownLine: true, assistantGolferDailyLimit: true,
 } as const;
 
@@ -33,7 +34,7 @@ const COURSE_SELECT = {
 async function courseFor(slug: unknown) {
   if (typeof slug !== 'string' || !SLUG.test(slug)) return null;
   const c = await prisma.course.findUnique({ where: { slug }, select: COURSE_SELECT });
-  if (!c || !c.active || c.liveStatus !== 'live' || c.archivedAt) return null;
+  if (!c || !isPubliclyBookable(c) || c.liveStatus !== 'live' || c.archivedAt) return null;
   const settings = readAssistantSettings(c);
   if (!settings.golferOn) return null;
   return { ...c, settings, unknownLine: unknownLineFor(settings, c) };
