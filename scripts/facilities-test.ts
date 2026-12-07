@@ -3,7 +3,7 @@
 // writes, and what golfers see, grouped.
 // Run: npx tsx scripts/facilities-test.ts
 import { readFileSync } from 'fs';
-import { amenitiesFrom, amenityPatch, amenityGroups, facilityLines, gettingAround, mapAmenityLine, AMENITY_GROUPS } from '../src/lib/facilities';
+import { amenitiesFrom, amenityPatch, amenityGroups, facilityLines, gettingAround, mapAmenityLine, otherLines, AMENITY_GROUPS, OTHER_MAX, type Amenities } from '../src/lib/facilities';
 import { normalizeDbCourse } from '../src/lib/normalize-course';
 
 let failed = 0;
@@ -39,6 +39,37 @@ check('no range: no range columns', amenityPatch({ ...legacy, range: 'none' }).h
 check('a range whose surface was never said saves as a range with no surface', amenityPatch({ ...legacy, range: 'yes' }).drivingRangeType === '' && amenityPatch({ ...legacy, range: 'yes' }).hasDrivingRange === true);
 check('a saved form reads back the same', JSON.stringify(amenitiesFrom(amenityPatch(legacy) as never)) === JSON.stringify(legacy));
 
+// ── once saved, "Anything else" is the owner's own words: never read as answers ──
+const none: Amenities = amenitiesFrom({});
+const said = 'No caddies, range closed for the season';
+const savedRow = amenityPatch({ ...none, other: said });
+const back = amenitiesFrom(savedRow as never);
+check('"No caddies, range closed for the season" in Anything else: caddies and range stay off', back.caddies === false && back.range === 'none', back);
+check('…and the line comes back word for word', back.other === said && JSON.stringify(savedRow.amenities) === JSON.stringify([said]), back.other);
+check('…and again after a second save (stable round trip)', JSON.stringify(amenitiesFrom(amenityPatch(back) as never)) === JSON.stringify(back));
+check('…golfers see the line, and no Caddies or Driving range line', (() => { const l = facilityLines(savedRow as never); return l.includes(said) && !l.includes('Caddies') && !l.some(x => x.startsWith('Driving range')); })(), facilityLines(savedRow as never));
+for (const words of ['Putting green', 'Bar & Grill', 'Driving range (grass tees), lessons, pro shop, locker rooms', 'Snack bar by the 10th tee']) {
+  const r = amenitiesFrom(amenityPatch({ ...none, other: words }) as never);
+  check(`saved "${words}" in Anything else switches nothing on and stays put`, JSON.stringify(r) === JSON.stringify({ ...none, other: words }), r);
+}
+check('a saved row with every food answer No still counts as saved (false is not null)', amenitiesFrom({ hasRestaurant: false, hasBar: false, hasSnackBar: false, amenities: ['Restaurant'] }).restaurant === false);
+check('the owner\'s answers stay as saved next to the line', (() => { const r = amenitiesFrom(amenityPatch({ ...none, caddies: true, range: 'mat', other: 'No caddies on Mondays' }) as never); return r.caddies && r.range === 'mat' && r.other === 'No caddies on Mondays'; })());
+
+// ── a course whose form was never saved: only a bare line counts ──
+check('legacy "No caddies" → not mapped (starts with no)', mapAmenityLine('No caddies') === null && mapAmenityLine('no driving range') === null && mapAmenityLine('Not a full restaurant') === null && mapAmenityLine('Without lockers') === null);
+check('legacy "Range closed for the season" → not mapped (says more than the thing)', mapAmenityLine('Range closed for the season') === null);
+check('legacy "Caddies by request on weekends", "Bar opens at noon", "Restaurant (members only)" → not mapped', ['Caddies by request on weekends', 'Bar opens at noon', 'Restaurant (members only)', 'Pro shop closed Mondays', 'Lessons from $80', 'Cart rentals', 'Rentals'].every(l => mapAmenityLine(l) === null));
+check('legacy bare lines still map: "Full restaurant", "Push cart rentals", "Practice green", "Beverage cart", "Short-game area", "Toptracer range"', mapAmenityLine('Full restaurant')?.restaurant === true && mapAmenityLine('Push cart rentals')?.pushCarts === true && mapAmenityLine('Practice green')?.puttingGreen === true && !mapAmenityLine('Practice green')?.range && mapAmenityLine('Beverage cart')?.beverageCart === true && mapAmenityLine('Short-game area')?.chipping === true && mapAmenityLine('Toptracer range')?.range === 'toptracer');
+const old1 = amenitiesFrom({ amenities: ['No caddies', 'Range closed for the season', 'Putting green', 'Locker rooms'] });
+check('a never-saved course: the sentences stay as written, the bare lines are answers', old1.caddies === false && old1.range === 'none' && old1.puttingGreen && old1.lockerRoom && old1.other === 'No caddies, Range closed for the season', old1);
+const long = ['Award-winning Donald Ross layout restored in 2019 with original green complexes', 'Dog-friendly patio overlooking the 18th green with fire pits in the fall', 'Simulator bays open all winter, book by phone'];
+const old2 = amenitiesFrom({ amenities: long });
+check('never cut on read: three long old lines come back whole (was cut at 120)', old2.other === long.join(', ') && old2.other.length > OTHER_MAX, old2.other.length);
+const longSaved = amenityPatch(old2);
+check('…a save keeps every word: stored in lines of at most 120, the same text when read back', (longSaved.amenities as string[]).every(l => l.length <= OTHER_MAX) && amenitiesFrom(longSaved as never).other === old2.other, longSaved.amenities);
+check('otherLines: empty → none; short → one line; long → split at commas only', otherLines('  ').length === 0 && JSON.stringify(otherLines(' Dog-friendly ')) === '["Dog-friendly"]' && otherLines(long.join(', ')).join(', ') === long.join(', '));
+check('a never-saved course with columns and no lines reads its columns', amenitiesFrom({ hasCaddies: true, hasDrivingRange: true, drivingRangeType: 'both' }).caddies && amenitiesFrom({ hasDrivingRange: true, drivingRangeType: 'both' }).range === 'both');
+
 // ── getting around, from Schedule ──
 check('no prices yet → nothing to say', gettingAround([]) === null);
 check('every price walkable, no cart fee → walking anytime, no carts', JSON.stringify(gettingAround([{ walkingAllowed: true, cartFeeCents: 0 }])) === '{"walking":"always","carts":false}');
@@ -50,7 +81,7 @@ const groups = amenityGroups({ hasDrivingRange: true, drivingRangeType: 'mat', r
 check('grouped, empty groups left out', groups.map(g => g.title).join('|') === 'Practice|Getting around|Food and drink|Clubhouse', groups);
 check('range with its surface (balls sold: no "balls included")', groups[0].items[0] === 'Driving range (mats)');
 check('getting around: walking and carts from Schedule, then push carts', groups[1].items.join('|') === 'No walking, carts only|Riding carts|Push carts', groups[1].items);
-check('balls included when the course has no bucket on sale', facilityLines({ hasDrivingRange: true, drivingRangeType: 'grass' })[0] === 'Driving range (grass tees, balls included)');
+check('never "balls included": not by default, and not from rangeBallsFree (it only follows the bucket list)', facilityLines({ hasDrivingRange: true, drivingRangeType: 'grass' })[0] === 'Driving range (grass tees)' && facilityLines({ hasDrivingRange: true, drivingRangeType: 'grass', rangeBallsFree: true })[0] === 'Driving range (grass tees)' && facilityLines({ hasDrivingRange: true })[0] === 'Driving range');
 check('"Anything else" shows last', amenityGroups({ amenities: ['Dog-friendly'] }).slice(-1)[0].items[0] === 'Dog-friendly');
 
 const n = normalizeDbCourse({ amenities: ['Simulator bay'], hasPuttingGreen: true, schedules: [{ walkingAllowed: true, cartFeeCents: 1800 }] }) as Record<string, unknown>;

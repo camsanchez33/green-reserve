@@ -69,7 +69,7 @@ export async function taxStatus(courseId: string): Promise<TaxStatus> {
 export async function setUpTax(courseId: string, states: string[]): Promise<{ ok: true; status: TaxStatus } | { ok: false; error: string }> {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, address: true, city: true, state: true, zipCode: true } });
   if (!course?.stripeAccountId) return { ok: false, error: 'Connect your Stripe account first (Money → Getting paid).' };
-  if (!course.address || !course.city || !course.state || !course.zipCode) return { ok: false, error: 'Your course address is incomplete — message us to fix it, then try again.' };
+  if (!course.address || !course.city || !course.state || !course.zipCode) return { ok: false, error: 'Your course address is incomplete. Add the street, city, state and ZIP in Settings → Your course, then try again.' };
   // Settings data (Cam 2026-11-17): the address's state is the DEFAULT the page preselects
   // (taxStatus().addressState) — never filled in here, so a malformed request can't register a state.
   const want = [...new Set(states.map(s => String(s).trim().toUpperCase()))].filter(s => (US_STATES as readonly string[]).includes(s));

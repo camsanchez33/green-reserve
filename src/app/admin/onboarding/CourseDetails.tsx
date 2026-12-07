@@ -10,7 +10,7 @@ import { INPUT } from '@/components/ui/field';
 import { useAdminSession } from '@/lib/admin-session-context';
 import { MANAGER_PLUS } from '@/lib/admin-roles';
 import { US_TIMEZONES } from '@/lib/course-time';
-import { US_STATES } from '@/lib/course-identity';
+import { US_STATES, TAX_ADDRESS_NOTICE, taxAddressKey } from '@/lib/course-identity';
 import x from './setup.module.css';
 import { Card, Row } from './SetupCourse';
 import { send } from './SetupDialogs';
@@ -29,6 +29,8 @@ export function CourseDetails({ courseId, onSaved }: { courseId: string; onSaved
   const [form, setForm] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // Sales tax on and a new state or ZIP: the route answers 409 with the sentence to confirm; Save then confirms it.
+  const [confirmTax, setConfirmTax] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -43,14 +45,17 @@ export function CourseDetails({ courseId, onSaved }: { courseId: string; onSaved
 
   const open = (f: Field) => {
     if (!d) return;
-    setErr(''); setEdit(f);
+    setErr(''); setConfirmTax(''); setEdit(f);
     setForm(f === 'address' ? { address: d.address, city: d.city, state: d.state.toUpperCase(), zipCode: d.zipCode } : { [f]: d[f] });
   };
   const save = async () => {
     setBusy(true); setErr('');
-    const r = await send('/api/admin/course-settings', 'PATCH', { courseId, ...form });
+    const key = taxAddressKey(form.state, form.zipCode);
+    const r = await send('/api/admin/course-settings', 'PATCH', { courseId, ...form, ...(confirmTax && confirmTax === key ? { confirmTaxAddress: key } : {}) });
     setBusy(false);
+    if (!r.ok && r.body.confirm === 'taxAddress') { setErr(''); setConfirmTax(key); return; }
     if (!r.ok) { setErr(String(r.body.error)); return; }
+    setConfirmTax('');
     setEdit(null); await load(); onSaved?.();
   };
 
@@ -62,12 +67,15 @@ export function CourseDetails({ courseId, onSaved }: { courseId: string; onSaved
   const input = (k: string, label: string, extra: Record<string, unknown> = {}) => (
     <label className={x.f}>{label}<input className={`${INPUT} w-full`} value={form[k] ?? ''} disabled={busy} onChange={e => setForm(v => ({ ...v, [k]: e.target.value }))} {...extra} /></label>
   );
+  // The confirm holds only for the very state and ZIP the route asked about.
+  const taxAsk = edit === 'address' && !!confirmTax && confirmTax === taxAddressKey(form.state, form.zipCode);
   const editor = (body: React.ReactNode) => (
     <div className={x.form} style={{ padding: '6px 0 0' }}>
       {body}
       {err && <p className={x.err} role="alert" style={{ margin: 0 }}>{err}</p>}
+      {taxAsk && <p className={x.note} role="alert" style={{ margin: 0 }}>{TAX_ADDRESS_NOTICE}</p>}
       <div className={x.acts}>
-        <button type="button" className={x.ghost} onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className={x.ghost} onClick={save} disabled={busy}>{busy ? 'Saving…' : taxAsk ? 'Confirm and save' : 'Save'}</button>
         <button type="button" className={x.lnk} onClick={() => setEdit(null)} disabled={busy}>Cancel</button>
       </div>
     </div>

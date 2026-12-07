@@ -8,6 +8,11 @@
 //  4. Admin (manager+, Courses area) edits the same fields (PATCH /api/admin/course-settings), time zone included,
 //     with the same checks; support can't; the admin audit log keeps the change.
 //  5. Course basics' page_done needs the full address, and the address the owner just saved completes it.
+//  6. Address and sales tax (Build's ruling 2026-12-07, awaiting Cam): a live or taxed course keeps a full address;
+//     with sales tax on, a new state or ZIP needs the owner's confirm for that very address (409 without it).
+//  7. Admin: a name sent back unchanged never moves the booking link; a course that is live now (active) keeps its
+//     link even without the first-live stamp.
+//  8. AMENITIES-2: adding a range bucket sets Course.rangeBallsFree in the same write (never a bucket at $0).
 // Run: npx tsx scripts/course-identity-db-test.ts
 import { NextRequest } from 'next/server';
 
@@ -36,6 +41,8 @@ import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { PATCH as opPATCH } from '../src/app/api/operator/settings/route';
 import { PATCH as adminPATCH } from '../src/app/api/admin/course-settings/route';
 import { POST as setupPOST } from '../src/app/api/operator/setup/route';
+import { POST as bucketPOST, PATCH as bucketPATCH } from '../src/app/api/operator/range-buckets/route';
+import { checkAddressChange, slugForRename, taxAddressKey, TAX_ADDRESS_NOTICE } from '../src/lib/course-identity';
 
 const TAG = 'courseident';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -54,6 +61,7 @@ async function clean() {
   await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.courseSetup.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -142,6 +150,62 @@ async function clean() {
   })());
   jar = { admin_session: await signAdminToken({ adminId: sup.id, email: sup.email, name: sup.name, role: 'support', mfa: true, sv: 0 } as never) };
   ok('admin support can’t edit (403)', (await adPatch({ courseId: course.id, name: 'Nope' })).status === 403);
+
+  // ---------- 7. the booking link: unchanged name, and a course that is live now ----------
+  jar = { admin_session: await signAdminToken({ adminId: mgr.id, email: mgr.email, name: mgr.name, role: 'manager', mfa: true, sv: 0 } as never) };
+  const slugOf = async (id: string) => (await prisma.course.findUniqueOrThrow({ where: { id } })).slug;
+  const same = await adPatch({ courseId: other.id, name: 'Taken', phone: '201-555-0150' });
+  ok('admin: the same name sent back with another change leaves the booking link alone (never live)', same.status === 200 && (await slugOf(other.id)) === 'oak-ridge', await slugOf(other.id));
+  const moved = await adPatch({ courseId: other.id, name: 'Birch Run' });
+  ok('admin: a real rename before first live moves it', moved.status === 200 && (await slugOf(other.id)) === 'birch-run', await slugOf(other.id));
+  await prisma.course.update({ where: { id: other.id }, data: { active: true, firstWentLiveAt: null, address: '9 Birch Rd', city: 'Mahwah', state: 'NJ', zipCode: '07430' } });
+  const liveNow = await adPatch({ courseId: other.id, name: 'Cedar Point' });
+  ok('admin: a course that is live now keeps its link on a rename, even with no first-live stamp', liveNow.status === 200 && (await slugOf(other.id)) === 'birch-run', await slugOf(other.id));
+  ok('slugForRename: active → null; never live and not active → the new slug', slugForRename({ slug: 'a', firstWentLiveAt: null, active: true }, 'B', false, 'abc123') === null && slugForRename({ slug: 'a', firstWentLiveAt: null, active: false }, 'B', false, 'abc123') === 'b' && slugForRename({ slug: 'a', firstWentLiveAt: new Date(), active: false }, 'B', false, 'abc123') === null);
+
+  // ---------- 6. address and sales tax ----------
+  const rowOf = (id: string) => prisma.course.findUniqueOrThrow({ where: { id } });
+  ok('admin: a course that is live now can’t have its street cleared (400)', await (async () => { const r = await adPatch({ courseId: other.id, address: '' }); return r.status === 400 && /full address/.test(r.body.error) && (await rowOf(other.id)).address === '9 Birch Rd'; })());
+  await prisma.course.update({ where: { id: other.id }, data: { active: false } });
+  ok('…a course that has never been live, with no sales tax, still can (setup asks again)', await (async () => { const r = await adPatch({ courseId: other.id, address: '' }); return r.status === 200 && (await rowOf(other.id)).address === ''; })());
+  await prisma.course.update({ where: { id: other.id }, data: { shopTaxOn: true } });
+  ok('…but not once sales tax is on: a change that leaves the address incomplete → 400', await (async () => { const r = await adPatch({ courseId: other.id, city: 'Ramsey' }); return r.status === 400 && /Sales tax/.test(r.body.error) && (await rowOf(other.id)).city === 'Mahwah'; })());
+  ok('…and other settings still save on a course whose older address is incomplete', (await adPatch({ courseId: other.id, phone: '201-555-0160', address: '', city: 'Mahwah' })).status === 200);
+
+  await prisma.course.update({ where: { id: course.id }, data: { state: 'NJ', zipCode: '07430', shopTaxOn: false } });
+  await asOwner();
+  const blank = await opPatch({ city: '' });
+  ok('owner: a course that has been live can’t blank its city (400, nothing saved)', blank.status === 400 && /full address/.test(blank.body.error) && (await rowOf(course.id)).city === 'Mahwah', blank.body);
+  ok('owner: with sales tax off, a new ZIP on a live course saves with no confirm', (await opPatch({ zipCode: '07431' })).status === 200 && (await rowOf(course.id)).zipCode === '07431');
+  await prisma.course.update({ where: { id: course.id }, data: { shopTaxOn: true } });
+  const noFlag = await opPatch({ zipCode: '07401' });
+  ok('sales tax on, new ZIP, no confirm → 409 with the sentence, nothing saved', noFlag.status === 409 && noFlag.body.error === 'Sales tax at your register will use the new address.' && noFlag.body.error === TAX_ADDRESS_NOTICE && noFlag.body.confirm === 'taxAddress' && (await rowOf(course.id)).zipCode === '07431', noFlag.body);
+  ok('…a confirm for a different address doesn’t pass (409)', (await opPatch({ zipCode: '07401', confirmTaxAddress: taxAddressKey('NJ', '07431') })).status === 409 && (await opPatch({ zipCode: '07401', confirmTaxAddress: true })).status === 409);
+  const yes = await opPatch({ zipCode: '07401', confirmTaxAddress: taxAddressKey('NJ', '07401') });
+  ok('…confirmed for that very address → saved, and recorded', yes.status === 200 && (await rowOf(course.id)).zipCode === '07401' && (await prisma.courseSettingChange.count({ where: { courseId: course.id, field: 'zipCode', after: '07401' } })) === 1, yes.body);
+  ok('sales tax on: a new state needs the confirm too', (await opPatch({ state: 'NY' })).status === 409 && (await rowOf(course.id)).state === 'NJ');
+  ok('sales tax on: a new street alone needs no confirm', (await opPatch({ address: '3 Fairway Dr' })).status === 200 && (await rowOf(course.id)).address === '3 Fairway Dr');
+  ok('sales tax on: the whole address sent back unchanged with another change saves', (await opPatch({ address: '3 Fairway Dr', city: 'Mahwah', state: 'NJ', zipCode: '07401', phone: '201-555-0170' })).status === 200);
+  ok('sales tax on: clearing the ZIP → 400', await (async () => { const r = await opPatch({ zipCode: '', confirmTaxAddress: taxAddressKey('NJ', '') }); return r.status === 400 && /Sales tax/.test(r.body.error) && (await rowOf(course.id)).zipCode === '07401'; })());
+  jar = { admin_session: await signAdminToken({ adminId: mgr.id, email: mgr.email, name: mgr.name, role: 'manager', mfa: true, sv: 0 } as never) };
+  const adNo = await adPatch({ courseId: course.id, state: 'NY', zipCode: '10001' });
+  ok('admin: the same rule (409 with the sentence, nothing saved)', adNo.status === 409 && adNo.body.error === TAX_ADDRESS_NOTICE && adNo.body.confirm === 'taxAddress' && (await rowOf(course.id)).state === 'NJ', adNo.body);
+  const adYes = await adPatch({ courseId: course.id, state: 'NY', zipCode: '10001', confirmTaxAddress: taxAddressKey('ny', '10001') });
+  ok('admin: confirmed → saved', adYes.status === 200 && (await rowOf(course.id)).state === 'NY' && (await rowOf(course.id)).zipCode === '10001', adYes.body);
+  const facts = { address: '1 A St', city: 'B', state: 'NJ', zipCode: '07430', active: false, firstWentLiveAt: null, shopTaxOn: false };
+  ok('checkAddressChange: no address field changed → never refused, whatever the course', checkAddressChange({ ...facts, address: '', active: true, shopTaxOn: true }, { name: 'X' }, undefined).ok);
+  ok('checkAddressChange: not live, no tax → anything goes', checkAddressChange(facts, { address: '', zipCode: '' }, undefined).ok);
+
+  // ---------- 8. a range bucket and the range-balls flag, one write ----------
+  await asOwner();
+  ok('before any bucket, the flag is its default (true)', (await rowOf(course.id)).rangeBallsFree === true);
+  const made = (await bucketPOST(req('http://localhost/api/operator/range-buckets', 'POST', { name: 'Small', balls: 30, priceCents: 500 })))!;
+  const bucket = (await made.json()).bucket as { id: string };
+  ok('adding the first bucket sets rangeBallsFree false in the same request', made.status === 200 && (await rowOf(course.id)).rangeBallsFree === false);
+  const stop = (await bucketPATCH(req('http://localhost/api/operator/range-buckets', 'PATCH', { id: bucket.id, active: false })))!;
+  ok('stopping the only bucket → none on sale → true', stop.status === 200 && (await rowOf(course.id)).rangeBallsFree === true);
+  const again = (await bucketPATCH(req('http://localhost/api/operator/range-buckets', 'PATCH', { id: bucket.id, active: true })))!;
+  ok('selling it again → false, in that request', again.status === 200 && (await rowOf(course.id)).rangeBallsFree === false);
 
   await clean();
   await prisma.$disconnect();

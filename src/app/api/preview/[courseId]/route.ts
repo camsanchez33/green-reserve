@@ -26,8 +26,8 @@ export async function GET(
       photos: { orderBy: { sortOrder: 'asc' } },
       teeSets: { orderBy: { sortOrder: 'asc' }, select: { name: true, yardage: true, rating: true, slope: true } },
       nines: { orderBy: { sortOrder: 'asc' }, select: { name: true, par: true } },
-      // CART-1: About's walking line sums these up.
-      schedules: { where: { active: true }, select: { walkingAllowed: true, walkingWeekend: true, tierName: true, startTime: true } },
+      // CART-1: About's walking line sums these up; the cart fees give Riding carts, like the live page (lib/public-course).
+      schedules: { where: { active: true }, select: { walkingAllowed: true, walkingWeekend: true, tierName: true, startTime: true, cartFeeCents: true, cartFeeWeekendCents: true } },
     },
   });
   if (!dbCourse) return NextResponse.json({ error: 'Not found' }, { status: 404 });

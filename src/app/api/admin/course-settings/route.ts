@@ -5,7 +5,7 @@ import { courseToWire, courseMoneyFromWire } from '@/lib/course-wire';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
 import { logSettingsChanged } from '@/lib/course-timeline';
 import { auditAdmin, changedFields } from '@/lib/admin-audit';
-import { checkNameAddress } from '@/lib/course-identity';
+import { checkNameAddress, checkAddressChange } from '@/lib/course-identity';
 import { renamedSlug } from '@/lib/course-identity-db';
 import { US_TIMEZONES } from '@/lib/course-time';
 import { windowHorizonDays, generateForLongerWindow, ADMIN_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
@@ -62,15 +62,19 @@ export async function PATCH(req: NextRequest) {
   for (const key of allowed) {
     if (key in rest) data[key] = rest[key];
   }
-  const identityNow = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true } });
+  const identityNow = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true, active: true, firstWentLiveAt: true, shopTaxOn: true } });
   if (!identityNow) return NextResponse.json({ error: 'Course not found.' }, { status: 404 });
   const identity = checkNameAddress(rest, identityNow);
   if (!identity.ok) return NextResponse.json({ error: identity.error }, { status: 400 });
+  // COURSE-IDENTITY, sales tax: the same rule as the owner's own edit (lib/course-identity checkAddressChange).
+  const addr = checkAddressChange(identityNow, identity.data, rest.confirmTaxAddress);
+  if (!addr.ok) return NextResponse.json({ error: addr.error, ...(addr.confirm ? { confirm: addr.confirm } : {}) }, { status: addr.status });
   Object.assign(data, identity.data);
   if ('timezone' in data && !US_TIMEZONES.some(z => z.id === data.timezone)) return NextResponse.json({ error: 'Pick a US time zone from the list.' }, { status: 400 });
   if ('phone' in data) data.phone = String(data.phone ?? '').trim().slice(0, 40);
-  // The booking link follows a new name only while the course has never gone live (lib/course-identity).
-  if (typeof data.name === 'string') {
+  // The booking link follows a new name only while the course has never gone live (lib/course-identity), and only
+  // when the name really changed: a form that sends the same name back never moves the link.
+  if (typeof data.name === 'string' && data.name !== identityNow.name) {
     const slug = await renamedSlug(prisma, courseId, data.name);
     if (slug) data.slug = slug;
   }

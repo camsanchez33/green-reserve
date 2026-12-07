@@ -55,10 +55,15 @@ export async function POST(req: NextRequest) {
   const courseId = g.session.courseId;
   const count = await prisma.shopItem.count({ where: { courseId, rangeBalls: { not: null }, parentId: null } });
   if (count >= MAX_LIST) return NextResponse.json({ error: `Up to ${MAX_LIST} buckets — hide one you no longer sell first.` }, { status: 400 });
-  const item = await prisma.shopItem.create({
-    data: { courseId, name: v.name, category: CATEGORY, priceCents: v.priceCents, rangeBalls: balls, sortOrder: count },
-    select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true },
-  });
+  // AMENITIES-2: a bucket on sale means the course sells its balls. The flag is set in the same write as the bucket,
+  // so checkout (checkout-options) can never list a bucket at $0 because a second request didn't arrive.
+  const [item] = await prisma.$transaction([
+    prisma.shopItem.create({
+      data: { courseId, name: v.name, category: CATEGORY, priceCents: v.priceCents, rangeBalls: balls, sortOrder: count },
+      select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true },
+    }),
+    prisma.course.update({ where: { id: courseId }, data: { rangeBallsFree: false } }),
+  ]);
   return NextResponse.json({ bucket: item });
 }
 
@@ -87,6 +92,14 @@ export async function PATCH(req: NextRequest) {
     data.active = body.active;
   }
   if (!Object.keys(data).length) return NextResponse.json({ error: 'Nothing to change.' }, { status: 400 });
-  const bucket = await prisma.shopItem.update({ where: { id }, data, select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true } });
+  // The same write keeps Course.rangeBallsFree in step with the list (a bucket on sale → false; none → true), so
+  // "Sell again" can't leave a bucket on sale at $0.
+  const courseId = g.session.courseId;
+  const bucket = await prisma.$transaction(async tx => {
+    const row = await tx.shopItem.update({ where: { id }, data, select: { id: true, name: true, rangeBalls: true, priceCents: true, active: true } });
+    const onSale = await tx.shopItem.count({ where: { courseId, rangeBalls: { not: null }, parentId: null, active: true } });
+    await tx.course.update({ where: { id: courseId }, data: { rangeBallsFree: onSale === 0 } });
+    return row;
+  });
   return NextResponse.json({ bucket });
 }

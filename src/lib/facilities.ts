@@ -7,9 +7,10 @@
 // Storage: the existing columns (hasDrivingRange + drivingRangeType, hasPuttingGreen, hasShortGameArea,
 // hasPushCartRental, hasProShop, hasClubRental, hasLessons, hasCaddies, hasLockerRoom, hasCartGirl) plus three
 // nullable columns for food (hasRestaurant, hasBar, hasSnackBar; null = read from the older single restaurantType).
-// The old free-form list (Course.amenities) is mapped on read: a line that clearly names something in the form
-// ("Driving range (grass tees)" → range: grass) counts as that answer, and what's left is the one "Anything else"
-// line. Nothing is rewritten until the owner saves the form (no backfill).
+// The old free-form list (Course.amenities) is mapped on read ONLY for a course whose form was never saved
+// (hasRestaurant null): a line that is the bare name of something in the form ("Driving range (grass tees)" → range:
+// grass) counts as that answer, and what's left is the "Anything else" line. Nothing is rewritten until the owner
+// saves the form (no backfill); after that the list is the owner's own line, word for word, never read as answers.
 // Walking and riding carts are not asked here: they come from the course's prices on Schedule (CART-1), and the
 // form and booking page show what Schedule says.
 
@@ -60,30 +61,60 @@ export const AMENITY_GROUPS: { title: string; items: { key: YesNoKey | 'range'; 
 const RANGE_KINDS: RangeKind[] = ['none', 'grass', 'mat', 'both', 'toptracer', 'yes'];
 export const isRangeKind = (v: unknown): v is RangeKind => typeof v === 'string' && (RANGE_KINDS as string[]).includes(v);
 
-/** What one old free-form line clearly says, or null when it says nothing the form asks. */
+/** The longest "Anything else" line the form takes, and the longest one stored line (the settings route's own cap). */
+export const OTHER_MAX = 120;
+
+// What an old free-form line may say and still count as an answer: the thing itself, in the words courses used.
+// Order matters ("snack bar" before "bar", "practice green" before "range").
+const LINE_WORDS: [RegExp, (o: Partial<Amenities>) => void][] = [
+  [/\b(putting|practice) greens?\b|\bputting\b/g, o => { o.puttingGreen = true; }],
+  [/\b(driving |practice )?range\b/g, o => { o.range = 'yes'; }],
+  [/\bchipping( greens?| areas?)?\b|\bshort[- ]game( areas?)?\b/g, o => { o.chipping = true; }],
+  [/\b(push|pull) ?carts?\b|\btrolleys?\b/g, o => { o.pushCarts = true; }],
+  [/\b(beverage|drink) carts?\b|\bcart girl\b/g, o => { o.beverageCart = true; }],
+  [/\bsnack bar\b|\bhalfway house\b|\bturn house\b|\bsnacks\b/g, o => { o.snackBar = true; }],
+  [/\brestaurant\b|\bgrill\b|\bdining( room)?\b/g, o => { o.restaurant = true; }],
+  [/\bbar\b|\bpub\b|\btavern\b|\blounge\b/g, o => { o.bar = true; }],
+  [/\bpro ?shop\b|\bgolf shop\b/g, o => { o.proShop = true; }],
+  [/\bclub rentals?\b|\brental clubs\b/g, o => { o.clubRental = true; }],
+  [/\b(golf )?lessons?\b|\b(golf )?instruction\b|\bteaching pro\b|\bgolf school\b/g, o => { o.lessons = true; }],
+  [/\bcadd(ies|ie|y)\b/g, o => { o.caddies = true; }],
+  [/\blocker ?rooms?\b|\blockers\b/g, o => { o.lockerRoom = true; }],
+];
+/** Words that add nothing to a bare line ("Caddy service", "Full restaurant", "Push cart rentals"). */
+const LINE_FILLER = /\b(and|with|the|a|an|on[- ]?site|available|services?|full|rentals?)\b/g;
+const RANGE_SURFACE = /\b(grass|mats?|tees?|toptracer|bays?)\b/g;
+
+/**
+ * What one old free-form line says, or null. Only a line that is the bare phrase counts ("Driving range (grass
+ * tees)", "Bar & Grill", "Caddy service"): a line that starts with "no", or says anything more than the thing itself
+ * ("Range closed for the season", "Caddies by request on weekends"), is the course's own sentence and is left as
+ * written. Used only for a course whose Amenities form has never been saved (amenitiesFrom).
+ */
 export function mapAmenityLine(line: string): Partial<Amenities> | null {
-  const l = line.toLowerCase();
+  const l = line.toLowerCase().trim();
+  if (/^(no|not|none|without)\b/.test(l)) return null;
   const out: Partial<Amenities> = {};
-  if (/driving range|practice range|\brange\b/.test(l)) {
-    const grass = /grass/.test(l), mat = /\bmats?\b/.test(l);
-    out.range = grass && mat ? 'both' : grass ? 'grass' : mat ? 'mat' : /toptracer/.test(l) ? 'toptracer' : 'yes';
+  let rest = l;
+  for (const [re, set] of LINE_WORDS) {
+    const cut = rest.replace(re, ' ');
+    if (cut !== rest) { set(out); rest = cut; }
   }
-  if (/putting|practice green/.test(l)) out.puttingGreen = true;
-  if (/chipping|short[- ]game/.test(l)) out.chipping = true;
-  if (/push ?carts?|pull ?carts?|trolley/.test(l)) out.pushCarts = true;
-  if (/restaurant|grill|dining/.test(l)) out.restaurant = true;
-  if (/snack|halfway|turn house/.test(l)) out.snackBar = true;
-  else if (/\bbar\b|\bpub\b|tavern|lounge/.test(l)) out.bar = true;
-  if (/beverage cart|cart girl|drink cart/.test(l)) out.beverageCart = true;
-  if (/pro ?shop|golf shop/.test(l)) out.proShop = true;
-  if (/club rental|rental clubs|\brentals?\b/.test(l)) out.clubRental = true;
-  if (/lesson|instruction|teaching pro|golf school/.test(l)) out.lessons = true;
-  if (/cadd(ie|y)/.test(l)) out.caddies = true;
-  if (/locker/.test(l)) out.lockerRoom = true;
+  if (out.range) {
+    const grass = /\bgrass\b/.test(rest), mat = /\bmats?\b/.test(rest);
+    out.range = grass && mat ? 'both' : grass ? 'grass' : mat ? 'mat' : /\btoptracer\b/.test(rest) ? 'toptracer' : 'yes';
+    rest = rest.replace(RANGE_SURFACE, ' ');
+  }
+  if (rest.replace(LINE_FILLER, ' ').replace(/[^a-z0-9]+/g, '')) return null;
   return Object.keys(out).length ? out : null;
 }
 
-/** The structured answers a course has: its columns, plus whatever its old free-form lines clearly say. */
+/**
+ * The structured answers a course has. Once the form has been saved (hasRestaurant is no longer null; every save
+ * writes it), the columns are the answers and the amenities list is the owner's own "Anything else" text, word for
+ * word: "No caddies, range closed for the season" never switches anything on. Only a course whose form was never
+ * saved has its old free-form lines read as answers (mapAmenityLine), the rest left as the line. Never cut on read.
+ */
 export function amenitiesFrom(f: FacilityFields): Amenities {
   const food = f.restaurantType ?? 'none';
   const range: RangeKind = !f.hasDrivingRange ? 'none' : isRangeKind(f.drivingRangeType) && f.drivingRangeType !== 'none' ? f.drivingRangeType : 'yes';
@@ -96,23 +127,40 @@ export function amenitiesFrom(f: FacilityFields): Amenities {
     lockerRoom: !!f.hasLockerRoom,
     other: '',
   };
+  const lines = (f.amenities ?? []).map(raw => String(raw).trim()).filter(Boolean);
+  const neverSaved = f.hasRestaurant == null;
   const rest: string[] = [];
-  for (const raw of f.amenities ?? []) {
-    const line = String(raw).trim();
-    if (!line) continue;
-    const m = mapAmenityLine(line);
+  for (const line of lines) {
+    const m = neverSaved ? mapAmenityLine(line) : null;
     if (!m) { rest.push(line); continue; }
     for (const [k, v] of Object.entries(m) as [keyof Amenities, unknown][]) {
       if (k === 'range') { if (a.range === 'none' || (a.range === 'yes' && v !== 'yes')) a.range = v as RangeKind; }
       else if (v === true) (a as Record<string, unknown>)[k] = true;
     }
   }
-  a.other = rest.join(', ').slice(0, 120);
+  a.other = rest.join(', ');
   return a;
 }
 
+/** The "Anything else" text as stored lines. Up to OTHER_MAX it is one line; an older course's longer text (several
+ *  old lines read together) is split back at its commas so no stored line passes the cap and nothing is lost: the
+ *  lines joined with ", " are the text again. */
+export function otherLines(other: string): string[] {
+  const text = other.trim();
+  if (!text) return [];
+  if (text.length <= OTHER_MAX) return [text];
+  const out: string[] = [];
+  for (const piece of text.split(', ')) {
+    const last = out[out.length - 1];
+    if (last !== undefined && `${last}, ${piece}`.length <= OTHER_MAX) out[out.length - 1] = `${last}, ${piece}`;
+    else out.push(piece);
+  }
+  return out;
+}
+
 /** The columns one saved form writes (the settings route's own fields). restaurantType is kept in step for older
- *  readers (the admin course page): the fullest food the course has. The free-form list becomes the one line. */
+ *  readers (the admin course page): the fullest food the course has. The free-form list becomes the "Anything else"
+ *  text (otherLines). */
 export function amenityPatch(a: Amenities): Record<string, unknown> {
   return {
     hasDrivingRange: a.range !== 'none', drivingRangeType: a.range === 'none' || a.range === 'yes' ? '' : a.range,
@@ -121,7 +169,7 @@ export function amenityPatch(a: Amenities): Record<string, unknown> {
     restaurantType: a.restaurant ? 'full' : a.bar ? 'bar' : a.snackBar ? 'snack_bar' : a.beverageCart ? 'beverage_cart' : 'none',
     hasProShop: a.proShop, hasClubRental: a.clubRental, hasLessons: a.lessons, hasCaddies: a.caddies,
     hasLockerRoom: a.lockerRoom,
-    amenities: a.other.trim() ? [a.other.trim().slice(0, 120)] : [],
+    amenities: otherLines(a.other),
   };
 }
 
@@ -146,7 +194,9 @@ export function amenityGroups(f: FacilityFields, around: GettingAround = null): 
     const items: string[] = [];
     for (const it of g.items) {
       if (it.key === 'range') {
-        if (a.range !== 'none') { const d = [RANGE_TYPES[a.range], f.rangeBallsFree !== false && 'balls included'].filter(Boolean).join(', '); items.push(d ? `Driving range (${d})` : 'Driving range'); }
+        // Never "balls included": rangeBallsFree only follows the bucket list (true by default), so it is not the
+        // owner saying balls are free.
+        if (a.range !== 'none') { const d = RANGE_TYPES[a.range]; items.push(d ? `Driving range (${d})` : 'Driving range'); }
         continue;
       }
       if (g.title === 'Getting around' && it.key === 'pushCarts' && around) {

@@ -490,7 +490,8 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
           })}
         </fieldset>
       )}
-      {course.has_driving_range && course.range_balls_free && <p className={g.cartrow}>Range balls are included, free of charge.</p>}
+      {/* No "Range balls are included" line: rangeBallsFree is true by default and only follows the bucket list
+          (AMENITIES-2), so it is not the course saying balls are free. */}
 
       <div className={g.card} aria-label="Price">
         <div className={g.li}><span>Green fees · {plWord}</span><span>${greenTotal.toFixed(2)}</span></div>

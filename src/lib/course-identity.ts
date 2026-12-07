@@ -28,8 +28,8 @@ const ZIP = /^\d{5}(-\d{4})?$/;
 
 /**
  * Checks the name and address fields present in a patch, trimmed. Name can't be blank; a state is a two-letter
- * code; a ZIP is 12345 or 12345-6789. Street and city may be cleared (the setup's Course basics page then asks for
- * them again). Fields not in the patch, or sent unchanged from `current`, are left alone. Returns the cleaned values or the refusal in plain words.
+ * code; a ZIP is 12345 or 12345-6789. Street and city may be cleared here (the setup's Course basics page then asks for
+ * them again); checkAddressChange refuses that once the course is live or has sales tax on. Fields not in the patch, or sent unchanged from `current`, are left alone. Returns the cleaned values or the refusal in plain words.
  */
 export function checkNameAddress(patch: Record<string, unknown>, current?: Partial<Record<NameAddressField, string | null>> | null): { ok: true; data: Partial<Record<NameAddressField, string>> } | { ok: false; error: string } {
   const data: Partial<Record<NameAddressField, string>> = {};
@@ -63,13 +63,45 @@ export function identityChanges(before: Record<string, unknown>, after: Record<s
 
 /**
  * The slug a renamed course should have, or null to keep the one it has. Only before the course has ever gone live
- * (firstWentLiveAt null), and only when the name's slug differs. `taken` says whether another course holds a slug;
+ * (firstWentLiveAt null) and while it is not live now (`active`; a course switched on without the stamp has links
+ * out too), and only when the name's slug differs. `taken` says whether another course holds a slug;
  * a taken one gets the same 6-hex suffix new courses get (uniqueCourseSlug), passed in as `suffix`.
  */
-export function slugForRename(c: { slug: string; firstWentLiveAt: Date | null }, newName: string, taken: boolean, suffix: string): string | null {
-  if (c.firstWentLiveAt) return null;
+export function slugForRename(c: { slug: string; firstWentLiveAt: Date | null; active: boolean }, newName: string, taken: boolean, suffix: string): string | null {
+  if (c.firstWentLiveAt || c.active) return null;
   const base = slugFromName(newName);
   if (!base || base === c.slug || (c.slug.startsWith(`${base}-`) && /^[0-9a-f]{6}$/.test(c.slug.slice(base.length + 1)))) return null;
   return taken ? `${base}-${suffix}` : base;
 }
 
+
+/** The sentence the owner confirms when sales tax is on and the address's state or ZIP changes. */
+export const TAX_ADDRESS_NOTICE = 'Sales tax at your register will use the new address.';
+/** What the client sends back as `confirmTaxAddress` to confirm: the very state and ZIP being saved, so a confirm
+ *  for one address never passes a different one. */
+export const taxAddressKey = (state: unknown, zipCode: unknown) => `${String(state ?? '').trim().toUpperCase()} ${String(zipCode ?? '').trim()}`;
+
+export type AddressFacts = { address: string | null; city: string | null; state: string | null; zipCode: string | null; active: boolean; firstWentLiveAt: Date | null; shopTaxOn: boolean };
+
+/**
+ * COURSE-IDENTITY, sales tax (Build's ruling 2026-12-07, awaiting Cam): the course's address is the place of sale for
+ * register sales tax, read live at every sale (lib/sales-tax quoteShopTax), and a live course's address is on its
+ * booking page. So an address change (`changes`: checkNameAddress's cleaned, actually-changed fields) is refused when
+ * - it would leave street, city, state or ZIP blank on a course that is live, has ever been live, or has sales tax on
+ *   (400); or
+ * - sales tax is on, the state or ZIP changes, and the client hasn't confirmed this very address
+ *   (`confirm` !== taxAddressKey of the new state and ZIP): 409 with TAX_ADDRESS_NOTICE and `confirm: 'taxAddress'`.
+ * A patch that changes no address field is never refused (an older incomplete address can't block other saves).
+ */
+export function checkAddressChange(cur: AddressFacts, changes: Partial<Record<NameAddressField, string>>, confirm: unknown): { ok: true } | { ok: false; status: 400 | 409; error: string; confirm?: 'taxAddress' } {
+  const keys = (['address', 'city', 'state', 'zipCode'] as const).filter(k => k in changes);
+  if (!keys.length) return { ok: true };
+  const next = { address: cur.address ?? '', city: cur.city ?? '', state: cur.state ?? '', zipCode: cur.zipCode ?? '', ...Object.fromEntries(keys.map(k => [k, changes[k] ?? ''])) };
+  const whole = !!(next.address.trim() && next.city.trim() && next.state.trim() && next.zipCode.trim());
+  if (!whole && cur.shopTaxOn) return { ok: false, status: 400, error: 'Sales tax at your register uses this address, so it needs the street, city, state and ZIP.' };
+  if (!whole && (cur.active || cur.firstWentLiveAt)) return { ok: false, status: 400, error: 'A live course needs its full address: street, city, state and ZIP.' };
+  if (cur.shopTaxOn && (keys.includes('state') || keys.includes('zipCode')) && confirm !== taxAddressKey(next.state, next.zipCode)) {
+    return { ok: false, status: 409, error: TAX_ADDRESS_NOTICE, confirm: 'taxAddress' };
+  }
+  return { ok: true };
+}

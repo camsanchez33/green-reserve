@@ -8,8 +8,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { downscaleImage } from '@/lib/image-resize';
 import { US_TIMEZONES } from '@/lib/course-time';
-import { amenityGroups, amenitiesFrom, amenityPatch, AMENITY_GROUPS, RANGE_CHOICES, WALKING_WORDS, type Amenities, type FacilityFields, type GettingAround, type RangeKind, type YesNoKey } from '@/lib/facilities';
-import { US_STATES } from '@/lib/course-identity';
+import { amenityGroups, amenitiesFrom, amenityPatch, AMENITY_GROUPS, OTHER_MAX, RANGE_CHOICES, WALKING_WORDS, type Amenities, type FacilityFields, type GettingAround, type RangeKind, type YesNoKey } from '@/lib/facilities';
+import { US_STATES, TAX_ADDRESS_NOTICE, taxAddressKey } from '@/lib/course-identity';
 import { askBirdie, useBirdieReady } from '@/lib/birdie/ask';
 import { toast } from '@/components/dashboard/Toast';
 import { ImageUpload } from '@/components/dashboard/ImageUpload';
@@ -39,8 +39,20 @@ function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   const [a, setA] = useState({ address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode) });
   const set = (k: keyof typeof a) => (e: { target: { value: string } }) => setA(x => ({ ...x, [k]: e.target.value }));
   const whole = !!(a.address.trim() && a.city.trim() && a.state && a.zipCode.trim());
+  // Sales tax on: the register taxes each sale at this address, so a new state or ZIP is confirmed by the owner
+  // first (the settings route refuses it without the confirm, 409).
+  // `asked`: the route asked for the confirm although this page's copy didn't show sales tax on (an older copy).
+  const [asked, setAsked] = useState(false);
+  const taxMoves = (f.shopTaxOn === true || asked) && (a.state !== s(f.state).toUpperCase() || a.zipCode.trim() !== s(f.zipCode).trim());
+  const [agreed, setAgreed] = useState(false);
+  async function save() {
+    const e = await ctx.save(taxMoves && agreed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a);
+    if (e === TAX_ADDRESS_NOTICE && !asked) { setAsked(true); setAgreed(false); return 'Confirm the new address for sales tax, then save.'; }
+    return e;
+  }
   return (
-    <EditPopup title="Address" hint="Used for directions and to find courses near a golfer." onClose={onClose} canSave={whole} onSave={() => ctx.save(a)}>
+    <EditPopup title="Address" hint="Used for directions and to find courses near a golfer." onClose={onClose} canSave={whole && (!taxMoves || agreed)}
+      onSave={save}>
       <Field label="Street address"><input value={a.address} onChange={set('address')} autoComplete="street-address" maxLength={200} className={FIELD} autoFocus /></Field>
       <Field label="City"><input value={a.city} onChange={set('city')} autoComplete="address-level2" maxLength={100} className={FIELD} /></Field>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
@@ -52,6 +64,12 @@ function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
         </Field>
         <Field label="ZIP code"><input value={a.zipCode} onChange={set('zipCode')} inputMode="numeric" autoComplete="postal-code" maxLength={10} className={FIELD} /></Field>
       </div>
+      {taxMoves && (
+        <label className="flex items-start gap-2.5 text-[13px] text-ink">
+          <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-[3px]" />
+          <span>{TAX_ADDRESS_NOTICE}</span>
+        </label>
+      )}
     </EditPopup>
   );
 }
@@ -164,6 +182,8 @@ function SelectPopup({ ctx, field, title, hint, options, onClose }: { ctx: Ctx; 
  *  list (the same fact the old "Do you sell range balls?" Yes/No set). */
 function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   const [a, setA] = useState<Amenities>(() => amenitiesFrom(ctx.form as FacilityFields));
+  // An older course's lines read together can be longer than a new line may be: it keeps every word it had.
+  const [otherMax] = useState(() => Math.max(OTHER_MAX, a.other.length));
   const [buckets, setBuckets] = useState<RangeBucket[] | null>(null);
   const firstList = useRef(true);
   const around = (ctx.form.gettingAround as GettingAround) ?? null;
@@ -210,7 +230,7 @@ function AmenitiesPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
           </fieldset>
         ))}
         <Field label="Anything else (optional)">
-          <input value={a.other} onChange={e => set('other', e.target.value)} maxLength={120} className={FIELD} />
+          <input value={a.other} onChange={e => set('other', e.target.value)} maxLength={otherMax} className={FIELD} />
         </Field>
       </div>
     </EditPopup>

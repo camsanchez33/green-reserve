@@ -6,7 +6,7 @@ import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { validateSettingsPatch } from '@/lib/settings-validation';
 import { windowHorizonDays, generateForLongerWindow, OPERATOR_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
 import { gettingAround } from '@/lib/facilities';
-import { checkNameAddress, identityChanges, NAME_ADDRESS_FIELDS } from '@/lib/course-identity';
+import { checkNameAddress, checkAddressChange, identityChanges, NAME_ADDRESS_FIELDS } from '@/lib/course-identity';
 import { renamedSlug } from '@/lib/course-identity-db';
 
 // Never cache — the dashboard's live/draft status must reflect the DB the
@@ -63,7 +63,7 @@ export async function PATCH(req: NextRequest) {
   if (session.isStaff && ('timezone' in body || 'type' in body)) {
     return NextResponse.json({ error: 'The time zone and the course type can only be changed from the course owner’s login.' }, { status: 403 });
   }
-  const identityNow = NAME_ADDRESS_FIELDS.some(k => k in body) ? await prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true } }) : null;
+  const identityNow = NAME_ADDRESS_FIELDS.some(k => k in body) ? await prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true, active: true, firstWentLiveAt: true, shopTaxOn: true } }) : null;
   const identity = checkNameAddress(body, identityNow);
   // COURSE-IDENTITY (Cam 2026-12-07): the owner changes the name and address directly; a staff login can't (a value
   // sent back unchanged is not a change).
@@ -71,6 +71,12 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'The course’s name and address can only be changed from the course owner’s login.' }, { status: 403 });
   }
   if (!identity.ok) return NextResponse.json({ error: identity.error }, { status: 400 });
+  // COURSE-IDENTITY, sales tax: the address is the place of sale for register tax (lib/sales-tax), read at each sale.
+  // A live or taxed course keeps a full address, and a new state or ZIP with tax on needs the owner's confirm (409).
+  if (identityNow) {
+    const addr = checkAddressChange(identityNow, identity.data, body.confirmTaxAddress);
+    if (!addr.ok) return NextResponse.json({ error: addr.error, ...(addr.confirm ? { confirm: addr.confirm } : {}) }, { status: addr.status });
+  }
   // Whitelist what can be updated
   const allowed = [
     // COURSE-IDENTITY (Cam 2026-12-07, replacing SD-8's ask-GreenReserve rule): name/address/city/state/zipCode
