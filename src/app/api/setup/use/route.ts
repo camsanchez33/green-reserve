@@ -4,6 +4,8 @@ import { setupV2Switch } from '@/lib/onboarding-switch';
 import { useSetupLink as spendSetupLink, setDashboardSessionCookie } from '@/lib/setup-link';
 import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
 import { SETUP_CODE_COOKIE, SETUP_CODE_COOKIE_PATH } from '@/lib/setup-link-code';
+import { verifyToken } from '@/lib/auth';
+import { noteSignInDevice } from '@/lib/operator-device';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 3: the setup link's second
 // door. The /setup page (PR 4) posts the token and the chosen password. No session. 404 while SETUP_V2_ON is off.
@@ -38,5 +40,12 @@ export async function POST(req: NextRequest) {
     res.cookies.set(ACTIVE_COURSE_COOKIE, r.courseId, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   }
   res.cookies.set(SETUP_CODE_COOKIE, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 0, path: SETUP_CODE_COOKIE_PATH });
+  // DEVICE-NAMES: a link that signed them in starts or keeps this browser's device, under the link's course. The login
+  // is read back from the session just minted. Never throws, never blocks.
+  if (signedIn && r.session) {
+    const p = await verifyToken(r.session);
+    if (p?.type === 'staff' && typeof p.staffId === 'string') await noteSignInDevice(req, res, { staffId: p.staffId, courseId: r.courseId });
+    else if (p?.type === 'operator' && typeof p.operatorId === 'string') await noteSignInDevice(req, res, { operatorId: p.operatorId, courseId: r.courseId });
+  }
   return res;
 }

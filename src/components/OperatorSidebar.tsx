@@ -21,6 +21,7 @@ import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-read
 import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
 import { Scrim } from '@/components/ui/Scrim';
+import { DeviceNameStep } from '@/components/dashboard/DeviceNameStep';
 
 export type OperatorNavKey =
   | 'home' | 'teesheet' | 'analytics' | 'money' | 'events'
@@ -128,6 +129,33 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
       .then(({ data: d }) => { if (live && d?.courses) setMyCourses(d.courses); });
     return () => { live = false; };
   }, [courseTick]);
+
+  // DEVICE-NAMES (Cam 2026-12-07): this computer's or tablet's name, after the course name in the ribbon, and the
+  // one-time "Name this device" step on its first sign-in. Read once per page load (switching course reloads the page,
+  // and a device is one course's). A failed read shows nothing and asks nothing: the name never blocks the dashboard.
+  const [device, setDevice] = useState<{ name: string; needsName: boolean; suggestion: string; counter: boolean } | null>(null);
+  const [renamingDevice, setRenamingDevice] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/operator/devices/current', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!live || !d || typeof d.name !== 'string') return;
+        setDevice({ name: d.name, needsName: d.needsName === true, suggestion: typeof d.suggestion === 'string' ? d.suggestion : '', counter: d.counter === true });
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const deviceDone = (n: string) => { setRenamingDevice(false); setDevice(d => (d ? { ...d, name: n || d.name, needsName: false } : d)); };
+  // A counter tablet's name is its counter's (set where it was paired), so it is not renamed from here.
+  // The slot is span.op-band-device (the ribbon's device slot; globals.css may style it), small and muted on the dark ribbon.
+  const deviceLabel = device?.name ? (
+    <span className="op-band-device min-w-0 text-[12px] font-normal text-white/60">
+      {device.counter ? device.name : (
+        <button type="button" onClick={() => setRenamingDevice(true)} title="Rename this device" className="max-w-full truncate hover:text-white/85">{device.name}</button>
+      )}
+    </span>
+  ) : null;
 
   async function switchCourse(courseId: string) {
     if (switchingCourse || courseId === identity.id) return;
@@ -260,6 +288,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     <CaddieWidget />
     <AgreementNotice />
     <Toaster />
+    {device?.needsName && <DeviceNameStep suggestion={device.suggestion} onDone={deviceDone} />}
+    {renamingDevice && device?.name && <DeviceNameStep suggestion={device.suggestion} current={device.name} onDone={deviceDone} />}
     {/* UI-STYLE (Cam 2026-11-26): no search in the sidebar. On a computer the golfer search sits in a header band at the top
         of EVERY dashboard page, in the sidebar's own colour (globals.css .op-band). It is in the page's flow above <main>, so
         it stays put while the page scrolls. On a phone the search stays in the More menu. */}
@@ -272,6 +302,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           <span aria-hidden="true" className="w-6 h-6 rounded-md shrink-0 flex items-center justify-center text-white text-[10px] font-bold" style={{ backgroundColor: brandColor }}>{initials(name)}</span>
         )}
         <span>{name || 'Your course'}</span>
+        {deviceLabel}
       </div>
       <span className="op-band-device" />
       <div className="w-[min(420px,100%)]"><OperatorSearch /></div>
@@ -283,6 +314,9 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
       <div className="flex-1 min-w-0">
         <div className="font-serif text-[14px] text-ink leading-snug truncate">{name || 'GreenReserve'}</div>
         {name && <div className="text-[11.5px] text-ink-muted truncate">{meta}</div>}
+        {device?.name && !device.counter && (
+          <button type="button" onClick={() => setRenamingDevice(true)} className="block max-w-full truncate text-[11.5px] text-ink-muted">{device.name}</button>
+        )}
         <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted mt-1 whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></div>
       </div>
       {myCourses.length > 1 && (

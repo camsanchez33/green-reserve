@@ -7,6 +7,7 @@ import { securityEvent } from '@/lib/security-events';
 import { readStoredCode } from '@/lib/two-factor';
 import { claimSecondFactorAttempt, spendSecondFactorIfOut, useSecondFactorCode } from '@/lib/login-guard';
 import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
+import { noteSignInDevice } from '@/lib/operator-device';
 import { ownerSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
 
 export async function POST(req: NextRequest) {
@@ -80,5 +81,7 @@ export async function POST(req: NextRequest) {
   const res = NextResponse.json({ success: true, redirect });
   res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   res.cookies.set('gr_2fa_pending', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 0, path: '/' });
+  // DEVICE-NAMES: keep or start this browser's device (its name shows in the ribbon). Never throws, never blocks.
+  await noteSignInDevice(req, res, { operatorId: operator.id });
   return res;
 }
