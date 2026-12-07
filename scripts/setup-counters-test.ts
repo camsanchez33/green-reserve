@@ -57,7 +57,7 @@ check('"Your own phone has the app" is a phone the owner marked installed, nothi
   && ownerPhoneInstalled([dev({ type: 'phone', installedAt: '2026-12-07T15:00:00.000Z', installedByOwner: true })]));
 check('the change log line', devicesLine(list) === 'Front desk (computer) · Cart barn (tablet, installed)');
 const steps = JSON.stringify(INSTALL_STEPS);
-check('install steps are today\'s browser install for each kind, with no installer link', ['computer', 'tablet', 'phone'].every(k => INSTALL_STEPS[k as 'phone'].steps.length >= 2) && steps.includes('greenreserve.app/dashboard') && steps.includes('Add to Home Screen') && steps.includes('Add to Dock') && steps.includes('Install app')
+check('browser install steps for each kind stay link-free (the Windows download lives in WindowsDownload.tsx)', ['computer', 'tablet', 'phone'].every(k => INSTALL_STEPS[k as 'phone'].steps.length >= 2) && steps.includes('greenreserve.app/dashboard') && steps.includes('Add to Home Screen') && steps.includes('Add to Dock') && steps.includes('Install app')
   && !/\.exe|\.dmg|download|github/i.test(steps));
 
 // ── The one step list: answered steps are Done; unanswered ones still never block or become the next step ──

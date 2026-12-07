@@ -157,7 +157,8 @@ export const ownerPhoneInstalled = (list: readonly SetupDevice[]) => list.some(d
 export const devicesLine = (list: readonly SetupDevice[]) => list.map(d => `${d.name} (${DEVICE_TYPE_LABEL[d.type].toLowerCase()}${d.installedAt ? ', installed' : ''})`).join(' · ');
 
 /** The install steps that exist today (PWA-INSTALL): the browser's own install, per kind of device. No download
- *  link: the Windows desktop app is not offered to courses until its installer is signed (docs/DESKTOP.md). */
+ *  link: the Windows download is offered separately (components/dashboard/setup/WindowsDownload.tsx, Cam 2026-12-07,
+ *  unsigned for now, so the page explains the SmartScreen warning). */
 export const INSTALL_STEPS: Record<DeviceType, { title: string; steps: string[] }> = {
   computer: {
     title: 'On a computer',
@@ -210,6 +211,6 @@ export const SAY = {
   roleFirst: 'Everyone you add gets a role. You’ll see what it can do before it’s added.',
   deviceName: 'Give the device a name, like Front desk.',
   devicesNote: 'List each computer, tablet and phone you’ll use GreenReserve on. Install the app on each, then press Done on this device.',
-  appNote: 'The app is GreenReserve installed from your browser. It opens in its own window and stays signed in.',
+  appNote: 'The GreenReserve app opens in its own window and stays signed in. On Windows, download it; on a Mac, tablet or phone, install it from your browser.',
   followSteps: 'Follow the steps for this kind of device.',
 } as const;
