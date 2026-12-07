@@ -231,7 +231,6 @@ function DashboardPageInner() {
   const [isPhone, setIsPhone] = useState(false);
   useEffect(() => { const m = window.matchMedia('(max-width: 767px)'); const on = () => setIsPhone(m.matches); on(); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, []);
   const sheetView: SheetView = isPhone ? 'list' : savedView;
-  const refreshBtn = useRef<HTMLButtonElement | null>(null);
   const [barMenuOpen, setBarMenuOpen] = useState(false);
   const [lateOpen, setLateOpen] = useState(false);
   // UI-STYLE (Cam 2026-11-26): on a phone the sheet opens in its List view unless this browser picked a view before.
@@ -1674,10 +1673,6 @@ function DashboardPageInner() {
                         disabled={sheetView === 'calendar'} placeholder={sheetView === 'calendar' ? 'Pick a day to search' : FIND_LABEL}
                         className="ui-search w-32 sm:w-56 disabled:opacity-70 disabled:cursor-not-allowed bg-paper op-well rounded-md pl-8 pr-2.5 py-1.5 text-[13px] text-ink placeholder-ink-faint border border-transparent focus:bg-white focus:border-pine/40 focus:ring-2 focus:ring-pine/10 outline-none transition-colors"/>
                     </div>
-                    <button onClick={() => loadTimes(selectedDate)} ref={refreshBtn} aria-label="Refresh the sheet" title="Refresh the sheet"
-                      className="max-md:hidden w-8 h-8 rounded-md inline-flex items-center justify-center text-[16px] leading-none text-ink-muted hover:text-ink hover:bg-paper transition-colors">
-                      <span aria-hidden="true">↻</span>
-                    </button>
                     {/* Cam 2026-11-09 ("this should just be like a little message bubble"): the day's two actions are icon
                         buttons in the sheet's bar — a cloud for weather delay or cancel, a speech bubble for messaging the
                         day's golfers. Each keeps its old permission. */}
@@ -1806,7 +1801,7 @@ function DashboardPageInner() {
             )}
             <a href={`/dashboard/starter?date=${selectedDate}`} target="_blank" rel="noreferrer" onClick={() => setBarMenuOpen(false)}
               className="w-full min-h-[44px] px-2 flex items-center text-[14px] text-ink rounded-md hover:bg-paper">{STARTER_LABEL}</a>
-            <button type="button" onClick={() => { setBarMenuOpen(false); refreshBtn.current?.click(); }}
+            <button type="button" onClick={() => { setBarMenuOpen(false); loadTimes(selectedDate); }}
               className="w-full min-h-[44px] px-2 flex items-center text-left text-[14px] text-ink rounded-md hover:bg-paper">Refresh the sheet</button>
             {access.can('sheet.message_golfers') && (
               <button type="button" onClick={() => { setBarMenuOpen(false); setMessageOpen(true); }}

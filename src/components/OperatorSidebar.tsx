@@ -260,6 +260,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         )}
         <span>{name || 'Your course'}</span>
       </div>
+      <span className="op-band-device" />
       <div className="w-[min(420px,100%)]"><OperatorSearch /></div>
     </div>
 
