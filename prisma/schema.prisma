@@ -1801,6 +1801,10 @@ model AgreementAcceptance {
   userAgent         String   @default("")
   /// URL of the stored PDF (Vercel Blob); set after render, may lag by seconds
   pdfUrl            String?
+  /// Set when the hourly retry stores a PDF the signed email had called "still being prepared": a follow-up with the
+  /// PDF is owed. `pdfFollowupSentAt` is stamped (claimed) before it is sent, so it goes once. Null on both = none owed.
+  pdfFollowupDueAt  DateTime?
+  pdfFollowupSentAt DateTime?
   /// migrated from the old timeline line — no signer, no hash
   legacy            Boolean  @default(false)
   acceptedAt        DateTime @default(now())

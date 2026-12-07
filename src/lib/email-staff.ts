@@ -221,6 +221,15 @@ export function signedAgreementsEmail(d: SignedAgreementsData): BuiltEmail {
   });
 }
 
+export function signedAgreementPdfEmail(d: { title: string; version: string; courseName: string; legalName: string; signerName: string; acceptedAt: Date }): BuiltEmail {
+  const when = d.acceptedAt.toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';
+  return gr(`Your signed ${d.title} PDF – ${d.courseName}`, {
+    line: `Your signed ${d.title} PDF.`,
+    paragraphs: [`The PDF for the ${d.title} (v${d.version}) that ${d.signerName || 'you'} signed for ${d.legalName || d.courseName} on ${when} is attached.`],
+    after: ['Keep this email for your records. Questions? Reply to this email.'],
+  });
+}
+
 export function agreementBumpEmail(d: { courseName: string; title: string; version: string; effectiveAt: Date; reacceptBy: Date; changeSummary: string }): BuiltEmail {
   const day = (x: Date) => x.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
   return gr(`Action needed: the GreenReserve ${d.title} changed – sign by ${day(d.reacceptBy)}`, {

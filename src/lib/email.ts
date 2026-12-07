@@ -19,7 +19,7 @@ import {
 import {
   operatorBookingEmail, courseClosedEmail, staffWelcomeEmail, staffResetLinkEmail, staffLoginLinkEmail, operatorPasswordResetEmail, operatorVerifyEmail,
   twoFactorCodeEmail, passwordChangedEmail, messageNotificationEmail, announcementEmail, monthlyReviewEmail, lowStockEmail,
-  signedAgreementsEmail, agreementBumpEmail, inquiryConfirmationEmail, inquiryAlreadyBuiltEmail, inquirySigninCodeEmail,
+  signedAgreementsEmail, signedAgreementPdfEmail, agreementBumpEmail, inquiryConfirmationEmail, inquiryAlreadyBuiltEmail, inquirySigninCodeEmail,
   detailsSheetConfirmationEmail, detailsRequestEmail, callReminderEmail, callScheduledEmail, onboardingChaseEmail,
   inquiryReplyEmail, inquiryDeclinedEmail, callInviteEmail, inquiryNotificationEmail, lockedOutAlertEmail, detailsSubmittedEmail,
   courseApprovedEmail, agreementBumpSummaryEmail, adminUrgentEmail, adminTwoFactorEmail, adminPasswordResetEmail,
@@ -774,6 +774,23 @@ export async function sendSignedAgreementsEmail(data: {
     replyTo: ADMIN_EMAIL,
     ...mail(signedAgreementsEmail({ ...data, attached: data.attachments.length > 0 })),
     attachments: data.attachments.map(a => ({ filename: a.filename, content: a.content })),
+  });
+  if (r.error) throw new Error(r.error.message);
+}
+
+// The follow-up to the email above for a document whose PDF was "still being prepared": the hourly retry sends it once
+// the PDF is stored. Same recipients as the first email (operator, copy to the admin inbox).
+export async function sendSignedAgreementPdfFollowupEmail(data: {
+  operatorEmail: string; courseName: string; legalName: string; signerName: string; acceptedAt: Date;
+  title: string; version: string; attachment: { filename: string; content: Buffer };
+}) {
+  const r = await getResend().emails.send({ meta: { kind: 'signed_agreement_pdf_followup_email' },
+    from: FROM_ADMIN,
+    to: data.operatorEmail,
+    cc: ADMIN_EMAIL,
+    replyTo: ADMIN_EMAIL,
+    ...mail(signedAgreementPdfEmail(data)),
+    attachments: [{ filename: data.attachment.filename, content: data.attachment.content }],
   });
   if (r.error) throw new Error(r.error.message);
 }
