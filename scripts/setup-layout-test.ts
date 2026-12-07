@@ -1,0 +1,62 @@
+// Setup layout: the setup-only rows send the same request bodies as the Settings components they replace in setup,
+// and keep to the approved mockup's rules. Each pair below is (the Settings component's body, the setup row's body).
+import { readFileSync } from 'fs';
+let fails = 0;
+const ok = (n: string, c: boolean) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) fails++; };
+const r = (p: string) => readFileSync(p, 'utf8');
+const d = 'src/components/dashboard/';
+const set = (f: string) => r(d + 'setup/' + f), st = (f: string) => r(d + 'settings/' + f);
+const cancel = set('CancelPage.tsx'), pay = st('PaymentsArea.tsx'), basics = set('BasicsPage.tsx'), course = st('CourseArea.tsx');
+const holes = set('HolesRows.tsx'), tab = r(d + 'CourseLayoutTab.tsx'), range = set('RangeRows.tsx'), rangeOld = st('RangeBuckets.tsx');
+const same = (n: string, setup: string, old: string, a: string, b: string) => ok(n, setup.includes(a) && old.includes(b));
+
+// Cancellation policy (PATCH /api/operator/settings through ctx.save)
+same('fee body: fee, basis, late timing', cancel, pay,
+  "[fee]: o ? Number(a) || 0 : 0, [basis]: bb, ...(timing && o ? { lateFeeTiming: t } : {})",
+  "[fee]: on ? Number(amt) || 0 : 0, [basis]: b, ...(fee === 'lateCancellationFee' && on ? { lateFeeTiming: timing } : {})");
+same('card: none zeroes both fees', cancel, pay, 'run({ lateCancellationFee: 0, noShowFee: 0 })', 'ctx.save({ lateCancellationFee: 0, noShowFee: 0 })');
+same('card: ask turns on a $10 late fee', cancel, pay, 'run({ lateCancellationFee: 10 })', 'ctx.save({ lateCancellationFee: 10 })');
+same('late fee default 10, no-show 20', cancel, pay, 'dflt={10}', 'dflt={10}');
+ok('no-show default 20', cancel.includes('dflt={20}') && pay.includes('dflt={20}'));
+same('mark no-shows earlier', cancel, pay, '{ autoNoShowMinutes: v ? num(m) : null }', '{ autoNoShowMinutes: on ? num(m) : null }');
+same('repeat no-shows on', cancel, pay, '{ onlineBlockNoShows: num(a), onlineBlockLateCancels: num(b), onlineBlockMonths: num(c) ?? 12 }', '{ onlineBlockNoShows: num(ns), onlineBlockLateCancels: num(lc), onlineBlockMonths: num(mo) ?? 12 }');
+same('repeat no-shows off', cancel, pay, '{ onlineBlockNoShows: null, onlineBlockLateCancels: null }', '{ onlineBlockNoShows: null, onlineBlockLateCancels: null }');
+ok('free cancellation, check-in and rain fields', ['cancellationHours', 'checkInWindowHours', 'rainCheckPolicy'].every(f => cancel.includes(`field="${f}"`) && pay.includes(`field="${f}"`)));
+ok('numbers go as num(), text as text', cancel.includes('{ [field]: numeric ? num(v) : v }'));
+ok('golfer wording is describePolicy() only (termsOf)', cancel.includes("termsOf(f)") && cancel.includes('t.lines.map') && pay.includes('t.lines.map'));
+ok('late-fee timings come from LATE_FEE_TIMINGS', cancel.includes('LATE_FEE_TIMINGS.map(t => ({ key: t.key, label: t.label }))'));
+
+// Course basics
+same('single field saves send only that field', basics, st('ui.tsx'), 'ctx.save({ [field]: v })', 'ctx.save({ [field]: conv(v) })');
+same('address: four parts together', basics, course, 'ctx.save(taxMoves && confirmed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a)', 'ctx.save(taxMoves && agreed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a)');
+same('address: same four field names', basics, course, 'address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode)', 'address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode)');
+same('time zone saves { timezone }', basics, course, 'ctx.save({ timezone: e.target.value })', 'ctx.save({ [field]: v })');
+same('driving range uses amenityPatch', basics, course, 'amenityPatch({ ...amen, range: next })', 'ctx.save(amenityPatch(a))');
+ok('time zone labels as Settings', basics.includes('`${z.label} — ${z.id}`') && course.includes('`${z.label} — ${z.id}`'));
+
+// Holes and tees
+same('course shape body', holes, tab, "{ shape: shapeKey, names, par: Number(p), rounds: rounds.map(r => ({ key: r.key, on: isOn(r.key), label: pickOf(r.key)?.label || undefined })) }", "shape: shapeKey, names, par: Number(p),\n    rounds: rounds.map(r => ({ key: r.key, on: isOn(r.key), label: pickOf(r.key)?.label || undefined })),");
+same('course shape preview first', holes, tab, "'/api/operator/course-shape', { method: 'POST', body: JSON.stringify({ ...body(), preview: true }) }", "send('/api/operator/course-shape', 'POST', { ...body(), preview: true })");
+same('nine par body', holes, tab, "{ id: nine.id, par: v }", "{ id: nine.id, par }");
+
+// Range buckets
+same('bucket add body', range, rangeOld, "{ name, balls: Number(balls), priceCents: cents(price) }", "{ name: add.name, balls: Number(add.balls), priceCents: cents(add.price) }");
+same('bucket edit body', range, rangeOld, "{ id, name, balls: Number(balls), priceCents: cents(price) }", "{ id: b.id, ...body }");
+same('bucket stop body', range, rangeOld, "{ id, active: false }", "{ active: !b.active }");
+same('cents()', range, rangeOld, 'Math.round(Number(v) * 100)', 'Math.round(Number(v) * 100)');
+
+// The mockup's rules
+const code = (s: string) => s.replace(/\/\/.*$/gm, '');
+const all = [cancel, basics, holes, range, set('SetupRows.tsx'), set('CoursePages.tsx')].join('\n');
+ok('no placeholder words', !/placeholder/.test(code(all)));
+ok('no facilities question in setup (only the range)', !/AMENITY_GROUPS|Putting green|Restaurant|Pro shop/.test(code(basics + holes)));
+ok('no "how golfers get balls" or "included with a round"', !/included with a round|how golfers get|sellRangeOnline|rangeBallsFree/i.test(code(basics + range)));
+ok('no range type (grass / mats) control', !/RANGE_CHOICES|Grass tees|Mats/.test(code(basics + range)));
+ok('Basics has Driving range No / Yes and Range balls', basics.includes("label: 'No'") && basics.includes("label: 'Yes'") && basics.includes('Range balls') && range.includes('Add a bucket'));
+ok('headings are EB Garamond (font-serif)', set('SetupRows.tsx').includes('font-serif'));
+ok('rows stack on a phone', set('SetupRows.tsx').includes('grid-cols-1 min-[821px]:grid-cols-'));
+// The wiring setup-frame-test.ts used to pin (Course basics = CourseArea, Cancellations = PaymentsArea) is now:
+const pages = set('CoursePages.tsx');
+ok('Course basics and Cancellations are the setup rows', pages.includes('<BasicsPage ctx={ctx} />') && pages.includes('<CancelPage ctx={ctx} />') && !pages.includes('PaymentsArea'));
+ok('Logo and photos still the real CourseArea look', pages.includes('<CourseArea ctx={ctx} setup="look" />'));
+process.exit(fails ? 1 : 0);
