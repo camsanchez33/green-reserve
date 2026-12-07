@@ -111,7 +111,7 @@ async function cleanup() {
 
   for (const f of ['src/app/api/operator/settings/route.ts', 'src/app/api/operator/courses/route.ts']) {
     const src = readFileSync(f, 'utf8');
-    ok(`${f.split('/')[4]} PATCH returns the stripped course, never the raw row`, src.includes('return NextResponse.json(operatorSafe(courseToWire(updated)));') && !src.includes('return NextResponse.json(updated);'));
+    ok(`${f.split('/')[4]} PATCH returns the stripped course, never the raw row`, src.includes('return NextResponse.json({ ...operatorSafe(courseToWire(updated)), brandColor: courseColour(updated) ?? updated.brandColor });') && !src.includes('return NextResponse.json(updated);'));
   }
 
   await cleanup(); await prisma.$disconnect();
