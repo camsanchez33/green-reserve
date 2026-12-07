@@ -10,6 +10,7 @@ import { hasLivePromo, closedDatesIn } from '@/lib/booking-look';
 import { loginGroups } from '@/lib/member-session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { DEFAULT_PUBLIC_WINDOW_DAYS, DEFAULT_MEMBER_WINDOW_DAYS } from '@/lib/booking-window';
+import { isPubliclyBookable, formatOpensAt } from './booking-open';
 
 /**
  * The booking page's extra fields (Golfer lane item 1). The payload is the same for every
@@ -42,6 +43,14 @@ export async function bookingPageExtras(c: { id: string; timezone: string | null
 }
 
 /** The golfer-visible course, exactly as the API serialises it — or null. */
+/** OPENS-LATER: a course set live whose booking page opens later. The public page says so (name and when), nothing else:
+ *  no tee times, prices or photos until it opens. null for any other course (it is a 404 or the real page). */
+export async function loadOpeningCourse(slug: string, now: Date = new Date()): Promise<{ name: string; opensText: string } | null> {
+  const c = await prisma.course.findUnique({ where: { slug }, select: { name: true, active: true, liveStatus: true, archivedAt: true, bookingOpensAt: true, timezone: true } });
+  if (!c || !c.active || c.liveStatus !== 'live' || c.archivedAt || !c.bookingOpensAt || isPubliclyBookable(c, now)) return null;
+  return { name: c.name, opensText: formatOpensAt(c.bookingOpensAt, c.timezone) };
+}
+
 export async function loadPublicCourse(slug: string) {
   const dbCourse = await prisma.course.findUnique({
     where: { slug },
@@ -59,7 +68,7 @@ export async function loadPublicCourse(slug: string) {
 
   // Only live, onboarded courses are visible to golfers — a draft/building
   // course has no real tee sheet yet, so there's nothing to show or book.
-  if (!dbCourse || !dbCourse.active || dbCourse.liveStatus !== 'live' || dbCourse.archivedAt) return null;
+  if (!dbCourse || !isPubliclyBookable(dbCourse) || dbCourse.liveStatus !== 'live' || dbCourse.archivedAt) return null;
 
   // MP-3 B2d: schedules are cents; the public course page shows a "from $X" price, so convert here.
   const cheapestCents = dbCourse.schedules.length > 0 ? Math.min(...dbCourse.schedules.map((s: { greenFeeWeekdayCents: number }) => s.greenFeeWeekdayCents)) : 0;

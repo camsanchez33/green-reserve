@@ -21,6 +21,7 @@
 // The day is the course's own (its timezone).
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { actorNames, actorDisplay } from './actor'; // names for the people on the register's records
 import { todayIn } from './course-time';
 import { cashRefused, CASH_OFF } from './takes-cash';
 
@@ -60,19 +61,6 @@ export function sessionRows<T extends { seq: number; kind: string }>(rows: T[]):
   return start < 0 ? rows : rows.slice(start);
 }
 
-/** Display names for the people on the register's records (stored as sign-in emails): the course's staff and its owner. */
-export async function peopleNames(courseId: string, emails: string[]): Promise<Map<string, string>> {
-  const want = [...new Set(emails.filter(e => e.includes('@')).map(e => e.toLowerCase()))];
-  const out = new Map<string, string>();
-  if (!want.length) return out;
-  const [staff, course] = await Promise.all([
-    prisma.courseStaff.findMany({ where: { courseId }, select: { email: true, name: true } }), // a course's staff list is short; matched case-blind below
-    prisma.course.findUnique({ where: { id: courseId }, select: { operator: { select: { email: true, name: true } } } }),
-  ]);
-  for (const p of [...staff, ...(course?.operator ? [course.operator] : [])]) if (p.name.trim() && want.includes(p.email.toLowerCase())) out.set(p.email.toLowerCase(), p.name.trim());
-  return out;
-}
-export const nameOf = (names: Map<string, string>, who: string) => names.get(who.toLowerCase()) ?? who;
 
 async function courseToday(courseId: string): Promise<string | null> {
   const c = await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } });
@@ -99,14 +87,14 @@ export async function registerOpenFor(courseId: string, day?: string): Promise<R
     orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], select: pick,
   });
   // People by name where the course has one for them (stored as sign-in emails).
-  const names = await peopleNames(courseId, [...rows.map(r => r.openedBy), lastClose?.closedBy ?? '']);
-  const history = rows.map(r => row({ ...r, openedBy: nameOf(names, r.openedBy) }));
+  const names = await actorNames(courseId, [...rows.map(r => r.openedBy), lastClose?.closedBy ?? '']);
+  const history = rows.map(r => row({ ...r, openedBy: actorDisplay(names, r.openedBy) }));
   const session = sessionRows(rows);
   const start = session[0];
   const closedSince = !!lastClose;
   const status: RegisterStatus = !start ? 'not_open' : closeOfDay && closeOfDay.createdAt > start.createdAt ? 'closed' : 'open';
   const handoff: Handoff | null = closedSince && lastClose && lastClose.leaveInCents != null
-    ? { day: lastClose.day, leaveInCents: lastClose.leaveInCents, depositCents: lastClose.depositCents, note: lastClose.note, closedBy: nameOf(names, lastClose.closedBy), at: lastClose.createdAt.toISOString() }
+    ? { day: lastClose.day, leaveInCents: lastClose.leaveInCents, depositCents: lastClose.depositCents, note: lastClose.note, closedBy: actorDisplay(names, lastClose.closedBy), at: lastClose.createdAt.toISOString() }
     : null;
   const notClosed = !closedSince && lastOpening && lastOpening.day < d ? lastOpening.day : null;
   const current = session.length ? history[rows.indexOf(session[session.length - 1])] : null;

@@ -19,6 +19,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: 'nav:audit',       label: 'Audit',         href: '/admin/audit',      owner: true },
   { id: 'nav:security',    label: 'Security',      href: '/admin/security',   owner: true },
   { id: 'nav:company',     label: 'Company docs',  href: '/admin/company-documents', owner: true },
+  { id: 'nav:agent',       label: 'Support agent', href: '/admin/support-agent', owner: true, keywords: ['agent', 'stripe', 'slack', 'notion'] },
   { id: 'nav:support',     label: 'Course support', href: '/admin/support',   always: true },
   { id: 'nav:revenue',     label: 'Revenue',       href: '/admin/revenue',    support: true, keywords: ['money'] },
   { id: 'nav:golfers',     label: 'Golfers',       href: '/admin/golfers',    support: true },

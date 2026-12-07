@@ -141,7 +141,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold });
       }
       case 'guarantee': {
-        const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.email);
+        const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.actorLabel);
         if (!r) return bad('Event not found', 404);
         return NextResponse.json(await load(courseId, id));
       }
@@ -170,7 +170,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (!task) return bad('That checklist item is gone — refresh the page.', 404);
         if (body.action === 'task_remove') await prisma.courseEventTask.delete({ where: { id: task.id } });
         else if (body.action === 'task_toggle') {
-          await prisma.courseEventTask.update({ where: { id: task.id }, data: body.done ? { doneAt: new Date(), doneBy: g.session.email } : { doneAt: null, doneBy: '' } });
+          await prisma.courseEventTask.update({ where: { id: task.id }, data: body.done ? { doneAt: new Date(), doneBy: g.session.actorLabel } : { doneAt: null, doneBy: '' } });
         } else {
           const label = String(body.label ?? '').trim().slice(0, 200);
           if (!label) return bad('Say what needs doing.');

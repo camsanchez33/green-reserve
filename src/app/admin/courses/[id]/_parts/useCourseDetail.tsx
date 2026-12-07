@@ -373,9 +373,9 @@ export function useCourseDetail() {
   // Set live is a review first (Cam 2026-12-07, onboarding/GoLiveReview): the go-live email as it would go and what
   // goes live. Nothing is sent until its last button, which is sendSetLive below (the same PATCH through step-up).
   const [liveReview, setLiveReview] = useState(false);
-  async function sendSetLive(reviewed: unknown): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+  async function sendSetLive(reviewed: unknown, bookingOpensAt: string): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
     try {
-      const r = await stepUpFetch('/api/admin/course-detail', { method: 'PATCH', headers: H(), body: JSON.stringify({ courseId, active: true, reviewed }) });
+      const r = await stepUpFetch('/api/admin/course-detail', { method: 'PATCH', headers: H(), body: JSON.stringify({ courseId, active: true, reviewed, bookingOpensAt }) });
       const d = ((await r.json().catch(() => null)) ?? {}) as Record<string, unknown>;
       return { ok: r.ok, status: r.status, body: r.ok ? d : { ...d, error: typeof d.error === 'string' && d.error ? d.error : 'Failed to update — try again.' } };
     } catch {

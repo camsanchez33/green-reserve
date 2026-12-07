@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   try {
     if (body.preview) return NextResponse.json({ preview: await previewEvent(g.session.courseId, body) });
     const agreementBlock = await requireAgreementCurrent(g.session.courseId); if (agreementBlock) return agreementBlock;
-    const r = await createEvent(g.session.courseId, body, g.session.email);
+    const r = await createEvent(g.session.courseId, body, g.session.actorLabel);
     return NextResponse.json({ event: r.event, hold: r.hold });
   } catch (err) {
     if (err instanceof EventError) return NextResponse.json({ error: err.message }, { status: 400 });

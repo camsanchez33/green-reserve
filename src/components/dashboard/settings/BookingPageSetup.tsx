@@ -8,7 +8,6 @@
 // required: Continue on this page always passes (lib/setup-owner pageDataMissing 'look'), and Go live's "Logo added"
 // reads Course.logoUrl and Can wait.
 import type { ReactNode } from 'react';
-import { bookingLookOf } from '@/lib/booking-look';
 import { type Ctx, Group, Row, Muted } from './ui';
 import { BookingLookInline } from './BookingLookSetting';
 import { BookingPagePreview } from './BookingPagePreview';
@@ -16,8 +15,7 @@ import { BookingPagePreview } from './BookingPagePreview';
 /** What good looks like, one line per row (Settings' Booking Page rows share them). */
 export const PAGE_HELP = {
   logo: 'Square, at least 400 px. A PNG with a clear background looks best.',
-  colour: 'On your receipts, emails and course details page.',
-  look: 'Your tee times page: a light or dark page, and its button colour.',
+  look: 'A light or dark tee times page and one colour, also used on your receipts, emails and course details page.',
   hero: 'A wide photo of the course, at least 1600 px across. A short strip across the middle shows.',
   photos: 'Landscape photos, at least 1200 px across. Up to 8.',
   desc: 'Three to five plain sentences: the course, its story, what golfers love.',
@@ -25,7 +23,7 @@ export const PAGE_HELP = {
   dress: 'One rule per line, such as Collared shirts.',
 } as const;
 
-export type LookPop = 'logo' | 'colour' | 'hero' | 'photos' | 'desc' | 'web' | 'dress';
+export type LookPop = 'logo' | 'hero' | 'photos' | 'desc' | 'web' | 'dress';
 
 const s = (v: unknown) => (v == null ? '' : String(v));
 
@@ -35,7 +33,6 @@ export function BookingPageSetup({ ctx, photos, open, defaultColour }: {
   const f = ctx.form;
   const notSet = <Muted>Not added</Muted>;
   const colour = s(f.brandColor) || defaultColour;
-  const lookSet = !!bookingLookOf({ bookingLook: f.bookingLook, bookingAccent: f.bookingAccent }).accent;
   const dress = ((f.dresscode as string[]) || []).map(l => l.trim()).filter(Boolean);
   const thumb = (src: string, wide = false): ReactNode =>
     // eslint-disable-next-line @next/next/no-img-element
@@ -46,9 +43,6 @@ export function BookingPageSetup({ ctx, photos, open, defaultColour }: {
       <div className="flex flex-col gap-3.5 min-w-0 min-[1100px]:order-1">
         <Group id="page" title="Your brand">
           <Row id="page-logo" setup="logo" label="Logo" note={PAGE_HELP.logo} value={f.logoUrl ? thumb(s(f.logoUrl)) : notSet} onOpen={open('logo')} />
-          <Row id="page-look" label="Colour" note={lookSet ? PAGE_HELP.colour : 'On receipts, emails and both booking pages, until you pick a look below.'}
-            value={<span className="inline-flex items-center gap-2"><i aria-hidden="true" className="w-4 h-4 rounded-full border border-line" style={{ background: colour }} /><span className="font-mono text-[12.5px]">{colour}</span></span>}
-            onOpen={open('colour')} />
           <div className="border-t border-line">
             <div className="px-3 pt-[11px] pb-2 text-[13.5px]">
               <span id="page-booking-look" className="block font-medium text-ink">Booking page look</span>

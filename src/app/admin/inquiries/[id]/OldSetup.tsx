@@ -55,7 +55,7 @@ function OldSetLiveDialog({ path, old, gate, onClose, onLive }: { path: PathData
   // The same review as the Setup stage (Cam 2026-12-07): the email as it would go and what goes live, then the request.
   return (
     <GoLiveReview courseId={path.course!.id} name={path.name} who={firstName(path.owner?.name ?? null) || 'The owner'} checks={checks} canWait={canWait}
-      send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true, reviewed }, true)}
+      send={(reviewed, bookingOpensAt) => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true, reviewed, bookingOpensAt }, true)}
       onClose={onClose} onLive={onLive} />
   );
 }

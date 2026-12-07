@@ -5,6 +5,7 @@ import { sendMemberMagicLink, sendMemberLoginCode } from '@/lib/email';
 import { issueLoginCode } from '@/lib/member-login-code';
 import { rateLimit, evidentiaryIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
+import { isPubliclyBookable } from '@/lib/booking-open';
 
 // SEC lane 2026-11-10 (High): this had no rate limit — anyone could loop a member's address and flood their inbox —
 // and a member's answer came after a token sign and an awaited send (slower, and a 500 when the send failed) while a
@@ -46,9 +47,9 @@ export async function POST(
   // Whether a course is live is public (its booking page says so), so this may answer 404.
   const course = await prisma.course.findUnique({
     where: { slug: courseSlug },
-    select: { id: true, name: true, active: true, liveStatus: true, timezone: true, hasResidentPricing: true, memberLoginOn: true },
+    select: { id: true, name: true, active: true, bookingOpensAt: true, liveStatus: true, timezone: true, hasResidentPricing: true, memberLoginOn: true },
   });
-  if (!course || !course.active || course.liveStatus !== 'live') {
+  if (!course || !isPubliclyBookable(course) || course.liveStatus !== 'live') {
     return NextResponse.json({ error: 'Course not found' }, { status: 404 });
   }
   // The course's own switch (Settings "Show Log in on your booking page"); public, so it may say so.

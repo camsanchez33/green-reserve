@@ -14,6 +14,7 @@ import { paymentStatus } from '@/components/dashboard/money/PaymentsPanel';
 import type { MoneyBooking } from '@/components/dashboard/money/types';
 import { FilterMenu, SideCard, Dl, Dot, Kv, Search, BTN, BTN_GHOST, LINK, INPUT, ROW, ROW_SEL, usd2, dayLong, clock12, useOutside } from './ui';
 import type { Range } from './data';
+import { RefundFields } from './RefundFields';
 import { Scrim } from '@/components/ui/Scrim';
 
 type How = '' | 'card' | 'counter' | 'account';
@@ -114,11 +115,12 @@ function PaymentDetail({ b, s, canRefund, onClose, onRefunded }: { b: MoneyBooki
   const [refund, setRefund] = useState(false);
   const [amount, setAmount] = useState(''), [reason, setReason] = useState('');
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
+  const [errAt, setErrAt] = useState<'amount' | 'reason' | ''>('');
   const [receipt, setReceipt] = useState<string | null>(null);
   const paid = ['paid', 'paid_offline', 'on_account'].includes(b.paymentStatus);
   const total = share(b);
   async function receiptBy(via: 'print' | 'email') {
-    setMenu(false); setBusy(via); setError('');
+    setMenu(false); setBusy(via); setError(''); setErrAt('');
     const r = await dfetch<{ url?: string; sentTo?: string }>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action: 'send_receipt', via }) });
     setBusy('');
     if (!r.ok) { setError(r.error); return; }
@@ -126,16 +128,17 @@ function PaymentDetail({ b, s, canRefund, onClose, onRefunded }: { b: MoneyBooki
     else toast(`Receipt emailed to ${r.data.sentTo ?? b.golferName}.`, 'ok');
   }
   async function doRefund() {
-    if (amount.trim() && toCents(amount) === null) { setError('Enter an amount above $0, or leave it blank for all of it.'); return; }
-    if (!reason.trim()) { setError('Add the reason the golfer will see.'); return; }
-    setBusy('refund'); setError('');
+    if (amount.trim() && toCents(amount) === null) { setErrAt('amount'); setError('Enter an amount above $0, or leave it blank for all of it.'); return; }
+    if (!reason.trim()) { setErrAt('reason'); setError('Add the reason the golfer will see.'); return; }
+    setBusy('refund'); setError(''); setErrAt('');
     const r = await dfetch<{ amountCents: number; emailSent: boolean }>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action: 'refund_round', reason, ...(amount.trim() ? { amountCents: toCents(amount) } : {}) }) });
     setBusy('');
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setErrAt('reason'); setError(r.error); return; }
     setRefund(false);
     toast(`Refunded ${usd2(r.data.amountCents)}.${r.data.emailSent ? ' The golfer was emailed.' : ' The email to the golfer didn’t send.'} Totals update when it settles.`, 'ok');
     onRefunded();
   }
+  const refundAmt = amount.trim() && toCents(amount) !== null ? usd2(toCents(amount)!) : usd2(total);
   const how = howOf(b);
   return (
     <SideCard title={b.golferName} sub={`${dayLong(b.teeTime.date)} · ${clock12(b.teeTime.time)}`} onClose={onClose}>
@@ -150,10 +153,11 @@ function PaymentDetail({ b, s, canRefund, onClose, onRefunded }: { b: MoneyBooki
         {b.rangeBallsTotal > 0 && <Kv label="Range balls" value={usd2(b.rangeBallsTotal)} />}
         <Kv total label="Total" value={usd2(total)} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 relative">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 relative">
+        {canRefund && b.paymentStatus === 'paid' && !refund && <button type="button" className={BTN_GHOST} onClick={() => { setRefund(true); setMenu(false); }}>Refund</button>}
         {paid && (
           <div ref={menuRef} className="relative">
-            <button type="button" className={BTN_GHOST} aria-expanded={menu} onClick={() => setMenu(m => !m)} disabled={!!busy}>{busy === 'print' || busy === 'email' ? 'Working…' : 'Receipt'}</button>
+            <button type="button" className={LINK} aria-expanded={menu} onClick={() => setMenu(m => !m)} disabled={!!busy}>{busy === 'print' || busy === 'email' ? 'Working…' : 'Receipt'}</button>
             {menu && (
               <div role="menu" className="absolute left-0 top-[calc(100%+6px)] z-20 flex flex-col p-1.5 min-w-[170px] rounded-[12px] border border-line shadow-card" style={{ backgroundColor: 'var(--op-panel-solid)' }}>
                 <button type="button" role="menuitem" onClick={() => receiptBy('print')} className="text-left text-[13.5px] text-ink px-2.5 py-2 rounded-[8px] hover:bg-ink/5">View receipt</button>
@@ -162,20 +166,15 @@ function PaymentDetail({ b, s, canRefund, onClose, onRefunded }: { b: MoneyBooki
             )}
           </div>
         )}
-        {canRefund && b.paymentStatus === 'paid' && !refund && <button type="button" className={BTN_GHOST} onClick={() => { setRefund(true); setMenu(false); }}>Refund</button>}
-        <Link href={`/dashboard?date=${b.teeTime.date}&q=${encodeURIComponent(b.golferName)}`} className={LINK + ' ml-1'}>Open in tee sheet</Link>
+        <Link href={`/dashboard?date=${b.teeTime.date}&q=${encodeURIComponent(b.golferName)}`} className={LINK}>Open in tee sheet</Link>
       </div>
       {refund && (
-        <div className="flex flex-col gap-2 mt-2.5">
-          <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" aria-label="Amount to refund, blank for all of it" className={INPUT} />
-          <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} aria-label="Reason the golfer will see" className={INPUT} />
-          <div className="flex gap-2 items-center">
-            <button type="button" className={BTN} disabled={busy === 'refund'} onClick={doRefund}>{busy === 'refund' ? 'Refunding…' : `Refund ${amount.trim() && toCents(amount) !== null ? usd2(toCents(amount)!) : usd2(total)}`}</button>
-            <button type="button" className={BTN_GHOST} onClick={() => { setRefund(false); setError(''); }}>Cancel</button>
-          </div>
-        </div>
+        <RefundFields amount={amount} onAmount={setAmount} maxLabel={`up to ${usd2(total)}`} amountError={errAt === 'amount' ? error : ''}
+          reason={reason} onReason={setReason} reasonError={errAt === 'reason' ? error : ''}
+          summary={`Refund ${refundAmt} to the golfer’s card`} busy={busy === 'refund'} submitLabel={busy === 'refund' ? 'Refunding…' : `Refund ${refundAmt}`}
+          onSubmit={doRefund} onCancel={() => { setRefund(false); setError(''); setErrAt(''); }} />
       )}
-      {error && <p role="alert" className="text-[12.5px] text-bad mt-2.5">{error}</p>}
+      {error && !(refund && errAt) && <p role="alert" className="text-[12.5px] text-bad mt-2.5">{error}</p>}
       {receipt && <ReceiptModal url={receipt} onClose={() => setReceipt(null)} onEmail={() => { setReceipt(null); receiptBy('email'); }} />}
     </SideCard>
   );

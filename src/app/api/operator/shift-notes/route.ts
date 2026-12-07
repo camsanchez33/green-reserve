@@ -7,10 +7,8 @@ import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { openShiftNotes, SHIFT_NOTE_MAX } from '@/lib/home-board';
 
-async function who(s: { staffId: string | null; operatorId: string | null }) {
-  if (s.staffId) return { id: s.staffId, name: (await prisma.courseStaff.findUnique({ where: { id: s.staffId }, select: { name: true } }))?.name ?? '' };
-  return { id: s.operatorId ?? '', name: (await prisma.courseOperator.findUnique({ where: { id: s.operatorId ?? '' }, select: { name: true } }))?.name ?? '' };
-}
+// Who wrote or cleared it: the signed-in person's own row (lib/actor), read with the session.
+const who = (s: { actorId: string; actorName: string }) => ({ id: s.actorId, name: s.actorName });
 
 export async function GET() {
   const session = await resolveDashboardSession();

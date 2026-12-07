@@ -78,6 +78,8 @@ const GATE: Record<string, string[] | null> = {
   // and Onboarding, Cam 2026-12-05) reads /api/admin/outreach, course-path, course-setup and onboarding, all viewer+.
   golfers: SUPPORT_PLUS, pipeline: VIEWER_PLUS,
   company: OWNER_ONLY, audit: OWNER_ONLY, security: OWNER_ONLY,
+  // SUPPORT-AGENT (Cam 2026-12-07): /api/admin/support-agent and its turn route are owner only.
+  agent: OWNER_ONLY,
   // groups: parked (Cam 2026-11-18) — off the rail; /admin/groups and its API keep support+.
   // problems: off the rail (Cam 2026-11-12) — the list is Overview's Needs attention; /admin/problems redirects there.
 };

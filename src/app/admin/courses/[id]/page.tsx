@@ -91,6 +91,7 @@ export default function CourseDetailPage() {
               <div className="flex items-center gap-3 flex-wrap">
                 <span title={detail.health.reason}><StatusDot status={detail.health.dot} label={detail.health.label} /></span>
                 {detail.health.reason && <span className="text-xs text-ink-soft">{detail.health.reason}</span>}
+                {detail.bookingOpens && <span className="text-xs text-ink-soft">Opens {detail.bookingOpens.text}</span>}
                 <span className="text-xs text-ink-muted">{c.city}, {c.state}</span>
                 <span className="text-xs text-ink-muted capitalize">{c.type}</span>
                 {detail?.approval.approvedAt && (
