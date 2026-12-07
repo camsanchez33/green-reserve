@@ -4,7 +4,7 @@ import { needReason, reasonOf, auditAdmin } from '@/lib/admin-audit';
 import { previewClearTestInquiries, clearTestInquiries, wipeAllOpen, OUTREACH_START, CLEAR_INQUIRIES_CONFIRM_WORDS as CONFIRM_WORDS } from '@/lib/data-reset';
 
 // KEEP-OUTREACH (Cam 2026-11-18): the launch wipe keeps the outreach pipeline, so the test inquiries
-// already on the site are cleared once, before outreach prep starts (OUTREACH_START, 8 AM Eastern Dec 7). GET counts
+// already on the site are cleared once, before outreach prep starts (OUTREACH_START, 8 AM Eastern Dec 8). GET counts
 // what it would delete; POST deletes it. The same gates as the launch wipe: owner only, a fresh second
 // step, a reason, the words typed exactly, closed for good when the launch wipe closes (WIPE_ALL_UNTIL). The cut-off is fixed, so an
 // inquiry made from OUTREACH_START on can never be reached from here; ones that became a course are kept.

@@ -2,7 +2,7 @@
 // Every schema model is named in exactly one of WIPED_TABLES / KEPT_TABLES; a
 // test course's activity is cleared while its setup and every other course
 // are untouched; a course not marked as a test is refused; the launch wipe
-// closes at 8 AM Eastern on Dec 7 and, run inside a transaction that is then rolled back,
+// closes at 8 AM Eastern on Dec 8 and, run inside a transaction that is then rolled back,
 // empties every wiped table and leaves the kept ones alone.
 // Needs a database. Run: npx tsx scripts/data-reset-db-test.ts
 import { readFileSync } from 'fs';
@@ -73,7 +73,7 @@ async function main() {
   const crossing = fks.filter(f => kept.has(unq(f.src)) && wiped.has(unq(f.dst))).map(f => `${unq(f.src)} -> ${unq(f.dst)}`);
   check('no kept table points into a wiped one, except Call -> Course (handled by wipeAll)', crossing.every(x => x === 'Call -> Course'), crossing);
 
-  check('outreach starts at 8 AM Eastern on Dec 7 (every inquiry before it is test data)', OUTREACH_START.toISOString() === '2026-12-07T13:00:00.000Z');
+  check('outreach starts at 8 AM Eastern on Dec 8 (every inquiry before it is test data)', OUTREACH_START.toISOString() === '2026-12-08T13:00:00.000Z');
   // The wipe locks Call and CourseInquiry before anything else, so a call booked mid-wipe can't fall between the
   // copy and the TRUNCATE (final-reviewer reproduced that loss without the lock).
   const lib = readFileSync('src/lib/data-reset.ts', 'utf8');
@@ -94,10 +94,10 @@ async function main() {
     && /await wipeAll\(\)/.test(readFileSync('src/app/api/admin/data-reset/route.ts', 'utf8')));
   check('…and it is audited, and takes no date from the request', /auditAdmin\(session, \{ action: 'inquiries_clear'/.test(post) && !/body\??\.before/.test(post) && /clearTestInquiries\(\)/.test(post));
 
-  // The launch wipe closes at 8 AM Eastern, Mon Dec 7 (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01;
+  // The launch wipe closes at 8 AM Eastern, Tue Dec 8 (moved from Nov 1, Cam 2026-10-30; one more day, Cam 2026-12-01;
   // reopened for the final run-through, Cam 2026-12-06).
-  check('the launch wipe is open before 8 AM Eastern Dec 7', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
-  check('the launch wipe is closed from 8 AM Monday Dec 7 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-07T13:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-07T12:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
+  check('the launch wipe is open before 8 AM Eastern Dec 8', wipeAllOpen(new Date('2026-10-31T23:00:00Z')));
+  check('the launch wipe is closed from 8 AM Tuesday Dec 8 Eastern, open the minute before', WIPE_ALL_UNTIL.toISOString() === '2026-12-08T13:00:00.000Z' && !wipeAllOpen(WIPE_ALL_UNTIL) && wipeAllOpen(new Date('2026-12-08T12:59:00Z')) && !wipeAllOpen(new Date('2027-01-01T00:00:00Z')));
   const t = await seedCourse('test', true);
   const r = await seedCourse('real', false);
 
@@ -137,15 +137,15 @@ async function main() {
 
   // The outreach pipeline the launch wipe keeps: a lead with a touch and a discovery call, an inquiry built into
   // the test course, and the course's own check-in call.
-  // Made during outreach (from 8 AM Dec 7): kept. Made before it: test data, deleted by the wipe even when built.
-  const during = new Date('2026-12-08T15:00:00Z');
+  // Made during outreach (from 8 AM Dec 8): kept. Made before it: test data, deleted by the wipe even when built.
+  const during = new Date('2026-12-09T15:00:00Z');
   const lead = await seedInquiry('lead', { status: 'lead', createdAt: during });
   await prisma.outreachTouch.create({ data: { inquiryId: lead.id, at: new Date(), channel: 'email', direction: 'out' } });
   const discovery = await prisma.call.create({ data: { kind: 'discovery', inquiryId: lead.id, scheduledAt: new Date('2030-01-01T15:00:00Z') } });
   const built = await seedInquiry('built', { status: 'live', builtCourseId: t.course.id, createdAt: during });
   const preBuilt = await seedInquiry('prebuilt', { status: 'live', builtCourseId: r.course.id, createdAt: new Date('2026-11-10T15:00:00Z') });
   await prisma.outreachTouch.create({ data: { inquiryId: preBuilt.id, at: new Date('2026-11-10T16:00:00Z'), channel: 'call', direction: 'out' } });
-  const preLead = await seedInquiry('prelead', { status: 'lead', createdAt: new Date('2026-12-06T15:00:00Z') });
+  const preLead = await seedInquiry('prelead', { status: 'lead', createdAt: new Date('2026-12-07T15:00:00Z') });
   // Inquiries data (#462): contacts are kept with their lead, and go with a lead made before outreach.
   await prisma.courseContact.createMany({ data: [
     { inquiryId: lead.id, name: 'Kept One', email: `${TAG}-kept1@test.local`, decisionMaker: true },
