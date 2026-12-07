@@ -35,7 +35,7 @@ ok('the switch says Charcoal and Light, charcoal first', /\['dark', 'light'\]/.t
 ok('the switch is on the rail and in the phone menu', (read('src/components/OperatorSidebar.tsx').match(/<ThemeSwitch \/>/g) || []).length === 2);
 
 ok('Stripe\'s card frame stays light', /op-keep-light[^"]*"[^]*?<CardElement/.test(read('src/app/dashboard/page.tsx')));
-ok('the golfer-page preview stays light', read('src/components/dashboard/CoursePreview.tsx').includes('op-keep-light'));
+ok('the golfer-page preview stays light', read('src/components/dashboard/settings/BookingPagePreview.tsx').includes('op-keep-light'));
 
 // 4. typed hex on dashboard surfaces — a ratchet: lower these numbers, never raise them.
 const BASE: Record<string, number> = {
@@ -44,7 +44,6 @@ const BASE: Record<string, number> = {
   'src/app/dashboard/members/page.tsx': 8,      // membership swatch palette (reads on both)
   'src/app/dashboard/onboarding/page.tsx': 2,   // Stripe's own button colours (no rail: site look)
   'src/components/dashboard/money/SalesPanel.tsx': 3, // chart fills
-  'src/components/dashboard/CoursePreview.tsx': 1,    // golfer preview (op-keep-light)
   'src/components/OperatorSidebar.tsx': 2,      // default course colour before the course loads
 };
 const files: string[] = [];

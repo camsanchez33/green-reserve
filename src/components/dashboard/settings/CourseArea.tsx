@@ -9,11 +9,12 @@ import { facilityLines, RANGE_TYPES, FOOD_TYPES, TOURNAMENT_FREQ, type FacilityF
 import { askBirdie, useBirdieReady } from '@/lib/birdie/ask';
 import { toast } from '@/components/dashboard/Toast';
 import { ImageUpload } from '@/components/dashboard/ImageUpload';
-import CoursePreview from '@/components/dashboard/CoursePreview';
 import CourseLayoutTab from '@/components/dashboard/CourseLayoutTab';
 import { RangeBuckets } from './RangeBuckets';
-import { previewAccentHex } from '@/lib/booking-look';
 import { BookingLookRow, BookingLookPopup } from './BookingLookSetting';
+import { BookingPagePreview } from './BookingPagePreview';
+import { BookingPageSetup, PAGE_HELP, type LookPop } from './BookingPageSetup';
+import { uploadWithProgress, uploadErrorText, UploadProgress } from '@/components/dashboard/upload';
 import { type Ctx, type Course, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, LINK, plural } from './ui';
 
 type Photo = { id: string; url: string; sortOrder: number };
@@ -55,7 +56,7 @@ export const FACILITY_FIELDS = [
   'hasCaddies', 'caddieType', 'caddieLooperRate', 'caddieForeRate', 'caddieNote', 'amenities',
 ];
 
-type Pop = '' | 'ask' | 'tz' | 'phone' | 'look' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
+type Pop = '' | 'ask' | 'tz' | 'phone' | 'look' | 'logo' | 'colour' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
 
 /** Name and address go through GreenReserve: the existing change-request channel (thread, activity ledger, email). */
 function AskPopup({ onClose }: { onClose: () => void }) {
@@ -72,27 +73,23 @@ function AskPopup({ onClose }: { onClose: () => void }) {
   );
 }
 
-function LookPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
+/** Logo and colour. Settings shows both in one popup; the setup page opens each part from its own row. */
+function LookPopup({ ctx, part, onClose }: { ctx: Ctx; part?: 'logo' | 'colour'; onClose: () => void }) {
   const f = ctx.form;
   const [color, setColor] = useState(s(f.brandColor) || DEFAULT_COLOUR);
+  const logo = <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(f.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint={`${PAGE_HELP.logo} Max 8MB. Saves on upload.`} /></div>;
+  if (part === 'logo') return <EditPopup title="Logo" onClose={onClose}>{logo}</EditPopup>;
   return (
-    <EditPopup title="Logo and colour" size="lg" onClose={onClose} onSave={() => ctx.save({ brandColor: color })}
+    <EditPopup title={part === 'colour' ? 'Colour' : 'Logo and colour'} size="lg" onClose={onClose} onSave={() => ctx.save({ brandColor: color })}
       hint="Receipts, emails, your dashboard; your booking page until its look is set.">
-      <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(f.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint="Square; a transparent PNG is best. Max 8MB. Saves on upload." /></div>
+      {!part && logo}
       <Field label="Your colour">
         <span className="flex items-center gap-2">
           <input type="color" value={color} onChange={e => setColor(e.target.value)} aria-label="Pick a colour" className="w-10 h-10 rounded-full border border-line cursor-pointer p-0.5 bg-paper" />
           <input value={color} onChange={e => setColor(e.target.value)} maxLength={7} aria-label="Colour code" className={FIELD + ' !w-32 font-mono'} />
         </span>
       </Field>
-      <div>
-        <div className="text-[12.5px] text-ink-muted mb-1.5">What golfers see</div>
-        <CoursePreview name={s(f.name)} type={s(f.type) || 'public'} city={s(f.city)} state={s(f.state)}
-          holes={typeof f.holes === 'number' ? f.holes : null} par={typeof f.par === 'number' ? f.par : null}
-          establishedYear={typeof f.establishedYear === 'number' ? f.establishedYear : null}
-          accent={previewAccentHex(f) ?? color} logoUrl={s(f.logoUrl)} heroImageUrl={s(f.heroImageUrl)} />
-        <p className="text-[12px] text-ink-muted mt-2">Sample times and prices; your real page shows yours.</p>
-      </div>
+      <BookingPagePreview form={f} brandColor={color} fallback={DEFAULT_COLOUR} detailsOnly={part === 'colour'} />
     </EditPopup>
   );
 }
@@ -100,17 +97,17 @@ function LookPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
 function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhotos: (fn: (p: Photo[]) => Photo[]) => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [pct, setPct] = useState<number | null>(null);
   async function upload(file: File | null) {
     if (!file) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setPct(0);
     const fd = new FormData();
     fd.append('file', await downscaleImage(file));
-    try {
-      const res = await fetch('/api/operator/photos', { method: 'POST', body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) setPhotos(ps => [...ps, data]); else setErr(data.error || 'Upload failed — try again.');
-    } catch { setErr('Upload failed — try again.'); }
-    setBusy(false);
+    // Success only with the new photo's id and url (upload-core checks both are non-empty strings).
+    const r = await uploadWithProgress('/api/operator/photos', fd, setPct, { need: ['id', 'url'] });
+    if (r.ok) setPhotos(ps => [...ps, { id: r.data.id as string, url: r.data.url as string, sortOrder: Number(r.data.sortOrder ?? ps.length) }]);
+    else setErr(uploadErrorText(r));
+    setPct(null); setBusy(false);
   }
   async function remove(id: string) {
     setErr('');
@@ -118,7 +115,7 @@ function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhoto
     if (r.ok) setPhotos(ps => ps.filter(p => p.id !== id)); else setErr('Could not remove that photo — try again.');
   }
   return (
-    <EditPopup title="Photos" size="lg" onClose={onClose} hint="Up to 8 photos in the Photos part of your booking page. Each saves on upload.">
+    <EditPopup title="Photos" size="lg" onClose={onClose} hint={`${PAGE_HELP.photos} Each saves on upload.`}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {photos.map(p => (
           <div key={p.id} className="relative aspect-video rounded-md overflow-hidden border border-line">
@@ -135,7 +132,8 @@ function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhoto
           </label>
         )}
       </div>
-      <p className="text-[12px] text-ink-muted">{photos.length}/8 photos · JPEG, PNG or WebP · large photos are resized</p>
+      {pct !== null && <UploadProgress pct={pct} />}
+      <p className="text-[12px] text-ink-muted">{photos.length} of 8 · JPEG, PNG or WebP · large photos are resized</p>
       {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
     </EditPopup>
   );
@@ -286,6 +284,7 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
   const close = () => setPop('');
   const edit = ctx.canEdit ? (p: Pop) => () => setPop(p) : () => undefined;
   const ownerEdit = ctx.owner ? (p: Pop) => () => setPop(p) : () => undefined;
+  const lookOpen = (p: LookPop) => (ctx.canEdit ? () => setPop(p) : undefined);
 
   useEffect(() => {
     dfetch<Photo[]>('/api/operator/photos').then(r => { if (r.ok && Array.isArray(r.data)) setPhotos(r.data); else if (!r.ok) toast('Could not load your photos — reload to try again.'); });
@@ -314,7 +313,8 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
         <Row id="identity-phone" setup="phone" label="Phone" note="Shown to golfers who need to call you." value={s(f.phone) || notSet} onOpen={edit('phone')} />
       </Group>}
 
-      {show('page') && <Group id="page" title="Booking Page">
+      {show('page') && setup === 'look' && <BookingPageSetup ctx={ctx} photos={photos} open={lookOpen} defaultColour={DEFAULT_COLOUR} />}
+      {show('page') && setup !== 'look' && <Group id="page" title="Booking Page">
         <Row id="page-look" setup="logo" label="Logo and colour" note="Receipts, emails, your dashboard; your booking page until its look is set."
           value={<span className="inline-flex items-center gap-2">
             {f.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s(f.logoUrl)} alt="" className="w-6 h-6 rounded-[7px] object-cover" /> : <Muted>No logo</Muted>}
@@ -322,14 +322,14 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
             <span className="font-mono text-[12.5px]">{s(f.brandColor) || DEFAULT_COLOUR}</span></span>}
           onOpen={edit('look')} />
         <BookingLookRow form={f} onOpen={edit('bookLook')} />
-        <Row id="page-hero" setup="hero" label="Banner photo" note="The wide photo behind your name." value={f.heroImageUrl ? 'Added' : notSet} onOpen={edit('hero')} />
-        <Row id="page-photos" setup="gallery" label="Photos" note="Up to 8, in the Photos part of your booking page." value={photos ? plural(photos.length, 'photo') : '…'} onOpen={edit('photos')} />
-        <Row id="page-desc" setup="description" label="Description" note="The paragraph under your name." value={s(f.description).trim() ? <span className="line-clamp-2 font-normal">{s(f.description)}</span> : notSet} onOpen={edit('desc')} />
+        <Row id="page-hero" setup="hero" label="Banner photo" note={PAGE_HELP.hero} value={f.heroImageUrl ? 'Added' : notSet} onOpen={edit('hero')} />
+        <Row id="page-photos" setup="gallery" label="Photos" note={PAGE_HELP.photos} value={photos ? plural(photos.length, 'photo') : '…'} onOpen={edit('photos')} />
+        <Row id="page-desc" setup="description" label="Description" note={PAGE_HELP.desc} value={s(f.description).trim() ? <span className="line-clamp-2 font-normal">{s(f.description)}</span> : notSet} onOpen={edit('desc')} />
         {!setup && <Row id="page-type" label="Course type" note={ownerNote('Shown under your name. Private turns off online booking.')} value={types.find(t => t[0] === (s(f.type) || 'public'))?.[1] ?? s(f.type)} onOpen={ownerEdit('type')} />}
         {!setup && <Row id="page-year" label="Year opened" note="Optional; shown under your name." value={s(f.establishedYear) || notSet} onOpen={edit('year')} />}
-        <Row id="page-web" label="Website" note="Linked from your booking page." value={s(f.website) || notSet} onOpen={edit('web')} />
+        <Row id="page-web" label="Website" note={PAGE_HELP.web} value={s(f.website) || notSet} onOpen={edit('web')} />
         {!setup && <Row id="page-gift" label="Gift cards" note="Adds a Gift cards link to your booking page." value={s(f.giftCardUrl) || notSet} onOpen={edit('gift')} />}
-        <Row id="page-dress" label="Dress code" note="One rule per line, listed on your booking page." value={dress.length ? dress.join(', ') : <Muted>None</Muted>} onOpen={edit('dress')} />
+        <Row id="page-dress" label="Dress code" note={PAGE_HELP.dress} value={dress.length ? dress.join(', ') : <Muted>None</Muted>} onOpen={edit('dress')} />
       </Group>}
 
       {show('facilities') && <Group id="facilities" title="Facilities">
@@ -344,10 +344,11 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
       {pop === 'tz' && <SelectPopup ctx={ctx} field="timezone" title="Time zone" hint="Your tee sheet's today, and the check-in and cancellation clocks, all run on this." options={US_TIMEZONES.map(z => [z.id, `${z.label} — ${z.id}`])} onClose={close} />}
       {pop === 'phone' && <TextEdit ctx={ctx} field="phone" title="Phone" type="tel" onClose={close} />}
       {pop === 'look' && <LookPopup ctx={ctx} onClose={close} />}
+      {(pop === 'logo' || pop === 'colour') && <LookPopup ctx={ctx} part={pop} onClose={close} />}
       {pop === 'bookLook' && <BookingLookPopup ctx={ctx} onClose={close} />}
       {pop === 'hero' && (
         <EditPopup title="Banner photo" onClose={close}>
-          <ImageUpload label="Your course photo" kind="hero" value={s(f.heroImageUrl)} onUploaded={url => ctx.merge({ heroImageUrl: url })} hint="Wide landscape, behind your course name. Max 8MB. Saves on upload." />
+          <ImageUpload label="Your course photo" kind="hero" value={s(f.heroImageUrl)} onUploaded={url => ctx.merge({ heroImageUrl: url })} hint={`${PAGE_HELP.hero} Max 8MB. Saves on upload.`} />
         </EditPopup>
       )}
       {pop === 'photos' && <PhotosPopup photos={photos ?? []} setPhotos={fn => setPhotos(p => fn(p ?? []))} onClose={close} />}

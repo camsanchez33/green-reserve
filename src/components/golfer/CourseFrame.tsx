@@ -46,7 +46,7 @@ function safeUrl(u?: string) {
 }
 
 export function CourseHeader({
-  course, accent, active, right, showTabs = true, tabsBase,
+  course, accent, active, right, showTabs = true, tabsBase, prefetch,
 }: {
   course: FrameCourse;
   accent: string;
@@ -55,6 +55,8 @@ export function CourseHeader({
   right?: ReactNode;
   showTabs?: boolean;
   tabsBase?: string;
+  /** false: the tabs never prefetch (the dashboard's preview draws this header as an inert picture). */
+  prefetch?: boolean;
 }) {
   const base = tabsBase ?? `/courses/${course.slug}`;
   const details = [
@@ -105,7 +107,7 @@ export function CourseHeader({
         {showTabs && (
           <nav className="mt-6 flex gap-5 border-b border-line" aria-label={`${course.name} sections`}>
             {([['times', 'Tee times', base], ['info', 'Course info', `${base}/info`]] as const).map(([key, label, href]) => (
-              <Link key={key} href={href} aria-current={active === key ? 'page' : undefined}
+              <Link key={key} href={href} prefetch={prefetch} aria-current={active === key ? 'page' : undefined}
                 className={`-mb-px border-b-2 px-1 py-2.5 text-[15px] font-semibold transition-colors ${active === key ? 'text-ink' : 'border-transparent text-ink-muted hover:text-ink'}`}
                 style={active === key ? { borderColor: accent } : undefined}>
                 {label}
