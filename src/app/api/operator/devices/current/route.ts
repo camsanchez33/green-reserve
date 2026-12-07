@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = requirePermission(session, 'sheet.view'); if (denied) return denied;
-  // A paired counter tablet takes its counter device's name (COUNTER-MODE hook; null until part 2/3 land).
+  // A paired counter tablet takes its counter device's name (COUNTER-MODE hook; null until counter mode part 3 sets the counter device's cookie).
   const counter = await counterDeviceName(req, session.courseId);
   if (counter) return NextResponse.json({ name: counter, needsName: false, suggestion: '', counter: true });
   const d = await currentDevice(session, req.cookies.get(DEVICE_COOKIE)?.value);

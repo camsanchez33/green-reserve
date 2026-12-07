@@ -148,13 +148,11 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   }, []);
   const deviceDone = (n: string) => { setRenamingDevice(false); setDevice(d => (d ? { ...d, name: n || d.name, needsName: false } : d)); };
   // A counter tablet's name is its counter's (set where it was paired), so it is not renamed from here.
-  // The slot is span.op-band-device (the ribbon's device slot; globals.css may style it), small and muted on the dark ribbon.
+  // It fills the ribbon's device slot, span.op-band-device (#677; globals.css styles it, small and muted, and hides it empty).
   const deviceLabel = device?.name ? (
-    <span className="op-band-device min-w-0 text-[12px] font-normal text-white/60">
-      {device.counter ? device.name : (
-        <button type="button" onClick={() => setRenamingDevice(true)} title="Rename this device" className="max-w-full truncate hover:text-white/85">{device.name}</button>
-      )}
-    </span>
+    device.counter ? device.name : (
+      <button type="button" onClick={() => setRenamingDevice(true)} title="Rename this device" className="max-w-full truncate hover:underline underline-offset-[3px]">{device.name}</button>
+    )
   ) : null;
 
   async function switchCourse(courseId: string) {
@@ -302,9 +300,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           <span aria-hidden="true" className="w-6 h-6 rounded-md shrink-0 flex items-center justify-center text-white text-[10px] font-bold" style={{ backgroundColor: brandColor }}>{initials(name)}</span>
         )}
         <span>{name || 'Your course'}</span>
-        {deviceLabel}
       </div>
-      <span className="op-band-device" />
+      <span className="op-band-device">{deviceLabel}</span>
       <div className="w-[min(420px,100%)]"><OperatorSearch /></div>
     </div>
 

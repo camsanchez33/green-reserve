@@ -17,16 +17,21 @@
 //   - The owner sees the course's devices (Team) and may rename or remove any; a staff login may only name or rename
 //     the device it is on now. Remove sets revokedAt: the cookie stops being recognised and the next sign-in on that
 //     browser asks for a name again. Removing a device does not sign anyone out (who signs in is unchanged).
-//   - Events (lib/security-events, no secrets): 'new_device' when a sign-in starts a device and when one is named or
-//     renamed; 'access_changed' when the owner removes one.
+//   - Events (lib/security-events, no secrets): 'dashboard_device' ("Dashboard device" in Admin → Security) when a
+//     device is started and when the owner removes one. Names and renames are not logged (not a security outcome, and
+//     they would crowd the log). Never 'new_device': that is the admin owner's approved devices.
+//   - Caps (rateLimit 'device:' keys, which fail CLOSED): naming and renaming DEVICE_NAMES_PER_HOUR per person; the
+//     ribbon's first-device write once a minute per person and address.
 //
-// COUNTER-MODE hook: counter tablets take their counter device's name (CounterDevice.name, counter mode part 2).
-// Part 2 is not on main yet; see counterDeviceName() below for where it plugs in.
+// COUNTER-MODE hook: counter tablets take their counter device's name (CounterDevice.name, counter mode part 2, #675).
+// Part 2 is data and library only (no route sets a counter device's cookie yet); counterDeviceName() below is where
+// part 3 plugs it in.
 import { randomBytes } from 'crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { securityEvent } from './security-events';
+import { rateLimit, clientIp } from './rate-limit';
 import { ACTIVE_COURSE_COOKIE, type ResolvedSession } from './session';
 
 export const DEVICE_COOKIE = 'gr_device';
@@ -39,7 +44,15 @@ export const DEFAULT_DEVICE_NAME = 'This device';
 export const SEEN_EVERY_MS = 15 * 60 * 1000;
 
 type Who = Pick<ResolvedSession, 'courseId' | 'isStaff' | 'operatorId' | 'staffId' | 'actorId' | 'email'>;
-export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404; error: string };
+export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404 | 429; error: string };
+
+/** Names and renames one person may send an hour (the one-time step, the ribbon's rename, Team's Rename together). */
+export const DEVICE_NAMES_PER_HOUR = 10;
+const TOO_MANY_NAMES = 'Too many name changes. Try again in an hour.';
+/** One shared cap for every naming door, per person. Fails closed ('device:' keys): a broken counter refuses the name. */
+function nameCap(session: Pick<Who, 'actorId'>): Promise<boolean> {
+  return rateLimit(`device:name:${session.actorId}`, DEVICE_NAMES_PER_HOUR, 3600);
+}
 
 export function newDeviceToken(): string {
   return randomBytes(32).toString('base64url');
@@ -131,7 +144,7 @@ export async function noteSignInDevice(req: NextRequest, res: NextResponse, logi
   }
 }
 
-/** A new unnamed device for this course: the row (hash only) and a 'new_device' event. The caller sets the cookie. */
+/** A new unnamed device for this course: the row (hash only) and a 'dashboard_device' event. The caller sets the cookie. */
 async function startDevice(req: Request, courseId: string, who: { operatorId: string | null; staffId: string | null }, why: string, now: Date): Promise<{ device: CurrentDevice; token: string }> {
   const fresh = newDeviceToken();
   const browser = browserLabel(req.headers.get('user-agent')).slice(0, DEVICE_NAME_MAX);
@@ -139,7 +152,7 @@ async function startDevice(req: Request, courseId: string, who: { operatorId: st
     data: { courseId, tokenHash: hashToken(fresh), browser, createdAt: now, lastSeenAt: now, ...who },
     select: { id: true },
   });
-  await securityEvent(req, { kind: 'new_device', surface: 'course', accountId: who.staffId ?? who.operatorId, detail: `${why}: ${d.id}` });
+  await securityEvent(req, { kind: 'dashboard_device', surface: 'course', accountId: who.staffId ?? who.operatorId, detail: `${why}: ${d.id}` });
   return { device: { id: d.id, name: '', browser }, token: fresh };
 }
 
@@ -153,6 +166,8 @@ async function startDevice(req: Request, courseId: string, who: { operatorId: st
 export async function adoptSignedInBrowser(req: NextRequest, session: Who, now = new Date()): Promise<{ device: CurrentDevice; token: string } | null> {
   if (req.cookies.has(DEVICE_COOKIE)) return null;
   try {
+    // One a minute per person and address (fails closed): a client that drops cookies can't mint a row per page load.
+    if (!(await rateLimit(`device:adopt:${session.actorId}:${clientIp(req)}`, 1, 60))) return null;
     const who = { operatorId: session.isStaff ? null : session.operatorId, staffId: session.isStaff ? session.staffId : null };
     return await startDevice(req, session.courseId, who, 'dashboard already signed in, first device', now);
   } catch (e) {
@@ -183,7 +198,8 @@ export async function currentDevice(session: Who, token: string | null | undefin
 }
 
 /**
- * COUNTER-MODE hook (counter mode part 2 adds CounterDevice with a name; not merged on main when this shipped).
+ * COUNTER-MODE hook. Counter mode part 2 (#675) added CounterDevice with a name, as data and library only: no route
+ * sets a counter device's cookie yet, so this stays a hook.
  * A counter tablet shows its counter device's name in the ribbon, ahead of any OperatorDevice name. When part 3 sets
  * the counter device's cookie, read it here:
  *   const t = req.cookies.get(<part 3's cookie>)?.value;
@@ -197,9 +213,10 @@ export async function counterDeviceName(_req: Request, _courseId: string): Promi
 }
 
 /** The one-time step and the "rename this device" field: name the device this browser is. Owner or staff. */
-export async function nameCurrentDevice(req: Request, session: Who, token: string | null | undefined, input: { name?: unknown; skip?: unknown }, now = new Date()): Promise<DeviceResult<{ device: CurrentDevice }>> {
+export async function nameCurrentDevice(_req: Request, session: Who, token: string | null | undefined, input: { name?: unknown; skip?: unknown }, now = new Date()): Promise<DeviceResult<{ device: CurrentDevice }>> {
   const d = await currentDevice(session, token, now);
   if (!d) return { ok: false, status: 404, error: 'This device isn’t recognised. Sign in again to name it.' };
+  if (!(await nameCap(session))) return { ok: false, status: 429, error: TOO_MANY_NAMES };
   let name: string;
   if (input.skip === true) {
     if (d.name) return { ok: true, device: d }; // already named: skipping changes nothing
@@ -211,7 +228,6 @@ export async function nameCurrentDevice(req: Request, session: Who, token: strin
   }
   const r = await prisma.operatorDevice.updateMany({ where: { id: d.id, courseId: session.courseId, revokedAt: null }, data: { name, namedAt: now } });
   if (r.count !== 1) return { ok: false, status: 404, error: 'This device isn’t recognised. Sign in again to name it.' };
-  await securityEvent(req, { kind: 'new_device', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device ${input.skip === true ? 'name skipped' : d.name ? 'renamed' : 'named'}: ${d.id} "${name}"` });
   return { ok: true, device: { ...d, name } };
 }
 
@@ -248,17 +264,17 @@ export async function listDevices(session: Who, token: string | null | undefined
 }
 
 /** Rename one of this course's devices: the owner any of them, a staff login only the one it is on now. */
-export async function renameDevice(req: Request, session: Who, token: string | null | undefined, deviceId: unknown, rawName: unknown, now = new Date()): Promise<DeviceResult<{ id: string; name: string }>> {
+export async function renameDevice(_req: Request, session: Who, token: string | null | undefined, deviceId: unknown, rawName: unknown, now = new Date()): Promise<DeviceResult<{ id: string; name: string }>> {
   const id = typeof deviceId === 'string' ? deviceId : '';
   if (session.isStaff || !session.operatorId) {
     const here = await currentDevice(session, token, now);
     if (!here || here.id !== id) return { ok: false, status: 403, error: 'You can rename only the device you’re using.' };
   }
+  if (!(await nameCap(session))) return { ok: false, status: 429, error: TOO_MANY_NAMES };
   const c = cleanDeviceName(rawName);
   if (!c.ok) return { ok: false, status: 400, error: c.error };
   const r = await prisma.operatorDevice.updateMany({ where: { id, courseId: session.courseId, revokedAt: null }, data: { name: c.name, namedAt: now } });
   if (r.count !== 1) return { ok: false, status: 404, error: 'Device not found' };
-  await securityEvent(req, { kind: 'new_device', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device renamed: ${id} "${c.name}"` });
   return { ok: true, id, name: c.name };
 }
 
@@ -268,6 +284,6 @@ export async function removeDevice(req: Request, session: Who & { actorLabel?: s
   const id = typeof deviceId === 'string' ? deviceId : '';
   const r = await prisma.operatorDevice.updateMany({ where: { id, courseId: session.courseId, revokedAt: null }, data: { revokedAt: now, revokedBy: session.actorLabel ?? session.email } });
   if (r.count !== 1) return { ok: false, status: 404, error: 'Device not found' };
-  await securityEvent(req, { kind: 'access_changed', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device removed: ${id}` });
+  await securityEvent(req, { kind: 'dashboard_device', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device removed: ${id}` });
   return { ok: true, id };
 }

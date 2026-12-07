@@ -27,6 +27,8 @@ import { hashToken } from '../src/lib/token-hash';
 import { signToken, signStaffToken, signPendingTwoFactorToken } from '../src/lib/auth';
 import { DEVICE_COOKIE, cleanDeviceName, browserLabel, wellFormedToken, newDeviceToken, noteSignInDevice } from '../src/lib/operator-device';
 import { WIPED_TABLES, KEPT_TABLES } from '../src/lib/data-reset';
+import { securityEvent, securityOverview } from '../src/lib/security-events';
+import { KIND } from '../src/app/admin/security/logic';
 import { POST as login } from '../src/app/api/auth/login/route';
 import { POST as verify2fa } from '../src/app/api/auth/2fa/verify/route';
 import { GET as currentGet, POST as currentPost } from '../src/app/api/operator/devices/current/route';
@@ -40,8 +42,8 @@ const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' :
 const read = (p: string) => readFileSync(p, 'utf8');
 
 let ipN = 0;
-const mkReq = (url: string, method: string, body: unknown, cookies: Record<string, string>, ua = MAC_CHROME) => {
-  const ip = `198.51.100.${(ipN++ % 250) + 1}`;
+const mkReq = (url: string, method: string, body: unknown, cookies: Record<string, string>, ua = MAC_CHROME, fixedIp?: string) => {
+  const ip = fixedIp ?? `198.51.100.${(ipN++ % 240) + 1}`;
   const cookie = Object.entries(cookies).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ');
   return new NextRequest(`http://localhost${url}`, {
     method, ...(method === 'GET' || method === 'DELETE' ? {} : { body: JSON.stringify(body ?? {}) }),
@@ -59,7 +61,7 @@ async function cleanup() {
   const staff = (await prisma.courseStaff.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(s => s.id);
   const ops = (await prisma.courseOperator.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(o => o.id);
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { accountId: { in: [...staff, ...ops] } }] } });
-  await prisma.rateLimit.deleteMany({ where: { key: { contains: '198.51.100.' } } });
+  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { contains: '198.51.100.' } }, { key: { in: [...staff, ...ops].map(id => `device:name:${id}`) } }, { key: { startsWith: 'device:adopt:' }, AND: { key: { contains: '198.51.100.' } } }] } });
   await prisma.operatorDevice.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.course.deleteMany({ where: { slug: { startsWith: TAG } } });
@@ -103,8 +105,9 @@ async function cleanup() {
   const rowsA = await prisma.operatorDevice.findMany({ where: { courseId: courseA.id } });
   ok('one device row for the course, unnamed, with the browser worked out', rowsA.length === 1 && rowsA[0].name === '' && rowsA[0].browser === 'Chrome on Mac' && rowsA[0].staffId === staffA.id);
   ok('only the cookie\'s hash is stored, never the token', rowsA[0].tokenHash === hashToken(devTok!) && rowsA[0].tokenHash !== devTok && !JSON.stringify(rowsA[0]).includes(devTok!));
-  const newDevEv = await prisma.securityEvent.findMany({ where: { accountId: staffA.id, kind: 'new_device' } });
-  ok('a new device at sign-in is a security event, with no token in it', newDevEv.length === 1 && !JSON.stringify(newDevEv).includes(devTok!) && !JSON.stringify(newDevEv).includes(rowsA[0].tokenHash));
+  const newDevEv = await prisma.securityEvent.findMany({ where: { accountId: staffA.id, kind: 'dashboard_device' } });
+  ok('a new device at sign-in is never logged as an owner device (new_device)', (await prisma.securityEvent.count({ where: { accountId: staffA.id, kind: 'new_device' } })) === 0);
+  ok('a new device at sign-in is a dashboard_device security event, with no token in it', newDevEv.length === 1 && !JSON.stringify(newDevEv).includes(devTok!) && !JSON.stringify(newDevEv).includes(rowsA[0].tokenHash));
   const signinOk = await prisma.securityEvent.count({ where: { accountId: staffA.id, kind: 'signin_ok' } });
   ok('the sign-in itself is still recorded once', signinOk === 1);
 
@@ -118,8 +121,8 @@ async function cleanup() {
   ok('naming the device works for a staff login', named.status === 200 && (await named.json()).name === 'Snack bar 1');
   cur = await (await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar))).json();
   ok('…the ribbon now shows it and asks nothing', cur.name === 'Snack bar 1' && cur.needsName === false, cur);
-  const nameEv = await prisma.securityEvent.findFirst({ where: { accountId: staffA.id, kind: 'new_device', detail: { contains: 'named' } } });
-  ok('…naming is a security event (new_device) with the name, never the token', !!nameEv && nameEv.detail.includes('Snack bar 1') && !nameEv.detail.includes(devTok!));
+  ok('…naming writes no security event (only start and removal are logged)', (await prisma.securityEvent.count({ where: { accountId: staffA.id, kind: 'dashboard_device' } })) === 1
+    && (await prisma.securityEvent.count({ where: { accountId: staffA.id, detail: { contains: 'Snack bar 1' } } })) === 0);
   const skipAfter = await currentPost(mkReq('/api/operator/devices/current', 'POST', { skip: true }, jar));
   ok('skip on a named device changes nothing', skipAfter.status === 200 && (await prisma.operatorDevice.findUniqueOrThrow({ where: { id: rowsA[0].id } })).name === 'Snack bar 1');
 
@@ -194,7 +197,8 @@ async function cleanup() {
   const removed = await devDelete(mkReq(`/api/operator/devices/${rowsA[0].id}`, 'DELETE', null, jar), params(rowsA[0].id));
   const removedRow = await prisma.operatorDevice.findUniqueOrThrow({ where: { id: rowsA[0].id } });
   ok('the owner removes a device', removed.status === 200 && !!removedRow.revokedAt && removedRow.revokedBy === opA.email);
-  ok('…as a security event (access_changed)', (await prisma.securityEvent.count({ where: { accountId: opA.id, kind: 'access_changed', detail: { contains: rowsA[0].id } } })) === 1);
+  ok('…as a security event (dashboard_device)', (await prisma.securityEvent.count({ where: { accountId: opA.id, kind: 'dashboard_device', detail: { contains: `removed: ${rowsA[0].id}` } } })) === 1);
+  ok('…and renames by the owner wrote none', (await prisma.securityEvent.count({ where: { accountId: opA.id, detail: { contains: 'renamed' } } })) === 0);
   ok('…and it leaves the list', !((await (await listGet(mkReq('/api/operator/devices', 'GET', null, jar))).json()).devices as { id: string }[]).some(d => d.id === rowsA[0].id));
   ok('removing it twice is 404', (await devDelete(mkReq(`/api/operator/devices/${rowsA[0].id}`, 'DELETE', null, jar), params(rowsA[0].id))).status === 404);
   // The removed device's browser: still signed in (nobody is signed out), but its cookie is no longer recognised.
@@ -213,14 +217,45 @@ async function cleanup() {
   // ── a browser already signed in before this shipped (no device cookie at all): the ribbon's read starts its device once ──
   const staffA3 = await prisma.courseStaff.create({ data: { courseId: courseA.id, name: 'Dev Staff Three', email: `${TAG}+staff3@t.local`, password: hash, active: true } });
   jar = { gr_operator: await signStaffToken({ staffId: staffA3.id, courseId: courseA.id, email: staffA3.email, sv: 0 }) };
-  const adoptRes = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar));
+  const adoptRes = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar, MAC_CHROME, '198.51.100.250'));
   const adoptBody = await adoptRes.json();
   const adoptTok = cookieOut(adoptRes, DEVICE_COOKIE);
   const adoptRow = adoptTok ? await prisma.operatorDevice.findUnique({ where: { tokenHash: hashToken(adoptTok) } }) : null;
   ok('an already-signed-in browser with no device cookie gets an unnamed device on its first page load', adoptRes.status === 200 && adoptBody.needsName === true && !!adoptRow && adoptRow.courseId === courseA.id && adoptRow.staffId === staffA3.id && adoptRow.name === '', adoptBody);
   jar = { ...jar, [DEVICE_COOKIE]: adoptTok! };
   const again = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar));
+  jar = { gr_operator: jar.gr_operator };
+  const dropped = await currentGet(mkReq('/api/operator/devices/current', 'GET', null, jar, MAC_CHROME, '198.51.100.250'));
+  ok('a browser that drops the cookie and reloads within the minute gets no second device (once a minute per person and address)', !cookieOut(dropped, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 1);
+  jar = { ...jar, [DEVICE_COOKIE]: adoptTok! };
   ok('…and the next load is the same device (no second row, no new cookie)', (await again.json()).needsName === true && !cookieOut(again, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { staffId: staffA3.id } })) === 1);
+
+  // ── caps: 10 names or renames an hour per person, shared across the doors, then 429 ──
+  await prisma.rateLimit.deleteMany({ where: { key: `device:name:${staffA3.id}` } });
+  const capCodes: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    const r = i % 2 ? await currentPost(mkReq('/api/operator/devices/current', 'POST', { name: `Desk ${i}` }, jar))
+      : await devPatch(mkReq(`/api/operator/devices/${adoptRow!.id}`, 'PATCH', { name: `Desk ${i}` }, jar), params(adoptRow!.id));
+    capCodes.push(r.status);
+  }
+  ok('the 11th name change in an hour is refused (429) across the step and rename', capCodes.slice(0, 10).every(c => c === 200) && capCodes.slice(10).every(c => c === 429), capCodes);
+  ok('…and the refused one changed nothing', (await prisma.operatorDevice.findUniqueOrThrow({ where: { id: adoptRow!.id } })).name === 'Desk 9');
+
+  // ── Admin → Security: dashboard devices have their own label and never push a failure off the recent list ──
+  ok('Admin → Security labels the kind "Dashboard device"', KIND.dashboard_device?.[0] === 'Dashboard device');
+  await securityEvent(mkReq('/api/auth/login', 'POST', {}, {}), { kind: 'signin_failed', surface: 'course', email: `${TAG}+marker@t.local`, detail: 'device-names marker failure' });
+  const marker = await prisma.securityEvent.findFirstOrThrow({ where: { email: `${TAG}+marker@t.local` } });
+  await prisma.rateLimit.deleteMany({ where: { key: `device:name:${opA.id}` } });
+  jar = { gr_operator: ownerSession, [DEVICE_COOKIE]: ownerDev! };
+  for (let i = 0; i < 150; i++) await devPatch(mkReq(`/api/operator/devices/${adoptRow!.id}`, 'PATCH', { name: `Burst ${i}` }, jar), params(adoptRow!.id));
+  const sameIp = new NextRequest('http://localhost/x', { headers: { 'x-forwarded-for': '198.51.100.251' } });
+  for (let i = 0; i < 150; i++) await securityEvent(sameIp, { kind: 'dashboard_device', surface: 'course', accountId: opA.id, detail: `burst ${i}` });
+  const overview = await securityOverview();
+  ok('150 renames and 150 dashboard_device events never push a signin_failed off Admin → Security\'s recent list',
+    overview.recent.some(r => r.kind === 'signin_failed' && r.detail === marker.detail), overview.recent.filter(r => r.kind === 'dashboard_device').length);
+  ok('…dashboard devices show at most 20 there', overview.recent.filter(r => r.kind === 'dashboard_device').length <= 20);
+  ok('…and they do not spend the address\'s event cap (all 150 recorded)', (await prisma.securityEvent.count({ where: { accountId: opA.id, kind: 'dashboard_device', detail: { startsWith: 'burst ' } } })) === 150);
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'secev:' }, AND: { key: { contains: '198.51.100.' } } } });
 
   // ── a failed sign-in never touches devices ──
   const before = await prisma.operatorDevice.count();
@@ -261,7 +296,9 @@ async function cleanup() {
   ok('the device cookie is httpOnly', /httpOnly: true/.test(lib));
   ok('noteSignInDevice swallows every error (naming never blocks a sign-in)', /export async function noteSignInDevice[\s\S]*?\{\s*try \{[\s\S]*?\} catch \(e\) \{/.test(lib));
   const side = read('src/components/OperatorSidebar.tsx');
-  ok('the ribbon puts the name in the .op-band-device slot inside .op-band-id', /op-band-id[\s\S]{0,700}\{deviceLabel\}/.test(side) && side.includes('className="op-band-device'));
+  ok('the ribbon puts the name in #677\'s one .op-band-device slot, right after .op-band-id, with no colour of its own',
+    side.includes('<span className="op-band-device">{deviceLabel}</span>') && (side.match(/className="op-band-device/g) ?? []).length === 1
+    && /<\/div>\s*<span className="op-band-device">\{deviceLabel\}<\/span>/.test(side) && !/text-white\/\d+/.test(side.slice(side.indexOf('const deviceLabel'), side.indexOf('async function switchCourse'))));
 
   await cleanup();
   await prisma.$disconnect();

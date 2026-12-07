@@ -3129,6 +3129,7 @@ model CounterPinMiss {
   at       DateTime      @default(now())
 
   @@index([deviceId, at])
+}
 
 /// DEVICE-NAMES (Cam 2026-12-07): a computer or tablet that signed in to a course's dashboard, named once ("Owner
 /// laptop", "Snack bar 1") the first time it signs in; the ribbon shows the name. The device keeps a long-lived random

@@ -25,8 +25,8 @@ export function DeviceNameStep({ suggestion, current, onDone }: {
     setBusy(true); setErr('');
     const r = await dfetch<{ name: string }>('/api/operator/devices/current', { method: 'POST', body: JSON.stringify(body) });
     setBusy(false);
-    // A name the server refused (too long, odd characters) stays here to fix; anything else closes the step.
-    if (!r.ok && r.status === 400 && 'name' in body) { setErr(r.error); return; }
+    // A name the server refused (too long, odd characters, too many changes) stays here to say so; anything else closes the step.
+    if (!r.ok && (r.status === 400 || r.status === 429) && 'name' in body) { setErr(r.error); return; }
     onDone(r.ok && r.data?.name ? r.data.name : (current ?? ''));
   }
   const close = renaming ? () => onDone(current ?? '') : () => send({ skip: true });
