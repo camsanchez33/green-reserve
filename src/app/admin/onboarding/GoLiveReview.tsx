@@ -4,19 +4,24 @@
 // before it sends — it shouldn't just be set live and they're off"): Set live is a review first. Pressing Set live
 // opens this box. It shows the checks, the go-live email exactly as it would go now (GET /api/admin/setup-answers
 // ?part=golive: the subject and body from the builder that sends it, the short or the tour version by the send's own
-// rule, and who gets it) and what goes live for golfers (the booking page, the first day they can book, the policy
-// in describePolicy()'s words, the fees). Nothing is sent and nothing changes until "Set live and send", which is the
-// caller's one request (PATCH /api/admin/course-detail active:true through step-up: the shared goLive() gate).
-// The email is shown in a sandboxed frame: nothing in it can run or reach this page.
+// rule, and who gets it), the booking page itself as golfers will see it (the existing view-only look link, GET
+// /api/admin/course-look, framed at phone width; "so we dont just send it blind") and what goes live for golfers (the
+// first day they can book, the policy in describePolicy()'s words, the fees). Nothing is sent and nothing changes until
+// "Set live and send", which is the caller's one request (PATCH /api/admin/course-detail active:true through
+// stepUpFetch; the route asks the owner for step-up; the shared goLive() gate), and that button waits until the
+// email, the booking page and the checks have all loaded.
+// The email is shown in a sandboxed frame: nothing in it can run or reach this page. The booking page is our own
+// /preview page (next.config.ts lets only /preview be framed, only by this site); it has to run its scripts and read
+// its own data, so its frame allows those two things and nothing else (no pop-ups, no forms, no leaving the frame).
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ModalActions } from '@/components/ui/Modal';
 import { StatusDot } from '@/components/ui/StatusDot';
-import type { GoLivePreview } from '@/lib/setup-answers';
+import type { GoLivePreview, GoLiveReviewed } from '@/lib/setup-answers';
 import x from './setup.module.css';
 import a from './answers.module.css';
 import { D } from './setup-terms';
-import { A } from './answers-terms';
-import { AnswerRows, useLook } from './SetupAnswers';
+import { A, previewPath } from './answers-terms';
+import { AnswerRows } from './SetupAnswers';
 
 type Sent = { ok: boolean; status: number; body: Record<string, unknown> };
 export type LiveCheck = { key: string; label: string; ready: boolean };
@@ -26,8 +31,9 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   /** The owner's first name, or "The owner". */
   who: string;
   checks: LiveCheck[]; canWait: string[];
-  /** The one request that sets it live. Called only by the last button. */
-  send: () => Promise<Sent>;
+  /** The one request that sets it live. Called only by the last button, with the email that was reviewed (which
+   *  version, to whom): the route refuses (409) if the email it would send is no longer that one. */
+  send: (reviewed: GoLiveReviewed) => Promise<Sent>;
   onClose: () => void; onLive: (answer: Record<string, unknown>) => void;
   /** The gate refused: the box keeps the server's words; the caller may re-read, or close it and say them itself. */
   onRefused?: (body: Record<string, unknown>) => void;
@@ -36,8 +42,26 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<GoLivePreview | null>(null);
   const [state, setState] = useState<'loading' | 'in' | 'failed'>('loading');
-  const look = useLook(courseId);
+  // The booking page as golfers will see it: the existing two-hour, view-only look link, framed at phone width.
+  // 'loading' until the frame has really shown our /preview page; a refused or broken frame is 'failed'.
+  const [pageUrl, setPageUrl] = useState<string | null>(null);
+  const [pageState, setPageState] = useState<'loading' | 'in' | 'failed'>('loading');
   const ready = checks.every(c => c.ready);
+
+  const loadPage = useCallback(async () => {
+    setPageState('loading'); setPageUrl(null);
+    try {
+      const r = await fetch(`/api/admin/course-look?courseId=${encodeURIComponent(courseId)}`, { cache: 'no-store' });
+      const d = r.ok ? ((await r.json().catch(() => null)) as { url?: unknown } | null) : null;
+      const path = typeof d?.url === 'string' ? previewPath(d.url) : null;
+      if (path) setPageUrl(path); else setPageState('failed');
+    } catch { setPageState('failed'); }
+  }, [courseId]);
+  useEffect(() => { loadPage(); }, [loadPage]);
+  const framed = (el: HTMLIFrameElement) => {
+    // A frame the browser refused holds an error page of another origin: reading it throws.
+    try { setPageState(el.contentWindow?.location.pathname.startsWith('/preview/') ? 'in' : 'failed'); } catch { setPageState('failed'); }
+  };
 
   const load = useCallback(async () => {
     setState('loading');
@@ -50,10 +74,13 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   useEffect(() => { load(); }, [load]);
 
   const confirm = async () => {
+    if (!preview) return;
     setBusy(true); setErr(null);
-    const r = await send();
+    const r = await send(preview!.email.reviewed);
     setBusy(false);
     if (r.ok) { onLive(r.body); return; }
+    // The email changed since it was shown: nothing was set live. Show the new one; they review again.
+    if (r.status === 409 && r.body.code === 'review_changed') { setErr(String(r.body.error)); load(); return; }
     // The server's own words ("Before this course can go live: …"), then the page re-reads what changed.
     setErr(String(r.body.error));
     onRefused?.(r.body);
@@ -91,6 +118,20 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
           ) : <p className={x.dp}>{e.whyNot === 'no_owner' ? A.noOwner : A.welcomed}</p>}
         </section>
 
+        <section className={a.sec} aria-label="What golfers will see">
+          <h3>{A.pageHead}</h3>
+          {pageUrl && pageState !== 'failed' && (
+            <div className={a.phone} aria-busy={pageState === 'loading'}>
+              <iframe title="Their booking page as golfers will see it" src={pageUrl} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" className={a.page} onLoad={ev => framed(ev.currentTarget)} />
+            </div>
+          )}
+          {!pageUrl && pageState === 'loading' && <div className={a.skel} aria-busy="true" aria-label="Loading their booking page" />}
+          {pageState === 'failed' && <p className={x.err} role="alert">{A.pageFailed} <button type="button" className={x.lnk} onClick={loadPage}>Try again</button></p>}
+          <p className={`${x.dp} ${x.small}`} style={{ marginTop: 8 }}>
+            {A.pageNote}{pageUrl && <> <a className={x.lnk} href={pageUrl} target="_blank" rel="noopener noreferrer">{A.pageOpen}</a></>}
+          </p>
+        </section>
+
         <section className={a.sec} aria-label="What goes live">
           <h3>{A.liveHead}</h3>
           <div className={a.box}>
@@ -101,15 +142,11 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
               ...lv.fees,
             ]} />
           </div>
-          <p className={`${x.dp} ${x.small}`} style={{ marginTop: 8 }}>
-            <button type="button" className={x.lnk} onClick={look.open} disabled={look.busy}>{look.busy ? 'Opening…' : A.look}</button>
-            {look.err && <span className={x.badc} role="alert"> {look.err}</span>}
-          </p>
         </section>
       </>}
 
       {err && <p className={x.err} role="alert">{err}</p>}
-      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel={A.confirm(!!e?.due)} working={busy} disabled={!ready || state !== 'in'} />
+      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel={A.confirm(!!e?.due)} working={busy} disabled={!ready || state !== 'in' || pageState !== 'in'} />
     </Modal>
   );
 }

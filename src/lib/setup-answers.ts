@@ -93,7 +93,8 @@ export function policyRows(c: PolicyCols): AnswerRow[] {
   ];
   if (p.lateCancellationFeeCents > 0) rows.push({ k: 'When it is charged', v: LATE_FEE_TIMINGS.find(t => t.key === p.lateFeeTiming)?.label ?? p.lateFeeTiming });
   rows.push(
-    { k: 'No-show fee', v: p.noShowFeeCents > 0 ? `${usd(p.noShowFeeCents)} ${per(p.noShowFeeBasis)}` : 'None' },
+    // The separate no-show fee setting only. What a no-show is actually charged (a kept hold too) is in the lines below.
+    { k: 'Separate no-show fee', v: p.noShowFeeCents > 0 ? `${usd(p.noShowFeeCents)} ${per(p.noShowFeeBasis)}` : 'Not set' },
     { k: 'Automatic no-show', v: p.autoNoShowMinutes ? `${p.autoNoShowMinutes} minutes after the tee time` : 'Off' },
     { k: 'Check-in email', v: `${p.checkInWindowHours} ${p.checkInWindowHours === 1 ? 'hour' : 'hours'} before the round` },
     { k: 'Card at booking', v: said.cardAtBooking ? 'Yes' : 'No' },
@@ -271,6 +272,22 @@ export async function goLiveEmailPlan(courseId: string, course: { name: string; 
   };
 }
 
+/** What the admin reviewed of the email: which version (null: none is due) and to whom. The Set live request carries
+ *  it back, and the route refuses if the email it would send now is a different one. */
+export type GoLiveReviewed = { version: 'tour' | 'short' | null; to: string | null };
+export const goLiveReviewed = (plan: GoLiveEmailPlan): GoLiveReviewed => ({ version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null, to: plan.send?.operatorEmail ?? null });
+/** Read `reviewed` off a request body. undefined: not sent. null: sent, but not in the shape above. */
+export function readReviewed(v: unknown): GoLiveReviewed | null | undefined {
+  if (v === undefined) return undefined;
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const versionOk = r.version === null || r.version === 'tour' || r.version === 'short';
+  const toOk = r.to === null || typeof r.to === 'string';
+  return versionOk && toOk ? { version: r.version as GoLiveReviewed['version'], to: r.to as string | null } : null;
+}
+export const sameReviewed = (a: GoLiveReviewed, b: GoLiveReviewed) => a.version === b.version && a.to === b.to;
+export const REVIEW_CHANGED_ERROR = 'The go-live email changed since you reviewed it. Nothing was set live. Review it again.';
+
 export type GoLivePreview = {
   courseId: string;
   email: {
@@ -279,6 +296,8 @@ export type GoLivePreview = {
     version: 'tour' | 'short' | null;
     from: string; to: string | null; toName: string | null;
     subject: string | null; text: string | null; html: string | null;
+    /** Sent back with Set live, so the email that goes is the one shown here. */
+    reviewed: GoLiveReviewed;
   };
   live: {
     /** Where golfers book once it is live. */
@@ -321,13 +340,12 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
   const green = bookable.flatMap(s => [s.greenFeeWeekdayCents, s.greenFeeWeekendCents]).filter(n => n > 0);
   const carts = bookable.flatMap(s => [s.cartFeeCents, s.cartFeeWeekendCents ?? 0]).filter(n => n > 0);
   const range = (ns: number[]) => (Math.min(...ns) === Math.max(...ns) ? usd(ns[0]) : `${usd(Math.min(...ns))} to ${usd(Math.max(...ns))}`);
-  const per = (b: string) => (b === 'player' ? 'per player' : 'per booking');
+  // Late-cancellation and no-show charges are NOT restated here: describePolicy()'s lines above are the one wording
+  // of them (a hand-written "No-show: no fee" was wrong for a hold kept on a no-show; final review 2026-12-07).
   const fees: AnswerRow[] = [
     green.length ? { k: 'Green fees', v: `${range(green)}, kept in full by the course` } : { k: 'Green fees', v: 'No price golfers can book at yet', tone: 'bad' },
     ...(carts.length ? [{ k: 'Cart', v: range(carts) }] : []),
     { k: 'GreenReserve', v: FEE_SENTENCES },
-    { k: 'Late cancellation', v: p.lateCancellationFeeCents > 0 ? `${usd(p.lateCancellationFeeCents)} ${per(p.lateFeeBasis)}` : 'No fee' },
-    { k: 'No-show', v: p.noShowFeeCents > 0 ? `${usd(p.noShowFeeCents)} ${per(p.noShowFeeBasis)}` : p.lateCancellationFeeCents > 0 && p.lateFeeTiming === 'late_cancel_or_no_show' ? 'The late cancellation fee' : 'No fee' },
   ];
 
   return {
@@ -336,6 +354,7 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
       due: plan.due, whyNot: plan.whyNot, version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null,
       from: ADMIN_EMAIL, to: c.operator?.email ?? null, toName: c.operator?.name ?? null,
       subject: built?.subject ?? null, text: built?.text ?? null, html: built?.html ?? null,
+      reviewed: goLiveReviewed(plan),
     },
     live: {
       bookingUrl: `${emailSite()}/courses/${c.slug}`,

@@ -117,7 +117,8 @@ const fake = (code: number, body: unknown = {}) => async () => ({ status: code, 
   check('index: Ready to go live, Live, else x of 7', indexSetup({ ...lr, readyAt: '2026-12-03T15:00:00Z' }) === 'Ready to go live' && indexSetup({ ...lr, readyAt: '2026-12-03T15:00:00Z', live: true }) === 'Live' && indexSetup(lr) === '2 of 7' && !isReadyToGoLive(lr));
   check('index page uses indexSetup', idx.includes('label={indexSetup(r)}'));
   const tr = read('src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx');
-  check('tracker: Set live only when ready, not live, Courses area + manager, through the course page\'s toggleActive(true)', tr.includes("st.key === 'live' && !d.live && d.setup.readyAt && canSetLive") && tr.includes("const canSetLive = canAct && admin.areas.includes('courses');") && tr.includes('await toggleActive(true);') && tr.includes('await v2.reload();') && !/fetch\(/.test(tr));
+  check('tracker: Set live only when ready, not live, Courses area + manager, through the course page\'s toggleActive(true)', tr.includes("st.key === 'live' && !d.live && d.setup.readyAt && canSetLive") && tr.includes("const canSetLive = canAct && admin.areas.includes('courses');") && tr.includes('onClick={() => toggleActive(true)}') && !/fetch\(/.test(tr));
+  check('tracker: Set live opens the page\'s review, with no browser confirm and no reload before the course is live; the page re-reads the tracker once it is', !tr.includes('confirm(') && !tr.includes('v2.reload()') && read('src/app/admin/courses/[id]/page.tsx').includes('onLive={d => { s.wentLive(d); setupV2.reload(); }}') && !/confirm\(`Set /.test(read('src/app/admin/courses/[id]/page.tsx')));
 
   // Design bans in the new files
   const files = ['src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx', 'src/app/admin/inquiries/[id]/OldSetup.tsx', 'src/app/admin/onboarding/SetupIndex.tsx'];

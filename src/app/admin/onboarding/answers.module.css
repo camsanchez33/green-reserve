@@ -37,6 +37,9 @@
 .mailhead dt { color: var(--g-muted); margin: 0; }
 .mailhead dd { margin: 0; overflow-wrap: anywhere; }
 .frame { display: block; width: 100%; height: 340px; border: 0; border-top: 1px solid var(--g-line); background: #fff; }
+/* Their booking page, at phone width. */
+.phone { width: 390px; max-width: 100%; margin: 0 auto; border: 1px solid var(--g-line); border-radius: 8px; overflow: hidden; background: #fff; }
+.page { display: block; width: 100%; height: 620px; border: 0; background: #fff; }
 .lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .skel { min-height: 120px; border: 1px solid var(--g-line); border-radius: 8px; }
 @media (max-width: 639px) { .frame { height: 300px; } }

@@ -28,6 +28,12 @@ async function main() {
   // Homepage Book a call (Cal.com's inline embed): report-only only, never the enforced policy.
   check('report-only allows the Cal.com embed script and frame', /script-src [^;]*https:\/\/app\.cal\.com/.test(ro) && /frame-src [^;]*https:\/\/app\.cal\.com/.test(ro), ro);
   check('the enforced policy is exactly its four directives, no third-party host', csp.split(';').map(x => x.trim()).filter(Boolean).length === 4 && !/cal\.com|stripe/.test(csp), csp);
+  // SETUP-ANSWERS (Cam 2026-12-07): the admin Set live review frames the course's /preview page. Only that path, only by us.
+  const pv = rules.find(r => r.source === '/preview/:path*');
+  const ph = Object.fromEntries((pv?.headers ?? []).map(x => [x.key.toLowerCase(), x.value]));
+  check('only /preview may be framed, and only by our own site; every other rule still says no framing', rules.length === 3 && rules.indexOf(pv!) > rules.indexOf(all!) && ph['x-frame-options'] === 'SAMEORIGIN' && ph['content-security-policy'] === csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'") && !(ph['content-security-policy'] ?? '').includes("'none'; base") && /frame-ancestors 'self'/.test(ph['content-security-policy-report-only'] ?? '') && Object.keys(ph).length === 3, { rules: rules.map(r => r.source), ph });
+  const ad = rules.find(r => r.source === '/admin/:path*');
+  check('nothing is loosened site-wide: the site policy lists no frame of our own; only admin pages’ report-only policy does, and that rule sets nothing else', !/frame-src [^;]*'self'/.test(ro) && ad?.headers.length === 1 && ad.headers[0].key === 'Content-Security-Policy-Report-Only' && ad.headers[0].value === ro.replace('frame-src ', "frame-src 'self' ") && /frame-ancestors 'none'/.test(ad.headers[0].value), ad);
   check('the full policy runs report-only and allows Stripe', /default-src 'self'/.test(ro) && /js\.stripe\.com/.test(ro) && /worker-src 'self' blob:/.test(ro), ro);
 }
 

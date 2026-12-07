@@ -75,12 +75,7 @@ export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
               </button>
             )}
             {st.key === 'live' && !d.live && d.setup.readyAt && canSetLive && (
-              <button type="button" className={linkBtn} disabled={liveToggleBusy}
-                onClick={async () => {
-                  if (!confirm(`Set "${c.name}" live? Golfers will be able to book immediately.`)) return;
-                  await toggleActive(true);
-                  await v2.reload();
-                }}>
+              <button type="button" className={linkBtn} disabled={liveToggleBusy} onClick={() => toggleActive(true)}>
                 {liveToggleBusy ? 'Working…' : 'Set live'}
               </button>
             )}

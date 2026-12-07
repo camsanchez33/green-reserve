@@ -325,7 +325,7 @@ export default function CourseDetailPage() {
       <CourseDialogs/>
       {s.liveReview && c && (
         <GoLiveReview courseId={c.id} name={c.name} who={(c.operator?.name ?? '').trim().split(/\s+/)[0] || 'The owner'} checks={[]} canWait={[]}
-          send={s.sendSetLive} onClose={() => s.setLiveReview(false)} onLive={s.wentLive} onRefused={s.liveRefused} />
+          send={s.sendSetLive} onClose={() => s.setLiveReview(false)} onLive={d => { s.wentLive(d); setupV2.reload(); }} onRefused={s.liveRefused} />
       )}
     </div>
     </CourseDetailContext.Provider>

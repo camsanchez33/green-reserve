@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
-import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
+import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
-import { goLiveEmailPlan } from '@/lib/setup-answers';
+import { goLiveEmailPlan, goLiveReviewed, readReviewed, sameReviewed, REVIEW_CHANGED_ERROR } from '@/lib/setup-answers';
 import { getApprovalState } from '@/lib/approval-state';
 import { COMPLETED_BOOKING_STATUSES, computeCourseHealth } from '@/lib/course-metrics';
 import { closureImpact, cancelFutureBookingsForClosure, notifyOperatorOfClosure } from '@/lib/course-closure';
@@ -246,6 +246,21 @@ export async function PATCH(req: NextRequest) {
   // `prior` is read first, so the audit entry below still records the course as it was before.
   let prior: { active: boolean; liveStatus: string; featured: boolean } | null | undefined;
   if (active === true) {
+    // Cam 2026-12-07: Set live is a risky action like the others. The owner must have confirmed it's them in the last
+    // few minutes (403 code 'step_up', which stepUpFetch turns into "Confirm it's you"), checked before anything is
+    // read or changed. Employees have no second factor; their role and area gates above are unchanged.
+    const su = stepUpRequired(session); if (su) return su;
+    // Bound to what was reviewed (final review 2026-12-07): the Set live review sends back the email it showed (which
+    // version, to whom). If the email this would send now is a different one (dashboard access was sent meanwhile,
+    // the owner's address changed, someone else already set it live), nothing happens and admin reviews again.
+    const reviewed = readReviewed(body.reviewed);
+    if (reviewed === null) return NextResponse.json({ error: 'Invalid reviewed' }, { status: 400 });
+    if (reviewed) {
+      const asNow = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } });
+      if (asNow && !sameReviewed(goLiveReviewed(await goLiveEmailPlan(courseId, asNow)), reviewed)) {
+        return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
+      }
+    }
     prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
     const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name });
     if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });

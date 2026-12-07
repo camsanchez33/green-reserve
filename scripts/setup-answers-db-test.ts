@@ -34,10 +34,12 @@ process.env.RESEND_API_KEY ||= 're_test';
 
 import { prisma } from '../src/lib/prisma';
 import { signAdminToken } from '../src/lib/admin-session';
+import { signOwnerToken } from '../src/lib/owner-session';
+import { previewPath } from '../src/app/admin/onboarding/answers-terms';
 import { currentVersion } from '../src/lib/agreements';
 import { describePolicy, policyFrom } from '../src/lib/cancel-policy';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
-import { setupAnswers, goLivePreview, stripeRows, policyRows, daysWord, clock12, ourUpload, type SetupAnswers, type GoLivePreview } from '../src/lib/setup-answers';
+import { setupAnswers, goLivePreview, stripeRows, policyRows, daysWord, clock12, ourUpload, readReviewed, REVIEW_CHANGED_ERROR, type SetupAnswers, type GoLivePreview } from '../src/lib/setup-answers';
 import { GET as answersGET } from '../src/app/api/admin/setup-answers/route';
 import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
 
@@ -47,7 +49,7 @@ let failed = 0;
 const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 const read = (f: string) => readFileSync(f, 'utf8');
 const getAnswers = (courseId: string, part = '') => answersGET(new NextRequest(`http://localhost/api/admin/setup-answers?courseId=${courseId}${part ? `&part=${part}` : ''}`));
-const setLive = (courseId: string) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true }) }));
+const setLive = (courseId: string, reviewed?: unknown) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true, ...(reviewed === undefined ? {} : { reviewed }) }) }));
 
 async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
@@ -63,6 +65,8 @@ async function cleanup() {
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.ownerSession.deleteMany({ where: { admin: { email: { startsWith: TAG } } } });
+  await prisma.ownerDevice.deleteMany({ where: { admin: { email: { startsWith: TAG } } } });
   await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
 }
 
@@ -108,7 +112,7 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   ok('…not connected says so; a Stripe read that failed says so and guesses nothing', stripeRows({ hasAccount: false, active: false }, undefined)[0].word === 'Not connected' && stripeRows({ hasAccount: true, active: true }, null).find(r => r.k === 'Charges enabled')?.v.startsWith('Couldn’t be read') === true);
   const pol = { cancellationHours: 24, lateCancellationFeeCents: 1000, lateFeeBasis: 'player', lateFeeTiming: 'late_cancel', noShowFeeCents: 2500, noShowFeeBasis: 'booking', autoNoShowMinutes: null, checkInWindowHours: 3 };
   const pr = policyRows(pol);
-  ok('Cancellations: the saved policy, then describePolicy()’s own lines (never other wording)', pr.find(r => r.k === 'Late cancellation fee')?.v === '$10 per player' && pr.find(r => r.k === 'No-show fee')?.v === '$25 per booking' && pr.find(r => r.k === 'What golfers read')?.v === describePolicy(policyFrom(pol)).lines.join('\n'), pr);
+  ok('Cancellations: the saved policy, then describePolicy()’s own lines (never other wording)', pr.find(r => r.k === 'Late cancellation fee')?.v === '$10 per player' && pr.find(r => r.k === 'Separate no-show fee')?.v === '$25 per booking' && pr.find(r => r.k === 'What golfers read')?.v === describePolicy(policyFrom(pol)).lines.join('\n'), pr);
 
   // ── The rows a step opens to ──
   const { op, course } = await makeCourse('pine', 'Dale Whitfield');
@@ -158,8 +162,9 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   const before = await prisma.course.findUniqueOrThrow({ where: { id: course.id } });
   ok('the review reads only: nothing sent, the course not live, not marked welcomed', pvRes.status === 200 && sent.length === 0 && !before.active && before.liveStatus !== 'live' && !before.welcomeEmailSentAt && !before.firstWentLiveAt);
   ok('the review: the tour version is due, to the owner, from admin@', pv.email.due && pv.email.version === 'tour' && pv.email.to === op.email && pv.email.toName === 'Dale Whitfield' && pv.email.from === 'admin@greenreserve.app' && pv.email.subject === `You're live! Here's how to run ${course.name} on GreenReserve`, pv.email);
-  ok('what goes live: the booking page, the first day to book, the policy in describePolicy()’s words, the fees', pv.live.bookingUrl.endsWith(`/courses/${course.slug}`) && !!pv.live.firstBookable && pv.live.firstBookable.includes(String(Number(tomorrow.slice(8)))) && JSON.stringify(pv.live.policy.lines) === JSON.stringify(describePolicy(policyFrom(before)).lines) && pv.live.fees.some(f => f.k === 'Green fees' && f.v.startsWith('$45 to $55')) && pv.live.fees.some(f => f.k === 'GreenReserve' && f.v.includes('$1.50 per player')) && pv.live.fees.some(f => f.k === 'Late cancellation' && f.v === '$10 per player'), pv.live);
-  const go = await setLive(course.id);
+  ok('what goes live: the booking page, the first day to book, the policy in describePolicy()’s words, the fees', pv.live.bookingUrl.endsWith(`/courses/${course.slug}`) && !!pv.live.firstBookable && pv.live.firstBookable.includes(String(Number(tomorrow.slice(8)))) && JSON.stringify(pv.live.policy.lines) === JSON.stringify(describePolicy(policyFrom(before)).lines) && pv.live.fees.some(f => f.k === 'Green fees' && f.v.startsWith('$45 to $55')) && pv.live.fees.some(f => f.k === 'GreenReserve' && f.v.includes('$1.50 per player')), pv.live);
+  ok('…late and no-show charges are said once, in describePolicy()’s lines, never restated beside them', !pv.live.fees.some(f => /late|no-show/i.test(f.k)) && pv.live.policy.lines.some(l => l.includes('late-cancellation fee')) && pv.live.policy.lines.some(l => l.includes('$25 no-show fee')), pv.live.fees);
+  const go = await setLive(course.id, pv.email.reviewed);
   const goBody = await go.json();
   const mail = sent.filter(m => m.to === op.email);
   ok('Set live sends exactly one go-live email', go.status === 200 && goBody.emailSent === true && goBody.emailTo === op.email && mail.length === 1, { status: go.status, n: mail.length });
@@ -175,15 +180,47 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   const pv2 = (await (await getAnswers(c2.id, 'golive')).json()) as GoLivePreview;
   ok('the review: the short version, because dashboard access was sent', pv2.email.due && pv2.email.version === 'short' && pv2.email.subject === `You're live! ${c2.name} is now bookable on GreenReserve` && !/where everything lives/i.test(pv2.email.text!) && sent.length === 0, pv2.email);
   ok('no open tee time: the review says so instead of a date', pv2.live.firstBookable === null && pv2.live.firstBookableNote.startsWith('No open tee time'));
-  const go2 = await setLive(c2.id);
+  const go2 = await setLive(c2.id, pv2.email.reviewed);
   const mail2 = sent.filter(m => m.to === op2.email);
   ok('SHORT: what the review showed is what was sent (subject, text, HTML)', go2.status === 200 && mail2.length === 1 && mail2[0].subject === pv2.email.subject && mail2[0].text === pv2.email.text && mail2[0].html === pv2.email.html);
   ok('the two versions differ, so the review can’t show one and send the other unnoticed', pv.email.html !== pv2.email.html && pv.email.subject !== pv2.email.subject);
 
+  // ── A hold at the cutoff is kept on a no-show: the review must never say "no fee" for it ──
+  const { course: cHold } = await makeCourse('hold', 'Hal Dunn', { lateFeeTiming: 'hold_at_cutoff', noShowFeeCents: 0 });
+  const pvHold = (await (await getAnswers(cHold.id, 'golive')).json()) as GoLivePreview;
+  const holdAll = JSON.stringify(pvHold.live);
+  ok('hold_at_cutoff with no separate no-show fee: the review says the hold is kept on a no-show, and nowhere "No fee"', pvHold.live.policy.lines.some(l => l.includes('hold is charged to your card') && l.includes('kept if you cancel late or don’t show')) && !/no fee/i.test(holdAll) && !pvHold.live.fees.some(f => /late|no-show/i.test(f.k)), pvHold.live);
+  const holdRows = (await setupAnswers(cHold.id))!.sections.cancel;
+  ok('…and the opened Cancellations row names the setting as a setting, with the real outcome in the golfer lines', holdRows.find(r => r.k === 'Separate no-show fee')?.v === 'Not set' && !holdRows.some(r => r.k === 'No-show fee') && holdRows.find(r => r.k === 'What golfers read')!.v.includes('kept if you cancel late or don’t show'), holdRows);
+
+  // ── Bound to what was reviewed: if the email would now be a different one, nothing is set live ──
+  const { op: op4, course: c4 } = await makeCourse('ash', 'Ana Ruiz');
+  const inq4 = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Ana Ruiz', email: MAIL('ashinq'), courseName: c4.name, city: 'Cary', state: 'NC', status: 'building', builtCourseId: c4.id } });
+  const pv4 = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
+  ok('the review carries what it showed: the version and the address', JSON.stringify(pv4.email.reviewed) === JSON.stringify({ version: 'tour', to: op4.email }));
+  const stillOff = async () => { const c = await prisma.course.findUniqueOrThrow({ where: { id: c4.id } }); return !c.active && !c.welcomeEmailSentAt && !c.firstWentLiveAt && (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inq4.id } })).status === 'building' && (await prisma.adminAuditLog.count({ where: { action: 'course_go_live', courseId: c4.id } })) === 0; };
+  // Dashboard access goes out after the review was opened: the email would now be the short one.
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: inq4.id, fromStatus: 'building', toStatus: 'building', trigger: 'admin', actorName: 'Dashboard access sent by Test Admin' } });
+  sent.length = 0;
+  const stale = await setLive(c4.id, pv4.email.reviewed);
+  const staleJ = await stale.json();
+  ok('the version changed since the review: 409 review_changed in plain words, nothing sent, not live, inquiry and audit untouched', stale.status === 409 && staleJ.code === 'review_changed' && staleJ.error === REVIEW_CHANGED_ERROR && sent.length === 0 && (await stillOff()), { status: stale.status, staleJ });
+  await prisma.courseOperator.update({ where: { id: op4.id }, data: { email: MAIL('ash-new') } });
+  const pv4b = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
+  await prisma.courseOperator.update({ where: { id: op4.id }, data: { email: MAIL('ash-newer') } });
+  const moved = await setLive(c4.id, pv4b.email.reviewed);
+  ok('the address changed since the review: 409 too, nothing sent', moved.status === 409 && sent.length === 0 && (await stillOff()), moved.status);
+  ok('a reviewed that isn’t in shape: 400, nothing changed', (await setLive(c4.id, 'tour')).status === 400 && (await setLive(c4.id, { version: 'long', to: null })).status === 400 && (await setLive(c4.id, { version: 'tour' })).status === 400 && (await stillOff()) && readReviewed(undefined) === undefined && readReviewed(null) === null);
+  const pv4c = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
+  const fine = await setLive(c4.id, pv4c.email.reviewed);
+  const fineMail = sent.filter(m => m.to === MAIL('ash-newer'));
+  ok('reviewed again: it goes live, and the email is the one just shown (the short one, to the new address)', fine.status === 200 && pv4c.email.version === 'short' && fineMail.length === 1 && fineMail[0].subject === pv4c.email.subject && fineMail[0].html === pv4c.email.html);
+  ok('already live (someone else pressed first): a second Set live with the old review is refused, no second email', (await setLive(c4.id, pv4c.email.reviewed)).status === 409 && sent.filter(m => m.to === MAIL('ash-newer')).length === 1);
+
   // ── No owner login: none goes, and the review says so ──
   const bare = await prisma.course.create({ data: { name: `${TAG} bare`, slug: `${TAG}-bare` } });
   const pv3 = (await (await getAnswers(bare.id, 'golive')).json()) as GoLivePreview;
-  ok('no owner login: the review says no email will go', pv3.email.due === false && pv3.email.whyNot === 'no_owner' && pv3.email.to === null);
+  ok('no owner login: the review says no email will go', pv3.email.due === false && pv3.email.whyNot === 'no_owner' && pv3.email.to === null && JSON.stringify(pv3.email.reviewed) === JSON.stringify({ version: null, to: null }));
 
   // ── Set live: the same request, step-up and gate ──
   const { course: c3 } = await makeCourse('elm', 'Jo Park', { stripeAccountActive: false });
@@ -196,15 +233,49 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   await as('manager', ['pipeline']);
   ok('a manager without the Courses area can’t set live (403)', (await setLive(c3.id)).status === 403 && !(await prisma.course.findUniqueOrThrow({ where: { id: c3.id } })).active);
 
+  // ── Step-up (Cam 2026-12-07): the owner must have confirmed it's them just now; without it nothing changes ──
+  const ownerAdmin = await prisma.adminUser.create({ data: { name: `${TAG} admin`, email: MAIL('owner-admin'), passwordHash: 'x', role: 'owner', active: true } });
+  const device = await prisma.ownerDevice.create({ data: { adminId: ownerAdmin.id, tokenHash: `${TAG}-dev`, approvedAt: new Date() } });
+  const asOwner = async (stepUpAt: Date | null) => {
+    const os = await prisma.ownerSession.create({ data: { adminId: ownerAdmin.id, deviceId: device.id, method: 'passkey', expiresAt: new Date(Date.now() + 3600_000), stepUpAt } });
+    jar = { gr_owner: await signOwnerToken(os.id, ownerAdmin.id, os.expiresAt) };
+  };
+  const inq3 = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Jo Park', email: MAIL('elminq'), courseName: c3.name, city: 'Cary', state: 'NC', status: 'building', builtCourseId: c3.id } });
+  const untouched = async () => {
+    const c = await prisma.course.findUniqueOrThrow({ where: { id: c3.id } });
+    return !c.active && c.liveStatus !== 'live' && !c.firstWentLiveAt && !c.welcomeEmailSentAt && !c.nextCheckInAt
+      && (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inq3.id } })).status === 'building'
+      && (await prisma.adminAuditLog.count({ where: { action: 'course_go_live', courseId: c3.id } })) === 0;
+  };
+  sent.length = 0;
+  for (const [label, at] of [['never confirmed', null], ['confirmed an hour ago', new Date(Date.now() - 3600_000)]] as const) {
+    await asOwner(at);
+    const r = await setLive(c3.id);
+    const j = await r.json();
+    ok(`the owner, ${label}: Set live answers 403 step_up and changes nothing (not live, no email, inquiry and audit untouched)`, r.status === 403 && j.code === 'step_up' && sent.length === 0 && (await untouched()), { status: r.status, j });
+  }
+  ok('…the review itself needs no step-up (it only reads)', (await getAnswers(c3.id, 'golive')).status === 200);
+  await asOwner(new Date());
+  const fresh = await setLive(c3.id);
+  ok('the owner, just confirmed: Set live goes through, with its email', fresh.status === 200 && (await fresh.json()).emailSent === true && (await prisma.course.findUniqueOrThrow({ where: { id: c3.id } })).active && sent.length === 1, fresh.status);
+  const patchSrc = read('src/app/api/admin/course-detail/route.ts');
+  ok('step-up is asked before anything is read or changed for Set live', patchSrc.includes('const su = stepUpRequired(session); if (su) return su;') && patchSrc.indexOf('const su = stepUpRequired(session)') < patchSrc.indexOf('const live = await goLive(courseId') && patchSrc.indexOf('if (active === true) {') < patchSrc.indexOf('const su = stepUpRequired(session)'));
+
+  // ── The booking page is in the review, not only a link out ──
+  ok('the look link becomes a path on this site; anything else is refused', previewPath('https://greenreserve.app/preview/abc?token=t.t.t') === '/preview/abc?token=t.t.t' && previewPath('/preview/abc?token=x') === '/preview/abc?token=x' && previewPath('https://evil.example/login?token=x') === null && previewPath('https://greenreserve.app/preview/abc') === null && previewPath('') === null);
+
   const review = read('src/app/admin/onboarding/GoLiveReview.tsx');
   const dialogs = read('src/app/admin/onboarding/SetupDialogs.tsx');
   const old = read('src/app/admin/inquiries/[id]/OldSetup.tsx');
   const hook = read('src/app/admin/courses/[id]/_parts/useCourseDetail.tsx');
   const patch = read('src/app/api/admin/course-detail/route.ts');
   ok('the send and the review share one rule and one builder', patch.includes('const mail = await goLiveEmailPlan(courseId, updated);') && patch.includes('await sendCourseLiveOrientationEmail({ ...mail.send });') && read('src/lib/setup-answers.ts').includes('const built = plan.send ? goLiveEmail(plan.send) : null;') && read('src/lib/email.ts').includes('...mail(goLiveEmail({ ...data, tour }))'));
-  ok('Set live is still PATCH course-detail active:true through step-up, from all three places', dialogs.includes("send={() => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true }, true)}") && old.includes("send={() => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true }, true)}") && /async function sendSetLive\(\)[\s\S]{0,200}stepUpFetch\('\/api\/admin\/course-detail', \{ method: 'PATCH'/.test(hook));
-  ok('nothing is sent until the last button: the request is made only by its confirm', (review.match(/await send\(\)/g) ?? []).length === 1 && /const confirm = async \(\) => \{\s*setBusy\(true\); setErr\(null\);\s*const r = await send\(\);/.test(review) && review.includes('onConfirm={confirm}') && !/useEffect\([^)]*send\(/.test(review));
-  ok('…which can’t be pressed while a check blocks or before the review has loaded; Cancel closes', review.includes("disabled={!ready || state !== 'in'}") && review.includes('<ModalActions onCancel={onClose}') && review.includes('confirmLabel={A.confirm(!!e?.due)}') && read('src/app/admin/onboarding/answers-terms.ts').includes("confirm: (email: boolean) => (email ? 'Set live and send' : 'Set live')"));
+  ok('Set live is still PATCH course-detail active:true through step-up, from all three places', dialogs.includes("send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true, reviewed }, true)}") && old.includes("send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true, reviewed }, true)}") && /async function sendSetLive\(reviewed: unknown\)[\s\S]{0,200}stepUpFetch\('\/api\/admin\/course-detail', \{ method: 'PATCH', headers: H\(\), body: JSON\.stringify\(\{ courseId, active: true, reviewed \}\)/.test(hook));
+  ok('…carrying the email that was reviewed, and a changed email reloads the review instead of closing it', review.includes('const r = await send(preview!.email.reviewed);') && review.includes("if (r.status === 409 && r.body.code === 'review_changed') { setErr(String(r.body.error)); load(); return; }") && patch.indexOf('const su = stepUpRequired(session)') < patch.indexOf("code: 'review_changed'") && patch.indexOf("code: 'review_changed'") < patch.indexOf('const live = await goLive(courseId'));
+  ok('nothing is sent until the last button: the request is made only by its confirm', (review.match(/await send\(/g) ?? []).length === 1 && /const confirm = async \(\) => \{\s*if \(!preview\) return;\s*setBusy\(true\); setErr\(null\);\s*const r = await send\(preview!\.email\.reviewed\);/.test(review) && review.includes('onConfirm={confirm}') && !/useEffect\([^)]*send\(/.test(review));
+  ok('…which can’t be pressed while a check blocks or before the review has loaded; Cancel closes', review.includes("disabled={!ready || state !== 'in' || pageState !== 'in'}") && review.includes('<ModalActions onCancel={onClose}') && review.includes('confirmLabel={A.confirm(!!e?.due)}') && read('src/app/admin/onboarding/answers-terms.ts').includes("confirm: (email: boolean) => (email ? 'Set live and send' : 'Set live')"));
+  ok('the review frames the existing view-only look link (course-look → /preview), at phone width, with a new-tab link', review.includes('/api/admin/course-look?courseId=') && review.includes('src={pageUrl} sandbox="allow-scripts allow-same-origin"') && review.includes('{A.pageHead}') && review.includes('target="_blank" rel="noopener noreferrer">{A.pageOpen}') && /\.phone \{ width: 390px;/.test(read('src/app/admin/onboarding/answers.module.css')) && review.indexOf('aria-label="The go-live email"') < review.indexOf('aria-label="What golfers will see"') && review.indexOf('aria-label="What golfers will see"') < review.indexOf('aria-label="What goes live"'));
+  ok('…and it counts as loaded only when the frame really shows our /preview page (a refused frame is a failure, with Try again)', review.includes("el.contentWindow?.location.pathname.startsWith('/preview/') ? 'in' : 'failed'") && review.includes('onClick={loadPage}>Try again'));
   ok('the email is shown in a sandboxed frame (nothing in it can run)', review.includes('<iframe title="The go-live email" sandbox="" srcDoc={e.html ?? \'\'}'));
   ok('the course page’s Set live opens the same review instead of going live at once', hook.includes('if (active === true) { setLiveBlockReason(\'\'); setLiveBlockMissing(null); setClosureError(\'\'); setLiveReview(true); return; }') && read('src/app/admin/courses/[id]/page.tsx').includes('send={s.sendSetLive}'));
   ok('after it: the existing outcome (sent, failed, already welcomed) from liveSaid', read('src/app/admin/onboarding/SetupCourse.tsx').includes('const o = liveSaid(courseName, first, answer); if (o.failed) setLiveNote(o.text); else say(o.text);') && old.includes('const o = liveSaid(path.name, who, answer);'));

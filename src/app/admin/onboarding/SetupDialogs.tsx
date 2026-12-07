@@ -46,7 +46,7 @@ export function SetLiveDialog({ name, owner, status, onClose, onLive, onRefused 
   const { checks, canWait } = setLiveChecks(status);
   return (
     <GoLiveReview courseId={status.courseId} name={name} who={firstName(owner) || 'The owner'} checks={checks} canWait={canWait}
-      send={() => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true }, true)}
+      send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true, reviewed }, true)}
       onClose={onClose} onLive={onLive} onRefused={onRefused} />
   );
 }

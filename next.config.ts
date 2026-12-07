@@ -54,11 +54,28 @@ const SECURITY_HEADERS = [
   { key: 'Content-Security-Policy-Report-Only', value: reportOnlyCsp() },
 ];
 
+const selfFramed = (csp: string) => csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+const PREVIEW_FRAME_HEADERS = [
+  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+  { key: 'Content-Security-Policy', value: selfFramed(ENFORCED_CSP) },
+  { key: 'Content-Security-Policy-Report-Only', value: selfFramed(reportOnlyCsp()) },
+];
+
 const nextConfig: NextConfig = {
   // SEC-1: never say which framework or version answers.
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+    return [
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      // SETUP-ANSWERS (Cam 2026-12-07: "I want to be able to see what they are going to see so we dont just send it
+      // blind"): the Set live review shows the course's booking page inside the admin page. So the token-gated,
+      // view-only /preview pages, and only those, may be framed, and only by our own origin. Every other page stays
+      // unframeable, and no other site can frame anything. A later rule's header replaces the same header above.
+      { source: '/preview/:path*', headers: PREVIEW_FRAME_HEADERS },
+      // …and the report-only policy of admin pages, and only theirs, lists our own origin as a frame they may hold, so
+      // the review's frame isn't reported as a violation. Report-only: nothing enforced changes for /admin.
+      { source: '/admin/:path*', headers: [{ key: 'Content-Security-Policy-Report-Only', value: reportOnlyCsp().replace('frame-src ', "frame-src 'self' ") }] },
+    ];
   },
   eslint: {
     ignoreDuringBuilds: true,
