@@ -39,7 +39,7 @@ const want = (lns: string[]) => LABELS.map((l, i) => `${l}=${lns[i]}`);
 check('nothing done, counter mode not built: six Blocking/Can wait as decided', lines(snap()).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait', 'Can wait', 'Can wait']).join('|'), lines(snap()));
 check('nothing done, counter mode built: counters and devices block too', lines(snap({ countersBuilt: true })).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait']).join('|'), lines(snap({ countersBuilt: true })));
 const full = (countersBuilt: boolean) => snap({ agreementsSigned: true, stripeActive: true, setup: allPages, countersBuilt, ownerAppInstalled: true });
-check('everything answered, not built: every row Ready but the two counter rows, which read Answered (no PIN or pairing exists yet)', lines(full(false)).join('|') === want(['Ready', 'Ready', 'Ready', 'Ready', 'Answered', 'Answered', 'Ready', 'Ready']).join('|') && P(full(false)).canGoLive, lines(full(false)));
+check('everything answered, not built: every row Ready but the two counter rows, which read Answered (no PIN or pairing exists yet)', lines(full(false)).join('|') === want(['Ready', 'Ready', 'Ready', 'Ready', 'Ready', 'Answered', 'Answered', 'Ready', 'Ready']).join('|') && P(full(false)).canGoLive, lines(full(false)));
 check('everything ready, built: every row Ready', lines(full(true)).every(l => l.endsWith('=Ready')));
 check('each row points its Fix at the right step', P(snap()).goLive.map(r => r.step).join() === 'agreements,paid,course,course,course,counters,devices,course,devices');
 

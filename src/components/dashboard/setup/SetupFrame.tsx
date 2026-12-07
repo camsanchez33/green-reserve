@@ -99,7 +99,8 @@ export default function SetupFrame() {
   const act = useCallback(async (body: Record<string, unknown>): Promise<string | null> => {
     const r = await dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) return r.error;
-    setView(r.data);
+    // The ref too: Continue reads the order rule from it (lockReason) before the next render.
+    setView(r.data); viewRef.current = r.data;
     return null;
   }, []);
   /** Whether this login's page_done would be refused by the route, so Continue moves on without stamping: the

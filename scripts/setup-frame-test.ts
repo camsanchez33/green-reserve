@@ -17,7 +17,7 @@ function view(states: Partial<Record<StepKey, 'done' | 'waiting' | 'todo' | 'lat
   const keys: StepKey[] = ['agreements', 'course', 'paid', 'counters', 'pins', 'devices', 'live'];
   const st = { counters: 'later', pins: 'later', devices: 'later', ...states } as Record<StepKey, 'done' | 'waiting' | 'todo' | 'later'>;
   return { live: false, progress: { steps: keys.map(k => ({ key: k, state: st[k] ?? 'todo', pages: [] })), done: 0, total: 7, next: null, goLive: [], canGoLive: false },
-    pages: Object.fromEntries(done.map(p => [p, true])), hasMemberships: null, runsEvents: null, fix: {}, canPressGoLive: false, waitingForApproval: false };
+    pages: Object.fromEntries(done.map(p => [p, true])), hasMemberships: null, runsEvents: null, counters: null, pinsJustMe: false, devices: [], fix: {}, canPressGoLive: false, waitingForApproval: false };
 }
 import { FIX_PAGE } from '../src/lib/setup-owner';
 import { shellPathKey } from '../src/components/dashboard/shell-paths';
@@ -43,6 +43,23 @@ check('the rail draws its steps from SETUP_V2_STEPS (no list of its own)', rail.
 check('the frame\'s pages, in order', FRAME_PAGES.map(p => p.id).join() === 'agreements,basics,rates,cancel,look,extras,paid,counters,tabs,pins,devices,live', FRAME_PAGES.map(p => p.id));
 check('every page is labelled from the step list', FRAME_PAGES.every(p => { const s = SETUP_V2_STEPS[p.stepIndex]; return s.pages.length ? s.pages.some(x => x.key === p.id && x.label === p.label) : s.label === p.label; }));
 check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).every(t => FRAME_PAGES.some(p => p.id === t)), FIX_PAGE);
+// SETUP-ORDER with SETUP-COUNTERS-FORMS: before counter mode steps 4–6 are 'later' until every page of the step is
+// answered, then 'done' (lib/setup-steps). Either way they never hold the order up.
+{
+  const base = { agreements: 'done', course: 'done', paid: 'done' } as const;
+  const unanswered = view(base, ALL5);
+  const half = view(base, [...ALL5, 'counters']); // Your counters answered, Tabs not: the step is still 'later'
+  const answered = view({ ...base, counters: 'done', pins: 'done', devices: 'done' }, [...ALL5, 'counters', 'tabs', 'pins', 'devices']);
+  const mixed = view({ ...base, counters: 'done' }, [...ALL5, 'counters', 'tabs']); // step 4 answered, 5 and 6 not
+  const c456: FramePageId[] = ['counters', 'tabs', 'pins', 'devices'];
+  check('steps 4–6 unanswered (later): every page passed, Go live open', c456.every(p => pagePassed(unanswered, p)) && firstOpenPage(unanswered) === 'live');
+  check('…half answered (still later): passed, Go live open', c456.every(p => pagePassed(half, p)) && firstOpenPage(half) === 'live');
+  check('…answered (done): passed, open to go back and edit, Go live open', c456.every(p => pagePassed(answered, p) && pageOpen(answered, p)) && firstOpenPage(answered) === 'live' && lockReason(answered, 'counters') === null);
+  check('…step 4 answered, 5 and 6 not: still nothing held up', c456.every(p => pagePassed(mixed, p)) && firstOpenPage(mixed) === 'live' && pageOpen(mixed, 'devices'));
+  check('…and they still wait their turn behind step 2 and Get paid', !pageOpen(view({ agreements: 'done', counters: 'done' }, ['counters', 'tabs']), 'counters') && firstOpenPage(view({ agreements: 'done', course: 'done', counters: 'done' }, [...ALL5, 'counters', 'tabs'])) === 'paid');
+  check('once counter mode is built (todo, not later) an unanswered page of steps 4–6 does hold Continue', lockReason(view({ ...base, counters: 'todo', pins: 'todo', devices: 'todo' }, ALL5), 'counters') === 'Finish this page first.');
+}
+check('a steps 4–6 answer updates the frame\'s ref with its state (the order rule reads the ref)', /setView\(r\.data\); viewRef\.current = r\.data;\s*return null;/.test(frame));
 check('Stripe\'s return (?step=paid) opens Get paid once step 2 is done', startPage(view({ agreements: 'done', course: 'done' }, ALL5), 'paid') === 'paid');
 check('the rail says Optional (never a bare Can wait, Cam 2026-12-07) for an unanswered step counter mode will bring', rail.includes("st?.state === 'later'") && rail.includes('>Optional<') && !rail.includes('Can wait'));
 check('the rail shows "x of 7 done" from the API\'s progress', rail.includes('{done} of {total} done') && frame.includes('done={view.progress.done} total={view.progress.total}'));
@@ -53,7 +70,7 @@ check('Course basics = CourseArea setup="basics"', course.includes("from '@/comp
 check('Logo and photos = CourseArea setup="look"', course.includes('<CourseArea ctx={ctx} setup="look" />'));
 check('Cancellations and no-shows = PaymentsArea setup', course.includes("from '@/components/dashboard/settings/PaymentsArea'") && course.includes('<PaymentsArea ctx={ctx} setup />'));
 check('Rates and tee times = the Schedule editor in setup mode, and nothing else (AMENITIES-2: range balls live under Amenities)', course.includes("from '@/components/dashboard/schedule/ScheduleEditor'") && course.includes("if (page === 'rates') return <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />;") && !course.includes('RangeBallsSetup'));
-check('AMENITIES-2: one place for range balls — the RangeBallsSetup card is gone, the buckets sit under Amenities → Driving range', !existsSync('src/components/dashboard/setup/RangeBallsSetup.tsx') && courseArea.includes('<RangeBuckets onChange={onBuckets} />'));
+check('AMENITIES-2: one place for range balls — the RangeBallsSetup card is gone, the buckets sit under Amenities → Driving range', !existsSync('src/components/dashboard/setup/RangeBallsSetup.tsx') && courseArea.includes('<RangeBuckets />'));
 check('AMENITIES-2: no "Sell range balls with tee times" / "Offer them on your booking page" option left for owners', !/Sell range balls with tee times|Offer them on your booking page|sellRangeOnline/.test([buckets, courseArea, course, frame].join('\n').split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n')));
 check('the Schedule page renders the same editor (no fork)', read('src/app/dashboard/schedules/page.tsx').includes('<ScheduleEditor />') && existsSync('src/components/dashboard/schedule/ScheduleEditor.tsx'));
 check('no forked copies: the setup files define none of the real components', !/function (CourseArea|PaymentsArea|RangeBuckets|ScheduleEditor|SignAgreements)\b/.test(course + other + frame));
