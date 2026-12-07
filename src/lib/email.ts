@@ -26,7 +26,7 @@ import {
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
   setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
-  adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData,
+  adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData, setupLinkCodeEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -453,6 +453,11 @@ export async function sendTwoFactorCodeEmail(data: {
   code: string;
 }) {
   await getResend().emails.send({ meta: { kind: 'two_factor_code_email' }, from: FROM_NOREPLY, to: data.operatorEmail, ...mail(twoFactorCodeEmail(data)) });
+}
+
+/** SETUP-LINK-CODE (Cam 2026-12-07): the 6-digit code a setup link needs. `email` is always SetupLink.email. */
+export async function sendSetupLinkCodeEmail(data: { email: string; code: string; courseId: string }) {
+  await getResend().emails.send({ meta: { kind: 'setup_link_code', courseId: data.courseId }, from: FROM_NOREPLY, to: data.email, ...mail(setupLinkCodeEmail(data)) });
 }
 
 export async function sendAdminTwoFactorCode(data: { email: string; name: string; code: string }) {

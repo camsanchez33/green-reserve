@@ -22,7 +22,12 @@ export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'secon
   // Onboarding v2 (Build 2026-12-03): a course owner or manager opened their setup link (lib/setup-link).
   | 'setup_link_opened'
   // Cam 2026-12-05: GreenReserve admin changed a course owner's sign-in email (admin onboarding, Who's setting it up).
-  | 'account_email_changed';
+  | 'account_email_changed'
+  // SETUP-LINK-CODE (Cam 2026-12-07): the 6-digit code a setup link needs was emailed, or typed back right
+  // (a wrong one is 'second_factor_failed').
+  | 'setup_code_sent' | 'setup_code_verified'
+  // …or its email could not be sent (the person saw "We couldn't send the code").
+  | 'setup_code_send_failed';
 export type SecuritySurface = 'admin' | 'owner' | 'course' | 'golfer' | 'member';
 
 export const SECURITY_KEEP_DAYS = 90;

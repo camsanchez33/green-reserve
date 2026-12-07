@@ -13,7 +13,7 @@ import { issueCallInvite } from '@/lib/call-invite';
 import { calcomBookingUrl, calcomEmbedUrl } from '@/lib/calcom';
 import { coursesWithSetup, isNewSetup, isOldBuilding } from '@/lib/new-setup';
 import { oldGates } from '@/lib/old-golive';
-import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS } from '@/lib/operator-setup';
+import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS, NewSetupCourseError } from '@/lib/operator-setup';
 import { deleteInquiryOrPair } from '@/lib/lifecycle';
 import { withAudit, needReason, reasonOf, auditAdmin } from '@/lib/admin-audit';
 import { ciEquals } from '@/lib/like-exact';
@@ -374,6 +374,8 @@ async function handleAction(
       if (alreadyIn) await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName: inquiry.courseName, setupUrl: null, pageReady: true, linkDays: 0 });
       else await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName: inquiry.courseName, setupUrl: await issueSetupLink(op.id), pageReady: inquiry.status === 'building', linkDays: SETUP_LINK_DAYS });
     } catch (err) {
+      // SETUP-LINK-CODE: a new-setup course gets its setup link, never the older set-your-password email.
+      if (err instanceof NewSetupCourseError) return NextResponse.json({ error: err.message }, { status: 409 });
       return NextResponse.json({ error: `The email didn't send (${err instanceof Error ? err.message : 'unknown error'}). Their sign-in is unchanged — try again.` }, { status: 502 });
     }
     await logEvent(inquiryId, inquiry.status, inquiry.status, 'admin', `${alreadyIn ? 'Dashboard reminder' : 'Set-your-password email'} sent by ${adminName}`);

@@ -42,6 +42,7 @@ import { signToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
 import { redeemSetupLink, useSetupLink, issueSetupLinkV2 } from '../src/lib/setup-link';
+import { codeVerifiedCookie } from './setup-code-helper';
 import { ADMIN_EMAIL } from '../src/lib/contact';
 import { POST as setupPOST } from '../src/app/api/admin/course-setup/route';
 import { changeOwnerEmail, OWNER_EMAIL_WORDS } from '../src/lib/owner-email-change';
@@ -53,6 +54,8 @@ let failed = 0;
 const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 let ipN = 0;
 const req = () => new Request('http://localhost/setup', { headers: { 'x-real-ip': `198.51.77.${(ipN++ % 250) + 1}`, 'user-agent': 'test-browser' } });
+// SETUP-LINK-CODE (2026-12-07): from the browser that already typed the link's emailed code.
+const vreq = async (token: string) => new Request('http://localhost/setup', { headers: { 'x-real-ip': `198.51.77.${(ipN++ % 250) + 1}`, 'user-agent': 'test-browser', cookie: await codeVerifiedCookie(token) } });
 const post = (body: unknown) => setupPOST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'user-agent': 'test-browser' } }), undefined as never);
 const call = async (body: unknown) => { const r = await post(body); return { status: r.status, j: await r.json().catch(() => ({})) as Record<string, unknown> }; };
 const tokenIn = (s: Sent | undefined) => (s?.text.match(/setup\?t=([A-Za-z0-9_-]{43})/) ?? [])[1] ?? '';
@@ -141,7 +144,7 @@ async function cleanup() {
   ok('(a) Send a setup link to the new address: it goes to the new address', rs.status === 200 && rs.j.sentTo === MAIL('new') && sent.length === 1 && sent[0].to === MAIL('new') && !!newToken, rs);
 
   // ---------- (b) a live login ----------
-  const used = await useSetupLink(req(), newToken, PW);
+  const used = await useSetupLink(await vreq(newToken), newToken, PW);
   ok('(b) setup: the owner sets a password with the new link and is signed in', used.ok && used.signedIn, used);
   const opB0 = await prisma.courseOperator.findUniqueOrThrow({ where: { id: op0.id } });
   jar = { gr_operator: await signToken({ operatorId: op0.id, email: opB0.email, sv: opB0.sessionVersion }) };
@@ -218,8 +221,9 @@ async function cleanup() {
     for (let i = 0; i < 50; i++) {
       const { op, courseId, token } = await fresh();
       const d = (i % 25) * 20;
+      const verified = await vreq(token);
       const [u, c] = await Promise.all([
-        useSetupLink(req(), token, PW).catch(e => ({ ok: false as const, threw: String((e as { code?: string })?.code ?? e) })),
+        useSetupLink(verified, token, PW).catch(e => ({ ok: false as const, threw: String((e as { code?: string })?.code ?? e) })),
         sleep(d).then(() => changeOwnerEmail({ courseId, operatorId: op.id, email: MAIL(`loop-new${i}-${rn}`), live: false, actorName: `${TAG} manager` })).catch(e => ({ ok: false as const, threw: String((e as { code?: string })?.code ?? e) })),
       ]);
       const after = await prisma.courseOperator.findUniqueOrThrow({ where: { id: op.id } });

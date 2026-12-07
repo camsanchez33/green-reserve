@@ -2914,6 +2914,18 @@ model SetupLink {
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
 
+  /// SETUP-LINK-CODE (Cam 2026-12-07): the emailed 6-digit code this link needs before a password can be set
+  /// (lib/setup-link-code). codeHash is an HMAC under the server secret, bound to this link's id, never the code;
+  /// one live code per link (a new one replaces it), cleared when it is used or runs out of tries.
+  codeHash       String?
+  codeExpiresAt  DateTime?
+  codeAttempts   Int       @default(0)
+  codeSentAt     DateTime?
+  /// When a right code was typed, and the SHA-256 of the proof left in that browser's cookie. Set-password needs
+  /// both: a recent codeVerifiedAt and the cookie whose hash this is.
+  codeVerifiedAt DateTime?
+  codeProofHash  String?
+
   @@index([courseId])
 }
 

@@ -22,13 +22,20 @@ function ResetPasswordContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [refused, setRefused] = useState('');
   const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
     if (!token) { setChecking(false); return; }
     fetch(`/api/auth/reset-password?token=${encodeURIComponent(token)}`)
       .then(async res => {
-        if (!res.ok) { setValidToken(false); return; }
+        if (!res.ok) {
+          setValidToken(false);
+          // SETUP-LINK-CODE: an older link for a course on the new setup says what to do instead.
+          const d = await res.json().catch(() => ({}));
+          if (d.useSetupLink === true && typeof d.error === 'string') setRefused(d.error);
+          return;
+        }
         const data = await res.json();
         setValidToken(true); setEmail(data.email);
       })
@@ -70,7 +77,11 @@ function ResetPasswordContent() {
             </div>
           )}
 
-          {!checking && !validToken && (
+          {!checking && !validToken && refused && (
+            <p role="alert" className="text-center py-4 text-ink-soft text-sm">{refused}</p>
+          )}
+
+          {!checking && !validToken && !refused && (
             <div className="text-center py-4">
               <h2 className="text-[24px] font-serif font-semibold leading-none text-ink mb-2">Link invalid or expired</h2>
               <p className="text-ink-soft text-sm mb-6">{setup ? 'This link was already used or has expired. Request a new one below, or ask us to resend it.' : 'Reset links expire after 1 hour. Request a new one below.'}</p>

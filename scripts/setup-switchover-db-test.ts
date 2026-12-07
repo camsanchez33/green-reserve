@@ -40,6 +40,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-switchover-01234
 process.env.CRON_SECRET = process.env.CRON_SECRET || 'test-cron-secret-switchover';
 
 import { prisma } from '../src/lib/prisma';
+import { OLD_LINK_OWNER_MESSAGE } from '../src/lib/operator-setup';
 import { signPendingTwoFactorToken, signToken, signStaffToken } from '../src/lib/auth';
 import { signAdminToken } from '../src/lib/admin-session';
 import { hashToken } from '../src/lib/token-hash';
@@ -164,8 +165,15 @@ const resultFor = (r: { results: { courseId: string; sent: boolean; reason: stri
 
     const [ra, rb, rc] = [await viaReset(`rs-old-${sw}`, 'old'), await viaReset(`rs-v2-${sw}`, 'v2'), await viaReset(`rs-live-${sw}`, 'v2live')];
     ok(`reset-password sign-in, ${label}: old course → /dashboard/onboarding`, ra.status === 200 && ra.body.signedIn && ra.body.redirect === '/dashboard/onboarding', ra);
-    ok(`reset-password sign-in, ${label}: v2 not live → ${sw ? '/dashboard/setup' : '/dashboard/onboarding'}`, rb.status === 200 && rb.body.signedIn && rb.body.redirect === (sw ? '/dashboard/setup' : '/dashboard/onboarding'), rb);
-    ok(`reset-password sign-in, ${label}: v2 live → ${sw ? '/dashboard' : '/dashboard/onboarding'}`, rc.status === 200 && rc.body.signedIn && rc.body.redirect === (sw ? '/dashboard' : '/dashboard/onboarding'), rc);
+    // SETUP-LINK-CODE (Cam 2026-12-07, final review): with the new setup on, the older set-your-password link is not
+    // honoured for an owner of a new-setup course (their setup link asks for an emailed code first). Off, as before.
+    if (sw) {
+      ok(`reset-password sign-in, ${label}: v2 not live → refused, use the setup link`, rb.status === 400 && rb.body.error === OLD_LINK_OWNER_MESSAGE && !rb.body.signedIn, rb);
+      ok(`reset-password sign-in, ${label}: v2 live → refused, use the setup link`, rc.status === 400 && rc.body.error === OLD_LINK_OWNER_MESSAGE && !rc.body.signedIn, rc);
+    } else {
+      ok(`reset-password sign-in, ${label}: v2 not live → /dashboard/onboarding`, rb.status === 200 && rb.body.signedIn && rb.body.redirect === '/dashboard/onboarding', rb);
+      ok(`reset-password sign-in, ${label}: v2 live → /dashboard/onboarding`, rc.status === 200 && rc.body.signedIn && rc.body.redirect === '/dashboard/onboarding', rc);
+    }
 
     const [la, lb, lc, ld] = [
       await viaStaffLogin(`lg-old-${sw}`, 'old', ['settings.edit']),

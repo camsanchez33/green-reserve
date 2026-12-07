@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, areaGate } from '@/lib/admin-session';
 import { signPreviewToken } from '@/lib/preview-token';
 import { sendDashboardSetupEmail } from '@/lib/email';
-import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS } from '@/lib/operator-setup';
+import { issueSetupLink, hasSetUp, SETUP_LINK_DAYS, NewSetupCourseError } from '@/lib/operator-setup';
 import { getApprovalState, recordCoursePageDecision } from '@/lib/approval-state';
 import { withAudit } from '@/lib/admin-audit';
 
@@ -17,15 +17,17 @@ import { withAudit } from '@/lib/admin-audit';
 // sending another preview is blocked here — not just hidden client-side —
 // until a change request or an explicit "Request re-review" reopens it
 // (src/lib/change-requests.ts scopeToCurrentRound is the single anchor).
-/** Email the owner about their page. Returns an error message, or null when it went. */
-async function tellOwner(op: { id: string; name: string; email: string; lastLoginAt: Date | null; emailVerified: boolean }, courseName: string): Promise<string | null> {
+/** Email the owner about their page. Returns the refusal (its words and status), or null when it went. */
+async function tellOwner(op: { id: string; name: string; email: string; lastLoginAt: Date | null; emailVerified: boolean }, courseName: string): Promise<{ error: string; status: number } | null> {
   try {
     if (hasSetUp(op)) await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName, setupUrl: null, pageReady: true, linkDays: 0 });
     else await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName, setupUrl: await issueSetupLink(op.id), pageReady: true, linkDays: SETUP_LINK_DAYS });
     return null;
   } catch (err) {
+    // SETUP-LINK-CODE: a new-setup course gets its setup link, never the older set-your-password email.
+    if (err instanceof NewSetupCourseError) return { error: err.message, status: 409 };
     console.error('Preview email failed:', err);
-    return `The preview email did not send (${err instanceof Error ? err.message : 'unknown error'}). Their sign-in is unchanged. Try again.`;
+    return { error: `The preview email did not send (${err instanceof Error ? err.message : 'unknown error'}). Their sign-in is unchanged. Try again.`, status: 502 };
   }
 }
 
@@ -65,7 +67,7 @@ async function sendPreview(req: NextRequest) {
     const previewUrl = `${base}/preview/${courseId}?token=${token}`;
 
     const sendErr = await tellOwner(course.operator, inquiry.courseName);
-    if (sendErr) return NextResponse.json({ error: sendErr }, { status: 502 });
+    if (sendErr) return NextResponse.json({ error: sendErr.error }, { status: sendErr.status });
 
     await prisma.inquiryStatusEvent.create({
       data: {
@@ -103,7 +105,7 @@ async function sendPreview(req: NextRequest) {
     const previewUrl = `${base}/preview/${rawCourseId}?token=${token}`;
 
     const sendErr = await tellOwner(operator, course.name);
-    if (sendErr) return NextResponse.json({ error: sendErr }, { status: 502 });
+    if (sendErr) return NextResponse.json({ error: sendErr.error }, { status: sendErr.status });
 
     const linkedInquiry = await prisma.courseInquiry.findFirst({ where: { builtCourseId: rawCourseId } });
     if (linkedInquiry) {
