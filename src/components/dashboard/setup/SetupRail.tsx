@@ -52,7 +52,7 @@ export function StepList({ steps, current, onGo }: { steps?: RailStep[]; current
               <span className={'w-5 h-5 rounded-full grid place-items-center shrink-0 text-[11px] font-semibold border-[1.5px] '
                 + (done ? 'bg-ok border-ok text-page' : on ? 'border-ink text-ink' : 'border-ink-muted text-ink-muted')}>{done ? <Check /> : s.n}</span>
               <span className="min-w-0 flex-1">{s.label}</span>
-              {st?.state === 'later' && <span className="text-[12px] font-normal text-ink-muted whitespace-nowrap">Can wait</span>}
+              {st?.state === 'later' && <span className="text-[12px] font-normal text-ink-muted whitespace-nowrap">Optional</span>}
             </Tag>
             {on && onGo && subs.length > 1 && subs.map(p => (
               <button key={p.id} type="button" onClick={() => onGo(i, p.id)} aria-current={p.id === current ? 'page' : undefined}

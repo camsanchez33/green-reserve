@@ -92,7 +92,7 @@ export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
 
       <Card className="divide-y divide-line-soft">
         <div className={head}><h2 className="text-[15px] font-semibold text-ink">Counters and devices</h2></div>
-        <div className={row}><span className="text-sm text-ink-muted">{COUNTER_MODE}</span></div>
+        <div className={row}><span className="text-sm text-ink-muted">{COUNTER_MODE}. The owner can answer steps 4 to 6 now; they show Done above once answered.</span></div>
       </Card>
     </div>
   );

@@ -1,9 +1,12 @@
+import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, type ResolvedSession } from '@/lib/session';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { askToGoLive, type GoLiveRefusal } from '@/lib/course-golive';
 import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SELECT, COMES_WITH_COUNTER_MODE, type SetupPageNow } from '@/lib/setup-owner';
+import { anyInstalled, countersLine, devicesLine, parseCountersAnswers, parseNewDevice, readCountersAnswers, readDevices, MAX_DEVICES, type SetupDevice } from '@/lib/setup-counters';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 3: the owner's setup API, read
 // by the setup frame (/dashboard/setup, PR 4). Answers 404 to everything while SETUP_V2_ON is off
@@ -22,7 +25,19 @@ import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SE
 //                       accepted the policy shown (describePolicy()) by pressing Continue, defaults included, not
 //                       that they edited it; owner only (the policy is, SP-A). look always stamps (Continue always
 //                       works there; "Logo added" reads the real logo). rates also needs 'schedule.edit'.
-//                       counters, tabs, pins, devices: 409 for now.
+//                       counters, tabs, pins, devices: 409 (they are stamped by their own actions below).
+// SETUP-COUNTERS-FORMS (Cam 2026-12-07: "why does it just say can wait what if they want to fill it out"): steps 4-6
+// can be answered now. They save ANSWERS only (lib/setup-counters): no register, PIN, device pairing or
+// Course.takesCash changes here, and none of them gates going live while counter mode is not built.
+//   counters { answers }            what they run, payments, overnight cash, close-out: saved whole, and stamps
+//                                   countersDoneAt and tabsDoneAt (what each counter shows follows from the answers).
+//   pins_just_me                    the owner only: "Just me for now". Stamps pinsDoneAt.
+//   pins_team                       the owner only: stamps pinsDoneAt once the course has someone on its team (people
+//                                   are added through Team's own invite, /api/operator/staff/invite); 409 with nobody.
+//   device_add { name, type }       names a device they'll use.
+//   device_remove { id }
+//   device_installed { id, installed }  "Done on this device". devicesDoneAt is set while at least one listed
+//                                   device is installed, and cleared when none is.
 //   extras { hasMemberships, runsEvents }  saves both answers (booleans) and stamps extrasDoneAt.
 //   ready               the owner only (a manager gets 403): askToGoLive(). The owner never sets the course live
 //                       (Cam 2026-12-03: admin approves first); it stamps CourseSetup.readyAt once and tells admin@,
@@ -52,6 +67,16 @@ async function actorOf(session: ResolvedSession) {
   }
   const me = await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } });
   return { type: 'operator' as const, id: session.operatorId ?? '', name: (me?.name ?? '').slice(0, 120) };
+}
+
+/** One writer at a time on a course's setup row, so two saves can't each read the list the other is replacing. */
+const lockSetup = (tx: Prisma.TransactionClient, courseId: string) => tx.$queryRaw`SELECT id FROM "CourseSetup" WHERE "courseId" = ${courseId} FOR UPDATE`;
+
+type Actor = Awaited<ReturnType<typeof actorOf>>;
+/** One CourseSettingChange row, only when the value really changed. */
+async function logChange(tx: Prisma.TransactionClient, courseId: string, actor: Actor, field: string, before: string, after: string) {
+  if (before === after) return;
+  await tx.courseSettingChange.create({ data: { courseId, actorType: actor.type, actorId: actor.id, actorName: actor.name, field, before, after } });
 }
 
 async function view(session: ResolvedSession) {
@@ -132,6 +157,74 @@ export async function POST(req: NextRequest) {
         await tx.courseSettingChange.createMany({ data: changes.map(c => ({ courseId, actorType: actor.type, actorId: actor.id, actorName: actor.name, ...c })) });
       }
     });
+    return view(session);
+  }
+
+  if (action === 'counters') {
+    const parsed = parseCountersAnswers(body.answers);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    const now = new Date();
+    const actor = await actorOf(session);
+    await prisma.$transaction(async tx => {
+      await lockSetup(tx, courseId);
+      const before = await tx.courseSetup.findUniqueOrThrow({ where: { courseId }, select: { countersAnswers: true, countersDoneAt: true, tabsDoneAt: true } });
+      await tx.courseSetup.update({ where: { courseId }, data: {
+        countersAnswers: parsed.value as Prisma.InputJsonValue,
+        ...(before.countersDoneAt ? {} : { countersDoneAt: now }), ...(before.tabsDoneAt ? {} : { tabsDoneAt: now }),
+      } });
+      await logChange(tx, courseId, actor, 'setup.counters', countersLine(readCountersAnswers(before.countersAnswers)), countersLine(parsed.value));
+    });
+    return view(session);
+  }
+
+  if (action === 'pins_just_me' || action === 'pins_team') {
+    // Who works here is the owner's alone (Team's own rule, lib/team-route).
+    if (session.isStaff || !session.operatorId) return OWNER_ONLY('say who works here');
+    const justMe = action === 'pins_just_me';
+    if (!justMe && (await prisma.courseStaff.count({ where: { courseId, removedAt: null } })) === 0) {
+      return NextResponse.json({ error: 'Add someone first, or choose Just me for now.' }, { status: 409 });
+    }
+    const now = new Date();
+    const actor = await actorOf(session);
+    await prisma.$transaction(async tx => {
+      await lockSetup(tx, courseId);
+      const before = await tx.courseSetup.findUniqueOrThrow({ where: { courseId }, select: { pinsJustMe: true, pinsDoneAt: true } });
+      await tx.courseSetup.update({ where: { courseId }, data: { pinsJustMe: justMe, ...(before.pinsDoneAt ? {} : { pinsDoneAt: now }) } });
+      await logChange(tx, courseId, actor, 'setup.pinsJustMe', before.pinsJustMe == null ? '' : String(before.pinsJustMe), String(justMe));
+    });
+    return view(session);
+  }
+
+  if (action === 'device_add' || action === 'device_remove' || action === 'device_installed') {
+    const added = action === 'device_add' ? parseNewDevice(body) : null;
+    if (added && !added.ok) return NextResponse.json({ error: added.error }, { status: 400 });
+    if (action !== 'device_add' && (typeof body.id !== 'string' || !body.id)) return NextResponse.json({ error: 'Unknown device' }, { status: 400 });
+    if (action === 'device_installed' && typeof body.installed !== 'boolean') return NextResponse.json({ error: 'Unknown device' }, { status: 400 });
+    const now = new Date();
+    const actor = await actorOf(session);
+    const refused = await prisma.$transaction(async tx => {
+      await lockSetup(tx, courseId);
+      const before = await tx.courseSetup.findUniqueOrThrow({ where: { courseId }, select: { devicesList: true, devicesDoneAt: true } });
+      const was = readDevices(before.devicesList);
+      let list: SetupDevice[];
+      if (added?.ok) {
+        if (was.length >= MAX_DEVICES) return `You can list up to ${MAX_DEVICES} devices.`;
+        list = [...was, { id: randomUUID(), name: added.value.name, type: added.value.type, installedAt: null, installedByOwner: false }];
+      } else {
+        if (!was.some(d => d.id === body.id)) return 'That device isn’t on your list any more.';
+        list = action === 'device_remove'
+          ? was.filter(d => d.id !== body.id)
+          : was.map(d => (d.id !== body.id ? d : body.installed
+            ? (d.installedAt ? d : { ...d, installedAt: now.toISOString(), installedByOwner: !session.isStaff })
+            : { ...d, installedAt: null, installedByOwner: false }));
+      }
+      // Done while at least one listed device has the app; not done again when none has.
+      const doneAt = anyInstalled(list) ? (before.devicesDoneAt ?? now) : null;
+      await tx.courseSetup.update({ where: { courseId }, data: { devicesList: list as Prisma.InputJsonValue, devicesDoneAt: doneAt } });
+      await logChange(tx, courseId, actor, 'setup.devices', devicesLine(was), devicesLine(list));
+      return null;
+    });
+    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
     return view(session);
   }
 

@@ -16,6 +16,7 @@ import { stripe } from './stripe';
 import { isBookableSchedule, isSavedCancelPolicy, setupFacts, type SetupFacts } from './course-golive';
 import type { GoLiveRowKey, PageKey } from './setup-steps';
 import { isStripeFullyActive } from './stripe-return';
+import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevice } from './setup-counters';
 
 /** Where a Go live row's Fix goes: a page of step 2, a counter-mode page, or the one-fact steps. */
 export type FixTarget = PageKey | 'agreements' | 'paid';
@@ -24,7 +25,9 @@ export const FIX_PAGE: Record<GoLiveRowKey, FixTarget> = {
   counters: 'counters', devices: 'devices', logo: 'look', ownerApp: 'devices',
 };
 
-/** Pages the owner's page_done may stamp today. counters, tabs, pins and devices come with counter mode. */
+/** Pages the owner's page_done may stamp today. counters, tabs, pins and devices are never stamped by page_done:
+ *  each is stamped by its own action once it is answered (SETUP-COUNTERS-FORMS, Cam 2026-12-07; the setup route's
+ *  counters, pins_just_me, pins_team and device_* actions), and what they set up comes with counter mode. */
 export const SETUP_PAGES_NOW = ['basics', 'rates', 'cancel', 'look', 'extras'] as const;
 export const SETUP_PAGES_LATER = ['counters', 'tabs', 'pins', 'devices'] as const;
 export type SetupPageNow = typeof SETUP_PAGES_NOW[number];
@@ -105,6 +108,10 @@ export type OwnerSetupView = {
   pages: Record<PageKey, boolean>;
   hasMemberships: boolean | null;
   runsEvents: boolean | null;
+  /** SETUP-COUNTERS-FORMS: what was answered on steps 4-6 (lib/setup-counters). null / false / [] = not answered. */
+  counters: CountersAnswers | null;
+  pinsJustMe: boolean;
+  devices: SetupDevice[];
   /** The page each Go live row's Fix opens, keyed by the row. */
   fix: Record<GoLiveRowKey, FixTarget>;
   /** Only the owner presses We're ready to go live (a manager sees the checklist), only for the first go-live of
@@ -120,7 +127,7 @@ export type OwnerSetupView = {
 export async function ownerSetupView(courseId: string, opts: { isOwner: boolean }): Promise<OwnerSetupView | null> {
   const [course, setup] = await Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, firstWentLiveAt: true, archivedAt: true } }),
-    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true, readyAt: true } }),
+    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true, readyAt: true, countersAnswers: true, pinsJustMe: true, devicesList: true } }),
   ]);
   if (!course || !setup) return null;
   const stripeStarted = await stripeStartedFor(course);
@@ -135,6 +142,9 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     pages,
     hasMemberships: setup.hasMemberships,
     runsEvents: setup.runsEvents,
+    counters: readCountersAnswers(setup.countersAnswers),
+    pinsJustMe: setup.pinsJustMe === true,
+    devices: readDevices(setup.devicesList),
     fix: FIX_PAGE,
     // askToGoLive's refusals: an archived course, or one live before, is set live again only by admin.
     // Waiting only while the request stands AND nothing blocks (review): if something breaks after the press, the

@@ -21,6 +21,7 @@ import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
 import { firstCheckInAfterGoLive } from './course-checkin';
 import { setupV2Progress, type SetupProgress, type GoLiveCheck } from './setup-steps';
+import { ownerPhoneInstalled, readDevices } from './setup-counters';
 import { policyFrom, describePolicy, isLateFeeTiming, isFeeBasis } from './cancel-policy';
 import { CANCELLATION_HOURS_MAX } from './settings-validation';
 import { sendCourseReadyToGoLiveAlert } from './email';
@@ -115,6 +116,9 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
     agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: false,
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
+    // "Your own phone has the app": a phone on Set up your devices that the owner's own login marked installed
+    // (SETUP-COUNTERS-FORMS, Cam 2026-12-07). A Can wait row, so it never gates going live.
+    ownerAppInstalled: ownerPhoneInstalled(readDevices(s.devicesList)),
   });
 }
 
