@@ -8,7 +8,8 @@ import { runDailyDigest } from '@/lib/admin-digest';
 // 6:05 AM in summer: always before 7 AM Eastern, and never on the hour, where the hourly job runs. The other three
 // are the retry: lib/admin-digest sends at most one per Eastern day, so once it has gone they answer "already", and
 // when a send failed (or a run died) the next one sends it. Reads only; it moves no money.
-// 120 s: the summary is one model call with a 60 s limit (lib/admin-checks), and the month's net asks Stripe.
+// 120 s is about twice the worst case: the setups (25 s) and the month's net (15 s) ask Stripe side by side, then the
+// summary is one model call (30 s, no retry), then the send. Each falls back or fails the run inside its own limit.
 export const maxDuration = 120;
 
 export const GET = cronRoute('admin-digest', async (req: NextRequest) => {

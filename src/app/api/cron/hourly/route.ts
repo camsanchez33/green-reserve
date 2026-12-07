@@ -53,7 +53,8 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  * 8. ADMIN CHECKS   — AW-5: urgent problems emailed to the admin inbox once each
  *    (lib/admin-checks.ts). The morning digest is no longer sent from here (DIGEST-FOLD: api/cron/admin-digest).
  */
-// AW-5: step 8 may make one model call (bounded at 60s) and two Stripe reads, once a day.
+// AW-5: step 8 makes no model call and no Stripe read any more: the digest that did moved to api/cron/admin-digest
+// (DIGEST-FOLD). It is database reads and, when a new problem appears, one email.
 export const maxDuration = 300;
 
 export const GET = cronRoute('hourly', async (req: NextRequest) => {

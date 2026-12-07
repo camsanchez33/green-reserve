@@ -8,7 +8,9 @@
 //   - DIGEST-FOLD: the morning digest's sections (summary, problems, Needs you, month's money, pipeline counts) are in
 //     it, nothing twice; the job runs again 30 minutes later and sends only when the day's hasn't gone; an email that
 //     went is never sent again even when marking it failed; typed values can't break a line; a Stripe step is setup
-//     progress; check-in calls are with live courses only.
+//     progress; check-in calls are with live courses only;
+//   - no golfer is named: a chargeback, failed refund or declined hold goes without its detail, in the text, the HTML
+//     and the facts the model is given; every outside call is time-limited; only a check-in row gives way to a call today.
 // Needs a database; the email is stubbed (RESEND_API_KEY is emptied, so nothing can be sent from here).
 // Run: npx tsx scripts/admin-digest-db-test.ts
 // ADMIN_DIGEST_SAMPLE_DIR=<dir> also writes the seeded digest as sample.txt and sample.html there.
@@ -20,7 +22,8 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
-import { buildDailyDigest, runDailyDigest, dailyDigestKey, isTestInquiry, lastSetupProgress, SETUP_STUCK_DAYS } from '../src/lib/admin-digest';
+import { buildDailyDigest, runDailyDigest, dailyDigestKey, isTestInquiry, lastSetupProgress, alsoNeeds, SETUP_STUCK_DAYS, SETUP_INDEX_TIMEOUT_MS } from '../src/lib/admin-digest';
+import { GOLFER_NAMED_PROBLEM_PREFIXES, SUMMARY_TIMEOUT_MS, DIGEST_STRIPE_TIMEOUT_MS, type DigestFacts } from '../src/lib/admin-checks';
 import { adminDailyDigestEmail, digestLine, DAILY_DIGEST_PAGES, type DailyDigest } from '../src/lib/email-staff';
 import { stampStripeStep } from '../src/lib/setup-stripe-step';
 import { RESUBMIT_ACTOR, REPLY_EVENT_PREFIX } from '../src/lib/inquiry-status';
@@ -55,7 +58,7 @@ async function cleanup() {
   await prisma.courseSetup.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { endsWith: `@${TAG}.test` } } });
-  await prisma.adminAlert.deleteMany({ where: { OR: [{ key: { startsWith: 'daily-digest:2031-' } }, { key: { startsWith: `${TAG}:` } }] } });
+  await prisma.adminAlert.deleteMany({ where: { OR: [{ key: { startsWith: 'daily-digest:2031-' } }, { key: { startsWith: `${TAG}:` } }, { key: { endsWith: `-${TAG}` } }] } });
   await prisma.sentMessage.deleteMany({ where: { kind: { startsWith: 'admin_daily_digest' }, createdAt: { gte: at('2031-01-01T00:00:00Z') } } });
 }
 
@@ -148,6 +151,12 @@ async function seed() {
   await prisma.adminAlert.create({ data: { key: `${TAG}:declined`, kind: 'urgent', title: `Card declined at check-in — ${TAG} Live Oaks`, detail: '1 round, $51.50 not collected.', href: `/admin/courses/${live.id}`, firstSeenAt: at('2031-03-07T12:00:00Z'), lastSeenAt: at('2031-03-10T10:00:00Z') } });
   await prisma.adminAlert.create({ data: { key: `${TAG}:stuck`, kind: 'urgent', title: `Stuck in onboarding — ${TAG} New Question Golf`, detail: '8 days at "New", waiting on us.', href: `/admin/inquiries/${newQuestion.id}`, firstSeenAt: at('2031-03-08T12:00:00Z'), lastSeenAt: at('2031-03-10T10:00:00Z') } });
   await prisma.adminAlert.create({ data: { key: `${TAG}:gone`, kind: 'urgent', title: `Cleared — ${TAG} Live Oaks`, href: '/admin/system', firstSeenAt: at('2031-03-01T12:00:00Z'), lastSeenAt: at('2031-03-02T10:00:00Z'), resolvedAt: at('2031-03-02T11:00:00Z') } });
+  // Problems whose detail names a golfer, worded as lib/admin-checks urgentFindings words them.
+  for (const [key, title, detail] of [
+    ['dispute:x1', 'Chargeback opened', '$51.50 from Gina Golfer. The course answers it in its Stripe before the deadline — check the course knows.'],
+    ['refundfail:x2', 'Refund failed', '$20.00 owed to Gina Golfer. Refund it in Stripe; this clears once the refund is recorded.'],
+    ['holddeclined:x3', 'Cancellation hold declined', '$10.00 for Gina Golfer’s round on 2031-03-12. The round is charged in full at check-in.'],
+  ]) await prisma.adminAlert.create({ data: { key: `${TAG}:${key}`, kind: 'urgent', title: `${title} — ${TAG} Live Oaks`, detail, href: `/admin/courses/${live.id}?tab=timeline`, firstSeenAt: at('2031-03-09T12:00:00Z'), lastSeenAt: at('2031-03-10T10:00:00Z') } });
   const draft = await course('Old Draft', 'Dee Draft'); // built the old way (no setup), never finished: Needs you's "Draft not yet live"
   return { stuck, ready, live, stripeRecent, draft, newQuestion };
 }
@@ -155,7 +164,10 @@ async function seed() {
 async function main() {
   await cleanup();
   const s = await seed();
-  const d = await buildDailyDigest(NOW, { summarize: async () => 'One course is ready to go live. The month is quiet so far.' });
+  // The golfer-named problems get their real keys for the run (cleanup removes them by these keys too).
+  for (const k of ['dispute:x1', 'refundfail:x2', 'holddeclined:x3']) await prisma.adminAlert.update({ where: { key: `${TAG}:${k}` }, data: { key: `${k}-${TAG}` } });
+  let modelInput: DigestFacts | null = null;
+  const d = await buildDailyDigest(NOW, { summarize: async facts => { modelInput = facts; return 'One course is ready to go live. The month is quiet so far.'; } });
   const mine = <T extends { course: string }>(rows: T[]) => rows.filter(r => r.course.startsWith(TAG)).map(r => ({ ...r, course: r.course.slice(TAG.length + 1) }));
   const names = (rows: { course: string }[]) => mine(rows).map(r => r.course);
 
@@ -250,13 +262,46 @@ async function main() {
   check('this month’s money is carried', ['daysIn', 'volume', 'volumeLastMonth', 'fees', 'feesLastMonth'].every(k => typeof (d.money as Record<string, unknown>)[k] === 'number') && d.money.daysIn === 10, d.money);
   check('the pipeline counts are carried, one number per stage', d.pipeline.length > 0 && d.pipeline.every(x => typeof x.count === 'number' && !!x.stage) && !JSON.stringify(d.pipeline).includes('stuck'), d.pipeline);
   for (const [title, line] of [
-    ['PROBLEMS (1)', 'Card declined at check-in — Live Oaks. 1 round, $51.50 not collected. · since 2031-03-07'],
+    ['PROBLEMS (4)', 'Card declined at check-in — Live Oaks. 1 round, $51.50 not collected. · since 2031-03-07'],
     ['ALSO NEEDS YOU', 'Old Draft. Draft not yet live · for 8 days'],
     ['THIS MONTH SO FAR (10 DAYS)', 'GreenReserve fees: $'],
     ['PIPELINE', 'Pipeline. Open in admin.'],
   ]) check(`the plain text has ${title} with its line`, mail.text.includes(title) && mail.text.includes(line), mail.text);
   const order = ['PROBLEMS (', 'CALLS TODAY (', 'REPLIES WAITING ON US (', 'SETUPS STUCK (', 'READY TO GO LIVE (', 'ALSO NEEDS YOU (', 'FEES MISSED YESTERDAY (', 'THIS MONTH SO FAR (', 'PIPELINE'].map(h => mail.text.indexOf(`\n${h}`));
   check('each section is there once, in a fixed order', order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && (mail.text.match(/^[A-Z][A-Z ]+(\(.*\))?$/gm) ?? []).length === 9, order);
+
+  // ---- No golfer is named (BLOCK fix): chargebacks, failed refunds and declined holds go without their detail ----
+  const named = d.problems.filter(x => /^(Chargeback opened|Refund failed|Cancellation hold declined) — /.test(x.title) && x.title.includes(TAG));
+  check('the three problem kinds that name a golfer are listed', named.length === 3, named);
+  check('…each with a blank detail', named.every(x => x.detail === ''), named);
+  check('…the email says to open it instead', (mail.text.match(/Live Oaks\. Open it for the detail\. · since 2031-03-09/g) ?? []).length === 3, mail.text);
+  check('no golfer name is in the plain text or the HTML', !/Gina|Golfer/.test(mail.text) && !/Gina|Golfer/.test(mail.html) && !/Gina|Golfer/.test(adminDailyDigestEmail(d).text + adminDailyDigestEmail(d).html));
+  const given = JSON.stringify(modelInput);
+  check('…nor in the facts the model is given for the summary', !!modelInput && !/Gina|Golfer/.test(given) && given.includes('Chargeback opened') && given.includes('Card declined at check-in'), given);
+  check('…a problem that names no golfer keeps its detail', d.problems.some(x => x.detail === '1 round, $51.50 not collected.') && given.includes('1 round, $51.50 not collected.'));
+  const checksSrc = readFileSync('src/lib/admin-checks.ts', 'utf8');
+  const namers = [...checksSrc.matchAll(/out\.push\(\{ key: `([a-z]+):[^\n]*/g)].filter(mm => /golferName/.test(mm[0])).map(mm => `${mm[1]}:`);
+  check('every hourly problem whose words carry a golfer’s name is on the blank-detail list', namers.length === 3 && namers.every(k => (GOLFER_NAMED_PROBLEM_PREFIXES as readonly string[]).includes(k)), namers);
+
+  // ---- Every outside call is time-limited, and the run fits its limit ----
+  check('the summary is one model call of at most 30 s with no retry', SUMMARY_TIMEOUT_MS <= 30_000 && checksSrc.includes('new Anthropic({ timeout: SUMMARY_TIMEOUT_MS, maxRetries: 0 })'));
+  check('the month’s net gives Stripe 15 s, then reads "Stripe didn’t answer"', DIGEST_STRIPE_TIMEOUT_MS <= 15_000 && checksSrc.includes('todayMoney(now, true, { stripeTimeoutMs: DIGEST_STRIPE_TIMEOUT_MS })') && /Promise\.race\(\[read,/.test(readFileSync('src/lib/admin-today.ts', 'utf8')));
+  check('the setups read is limited too', readFileSync('src/lib/admin-digest.ts', 'utf8').includes('within(setupIndex({ seesNames: true, now }), SETUP_INDEX_TIMEOUT_MS,'));
+  const durations = ['src/app/api/cron/admin-digest/route.ts', 'src/app/api/admin/digest-now/route.ts'].map(f => Number(/export const maxDuration = (\d+);/.exec(readFileSync(f, 'utf8'))?.[1]));
+  check('the worst case is under 60% of both routes’ time limit', durations.every(sec => sec === 120 && (Math.max(SETUP_INDEX_TIMEOUT_MS, DIGEST_STRIPE_TIMEOUT_MS) + SUMMARY_TIMEOUT_MS) / 1000 <= sec * 0.6), durations);
+  check('the stale notes are gone', !checksSrc.includes('runs inside the hourly cron') && !readFileSync('src/app/api/cron/hourly/route.ts', 'utf8').includes('bounded at 60s'));
+
+  // ---- Only a check-in row gives way to a call today ----
+  const row = (id: string, href: string, severity: 'bad' | 'warn' = 'warn') => ({ id, who: id, why: `why ${id}`, doThis: '', ageDays: 3, actionLabel: 'Open', href, severity });
+  const kept = alsoNeeds([
+    row('ci-c1', '/admin/courses/c1'), row('ag-c1', '/admin/courses/c1'), row('msg-t1', '/admin/support?id=t1'), row('ci-c2', '/admin/courses/c2'),
+    row('iq-i1', '/admin/inquiries/i1'), row('fc-c1', '/admin/revenue', 'bad'), row('dr-c3', '/admin/onboarding/c3'),
+  ], new Set(['/admin/onboarding/c3']), new Set(['/admin/courses/c1'])).map(x => x.who);
+  check('a check-in row for a course with a check-in call today is dropped', !kept.includes('ci-c1'));
+  check('…an overdue agreement for that same course is kept', kept.includes('ag-c1'), kept);
+  check('…as are a check-in with no call today and an unanswered message', kept.includes('ci-c2') && kept.includes('msg-t1'));
+  check('…and inquiry rows, money rows and rows another section lists stay out', JSON.stringify(kept) === JSON.stringify(['ag-c1', 'msg-t1', 'ci-c2']), kept);
+  check('a discovery call today never hides a Needs-you row', readFileSync('src/lib/admin-digest.ts', 'utf8').includes('new Set(calls.filter(c => c.checkIn).map(c => c.href))'));
 
   // ---- Typed values can't break the email (line breaks, control and invisible characters) ----
   const ch = (...codes: number[]) => String.fromCharCode(...codes);

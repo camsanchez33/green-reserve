@@ -20,6 +20,14 @@
 //   This month so far      lib/admin-today todayMoney
 //   Pipeline               lib/admin-today todayOnboarding's count per stage
 //
+// No golfer is named: Calls and contacts are business people by name and role only, and a problem whose detail names
+// a golfer (lib/admin-checks GOLFER_NAMED_PROBLEM_PREFIXES) goes without its detail, in the email and in the facts the
+// summary's model is given.
+//
+// Time: every outside call is bounded so the run fits the route's 120 s: the setups (Stripe, SETUP_INDEX_TIMEOUT_MS,
+// 25 s, then the run fails and the next scheduled run retries), the month's net (Stripe, 15 s, then "Stripe didn't
+// answer") run side by side, then the summary (the model, 30 s, no retry, then no summary), then the send.
+//
 // TEST-2: a test course is in none of it, nor (in the sections built here) an inquiry whose course is a test course or
 // one made before outreach started (lib/data-reset OUTREACH_START: those are test data and go with the launch wipe).
 //
@@ -39,7 +47,7 @@ import { setupIndex } from './setup-index';
 import { counterFeesUncollected } from './access-fee';
 import { REMINDER_DAYS } from './reminder-cadence';
 import { OUTREACH_START } from './data-reset';
-import { digestInputs, factsFrom, digestSummary, type Summarizer } from './admin-checks';
+import { digestInputs, factsFrom, digestSummary, digestDetail, type Summarizer, type DigestInputs } from './admin-checks';
 import { sendAdminDailyDigest, DAILY_DIGEST_KIND } from './email';
 import type { DailyDigest } from './email-staff';
 
@@ -49,6 +57,9 @@ export const SETUP_STUCK_DAYS = REMINDER_DAYS[REMINDER_DAYS.length - 1];
 const CLAIM_KIND = 'daily_digest';
 const CLAIM_STALE_MS = 20 * 60_000;
 const MARK_TRIES = 3;
+/** The setup index asks Stripe about each course waiting on Get paid. Past this the run fails and the next scheduled
+ *  run tries again, rather than saying "None" about setups it could not read. */
+export const SETUP_INDEX_TIMEOUT_MS = 25_000;
 const DAY_MS = 86_400_000;
 export const dailyDigestKey = (now: Date) => `daily-digest:${dayKey(now)}`;
 
@@ -64,6 +75,26 @@ export function lastSetupProgress(setup: Record<string, unknown> & { startedAt: 
   for (const [k, v] of Object.entries(setup)) if ((k.endsWith('DoneAt') || k === 'readyAt' || k === 'stripeStepAt') && v instanceof Date) last = Math.max(last, v.getTime());
   for (const a of agreementsAt) last = Math.max(last, a.getTime());
   return new Date(last);
+}
+
+/** `p`, or a rejection after `ms`. */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  p.catch(() => {}); // if the timer wins, a later failure of `p` must not go unhandled
+  return Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} took longer than ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Pure: "Also needs you" = Needs you's amber rows that no other section already says.
+ * Left out: the red rows (money problems: Problems has them), inquiry rows ('iq-': Replies waiting on us), a row that
+ * links what Replies, Setups stuck or Ready lists (`listed`), and a check-in row ('ci-') for a course whose check-in
+ * call is under Calls today (`called`). Only a check-in row is dropped for a call today: an overdue agreement
+ * ('ag-') or an unanswered message for that same course is a different thing to do and stays.
+ */
+export function alsoNeeds(rows: DigestInputs['needs']['rows'], listed: Set<string>, called: Set<string>): DailyDigest['needs'] {
+  return rows
+    .filter(r => r.severity === 'warn' && !r.id.startsWith('iq-') && !listed.has(r.href) && !(r.id.startsWith('ci-') && called.has(r.href)))
+    .map(r => ({ who: r.who, why: r.why, days: r.ageDays, href: r.href }));
 }
 
 /** Everything the digest says, for the Eastern day containing `now`. Reads only. `summarize`: the summary's writer
@@ -91,7 +122,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
         events: { select: { fromStatus: true, toStatus: true, actorName: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
       },
     }),
-    setupIndex({ seesNames: true, now }),
+    within(setupIndex({ seesNames: true, now }), SETUP_INDEX_TIMEOUT_MS, 'Reading the setups'),
     counterFeesUncollected(yesterday),
     // DIGEST-FOLD: what the morning digest read (open problems, Needs you, the month's money, the pipeline).
     digestInputs(now),
@@ -160,12 +191,9 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
   // ---- DIGEST-FOLD: the morning digest's sections, each thing once ----
   // A problem about a course or inquiry already listed above is left to that line.
   const listed = new Set([...replies, ...stuck, ...ready].map(r => r.href));
-  const problems = older.open.filter(a => !listed.has(a.href)).map(a => ({ title: a.title, detail: a.detail, since: dayKey(a.firstSeenAt), href: a.href || '/admin/problems' }));
-  // Needs you's red rows are the money problems (Problems has them); its inquiry rows are Replies waiting on us; and a
-  // check-in that is booked for today is already under Calls today.
-  const called = new Set(calls.map(c => c.href));
-  const needs = older.needs.rows.filter(r => r.severity === 'warn' && !r.id.startsWith('iq-') && !listed.has(r.href) && !called.has(r.href))
-    .map(r => ({ who: r.who, why: r.why, days: r.ageDays, href: r.href }));
+  // digestDetail: a chargeback, failed refund or declined hold names the golfer in its detail; the email never does.
+  const problems = older.open.filter(a => !listed.has(a.href)).map(a => ({ title: a.title, detail: digestDetail(a), since: dayKey(a.firstSeenAt), href: a.href || '/admin/problems' }));
+  const needs = alsoNeeds(older.needs.rows, listed, new Set(calls.filter(c => c.checkIn).map(c => c.href)));
   const summaryFacts = factsFrom(now, older);
   const summary = await digestSummary(summaryFacts, ...(opts.summarize === undefined ? [] : [opts.summarize]));
 

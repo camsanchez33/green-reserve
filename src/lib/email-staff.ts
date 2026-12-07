@@ -496,7 +496,8 @@ export type DailyDigest = {
   date: string;
   /** Two sentences from the model, already checked against the facts; '' when there is none. */
   summary: string;
-  /** Open problems from the hourly check (lib/admin-checks), oldest first. */
+  /** Open problems from the hourly check (lib/admin-checks), oldest first. `detail` is '' for one that would name a
+   *  golfer (a chargeback, a failed refund, a declined hold): the email then says "Open it for the detail." */
   problems: { title: string; detail: string; since: string; href: string }[];
   /** Booked calls on that day, soonest first. `time` is Eastern ("10:30 AM"). */
   calls: { time: string; course: string; who: string; role: string; checkIn: boolean; href: string }[];

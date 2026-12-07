@@ -141,12 +141,27 @@ export type DigestFacts = {
   onboarding: { stage: string; count: number; stuck: number }[];
 };
 
+/**
+ * The hourly check's problems whose DETAIL names a golfer (a chargeback, a failed refund, a declined cancellation hold:
+ * urgentFindings above). The Problems page shows that to an admin with the Money area; the daily digest is an email
+ * and its facts go to the model, so neither carries it (DIGEST-FOLD privacy rule): the title, which names only the
+ * course, stays, and the detail is blank. A new problem kind that names a golfer goes in this list.
+ */
+export const GOLFER_NAMED_PROBLEM_PREFIXES = ['dispute:', 'refundfail:', 'holddeclined:'] as const;
+export const namesGolfer = (key: string) => GOLFER_NAMED_PROBLEM_PREFIXES.some(p => key.startsWith(p));
+/** A problem's detail as the digest may carry it: '' when it names a golfer. */
+export const digestDetail = (a: { key: string; detail: string }) => (namesGolfer(a.key) ? '' : a.detail);
+/** The month's-net Stripe read gets this long in the digest; past it the net reads "Stripe didn't answer". */
+export const DIGEST_STRIPE_TIMEOUT_MS = 15_000;
+/** The summary's one model call gets this long, with no retry; past it the digest goes with no summary. */
+export const SUMMARY_TIMEOUT_MS = 30_000;
+
 /** What the digest's older sections are read from: the open problems, Needs you, the month's money and the pipeline. */
 export async function digestInputs(now = new Date()) {
   const [open, needs, money, onboarding] = await Promise.all([
     prisma.adminAlert.findMany({ where: { kind: 'urgent', resolvedAt: null }, orderBy: { firstSeenAt: 'asc' } }),
     buildActionQueue(now),
-    todayMoney(now, true),
+    todayMoney(now, true, { stripeTimeoutMs: DIGEST_STRIPE_TIMEOUT_MS }),
     todayOnboarding(now),
   ]);
   return { open, needs, money, onboarding };
@@ -161,7 +176,8 @@ export async function digestFacts(now = new Date()): Promise<DigestFacts> {
 export function factsFrom(now: Date, { open, needs, money, onboarding }: DigestInputs): DigestFacts {
   return {
     date: dayKey(now),
-    urgentOpen: open.map(a => ({ title: a.title, detail: a.detail, since: dayKey(a.firstSeenAt) })),
+    // No golfer's name reaches the model or the email: digestDetail blanks the details that carry one.
+    urgentOpen: open.map(a => ({ title: a.title, detail: digestDetail(a), since: dayKey(a.firstSeenAt) })),
     needsYou: { total: needs.rows.length, money: needs.redCount, stalled: needs.amberCount },
     money: {
       daysIn: money.daysIn,
@@ -180,8 +196,9 @@ const SUMMARY_SYSTEM = `You write the first two sentences of GreenReserve's morn
 You get one JSON object of facts the software computed. Say what matters most this morning: anything urgent first, then how the month compares with last month. Use only numbers that appear in the facts, written the same way; never compute a new one (no percentages, no differences). Plain words, no preamble, no sign-off, no lists. Two sentences.`;
 
 async function claudeSummary(facts: DigestFacts): Promise<string> {
-  // Bounded: this runs inside the hourly cron that charges holds.
-  const client = new Anthropic({ timeout: 60_000, maxRetries: 1 });
+  // Bounded: one call, SUMMARY_TIMEOUT_MS, no retry, so the daily digest's run (api/cron/admin-digest, the only caller
+  // since DIGEST-FOLD) always fits its time limit. A timeout is a digest with no summary, never a failed digest.
+  const client = new Anthropic({ timeout: SUMMARY_TIMEOUT_MS, maxRetries: 0 });
   const msg = await client.messages.create({
     model: SUMMARY_MODEL, max_tokens: 4000, system: SUMMARY_SYSTEM,
     output_config: { effort: 'low' },

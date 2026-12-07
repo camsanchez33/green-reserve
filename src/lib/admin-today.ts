@@ -45,7 +45,9 @@ export async function paidWindow(from: Date, to: Date, courseId?: string) {
   };
 }
 
-export async function todayMoney(now: Date, owner: boolean) {
+/** `opts.stripeTimeoutMs`: give up on the Stripe cost read after this long (the net is then null, "Stripe didn't
+ *  answer"). Left out, as Overview calls it: Stripe's own limits apply. */
+export async function todayMoney(now: Date, owner: boolean, opts: { stripeTimeoutMs?: number } = {}) {
   const start = startOfPlatformMonth(now);
   const priorStart = startOfPlatformMonthsAgo(now, 1);
   // "Same point last month": as far into last month as we are into this one.
@@ -60,8 +62,15 @@ export async function todayMoney(now: Date, owner: boolean) {
   if (!owner) return out;
   const expenses = await prisma.expense.findMany();
   const stripeCost = async (from: Date, to: Date) => {
-    try { return (await fetchStripeFeeWindow(Math.floor(from.getTime() / 1000), Math.floor(to.getTime() / 1000))).processingCostCents; }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const read = fetchStripeFeeWindow(Math.floor(from.getTime() / 1000), Math.floor(to.getTime() / 1000)).then(r => r.processingCostCents);
+      if (!opts.stripeTimeoutMs) return await read;
+      read.catch(() => {}); // if the timer wins, a later failure of the read must not go unhandled
+      return await Promise.race([read, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`no answer in ${opts.stripeTimeoutMs} ms`)), opts.stripeTimeoutMs); })]);
+    }
     catch (e) { console.error('[today] Stripe fee fetch failed', e); return null; }
+    finally { if (timer) clearTimeout(timer); }
   };
   const [sc, sp] = await Promise.all([stripeCost(start, now), stripeCost(priorStart, priorEnd)]);
   const net = (fees: number, stripe: number | null, from: Date, to: Date) => stripe === null ? null : (fees - stripe - sumExpensesForPeriodCents(expenses, from, to)) / 100;

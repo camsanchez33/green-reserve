@@ -11,7 +11,8 @@ import { buildDailyDigest } from '@/lib/admin-digest';
 import { sendAdminDailyDigest } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// The same limit as the scheduled run (api/cron/admin-digest): it builds the same digest, summary included.
+export const maxDuration = 120;
 const PER_HOUR = 3;
 
 export async function POST() {
