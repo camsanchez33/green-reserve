@@ -2852,6 +2852,9 @@ model CourseSetup {
   countersAnswers Json?
   pinsJustMe      Boolean?
   devicesList     Json?
+  /// The last time the Get paid step moved (lib/setup-stripe-step): the owner started Stripe's form, came back from
+  /// it, or Stripe switched payments on or off. Null on setups from before it. The daily digest counts it as progress.
+  stripeStepAt   DateTime?
   lastReminderAt DateTime?
   reminderCount  Int       @default(0)
   createdAt      DateTime  @default(now())

@@ -7,6 +7,7 @@ import { findBookingByStripeId, recordPaymentEvent } from '@/lib/refund-booking'
 import { bookingIdForFeeCharge } from '@/lib/access-fee';
 import { logStripeWebhook } from '@/lib/cron-log';
 import { mirrorMove } from '@/lib/money-ledger';
+import { stampStripeStep } from '@/lib/setup-stripe-step';
 
 // MP-6b: this handled exactly ONE event type (account.updated), so the first
 // chargeback was invisible until the bank letter, and a refund issued from the
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
         const account = event.data.object as Stripe.Account;
         const isActive = account.charges_enabled && account.payouts_enabled &&
           account.capabilities?.card_payments === 'active';
+        // Before the flag is written: a setup whose Get paid step this flips has moved (lib/setup-stripe-step; never throws).
+        await stampStripeStep({ stripeAccountId: account.id, stripeAccountActive: !isActive });
         await prisma.course.updateMany({ where: { stripeAccountId: account.id }, data: { stripeAccountActive: isActive } });
         break;
       }

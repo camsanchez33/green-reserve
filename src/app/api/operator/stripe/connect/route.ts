@@ -3,6 +3,7 @@ import { stripe } from '@/lib/stripe';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { stripeFrom, stripeReturnUrl } from '@/lib/stripe-return';
+import { stampStripeStep } from '@/lib/setup-stripe-step';
 
 const CAPABILITIES = {
   card_payments: { requested: true },
@@ -34,6 +35,8 @@ export async function GET(req: NextRequest) {
       const account = await stripe.accounts.create({ type: 'express', capabilities: CAPABILITIES });
       accountId = account.id;
       await prisma.course.update({ where: { id: course.id }, data: { stripeAccountId: accountId } });
+      // The owner started the Get paid step (lib/setup-stripe-step; never throws).
+      await stampStripeStep({ id: course.id });
     } else {
       // Retrieve to check real capability state — also serves as repair path for
       // accounts created before capabilities were requested.
@@ -44,6 +47,7 @@ export async function GET(req: NextRequest) {
       if (isFullyActive) {
         if (!course.stripeAccountActive) {
           await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: true } });
+          await stampStripeStep({ id: course.id });
         }
         return NextResponse.json({ connected: true, accountId });
       }
