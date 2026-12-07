@@ -308,6 +308,15 @@ check('twilight removed where Back 9 is not sold at twilight: it would go on sal
 const lateB9 = { ...b9mid, rounds: b9mid.rounds.map(r => (r.key === 'pb9' ? { ...r, to: '10:00' } : r)) };
 check('a period outside the round\'s hours is no change: Back 9 sold only until 10:00 is not named when midday or twilight goes', removePriceColumn(lateB9.usual, 1, lateB9.rounds).nowOn.length === 0 && removePriceColumn(lateB9.usual, 2, lateB9.rounds).nowOff.length === 0);
 check('the round on screen is named too (the page refuses whichever round would go on sale)', eq(removePriceColumn(withModes(['own', 'own', 'own'], ['own', 'off', 'own']).usual, 1, base.rounds).nowOn, [{ key: 'p18', from: '11:00', to: '15:00' }]));
+// Coordinator 2026-12-07: a column removed changes another round's price there; that is named too (the note, no refusal).
+const prOf = (x: ReturnType<typeof removePriceColumn>) => x.newPrice.map(c => `${c.key}:${c.from}-${c.to}:${c.was.weekday}>${c.now.weekday}`).join();
+const dropTwBase = removePriceColumn(base.usual, 2, base.rounds);
+check('twilight removed while viewing 18 holes: Back 9 3:00–5:00 goes from $25 to its midday $30, and is named', prOf(dropTwBase) === 'p18:15:00-null:40>55,pb9:15:00-null:25>30,pf9:15:00-null:25>30' && dropTwBase.nowOn.length === 0 && dropTwBase.nowOff.length === 0, prOf(dropTwBase));
+const b9same = withModes(['own', 'same', 'own']);
+check('…where Back 9 kept its morning price at midday, it goes from $25 to $35', prOf(removePriceColumn(b9same.usual, 2, b9same.rounds)).includes('pb9:15:00-null:25>35'));
+check('…a column whose price a later "same" kept: the whole stretch is one change', prOf(removePriceColumn(withModes(['own', 'own', 'same']).usual, 1, base.rounds)).includes('pb9:11:00-null:30>35'));
+check('no price change where the round already kept the earlier price, nor outside its hours, nor where it is not sold', prOf(removePriceColumn(sameTw.usual, 2, sameTw.rounds)).split(',').every(x => !x.startsWith('pb9')) && prOf(removePriceColumn(lateB9.usual, 2, lateB9.rounds)).split(',').every(x => !x.startsWith('pb9')) && prOf(dropTw).split(',').every(x => !x.startsWith('pb9')));
+check('the price change carries no mode', dropTwBase.newPrice.every(c => c.was.mode === undefined && c.now.mode === undefined));
 check('a paused row is not the saved plan either', savedPlanFor(kb.n, kb.rws.map((r, i) => ({ ...r, active: i !== 0 })), rounds) === null);
 check('a saved plan that is not a plan is ignored', eq(readPlan(kb.rws, rounds, { rounds: 'x' }), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, 'junk'), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, { rounds: [], usual: {}, different: [] }), readPlan(kb.rws, rounds)));
 const fourth: PlanRound = { key: 'pnew', label: 'Par 3', holes: 9 };

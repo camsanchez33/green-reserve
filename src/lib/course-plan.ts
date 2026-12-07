@@ -141,6 +141,8 @@ export function addPriceColumn(d: DayPlan, at: string, name: string | null, show
 
 /** A stretch of the day a round's sales change over: from `from` until `to` (null = to the last tee). */
 export type SaleChange = { key: string; from: string; to: string | null };
+/** A stretch of the day a round stays sold over at another price: what it charged (`was`) and charges now. */
+export type PriceChange = SaleChange & { was: PriceCell; now: PriceCell };
 
 /** Which of a day's price periods have some tee time inside a round's hours (as compilePlan reads them). */
 function periodsInHours(d: DayPlan, r: RoundSale | undefined): boolean[] {
@@ -159,9 +161,13 @@ function periodsInHours(d: DayPlan, r: RoundSale | undefined): boolean[] {
  *  would go on sale where they were "not sold then" (the column before is sold) — the page refuses the removal and
  *  names them, so nothing goes on sale the owner didn't pick. `nowOff`: rounds no longer sold where they were (the
  *  column before is "not sold then": the removed period, and any later "same" that kept its price, are not sold now)
- *  — the page names them. `rounds` gives each round's hours, so a period outside them is no change. */
-export function removePriceColumn(d: DayPlan, col: number, rounds: RoundSale[] = []): { day: DayPlan; nowOn: SaleChange[]; nowOff: SaleChange[] } {
-  const nowOn: SaleChange[] = [], nowOff: SaleChange[] = [];
+ *  — the page names them. `newPrice`: rounds still sold where they were but at another price (the removed column had
+ *  its own price, now the earlier one's) — the page names them too. `rounds` gives each round's hours, so a period
+ *  outside them is no change. */
+export function removePriceColumn(d: DayPlan, col: number, rounds: RoundSale[] = []): { day: DayPlan; nowOn: SaleChange[]; nowOff: SaleChange[]; newPrice: PriceChange[] } {
+  const nowOn: SaleChange[] = [], nowOff: SaleChange[] = [], newPrice: PriceChange[] = [];
+  // What a cell charges (every price and walking, not its mode). A synced "same" cell carries the price it keeps.
+  const money = (c: PriceCell | undefined) => JSON.stringify(CELL_KEYS.filter(k => k !== 'mode').map(k => c?.[k] ?? null));
   const changes = d.changes.filter((_, j) => j !== col - 1);
   const starts = [d.first, ...d.changes.map(c => c.at)];
   const prices: Record<string, PriceCell[]> = {};
@@ -181,8 +187,15 @@ export function removePriceColumn(d: DayPlan, col: number, rounds: RoundSale[] =
         else list.push({ key: k, from: starts[p], to: starts[p + 1] ?? null });
       }
     }
+    for (let p = 0; p < starts.length; p++) {
+      const was0 = old[p], now0 = next[p < col ? p : p - 1];
+      if (!was(p) || !now(p) || money(was0) === money(now0)) continue;
+      const last = newPrice[newPrice.length - 1];
+      if (last && last.key === k && last.to === starts[p] && money(last.was) === money(was0) && money(last.now) === money(now0)) last.to = starts[p + 1] ?? null;
+      else newPrice.push({ key: k, from: starts[p], to: starts[p + 1] ?? null, was: withMode(was0, undefined), now: withMode(now0, undefined) });
+    }
   }
-  return { day: { ...d, changes, prices }, nowOn, nowOff };
+  return { day: { ...d, changes, prices }, nowOn, nowOff, newPrice };
 }
 
 const CELL_KEYS = ['weekday', 'weekend', 'cart', 'cartWeekend', 'walk', 'walkWeekend', 'memberWeekday', 'memberWeekend', 'residentWeekday', 'residentWeekend',

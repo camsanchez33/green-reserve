@@ -9,8 +9,8 @@
 import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
-import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type SaleChange, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { formatTeeTime as fmtTime, formatMoney } from '@/lib/format';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type SaleChange, type PriceChange, type DayPlan, type PriceCell } from '@/lib/course-plan';
 import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
@@ -103,7 +103,14 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   function removeColumn(i: number, col: number): boolean {
     const d = dayAt(plan, i);
     // "Back 9 (11:00 AM–3:00 PM)": the round and the stretch of its day that changes.
-    const say = (list: SaleChange[]) => listOf(list.map(x => `${labelOf(x.key)} (${fmtTime(x.from)}–${fmtTime(x.to ?? d.last)})`));
+    const at = (x: SaleChange) => `${labelOf(x.key)} (${fmtTime(x.from)}–${fmtTime(x.to ?? d.last)})`;
+    const say = (list: SaleChange[]) => listOf(list.map(at));
+    // The green fee the set charges (weekday first); where only cart, walking or other prices change, just that it does.
+    const wdSet = daysOf(plan, d).some(x => x >= 1 && x <= 5);
+    const fee = (x: PriceChange) => {
+      const [a, b] = wdSet ? [x.was.weekday, x.now.weekday] : [x.was.weekend, x.now.weekend];
+      return a !== b ? `${at(x)} goes from ${formatMoney(a)} to ${formatMoney(b)}` : `${at(x)} changes price`;
+    };
     const out = removePriceColumn(d, col, plan.rounds);
     const on = out.nowOn.filter(x => sold.some(r => r.key === x.key));
     if (on.length) {
@@ -111,7 +118,8 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
       return false;
     }
     const off = out.nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
-    setNote(off.length ? `${say(off)} ${off.length > 1 ? 'are' : 'is'} no longer sold` : '');
+    const repriced = out.newPrice.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    setNote([off.length ? `${say(off)} ${off.length > 1 ? 'are' : 'is'} no longer sold` : '', ...repriced.map(fee)].filter(Boolean).join('; '));
     edit(p => put(p, i, removePriceColumn(dayAt(p, i), col, p.rounds).day));
     return true;
   }
