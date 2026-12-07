@@ -103,6 +103,20 @@ export function Tiles<K extends string>({ options, value, onChange, label, disab
   );
 }
 
+/** A small choice of words, one pressed (the Event money Segmented style). `stack` lines them up for a narrow column. */
+export function Segmented<T extends string>({ value, options, onChange, label, disabled, stack }: {
+  value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string; disabled?: boolean; stack?: boolean;
+}) {
+  return (
+    <div className={'flex gap-1 ' + (stack ? 'flex-col items-stretch' : 'flex-wrap')} role="group" aria-label={label}>
+      {options.map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}
+          className={'px-2.5 py-1.5 min-h-[34px] rounded-[10px] border text-left text-[12.5px] leading-tight disabled:opacity-60 ' + (value === k ? 'border-ink text-ink font-semibold shadow-[inset_0_0_0_1px_var(--color-ink)]' : 'border-line bg-paper text-ink-soft hover:text-ink')}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
 /** A dollar field: "$" then the number. Blank stays blank (null) where blank means "none". */
 export function Money({ value, onChange, label, disabled, blank }: { value: number | null; onChange: (v: number | null) => void; label: string; disabled?: boolean; blank?: boolean }) {
   return (

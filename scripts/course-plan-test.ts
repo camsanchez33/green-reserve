@@ -1,6 +1,8 @@
 // W2-6 Schedule simplification: the course plan (open hours · rounds · one
 // price table) and the rows it is stored as. Pure. Run: npx tsx scripts/course-plan-test.ts
 import { setRoundSale, checkRows, compilePlan, readPlan, checkPlan, blankPlan, columnNames, autoName, snap, emptyCell, type CoursePlan, type PlanRound } from '../src/lib/course-plan';
+import assert from 'node:assert/strict';
+import { syncModes, withMode } from '../src/lib/course-plan';
 import { desiredSlots } from '../src/lib/tee-sheet-engine';
 import { scheduleMoneyForCreate } from '../src/lib/schedule-wire';
 
@@ -106,6 +108,89 @@ check('a day that is not a weekday is refused', checkPlan({ ...plan, different: 
 const off = { ...plan, rounds: plan.rounds.map(r => r.key === 'pf9' ? { ...r, on: false } : r), usual: { ...plan.usual, prices: { p18: plan.usual.prices.p18, pb9: plan.usual.prices.pb9 } } };
 const on = setRoundSale(off, 'pf9', { on: true }, () => cell(9, 9, 9));
 check('a round switched on is priced in every column of every set of days', on.usual.prices.pf9?.length === 2 && on.different.every(d => d.prices.pf9?.length === d.changes.length + 1) && checkPlan(on, rounds) === null);
+
+// TIME-PRICE-ROUNDS (Cam 2026-12-07): per round, each time-of-day column is its own price, the earlier price, or not sold.
+const eq = (a: unknown, b: unknown) => { try { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b))); return true; } catch { return false; } };
+const deepClone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+// Cells as readPlan builds them (the optional age prices written out as null), so a round trip can be compared whole.
+const cellN = (wd: number, we: number, cart: number) => ({ ...cell(wd, we, cart), seniorWeekday: null, seniorWeekend: null, juniorWeekday: null, juniorWeekend: null });
+const weekdayOnly = (p: CoursePlan): CoursePlan => ({ ...p, different: [] });
+// 18 holes and back 9 sold all day, two time-of-day columns: Morning, Midday from 11:00, Twilight from 15:00.
+const base: CoursePlan = weekdayOnly({
+  rounds: [{ key: 'p18', on: true, from: null, to: null }, { key: 'pb9', on: true, from: null, to: null }, { key: 'pf9', on: false, from: null, to: null }],
+  usual: { days: [], closed: false, first: '07:00', last: '17:00', interval: 10, firstName: null, changes: [{ at: '11:00', name: null }, { at: '15:00', name: null }],
+    prices: { p18: [cellN(65, 85, 20), cellN(55, 75, 20), cellN(40, 50, 15)], pb9: [cellN(35, 45, 12), cellN(30, 40, 12), cellN(25, 30, 10)], pf9: [cellN(35, 45, 12), cellN(30, 40, 12), cellN(25, 30, 10)] } },
+  different: [],
+});
+const withModes = (pb9: ('own' | 'same' | 'off')[], p18?: ('own' | 'same' | 'off')[]): CoursePlan => {
+  const mk = (key: string, modes: ('own' | 'same' | 'off')[]) => syncModes(base.usual.prices[key].map((c, j) => withMode(c, modes[j] === 'own' || !modes[j] ? undefined : modes[j] as 'same' | 'off')));
+  return { ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: mk('pb9', pb9), ...(p18 ? { p18: mk('p18', p18) } : {}) } } };
+};
+const rowsOf = (p: CoursePlan, key: string) => compilePlan(p, rounds).filter(r => r.productId === key);
+const noModeRows = compilePlan(base, rounds);
+check('old plan (no modes): one row per round and column, as before', noModeRows.filter(r => r.productId === 'pb9').length === 3 && noModeRows.filter(r => r.productId === 'pb9').map(r => `${r.startTime}-${r.endTime}:${r.greenFeeWeekday}:${r.tierName}`).join() === '07:00-11:00:35:Morning,11:00-15:00:30:Midday,15:00-17:00:25:Twilight');
+check('a plan that sets mode on an own-price cell compiles like one without it', eq(compilePlan(withModes(['own', 'own', 'own']), rounds), noModeRows));
+
+const offTw = withModes(['own', 'own', 'off']);
+check('modes check out', checkPlan(offTw, rounds) === null && checkPlan(withModes(['own', 'same', 'off']), rounds) === null);
+check('off: no row for that round in that period', rowsOf(offTw, 'pb9').map(r => `${r.startTime}-${r.endTime}`).join() === '07:00-11:00,11:00-14:50' && rowsOf(offTw, 'p18').length === 3);
+const offSlots = slots(compilePlan(offTw, rounds), '2030-06-12');
+check('off: nothing sold at twilight for that round, others unchanged', !!get(offSlots, 'pb9', '14:50') && !get(offSlots, 'pb9', '15:00') && !get(offSlots, 'pb9', '16:50') && get(offSlots, 'p18', '15:00')?.greenFeeCents === 4000);
+
+const bothOff = slots(compilePlan(withModes(['own', 'own', 'off'], ['own', 'own', 'off']), rounds), '2030-06-12');
+check('off: with every round off at twilight, not even the 3:00 tee time is sold', !get(bothOff, 'p18', '15:00') && !get(bothOff, 'pb9', '15:00') && !!get(bothOff, 'p18', '14:50'));
+const sameTw = withModes(['own', 'own', 'same']);
+const sameRows = rowsOf(sameTw, 'pb9');
+check('same: the period joins the earlier price in one row', sameRows.length === 2 && sameRows[1].startTime === '11:00' && sameRows[1].endTime === '17:00' && sameRows[1].greenFeeWeekday === 30, JSON.stringify(sameRows.map(r => [r.startTime, r.endTime, r.greenFeeWeekday])));
+const sameSl = slots(compilePlan(sameTw, rounds), '2030-06-12');
+check('same: golfers pay exactly the earlier price at twilight', get(sameSl, 'pb9', '15:00')?.greenFeeCents === 3000 && get(sameSl, 'pb9', '16:50')?.greenFeeCents === 3000 && get(sameSl, 'pb9', '14:50')?.greenFeeCents === 3000);
+const edited = deepClone(sameTw); edited.usual.prices.pb9[1] = { ...edited.usual.prices.pb9[1], weekday: 28, cart: 11 };
+const editedSl = slots(compilePlan(edited, rounds), '2030-06-12');
+check('same: follows an edit to the earlier price (green fee and cart)', get(editedSl, 'pb9', '15:00')?.greenFeeCents === 2800 && get(editedSl, 'pb9', '15:00')?.cartFeeCents === 1100 && get(editedSl, 'pb9', '12:00')?.greenFeeCents === 2800);
+// A stale copy sitting in a same cell never charges.
+const stale = deepClone(sameTw); stale.usual.prices.pb9[2] = { ...stale.usual.prices.pb9[2], weekday: 1, mode: 'same' };
+check('same: the cell\'s own numbers are never used', eq(compilePlan(stale, rounds), compilePlan(sameTw, rounds)));
+const sameSame = withModes(['own', 'same', 'same']);
+check('same, same: one row all day at the first price', rowsOf(sameSame, 'pb9').length === 1 && rowsOf(sameSame, 'pb9')[0].endTime === '17:00' && rowsOf(sameSame, 'pb9')[0].greenFeeWeekday === 35);
+const offSame = withModes(['own', 'off', 'same']);
+check('same right after off stays off', rowsOf(offSame, 'pb9').length === 1 && rowsOf(offSame, 'pb9')[0].endTime === '10:50');
+const offOwn = withModes(['own', 'off', 'own']);
+check('off in the middle, own price after', rowsOf(offOwn, 'pb9').map(r => `${r.startTime}-${r.endTime}:${r.greenFeeWeekday}`).join() === '07:00-10:50:35,15:00-17:00:25');
+const everyMode = [offTw, sameTw, sameSame, offSame, offOwn, withModes(['own', 'same', 'off'], ['own', 'off', 'same'])];
+check('no $0 row ever comes from a mode', everyMode.every(p => compilePlan(p, rounds).every(r => r.greenFeeWeekday > 0 && r.greenFeeWeekend > 0)));
+check('the first column can\'t be same or off', checkPlan({ ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: [{ ...base.usual.prices.pb9[0], mode: 'same' }, ...base.usual.prices.pb9.slice(1)] } } }, rounds) !== null);
+check('an unknown mode is refused', checkPlan({ ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: [base.usual.prices.pb9[0], { ...base.usual.prices.pb9[1], mode: 'skip' as never }, base.usual.prices.pb9[2]] } } }, rounds) !== null);
+
+// Round trips: readPlan(compilePlan(plan)) is the plan.
+const trip = (p: CoursePlan) => readPlan(compilePlan(p, rounds), rounds);
+const pricesOf = (p: CoursePlan) => p.usual.prices;
+for (const [name, p] of [['same', sameTw], ['same, same', sameSame], ['own, same', withModes(['own', 'own', 'own'], ['own', 'same', 'own'])], ['off then own', offOwn], ['off then own, other round same', withModes(['own', 'off', 'own'], ['own', 'own', 'same'])]] as const) {
+  const t = trip(p);
+  check(`round trip keeps the modes: ${name}`, eq(pricesOf(t).pb9, pricesOf(p).pb9) && eq(pricesOf(t).p18, pricesOf(p).p18) && eq(t.usual.changes, p.usual.changes), JSON.stringify(pricesOf(t).pb9.map(c => c.mode ?? 'own')));
+  check(`round trip compiles to the same rows: ${name}`, eq(compilePlan(t, rounds), compilePlan(p, rounds)));
+}
+// A round not sold in the LAST period reads back as sold until its last tee before that period (the round's own end time): the same rows.
+const tOff = trip(offTw);
+check('round trip: not sold in the last period reads as the round ending one gap before it starts, same rows', tOff.rounds.find(r => r.key === 'pb9')?.to === '14:50' && eq(compilePlan(tOff, rounds), compilePlan(offTw, rounds)));
+const mixed = withModes(['own', 'off', 'own'], ['own', 'own', 'same']);
+check('round trip: off in the middle is off, and the whole mixed plan compiles to the same rows', trip(mixed).usual.prices.pb9[1].mode === 'off' && trip(mixed).usual.prices.p18[2].mode === 'same' && eq(compilePlan(trip(mixed), rounds), compilePlan(mixed, rounds)));
+check('round trip of an old plan has no modes', [...Object.values(pricesOf(trip(base)))].every(cs => cs.every(c => c.mode === undefined)));
+check('round trip: a round sold only from 3 PM is not marked off before it starts', trip(plan).usual.prices.pf9.every(c => !c.mode) && trip(plan).usual.prices.pb9.every(c => !c.mode));
+// Editing the earlier price of a stored same plan, read back: still same.
+const reread = trip(edited);
+check('round trip after an edit: still same, at the edited price', reread.usual.prices.pb9[2].mode === 'same' && reread.usual.prices.pb9[2].weekday === 28);
+
+// What the page does when a column is added: the shown round gets its own price there, every other round keeps its earlier one.
+const colless: CoursePlan = { ...base, usual: { ...base.usual, changes: [], prices: { p18: [base.usual.prices.p18[0]], pb9: [base.usual.prices.pb9[0]], pf9: [base.usual.prices.pf9[0]] } } };
+const added = ((p: CoursePlan, shown: string, col: number): CoursePlan => ({ ...p, usual: { ...p.usual, changes: [{ at: '15:00', name: null }],
+  prices: Object.fromEntries(Object.entries(p.usual.prices).map(([k, cs]) => [k, syncModes([...cs.slice(0, col), k === shown ? withMode(cs[col - 1], undefined) : { ...cs[col - 1], mode: 'same' as const }, ...cs.slice(col)])])) } }))(colless, 'p18', 1);
+check('a new column: the shown round has its own price, the others the earlier one', added.usual.prices.p18[1].mode === undefined && added.usual.prices.pb9[1].mode === 'same' && added.usual.prices.pf9[1].mode === 'same');
+check('a new column checks out and charges the same as before for the others', checkPlan(added, rounds) === null && eq(rowsOf(added, 'pb9').map(r => [r.startTime, r.endTime, r.greenFeeWeekday]), [['07:00', '17:00', 35]]) && rowsOf(added, 'p18').length === 2);
+check('…and the shown round is priced separately after it', rowsOf(added, 'p18')[1].startTime === '15:00' && rowsOf(added, 'p18')[1].greenFeeWeekday === 65);
+check('…a new column read back keeps the same/own split', eq(pricesOf(trip(added)).pb9, pricesOf(added).pb9) && trip(added).usual.changes.length === 1);
+// Weekend sets copy the usual week, modes included.
+const split = { ...offOwn, different: [{ ...deepClone(offOwn.usual), days: [6, 0] }] };
+check('a weekend set with modes round trips', eq(trip(split).different.map(d => d.prices.pb9), split.different.map(d => d.prices.pb9)));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

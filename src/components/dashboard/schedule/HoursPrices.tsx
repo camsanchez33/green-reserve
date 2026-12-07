@@ -10,8 +10,8 @@ import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
-import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -66,14 +66,21 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   const labelOf = (key: string) => rounds.find(r => r.key === key)?.label ?? 'Round';
   const [more, setMore] = useState(false);
   const [colDraft, setColDraft] = useState<ColDraft | null>(null);
+  const [note, setNote] = useState('');
 
   const dayAt = (p: CoursePlan, i: number) => (i === 0 ? p.usual : p.different[i - 1]);
   const put = (p: CoursePlan, i: number, next: DayPlan): CoursePlan => (i === 0 ? { ...p, usual: next } : { ...p, different: p.different.map((x, j) => (j === i - 1 ? next : x)) });
   const setDay = (i: number, patch: Partial<DayPlan>) => edit(p => put(p, i, { ...dayAt(p, i), ...patch }));
   function setCell(i: number, key: string, col: number, patch: Partial<PriceCell>) {
-    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: (d.prices[key] ?? []).map((c, j) => (j === col ? { ...c, ...patch } : c)) } }); });
+    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: syncModes((d.prices[key] ?? []).map((c, j) => (j === col ? { ...c, ...patch } : c))) } }); });
   }
-  /** A new price column from `at`, starting with the prices of the column it splits. */
+  /** TIME-PRICE-ROUNDS: what a round does in a column after the first: its own price, the earlier one, or not sold. */
+  function setMode(i: number, key: string, col: number, mode: 'same' | 'off' | undefined) {
+    setNote('');
+    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: syncModes((d.prices[key] ?? []).map((c, j) => (j === col ? withMode(c, mode) : c))) } }); });
+  }
+  /** A new price column from `at`: the round on screen starts with its own price there (a copy of the column it splits),
+   *  every other round keeps its earlier price until the owner changes it (TIME-PRICE-ROUNDS, Cam 2026-12-07). */
   function addColumn(i: number, at: string, name: string | null, firstName?: string | null): boolean {
     const d = dayAt(plan, i);
     const t = snap(d, at);
@@ -83,13 +90,16 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
       const d = dayAt(p, i);
       const changes = [...d.changes, { at: t, name }].sort((a, b) => a.at.localeCompare(b.at));
       const col = changes.findIndex(c => c.at === t) + 1;
-      const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, [...cells.slice(0, col), { ...cells[col - 1] }, ...cells.slice(col)]]));
+      const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, syncModes([...cells.slice(0, col), k === round?.key ? withMode(cells[col - 1], undefined) : { ...cells[col - 1], mode: 'same' as const }, ...cells.slice(col)])]));
       return put(p, i, { ...d, changes, prices, ...(firstName !== undefined ? { firstName } : {}) });
     });
+    const others = sold.filter(r => r.key !== round?.key).map(r => labelOf(r.key));
+    setNote(others.length ? `${others.length === 1 ? others[0] : others.slice(0, -1).join(', ') + ' and ' + others[others.length - 1]} ${others.length === 1 ? 'keeps' : 'keep'} ${others.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${others.length === 1 ? 'it' : 'them'} there` : '');
     return true;
   }
   function removeColumn(i: number, col: number) {
-    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, changes: d.changes.filter((_, j) => j !== col - 1), prices: Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, cells.filter((_, j) => j !== col)])) }); });
+    setNote('');
+    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, changes: d.changes.filter((_, j) => j !== col - 1), prices: Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, syncModes(cells.filter((_, j) => j !== col))])) }); });
   }
   function saveColumn(c: ColDraft) {
     const name = c.name.trim() || null;
@@ -121,6 +131,8 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     const from = round.from ?? d.first, to = round.to ?? d.last;
     const soldIn = (col: number) => { const end = starts[col + 1]; return end ? from < end && to >= starts[col] : from <= d.last && to >= starts[col]; };
     const cells = d.prices[round.key] ?? [];
+    /** Prices show only where the round has its own price for that time. */
+    const shown = (col: number) => soldIn(col) && !cells[col]?.mode;
     const pair = (col: number, kind: Kind, label: string) => {
       const c = cells[col];
       if (!c) return null;
@@ -167,15 +179,27 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
               </span>
             ))}
           </div>
+          {names.length > 1 && (
+            <div className="grid gap-2.5 sm:gap-3.5 items-start py-2 border-t border-line text-[13px]" style={grid}>
+              <span className="text-ink-soft pt-1.5">{labelOf(round.key)}</span>
+              {names.map((n, col) => col === 0 ? <span key={col} /> : (
+                <span key={col}>
+                  <Segmented stack label={`${labelOf(round.key)}, ${n}`} disabled={!canEdit} value={cells[col]?.mode ?? 'own'}
+                    options={[['own', 'Its own price'], ['same', 'Same as before'], ['off', 'Not sold then']] as const}
+                    onChange={v => setMode(i, round.key, col, v === 'own' ? undefined : v)} />
+                </span>
+              ))}
+            </div>
+          )}
           {rows.map(r => (
             <div key={r.kind} className="grid gap-2.5 sm:gap-3.5 items-center py-2 border-t border-line text-[13px]" style={grid}>
               <span className="text-ink-soft">{r.label}</span>
-              {names.map((_, col) => <span key={col}>{soldIn(col) ? pair(col, r.kind, r.label) : <span className="text-ink-muted">—</span>}</span>)}
+              {names.map((_, col) => <span key={col}>{shown(col) ? pair(col, r.kind, r.label) : <span className="text-ink-muted">{soldIn(col) && cells[col]?.mode === 'same' ? 'Same' : '—'}</span>}</span>)}
             </div>
           ))}
           <div className="grid gap-2.5 sm:gap-3.5 items-center py-2.5 border-t border-line text-[13px]" style={grid}>
             <span className="text-ink-soft">Walking allowed</span>
-            {names.map((_, col) => <span key={col}>{soldIn(col) ? walk(col) : <span className="text-ink-muted">—</span>}</span>)}
+            {names.map((_, col) => <span key={col}>{shown(col) ? walk(col) : <span className="text-ink-muted">{soldIn(col) && cells[col]?.mode === 'same' ? 'Same' : '—'}</span>}</span>)}
           </div>
         </div>
       </div>
@@ -198,7 +222,8 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
         </div>
         <div className="text-[12.5px] font-semibold text-ink-soft mt-1.5">Prices</div>
         {sold.length > 1 && (
-          <div role="radiogroup" aria-label="Round" className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="Round" className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] text-ink-muted mr-1">Round</span>
             {sold.map(r => {
               const pr = rounds.find(x => x.key === r.key)!;
               return (
@@ -211,6 +236,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
           </div>
         )}
         {priceTable(i, d)}
+        {note && <p role="status" className="text-[12.5px] text-ink-soft">{note}</p>}
         {canEdit && (
           <button type="button" onClick={() => setColDraft({ i, col: null, label: 'twilight', name: '', at: d.first < '15:00' && d.last > '15:00' ? '15:00' : '' })}
             className="flex gap-3 items-center text-left border-[1.5px] border-dashed border-line rounded-[12px] px-3.5 py-3 hover:border-ink-soft text-ink">

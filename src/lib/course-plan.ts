@@ -32,6 +32,10 @@ export type PriceCell = {
   residentWeekday: number | null; residentWeekend: number | null;
   /** Revamp 3 dead end 20: senior and junior prices, picked at the counter. Absent on older pages = none. */
   seniorWeekday?: number | null; seniorWeekend?: number | null; juniorWeekday?: number | null; juniorWeekend?: number | null;
+  /** TIME-PRICE-ROUNDS (Cam 2026-12-07): what this round does in a time-of-day column after the first.
+   *  Absent = its own price for that time. 'same' = keeps the earlier column's price (follows edits to it).
+   *  'off' = not sold in that period. The first column is always its own price. */
+  mode?: 'same' | 'off';
 };
 
 /** A round golfers can book. key = its CourseProduct id, '' for a course with no named rounds.
@@ -98,6 +102,21 @@ export function daysOf(plan: CoursePlan, d: DayPlan): number[] {
 
 export const emptyCell = (): PriceCell => ({ weekday: 0, weekend: 0, cart: 0, cartWeekend: 0, walk: true, walkWeekend: true, memberWeekday: null, memberWeekend: null, residentWeekday: null, residentWeekend: null });
 
+/** A round's cells with every 'same' or 'off' column carrying the column before it, so the stored plan reads back
+ *  exactly as saved (readPlan builds those cells the same way). The first column is always its own price. */
+export function syncModes(cells: PriceCell[]): PriceCell[] {
+  const out = [...cells];
+  if (out[0]?.mode) { const { mode: _m, ...rest } = out[0]; out[0] = rest; }
+  for (let j = 1; j < out.length; j++) if (out[j].mode) out[j] = { ...out[j - 1], mode: out[j].mode };
+  return out;
+}
+
+/** A round's cell for column `col`, set to a mode (or back to its own price when `mode` is undefined). */
+export function withMode(cell: PriceCell, mode: 'same' | 'off' | undefined): PriceCell {
+  const { mode: _m, ...rest } = cell;
+  return mode ? { ...rest, mode } : rest;
+}
+
 /** Null when the plan can be saved, else the sentence to show. */
 export function checkPlan(plan: CoursePlan, rounds: PlanRound[]): string | null {
   const seen = new Set<number>();
@@ -130,6 +149,8 @@ export function checkPlan(plan: CoursePlan, rounds: PlanRound[]): string | null 
     for (const r of sold) {
       const cells = d.prices[r.key];
       if (!cells || cells.length !== d.changes.length + 1) return 'Fill in a price for every round and price change.';
+      if (cells.some(c => c.mode !== undefined && c.mode !== 'same' && c.mode !== 'off')) return 'Pick a price, the earlier price, or not sold for each round and time of day.';
+      if (cells[0].mode !== undefined) return 'The first price of the day can’t copy an earlier one.';
       const okOpt = (v: number | null) => v == null || (typeof v === 'number' && v >= 0);
       if (cells.some(c => !(c.weekday >= 0) || !(c.weekend >= 0) || !(c.cart >= 0) || !((c.cartWeekend ?? c.cart) >= 0)
         || !okOpt(c.memberWeekday) || !okOpt(c.memberWeekend) || !okOpt(c.residentWeekday) || !okOpt(c.residentWeekend)
@@ -153,13 +174,25 @@ export function compilePlan(plan: CoursePlan, rounds: PlanRound[]): CompiledRow[
       if (!r.on || !round) continue;
       const from = r.from ? snap(d, r.from) : d.first;
       const to = r.to && r.to < d.last ? r.to : d.last;
+      // TIME-PRICE-ROUNDS: `src` is the last column with its own price; 'same' columns use it, 'off' columns sell nothing
+      // (and a 'same' right after an 'off' stays off). `head` is the row a 'same' run extends, so a run is one row.
+      let src: PriceCell | null = null;
+      let head: CompiledRow | null = null;
       for (let i = 0; i < starts.length; i++) {
+        const mode = i === 0 ? undefined : d.prices[r.key]?.[i]?.mode;
+        if (mode === 'off') { src = null; head = null; continue; }
+        if (mode === 'same' && !src) continue;
         const s = starts[i] > from ? starts[i] : from;
         const e = (starts[i + 1] ?? d.last) < to ? starts[i + 1] ?? d.last : to;
-        if (s > e || (s === e && starts[i + 1] !== undefined && e === starts[i + 1])) continue; // nothing of this period is sold
-        const cell = d.prices[r.key]?.[i] ?? emptyCell();
-        rows.push({
-          productId: r.key || null, daysOfWeek: days, startTime: s, endTime: e, intervalMinutes: d.interval,
+        if (s > e || (s === e && starts[i + 1] !== undefined && e === starts[i + 1])) { if (mode !== 'same') head = null; continue; } // nothing of this period is sold
+        // A row's last tee goes off AT its end time, so before a period this round isn't sold in, it stops one gap earlier.
+        const e2 = starts[i + 1] !== undefined && e === starts[i + 1] && d.prices[r.key]?.[i + 1]?.mode === 'off' ? toTime(toMin(e) - d.interval) : e;
+        if (e2 < s) { if (mode !== 'same') head = null; continue; }
+        if (mode === 'same' && head && head.endTime === s) { head.endTime = e2; continue; }
+        const cell: PriceCell = mode === 'same' ? src! : d.prices[r.key]?.[i] ?? emptyCell();
+        if (mode !== 'same') src = cell;
+        rows.push(head = {
+          productId: r.key || null, daysOfWeek: days, startTime: s, endTime: e2, intervalMinutes: d.interval,
           holes: round.holes, tierName: names[i], active: true,
           // A cell from an older page may lack the weekend values: they follow the weekday ones.
           walkingAllowed: cell.walk !== false, walkingWeekend: (cell.walkWeekend ?? cell.walk) !== false,
@@ -238,6 +271,19 @@ export function readPlan(stored: StoredRow[], rounds: PlanRound[]): CoursePlan {
       const kStart = list.filter(x => keyOf(x) === k).reduce((m, x) => x.startTime < m ? x.startTime : m, '23:59');
       const kEnd = list.filter(x => keyOf(x) === k).reduce((m, x) => x.endTime > m ? x.endTime : m, '00:00');
       if (!windows.has(k)) windows.set(k, { from: kStart, to: kEnd });
+    }
+    // TIME-PRICE-ROUNDS: inside a round's sold window, a column no row covers is 'off'; a column covered by a row that
+    // began in an earlier column is 'same'. Columns outside the window keep the copied price, as before.
+    for (const [k, cells] of Object.entries(prices)) {
+      const mine = list.filter(x => keyOf(x) === k);
+      const kStart = mine.reduce((m, x) => x.startTime < m ? x.startTime : m, '23:59');
+      const kEnd = mine.reduce((m, x) => x.endTime > m ? x.endTime : m, '00:00');
+      for (let j = 1; j < cols.length; j++) {
+        if (cols[j] < kStart || cols[j] >= kEnd) continue;
+        const cover = mine.find(x => x.startTime <= cols[j] && cols[j] < x.endTime);
+        if (!cover) cells[j] = { ...cells[j - 1], mode: 'off' };
+        else if (cover.startTime < cols[j]) cells[j] = { ...cells[j - 1], mode: 'same' };
+      }
     }
     const d: DayPlan = { days, closed: false, first, last, interval, firstName: null, prices, changes: changeAts.map(at => ({ at, name: null })) };
     const auto = columnNames({ ...d, firstName: null, changes: d.changes.map(c => ({ ...c, name: null })) });
