@@ -1,0 +1,298 @@
+// ADMIN-DAILY-DIGEST (Cam 2026-12-07): the daily admin digest against a real database.
+//   - each section from seeded data (calls today, replies waiting on us, setups stuck, ready to go live, fees missed
+//     yesterday), and "None." when a section is empty;
+//   - TEST-2: a test course, an inquiry whose course is a test course, and an inquiry made before outreach started
+//     are in none of it;
+//   - once a day: a second run the same Eastern day sends nothing, a failed send is released, a dead claim is taken over;
+//   - the cron is in vercel.json, before 7 AM Eastern all year, off every other job's minute, and uses cronRoute.
+// Needs a database; the email is stubbed (RESEND_API_KEY is emptied, so nothing can be sent from here).
+// Run: npx tsx scripts/admin-digest-db-test.ts
+// ADMIN_DIGEST_SAMPLE_DIR=<dir> also writes the seeded digest as sample.txt and sample.html there.
+process.env.RESEND_API_KEY = '';
+process.env.CRON_SECRET = process.env.CRON_SECRET || 'test-cron-secret-admin-digest';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { PrismaClient } from '@prisma/client';
+import { NextRequest } from 'next/server';
+import { buildDailyDigest, runDailyDigest, dailyDigestKey, isTestInquiry, lastSetupProgress, SETUP_STUCK_DAYS } from '../src/lib/admin-digest';
+import { adminDailyDigestEmail, DAILY_DIGEST_PAGES, type DailyDigest } from '../src/lib/email-staff';
+import { RESUBMIT_ACTOR, REPLY_EVENT_PREFIX } from '../src/lib/inquiry-status';
+import { currentVersion } from '../src/lib/agreements';
+import { OUTREACH_START } from '../src/lib/data-reset';
+import { ADMIN_EMAIL } from '../src/lib/contact';
+import { platformHour } from '../src/lib/admin-day';
+
+const prisma = new PrismaClient();
+const TAG = 'admindigesttest';
+let failed = 0;
+const check = (label: string, ok: boolean, detail?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail !== undefined && !ok ? ' — ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) failed++; };
+
+// Monday 10 March 2031, 10:30 UTC = 6:30 AM Eastern (daylight time): the cron's own minute, far from any real row.
+const NOW = new Date('2031-03-10T10:30:00Z');
+const at = (iso: string) => new Date(iso);
+
+async function cleanup() {
+  const inquiries = await prisma.courseInquiry.findMany({ where: { email: { endsWith: `@${TAG}.test` } }, select: { id: true } });
+  const iq = inquiries.map(i => i.id);
+  await prisma.call.deleteMany({ where: { OR: [{ inquiryId: { in: iq } }, { course: { slug: { startsWith: TAG } } }] } });
+  await prisma.courseContact.deleteMany({ where: { inquiryId: { in: iq } } });
+  await prisma.inquiryStatusEvent.deleteMany({ where: { inquiryId: { in: iq } } });
+  await prisma.courseInquiry.deleteMany({ where: { id: { in: iq } } });
+  const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
+  await prisma.paymentEvent.deleteMany({ where: { booking: { courseId: { in: ids } } } });
+  await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTimeSchedule.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.courseSetup.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { endsWith: `@${TAG}.test` } } });
+  await prisma.adminAlert.deleteMany({ where: { key: { startsWith: 'daily-digest:2031-' } } });
+}
+
+let n = 0;
+const inquiry = (name: string, data: Record<string, unknown> = {}) => prisma.courseInquiry.create({ data: {
+  contactName: 'Form Filler', contactTitle: 'Owner', email: `i${n++}@${TAG}.test`, phone: '555-0100', courseName: `${TAG} ${name}`,
+  address: '1 Test Dr', city: 'Sanford', state: 'NC', zipCode: '27330', courseType: 'public', status: 'pending', createdAt: at('2031-03-01T15:00:00Z'), ...data,
+} });
+const operator = (name: string) => prisma.courseOperator.create({ data: { name, email: `o${n++}@${TAG}.test`, password: 'x' } });
+const course = async (name: string, owner: string, data: Record<string, unknown> = {}) => {
+  const op = await operator(owner);
+  return prisma.course.create({ data: { name: `${TAG} ${name}`, slug: `${TAG}-${n++}`, operatorId: op.id, address: '1 Test Dr', city: 'Sanford', state: 'NC', zipCode: '27330', holes: 18, active: false, timezone: 'America/New_York', ...data } });
+};
+let slot = 0;
+/** An online booking paid at the counter at `paidAt`, with a $1.50-a-player booking fee nobody collected. */
+const counterPaid = async (courseId: string, paidAt: Date, players = 2) => {
+  const tt = await prisma.teeTime.create({ data: { courseId, date: '2031-03-09', time: `09:${String(slot++).padStart(2, '0')}`, holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: players, status: 'available' } });
+  return prisma.booking.create({ data: { teeTimeId: tt.id, courseId, golferName: 'Private Golfer', golferEmail: `golfer${slot}@${TAG}.test`, players,
+    greenFeeTotal: 5000 * players, cartFeeTotal: 0, accessFeeTotal: 150 * players, totalAmount: 5150 * players, status: 'confirmed', paymentStatus: 'paid_offline', paidAt } });
+};
+
+async function seed() {
+  // ---- Calls today, and the inquiries around them ----
+  const callToday = await inquiry('Tall Pines', { status: 'in_review' });
+  await prisma.courseContact.create({ data: { inquiryId: callToday.id, name: 'Dana Reyes', role: 'General manager', email: `dana@${TAG}.test`, phone: '555-0101', decisionMaker: true } });
+  await prisma.call.create({ data: { kind: 'discovery', inquiryId: callToday.id, scheduledAt: at('2031-03-10T15:00:00Z'), outcome: 'scheduled' } }); // 11:00 AM Eastern
+  const callEarly = await inquiry('Quail Hollow Muni', { status: 'in_review' });
+  await prisma.call.create({ data: { kind: 'discovery', inquiryId: callEarly.id, scheduledAt: at('2031-03-10T13:30:00Z'), outcome: 'scheduled', attendeeName: 'Sam Ortiz' } }); // 9:30 AM
+  const callTomorrow = await inquiry('Tomorrow Links', { status: 'in_review' });
+  await prisma.call.create({ data: { kind: 'discovery', inquiryId: callTomorrow.id, scheduledAt: at('2031-03-11T15:00:00Z'), outcome: 'scheduled' } });
+  const callCancelled = await inquiry('Cancelled Call Club', { status: 'in_review', createdAt: at('2031-03-09T15:00:00Z') });
+  await prisma.call.create({ data: { kind: 'discovery', inquiryId: callCancelled.id, scheduledAt: at('2031-03-10T16:00:00Z'), outcome: 'cancelled' } });
+
+  // ---- Replies waiting on us ----
+  await inquiry('New Question Golf'); // pending, nobody answered: ours since Mar 1
+  const again = await inquiry('Form Again Club', { status: 'in_review', createdAt: at('2031-03-08T15:00:00Z') });
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: again.id, fromStatus: 'in_review', toStatus: 'in_review', trigger: 'system', actorName: `${RESUBMIT_ACTOR}::{}`, createdAt: at('2031-03-09T15:00:00Z') } });
+  const answered = await inquiry('Answered Yesterday GC');
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: answered.id, fromStatus: 'pending', toStatus: 'pending', trigger: 'admin', actorName: `${REPLY_EVENT_PREFIX} by Cam`, createdAt: at('2031-03-09T15:00:00Z') } });
+  await inquiry('Snoozed Until April', { snoozeUntil: at('2031-04-01T12:00:00Z') });
+  await inquiry('Before Outreach Fake', { createdAt: new Date(OUTREACH_START.getTime() - 86_400_000) }); // test data by date
+
+  // ---- Setups ----
+  const stuck = await course('Stuck Creek', 'Pat Stuck', { setup: { create: { startedAt: at('2031-02-20T15:00:00Z'), basicsDoneAt: at('2031-02-25T15:00:00Z'), reminderCount: 3, lastReminderAt: at('2031-03-06T14:00:00Z') } } });
+  await course('Fresh Start', 'Flo Fresh', { setup: { create: { startedAt: at('2031-03-07T15:00:00Z') } } });
+  await course('Moving Along', 'Mo Moving', { setup: { create: { startedAt: at('2031-02-01T15:00:00Z'), basicsDoneAt: at('2031-03-08T15:00:00Z') } } }); // old, but a step two days ago
+  const readySetup = { startedAt: at('2031-02-15T15:00:00Z'), basicsDoneAt: at('2031-02-16T15:00:00Z'), ratesDoneAt: at('2031-02-17T15:00:00Z'), cancelDoneAt: at('2031-02-18T15:00:00Z'), readyAt: at('2031-03-08T09:00:00Z') };
+  const makeReady = async (name: string, owner: string, data: Record<string, unknown> = {}) => {
+    const c = await course(name, owner, { stripeAccountActive: true, setup: { create: readySetup }, ...data });
+    await prisma.teeTimeSchedule.create({ data: { courseId: c.id, daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startTime: '07:00', endTime: '17:00', intervalMinutes: 10, holes: 18, greenFeeWeekdayCents: 5000, greenFeeWeekendCents: 6000 } });
+    await prisma.agreementAcceptance.create({ data: { courseId: c.id, document: 'operator_agreement', version: currentVersion('operator_agreement'), textHash: 'x', signerName: owner, signerTitle: 'Owner', signerEmail: `sign${n++}@${TAG}.test`, acceptedAt: at('2031-02-15T16:00:00Z') } });
+    return c;
+  };
+  const ready = await makeReady('Ready Ridge', 'Rae Ready');
+  // Asked to go live long ago, but Stripe is not connected: not ready (something blocks), and nothing has moved since.
+  await course('Asked But Blocked', 'Bo Blocked', { setup: { create: { ...readySetup, readyAt: at('2031-02-20T09:00:00Z') } } });
+  const testStuck = await course('Test Stuck', 'Tess Test', { isTest: true, setup: { create: { startedAt: at('2031-02-01T15:00:00Z') } } });
+  await makeReady('Test Ready', 'Tess Test', { isTest: true });
+  await course('Archived Stuck', 'Art Archived', { archivedAt: at('2031-03-01T00:00:00Z'), setup: { create: { startedAt: at('2031-02-01T15:00:00Z') } } });
+  await course('Was Live', 'Wes Waslive', { firstWentLiveAt: at('2031-01-05T00:00:00Z'), setup: { create: { startedAt: at('2030-12-01T15:00:00Z') } } });
+
+  // An inquiry whose course is a test course: out of Replies and out of Calls today.
+  const testInq = await inquiry('Test Course Inquiry', { builtCourseId: testStuck.id, status: 'in_review' });
+  await prisma.inquiryStatusEvent.create({ data: { inquiryId: testInq.id, fromStatus: 'in_review', toStatus: 'in_review', trigger: 'system', actorName: `${RESUBMIT_ACTOR}::{}`, createdAt: at('2031-03-09T15:00:00Z') } });
+  const testCallInq = await inquiry('Test Course Call', { builtCourseId: testStuck.id, status: 'in_review' });
+  await prisma.call.create({ data: { kind: 'discovery', inquiryId: testCallInq.id, scheduledAt: at('2031-03-10T17:00:00Z'), outcome: 'scheduled' } });
+
+  // ---- Live courses: a check-in call today, and yesterday's counter payments ----
+  const live = await course('Live Oaks', 'Lee Live', { active: true, liveStatus: 'live', stripeAccountActive: true, firstWentLiveAt: at('2031-01-01T00:00:00Z') });
+  await prisma.call.create({ data: { kind: 'checkin', courseId: live.id, scheduledAt: at('2031-03-10T18:00:00Z'), outcome: 'scheduled' } }); // 2:00 PM
+  const liveTest = await course('Live Test', 'Tess Test', { active: true, liveStatus: 'live', isTest: true });
+  await prisma.call.create({ data: { kind: 'checkin', courseId: liveTest.id, scheduledAt: at('2031-03-10T19:00:00Z'), outcome: 'scheduled' } });
+  await counterPaid(live.id, at('2031-03-09T18:00:00Z'), 2);           // yesterday: $3.00 missed
+  await counterPaid(live.id, at('2031-03-09T05:30:00Z'), 1);           // 12:30 AM Eastern yesterday (still standard time until 2 AM): $1.50 missed
+  const collected = await counterPaid(live.id, at('2031-03-09T19:00:00Z'), 4);
+  await prisma.paymentEvent.create({ data: { bookingId: collected.id, kind: 'fee_charged', amountCents: 600, detail: 'charged separately' } });
+  await counterPaid(live.id, at('2031-03-09T04:30:00Z'), 3);           // 11:30 PM Eastern the day before: not yesterday
+  await counterPaid(live.id, at('2031-03-10T04:30:00Z'), 3);           // 12:30 AM today: not yesterday
+  await counterPaid(liveTest.id, at('2031-03-09T18:00:00Z'), 4);       // a test course
+  return { stuck, ready, live };
+}
+
+async function main() {
+  await cleanup();
+  const s = await seed();
+  const d = await buildDailyDigest(NOW);
+  const mine = <T extends { course: string }>(rows: T[]) => rows.filter(r => r.course.startsWith(TAG)).map(r => ({ ...r, course: r.course.slice(TAG.length + 1) }));
+  const names = (rows: { course: string }[]) => mine(rows).map(r => r.course);
+
+  check('the digest is for the Eastern day', d.date === '2031-03-10');
+
+  // ---- Calls today ----
+  const calls = mine(d.calls);
+  check('calls today: only today’s booked calls, soonest first', JSON.stringify(calls.map(c => c.course)) === JSON.stringify(['Quail Hollow Muni', 'Tall Pines', 'Live Oaks']), calls);
+  check('…with the time in Eastern', JSON.stringify(calls.map(c => c.time)) === JSON.stringify(['9:30 AM', '11:00 AM', '2:00 PM']), calls.map(c => c.time));
+  check('…who and their role, from the course’s contacts', calls[1]?.who === 'Dana Reyes' && calls[1]?.role === 'General manager', calls[1]);
+  check('…or whoever booked it on Cal.com', calls[0]?.who === 'Sam Ortiz', calls[0]);
+  check('…a check-in call with a live course is there, marked', calls[2]?.checkIn === true && calls[2]?.who === 'Lee Live' && calls[2]?.href === `/admin/courses/${s.live.id}`, calls[2]);
+  check('…each discovery call opens its call page', calls.slice(0, 2).every(c => /^\/admin\/inquiries\/calls\/[a-z0-9]+$/.test(c.href)), calls.map(c => c.href));
+  check('…not tomorrow’s, a cancelled one, or a test course’s', !names(d.calls).some(x => ['Tomorrow Links', 'Cancelled Call Club', 'Test Course Call', 'Live Test'].includes(x)));
+
+  // ---- Replies waiting on us ----
+  const replies = mine(d.replies);
+  const reply = (name: string) => replies.find(r => r.course === name);
+  check('replies: a new question nobody answered, with how long', reply('New Question Golf')?.reason === 'New question, unanswered for 8d' && reply('New Question Golf')?.days === 8, reply('New Question Golf'));
+  check('…a course that sent the form again', !!reply('Form Again Club')?.reason.startsWith('Submitted the interest form again'), reply('Form Again Club'));
+  check('…each opens its course page', replies.every(r => /^\/admin\/inquiries\/[a-z0-9]+$/.test(r.href)));
+  check('…not one we answered yesterday, a snoozed one, or one with a call booked', !reply('Answered Yesterday GC') && !reply('Snoozed Until April') && !reply('Tomorrow Links'), replies.map(r => r.course));
+  check('…a call booked for today is under Calls today only', !reply('Tall Pines') && !reply('Quail Hollow Muni'));
+  check('…the most pressing first', replies.findIndex(r => r.course === 'New Question Golf') < replies.findIndex(r => r.course === 'Cancelled Call Club') || !reply('Cancelled Call Club'), replies.map(r => r.course));
+  check('TEST-2: not an inquiry whose course is a test course', !reply('Test Course Inquiry'));
+  check('TEST-2: not an inquiry made before outreach started', !reply('Before Outreach Fake'));
+
+  // ---- Setups stuck ----
+  const stuck = mine(d.stuck);
+  const st = stuck.find(r => r.course === 'Stuck Creek');
+  check(`stuck: a setup with no step finished for ${SETUP_STUCK_DAYS}+ days`, st?.days === 12, st);
+  check('…says the step it is on and how far along', st?.step === 'Agreements' && st?.done === 0 && st?.total === 7, st);
+  check('…who it waits on and the reminders sent', st?.waitingOn === 'Pat' && st?.reminders === 3, st);
+  check('…and opens the course’s setup page', st?.href === `/admin/onboarding/${s.stuck.id}`, st?.href);
+  check('…a request to go live that something blocks is a stuck setup, not a ready one', stuck.some(r => r.course === 'Asked But Blocked') && !names(d.ready).includes('Asked But Blocked'), stuck);
+  check('…not a new setup, or one that moved two days ago', !stuck.some(r => r.course === 'Fresh Start' || r.course === 'Moving Along'), stuck.map(r => r.course));
+  check('…not an archived course or one that was live before', !stuck.some(r => r.course === 'Archived Stuck' || r.course === 'Was Live'));
+  check('…longest stuck first', stuck.every((r, i) => i === 0 || stuck[i - 1].days >= r.days));
+  check('TEST-2: not a test course', !stuck.some(r => r.course.startsWith('Test')));
+
+  // ---- Ready to go live ----
+  const ready = mine(d.ready);
+  check('ready: asked to go live, nothing blocks, not live', ready.length === 1 && ready[0].course === 'Ready Ridge' && ready[0].days === 2 && ready[0].href === `/admin/onboarding/${s.ready.id}`, ready);
+  check('TEST-2: not a test course that is ready', !ready.some(r => r.course === 'Test Ready'));
+  check('a ready course is not also listed as stuck', !stuck.some(r => r.course === 'Ready Ridge'));
+
+  // ---- Fees missed yesterday ----
+  const fee = mine(d.fees.byCourse);
+  check('fees: yesterday’s Eastern day', d.fees.day === '2031-03-09');
+  check('…counter-paid rounds whose booking fee was never collected', fee.length === 1 && fee[0].course === 'Live Oaks' && fee[0].rounds === 2 && fee[0].cents === 450, fee);
+  check('…the total is the courses’ sum', d.fees.rounds === d.fees.byCourse.reduce((a, c) => a + c.rounds, 0) && d.fees.cents === d.fees.byCourse.reduce((a, c) => a + c.cents, 0), d.fees);
+  check('TEST-2: not a test course’s', !fee.some(r => r.course === 'Live Test'));
+
+  // ---- The email ----
+  const tidy = (x: DailyDigest): DailyDigest => JSON.parse(JSON.stringify(x).split(`${TAG} `).join(''));
+  const onlyMine: DailyDigest = tidy({ ...d,
+    calls: d.calls.filter(r => r.course.startsWith(TAG)), replies: d.replies.filter(r => r.course.startsWith(TAG)), stuck: d.stuck.filter(r => r.course.startsWith(TAG)),
+    ready: d.ready.filter(r => r.course.startsWith(TAG)), fees: { ...d.fees, byCourse: d.fees.byCourse.filter(r => r.course.startsWith(TAG)), rounds: 2, cents: 450 } });
+  const mail = adminDailyDigestEmail(onlyMine);
+  check('the subject names the day', mail.subject === '[GreenReserve] Daily admin digest – 2031-03-10', mail.subject);
+  for (const [title, line] of [
+    ['CALLS TODAY (3)', '9:30 AM Eastern, Quail Hollow Muni. Sam Ortiz'],
+    ['REPLIES WAITING ON US', 'New Question Golf. New question, unanswered for 8d · at this stage for 8 days'],
+    ['SETUPS STUCK', 'Stuck Creek. On "Agreements" (0 of 7 steps done) · nothing finished for 12 days · waiting on Pat · 3 reminders sent'],
+    ['READY TO GO LIVE (1)', 'Ready Ridge. Asked to go live 2 days ago'],
+    ['FEES MISSED YESTERDAY (2 ROUNDS, $4.50)', 'Live Oaks. 2 rounds paid at the counter · $4.50 in booking fees not collected'],
+  ]) check(`the plain text has ${title} with its line`, mail.text.includes(title) && mail.text.includes(line), mail.text);
+  for (const [k, href] of Object.entries(DAILY_DIGEST_PAGES)) check(`the ${k} section links ${href}`, mail.text.includes(`http://localhost:3000${href})`) || mail.text.includes(`${href})`), href);
+  check('the HTML links every item and section', ['/admin/inquiries/calls/', `/admin/onboarding/${s.stuck.id}`, `/admin/courses/${s.live.id}`, '/admin/revenue'].every(h => mail.html.includes(h)));
+  check('no golfer name, email, phone or contact email is in it', ![mail.text, mail.html].some(x => /Private Golfer|@admindigesttest\.test|555-01/.test(x)));
+  const none = adminDailyDigestEmail({ date: '2031-03-10', calls: [], replies: [], stuck: [], stuckDays: SETUP_STUCK_DAYS, ready: [], fees: { day: '2031-03-09', rounds: 0, cents: 0, byCourse: [] } });
+  check('an empty digest says None in all five sections', (none.text.match(/^None\.$/gm) ?? []).length === 5 && (none.html.match(/>None\.</g) ?? []).length === 5, none.text);
+  check('…and still links each section’s page', Object.values(DAILY_DIGEST_PAGES).every(h => none.text.includes(`${h})`)));
+  check('…with zeros in the headings', none.text.includes('CALLS TODAY (0)') && none.text.includes('FEES MISSED YESTERDAY (0 ROUNDS, $0.00)'), none.text);
+  check('a quiet day far from the seed is empty for these courses', await buildDailyDigest(at('2032-06-10T10:30:00Z')).then(q => !names(q.calls).length && !names(q.fees.byCourse).length));
+
+  const dir = process.env.ADMIN_DIGEST_SAMPLE_DIR;
+  if (dir) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'sample.txt'), `Subject: ${mail.subject}\nTo: ${ADMIN_EMAIL}\n\n${mail.text}`);
+    writeFileSync(join(dir, 'sample.html'), mail.html);
+    writeFileSync(join(dir, 'sample-empty.txt'), `Subject: ${none.subject}\nTo: ${ADMIN_EMAIL}\n\n${none.text}`);
+    writeFileSync(join(dir, 'sample-empty.html'), none.html);
+    console.log(`samples written to ${dir}`);
+  }
+
+  // ---- Pure rules ----
+  const tests = new Set(['t1']);
+  check('isTestInquiry: by its course, or by the date outreach started', isTestInquiry({ createdAt: NOW, builtCourseId: 't1' }, tests) && isTestInquiry({ createdAt: new Date(OUTREACH_START.getTime() - 1), builtCourseId: null }, tests)
+    && !isTestInquiry({ createdAt: OUTREACH_START, builtCourseId: null }, tests) && !isTestInquiry({ createdAt: NOW, builtCourseId: 'real' }, tests));
+  check('lastSetupProgress: the latest page stamp, agreement or ask to go live', lastSetupProgress({ startedAt: at('2031-01-01T00:00:00Z'), basicsDoneAt: at('2031-01-05T00:00:00Z'), ratesDoneAt: null, lastReminderAt: at('2031-02-01T00:00:00Z'), updatedAt: at('2031-02-02T00:00:00Z') }, [at('2031-01-03T00:00:00Z')]).toISOString() === '2031-01-05T00:00:00.000Z'
+    && lastSetupProgress({ startedAt: at('2031-01-01T00:00:00Z') }, [at('2031-01-09T00:00:00Z')]).toISOString() === '2031-01-09T00:00:00.000Z');
+
+  // ---- Once a day ----
+  const sent: DailyDigest[] = [];
+  const send = async (x: DailyDigest) => { sent.push(x); };
+  const first = await runDailyDigest(NOW, send);
+  check('the first run of the day sends', first.outcome === 'sent' && sent.length === 1 && sent[0].date === '2031-03-10');
+  check('…and marks the day sent', !!(await prisma.adminAlert.findUnique({ where: { key: dailyDigestKey(NOW) } }))?.alertedAt);
+  check('a retry the same minute sends nothing', (await runDailyDigest(NOW, send)).outcome === 'already' && sent.length === 1);
+  check('a run later the same Eastern day sends nothing', (await runDailyDigest(at('2031-03-11T03:30:00Z'), send)).outcome === 'already' && sent.length === 1); // 11:30 PM Eastern, still Mar 10
+  check('the next day sends again', (await runDailyDigest(at('2031-03-11T10:30:00Z'), send)).outcome === 'sent' && sent.length === 2 && sent[1].date === '2031-03-11');
+  const both = await Promise.all([runDailyDigest(at('2031-03-12T10:30:00Z'), send), runDailyDigest(at('2031-03-12T10:30:01Z'), send)]);
+  check('two runs at once: one sends, one stands down', both.map(b => b.outcome).sort().join() === 'already,sent' && sent.length === 3, both.map(b => b.outcome));
+  const down = await runDailyDigest(at('2031-03-13T10:30:00Z'), async () => { throw new Error('resend down'); });
+  check('a failed send is reported', down.outcome === 'failed' && down.error === 'resend down', down);
+  check('…and released, so a re-run sends it', !(await prisma.adminAlert.findUnique({ where: { key: 'daily-digest:2031-03-13' } })) && (await runDailyDigest(at('2031-03-13T10:40:00Z'), send)).outcome === 'sent' && sent.length === 4);
+  await prisma.adminAlert.create({ data: { key: 'daily-digest:2031-03-14', kind: 'daily_digest', firstSeenAt: at('2031-03-14T10:30:00Z'), lastSeenAt: at('2031-03-14T10:30:00Z') } });
+  check('a fresh claim from another run is left alone', (await runDailyDigest(at('2031-03-14T10:35:00Z'), send)).outcome === 'already' && sent.length === 4);
+  check('a claim left by a run that died is taken over after 20 minutes', (await runDailyDigest(at('2031-03-14T11:00:00Z'), send)).outcome === 'sent' && sent.length === 5);
+  const once: DailyDigest[] = [];
+  const lost = await runDailyDigest(at('2031-03-15T10:30:00Z'), async x => { once.push(x); await prisma.adminAlert.deleteMany({ where: { key: 'daily-digest:2031-03-15' } }); });
+  check('sent but not marked still counts as sent (never released to send twice)', lost.outcome === 'sent' && once.length === 1);
+  check('the morning digest’s own day record is a different key', !dailyDigestKey(NOW).startsWith('digest:'));
+
+  // ---- The cron ----
+  type Cron = { path: string; schedule: string };
+  const crons = (JSON.parse(readFileSync('vercel.json', 'utf8')) as { crons: Cron[] }).crons;
+  const cron = crons.find(c => c.path === '/api/cron/admin-digest');
+  const m = /^(\d+) (\d+) \* \* \*$/.exec(cron?.schedule ?? '');
+  check('vercel.json runs /api/cron/admin-digest once a day', !!m && crons.filter(c => c.path === '/api/cron/admin-digest').length === 1, cron);
+  if (m) {
+    const [minute, hour] = [Number(m[1]), Number(m[2])];
+    const etHours = ['2031-01-15', '2031-07-15'].map(day => platformHour(new Date(`${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`)));
+    check('…before 7 AM Eastern in winter and in summer, and not before 5', etHours.every(h => h >= 5 && h < 7), etHours);
+    check('…on a minute no other job starts on', crons.filter(c => c !== cron).every(c => { const o = c.schedule.split(' '); return Number(o[0]) !== minute; }), crons.map(c => c.schedule));
+  }
+  const routeSrc = readFileSync('src/app/api/cron/admin-digest/route.ts', 'utf8');
+  check('the route is wrapped in cronRoute and checks the cron secret', /export const GET = cronRoute\('admin-digest',/.test(routeSrc) && routeSrc.includes('cronAuthFailure(req)') && routeSrc.includes('runDailyDigest('));
+  const lib = readFileSync('src/lib/admin-digest.ts', 'utf8');
+  check('the digest reads the pages’ own derivations', ['listCalls(', 'queueSignal(', 'setupIndex(', 'counterFeesUncollected(', 'REAL_COURSE', 'OUTREACH_START'].every(x => lib.includes(x)));
+  const emailSrc = readFileSync('src/lib/email.ts', 'utf8');
+  check('it is sent through getResend to the admin inbox only, and recorded by kind', /sendAdminDailyDigest[\s\S]{0,200}getResend\(\)\.emails\.send\(\{ meta: \{ kind: 'admin_daily_digest' \}, from: FROM_ADMIN, to: ADMIN_EMAIL,/.test(emailSrc));
+
+  const { GET } = await import('../src/app/api/cron/admin-digest/route');
+  const call = (auth?: string) => GET(new NextRequest('http://localhost/api/cron/admin-digest', { headers: auth ? { authorization: auth } : {} }));
+  await prisma.cronRunLog.deleteMany({ where: { job: 'admin-digest' } });
+  check('the cron refuses a call without the secret', (await call()).status === 401 && (await call('Bearer wrong')).status === 401 && (await prisma.cronRunLog.count({ where: { job: 'admin-digest' } })) === 0);
+  // No Resend key here, so the real sender refuses: the run must say so, log it and release today's claim.
+  const todayKey = dailyDigestKey(new Date());
+  await prisma.adminAlert.deleteMany({ where: { key: todayKey, kind: 'daily_digest' } });
+  const res = await call(`Bearer ${process.env.CRON_SECRET}`);
+  const body = await res.json() as { ok: boolean; error?: string };
+  const log = await prisma.cronRunLog.findFirst({ where: { job: 'admin-digest' }, orderBy: { startedAt: 'desc' } });
+  check('a run that cannot send reports the failure', res.status === 200 && body.ok === false && !!body.error, body);
+  check('…is logged as a failed run for Platform activity', log?.outcome === 'error' && !!log.finishedAt, log);
+  check('…and keeps no claim, so the day can still be sent', !(await prisma.adminAlert.findUnique({ where: { key: todayKey } })));
+  await prisma.cronRunLog.deleteMany({ where: { job: 'admin-digest' } });
+
+  // ---- "Email me today's digest" (owner only) ----
+  const now = readFileSync('src/app/api/admin/digest-now/route.ts', 'utf8');
+  check('the send-now route is owner only, rate-limited and audited', now.includes('requireOwner(session)') && /rateLimit\(`send:admin-digest-now:\$\{session\.adminId\}`, PER_HOUR, 3600\)/.test(now) && now.includes("action: 'digest_send_now'") && !/SUPPORT_PLUS|MANAGER_PLUS|VIEWER_PLUS/.test(now));
+  check('…awaits the send and never touches the once-a-day record', now.includes('await sendAdminDailyDigest(digest)') && !now.includes('runDailyDigest(') && !now.includes('adminAlert'));
+  const page = readFileSync('src/app/admin/page.tsx', 'utf8');
+  check('Overview shows the button to the owner only', page.includes("{role === 'owner' && <DigestNow />}") && readFileSync('src/components/admin/DigestNow.tsx', 'utf8').includes("fetch('/api/admin/digest-now', { method: 'POST' })"));
+
+  await cleanup();
+  await prisma.$disconnect();
+  console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
+  process.exit(failed ? 1 : 0);
+}
+main().catch(async e => { console.error(e); await cleanup().catch(() => {}); process.exit(1); });

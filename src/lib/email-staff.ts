@@ -476,6 +476,65 @@ export function adminDigestEmail(d: { summary: string; facts: DigestFacts }): Bu
   });
 }
 
+/** ADMIN-DAILY-DIGEST (Cam 2026-12-07): what the daily admin digest says. lib/admin-digest builds it; test courses
+ *  and test inquiries are already left out there (TEST-2). Every href is an admin path. */
+export type DailyDigest = {
+  /** The Eastern day it is for, YYYY-MM-DD. */
+  date: string;
+  /** Booked calls on that day, soonest first. `time` is Eastern ("10:30 AM"). */
+  calls: { time: string; course: string; who: string; role: string; checkIn: boolean; href: string }[];
+  /** Inquiries where the next move is ours (lib/inquiry-status queueSignal), most pressing first. */
+  replies: { course: string; reason: string; days: number; href: string }[];
+  /** Courses in setup whose owner has finished no step for `stuckDays` days or more, longest first. */
+  stuck: { course: string; step: string; done: number; total: number; days: number; waitingOn: string | null; reminders: number; href: string }[];
+  stuckDays: number;
+  /** The owner asked to go live and nothing blocks (lib/setup-index). */
+  ready: { course: string; days: number; href: string }[];
+  /** Online bookings paid at the counter the day before, whose booking fee was never collected (lib/access-fee). */
+  fees: { day: string; rounds: number; cents: number; byCourse: { course: string; rounds: number; cents: number; href: string }[] };
+};
+/** The admin pages each section of the daily digest links to. */
+export const DAILY_DIGEST_PAGES = {
+  calls: '/admin/inquiries?tab=calls',
+  replies: '/admin/inquiries?stage=talking',
+  stuck: '/admin/inquiries?stage=setup',
+  ready: '/admin/inquiries?stage=ready',
+  fees: '/admin/revenue',
+} as const;
+export const DAILY_DIGEST_SUBJECT = 'Daily admin digest';
+/** The daily admin digest, to admin@ only. The plain-text part keeps one fact per line under fixed headings, so the
+ *  morning brief can read it without the database. An empty section says "None." and still links its page. */
+export function adminDailyDigestEmail(d: DailyDigest): BuiltEmail {
+  const days = (n: number) => (n < 1 ? 'today' : plural(n, 'day'));
+  const section = (title: string, items: EmailNote[], page: { label: string; href: string }): { title: string; notes: EmailNote[] } =>
+    ({ title, notes: [...(items.length ? items : [{ text: 'None.' }]), { label: page.label, text: 'Open in admin.', url: adminUrl(page.href) }] });
+  const f = d.fees;
+  return gr(`[GreenReserve] ${DAILY_DIGEST_SUBJECT} – ${d.date}`, {
+    preheader: `${plural(d.calls.length, 'call')} today, ${d.replies.length} waiting on us, ${d.stuck.length} stuck, ${d.ready.length} ready to go live.`,
+    line: `Admin digest for ${emailDate(d.date)}.`,
+    sections: [
+      section(`Calls today (${d.calls.length})`, d.calls.map(c => ({
+        label: `${c.time} Eastern, ${c.course}`, url: adminUrl(c.href),
+        text: [[c.who, c.role].filter(Boolean).join(', ') || 'Nobody named yet', c.checkIn ? 'check-in call' : ''].filter(Boolean).join(' · '),
+      })), { label: 'All calls', href: DAILY_DIGEST_PAGES.calls }),
+      section(`Replies waiting on us (${d.replies.length})`, d.replies.map(r => ({
+        label: r.course, url: adminUrl(r.href), text: `${r.reason} · at this stage ${r.days < 1 ? 'since today' : `for ${plural(r.days, 'day')}`}`,
+      })), { label: 'Pipeline, talking', href: DAILY_DIGEST_PAGES.replies }),
+      section(`Setups stuck (${d.stuck.length})`, d.stuck.map(x => ({
+        label: x.course, url: adminUrl(x.href),
+        text: [`On "${x.step}" (${x.done} of ${x.total} steps done)`, `nothing finished for ${days(x.days)}`, x.waitingOn ? `waiting on ${x.waitingOn}` : '', `${plural(x.reminders, 'reminder')} sent`].filter(Boolean).join(' · '),
+      })), { label: 'Pipeline, setting up', href: DAILY_DIGEST_PAGES.stuck }),
+      section(`Ready to go live (${d.ready.length})`, d.ready.map(r => ({
+        label: r.course, url: adminUrl(r.href), text: `Asked to go live ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · nothing blocks · set it live`,
+      })), { label: 'Pipeline, ready to go live', href: DAILY_DIGEST_PAGES.ready }),
+      section(`Fees missed yesterday (${plural(f.rounds, 'round')}, ${usd(f.cents)})`, f.byCourse.map(c => ({
+        label: c.course, url: adminUrl(c.href), text: `${plural(c.rounds, 'round')} paid at the counter · ${usd(c.cents)} in booking fees not collected`,
+      })), { label: 'Revenue', href: DAILY_DIGEST_PAGES.fees }),
+    ],
+    after: [`A stuck setup is one whose owner has finished no step for ${d.stuckDays} days. Fees missed are for ${emailDate(f.day)}, Eastern. Test courses are left out.`],
+  });
+}
+
 // ---------- Owner and admin security (noreply@) ----------
 
 const deviceRows = (d: { device: string; place?: string; when: string }, deviceLabel = 'Device'): EmailRow[] =>
