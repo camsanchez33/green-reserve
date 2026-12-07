@@ -131,6 +131,11 @@ model Course {
   proShopPhone               String                @default("")
   restaurantType             String                @default("none")
   hasCartGirl                Boolean               @default(false)
+  /// AMENITIES-2 (Cam 2026-12-07): food and drink as three yes/no answers. Null = not answered since this column
+  /// came in; read from the older single restaurantType (lib/facilities amenitiesFrom). No backfill.
+  hasRestaurant              Boolean?
+  hasBar                     Boolean?
+  hasSnackBar                Boolean?
   tournamentFrequency        String                @default("")
   hasLessons                 Boolean               @default(false)
   hasClubRental              Boolean               @default(false)

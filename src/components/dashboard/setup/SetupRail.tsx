@@ -8,7 +8,7 @@ import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import { SETUP_V2_STEPS } from '@/lib/setup-steps';
 import { FRAME_PAGES, pageOf, type FramePageId } from './setup-pages';
 
-export type RailStep = { state: 'done' | 'waiting' | 'todo' | 'later'; pagesDone: Partial<Record<FramePageId, boolean>> };
+export type RailStep = { state: 'done' | 'waiting' | 'todo' | 'later'; pagesDone: Partial<Record<FramePageId, boolean>>; pagesOpen?: Partial<Record<FramePageId, boolean>>; open?: boolean };
 
 const Check = ({ size = 12 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
@@ -43,25 +43,29 @@ export function StepList({ steps, current, onGo }: { steps?: RailStep[]; current
         const done = st?.state === 'done';
         const on = cur?.stepIndex === i;
         const subs = FRAME_PAGES.filter(p => p.stepIndex === i);
-        const Tag = onGo ? 'button' : 'div';
+        // SETUP-ORDER (Cam 2026-12-07): a step not reached yet is listed, muted, and doesn't open.
+        const locked = !!st && st.open === false;
+        const Tag = onGo && !locked ? 'button' : 'div';
         return (
           <div key={s.key} className="flex flex-col gap-px">
-            <Tag {...(onGo ? { type: 'button' as const, onClick: () => onGo(i) } : {})} aria-current={on ? 'step' : undefined}
+            <Tag {...(onGo && !locked ? { type: 'button' as const, onClick: () => onGo(i) } : {})} aria-current={on ? 'step' : undefined} aria-disabled={locked || undefined}
               className={'op-tab flex items-center gap-2.5 w-full text-left px-2.5 py-[7px] min-h-[44px] md:min-h-[40px] rounded-lg text-[14px] font-medium '
-                + (on ? 'bg-[var(--op-sel)] text-ink' : 'text-ink-soft')}>
+                + (on ? 'bg-[var(--op-sel)] text-ink' : locked ? 'text-ink-muted cursor-default' : 'text-ink-soft')}>
               <span className={'w-5 h-5 rounded-full grid place-items-center shrink-0 text-[11px] font-semibold border-[1.5px] '
                 + (done ? 'bg-ok border-ok text-page' : on ? 'border-ink text-ink' : 'border-ink-muted text-ink-muted')}>{done ? <Check /> : s.n}</span>
               <span className="min-w-0 flex-1">{s.label}</span>
               {st?.state === 'later' && <span className="text-[12px] font-normal text-ink-muted whitespace-nowrap">Optional</span>}
             </Tag>
-            {on && onGo && subs.length > 1 && subs.map(p => (
-              <button key={p.id} type="button" onClick={() => onGo(i, p.id)} aria-current={p.id === current ? 'page' : undefined}
-                className={'flex items-center gap-2 w-full text-left pl-10 pr-2.5 min-h-[44px] md:min-h-[36px] rounded-lg text-[13.5px] hover:text-ink '
-                  + (p.id === current ? 'text-ink font-semibold' : 'text-ink-soft')}>
-                <span className="min-w-0 flex-1">{p.label}</span>
-                {st?.pagesDone[p.id] && <span className="text-ok shrink-0"><Check size={13} /></span>}
-              </button>
-            ))}
+            {on && onGo && subs.length > 1 && subs.map(p => st?.pagesOpen?.[p.id] === false
+              ? <div key={p.id} aria-disabled="true" className="flex items-center gap-2 w-full pl-10 pr-2.5 min-h-[44px] md:min-h-[36px] text-[13.5px] text-ink-muted">
+                  <span className="min-w-0 flex-1">{p.label}</span>
+                </div>
+              : <button key={p.id} type="button" onClick={() => onGo(i, p.id)} aria-current={p.id === current ? 'page' : undefined}
+                  className={'flex items-center gap-2 w-full text-left pl-10 pr-2.5 min-h-[44px] md:min-h-[36px] rounded-lg text-[13.5px] hover:text-ink '
+                    + (p.id === current ? 'text-ink font-semibold' : 'text-ink-soft')}>
+                  <span className="min-w-0 flex-1">{p.label}</span>
+                  {st?.pagesDone[p.id] && <span className="text-ok shrink-0"><Check size={13} /></span>}
+                </button>)}
           </div>
         );
       })}

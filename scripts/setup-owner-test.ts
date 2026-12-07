@@ -27,7 +27,7 @@ ok('cancel: an unknown timing or basis, or a negative fee → missing', !!pageDa
 ok('look: always passes, even with nothing saved (Continue always works; "Logo added" reads the real logo)', pageDataMissing('look', base, noAns) === null && pageDataMissing('look', { ...base, bookingAccent: 'green' }, noAns) === null);
 ok('extras: both answered (false counts) → ready; one missing → missing', pageDataMissing('extras', base, { hasMemberships: false, runsEvents: false }) === null && !!pageDataMissing('extras', base, { hasMemberships: true, runsEvents: null }));
 ok('pages now vs counter mode', isPageNow('rates') && !isPageNow('counters') && isPageLater('devices') && !isPageLater('rates') && !isPageNow('__proto__') && !isPageNow(1));
-ok('every Go live row has a Fix target', Object.keys(FIX_PAGE).length === 8 && FIX_PAGE.logo === 'look' && FIX_PAGE.stripe === 'paid');
+ok('every Go live row has a Fix target', Object.keys(FIX_PAGE).length === 9 && FIX_PAGE.logo === 'look' && FIX_PAGE.stripe === 'paid' && FIX_PAGE.basics === 'basics');
 
 const FULL = { charges_enabled: true, payouts_enabled: true, capabilities: { card_payments: 'active' } };
 ok('stripe fully active: charges, payouts and card_payments active, all three', isStripeFullyActive(FULL) && !isStripeFullyActive({ ...FULL, payouts_enabled: false }) && !isStripeFullyActive({ ...FULL, capabilities: { card_payments: 'pending' } }) && !isStripeFullyActive({ ...FULL, charges_enabled: false }) && !isStripeFullyActive({}));

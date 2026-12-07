@@ -20,7 +20,7 @@ const outreach: Outreach = {
 const openRow = (id: string, stage: OpenRow['stage']): OpenRow => ({ id, courseName: id, town: '', source: 'Inbound form', stage, contact: 'Dana', createdAt: '2026-12-01T12:00:00Z', nextCallAt: null, callDue: false, followUpAt: null });
 const open: OpenRow[] = [openRow('i-lead', 'lead'), openRow('i-yes', 'yes')];
 const setupRow = (courseId: string, o: Partial<SetupListRow> = {}): SetupListRow => ({ courseId, courseName: courseId, done: 2, total: 7, nextStep: 'Agreements', waitingOn: 'Pat', startedAt: '2026-12-01T12:00:00Z', live: false, readyAt: null, ...o });
-const setup: SetupListRow[] = [setupRow('c-progress'), setupRow('c-ready', { readyAt: '2026-12-04T12:00:00Z', waitingOn: 'GreenReserve' }), setupRow('c-live', { live: true })];
+const setup: SetupListRow[] = [setupRow('c-progress'), setupRow('c-ready', { readyAt: '2026-12-04T12:00:00Z', waitingOn: null }), setupRow('c-live', { live: true })];
 const oldRow = (key: string, o: Partial<OldRow>): OldRow => ({ key, inquiryId: null, courseId: null, name: key, town: '', isTest: false, status: null, stage: 'Building', next: 'Build the course', overdue: false, ...o });
 const old: OldRow[] = [
   oldRow('x-v2', { courseId: 'c-progress' }),                                   // a v2 course: listed by its setup, not here

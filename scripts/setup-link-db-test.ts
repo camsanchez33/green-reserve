@@ -225,6 +225,10 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   // ---------- 6. goLive on a v2 course ----------
   await makeReady(courseId);
   await prisma.courseSetup.update({ where: { courseId }, data: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } });
+  // GO-LIVE-ADDRESS (Cam 2026-12-07): no full address, no going live — on the server, not only in the list.
+  const noAddress = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
+  ok('goLive refuses a v2 course without its name and full address (GO-LIVE-ADDRESS)', !noAddress.ok && noAddress.missing === 'setup' && !!noAddress.blocking?.includes('Name and full address set'), noAddress);
+  await prisma.course.update({ where: { id: courseId }, data: { address: '1 Main St', city: 'Town', state: 'VT', zipCode: '05001' } });
   const noRates = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
   ok('goLive refuses a v2 course with Rates stamped done but no bookable schedule', !noRates.ok && noRates.missing === 'setup' && !!noRates.blocking?.includes('Rates and tee times set') && !noRates.blocking?.includes('Cancellation policy set'), noRates);
   await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId, greenFeeWeekdayCents: 0, greenFeeWeekendCents: 0 } });
@@ -262,14 +266,14 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('admin GET shows readyAt', getReady.setup.readyAt === asked.setup?.readyAt?.toISOString(), getReady.setup);
   const idxRow = async () => (await setupIndex({ seesNames: true })).find(r => r.courseId === courseId);
   const readyRow = await idxRow();
-  ok('index: ready, waiting on GreenReserve', readyRow?.readyAt === asked.setup?.readyAt?.toISOString() && readyRow?.waitingOn === 'GreenReserve', readyRow);
+  ok('index: ready, and setup never waits on GreenReserve (Cam 2026-12-07)', readyRow?.readyAt === asked.setup?.readyAt?.toISOString() && readyRow?.waitingOn !== 'GreenReserve', readyRow);
   // Something breaks after the press (review): admin is not shown "ready", so it never offers a Set live goLive refuses.
   await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: false } });
   const brokeGet = await (await getStatus(courseId)).json();
   const brokeRow = await idxRow();
   ok('rates turned off after the press: admin GET and the index say not ready', brokeGet.setup.readyAt === null && brokeRow?.readyAt === null && brokeRow?.waitingOn !== 'GreenReserve', { get: brokeGet.setup.readyAt, row: brokeRow });
   await prisma.teeTimeSchedule.updateMany({ where: { courseId }, data: { active: true } });
-  ok('…fixed: ready again with the same request', (await (await getStatus(courseId)).json()).setup.readyAt === asked.setup?.readyAt?.toISOString() && (await idxRow())?.waitingOn === 'GreenReserve');
+  ok('…fixed: ready again with the same request', (await (await getStatus(courseId)).json()).setup.readyAt === asked.setup?.readyAt?.toISOString() && (await idxRow())?.readyAt === asked.setup?.readyAt?.toISOString());
 
   const remindReady = await post({ action: 'remind', courseId });
   ok('admin’s reminder on a ready course is refused (nothing left for them to do)', remindReady.status === 400 && (await remindReady.json()).error === 'They are ready to go live. Nothing is left for them to do.');
@@ -390,7 +394,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   // R2. The owner's ready is for the first go-live only, and never with a Blocking row.
   const r2op = await prisma.courseOperator.create({ data: { name: 'Gone Owner', email: MAIL('gone'), password: 'x' } });
   const readyV2 = async (slug: string, extra: Record<string, unknown> = {}) => {
-    const c = await prisma.course.create({ data: { name: `R ${slug}`, slug: `${TAG}-${slug}`, operatorId: r2op.id, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } }, ...extra } });
+    const c = await prisma.course.create({ data: { name: `R ${slug}`, slug: `${TAG}-${slug}`, address: '1 Main St', city: 'Town', state: 'VT', zipCode: '05001', operatorId: r2op.id, setup: { create: { ratesDoneAt: new Date(), cancelDoneAt: new Date() } }, ...extra } });
     await makeReady(c.id);
     await prisma.teeTimeSchedule.create({ data: { ...SCHEDULE, courseId: c.id } });
     return c;

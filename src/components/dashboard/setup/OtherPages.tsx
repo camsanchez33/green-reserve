@@ -30,7 +30,7 @@ export function StateWord({ tone, children }: { tone: Tone; children: ReactNode 
 export const lineTone = (line: GoLiveLine): Tone => (line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral');
 const LINE = 'grid grid-cols-[minmax(0,1fr)_auto] gap-4 items-center px-3.5 py-[11px] border-t border-line text-[13.5px]';
 
-export function PaidPage({ connected, owner, stripeParam }: { connected: boolean; owner: boolean; stripeParam: string | null }) {
+export function PaidPage({ connected, reviewing = false, owner, stripeParam }: { connected: boolean; reviewing?: boolean; owner: boolean; stripeParam: string | null }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(stripeParam === 'error' || stripeParam === 'refresh' ? 'Stripe didn’t finish connecting. Try again.' : '');
   async function connect() {
@@ -41,11 +41,14 @@ export function PaidPage({ connected, owner, stripeParam }: { connected: boolean
     setErr(r.ok ? 'Stripe didn’t answer. Try again.' : r.error);
   }
   return (
-    <Box title="Stripe" status={<StateWord tone={connected ? 'ok' : 'bad'}>{connected ? 'Connected' : 'Not connected'}</StateWord>}>
+    <Box title="Stripe" status={<StateWord tone={connected ? 'ok' : reviewing ? 'neutral' : 'bad'}>{connected ? 'Connected' : reviewing ? 'Stripe is reviewing' : 'Not connected'}</StateWord>}>
       <div className={LINE}>
         <span className="min-w-0"><span className="block font-medium text-ink">Card payments</span><small className="block mt-0.5 text-[12.5px] text-ink-soft">Green fees go straight to your bank account.</small></span>
-        <span className={connected ? 'font-medium text-ink' : 'text-ink-soft'}>{connected ? 'Can take payments' : 'Needed before you go live'}</span>
+        <span className={connected ? 'font-medium text-ink' : 'text-ink-soft'}>{connected ? 'Can take payments' : reviewing ? 'Details sent' : 'Needed before you go live'}</span>
       </div>
+      {/* SETUP-ORDER (Cam 2026-12-07): Get paid must be done to move on, but Stripe's review can take days, so details
+          sent is enough to carry on; payments switched on is still needed to go live. */}
+      {reviewing && <p className="px-3.5 py-2.5 border-t border-line text-[13px] text-ink-soft">Stripe is reviewing your details. You can carry on; you can go live once Stripe has finished.</p>}
       {!connected && (
         <div className="px-3.5 pt-3 pb-2.5 border-t border-line flex flex-col gap-2">
           {owner ? (

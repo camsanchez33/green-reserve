@@ -66,6 +66,8 @@ const BOOLEANS = new Set([
   'hasDrivingRange', 'rangeBallsFree', 'sellRangeOnline', 'hasPuttingGreen', 'hasShortGameArea', 'hasProShop', 'takesCash', 'teeTimeAlertsOn',
   'hasCartGirl', 'hasLessons', 'hasClubRental', 'hasPushCartRental', 'hasBagStorage',
   'hasLockerRoom', 'hasGpsCarts', 'hasTournaments', 'hasCaddies',
+  // AMENITIES-2 (Cam 2026-12-07): food and drink as three yes/no answers (lib/facilities).
+  'hasRestaurant', 'hasBar', 'hasSnackBar',
 ]);
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 

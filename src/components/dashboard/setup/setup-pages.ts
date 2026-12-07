@@ -63,13 +63,46 @@ export function pageDone(v: FrameView, id: FramePageId): boolean {
   return !!v.pages[p.id as PageKey];
 }
 
-/** Where the frame opens: the ?step= page when it names one, else the first page not done in the server's next
- *  step, else Go live. */
-export function startPage(v: FrameView, asked: string | null): FramePageId {
-  if (isFramePage(asked)) return asked;
-  const step = v.progress.next?.key;
-  const inStep = FRAME_PAGES.filter(p => p.step === step);
-  return (inStep.find(p => !pageDone(v, p.id)) ?? inStep[0])?.id ?? 'live';
+/**
+ * SETUP-ORDER (Cam 2026-12-07: "if someone didnt fill something out they shouldnt be able to move forward"): the
+ * pages go in order. A page is passed when it is done, with these exceptions, which follow the step list's own
+ * states (lib/setup-steps): a step that comes with counter mode ('later') never holds anything up; Get paid is
+ * mandatory but passed once the owner has connected Stripe and sent their details (done, or 'waiting' while Stripe
+ * reviews them, read from Stripe by the setup API as before; charges enabled stays a Go live check only); Go live is
+ * the last page. `passFor` lets a login move past a page it may not finish itself (a manager on Cancellations, or
+ * on Rates without schedule.edit, or on Get paid, which is the owner's), as the frame already let them.
+ */
+export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePageId) => boolean = () => false): boolean {
+  const p = pageOf(id);
+  const st = stepState(v, p.step);
+  if (st === 'later' || id === 'live' || passFor(id)) return true;
+  if (id === 'paid') return st === 'done' || st === 'waiting';
+  return pageDone(v, id);
+}
+
+/** The first page not passed, in order (Go live when every page before it is passed). */
+export function firstOpenPage(v: FrameView, passFor?: (id: FramePageId) => boolean): FramePageId {
+  return FRAME_PAGES.find(p => !pagePassed(v, p.id, passFor))?.id ?? 'live';
+}
+
+/** A page can be opened when every page before it is passed: pages already passed stay open to go back and edit. */
+export function pageOpen(v: FrameView, id: FramePageId, passFor?: (id: FramePageId) => boolean): boolean {
+  return pageIndex(id) <= pageIndex(firstOpenPage(v, passFor));
+}
+
+/** Why Continue can't move on from a page (it is not passed yet), in the owner's words, or null. */
+export function lockReason(v: FrameView, id: FramePageId, passFor?: (id: FramePageId) => boolean): string | null {
+  if (pagePassed(v, id, passFor)) return null;
+  if (id === 'agreements') return 'Sign the agreements first.';
+  if (id === 'paid') return 'Connect with Stripe and send your details first.';
+  return 'Finish this page first.';
+}
+
+/** Where the frame opens: the ?step= page when it names one that is open, else the first page not passed. A link to a
+ *  page further on lands on the first page not passed. */
+export function startPage(v: FrameView, asked: string | null, passFor?: (id: FramePageId) => boolean): FramePageId {
+  if (isFramePage(asked) && pageOpen(v, asked, passFor)) return asked;
+  return firstOpenPage(v, passFor);
 }
 
 /** What Continue sends for a page: step 2's first four pages stamp page_done; the switches page sends its answers

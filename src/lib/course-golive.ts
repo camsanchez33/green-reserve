@@ -98,6 +98,7 @@ export async function setupFacts(courseId: string, known?: { agreementsSigned: b
 /** What setupFacts reads of a course (the /api/admin/course-setup index reads the same, for every v2 course at once). */
 export const SETUP_FACTS_SELECT = {
   active: true, operatorId: true, logoUrl: true,
+  name: true, address: true, city: true, state: true, zipCode: true,
   cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
   noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
   setup: true,
@@ -111,8 +112,12 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
   const ratesReal = course.schedules.some(isBookableSchedule);
   const cancelReal = isSavedCancelPolicy(course);
   const s = course.setup;
+  const basicsReal = nameAddressComplete(course);
   return setupV2Progress({
-    setup: { ...s, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
+    // Course basics, like Rates and Cancellations, counts only when stamped AND real (a cleared address undoes it).
+    setup: { ...s, basicsDoneAt: basicsReal ? s.basicsDoneAt : null, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
+    // GO-LIVE-ADDRESS (Cam 2026-12-07): "Name and full address set" blocks going live, read from the course itself.
+    nameAddressSet: basicsReal,
     agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: false,
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
@@ -120,6 +125,12 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
     // (SETUP-COUNTERS-FORMS, Cam 2026-12-07). A Can wait row, so it never gates going live.
     ownerAppInstalled: ownerPhoneInstalled(readDevices(s.devicesList)),
   });
+}
+
+/** GO-LIVE-ADDRESS: the course has its name and full address (street, city, state, ZIP). The one test, for Course
+ *  basics' page_done (lib/setup-owner pageDataMissing) and the Go live gate. */
+export function nameAddressComplete(c: { name: string; address: string; city: string; state: string; zipCode: string }): boolean {
+  return [c.name, c.address, c.city, c.state, c.zipCode].every(v => typeof v === 'string' && v.trim() !== '');
 }
 
 /** Who sets a course live: admin only (Cam 2026-12-03: "it should be admin approved first"). The owner asks

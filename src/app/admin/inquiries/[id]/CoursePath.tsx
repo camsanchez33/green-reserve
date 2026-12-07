@@ -22,6 +22,7 @@ import g from '../../admin-glass.module.css';
 import x from '../../onboarding/setup.module.css';
 import { Card, Row, SetupSection, LaunchRow, type SetupLoaded } from '../../onboarding/SetupCourse';
 import { setupActivity } from '../../onboarding/setup-page';
+import { CourseDetails } from '../../onboarding/CourseDetails';
 import { T } from '../../onboarding/setup-terms';
 import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../shared';
 import { OutreachCourse, EditFacts, type Course as OutreachData } from './OutreachCourse';
@@ -238,6 +239,9 @@ export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inq
       {open && path.inOutreach && oc && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} onOpenCall={toGuide} />}
       {open && canWrite && (path.stage === 'lead' || path.stage === 'followup') && <BookCall inquiryId={path.id!} hasEmail={hasEmail && !path.inOutreach} title={path.stage === 'lead' ? 'Book a call' : 'Book the next call'} onDone={done} />}
       {open && preYes && <YesAndCreate path={path} saidYes={false} onDone={done} />}
+      {/* COURSE-IDENTITY (Cam 2026-12-07: "i cant even change it from where i am"): the course's name, address, time
+          zone and phone, editable here, above its setup. */}
+      {path.course && <CourseDetails courseId={path.course.id} onSaved={load} />}
       {path.course && path.course.hasSetup && (
         <SetupSection courseId={path.course.id} courseName={path.name} inquiryId={path.id} onLoaded={onLoaded} onLive={load} />
       )}

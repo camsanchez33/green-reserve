@@ -105,7 +105,7 @@ export type StepLine = { n: number; key: StepKey; label: string; done: boolean; 
 export { COUNTER_ANSWERED, COUNTER_NOT_ANSWERED };
 
 const lineTone = (line: GoLiveCheck['line']): Tone => (line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral');
-const PAGE_ROW: Record<string, GoLiveRowKey> = { rates: 'rates', cancel: 'cancel' };
+const PAGE_ROW: Record<string, GoLiveRowKey> = { basics: 'basics', rates: 'rates', cancel: 'cancel' };
 
 /** Each step: Done, Blocking or Can wait on the step itself; the pages under step 2 until it is done; what Set live
  *  checks under step 7 until the course is live. Blocking is the server's Go live checklist, never a guess. */
@@ -146,7 +146,7 @@ export function stepLines(s: SetupV2Status, o: { owner: string | null; waiting: 
 
 /** What the Set live box lists: every row that blocks (today the four; the counter rows too once counter mode is
  *  built), then what can wait. */
-const GATE: GoLiveRowKey[] = ['agreements', 'stripe', 'rates', 'cancel'];
+const GATE: GoLiveRowKey[] = ['agreements', 'stripe', 'basics', 'rates', 'cancel'];
 export function setLiveChecks(s: SetupV2Status): { checks: GoLiveCheck[]; canWait: string[] } {
   const checks = s.progress.goLive.filter(r => GATE.includes(r.key) || r.line === 'Blocking');
   const canWait = s.progress.goLive.filter(r => r.line === 'Can wait').map(r => r.label);

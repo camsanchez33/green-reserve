@@ -23,8 +23,8 @@ export type SetupIndexRow = {
   done: number;
   total: number;
   nextStep: string | null;
-  /** The owner's first name (or 'Owner' when the viewer may not see names), 'Stripe', 'GreenReserve' (the owner is
-   *  ready to go live), or null (nothing to wait on). */
+  /** The owner's first name (or 'Owner' when the viewer may not see names), 'Stripe', or null (nothing to wait on:
+   *  live, nothing left, or ready to go live with only Go live left). Never GreenReserve (Cam 2026-12-07). */
   waitingOn: string | null;
   startedAt: string;
   live: boolean;
@@ -70,7 +70,9 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
     const p = rows[i];
     const nextState = p.next ? p.steps.find(s => s.key === p.next!.key)?.state : null;
     const waitingOn = c.active || !p.next ? null
-      : c.setup!.readyAt && p.canGoLive ? 'GreenReserve'
+      // Ready to go live with only Go live left: nobody to wait on (the index says Ready to go live). Nothing in setup
+      // ever waits on GreenReserve (Cam 2026-12-07): a page still to do is the owner's.
+      : c.setup!.readyAt && p.canGoLive && p.next.key === 'live' ? null
       : p.next.key === 'paid' && nextState === 'waiting' ? 'Stripe'
       : opts.seesNames && c.operator ? firstName(c.operator.name) : 'Owner';
     return {

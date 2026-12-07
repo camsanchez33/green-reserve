@@ -6,10 +6,9 @@ import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
 
-/** A course name as a URL slug: lower case, runs of anything else become one hyphen, none at either end. */
-export function slugFromName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
+/** A course name as a URL slug: lower case, runs of anything else become one hyphen, none at either end. One rule,
+ *  in lib/course-identity (client-safe), so a rename before go-live (COURSE-IDENTITY) slugs the same way. */
+export { slugFromName } from './course-identity';
 
 /** `base` when no course has it, else `base-<6 hex>`. */
 export async function uniqueCourseSlug(base: string): Promise<string> {

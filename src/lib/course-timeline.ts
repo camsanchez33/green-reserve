@@ -195,6 +195,12 @@ const STAGE: Record<string, string> = {
   details_submitted: 'Details received', building: 'Building', live: 'Live', rejected: 'Closed',
 };
 
+/** COURSE-IDENTITY: the CourseSettingChange fields the feed shows, with their names. */
+const IDENTITY_LABELS: Record<string, string> = {
+  name: 'Course name', address: 'Street address', city: 'City', state: 'State', zipCode: 'ZIP code',
+  timezone: 'Time zone', phone: 'Phone', slug: 'Booking link',
+};
+
 export const FEED_PAGE = 60;
 
 /**
@@ -300,11 +306,17 @@ export async function buildCourseFeed(courseId: string, opts: { cursor?: string 
   })());
 
   if (want.has('changes')) tasks.push((async () => {
-    const [audit, staffChanges, legacy] = await Promise.all([
+    const [audit, staffChanges, legacy, identity] = await Promise.all([
       prisma.adminAuditLog.findMany({ where: { courseId, createdAt: lt }, orderBy: { createdAt: 'desc' }, take, include: { admin: { select: { name: true } } } }),
       prisma.staffPermissionChange.findMany({ where: { courseId, createdAt: lt }, orderBy: { createdAt: 'desc' }, take }),
       inquiry ? prisma.inquiryStatusEvent.findMany({ where: { inquiryId: inquiry.id, createdAt: lt, actorName: { startsWith: SETTINGS_CHANGED_PREFIX } }, orderBy: { createdAt: 'desc' }, take }) : Promise.resolve([]),
+      // COURSE-IDENTITY (Cam 2026-12-07): the course's own name, address, time zone and phone changes, old → new,
+      // so admin can spot a bad one and put it back (admin's own edits are in the audit log above).
+      prisma.courseSettingChange.findMany({ where: { courseId, createdAt: lt, field: { in: Object.keys(IDENTITY_LABELS) } }, orderBy: { createdAt: 'desc' }, take }),
     ]);
+    for (const c of identity) {
+      items.push({ id: `cs-${c.id}`, at: c.createdAt.toISOString(), group: 'changes', title: `${IDENTITY_LABELS[c.field]} changed by the course`, detail: `“${c.before || 'blank'}” → “${c.after || 'blank'}”`, who: c.actorName || undefined, tone: c.field === 'slug' ? 'warn' : undefined });
+    }
     const { ACTION_LABELS } = await import('./admin-audit');
     for (const a of audit) {
       const after = (a.after as Record<string, unknown> | null) ?? {};

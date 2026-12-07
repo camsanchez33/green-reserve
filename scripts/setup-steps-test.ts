@@ -15,7 +15,7 @@ const T = new Date('2026-12-03T15:00:00Z');
 const blank: SetupFields = { basicsDoneAt: null, ratesDoneAt: null, cancelDoneAt: null, lookDoneAt: null, extrasDoneAt: null, countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null, hasMemberships: null, runsEvents: null };
 const allPages: SetupFields = { ...blank, basicsDoneAt: T, ratesDoneAt: T, cancelDoneAt: T, lookDoneAt: T, extrasDoneAt: T, countersDoneAt: T, tabsDoneAt: T, pinsDoneAt: T, devicesDoneAt: T };
 const coursePages: SetupFields = { ...blank, basicsDoneAt: T, ratesDoneAt: T, cancelDoneAt: T, lookDoneAt: T, extrasDoneAt: T };
-const gate: SetupFields = { ...blank, ratesDoneAt: T, cancelDoneAt: T };
+const gate: SetupFields = { ...blank, basicsDoneAt: T, ratesDoneAt: T, cancelDoneAt: T };
 const snap = (o: Partial<SetupSnapshot> = {}): SetupSnapshot => ({ setup: { ...blank }, agreementsSigned: false, stripeActive: false, live: false, countersBuilt: false, ...o });
 const P = setupV2Progress;
 const state = (s: SetupSnapshot, k: StepKey) => P(s).steps.find(x => x.key === k)!.state;
@@ -33,19 +33,21 @@ check('every page maps to a CourseSetup doneAt column in the schema', (() => {
 })());
 
 // ── The Go live checklist, every row, both counter-mode states ──
-const LABELS = ['Agreements signed', 'Stripe connected', 'Rates and tee times set', 'Cancellation policy set', 'Counters and PINs set', 'Every counter’s device is ready', 'Logo added', 'Your own phone has the app'];
+const LABELS = ['Agreements signed', 'Stripe connected', 'Name and full address set', 'Rates and tee times set', 'Cancellation policy set', 'Counters and PINs set', 'Every counter’s device is ready', 'Logo added', 'Your own phone has the app'];
 check('the checklist rows are the mockup\'s, in its order', P(snap()).goLive.map(r => r.label).join('|') === LABELS.join('|'), P(snap()).goLive.map(r => r.label));
 const want = (lns: string[]) => LABELS.map((l, i) => `${l}=${lns[i]}`);
-check('nothing done, counter mode not built: six Blocking/Can wait as decided', lines(snap()).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait', 'Can wait', 'Can wait']).join('|'), lines(snap()));
-check('nothing done, counter mode built: counters and devices block too', lines(snap({ countersBuilt: true })).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait']).join('|'), lines(snap({ countersBuilt: true })));
+check('nothing done, counter mode not built: six Blocking/Can wait as decided', lines(snap()).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait', 'Can wait', 'Can wait']).join('|'), lines(snap()));
+check('nothing done, counter mode built: counters and devices block too', lines(snap({ countersBuilt: true })).join('|') === want(['Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Blocking', 'Can wait', 'Can wait']).join('|'), lines(snap({ countersBuilt: true })));
 const full = (countersBuilt: boolean) => snap({ agreementsSigned: true, stripeActive: true, setup: allPages, countersBuilt, ownerAppInstalled: true });
 check('everything answered, not built: every row Ready but the two counter rows, which read Answered (no PIN or pairing exists yet)', lines(full(false)).join('|') === want(['Ready', 'Ready', 'Ready', 'Ready', 'Answered', 'Answered', 'Ready', 'Ready']).join('|') && P(full(false)).canGoLive, lines(full(false)));
 check('everything ready, built: every row Ready', lines(full(true)).every(l => l.endsWith('=Ready')));
-check('each row points its Fix at the right step', P(snap()).goLive.map(r => r.step).join() === 'agreements,paid,course,course,counters,devices,course,devices');
+check('each row points its Fix at the right step', P(snap()).goLive.map(r => r.step).join() === 'agreements,paid,course,course,course,counters,devices,course,devices');
 
 // Row by row
 check('Agreements signed: Ready when signed', line(snap({ agreementsSigned: true }), 'Agreements signed') === 'Ready');
 check('Stripe connected: Ready when active, Blocking when only started', line(snap({ stripeActive: true }), 'Stripe connected') === 'Ready' && line(snap({ stripeStarted: true }), 'Stripe connected') === 'Blocking');
+check('Name and full address set (GO-LIVE-ADDRESS, Cam 2026-12-07): from the course itself; omitted, the Course basics page', line(snap({ nameAddressSet: true }), 'Name and full address set') === 'Ready' && line(snap({ nameAddressSet: false, setup: { ...blank, basicsDoneAt: T } }), 'Name and full address set') === 'Blocking' && line(snap({ setup: { ...blank, basicsDoneAt: T } }), 'Name and full address set') === 'Ready');
+check('no name and full address → cannot go live, everything else done', !P(snap({ agreementsSigned: true, stripeActive: true, setup: gate, nameAddressSet: false })).canGoLive);
 check('Rates and tee times set: from ratesDoneAt', line(snap({ setup: { ...blank, ratesDoneAt: T } }), 'Rates and tee times set') === 'Ready');
 check('Cancellation policy set: from cancelDoneAt', line(snap({ setup: { ...blank, cancelDoneAt: T } }), 'Cancellation policy set') === 'Ready');
 check('Counters and PINs set needs both the counters and PINs pages', line(snap({ countersBuilt: true, setup: { ...blank, countersDoneAt: T } }), 'Counters and PINs set') === 'Blocking' && line(snap({ countersBuilt: true, setup: { ...blank, countersDoneAt: T, pinsDoneAt: T } }), 'Counters and PINs set') === 'Ready');
@@ -54,7 +56,7 @@ check('Logo added: logoAdded wins; omitted, the Logo and photos page', line(snap
 check('Your own phone has the app: Can wait until installed', line(snap(), 'Your own phone has the app') === 'Can wait' && line(snap({ ownerAppInstalled: true }), 'Your own phone has the app') === 'Ready');
 
 // ── The gate ──
-check('agreements + Stripe + rates + cancellation, counter mode not built → can go live', P(snap({ agreementsSigned: true, stripeActive: true, setup: gate })).canGoLive);
+check('agreements + Stripe + name and address + rates + cancellation, counter mode not built → can go live', P(snap({ agreementsSigned: true, stripeActive: true, setup: gate })).canGoLive);
 check('agreements + Stripe but no rates → cannot go live', !P(snap({ agreementsSigned: true, stripeActive: true, setup: { ...blank, cancelDoneAt: T } })).canGoLive);
 check('agreements + Stripe but no cancellation policy → cannot go live', !P(snap({ agreementsSigned: true, stripeActive: true, setup: { ...blank, ratesDoneAt: T } })).canGoLive);
 check('agreements + Stripe with no CourseSetup row → cannot go live', !P(snap({ agreementsSigned: true, stripeActive: true, setup: null })).canGoLive);
