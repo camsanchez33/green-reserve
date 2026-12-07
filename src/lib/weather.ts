@@ -47,7 +47,9 @@ export function parseHourly(raw: unknown, max = 24): WeatherHour[] {
 /** "2026-11-05T16:00:00-05:00" → "2026-11-05 16" — the forecast's own local hour, which is the course's. */
 export const hourKey = (at: string) => `${at.slice(0, 10)} ${at.slice(11, 13)}`;
 
-export async function courseWeather(c: { address?: string | null; city?: string | null; state?: string | null; zipCode?: string | null }): Promise<Weather> {
+// CADDIE (2026-12-07): `hours` lets Caddie's get_weather read a later day of the same hourly forecast (weather.gov
+// gives about a week); Home keeps the default 24.
+export async function courseWeather(c: { address?: string | null; city?: string | null; state?: string | null; zipCode?: string | null }, hours = 24): Promise<Weather> {
   const street = (c.address ?? '').trim();
   if (!street || !(c.city ?? '').trim() || !(c.state ?? '').trim()) return { ok: false, reason: 'no_address' };
   try {
@@ -56,8 +58,8 @@ export async function courseWeather(c: { address?: string | null; city?: string 
     const point = await getJson(`https://api.weather.gov/points/${at[0].toFixed(4)},${at[1].toFixed(4)}`, DAY) as { properties?: { forecastHourly?: unknown } };
     const hourly = point.properties?.forecastHourly;
     if (typeof hourly !== 'string' || !hourly.startsWith('https://api.weather.gov/')) return { ok: false, reason: 'unavailable' };
-    const hours = parseHourly(await getJson(hourly, 1800));
-    return hours.length ? { ok: true, hours } : { ok: false, reason: 'unavailable' };
+    const list = parseHourly(await getJson(hourly, 1800), Math.max(1, Math.min(200, Math.floor(hours) || 24)));
+    return list.length ? { ok: true, hours: list } : { ok: false, reason: 'unavailable' };
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
