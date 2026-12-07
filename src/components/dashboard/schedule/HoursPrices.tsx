@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type SaleChange, type DayPlan, type PriceCell } from '@/lib/course-plan';
 import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
@@ -97,12 +97,26 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     setNote(keep.length ? `${listOf(keep)} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
     return true;
   }
-  function removeColumn(i: number, col: number) {
-    // A round not on screen whose later "same" kept the price of the column taken out, after a period it isn't sold in,
-    // is not sold there either now: the line says so.
-    const off = removePriceColumn(dayAt(plan, i), col).nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
-    setNote(off.length ? `${listOf(off.map(x => labelOf(x.key)))} ${off.length === 1 ? 'is' : 'are'} now not sold after ${fmtTime(off[0].at)} — change ${off.length === 1 ? 'it' : 'them'} there` : '');
-    edit(p => put(p, i, removePriceColumn(dayAt(p, i), col).day));
+  /** Taking a column out joins its period to the one before, for every round. It never puts a round on sale where
+   *  the owner had it "not sold then": that is refused, naming the round and when. A round not on screen that stops
+   *  being sold somewhere is named in the line (TIME-PRICE-ROUNDS, review 2026-12-07). */
+  function removeColumn(i: number, col: number): boolean {
+    const d = dayAt(plan, i);
+    const names = columnNames(d);
+    const span = (x: SaleChange) => (x.to ? `from ${fmtTime(x.from)} to ${fmtTime(x.to)}` : `after ${fmtTime(x.from)}`);
+    const say = (list: SaleChange[], verb: string) => list.map(x => `${labelOf(x.key)} ${verb} ${span(x)}`).join('; ');
+    const out = removePriceColumn(d, col, plan.rounds);
+    const on = out.nowOn.filter(x => sold.some(r => r.key === x.key));
+    if (on.length) {
+      const one = new Set(on.map(x => x.key)).size === 1;
+      toast(`${say(on, 'isn’t sold')}. Removing ${names[col]} would put ${one ? 'it' : 'them'} on sale then at ${one ? 'its' : 'their'} earlier price. To sell ${one ? 'it' : 'them'} then, pick Same as before in ${names[col]} first; otherwise keep this price.`, 'warn');
+      return false;
+    }
+    const off = out.nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    const many = new Set(off.map(x => x.key)).size > 1;
+    setNote(off.length ? `${say(off, 'is now not sold')} — change ${many ? 'them' : 'it'} there` : '');
+    edit(p => put(p, i, removePriceColumn(dayAt(p, i), col, p.rounds).day));
+    return true;
   }
   function saveColumn(c: ColDraft) {
     const name = c.name.trim() || null;
@@ -299,7 +313,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
             </Block>
           )}
           {colDraft.col !== null && colDraft.col > 0 && (
-            <button type="button" onClick={() => { removeColumn(colDraft.i, colDraft.col!); setColDraft(null); }} className={LINK_BAD}>Remove this price</button>
+            <button type="button" onClick={() => { if (removeColumn(colDraft.i, colDraft.col!)) setColDraft(null); }} className={LINK_BAD}>Remove this price</button>
           )}
           <PopupFoot onCancel={() => setColDraft(null)}>
             <button type="button" onClick={() => saveColumn(colDraft)} className={PRIMARY}>{colDraft.col === null ? 'Add column' : 'Done'}</button>

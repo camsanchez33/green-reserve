@@ -206,6 +206,10 @@ const earlier = addPriceColumn(added.usual, '11:00', 'Lunch', 'pb9');
 check('a column added before another lands in time order, with its name, and the later column keeps its modes', earlier.col === 1 && earlier.day.changes.map(c => `${c.at}:${c.name}`).join() === '11:00:Lunch,15:00:null' && earlier.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,own,same' && earlier.day.prices.p18.map(c => c.mode ?? 'own').join() === 'own,same,own');
 const splitOff = addPriceColumn(offTw.usual, '16:00', null, 'p18');
 check('a new column inside a period a round is not sold in: that round stays not sold, it does not go on sale', splitOff.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,own,off,off' && eq(rowsOf({ ...offTw, usual: splitOff.day }, 'pb9'), rowsOf(offTw, 'pb9')));
+const splitShown = addPriceColumn(offTw.usual, '16:00', null, 'pb9');
+check('a new column inside a period the round ON SCREEN is not sold in: it stays not sold too', splitShown.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,own,off,off' && eq(rowsOf({ ...offTw, usual: splitShown.day }, 'pb9'), rowsOf(offTw, 'pb9')) && splitShown.day.prices.p18.map(c => c.mode ?? 'own').join() === 'own,own,own,same');
+const splitShownSold = addPriceColumn(offTw.usual, '13:00', null, 'pb9');
+check('…and where it is sold, the round on screen gets its own price, a copy of the column it splits', splitShownSold.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,own,own,off' && splitShownSold.day.prices.pb9[2].weekday === 30);
 
 // The saved plan (CourseSchedulePlan): read back with it, a plan is exactly the plan that was saved.
 const keep = (p: CoursePlan) => { const n = normalizePlan(p); const rws = compilePlan(n, rounds); return { n, rws, back: readPlan(rws.map(r => ({ ...r })), rounds, JSON.parse(JSON.stringify(n))) }; };
@@ -289,8 +293,21 @@ for (const [label, kept] of [['no kept plan', undefined], ['a kept plan', onePla
 
 // Removing a column: a round's later "same" that kept the removed price, after a period it is not sold in, is not sold now.
 const gone = removePriceColumn({ ...base.usual, changes: [...base.usual.changes, { at: '16:00', name: null }], prices: { p18: [cellN(65, 85, 20), cellN(55, 75, 20), cellN(40, 50, 15), cellN(30, 40, 15)], pb9: syncModes([cellN(35, 45, 12), { ...cellN(0, 0, 0), mode: 'off' }, cellN(25, 30, 10), { ...cellN(0, 0, 0), mode: 'same' }]) } }, 2);
-check('a column removed: the round whose later "same" lost its price is named, with the time, and is not sold then', eq(gone.nowOff, [{ key: 'pb9', at: '16:00' }]) && gone.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,off,off' && gone.day.changes.map(c => c.at).join() === '11:00,16:00' && gone.day.prices.p18.length === 3);
-check('a column removed with nothing after it lost: no round is named', removePriceColumn(sameTw.usual, 1).nowOff.length === 0 && removePriceColumn(offTw.usual, 2).nowOff.length === 0 && removePriceColumn(offTw.usual, 2).day.prices.pb9.every(c => !c.mode));
+check('a column removed: the round whose later "same" lost its price is named, from the removed period on, and is not sold then', eq(gone.nowOff, [{ key: 'pb9', from: '15:00', to: null }]) && gone.nowOn.length === 0 && gone.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,off,off' && gone.day.changes.map(c => c.at).join() === '11:00,16:00' && gone.day.prices.p18.length === 3);
+check('a column removed where every round keeps selling: no round is named', removePriceColumn(sameTw.usual, 1).nowOff.length === 0 && removePriceColumn(sameTw.usual, 1).nowOn.length === 0 && removePriceColumn(base.usual, 1).nowOn.length === 0 && removePriceColumn(base.usual, 2).nowOff.length === 0);
+// Review 2026-12-07: taking one column out must never quietly change what another round sells.
+// 18 holes own price morning, midday, twilight; Back 9 morning $35, midday not sold, twilight $25.
+const b9mid = withModes(['own', 'off', 'own']);
+const dropMid = removePriceColumn(b9mid.usual, 1, b9mid.rounds);
+check('midday removed while Back 9 is not sold then: Back 9 would go on sale 11:00 to 3:00 at its morning price, so it is named (the page refuses)', eq(dropMid.nowOn, [{ key: 'pb9', from: '11:00', to: '15:00' }]) && dropMid.nowOff.length === 0
+  && rowsOf({ ...b9mid, usual: dropMid.day }, 'pb9').some(r => r.startTime <= '11:00' && r.endTime >= '14:50'), JSON.stringify(dropMid));
+const dropTw = removePriceColumn(b9mid.usual, 2, b9mid.rounds);
+check('twilight removed while Back 9 is not sold at midday: Back 9 stops being sold after 3:00 and is named', eq(dropTw.nowOff, [{ key: 'pb9', from: '15:00', to: null }]) && dropTw.nowOn.length === 0 && rowsOf({ ...b9mid, usual: dropTw.day }, 'pb9').every(r => r.endTime <= '11:00'));
+const dropOffTw = removePriceColumn(offTw.usual, 2, offTw.rounds);
+check('twilight removed where Back 9 is not sold at twilight: it would go on sale after 3:00, so it is named', eq(dropOffTw.nowOn, [{ key: 'pb9', from: '15:00', to: null }]) && dropOffTw.nowOff.length === 0);
+const lateB9 = { ...b9mid, rounds: b9mid.rounds.map(r => (r.key === 'pb9' ? { ...r, to: '10:00' } : r)) };
+check('a period outside the round\'s hours is no change: Back 9 sold only until 10:00 is not named when midday or twilight goes', removePriceColumn(lateB9.usual, 1, lateB9.rounds).nowOn.length === 0 && removePriceColumn(lateB9.usual, 2, lateB9.rounds).nowOff.length === 0);
+check('the round on screen is named too (the page refuses whichever round would go on sale)', eq(removePriceColumn(withModes(['own', 'own', 'own'], ['own', 'off', 'own']).usual, 1, base.rounds).nowOn, [{ key: 'p18', from: '11:00', to: '15:00' }]));
 check('a paused row is not the saved plan either', savedPlanFor(kb.n, kb.rws.map((r, i) => ({ ...r, active: i !== 0 })), rounds) === null);
 check('a saved plan that is not a plan is ignored', eq(readPlan(kb.rws, rounds, { rounds: 'x' }), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, 'junk'), readPlan(kb.rws, rounds)) && eq(readPlan(kb.rws, rounds, { rounds: [], usual: {}, different: [] }), readPlan(kb.rws, rounds)));
 const fourth: PlanRound = { key: 'pnew', label: 'Par 3', holes: 9 };

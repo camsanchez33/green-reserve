@@ -129,29 +129,60 @@ export function withMode(cell: PriceCell, mode: 'same' | 'off' | undefined): Pri
 
 /** A new time-of-day column from `at` (a tee time on the day's grid, not one a column starts at already): the round
  *  on screen (`shownKey`) starts with its own price there, a copy of the column it splits; every other round keeps its
- *  earlier price until the owner changes it (TIME-PRICE-ROUNDS, Cam 2026-12-07) — or stays not sold, where the column
- *  it splits is not sold. `col` is where the new column landed. */
+ *  earlier price until the owner changes it (TIME-PRICE-ROUNDS, Cam 2026-12-07). Any round, the one on screen too,
+ *  stays not sold where the column it splits is not sold. `col` is where the new column landed. */
 export function addPriceColumn(d: DayPlan, at: string, name: string | null, shownKey: string | undefined): { day: DayPlan; col: number } {
   const changes = [...d.changes, { at, name }].sort((a, b) => a.at.localeCompare(b.at));
   const col = changes.findIndex(c => c.at === at) + 1;
   const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k,
-    syncModes([...cells.slice(0, col), k === shownKey ? withMode(cells[col - 1], undefined) : { ...cells[col - 1], mode: 'same' as const }, ...cells.slice(col)])]));
+    syncModes([...cells.slice(0, col), k === shownKey && cells[col - 1].mode !== 'off' ? withMode(cells[col - 1], undefined) : { ...cells[col - 1], mode: 'same' as const }, ...cells.slice(col)])]));
   return { day: { ...d, changes, prices }, col };
 }
 
-/** Column `col` (after the first) taken out. `nowOff` lists the rounds a later "same" of which lost its price with it
- *  (the column before is "not sold then") and so is not sold either now, with the time that starts from; the page
- *  says so for rounds not on screen. */
-export function removePriceColumn(d: DayPlan, col: number): { day: DayPlan; nowOff: { key: string; at: string }[] } {
-  const nowOff: { key: string; at: string }[] = [];
+/** A stretch of the day a round's sales change over: from `from` until `to` (null = to the last tee). */
+export type SaleChange = { key: string; from: string; to: string | null };
+
+/** Which of a day's price periods have some tee time inside a round's hours (as compilePlan reads them). */
+function periodsInHours(d: DayPlan, r: RoundSale | undefined): boolean[] {
+  const starts = [d.first, ...d.changes.map(c => snap(d, c.at))];
+  const from = r?.from ? snap(d, r.from) : d.first;
+  const to = r?.to && r.to < d.last ? r.to : d.last;
+  return starts.map((start, i) => {
+    const s = start > from ? start : from;
+    const e = (starts[i + 1] ?? d.last) < to ? starts[i + 1] ?? d.last : to;
+    return !(s > e || (s === e && starts[i + 1] !== undefined && e === starts[i + 1]));
+  });
+}
+
+/** Column `col` (after the first) taken out: its period joins the column before it, for every round. That can change
+ *  what another round sells, so both ways are returned (TIME-PRICE-ROUNDS, review 2026-12-07). `nowOn`: rounds that
+ *  would go on sale where they were "not sold then" (the column before is sold) — the page refuses the removal and
+ *  names them, so nothing goes on sale the owner didn't pick. `nowOff`: rounds no longer sold where they were (the
+ *  column before is "not sold then": the removed period, and any later "same" that kept its price, are not sold now)
+ *  — the page names them. `rounds` gives each round's hours, so a period outside them is no change. */
+export function removePriceColumn(d: DayPlan, col: number, rounds: RoundSale[] = []): { day: DayPlan; nowOn: SaleChange[]; nowOff: SaleChange[] } {
+  const nowOn: SaleChange[] = [], nowOff: SaleChange[] = [];
   const changes = d.changes.filter((_, j) => j !== col - 1);
-  const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => {
+  const starts = [d.first, ...d.changes.map(c => c.at)];
+  const prices: Record<string, PriceCell[]> = {};
+  for (const [k, cells] of Object.entries(d.prices)) {
+    const old = syncModes(cells);
     const next = syncModes(cells.filter((_, j) => j !== col));
-    const j = next.findIndex((c, x) => x >= col && c.mode === 'off' && cells[x + 1]?.mode === 'same');
-    if (j > 0) nowOff.push({ key: k, at: changes[j - 1].at });
-    return [k, next];
-  }));
-  return { day: { ...d, changes, prices }, nowOff };
+    prices[k] = next;
+    const hours = periodsInHours(d, rounds.find(x => x.key === k));
+    // Old period p's tee times are in new column p (before the removed one) or p - 1 (the removed one and after).
+    const was = (p: number) => hours[p] && old[p]?.mode !== 'off';
+    const now = (p: number) => hours[p] && next[p < col ? p : p - 1]?.mode !== 'off';
+    for (const [list, flip] of [[nowOn, (p: number) => !was(p) && now(p)], [nowOff, (p: number) => was(p) && !now(p)]] as const) {
+      for (let p = 0; p < starts.length; p++) {
+        if (!flip(p)) continue;
+        const last = list[list.length - 1];
+        if (last && last.key === k && last.to === starts[p]) last.to = starts[p + 1] ?? null;
+        else list.push({ key: k, from: starts[p], to: starts[p + 1] ?? null });
+      }
+    }
+  }
+  return { day: { ...d, changes, prices }, nowOn, nowOff };
 }
 
 const CELL_KEYS = ['weekday', 'weekend', 'cart', 'cartWeekend', 'walk', 'walkWeekend', 'memberWeekday', 'memberWeekend', 'residentWeekday', 'residentWeekend',
