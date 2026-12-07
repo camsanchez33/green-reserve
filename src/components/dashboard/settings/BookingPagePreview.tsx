@@ -41,10 +41,12 @@ function Scaled({ width, label, children }: { width: number; label: string; chil
   );
 }
 
-export function BookingPagePreview({ form, brandColor, detailsOnly }: {
+export function BookingPagePreview({ form, brandColor, fallback, detailsOnly }: {
   form: Course;
   /** The colour to draw: the saved one (or Settings' default when none), or one being picked before it is saved. */
   brandColor: string;
+  /** Settings' default colour, drawn when neither colour is a valid #RRGGBB. */
+  fallback: string;
   /** Only the course details page (the colour popup: the page that colour always paints). */
   detailsOnly?: boolean;
 }) {
@@ -55,7 +57,7 @@ export function BookingPagePreview({ form, brandColor, detailsOnly }: {
     set(); mq.addEventListener('change', set);
     return () => mq.removeEventListener('change', set);
   }, []);
-  const colour = HEX.test(brandColor) ? brandColor : s(form.brandColor);
+  const colour = HEX.test(brandColor) ? brandColor : HEX.test(s(form.brandColor)) ? s(form.brandColor) : fallback;
   const name = s(form.name).trim() || 'Your course';
   const course: FrameCourse = {
     name, slug: s(form.slug) || 'preview', type: s(form.type) || 'public', city: s(form.city), state: s(form.state),
@@ -68,7 +70,7 @@ export function BookingPagePreview({ form, brandColor, detailsOnly }: {
   const look = golferLookVars({ booking_look: bl.accent ? { look: bl.look, accent: bl.accent } : null, brand_color: colour });
   // The page's width at this window size: a laptop column shows the wide page, a phone the phone page (laid out a
   // little wider than the screen, so the picture sits above the fields without pushing them a screen down).
-  const width = wide ? 760 : 540;
+  const width = wide ? 680 : 540;
   const times: [string, string][] = [['7:10 AM', '$62'], ['7:40 AM', '$62']];
   return (
     <div role="img" aria-label="Preview of your booking page" className="flex flex-col gap-3 min-w-0">
@@ -76,7 +78,7 @@ export function BookingPagePreview({ form, brandColor, detailsOnly }: {
         {/* The charcoal look's panel rule outranks .op-keep-light on the header's white logo box; the real page's box is white. */}
         <style>{'.gr-pv .bg-white.shadow-card{background-color:var(--color-white)!important}'}</style>
         <div className="op-keep-light gr-pv bg-paper pb-6">
-          <CourseHeader course={course} accent={colour} active="info" />
+          <CourseHeader course={course} accent={colour} active="info" prefetch={false} />
           {description && (
             <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
               <h2 className="font-serif font-semibold text-ink text-[28px] leading-none mb-4">About the course</h2>

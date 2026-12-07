@@ -4,7 +4,7 @@
 // onboarding page review (Cam 2026-10-27: add a missing photo "now or later").
 import { useState } from 'react';
 import { downscaleImage } from '@/lib/image-resize';
-import { uploadWithProgress, UploadProgress, sentence } from './upload';
+import { uploadWithProgress, uploadErrorText, UploadProgress } from './upload';
 
 export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: string; kind: 'logo' | 'hero'; value: string; onUploaded: (url: string) => void; hint: string }) {
   const [busy, setBusy] = useState(false);
@@ -18,8 +18,9 @@ export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: s
     fd.append('file', await downscaleImage(file));
     fd.append('kind', kind);
     const r = await uploadWithProgress('/api/operator/upload', fd, setPct);
-    if (r.ok) onUploaded(String(r.data.url ?? ''));
-    else setErr(sentence(r.error) + ' Try again.');
+    // upload-core only succeeds when the reply carries a non-empty url: never onUploaded('') from here.
+    if (r.ok) onUploaded(r.data.url as string);
+    else setErr(uploadErrorText(r));
     setPct(null); setBusy(false);
   }
 

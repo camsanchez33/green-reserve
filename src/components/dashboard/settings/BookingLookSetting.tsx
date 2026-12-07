@@ -73,20 +73,25 @@ async function saveLook(ctx: Ctx, look: BookingLook, accent: BookingAccent): Pro
 /** The setup page's inline picker: each tap saves (both halves are needed, so Light or Dark waits for a colour). */
 export function BookingLookInline({ ctx }: { ctx: Ctx }) {
   const cur = bookingLookOf({ bookingLook: ctx.form.bookingLook, bookingAccent: ctx.form.bookingAccent });
-  const [look, setLook] = useState<BookingLook>(cur.look);
+  // The saved look is the truth; a pending Light or Dark exists only while no colour is saved yet (then nothing can
+  // be saved until one is picked). Once a colour is saved, every tap saves from the saved pair, never a stale copy.
+  const [pending, setPending] = useState<BookingLook | null>(null);
+  const look = !cur.accent && pending ? pending : cur.look;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
-  async function pick(l: BookingLook, a: BookingAccent | null) {
-    setLook(l);
-    if (!a) { setMsg({ bad: false, text: 'Now pick a colour to save it.' }); return; }
+  async function save(l: BookingLook, a: BookingAccent) {
     setBusy(true); setMsg(null);
     const e = await saveLook(ctx, l, a);
     setBusy(false);
-    if (e) { setLook(cur.look); setMsg({ bad: true, text: e }); } else setMsg({ bad: false, text: 'Saved.' });
+    if (e) setMsg({ bad: true, text: e }); else { setPending(null); setMsg({ bad: false, text: 'Saved.' }); }
+  }
+  function onLook(l: BookingLook) {
+    if (cur.accent) { save(l, cur.accent); return; }
+    setPending(l); setMsg({ bad: false, text: 'Now pick a colour to save it.' });
   }
   return (
     <div className="px-3 pb-3">
-      <BookingLookPicker look={look} accent={cur.accent} disabled={!ctx.canEdit || busy} onLook={l => pick(l, cur.accent)} onAccent={a => pick(look, a)} />
+      <BookingLookPicker look={look} accent={cur.accent} disabled={!ctx.canEdit || busy} onLook={onLook} onAccent={a => save(look, a)} />
       {msg && <p role={msg.bad ? 'alert' : 'status'} className={'mt-2 text-[12.5px] ' + (msg.bad ? 'text-bad' : 'text-ink-soft')}>{msg.text}</p>}
     </div>
   );

@@ -41,8 +41,8 @@ export function BookingPageSetup({ ctx, photos, open, defaultColour }: {
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" className={(wide ? 'w-16 h-8 object-cover' : 'w-8 h-8 object-contain bg-white p-0.5') + ' rounded-[6px] border border-line'} />;
   return (
-    <div className="grid gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] items-start">
-      <div className="min-w-0 min-[1100px]:order-2 min-[1100px]:sticky min-[1100px]:top-4"><BookingPagePreview form={f} brandColor={colour} /></div>
+    <div className="grid gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_400px] items-start">
+      <div className="min-w-0 min-[1100px]:order-2 min-[1100px]:sticky min-[1100px]:top-4"><BookingPagePreview form={f} brandColor={colour} fallback={defaultColour} /></div>
       <div className="flex flex-col gap-3.5 min-w-0 min-[1100px]:order-1">
         <Group id="page" title="Your brand">
           <Row id="page-logo" setup="logo" label="Logo" note={PAGE_HELP.logo} value={f.logoUrl ? thumb(s(f.logoUrl)) : notSet} onOpen={open('logo')} />

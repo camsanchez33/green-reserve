@@ -14,7 +14,7 @@ import { RangeBuckets } from './RangeBuckets';
 import { BookingLookRow, BookingLookPopup } from './BookingLookSetting';
 import { BookingPagePreview } from './BookingPagePreview';
 import { BookingPageSetup, PAGE_HELP, type LookPop } from './BookingPageSetup';
-import { uploadWithProgress, UploadProgress, sentence } from '@/components/dashboard/upload';
+import { uploadWithProgress, uploadErrorText, UploadProgress } from '@/components/dashboard/upload';
 import { type Ctx, type Course, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, LINK, plural } from './ui';
 
 type Photo = { id: string; url: string; sortOrder: number };
@@ -77,7 +77,7 @@ function AskPopup({ onClose }: { onClose: () => void }) {
 function LookPopup({ ctx, part, onClose }: { ctx: Ctx; part?: 'logo' | 'colour'; onClose: () => void }) {
   const f = ctx.form;
   const [color, setColor] = useState(s(f.brandColor) || DEFAULT_COLOUR);
-  const logo = <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(f.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint={`${PAGE_HELP.logo} Saves on upload.`} /></div>;
+  const logo = <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(f.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint={`${PAGE_HELP.logo} Max 8MB. Saves on upload.`} /></div>;
   if (part === 'logo') return <EditPopup title="Logo" onClose={onClose}>{logo}</EditPopup>;
   return (
     <EditPopup title={part === 'colour' ? 'Colour' : 'Logo and colour'} size="lg" onClose={onClose} onSave={() => ctx.save({ brandColor: color })}
@@ -89,7 +89,7 @@ function LookPopup({ ctx, part, onClose }: { ctx: Ctx; part?: 'logo' | 'colour';
           <input value={color} onChange={e => setColor(e.target.value)} maxLength={7} aria-label="Colour code" className={FIELD + ' !w-32 font-mono'} />
         </span>
       </Field>
-      <BookingPagePreview form={f} brandColor={color} detailsOnly />
+      <BookingPagePreview form={f} brandColor={color} fallback={DEFAULT_COLOUR} detailsOnly={part === 'colour'} />
     </EditPopup>
   );
 }
@@ -103,8 +103,10 @@ function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhoto
     setBusy(true); setErr(''); setPct(0);
     const fd = new FormData();
     fd.append('file', await downscaleImage(file));
-    const r = await uploadWithProgress('/api/operator/photos', fd, setPct);
-    if (r.ok) setPhotos(ps => [...ps, r.data as unknown as Photo]); else setErr(sentence(r.error) + ' Try again.');
+    // Success only with the new photo's id and url (upload-core checks both are non-empty strings).
+    const r = await uploadWithProgress('/api/operator/photos', fd, setPct, { need: ['id', 'url'] });
+    if (r.ok) setPhotos(ps => [...ps, { id: r.data.id as string, url: r.data.url as string, sortOrder: Number(r.data.sortOrder ?? ps.length) }]);
+    else setErr(uploadErrorText(r));
     setPct(null); setBusy(false);
   }
   async function remove(id: string) {
@@ -346,7 +348,7 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
       {pop === 'bookLook' && <BookingLookPopup ctx={ctx} onClose={close} />}
       {pop === 'hero' && (
         <EditPopup title="Banner photo" onClose={close}>
-          <ImageUpload label="Your course photo" kind="hero" value={s(f.heroImageUrl)} onUploaded={url => ctx.merge({ heroImageUrl: url })} hint={`${PAGE_HELP.hero} Saves on upload.`} />
+          <ImageUpload label="Your course photo" kind="hero" value={s(f.heroImageUrl)} onUploaded={url => ctx.merge({ heroImageUrl: url })} hint={`${PAGE_HELP.hero} Max 8MB. Saves on upload.`} />
         </EditPopup>
       )}
       {pop === 'photos' && <PhotosPopup photos={photos ?? []} setPhotos={fn => setPhotos(p => fn(p ?? []))} onClose={close} />}

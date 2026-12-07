@@ -78,7 +78,6 @@
   "src/components/dashboard/ChargeToAccount.tsx": 29,
   "src/components/dashboard/CheckoutExtras.tsx": 42,
   "src/components/dashboard/CourseLayoutTab.tsx": 353,
-  "src/components/dashboard/CoursePreview.tsx": 44,
   "src/components/dashboard/DateRangeButton.tsx": 26,
   "src/components/dashboard/DeclinedCardList.tsx": 37,
   "src/components/dashboard/DemandPricing.tsx": 154,

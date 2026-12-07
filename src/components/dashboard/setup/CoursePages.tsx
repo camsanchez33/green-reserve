@@ -70,6 +70,7 @@ export function CoursePage({ page, ctx, extras, onSaved, onSettingsSaved, onSche
     </>
   );
   if (page === 'cancel') return <div className="flex flex-col gap-3.5 max-w-[780px]"><PaymentsArea ctx={ctx} setup /></div>;
-  if (page === 'look') return <div className="flex flex-col gap-3.5 max-w-[780px]"><CourseArea ctx={ctx} setup="look" /></div>;
+  // Logo and photos takes the frame's full width: its cards sit beside the booking page preview.
+  if (page === 'look') return <div className="flex flex-col gap-3.5"><CourseArea ctx={ctx} setup="look" /></div>;
   return <Extras mem={extras.mem} ev={extras.ev} onChange={extras.onChange} canEdit={ctx.canEdit} busy={extras.busy} />;
 }
