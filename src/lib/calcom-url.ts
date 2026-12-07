@@ -8,6 +8,11 @@
 export function calcomEmbedUrl(base: string, p: { token?: string; name: string; email: string; phone: string }): string {
   const u = new URL(base);
   u.searchParams.set('name', p.name);
+  // Cal.com's Name field is set to first and last name (docs/CALCOM.md): sent both ways, so the two boxes prefill
+  // whichever Cal.com reads (`name`, split by Cal.com, or these two). Extra query keys are ignored by the booker.
+  const [first = '', ...rest] = p.name.trim().split(/\s+/).filter(Boolean);
+  if (first) u.searchParams.set('firstName', first);
+  if (rest.length) u.searchParams.set('lastName', rest.join(' '));
   u.searchParams.set('email', p.email);
   // Cal.com validates the phone field as E.164 and skips a prefill that fails,
   // so a bare US number would silently not appear. Anything else is left out.

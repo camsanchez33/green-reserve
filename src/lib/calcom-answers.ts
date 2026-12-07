@@ -23,6 +23,8 @@ export type CalcomQuestion = {
   options?: { label: string; brief: string }[];
   /** Placeholder text Cal.com can show in the box (optional). */
   hint?: string;
+  /** Labels this question had before (the old customInputs are keyed by label), still read. */
+  was?: string[];
 };
 
 export const ROLE_OPTIONS = [
@@ -31,17 +33,23 @@ export const ROLE_OPTIONS = [
 ];
 
 /**
- * In form order. Cal.com's own Name, Email and phone fields come first and stay as they are. Cam 2026-12-05: the
- * form does NOT ask holes, how they take tee times today or green fees; those stay brief basics admin fills in on
- * the call, and the webhook never maps them even if a question with that identifier is added.
+ * In form order (Cam 2026-12-07: first name and last name as separate boxes, email, phone number, location as two
+ * boxes, city and state, website, position at the course, additional notes; the course name stays, Build's call,
+ * because the brief needs it). Cal.com's own Name (set to first and last name), Email and Phone number fields come
+ * first; these are the questions added after them. Cam 2026-12-05: the form does NOT ask holes, how they take tee
+ * times today or green fees; those stay brief basics admin fills in on the call, and the webhook never maps them
+ * even if a question with that identifier is added.
  */
 export const CALCOM_QUESTIONS: CalcomQuestion[] = [
   { id: 'course-name', label: 'Course name', type: 'short', required: true },
-  { id: 'town-state', label: 'Town and state', type: 'short', required: true, hint: 'Springfield, IL' },
-  { id: 'website', label: 'Course website', type: 'short', required: false },
-  { id: 'role', label: 'Your role at the course', type: 'select', required: true, options: ROLE_OPTIONS },
-  { id: 'anything-else', label: 'Anything you want us to know before the call?', type: 'long', required: false },
+  { id: 'city', label: 'City', type: 'short', required: true },
+  { id: 'state', label: 'State', type: 'short', required: true, hint: 'NY' },
+  { id: 'website', label: 'Website', type: 'short', required: false, was: ['Course website'] },
+  { id: 'role', label: 'Position at the course', type: 'select', required: true, options: ROLE_OPTIONS, was: ['Your role at the course'] },
+  { id: 'anything-else', label: 'Additional notes', type: 'long', required: false, was: ['Anything you want us to know before the call?'] },
 ];
+/** The one "Town and state" box the form had until 2026-12-07. Still read, when the booking has no City or State answer. */
+export const OLD_TOWN_STATE: CalcomQuestion = { id: 'town-state', label: 'Town and state', type: 'short', required: false };
 
 /** Older spellings the webhook has always accepted for the course name. */
 const COURSE_NAME_ALIASES = ['coursename', 'course', 'golfcourse'];
@@ -93,7 +101,7 @@ export function readCalcomAnswers(p: { responses?: unknown; userFieldsResponses?
 }
 
 function answerFor(a: Map<string, string>, q: CalcomQuestion, aliases: string[] = []): string {
-  for (const k of [key(q.id), key(q.label), ...aliases]) { const v = a.get(k); if (v) return v; }
+  for (const k of [key(q.id), key(q.label), ...(q.was ?? []).map(key), ...aliases]) { const v = a.get(k); if (v) return v; }
   return '';
 }
 
@@ -118,6 +126,14 @@ const stateCode = (s: string): string | null => {
   const t = s.replace(/\./g, '').trim();
   if (/^[a-z]{2}$/i.test(t) && CODES.has(t.toUpperCase())) return t.toUpperCase();
   return STATES[key(t)] ?? null;
+};
+/**
+ * The State box: a two-letter code in any case ("ny", "N.Y.") or the full name ("New York") becomes the code the
+ * rest of the app stores ("NY"). Anything else (a province, a typo) is kept as typed, capped.
+ */
+export const cleanState = (input: string): string => {
+  const v = oneLine(input, 100);
+  return stateCode(v) ?? cut(v, LIMITS.state).trim();
 };
 
 /**
@@ -151,9 +167,18 @@ export function briefFromAnswers(a: Map<string, string>): CalcomBrief {
   const b: CalcomBrief = {};
   const name = oneLine(answerFor(a, q['course-name'], COURSE_NAME_ALIASES), LIMITS.name);
   if (name) b.courseName = name;
-  const town = answerFor(a, q['town-state']);
-  if (town) {
-    const t = parseTownState(town);
+  const cityBox = oneLine(answerFor(a, q.city), LIMITS.town + LIMITS.state);
+  const stateBox = cleanState(answerFor(a, q.state));
+  if (cityBox || stateBox) {
+    // "Springfield, IL" typed into the City box: the town alone, when the State box is empty or says the same state.
+    const t = parseTownState(cityBox);
+    const city = t.state && (!stateBox || stateBox === t.state) ? t.city : cut(cityBox, LIMITS.town).trim();
+    const state = stateBox || t.state;
+    if (city) b.city = city;
+    if (state) b.state = state;
+  } else {
+    // The old single box, from a form not yet changed (or a booking made before it was).
+    const t = parseTownState(answerFor(a, OLD_TOWN_STATE));
     if (t.city) b.city = t.city;
     if (t.state) b.state = t.state;
   }
@@ -172,8 +197,8 @@ export type BriefFields = {
 
 /**
  * The update for an inquiry: only the fields that are empty now and answered in the booking. Never overwrites.
- * Town and state are one answer, so they are filled together, and only when both are empty: a town from the
- * booking next to a state from somewhere else could name a place that does not exist.
+ * Town and state are filled together, and only when both are empty: a town from the booking next to a state from
+ * somewhere else could name a place that does not exist. A state answered with no town fills the state alone.
  * The course's note fills "They wrote" (additionalNotes) only when that is empty. When the course already wrote
  * something there (the inquiry form), the note is kept apart (bookingNote): additionalNotes is quoted back to the
  * course as "You asked: …" in an admin reply (email-staff inquiryReplyEmail), so nothing is ever added to it.
@@ -182,8 +207,8 @@ export function fillEmpty(current: BriefFields, b: CalcomBrief, opts: { bookerIs
   const patch: Partial<BriefFields> = {};
   const empty = (v: string | null | undefined) => !v || !v.trim();
   if (b.courseName && empty(current.courseName)) patch.courseName = b.courseName;
-  if (b.city && empty(current.city) && empty(current.state)) {
-    patch.city = b.city;
+  if ((b.city || b.state) && empty(current.city) && empty(current.state)) {
+    if (b.city) patch.city = b.city;
     if (b.state) patch.state = b.state;
   }
   if (b.website && empty(current.website)) patch.website = b.website;
@@ -191,6 +216,81 @@ export function fillEmpty(current: BriefFields, b: CalcomBrief, opts: { bookerIs
   // invite link, a second contact of a lead) answers for themselves, not for that person.
   if (b.role && opts.bookerIsPrimary && empty(current.contactTitle)) patch.contactTitle = b.role;
   if (b.notes && empty(current.additionalNotes)) patch.additionalNotes = b.notes;
+  return patch;
+}
+
+// ── Who booked: Cal.com's own Name and Phone number fields ──────────────────────────────────────────────────────
+
+const NAME_PART = 80; // the inquiry form's cap on a first or last name (api/inquiries)
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
+/** `{ label, value }` → its value; anything else as it is. */
+const unwrap = (v: unknown): unknown => { const o = obj(v); return o && 'value' in o ? o.value : v; };
+const str = (v: unknown, max: number) => (typeof v === 'string' ? oneLine(v.length > 2000 ? v.slice(0, 2000) : v, max) : '');
+
+export type CalcomName = { firstName: string; lastName: string; /** "First Last", for the fields that hold one name. */ name: string };
+type BookingPeople = { responses?: unknown; attendees?: unknown } | null | undefined;
+
+/**
+ * The booker's name. Cal.com's Name field set to "first and last name" sends `responses.name` as
+ * `{ firstName, lastName }` (bare, or under `value`); set to one "full name" box it sends a string. Read in that
+ * order: the split name, a full-name string (first word / the rest, as the webhook always split it), then
+ * `attendees[0]` (Cal.com joins a split name there as "First Last"; some versions add firstName/lastName too).
+ */
+export function readCalcomName(p: BookingPeople): CalcomName {
+  const make = (first: string, last: string): CalcomName => ({ firstName: first, lastName: last, name: [first, last].filter(Boolean).join(' ') });
+  const split = (full: string): CalcomName => { const [first = '', ...rest] = full.split(' ').filter(Boolean); return make(cut(first, NAME_PART), cut(rest.join(' '), NAME_PART).trim()); };
+  const from = (v: unknown): CalcomName | null => {
+    const parts = obj(v);
+    if (parts) {
+      const first = str(parts.firstName, NAME_PART), last = str(parts.lastName, NAME_PART);
+      // A whole name typed into the first box with the last box left empty still splits.
+      return first || last ? (first && !last ? split(first) : make(first, last)) : null;
+    }
+    const full = str(v, NAME_PART * 2);
+    return full ? split(full) : null;
+  };
+  const r = obj(p?.responses) ?? {};
+  const who = obj(Array.isArray(p?.attendees) ? p.attendees[0] : null) ?? {};
+  return from(unwrap(r.name))
+    ?? from({ firstName: unwrap(r.firstName), lastName: unwrap(r.lastName) })
+    ?? from({ firstName: who.firstName, lastName: who.lastName })
+    ?? from(who.name)
+    ?? make('', '');
+}
+
+/**
+ * The booker's phone number, as plain phone characters: the attendee's number, else Cal.com's Phone number field
+ * (`attendeePhoneNumber`), else a question with the identifier `phone`. Fewer than 7 digits is not a number.
+ */
+export function readCalcomPhone(p: BookingPeople): string {
+  const r = obj(p?.responses) ?? {};
+  const who = obj(Array.isArray(p?.attendees) ? p.attendees[0] : null) ?? {};
+  for (const v of [who.phoneNumber, r.attendeePhoneNumber, r.phone, r.phoneNumber]) {
+    const s = str(unwrap(v), 200).replace(/[^0-9+()\-. x]/g, '').trim().slice(0, LIMITS.phone).trim();
+    if (s.replace(/\D/g, '').length >= 7) return s;
+  }
+  return '';
+}
+
+export type ContactFields = { firstName: string; lastName: string; contactName: string; phone: string };
+/**
+ * The update for the inquiry's own contact, from who booked: only what is empty, and only when the booker IS that
+ * contact (same email; a colleague's name and number are their own). The phone fills when there is none. First and
+ * last name fill together, when both are empty and the name on record is empty or the same name: "Dana Whitfield"
+ * on record takes Dana / Whitfield, and is left alone by a booking under another name. Nothing here says the number
+ * may be texted: that is asked for separately (sendSms), never taken from a booking.
+ */
+export function fillContact(current: ContactFields, who: { name: CalcomName; phone: string }, opts: { bookerIsPrimary: boolean }): Partial<ContactFields> {
+  const patch: Partial<ContactFields> = {};
+  if (!opts.bookerIsPrimary) return patch;
+  const empty = (v: string | null | undefined) => !v || !v.trim();
+  const n = who.name;
+  if (n.firstName && empty(current.firstName) && empty(current.lastName) && (empty(current.contactName) || key(current.contactName) === key(n.name))) {
+    patch.firstName = n.firstName;
+    if (n.lastName) patch.lastName = n.lastName;
+    if (empty(current.contactName)) patch.contactName = n.name;
+  }
+  if (who.phone && empty(current.phone)) patch.phone = who.phone;
   return patch;
 }
 
@@ -204,7 +304,9 @@ export const BOOKING_NOTE_AUTHOR = 'From the Cal.com booking';
 
 /** Plain words for each brief field the booking can fill, for the timeline's record of where they came from. */
 const FILLED_LABEL: Record<string, string> = {
-  courseName: 'Course name', city: 'Town', state: 'State', website: 'Website', contactTitle: 'Role', contactRole: 'Role', additionalNotes: 'What they wrote', note: 'A note',
+  courseName: 'Course name', city: 'Town', state: 'State', website: 'Website', contactTitle: 'Role', contactRole: 'Role',
+  firstName: 'Name', lastName: 'Name', contactName: 'Name', contactRowName: 'Name', phone: 'Phone', contactPhone: 'Phone',
+  additionalNotes: 'What they wrote', note: 'A note',
 };
 /** "Filled in from the Cal.com booking: Town, State, Role" — null when nothing was filled. */
 export function filledLine(keys: string[]): string | null {

@@ -360,7 +360,8 @@ async function main() {
   const fm = await prisma.courseInquiry.findUnique({ where: { id: formed.id }, include: { pipelineNotes: true } });
   check('note: "They wrote" is untouched and the booking note is one page note, by the booking', fm?.additionalNotes === 'Do you do lessons?' && fm.pipelineNotes.length === 1 && fm.pipelineNotes[0].body === 'Do you do lessons? Also tournaments.' && fm.pipelineNotes[0].authorName === 'From the Cal.com booking', fm);
   check('note: a state on record keeps the town/state answer out (both or neither)', fm?.city === '' && fm.state === 'VT', fm);
-  check('note: the timeline names the note', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: formed.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: A note');
+  // Its own contact booked under the name on record ("Fay Form", no first/last stored): those two fill as well.
+  check('note: the timeline names the note (and the first/last name the booking gave)', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: formed.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: Name, A note' && fm?.firstName === 'Fay' && fm.lastName === 'Form' && fm.contactName === 'Fay Form');
   await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid12}`, `calcom:${uid13}`] } } });
   // Answers Postgres would refuse as they came (a lone surrogate, an emoji cut in two at the cap): the demo still opens.
   const uid11 = `${TAG}-uid-11`;
@@ -371,6 +372,59 @@ async function main() {
   check('surrogates: the demo booking opens its inquiry, cleaned', r11.status === 200 && sur?.courseName === `${TAG} Surrogate Links` && sur.additionalNotes === 'x'.repeat(999) && (await prisma.call.count({ where: { createdBy: `calcom:${uid11}` } })) === 1, { status: r11.status, sur: sur?.courseName });
   await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid11}` } });
   await prisma.courseInquiry.deleteMany({ where: { email: 'sue.rogate@example.com' } });
+  // ── The new form (Cam 2026-12-07): Name split into first and last, Phone number, City and State as two boxes ──
+  const smsBefore = await prisma.smsConsent.count();
+  const uid14 = `${TAG}-uid-14`;
+  await prisma.courseInquiry.deleteMany({ where: { email: { in: ['nora.newform@example.com', 'olga.oneword@example.com'] } } });
+  const r14 = await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid14, startTime: start.toISOString(), endTime: new Date(start.getTime() + 30 * 60_000).toISOString(), attendees: [{ name: 'Nora Anne New Form', email: 'nora.newform@example.com' }],
+    responses: ans({ name: { firstName: 'Nora Anne', lastName: 'New Form' }, email: 'nora.newform@example.com', attendeePhoneNumber: '+15555550114', 'course-name': `${TAG} New Form GC`, city: 'Lake Placid', state: 'new york', website: 'newform-test.example.com', role: 'Owner', 'anything-else': 'Nine holes.' }) } });
+  const nf = await prisma.courseInquiry.findFirst({ where: { email: 'nora.newform@example.com' } });
+  const nfCall = await prisma.call.findFirst({ where: { createdBy: `calcom:${uid14}` } });
+  check('new form: a demo booking stores first and last as typed, the joined name and the phone', r14.status === 200 && nf?.firstName === 'Nora Anne' && nf.lastName === 'New Form' && nf.contactName === 'Nora Anne New Form' && nf.phone === '+15555550114', nf);
+  check('new form: city and state boxes land as town and the two-letter state, with the other answers', nf?.city === 'Lake Placid' && nf.state === 'NY' && nf.courseName === `${TAG} New Form GC` && nf.website === 'newform-test.example.com' && nf.contactTitle === 'Owner' && nf.additionalNotes === 'Nine holes.', nf);
+  check('new form: the call carries who booked and the number', nfCall?.inquiryId === nf?.id && nfCall?.attendeeName === 'Nora Anne New Form' && nfCall.phone === '+15555550114', nfCall);
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid14}` } });
+  // One full-name box (the old Name setting) and a state Cal.com cannot be: split at the first space, state kept as typed.
+  const uid15 = `${TAG}-uid-15`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid15, startTime: start.toISOString(), attendees: [{ name: 'Olga One Word', email: 'olga.oneword@example.com', phoneNumber: '(555) 555-0115' }],
+    responses: ans({ name: 'Olga One Word', 'course-name': `${TAG} One Box GC`, city: 'Toronto', state: 'Ontario' }) } });
+  const ob = await prisma.courseInquiry.findFirst({ where: { email: 'olga.oneword@example.com' } });
+  check('old name box: a string name splits at the first space; a state that is not one is kept as typed', ob?.firstName === 'Olga' && ob.lastName === 'One Word' && ob.contactName === 'Olga One Word' && ob.phone === '(555) 555-0115' && ob.city === 'Toronto' && ob.state === 'Ontario', ob);
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid15}` } });
+  // An inquiry already there, booked by its own contact: the empty phone and first/last fill; nothing on record changes.
+  const own = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Own Contact`, contactName: 'Pia Phone', contactTitle: '', email: 'pia.phone@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [] } });
+  const uid16 = `${TAG}-uid-16`, uid17 = `${TAG}-uid-17`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid16, startTime: start.toISOString(), attendees: [{ name: 'Pia Phone', email: 'Pia.Phone@example.com' }], responses: ans({ name: { firstName: 'Pia', lastName: 'Phone' }, attendeePhoneNumber: '+15555550116', city: 'Stowe', state: 'Vermont' }) } });
+  const o1 = await prisma.courseInquiry.findUnique({ where: { id: own.id } });
+  check('phone: the inquiry’s own contact booking fills its empty phone, first/last, town and state', o1?.phone === '+15555550116' && o1.firstName === 'Pia' && o1.lastName === 'Phone' && o1.contactName === 'Pia Phone' && o1.city === 'Stowe' && o1.state === 'VT', o1);
+  check('provenance: the timeline names them', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: own.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: Town, State, Name, Phone');
+  await send({ triggerEvent: 'BOOKING_RESCHEDULED', payload: { uid: uid17, rescheduleUid: uid16, startTime: new Date(start.getTime() + 86_400_000).toISOString(), attendees: [{ name: 'P Other', email: 'pia.phone@example.com' }], responses: ans({ name: { firstName: 'P', lastName: 'Other' }, attendeePhoneNumber: '+15555550199', city: 'Elsewhere', state: 'NH' }) } });
+  const o2 = await prisma.courseInquiry.findUnique({ where: { id: own.id } });
+  check('phone: a later booking with another number and name overwrites nothing', o2?.phone === '+15555550116' && o2.firstName === 'Pia' && o2.lastName === 'Phone' && o2.contactName === 'Pia Phone' && o2.city === 'Stowe' && o2.state === 'VT' && (await prisma.inquiryStatusEvent.count({ where: { inquiryId: own.id, actorName: { startsWith: 'Filled in from the Cal.com booking' } } })) === 1, o2);
+  await prisma.call.deleteMany({ where: { createdBy: { in: [`calcom:${uid16}`, `calcom:${uid17}`] } } });
+  // A colleague books on the contact's invite link: their name and number are their own, not the contact's.
+  const inv2 = await prisma.courseInquiry.create({ data: { status: 'pending', courseName: `${TAG} Invite Phone`, contactName: '', contactTitle: '', email: 'ian.invite@example.com', phone: '', address: '', city: '', state: '', zipCode: '', courseType: '', lookingFor: [], callInviteToken: 'e'.repeat(47) + 'f' } });
+  const uid18 = `${TAG}-uid-18`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid18, startTime: start.toISOString(), metadata: { invite: 'e'.repeat(47) + 'f' }, attendees: [{ name: 'Cole League', email: 'cole.league@example.com' }], responses: ans({ name: { firstName: 'Cole', lastName: 'League' }, attendeePhoneNumber: '+15555550118' }) } });
+  const i2 = await prisma.courseInquiry.findUnique({ where: { id: inv2.id } });
+  const i2Call = await prisma.call.findFirst({ where: { createdBy: `calcom:${uid18}` } });
+  check('phone: a colleague’s booking leaves the contact’s name and phone empty; the call still has the number to ring', i2?.phone === '' && i2.firstName === '' && i2.lastName === '' && i2.contactName === '' && i2Call?.inquiryId === inv2.id && i2Call.phone === '+15555550118' && i2Call.attendeeName === 'Cole League', { i2, i2Call });
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid18}` } });
+  // A course in outreach: the contact who booked gets the phone their row lacked; another contact's row and a phone on record do not change.
+  const lp = await mk('Lead Phone');
+  await prisma.courseContact.create({ data: { inquiryId: lp, name: 'Uma First', email: 'uma.first@example.com', phone: '(555) 010-0001', sortOrder: 0 } });
+  await prisma.courseContact.create({ data: { inquiryId: lp, name: 'Vic Second', email: 'vic.second@example.com', sortOrder: 1 } });
+  const uid19 = `${TAG}-uid-19`, uid20 = `${TAG}-uid-20`;
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid19, startTime: start.toISOString(), attendees: [{ name: 'Vic Second', email: 'vic.second@example.com' }], responses: ans({ name: { firstName: 'Victor', lastName: 'Second' }, attendeePhoneNumber: '+15555550119' }) } });
+  const l1 = await prisma.courseInquiry.findUnique({ where: { id: lp }, include: { contacts: { orderBy: { sortOrder: 'asc' } } } });
+  check('phone: a lead’s contact who booked gets the phone; their name on record, the other contact and the lead’s own phone are untouched', l1?.contacts[1].phone === '+15555550119' && l1.contacts[1].name === 'Vic Second' && l1.contacts[0].phone === '(555) 010-0001' && l1.phone === '' && l1.firstName === '', l1);
+  check('provenance: the lead’s timeline says Phone', (await prisma.inquiryStatusEvent.findFirst({ where: { inquiryId: lp, actorName: { startsWith: 'Filled in from the Cal.com booking' } } }))?.actorName === 'Filled in from the Cal.com booking: Phone');
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid19}` } });
+  await send({ triggerEvent: 'BOOKING_CREATED', payload: { uid: uid20, startTime: new Date(start.getTime() + 2 * 86_400_000).toISOString(), attendees: [{ name: 'Uma First', email: 'uma.first@example.com', phoneNumber: '+15555550120' }] } });
+  const l2 = await prisma.courseContact.findFirst({ where: { inquiryId: lp, email: 'uma.first@example.com' } });
+  check('phone: a contact’s phone on record is never overwritten', l2?.phone === '(555) 010-0001' && (await prisma.call.count({ where: { createdBy: `calcom:${uid20}`, inquiryId: lp } })) === 1, l2);
+  await prisma.call.deleteMany({ where: { createdBy: `calcom:${uid20}` } });
+  check('phone: no booking recorded agreement to texts', (await prisma.smsConsent.count()) === smsBefore);
   // The booking page answers for a lead invited with "Send Cal.com link".
   const tokLead = await mk('Token Lead');
   const tok = 'a'.repeat(47) + 'b';
