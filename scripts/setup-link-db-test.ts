@@ -54,6 +54,7 @@ import { currentVersion } from '../src/lib/agreements';
 import { setActive, removePerson } from '../src/lib/team';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/admin/course-setup/route';
 import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
+import { goLivePlanNow, goLiveBuilt } from '../src/lib/setup-answers';
 
 const TAG = 'setuplinkv2';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -65,6 +66,8 @@ const freshIp = () => `198.51.${100 + Math.floor(Math.random() * 50)}.${(ipN++ %
 const req = (ip = freshIp()) => new Request('http://localhost/setup', { headers: { 'x-real-ip': ip, 'user-agent': 'test-browser' } });
 const post = (body: unknown) => setupPOST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), undefined as never);
 const getStatus = (courseId: string) => setupGET(new NextRequest(`http://localhost/api/admin/course-setup?courseId=${courseId}`));
+// Set live must carry what was reviewed of the go-live email (SETUP-ANSWERS, Cam 2026-12-07): here, the email as it is now.
+const reviewedBody = async <B extends { courseId: string }>(b: B) => { const plan = await goLivePlanNow(b.courseId); return plan ? { ...b, reviewed: goLiveBuilt(plan).reviewed } : b; };
 const tokenIn = (s: Sent | undefined) => (s?.text.match(/setup\?t=([A-Za-z0-9_-]{43})/) ?? [])[1] ?? '';
 
 async function cleanup() {
@@ -238,7 +241,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   await prisma.course.update({ where: { id: courseId }, data: { lateFeeTiming: 'whenever' } });
   const badPolicy = await goLive(courseId, { kind: 'admin', adminId: admin.id, name: admin.name });
   ok('…or with Cancellations stamped done but a policy that isn’t whole', !badPolicy.ok && JSON.stringify(badPolicy.blocking) === JSON.stringify(['Cancellation policy set']), badPolicy);
-  const viaPage = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true }) }));
+  const viaPage = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(await reviewedBody({ courseId, active: true })) }));
   ok('…and the course page’s Set live is refused the same way for it', viaPage.status === 400 && (await viaPage.json()).missing === 'setup' && !(await prisma.course.findUniqueOrThrow({ where: { id: courseId } })).active);
   await prisma.course.update({ where: { id: courseId }, data: { lateFeeTiming: 'hold_at_cutoff' } });
   await prisma.courseSetup.update({ where: { courseId }, data: { ratesDoneAt: null } });
@@ -279,7 +282,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('admin’s reminder on a ready course is refused (nothing left for them to do)', remindReady.status === 400 && (await remindReady.json()).error === 'They are ready to go live. Nothing is left for them to do.');
   // Admin approves: course-detail's Set live, through goLive's gate.
   sent.length = 0;
-  const approve = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true }) }));
+  const approve = await courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(await reviewedBody({ courseId, active: true })) }));
   const live = await prisma.course.findUniqueOrThrow({ where: { id: courseId } });
   ok('admin’s Set live after ready sets the course live once', approve.status === 200 && live.active && live.liveStatus === 'live' && !!live.firstWentLiveAt && !!live.nextCheckInAt, approve.status);
   ok('…and clears readyAt (the request is answered)', (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId } })).readyAt === null);
@@ -292,7 +295,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   // ---------- 7. The old paths, for a course with no CourseSetup row ----------
   const oldOp = await prisma.courseOperator.create({ data: { name: 'Old Owner', email: MAIL('old'), password: 'x' } });
   const oldCourse = await prisma.course.create({ data: { name: 'Old GC', slug: `${TAG}-old`, operatorId: oldOp.id } });
-  const detail = (b: unknown) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(b) }));
+  const detail = async (b: { courseId: string; active?: boolean }) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(b.active === true ? await reviewedBody(b) : b) }));
   const noStripe = await detail({ courseId: oldCourse.id, active: true });
   ok('course-detail, no CourseSetup: no Stripe gives today’s words', noStripe.status === 400 && JSON.stringify(await noStripe.json()) === JSON.stringify({ error: 'Stripe must be connected before this course can go live — no exceptions.', missing: 'stripe' }));
   await prisma.course.update({ where: { id: oldCourse.id }, data: { stripeAccountActive: true } });

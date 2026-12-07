@@ -49,7 +49,7 @@ export default async function PreviewPage({
 
 function PreviewError({ message }: { message: string }) {
   return (
-    <div className="min-h-screen bg-paper flex items-center justify-center p-8">
+    <div data-preview-error="" className="min-h-screen bg-paper flex items-center justify-center p-8">
       <div className="max-w-sm w-full text-center">
         <div className="text-ink font-medium mb-2">Preview unavailable</div>
         <div className="text-ink-soft text-sm">{message}</div>

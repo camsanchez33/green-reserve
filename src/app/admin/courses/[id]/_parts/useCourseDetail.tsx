@@ -370,7 +370,34 @@ export function useCourseDetail() {
     return r;
   }
 
+  // Set live is a review first (Cam 2026-12-07, onboarding/GoLiveReview): the go-live email as it would go and what
+  // goes live. Nothing is sent until its last button, which is sendSetLive below (the same PATCH through step-up).
+  const [liveReview, setLiveReview] = useState(false);
+  async function sendSetLive(reviewed: unknown): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
+    try {
+      const r = await stepUpFetch('/api/admin/course-detail', { method: 'PATCH', headers: H(), body: JSON.stringify({ courseId, active: true, reviewed }) });
+      const d = ((await r.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+      return { ok: r.ok, status: r.status, body: r.ok ? d : { ...d, error: typeof d.error === 'string' && d.error ? d.error : 'Failed to update — try again.' } };
+    } catch {
+      return { ok: false, status: 0, body: { error: 'Network error — nothing was changed. Check your connection and try again.' } };
+    }
+  }
+  function wentLive(d: Record<string, unknown>) {
+    setLiveReview(false);
+    // The go-live email is awaited by the route; a failed send is said, never hidden.
+    if (d.emailSent === false) setLiveBlockReason(emailFailedNotice(d, typeof d.emailTo === 'string' ? d.emailTo : ''));
+    setDetail(dd => dd ? { ...dd, course: { ...dd.course, active: true } } : dd);
+    loadDetail();
+  }
+  /** Refused by the gate: the page's own banner says why, with its reminder to the course. */
+  function liveRefused(d: Record<string, unknown>) {
+    setLiveReview(false);
+    setLiveBlockReason(String(d.error || 'Failed to update — try again.'));
+    setLiveBlockMissing(d.missing === 'agreement' || d.missing === 'stripe' ? d.missing : null);
+  }
+
   async function toggleActive(active: boolean, cancelBookings = false) {
+    if (active === true) { setLiveBlockReason(''); setLiveBlockMissing(null); setClosureError(''); setLiveReview(true); return; }
     let reason = '';
     if (active === false) {
       const r = await closureWhy('Take a course offline', cancelBookings);
@@ -392,8 +419,6 @@ export function useCourseDetail() {
         if (active === false && d.operatorNotified === false) {
           setLiveBlockReason('Course is offline, but the notice to the operator did not send — tell them yourself.');
         }
-        // The go-live email is awaited by the route; a failed send is said, never hidden.
-        if (active === true && d.emailSent === false) setLiveBlockReason(emailFailedNotice(d, typeof d.emailTo === 'string' ? d.emailTo : ''));
         setDetail(dd => dd ? { ...dd, course: { ...dd.course, active } } : dd);
         loadDetail();
         return;
@@ -947,6 +972,11 @@ export function useCourseDetail() {
     setArchiveBusy,
     liveToggleBusy,
     setLiveToggleBusy,
+    liveReview,
+    setLiveReview,
+    sendSetLive,
+    wentLive,
+    liveRefused,
     closurePrompt,
     setClosurePrompt,
     closureBusy,

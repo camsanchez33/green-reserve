@@ -2,7 +2,8 @@
 
 // Onboarding v2, admin (Cam 2026-12-03, lanes/admin/onboarding-v2-admin-mockup.html; Cam 2026-12-04: one page per course).
 // The Setup stage of a course's one page (inquiries/[id]/CoursePath): one status line with the one action, the seven
-// steps as the backbone with what Set live checks under step 7, then Who's setting it up and Reminders. The brief,
+// steps as the backbone with what Set live checks under step 7 (each step opens to what the course entered:
+// SetupAnswers, Cam 2026-12-07), then Who's setting it up and Reminders. The brief,
 // the notes list and the timeline are the page's, not this section's.
 // What it reads and the mockup parts the product has no data for: setup-page.ts (GAPS).
 // Gates are the routes': this hides what a login can't do and shows the server's words when it refuses.
@@ -17,9 +18,10 @@ import { SESSION_ENDED } from '../courses/terms';
 import { LAUNCH_TITLE } from './terms';
 import { launchTone, launchDay } from './launch';
 import { loadSetupV2, loadSetupList, SETUP_API, day, firstName, reminderBlocked, type SetupV2Status, type SetupListRow, type SetupLinkRow } from '../setup-v2';
-import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, reminderMode, reminderStatus, reminderSchedule, sentByWord, type StepLine } from './setup-page';
+import { statusLine, stepLines, ownerLinks, everUsed, workingLink, linkWord, linkSentLine, nextAutomatic, dayTime, reminderMode, reminderStatus, reminderSchedule, sentByWord } from './setup-page';
 import { SetLiveDialog, ResendDialog, RevokeDialog, ChangeEmailDialog, send } from './SetupDialogs';
 import { T, liveSaid } from './setup-terms';
+import { StepsCard } from './SetupAnswers';
 
 // What this page reads of GET /api/admin/course-detail (Courses area, support+). Optional: without it the owner's
 // details, the town, the team's names, the reminder pause and the relationship feed are not shown.
@@ -49,32 +51,6 @@ export function Card({ title, sum, children, foot, n }: { title: string; sum?: R
       {children}
       {foot ? <div className={x.cfoot}>{foot}</div> : null}
     </section>
-  );
-}
-
-function Steps({ lines, live }: { lines: StepLine[]; live: boolean }) {
-  const done = lines.filter(l => l.done).length;
-  const go = lines.find(l => l.key === 'live');
-  return (
-    <Card title="Setup steps"
-      sum={live ? <StatusDot plain status="ok" label="Live" /> : <><span>{done} of {lines.length} done</span>{go && <StatusDot plain status={go.tone} label={go.tone === 'ok' ? 'Nothing blocking' : go.word} />}</>}
-      foot={<p className={x.note}>{T.stepsFoot(live)}</p>}>
-      <ol className={x.steps}>
-        {lines.map(l => (
-          <li key={l.key} className={`${x.step} ${l.current ? x.cur : ''} ${l.done ? x.done : ''}`}>
-            <div className={`${x.r} ${x.srow}`}>
-              <span className={x.k}>
-                <span className={`${x.sn} ${l.done ? x.dn : l.later ? x.lt : l.current ? x.cu : ''}`}>{l.done ? <>{CHECK}<span className="sr-only">Done</span></> : l.n}</span>
-                <span className={x.tt}>{l.label}</span>
-              </span>
-              <span className={x.v}>{l.note}{l.waitingOn && <> · <span className={x.warnc}>waiting on {l.waitingOn}</span></>}</span>
-              <span className={x.e}><StatusDot plain status={l.tone} label={l.word} /></span>
-            </div>
-            {l.subs.map(sb => <Row key={sb.key} k={sb.label} className={x.sub} end={<StatusDot plain status={sb.tone} label={sb.word} />}>{sb.note}</Row>)}
-          </li>
-        ))}
-      </ol>
-    </Card>
   );
 }
 
@@ -301,7 +277,7 @@ export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive
         {liveNote && <p className={x.err} role="alert" style={{ flexBasis: '100%' }}>{liveNote} <button type="button" className={x.lnk} onClick={() => setLiveNote(null)}>Dismiss</button></p>}
       </section>
 
-      <Steps lines={lines} live={setup.live} />
+      <StepsCard courseId={courseId} lines={lines} setup={setup} />
 
       <Card title="Who’s setting it up"
         sum={used ? <StatusDot plain status="ok" label="Signs in with a password" /> : working ? <StatusDot plain status={working.state === 'opened' ? 'ok' : 'warn'} label={`Link works until ${day(working.expiresAt)}`} /> : <StatusDot plain status="bad" label="No working link" />}
@@ -343,7 +319,7 @@ export function SetupSection({ courseId, courseName, inquiryId, onLoaded, onLive
         remindWhy={remindWhy} busy={busy} err={remindErr} onRemind={remind} onPause={togglePause} />
 
       {dialog?.kind === 'setlive' && (
-        <SetLiveDialog name={courseName} slug={detail?.course.slug ?? null} owner={ownerName} status={setup} onClose={() => setDialog(null)}
+        <SetLiveDialog name={courseName} owner={ownerName} status={setup} onClose={() => setDialog(null)}
           onLive={async answer => { setDialog(null); await reload(); const o = liveSaid(courseName, first, answer); if (o.failed) setLiveNote(o.text); else say(o.text); onLive(); }} onRefused={() => { reload(); }} />
       )}
       {dialog?.kind === 'resend' && (

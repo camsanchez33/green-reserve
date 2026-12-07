@@ -2,8 +2,9 @@
 
 // Onboarding v2, admin pages: the boxes that confirm an action before it is sent. Each one sends exactly one
 // request to a route that already exists and shows the server's own words when it is refused:
-//   Set live            PATCH /api/admin/course-detail { courseId, active: true } (the shared goLive() gate), through
-//                       stepUpFetch like the course page's Set live
+//   Set live            a review first (GoLiveReview, Cam 2026-12-07), then PATCH /api/admin/course-detail
+//                       { courseId, active: true } (the shared goLive() gate), through stepUpFetch like the course
+//                       page's Set live
 //   Send a new link     POST /api/admin/course-setup { action: 'resend', courseId, staffId? }
 //   Revoke              POST /api/admin/course-setup { action: 'revoke', courseId, linkId }
 //   Change email        POST /api/admin/course-setup { action: 'change_owner_email', courseId, email, reason? }, through
@@ -15,13 +16,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Modal, ModalActions } from '@/components/ui/Modal';
-import { StatusDot } from '@/components/ui/StatusDot';
 import { INPUT } from '@/components/ui/field';
 import { stepUpFetch } from '@/lib/step-up-client';
 import { SETUP_API, firstName, day, type SetupV2Status, type CreateForm } from '../setup-v2';
 import { courseHref, setLiveChecks } from './setup-page';
 import { D } from './setup-terms';
 import x from './setup.module.css';
+import { GoLiveReview } from './GoLiveReview';
 
 type Sent = { ok: boolean; status: number; body: Record<string, unknown> };
 /** One JSON request; never throws. A refusal keeps the server's `error` words. */
@@ -36,38 +37,17 @@ export async function send(url: string, method: 'POST' | 'PATCH', body: Record<s
   }
 }
 
-export function SetLiveDialog({ name, slug, owner, status, onClose, onLive, onRefused }: {
-  name: string; slug: string | null; owner: string | null; status: SetupV2Status;
+/** Set live (Cam 2026-12-07): a review first (GoLiveReview: the email as it would go, what goes live), then the one
+ *  request below from its last button. */
+export function SetLiveDialog({ name, owner, status, onClose, onLive, onRefused }: {
+  name: string; owner: string | null; status: SetupV2Status;
   onClose: () => void; onLive: (answer: Record<string, unknown>) => void; onRefused: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const { checks, canWait } = setLiveChecks(status);
-  const ready = checks.every(c => c.ready);
-  const who = firstName(owner) || 'The owner';
-  const confirm = async () => {
-    setBusy(true); setErr(null);
-    const r = await send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true }, true);
-    setBusy(false);
-    if (r.ok) { onLive(r.body); return; }
-    // The server's own words ("Before this course can go live: …"), then the page re-reads what changed.
-    setErr(String(r.body.error));
-    onRefused();
-  };
   return (
-    <Modal title={`Set ${name} live?`} onClose={() => !busy && onClose()} dismissable={!busy} size="lg">
-      <p className={x.dp}>{D.liveBook(slug)}</p>
-      <div className={x.chk}>
-        {checks.map(c => (
-          <div key={c.key} className={x.crow}><span>{c.label}</span><StatusDot plain status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} /></div>
-        ))}
-      </div>
-      {canWait.length > 0 && <p className={`${x.dp} ${x.small}`}>Can wait: {canWait.join(' · ')}.</p>}
-      {ready && !err && <p className={x.dp}>{D.liveThen(who)}</p>}
-      {!ready && !err && <p className={x.err}>{D.liveBlocked}</p>}
-      {err && <p className={x.err} role="alert">{err}</p>}
-      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel="Set live" working={busy} disabled={!ready} />
-    </Modal>
+    <GoLiveReview courseId={status.courseId} name={name} who={firstName(owner) || 'The owner'} checks={checks} canWait={canWait}
+      send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true, reviewed }, true)}
+      onClose={onClose} onLive={onLive} onRefused={onRefused} />
   );
 }
 

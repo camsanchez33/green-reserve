@@ -53,8 +53,6 @@ export const T = {
 export const D = {
   networkError: 'Network error. Nothing was changed.',
   failed: (status: number) => `Something went wrong (${status}).`,
-  liveBook: (slug: string | null) => (slug ? `Golfers can book at greenreserve.app/courses/${slug} as soon as you confirm.` : 'Golfers can book as soon as you confirm.'),
-  liveThen: (who: string) => `${who} gets the email that says they’re live, and the course moves to Golf courses.`,
   liveBlocked: 'It can’t go live until every check above is ready.',
   resendTo: (email: string | null) => (email ? `It goes to ${email} and works for ${LINK_DAYS} days.` : `It goes to the email on their login and works for ${LINK_DAYS} days.`),
   resendOld: (since: string | null) => (since ? `The link sent ${since} stops working as soon as the new one is sent.` : 'The old link already doesn’t work.'),
