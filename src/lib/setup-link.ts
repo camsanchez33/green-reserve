@@ -300,11 +300,25 @@ export async function sendSetupLinkCode(req: Request, token: unknown, now = new 
   if (!c.ok) return c;
   const { link } = c;
   const ip = clientIp(req).slice(0, 64);
-  if (!(await rateLimit(`setup-code:send:ip:${ip}`, SETUP_CODES_PER_IP_HOUR, 3600)) || !(await rateLimit(`setup-code:send:link:${link.id}`, SETUP_CODES_PER_LINK_HOUR, 3600))
-    // The link's whole life (it lasts 7 days): fails closed like the two above.
-    || !(await rateLimit(`setup-code:send:life:${link.id}`, SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S))) {
+  const tooMany = async (): Promise<LinkFailure> => {
     await securityEvent(req, { kind: 'rate_limited', ...eventFor(link), detail: 'setup link code, send' });
     return { ok: false, status: 429, error: SETUP_CODE_TOO_MANY };
+  };
+  if (!(await rateLimit(`setup-code:send:ip:${ip}`, SETUP_CODES_PER_IP_HOUR, 3600)) || !(await rateLimit(`setup-code:send:link:${link.id}`, SETUP_CODES_PER_LINK_HOUR, 3600))) return tooMany();
+  // The link's whole life (it lasts 7 days): fails closed like the two above. Waiting doesn't help here, so once the
+  // link really is over it (read back from the counter: a broken counter refuses the send but revokes nothing) the
+  // link is revoked and the answer is the link's one answer, "ask GreenReserve to send you a new one".
+  const lifeKey = `setup-code:send:life:${link.id}`;
+  if (!(await rateLimit(lifeKey, SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S))) {
+    let over = false;
+    try {
+      const rows = await prisma.$queryRaw<{ count: number }[]>`SELECT "count" FROM "RateLimit" WHERE "key" = ${lifeKey}`;
+      over = Number(rows[0]?.count ?? 0) > SETUP_CODES_PER_LINK_LIFE;
+    } catch { /* the counter is unreachable: refuse this send, revoke nothing */ }
+    if (!over) return tooMany();
+    const revoked = await prisma.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null }, data: { revokedAt: now, codeHash: null, codeExpiresAt: null, codeProofHash: null } });
+    if (revoked.count) await securityEvent(req, { kind: 'locked_out', ...eventFor(link), detail: `setup link revoked after ${SETUP_CODES_PER_LINK_LIFE} codes sent` });
+    return refuse(req, 'code send', link, 'over its lifetime of codes, revoked');
   }
   const code = newSetupCode();
   const codeHash = hashSetupCode(link.id, code);

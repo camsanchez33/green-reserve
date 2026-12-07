@@ -58,7 +58,8 @@ import { changeOwnerEmail } from '../src/lib/owner-email-change';
 import { signAdminToken } from '../src/lib/admin-session';
 import { issueSetupLink, NewSetupCourseError, OLD_LINK_ADMIN_MESSAGE, OLD_LINK_OWNER_MESSAGE } from '../src/lib/operator-setup';
 import { SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_WRONG_PER_LINK_LIFE } from '../src/lib/setup-link-code';
-import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
+import { readFileSync } from 'fs';
+import { GET as resetGET, POST as resetPOST } from '../src/app/api/auth/reset-password/route';
 import { POST as inquiriesPOST } from '../src/app/api/admin/inquiries/route';
 import { POST as previewPOST } from '../src/app/api/preview/send/route';
 import { POST as openPOST } from '../src/app/api/setup/open/route';
@@ -369,10 +370,23 @@ async function verified(token: string) {
   sent.length = 0;
   const life20 = await send(life.token);
   const life21 = await send(life.token);
-  ok(`a link sends ${SETUP_CODES_PER_LINK_LIFE} codes in its life, then 429 though the hour's cap has room`, life20.status === 200 && life21.status === 429 && life21.j.error === SETUP_CODE_TOO_MANY && sent.length === 1, [life20.status, life21.status]);
+  const lifeLast = lastCode();
+  ok(`a link sends ${SETUP_CODES_PER_LINK_LIFE} codes in its life; the next ask revokes it and gets "ask GreenReserve for a new one", though the hour's cap has room`, life20.status === 200 && life21.status === 400 && life21.text === GENERIC && sent.length === 1 && !!(await linkOf(life.token)).revokedAt && (await linkOf(life.token)).codeHash === null, [life20.status, life21.text]);
+  ok('…securityEvent locked_out, once', (await events('locked_out', life.op.id)).length === 1 && (await events('locked_out', life.op.id))[0].detail === `setup link revoked after ${SETUP_CODES_PER_LINK_LIFE} codes sent`);
+  const lifeAfter = [await open(life.token), await send(life.token), await verify(life.token, lifeLast), await use(life.token, PW)];
+  ok('…after that every door gets the link’s one answer, the last code included', lifeAfter.every(q => q.status === 400 && q.text === GENERIC) && (await events('locked_out', life.op.id)).length === 1, lifeAfter.map(q => q.text));
+  // A broken counter refuses the send (fails closed) but never revokes a link.
+  const lifeDown = await fresh();
+  await send(lifeDown.token);
+  const realRaw = prisma.$queryRaw.bind(prisma);
+  const hush = console.error; console.error = () => {};
+  (prisma as unknown as { $queryRaw: unknown }).$queryRaw = async () => { throw new Error('RateLimit is down'); };
+  const downSend = await send(lifeDown.token);
+  (prisma as unknown as { $queryRaw: unknown }).$queryRaw = realRaw;
+  console.error = hush;
+  ok('…a broken counter refuses the send with "try again" and revokes nothing', downSend.status === 429 && downSend.j.error === SETUP_CODE_TOO_MANY && !(await linkOf(lifeDown.token)).revokedAt && (await open(lifeDown.token)).status === 200, downSend);
   const lifeKey = await prisma.rateLimit.findUniqueOrThrow({ where: { key: `setup-code:send:life:${life.link.id}` } });
   ok('…counted on a 7-day key under the fail-closed prefix', lifeKey.key.startsWith('setup-code:') && lifeKey.count === SETUP_CODES_PER_LINK_LIFE + 1);
-  ok('…the code it last sent still works', (await verify(life.token, lastCode())).status === 200);
   // 20 wrong codes in total, across four codes of five tries each.
   const wl = await fresh();
   const wlAnswers: Answer[] = [];
@@ -393,6 +407,37 @@ async function verified(token: string) {
   ok('…a new link from GreenReserve starts clean and works', (await use(wlNew, PW, { cookie: await verified(wlNew) })).status === 200);
   ok('…right codes never count toward it', (await prisma.rateLimit.count({ where: { key: `setup-code:wrong:life:${b.link.id}`, count: { gt: SETUP_CODE_MAX_TRIES - 1 } } })) === 0);
 
+  // Parallel guesses across the line: 16 wrong so far, twelve more at once on one code (at most five are compared).
+  const pg = await fresh();
+  await send(pg.token);
+  const pgCode = lastCode();
+  await verify(pg.token, other(pgCode));
+  await prisma.rateLimit.update({ where: { key: `setup-code:wrong:life:${pg.link.id}` }, data: { count: SETUP_CODE_WRONG_PER_LINK_LIFE - SETUP_CODE_MAX_TRIES + 1 } });
+  const pgGuesses = Array.from({ length: 12 }, (_, i) => String((Number(pgCode) + 2 + i) % 1_000_000).padStart(6, '0'));
+  const pgBurst = await Promise.all(pgGuesses.map(g => verify(pg.token, g)));
+  const pgRow = await linkOf(pg.token);
+  ok('wrong guesses at once that cross the 20: every one refused, the link revoked, locked_out written exactly once', pgBurst.every(q => q.status === 400 && (q.text === WRONG || q.text === GENERIC) && !q.setCookie) && !!pgRow.revokedAt && !pgRow.codeVerifiedAt && (await events('locked_out', pg.op.id)).length === 1, { texts: pgBurst.map(q => q.text), attempts: pgRow.codeAttempts });
+  ok('…and the right code afterwards is the link’s one answer', (await verify(pg.token, pgCode)).text === GENERIC);
+  // The right code racing the wrong one that revokes: whichever lands first, no password can be set afterwards.
+  let raceWins = 0;
+  for (let i = 0; i < 8; i++) {
+    const rc = await fresh();
+    await send(rc.token);
+    const rcCode = lastCode();
+    await verify(rc.token, other(rcCode));
+    await prisma.rateLimit.update({ where: { key: `setup-code:wrong:life:${rc.link.id}` }, data: { count: SETUP_CODE_WRONG_PER_LINK_LIFE - 1 } });
+    const [right, wrongOne] = await Promise.all([verify(rc.token, rcCode), verify(rc.token, other(rcCode))]);
+    const cookie = proofCookie(right);
+    if (cookie) raceWins++;
+    const after = await use(rc.token, PW, { cookie: cookie || undefined });
+    const row = await linkOf(rc.token);
+    const opRow = await prisma.courseOperator.findUniqueOrThrow({ where: { id: rc.op.id } });
+    if (!(!!row.revokedAt && !row.usedAt && after.status === 400 && after.text === GENERIC && opRow.password === 'x' && wrongOne.status === 400 && (await events('locked_out', rc.op.id)).length === 1)) {
+      ok(`the right code racing the revoking wrong one (round ${i}): the link ends revoked and sets no password`, false, { right: right.text, wrongOne: wrongOne.text, after: after.text, revokedAt: row.revokedAt });
+    }
+  }
+  ok('the right code racing the revoking wrong one, 8 rounds: the link always ends revoked and no password is set, even holding a proof', true, { raceWins });
+
   // ---------- 14. The older set-your-password link ----------
   const v2 = await fresh();
   let threw: unknown = null;
@@ -407,10 +452,16 @@ async function verified(token: string) {
   const v2After = await prisma.courseOperator.findUniqueOrThrow({ where: { id: v2.op.id } });
   ok('an older link already sent to a new-setup owner is refused with what to do, flag or no flag; no password, no session', oldTries.every(q => q.status === 400 && q.j.error === OLD_LINK_OWNER_MESSAGE && !q.setCookie.includes('gr_operator=')) && v2After.password === 'x' && v2After.sessionVersion === v2.op.sessionVersion, oldTries.map(q => q.j));
   ok('…recorded as a refused link', (await events('signin_failed', v2.op.id)).some(ev => ev.detail === 'owner set-your-password link refused, the course is on the new setup'));
+  const oldGet = await answer(await resetGET(new NextRequest(`http://localhost/api/auth/reset-password?token=${oldLink}`, { headers: { 'x-real-ip': freshIp(), 'user-agent': 'test-browser' } })));
+  ok('…opening it (GET) is refused the same way, so the password form never shows; no address in the answer', oldGet.status === 400 && oldGet.j.error === OLD_LINK_OWNER_MESSAGE && oldGet.j.useSetupLink === true && oldGet.j.valid === undefined && !oldGet.text.includes(v2.op.email), oldGet.j);
+  const resetPage = readFileSync('src/app/dashboard/reset-password/page.tsx', 'utf8');
+  ok('…and the page shows that message in place of the form and of Request New Link', resetPage.includes('if (d.useSetupLink === true && typeof d.error === \'string\') setRefused(d.error);') && resetPage.includes('{!checking && !validToken && refused && (') && resetPage.includes('{!checking && !validToken && !refused && ('));
   ok('…their setup link still works, through the code', (await use(v2.token, PW, { cookie: await verified(v2.token) })).status === 200);
   // A forgot-password link (1 hour) for the same owner is an ordinary reset.
   const forgot = 'b'.repeat(64);
   await prisma.courseOperator.update({ where: { id: v2.op.id }, data: { resetToken: hashToken(forgot), resetTokenExpiry: new Date(Date.now() + 50 * 60_000) } });
+  const forgotGet = await answer(await resetGET(new NextRequest(`http://localhost/api/auth/reset-password?token=${forgot}`)));
+  ok('a forgot-password link for that owner still opens (GET valid)', forgotGet.status === 200 && forgotGet.j.valid === true);
   const forgotUse = await resetPost({ token: forgot, password: PW + 'y' });
   await Promise.all(afterTasks);
   ok('a forgot-password link for that owner still resets the password', forgotUse.status === 200 && await bcrypt.compare(PW + 'y', (await prisma.courseOperator.findUniqueOrThrow({ where: { id: v2.op.id } })).password), forgotUse.j);
@@ -419,6 +470,8 @@ async function verified(token: string) {
   const eraOp = await prisma.courseOperator.create({ data: { name: 'Old Era', email: MAIL('oldera'), password: 'x' } });
   const eraCourse = await prisma.course.create({ data: { name: `${TAG} Old Era`, slug: `${TAG}-oldera`, operatorId: eraOp.id } });
   const eraUrl = await issueSetupLink(eraOp.id);
+  const eraGet = await answer(await resetGET(new NextRequest(`http://localhost/api/auth/reset-password?token=${new URL(eraUrl, 'http://localhost').searchParams.get('token')}`)));
+  ok('an old-era course’s link still opens (GET valid)', eraGet.status === 200 && eraGet.j.valid === true, eraGet.j);
   const eraUse = await resetPost({ token: new URL(eraUrl, 'http://localhost').searchParams.get('token'), password: PW, setup: true });
   ok('an old-era course (no CourseSetup): the older link is minted and sets the password as before', eraUse.status === 200 && await bcrypt.compare(PW, (await prisma.courseOperator.findUniqueOrThrow({ where: { id: eraOp.id } })).password), eraUse.j);
   setupV2Switch.isOn = () => false;

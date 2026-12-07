@@ -25,6 +25,12 @@ async function staffFromToken(token: string) {
   return staff?.active && !staff.removedAt ? staff : null;
 }
 
+/** SETUP-LINK-CODE: is this an older set-your-password link (7 days; a forgot-password link lasts 1 hour) of an owner
+ *  whose course is on the new setup? The one rule GET and POST both refuse by. */
+async function olderLinkRefused(operator: { id: string; resetTokenExpiry: Date | null }): Promise<boolean> {
+  return !!operator.resetTokenExpiry && operator.resetTokenExpiry.getTime() - Date.now() > 60 * 60 * 1000 && await ownsNewSetupCourse(operator.id);
+}
+
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get('token') || '';
   if (!token) return NextResponse.json({ error: 'Missing token' }, { status: 400 });
@@ -38,6 +44,11 @@ export async function GET(req: NextRequest) {
   const operator = await prisma.courseOperator.findUnique({ where: { resetToken: hashToken(token) } });
   if (!operator || !operator.resetTokenExpiry || operator.resetTokenExpiry < new Date()) {
     return NextResponse.json({ error: 'This reset link is invalid or has expired.' }, { status: 400 });
+  }
+  // SETUP-LINK-CODE: the POST's refusal, here too, so a refused older link never shows the password form.
+  if (await olderLinkRefused(operator)) {
+    await linkRefusalEvent(req, { surface: 'course', email: operator.email, accountId: operator.id, detail: 'owner set-your-password link refused when opened, the course is on the new setup' });
+    return NextResponse.json({ error: OLD_LINK_OWNER_MESSAGE, useSetupLink: true }, { status: 400 });
   }
 
   return NextResponse.json({ valid: true, email: operator.email });
@@ -102,9 +113,9 @@ export async function POST(req: NextRequest) {
   // password link lasts 1 hour) is not honoured for an owner of a new-setup course: that course's setup link asks
   // for an emailed code first, and this one would skip it. Decided by the token's own lifetime, never by the
   // `setup` flag the caller sends. Old-era courses and forgot-password links are untouched.
-  if (operator.resetTokenExpiry.getTime() - Date.now() > 60 * 60 * 1000 && await ownsNewSetupCourse(operator.id)) {
+  if (await olderLinkRefused(operator)) {
     await linkRefusalEvent(req, { surface: 'course', email: operator.email, accountId: operator.id, detail: 'owner set-your-password link refused, the course is on the new setup' });
-    return NextResponse.json({ error: OLD_LINK_OWNER_MESSAGE }, { status: 400 });
+    return NextResponse.json({ error: OLD_LINK_OWNER_MESSAGE, useSetupLink: true }, { status: 400 });
   }
 
   // Cam 2026-10-27 — the "set your password" link (lib/operator-setup) lands here
