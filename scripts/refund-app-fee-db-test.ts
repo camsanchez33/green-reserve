@@ -20,7 +20,7 @@ import path from 'path';
 import Stripe from 'stripe';
 import { prisma } from '../src/lib/prisma';
 import { stripe, refundOnConnectedAccount } from '../src/lib/stripe';
-import { performCheckIn } from '../src/lib/checkin-booking';
+import { performCheckIn, collectPayment } from '../src/lib/checkin-booking';
 import { performCancellation } from '../src/lib/cancel-booking';
 import { settleAtCounter } from '../src/lib/counter-pay';
 import { refundBooking } from '../src/lib/refund-booking';
@@ -89,6 +89,14 @@ const chargedAgo = (ms: number) => new Date(AFTER - ms);
 // …and their rounds are paid after it too (the cutoff is on Booking.paidAt); NOW is the cron's clock.
 const NOW = new Date(AFTER), LATER = new Date(AFTER + 11 * 60_000);
 const paidAgo = (ms: number) => new Date(AFTER - ms);
+/** Move a payment just made (paidAt, and its round payments on the ledger) onto the test's clock. */
+const paidOnTestClock = async (bookingId: string, at: Date = NOW, onlyMoves?: (id: string) => boolean) => {
+  await prisma.booking.update({ where: { id: bookingId }, data: { paidAt: at } });
+  const moves = await prisma.moneyMove.findMany({ where: { bookingId, what: 'round', direction: 'in' }, select: { id: true } });
+  const ids = moves.map(m => m.id).filter(id => !onlyMoves || onlyMoves(id));
+  if (ids.length) await prisma.moneyMove.updateMany({ where: { id: { in: ids } }, data: { at } });
+  return ids;
+};
 
 async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
@@ -224,7 +232,7 @@ async function cleanup() {
     s.refunds.create = async (p: { payment_intent: string }, o: unknown) => { if (p.payment_intent === b.cancellationFeeChargeId) { calls.push({ params: { ...p } }); throw refuse(NO_FEE(p.payment_intent)); } return realCreate(p, o); };
     const r = await performCheckIn(b.id, STAFF);
     s.refunds.create = realCreate;
-    await prisma.booking.update({ where: { id: b.id }, data: { paidAt: NOW } }); // paid after the cutoff, on the test's clock
+    await paidOnTestClock(b.id); // paid after the cutoff, on the test's clock
     const after = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
     const failedRows = await events(b.id, 'refund_failed');
     ok('a hold refund that fails at check-in: the round stands (paid, checked in) and the golfer is told it is owed', 'success' in r && r.feeRefundFailed === true && r.feeRefunded === false && after.status === 'completed' && after.paymentStatus === 'paid', r);
@@ -308,7 +316,7 @@ async function cleanup() {
     s.refunds.create = async () => { throw new Error('Request timed out'); };
     const r = await settleAtCounter(c.id, b.id, { actor: STAFF, actorName: 'Front desk' });
     s.refunds.create = realCreate;
-    await prisma.booking.update({ where: { id: b.id }, data: { paidAt: NOW } }); // paid after the cutoff, on the test's clock
+    await paidOnTestClock(b.id); // paid after the cutoff, on the test's clock
     const rows = await events(b.id, 'refund_failed');
     ok('paid at the counter with the hold refund failing: recorded, staff told it will be tried again (GreenReserve never refunds for a course)', r.ok && !!r.note && /tried again automatically/.test(r.note) && !/GreenReserve will follow up/.test(r.note) && rows.length === 1 && rows[0].stripeId === b.cancellationFeeChargeId, { r, rows });
     const run = await retryOwedHoldRefunds(LATER);
@@ -355,6 +363,16 @@ async function cleanup() {
     ok('owed-holds-report lists the holds on rounds paid before the cutoff (or undated) that look owed, oldest first, and none paid since', ids.includes(old.id) && ids.includes(older.id) && ids.includes(undated.id) && ids.indexOf(older.id) < ids.indexOf(old.id) && !ids.includes(atCut.id) && !ids.includes(across.id), report);
     const row = report.find(r => r.bookingId === old.id);
     ok('…with the course, the golfer as first name + last initial, the amount and the charge date', row?.course === 'App Fee GC' && row.golfer === 'Olga O.' && row.amount === '10.00' && row.chargedAt === new Date(T - 2 * H).toISOString() && firstAndInitial('Cher') === 'Cher' && firstAndInitial('  ') === '', row);
+    // TEST-2 and the base filter both hold: a test course and a course with no Stripe account are left out.
+    const other = async (slug: string, extra: Record<string, unknown>) => {
+      const oc = await prisma.course.create({ data: { name: `Other ${slug}`, slug: `${TAG}-${slug}`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '0', holes: 18, timezone: 'UTC', phone: '', stripeAccountActive: true, ...extra } });
+      const ot = await prisma.teeTime.create({ data: { courseId: oc.id, date: today, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 40, playersBooked: 2, status: 'available' } });
+      return prisma.booking.create({ data: { teeTimeId: ot.id, courseId: oc.id, golferName: 'Tess Test', golferEmail: `${TAG}+${slug}@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
+        status: 'completed', paymentStatus: 'paid', paidAt: new Date(T - 1), checkedInAt: new Date(T - 1), cancellationFeeTotal: 1000, cancellationFeeChargeId: charge(`pi_${TAG}_hold_${slug}`, 1000), cancellationFeeChargedAt: new Date(T - 2 * H) } });
+    };
+    const onTest = await other('testc', { isTest: true, stripeAccountId: 'acct_t' }), noStripe = await other('nostripe', { stripeAccountId: '' });
+    const listed = (await owedHoldsBeforeCutoff(NOW)).map(r => r.bookingId);
+    ok('…a test course and a course with no Stripe account are left out of the report', !listed.includes(onTest.id) && !listed.includes(noStripe.id) && listed.includes(old.id), listed);
     // A hold given back by hand in Stripe is not listed.
     await recordMove({ courseId: c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_olddash`, bookingId: older.id, actor: 'stripe', note: 'Refund recorded from Stripe' });
     ok('…a hold the webhook shows as refunded by hand is not listed', !(await owedHoldsBeforeCutoff(NOW)).some(r => r.bookingId === older.id));
@@ -389,6 +407,58 @@ async function cleanup() {
     const order = await owedHoldRefunds(NOW);
     ok('…and a newer hold that keeps failing never goes ahead of an older owed one', order.indexOf(waiting.id) < order.indexOf(stuck.id) && down.failed === 1 && down.deferred === 1, { order, down });
     await retryOwedHoldRefunds(NOW);
+  }
+
+  // ── 3f. Paid before the cutoff, refunded in full, paid again after it: still a pre-cutoff hold ──
+  {
+    const T = HOLD_RETRY_FROM.getTime(), H = 3600_000;
+    const realCreate = s.refunds.create as (...a: unknown[]) => Promise<unknown>;
+    const failHoldOf = (hold: string) => { s.refunds.create = async (p: { payment_intent: string }, o: unknown) => { if (p.payment_intent === hold) { calls.push({ params: { ...p } }); throw refuse(NO_FEE(hold)); } return realCreate(p, o); }; };
+    /** A held booking whose round was paid by the pay link before the cutoff (hold give-back failed), then refunded in full. */
+    const paidThenRefunded = async () => {
+      const b = await held({ cancellationFeeChargedAt: new Date(T - 5 * H) });
+      failHoldOf(b.cancellationFeeChargeId);
+      const r1 = await collectPayment(b.id, STAFF);
+      s.refunds.create = realCreate;
+      const first = await paidOnTestClock(b.id, new Date(T - H));
+      const r2 = await refundBooking(b.id, { reason: 'Course closed', actor: 'operator', actorName: 'Pro' });
+      const after = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+      ok('(setup) paid by the pay link before the cutoff with the hold give-back failing, then refunded in full: open again', 'success' in r1 && r1.feeRefundFailed === true && first.length === 1 && r2.ok && after.status === 'confirmed' && after.paymentStatus === 'refunded', { r1, r2, after: [after.status, after.paymentStatus] });
+      return { b, first };
+    };
+
+    // Paid again by card at check-in, after the cutoff: paidAt is rewritten, the first payment is not.
+    const { b, first } = await paidThenRefunded();
+    const r3 = await performCheckIn(b.id, STAFF);
+    await paidOnTestClock(b.id, NOW, id => !first.includes(id));
+    const sent = calls.length;
+    const owed = await owedHoldRefunds(LATER);
+    const retry = await retryHoldRefund(b.id);
+    const run = await retryOwedHoldRefunds(LATER);
+    ok('a round first paid before the cutoff, refunded, then paid again after it: the cron never gives its hold back (the course may have settled it)', 'success' in r3 && !owed.includes(b.id) && retry === 'not_owed' && calls.slice(sent).every(x => x.params.payment_intent !== b.cancellationFeeChargeId) && charges.get(b.cancellationFeeChargeId)!.refunded === 0 && (await ledgerOut(b.id, 'hold')).length === 0, { r3, owed: owed.includes(b.id), retry, run });
+    ok('…and owed-holds-report lists it for Cam instead', (await owedHoldsBeforeCutoff(LATER)).some(r => r.bookingId === b.id));
+
+    // Paid again at the counter: the counter does not give it back either.
+    const again = await paidThenRefunded();
+    const sent2 = calls.length;
+    const cash = await settleAtCounter(c.id, again.b.id, { actor: STAFF, actorName: 'Front desk' });
+    ok('a refunded round paid again at the counter gives no hold back (only a pending hold, or one taken during the settle, comes back there)', cash.ok && calls.slice(sent2).every(x => x.params.payment_intent !== again.b.cancellationFeeChargeId) && charges.get(again.b.cancellationFeeChargeId)!.refunded === 0 && (await ledgerOut(again.b.id, 'hold')).length === 0, { cash, calls: calls.slice(sent2) });
+
+    // AUDIT-1: the cron takes the hold between the counter's read and its settle — that one still comes back, once.
+    const race = await prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: 'Rae Race', golferEmail: `${TAG}+race@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
+      status: 'confirmed', paymentStatus: 'card_on_file', stripeCustomerId: 'cus_x', stripePaymentMethodId: 'pm_x', cancellationFeeTotal: 1000, cancellationFeeApplies: true, cancellationHoursAtBooking: 24, lateFeeTimingAtBooking: 'hold_at_cutoff' } });
+    const raceHold = charge(`pi_${TAG}_hold_race`, 1000);
+    const delegate = prisma.booking as unknown as { findUnique: (...a: unknown[]) => Promise<unknown> };
+    const realFind = delegate.findUnique;
+    let armed = true, fired = false;
+    delegate.findUnique = async (...a: unknown[]) => {
+      if (armed) { armed = false; fired = true; await prisma.booking.update({ where: { id: race.id }, data: { paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: raceHold, cancellationFeeChargedAt: new Date() } }); }
+      return realFind.apply(prisma.booking, a);
+    };
+    const settled = await settleAtCounter(c.id, race.id, { actor: STAFF, actorName: 'Front desk' });
+    delegate.findUnique = realFind;
+    const raceOut = await ledgerOut(race.id, 'hold');
+    ok('AUDIT-1: a hold the cron took during the counter’s settle is still given back, once', fired && settled.ok && charges.get(raceHold)!.refunded === 1000 && made.filter(r => r.pi === raceHold).length === 1 && raceOut.length === 1, { fired, settled, raceOut });
   }
 
   // ── 3c. The cron runs it ──────────────────────────────────────────────────────

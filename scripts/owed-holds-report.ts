@@ -1,8 +1,9 @@
 // HOLD-RETRY-CUTOFF (Cam 2026-12-07, "New holds only + list old"): the hourly cron gives back only holds
 // whose round was paid at or after HOLD_RETRY_FROM. Before that every hold give-back failed and staff and
 // golfers were told GreenReserve would follow up, so a course may already have settled some by hand. This
-// lists the holds whose round was paid before the cutoff (or has no paid date) and that LOOK owed (the
-// cron's own test otherwise, without the 60-day window) for Cam to decide.
+// lists the holds whose round was FIRST paid before the cutoff (paidAt before it, no paid date, or a round
+// payment on the ledger before it) and that LOOK owed (the cron's own test otherwise, without the 60-day
+// window) for Cam to decide. Exactly the holds the cron leaves alone.
 //
 // READ ONLY: database reads only — no writes, no Stripe call. Real courses only (TEST-2).
 // It cannot see a hold a course settled by hand (cash off, a refund made outside Stripe's webhook), and a
@@ -12,8 +13,8 @@
 // Run against the database in DATABASE_URL: npx tsx scripts/owed-holds-report.ts
 // Do not point it at production without Cam.
 import { prisma } from '../src/lib/prisma';
-import { HOLD_RETRY_FROM, owedHoldWhere, notYetBack } from '../src/lib/hold-back';
-import { ON_REAL_COURSE } from '../src/lib/real-courses';
+import { HOLD_RETRY_FROM, owedHoldWhere, notYetBack, firstPaidBeforeCutoff } from '../src/lib/hold-back';
+import { REAL_COURSE } from '../src/lib/real-courses';
 
 const csv = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
@@ -25,13 +26,17 @@ export function firstAndInitial(name: string): string {
 }
 
 export async function owedHoldsBeforeCutoff(now: Date = new Date()) {
+  const where = owedHoldWhere(now, 'any');
   const rows = await prisma.booking.findMany({
-    where: { ...owedHoldWhere(now, 'before_cutoff'), ...ON_REAL_COURSE },
-    select: { id: true, golferName: true, cancellationFeeTotal: true, cancellationFeeChargedAt: true, course: { select: { name: true } } },
+    // TEST-2: real courses only, merged into the base course filter (a course with Stripe), not replacing it.
+    where: { ...where, course: { ...where.course, ...REAL_COURSE } },
+    select: { id: true, golferName: true, paidAt: true, cancellationFeeTotal: true, cancellationFeeChargedAt: true, course: { select: { name: true } } },
     orderBy: [{ cancellationFeeChargedAt: 'asc' }, { id: 'asc' }],
   });
-  const owed = new Set(await notYetBack(rows.map(r => r.id)));
-  return rows.filter(r => owed.has(r.id)).map(r => ({
+  const firstBefore = await firstPaidBeforeCutoff(rows.map(r => r.id));
+  const old = rows.filter(r => !r.paidAt || r.paidAt < HOLD_RETRY_FROM || firstBefore.has(r.id));
+  const owed = new Set(await notYetBack(old.map(r => r.id)));
+  return old.filter(r => owed.has(r.id)).map(r => ({
     bookingId: r.id, course: r.course.name, golfer: firstAndInitial(r.golferName),
     amount: (r.cancellationFeeTotal / 100).toFixed(2), chargedAt: r.cancellationFeeChargedAt!.toISOString(),
   }));

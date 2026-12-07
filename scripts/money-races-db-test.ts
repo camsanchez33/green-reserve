@@ -59,7 +59,9 @@ async function cleanup() {
   const k1 = await holdChargeKey(open.id, 'pm_test_race');
   ok('the hold key changes once a hold was given back (a refunded hold is never replayed)', k0 === `cancelfee-${open.id}-pm_test_race` && k1 === `cancelfee-${open.id}-pm_test_race-r1`, { k0, k1 });
   ok('…and the crons and a late cancel use that same key (still one charge between them)', readFileSync('src/lib/cutoff-hold.ts', 'utf8').includes('idempotencyKey: await holdChargeKey(booking.id, booking.stripePaymentMethodId)') && readFileSync('src/lib/cancel-booking.ts', 'utf8').includes('await holdChargeKey(booking.id, booking.stripePaymentMethodId as string)'));
-  ok('cash at the counter decides the hold refund from the booking after it settled (a hold taken meanwhile comes back)', readFileSync('src/lib/counter-pay.ts', 'utf8').includes('const settledHold = await prisma.booking.findUniqueOrThrow') && readFileSync('src/lib/counter-pay.ts', 'utf8').includes('(hadHoldFee || !!settledHold.cancellationFeeChargeId)'));
+  // HOLD-RETRY-CUTOFF review: only a hold taken DURING the settle (none at the read) and not already back —
+  // never an old hold on a refunded round paid again. Behaviour pinned in scripts/refund-app-fee-db-test.ts (3f).
+  ok('cash at the counter decides the hold refund from the booking after it settled (a hold taken meanwhile comes back)', readFileSync('src/lib/counter-pay.ts', 'utf8').includes('const settledHold = await prisma.booking.findUniqueOrThrow') && readFileSync('src/lib/counter-pay.ts', 'utf8').includes('const raced = !hadHoldFee && !booking.cancellationFeeChargeId && !!settledHold.cancellationFeeChargeId && !(await alreadyBack([bookingId])).has(bookingId);') && readFileSync('src/lib/counter-pay.ts', 'utf8').includes('(hadHoldFee || raced)'));
 
   // A hold charged while the booking was cancelled from another screen is refunded — as a hold refund
   // (hold_refunded), never a 'refund', which every reader takes as money back on the round.

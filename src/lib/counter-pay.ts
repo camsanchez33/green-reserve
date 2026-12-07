@@ -13,7 +13,7 @@ import { ensureShopTax, recordRoundShopTax } from './round-shop-tax';
 import { recordBookingEvent, recordBookingEventSafe, teeTimeInstant, type EventActor } from './booking-events';
 import { refundSeparateAccessFee, liveSeparateFee } from './access-fee';
 import { refundOnConnectedAccount } from './stripe';
-import { holdBackKey, holdBackMetadata, noteHoldRefundFailed } from './hold-back';
+import { holdBackKey, holdBackMetadata, noteHoldRefundFailed, alreadyBack } from './hold-back';
 import { splitOffLateArrivals, holdRefundCents, hasShareToRefund } from './split-booking-db';
 import { claimTeeTime, TeeTimeClaimError, LATE_ADD_MESSAGE } from './claim-tee-time';
 import { todayIn } from './course-time';
@@ -157,8 +157,12 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
   // AUDIT-1: the cron may have taken the hold between the read above and the settle (ensureShopTax
   // is a Stripe call). Now the booking is completed no cron can record one, so read where it stands.
   const settledHold = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true } });
-  if (settledHold.cancellationFeeChargeId) { booking.cancellationFeeChargeId = settledHold.cancellationFeeChargeId; booking.cancellationFeeTotal = settledHold.cancellationFeeTotal; }
-  if ((hadHoldFee || !!settledHold.cancellationFeeChargeId) && booking.cancellationFeeChargeId && booking.course.stripeAccountId) {
+  // Only that race counts: no hold at the read, one now, and not already given back. A hold that was on the
+  // booking at the read but not as a pending hold (a round refunded in full and paid again here) is not given
+  // back at the counter: its give-back was due at the first payment (HOLD-RETRY-CUTOFF).
+  const raced = !hadHoldFee && !booking.cancellationFeeChargeId && !!settledHold.cancellationFeeChargeId && !(await alreadyBack([bookingId])).has(bookingId);
+  if (raced) { booking.cancellationFeeChargeId = settledHold.cancellationFeeChargeId; booking.cancellationFeeTotal = settledHold.cancellationFeeTotal; }
+  if ((hadHoldFee || raced) && booking.cancellationFeeChargeId && booking.course.stripeAccountId) {
     try {
       // PARTIAL-1: a hold shared with a part split off this group gives back only this booking's share.
       const share = await holdRefundCents({ id: bookingId, cancellationFeeChargeId: booking.cancellationFeeChargeId as string, cancellationFeeTotal: booking.cancellationFeeTotal });
