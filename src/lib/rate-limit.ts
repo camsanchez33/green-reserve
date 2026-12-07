@@ -8,7 +8,8 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   // uncap paid API spend. Everything else (login, forms) still fails open.
   // Audit 2026-11-24 M4: so does the change-password guess cap; M11: so do the golfer send caps (each text is Twilio money).
   // SETUP-LINK-CODE (2026-12-07): so do the setup link's code caps (sends per link and address, tries per address).
-  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:');
+  // DEVICE-NAMES (2026-12-07): so do the dashboard device caps (naming, renaming, the ribbon's first-device write).
+  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:') || key.startsWith('device:');
   try {
     const rows = await prisma.$queryRaw<{ count: number }[]>`
       INSERT INTO "RateLimit" ("key", "count", "windowStart")

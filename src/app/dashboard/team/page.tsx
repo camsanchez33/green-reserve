@@ -21,6 +21,7 @@ import { type Team, type Role, type Person, type Suggested, PlusButton, PlusIcon
 import { PersonPopup, OwnerPopup } from '@/components/dashboard/team/PersonPopup';
 import { RolePopup } from '@/components/dashboard/team/RolePopup';
 import { InvitePopup } from '@/components/dashboard/team/InvitePopup';
+import { DevicesCard } from '@/components/dashboard/team/DevicesCard';
 import { DashboardRouteSkeleton, TeamBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Tab = 'team' | 'roles';
@@ -181,6 +182,8 @@ function TeamInner() {
               )}
             </section>
           )}
+          {/* DEVICE-NAMES (Cam 2026-12-07): the course's named computers and tablets, with Rename and Remove. */}
+          <DevicesCard />
         </>
       )}
 

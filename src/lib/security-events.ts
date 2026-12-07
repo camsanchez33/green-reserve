@@ -27,7 +27,10 @@ export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'secon
   // (a wrong one is 'second_factor_failed').
   | 'setup_code_sent' | 'setup_code_verified'
   // …or its email could not be sent (the person saw "We couldn't send the code").
-  | 'setup_code_send_failed';
+  | 'setup_code_send_failed'
+  // DEVICE-NAMES (2026-12-07): a dashboard computer or tablet was started (first sign-in on it) or removed by the owner.
+  // Names and renames are not logged. Its own kind, not 'new_device' (that is the admin owner's approved devices).
+  | 'dashboard_device';
 export type SecuritySurface = 'admin' | 'owner' | 'course' | 'golfer' | 'member';
 
 export const SECURITY_KEEP_DAYS = 90;
@@ -50,7 +53,11 @@ export async function securityEvent(req: Request | null, e: { kind: SecurityKind
     // A password change is never capped (Cam 2026-11-16): every caller is already behind a session and the
     // current password, owner step-up, a single-use link or ADMIN_SECRET, and it may be the only record.
     // The same for access_changed: only a signed-in course owner causes one; and account_email_changed: only admin.
-    if (ip && e.kind !== 'password_changed' && e.kind !== 'access_changed' && e.kind !== 'second_factor_changed' && e.kind !== 'account_email_changed' && !(await rateLimit(`secev:ip:${ip}`, MAX_EVENTS_PER_IP_HOUR, 3600))) return;
+    // dashboard_device too, so a device row never spends the address's budget and hides that address's failures. What
+    // bounds it instead: a device START at sign-in needs a correct password (plus the owner's code), under the per-address
+    // sign-in limit (login:op, 20 per 10 minutes); a start on the ribbon's read needs a live session and is capped per
+    // person (device:adopt, 1 a minute, 5 a day); a removal needs the signed-in course owner (lib/operator-device).
+    if (ip && e.kind !== 'password_changed' && e.kind !== 'access_changed' && e.kind !== 'second_factor_changed' && e.kind !== 'account_email_changed' && e.kind !== 'dashboard_device' && !(await rateLimit(`secev:ip:${ip}`, MAX_EVENTS_PER_IP_HOUR, 3600))) return;
     await prisma.securityEvent.create({
       data: {
         kind: e.kind,
@@ -124,18 +131,20 @@ export async function securityOverview(now = new Date()) {
   const since30 = new Date(now.getTime() - 30 * 24 * HOUR);
   const since24 = new Date(now.getTime() - 24 * HOUR);
   const failed30 = { kind: { in: FAILED_KINDS }, createdAt: { gte: since30 } };
-  const [byKind24, byKind30, topIps, topEmails, recentAll, passwordChanges, lockedNow] = await Promise.all([
+  const [byKind24, byKind30, topIps, topEmails, recentAll, passwordChanges, dashboardDevices, lockedNow] = await Promise.all([
     prisma.securityEvent.groupBy({ by: ['kind'], where: { createdAt: { gte: since24 } }, _count: { _all: true } }),
     prisma.securityEvent.groupBy({ by: ['kind'], where: { createdAt: { gte: since30 } }, _count: { _all: true } }),
     prisma.securityEvent.groupBy({ by: ['ip'], where: failed30, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 10 }),
     prisma.securityEvent.groupBy({ by: ['email'], where: { ...failed30, email: { not: '' } }, _count: { _all: true }, orderBy: { _count: { email: 'desc' } }, take: 10 }),
-    prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { notIn: ['signin_ok', 'password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),
+    prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { notIn: ['signin_ok', 'password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed', 'dashboard_device'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),
     // Password and access changes are read on their own, so 100 newer failures can never push one off the page,
     // and a burst of owner changes can never push a failure off it.
     prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: { in: ['password_changed', 'access_changed', 'second_factor_changed', 'account_email_changed'] } }, orderBy: { createdAt: 'desc' }, take: 100 }),
+    // DEVICE-NAMES: dashboard devices on their own short read, so a burst of new devices pushes off neither failures nor changes.
+    prisma.securityEvent.findMany({ where: { createdAt: { gte: since30 }, kind: 'dashboard_device' }, orderBy: { createdAt: 'desc' }, take: 20 }),
     lockedAccountsNow(now),
   ]);
-  const recent = [...recentAll, ...passwordChanges].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const recent = [...recentAll, ...passwordChanges, ...dashboardDevices].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const count = (rows: { kind: string; _count: { _all: number } }[]) => Object.fromEntries(rows.map(r => [r.kind, r._count._all])) as Partial<Record<SecurityKind, number>>;
   return {
     last24h: count(byKind24),

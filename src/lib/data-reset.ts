@@ -51,6 +51,8 @@ export const WIPED_TABLES = [
   'CourseOperator', 'Course', 'CourseNumberCounter', 'CourseGroup', 'CoursePhoto', 'TeeSet', 'Nine', 'CourseProduct', 'TeeSetNine',
   'CourseProductTeeSet', 'CourseStaff', 'StaffPermissionChange', 'CourseRole', 'TeamChange', 'CourseSettingChange', 'MembershipTier', 'TeeTimeSchedule', 'CourseSchedulePlan', 'Blackout',
   'AgreementAcceptance', 'ShopItem', 'CourseAssistantNote', 'CourseBrief', 'CourseSetup', 'SetupLink', 'SetupReminder', 'ReaderOrder',
+  // OperatorDevice (DEVICE-NAMES): a course's named dashboard devices; they belong to the course and go with it.
+  'OperatorDevice',
   // COUNTER-MODE part 2: a course's counters, counter PINs and paired counter devices are the course's own setup
   // (a test course's reset keeps them, like its staff); the launch wipe clears them with the course.
   'Counter', 'CounterPerson', 'CounterDevice', 'CounterPinMiss',

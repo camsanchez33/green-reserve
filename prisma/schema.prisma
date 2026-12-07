@@ -333,6 +333,8 @@ model Course {
   counters                   Counter[]
   counterPeople              CounterPerson[]
   counterDevices             CounterDevice[]
+  /// DEVICE-NAMES: the computers and tablets signed in to this course's dashboard, each with its name.
+  operatorDevices            OperatorDevice[]
 
   @@index([operatorId])
   @@index([groupId])
@@ -3127,4 +3129,30 @@ model CounterPinMiss {
   at       DateTime      @default(now())
 
   @@index([deviceId, at])
+}
+
+/// DEVICE-NAMES (Cam 2026-12-07): a computer or tablet that signed in to a course's dashboard, named once ("Owner
+/// laptop", "Snack bar 1") the first time it signs in; the ribbon shows the name. The device keeps a long-lived random
+/// httpOnly cookie (gr_device); only its SHA-256 is stored here. A name only: it never decides who may sign in
+/// (lib/operator-device).
+model OperatorDevice {
+  id         String    @id @default(cuid())
+  courseId   String
+  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  /// '' until the person names it (or skips, which stores `browser` or "This device").
+  name       String    @default("")
+  namedAt    DateTime?
+  /// "Chrome on Mac": worked out from the browser at the first sign-in, the suggestion when they skip. Never the raw header.
+  browser    String    @default("")
+  /// The login that last signed in or used it: a CourseOperator id or a CourseStaff id (as SetupLink, no foreign key).
+  operatorId String?
+  staffId    String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  /// Removed by the owner: the cookie is no longer recognised and the next sign-in on it asks for a name again.
+  revokedAt  DateTime?
+  revokedBy  String    @default("")
+
+  @@index([courseId, revokedAt])
 }

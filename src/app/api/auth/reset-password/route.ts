@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { validatePasswordStrength } from '@/lib/password';
 import { sendPasswordChangedNotification } from '@/lib/email';
 import { verifyStaffResetToken, signToken } from '@/lib/auth';
+import { noteSignInDevice } from '@/lib/operator-device';
 import { securityEvent, linkRefusalEvent } from '@/lib/security-events';
 import { hashToken } from '@/lib/token-hash';
 import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
@@ -165,5 +166,7 @@ export async function POST(req: NextRequest) {
   const redirect = landingPath(await landingOrNull(ownerSetupLanding(operator.id, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value)), operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard');
   const res = NextResponse.json({ success: true, signedIn: true, redirect });
   res.cookies.set('gr_operator', session, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
+  // DEVICE-NAMES: keep or start this browser's device (its name shows in the ribbon). Never throws, never blocks.
+  await noteSignInDevice(req, res, { operatorId: operator.id });
   return res;
 }
