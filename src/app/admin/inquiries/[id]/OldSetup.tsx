@@ -25,6 +25,7 @@ import g from '../../admin-glass.module.css';
 import x from '../../onboarding/setup.module.css';
 import { Card, Row } from '../../onboarding/SetupCourse';
 import { send } from '../../onboarding/SetupDialogs';
+import { GoLiveReview } from '../../onboarding/GoLiveReview';
 import { D, liveSaid } from '../../onboarding/setup-terms';
 import { firstName } from '../../setup-v2';
 import { dayLabel } from '../shared';
@@ -50,30 +51,12 @@ export function oldGoLiveChecks(gate: Gate, old: Old): { checks: { key: 'agreeme
 }
 
 function OldSetLiveDialog({ path, old, gate, onClose, onLive }: { path: PathData; old: Old; gate: Gate; onClose: () => void; onLive: (answer: Record<string, unknown>) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const { checks, canWait } = oldGoLiveChecks(gate, old);
-  const ready = checks.every(c => c.ready);
-  const who = firstName(path.owner?.name ?? null) || 'The owner';
-  const confirm = async () => {
-    setBusy(true); setErr(null);
-    const r = await send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true }, true);
-    setBusy(false);
-    if (r.ok) { onLive(r.body); return; }
-    setErr(String(r.body.error)); // the server's own words ("Stripe must be connected …")
-  };
+  // The same review as the Setup stage (Cam 2026-12-07): the email as it would go and what goes live, then the request.
   return (
-    <Modal title={`Set ${path.name} live?`} onClose={() => !busy && onClose()} dismissable={!busy} size="lg">
-      <p className={x.dp}>{D.liveBook(path.course?.slug ?? null)}</p>
-      <div className={x.chk}>
-        {checks.map(c => <div key={c.key} className={x.crow}><span>{c.label}</span><StatusDot plain status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} /></div>)}
-      </div>
-      {canWait.length > 0 && <p className={`${x.dp} ${x.small}`}>Can wait: {canWait.join(' · ')}.</p>}
-      {ready && !err && <p className={x.dp}>{D.liveThen(who)}</p>}
-      {!ready && !err && <p className={x.err}>{D.liveBlocked}</p>}
-      {err && <p className={x.err} role="alert">{err}</p>}
-      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel="Set live" working={busy} disabled={!ready} />
-    </Modal>
+    <GoLiveReview courseId={path.course!.id} name={path.name} who={firstName(path.owner?.name ?? null) || 'The owner'} checks={checks} canWait={canWait}
+      send={() => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true }, true)}
+      onClose={onClose} onLive={onLive} />
   );
 }
 

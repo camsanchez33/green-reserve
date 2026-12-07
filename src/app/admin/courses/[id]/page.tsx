@@ -8,6 +8,7 @@ import { COURSE_TABS } from '@/lib/admin-course-tabs';
 import { useCourseDetail, courseSetupChecks, courseTabProblems } from './_parts/useCourseDetail';
 import { CourseDetailContext } from './_parts/context';
 import { CourseDialogs } from './_parts/CourseDialogs';
+import { GoLiveReview } from '../../onboarding/GoLiveReview';
 import { BookingsTab } from './_parts/BookingsTab';
 import { TimelineTab } from './_parts/TimelineTab';
 import { MoneyTab } from './_parts/MoneyTab';
@@ -133,7 +134,7 @@ export default function CourseDetailPage() {
                   // gated by the server's booking check, which supplies the
                   // real numbers instead of a confirm() guessing at them.
                   if (c.active) { setClosureError(''); toggleActive(false); }
-                  else if (confirm(`Set "${c.name}" live? Golfers will be able to book immediately.`)) toggleActive(true);
+                  else toggleActive(true); // opens the review (GoLiveReview); nothing is sent until its last button
                 }}
                 disabled={liveToggleBusy}
                 className={'hidden min-[1200px]:flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors disabled:opacity-50 ' + (c.active ? 'text-bad border-bad/30 hover:bg-bad/10' : 'text-ok border-ok/30 hover:bg-ok/10')}
@@ -174,7 +175,7 @@ export default function CourseDetailPage() {
                       <div className="min-[1200px]:hidden">
                         <button
                           onClick={async () => {
-                            if (!confirm(c.active ? `Take "${c.name}" offline? Golfers will no longer be able to book.` : `Set "${c.name}" live? Golfers will be able to book immediately.`)) { setDangerOpen(false); return; }
+                            if (c.active && !confirm(`Take "${c.name}" offline? Golfers will no longer be able to book.`)) { setDangerOpen(false); return; }
                             await toggleActive(!c.active);
                             setDangerOpen(false);
                           }}
@@ -322,6 +323,10 @@ export default function CourseDetailPage() {
 
       
       <CourseDialogs/>
+      {s.liveReview && c && (
+        <GoLiveReview courseId={c.id} name={c.name} who={(c.operator?.name ?? '').trim().split(/\s+/)[0] || 'The owner'} checks={[]} canWait={[]}
+          send={s.sendSetLive} onClose={() => s.setLiveReview(false)} onLive={s.wentLive} onRefused={s.liveRefused} />
+      )}
     </div>
     </CourseDetailContext.Provider>
   );

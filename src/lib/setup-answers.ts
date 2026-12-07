@@ -1,0 +1,348 @@
+// SETUP-ANSWERS (Cam 2026-12-07: "the admin should be able to see the information put forth by the course if
+// something is clicked on and also should be able to see what the course is going to see when they set them live
+// before it sends — it shouldn't just be set live and they're off").
+//
+// Two reads for the admin Setup steps card, both read-only:
+//   setupAnswers(courseId)    what the course entered, as plain rows per setup step or page (the card's rows expand
+//                             to them). Never a Stripe id, a bank detail, a signer's IP or a password.
+//   goLivePreview(courseId)   what Set live will do before it does it: the go-live email (built by goLiveEmailPlan and
+//                             goLiveEmail, the same two the send uses) and what goes live for golfers.
+//
+// goLiveEmailPlan is THE rule for the go-live email: whether one is due (once per course, to its owner) and which
+// version (the short one when the owner already had dashboard access, the tour otherwise). PATCH
+// /api/admin/course-detail active:true sends with it and the preview shows it, so they can't differ.
+//
+// Who may read: the route's gate (api/admin/setup-answers: the Courses area, support and up — the gate of
+// course-detail, course-settings and course-documents, which already return all of this and more).
+import { prisma } from './prisma';
+import { describePolicy, policyFrom, LATE_FEE_TIMINGS } from './cancel-policy';
+import { facilityLines } from './facilities';
+import { agreementStatus } from './agreement-gate';
+import { isBookableSchedule } from './course-golive';
+import { todayIn, US_TIMEZONES } from './course-time';
+import { bookingLookOf, BOOKING_ACCENT_LABELS } from './booking-look';
+import { goLiveEmail, FEE_SENTENCES } from './email-staff';
+import { emailSite } from './email-layout';
+import { ADMIN_EMAIL } from './contact';
+import { isStripeFullyActive } from './stripe-return';
+
+export type AnswerTone = 'ok' | 'warn' | 'bad' | 'neutral';
+/** One plain row. `word`: a status word at the row's end, in `tone`. `pre`: keep the line breaks. `href`: a file of
+ *  ours (an upload) to open. `swatch`: a colour to show beside the value. */
+export type AnswerRow = { k: string; v: string; tone?: AnswerTone; word?: string; pre?: boolean; href?: string; swatch?: string };
+/** The card's keys: a step with no pages (agreements, paid, live) or a page (lib/setup-steps PageKey). */
+export type AnswerKey = 'agreements' | 'basics' | 'rates' | 'cancel' | 'look' | 'extras' | 'paid' | 'counters' | 'tabs' | 'pins' | 'devices' | 'live';
+export type SetupAnswers = { courseId: string; sections: Record<AnswerKey, AnswerRow[]> };
+
+const TZ = 'America/New_York';
+const day = (d: Date | null | undefined) => (d ? d.toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }) : '');
+const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const yesNo = (v: boolean | null | undefined) => (v === true ? 'Yes' : v === false ? 'No' : 'Not answered');
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const NONE = 'Not provided';
+
+/** "Every day", "Mon to Fri", "Sat, Sun". */
+export function daysWord(daysOfWeek: number[]): string {
+  const d = [...new Set(daysOfWeek.filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
+  if (d.length === 0) return 'No days';
+  if (d.length === 7) return 'Every day';
+  const run = d.every((n, i) => i === 0 || n === d[i - 1] + 1);
+  return run && d.length > 2 ? `${DAYS[d[0]]} to ${DAYS[d[d.length - 1]]}` : d.map(n => DAYS[n]).join(', ');
+}
+/** "07:30" → "7:30 AM". Anything else is returned as it is. */
+export function clock12(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return hhmm;
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+/** Only a file our own upload route made (https, Vercel Blob): the one kind of address an admin page links. */
+export function ourUpload(u: string | null | undefined): string | undefined {
+  if (!u) return undefined;
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' && url.hostname.endsWith('.public.blob.vercel-storage.com') ? u : undefined;
+  } catch { return undefined; }
+}
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** What Stripe says about the course's account (the route reads it; never the id). null: couldn't be read. */
+export type StripeFacts = { details_submitted?: boolean | null; charges_enabled?: boolean | null; payouts_enabled?: boolean | null; capabilities?: { card_payments?: string | null } | null } | null;
+
+/** The Get paid rows: status only. Pure. */
+export function stripeRows(c: { hasAccount: boolean; active: boolean }, acct: StripeFacts | undefined): AnswerRow[] {
+  const rows: AnswerRow[] = [{ k: 'Stripe account', v: c.hasAccount ? 'Connected' : 'Not connected', word: c.hasAccount ? 'Connected' : 'Not connected', tone: c.hasAccount ? 'ok' : 'bad' }];
+  if (c.hasAccount) {
+    const flag = (k: string, v: boolean | null | undefined): AnswerRow => (acct ? { k, v: v ? 'Yes' : 'No', tone: v ? 'ok' : 'warn', word: v ? 'Yes' : 'Not yet' } : { k, v: 'Couldn’t be read from Stripe just now', tone: 'neutral' });
+    rows.push(flag('Details submitted', acct?.details_submitted), flag('Charges enabled', acct?.charges_enabled), flag('Payouts enabled', acct?.payouts_enabled));
+    if (acct && c.active !== isStripeFullyActive(acct)) rows.push({ k: 'Note', v: 'Stripe and our record disagree. Stripe’s next update will settle it.', tone: 'warn' });
+  }
+  rows.push({ k: 'Can take payments', v: c.active ? 'Yes. This is what Set live checks.' : 'No. Set live is refused until it can.', tone: c.active ? 'ok' : 'bad', word: c.active ? 'Ready' : 'Blocking' });
+  return rows;
+}
+
+type PolicyCols = Parameters<typeof policyFrom>[0];
+/** The Cancellations and no-shows rows: the policy the course saved, then the words golfers read. Pure. */
+export function policyRows(c: PolicyCols): AnswerRow[] {
+  const p = policyFrom(c);
+  const per = (b: string) => (b === 'player' ? 'per player' : 'per booking');
+  const said = describePolicy(p);
+  const rows: AnswerRow[] = [
+    { k: 'Free cancellation', v: p.lateCancellationFeeCents > 0 ? `Until ${p.cancellationHours} ${p.cancellationHours === 1 ? 'hour' : 'hours'} before the tee time` : 'Any time before the tee time' },
+    { k: 'Late cancellation fee', v: p.lateCancellationFeeCents > 0 ? `${usd(p.lateCancellationFeeCents)} ${per(p.lateFeeBasis)}` : 'None' },
+  ];
+  if (p.lateCancellationFeeCents > 0) rows.push({ k: 'When it is charged', v: LATE_FEE_TIMINGS.find(t => t.key === p.lateFeeTiming)?.label ?? p.lateFeeTiming });
+  rows.push(
+    { k: 'No-show fee', v: p.noShowFeeCents > 0 ? `${usd(p.noShowFeeCents)} ${per(p.noShowFeeBasis)}` : 'None' },
+    { k: 'Automatic no-show', v: p.autoNoShowMinutes ? `${p.autoNoShowMinutes} minutes after the tee time` : 'Off' },
+    { k: 'Check-in email', v: `${p.checkInWindowHours} ${p.checkInWindowHours === 1 ? 'hour' : 'hours'} before the round` },
+    { k: 'Card at booking', v: said.cardAtBooking ? 'Yes' : 'No' },
+    { k: 'What golfers read', v: said.lines.join('\n'), pre: true },
+  );
+  return rows;
+}
+
+const ANSWER_SELECT = {
+  id: true, name: true, slug: true, type: true, address: true, city: true, state: true, zipCode: true, timezone: true, phone: true, proShopPhone: true,
+  holes: true, par: true, yardage: true, amenities: true,
+  hasDrivingRange: true, drivingRangeType: true, rangeBallsFree: true, hasPuttingGreen: true, hasShortGameArea: true, hasProShop: true, hasLessons: true,
+  hasClubRental: true, clubRentalRateCents: true, hasPushCartRental: true, pushCartRateCents: true, hasCaddies: true, caddieType: true,
+  caddieLooperRateCents: true, caddieForeRateCents: true, caddieNote: true, hasBagStorage: true, hasLockerRoom: true, hasGpsCarts: true,
+  restaurantType: true, hasCartGirl: true, hasTournaments: true, tournamentFrequency: true, sellRangeOnline: true,
+  walkingAllowed: true, cartRequired: true, minPlayers: true, maxPlayers: true, publicAdvanceDays: true, memberAdvanceDays: true,
+  cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true, noShowFeeCents: true, noShowFeeBasis: true,
+  autoNoShowMinutes: true, checkInWindowHours: true,
+  logoUrl: true, heroPhotoUrl: true, heroImageUrl: true, brandColor: true, bookingLook: true, bookingAccent: true, description: true, website: true, dresscode: true,
+  hasMemberPricing: true, hasResidentPricing: true, residentCounty: true, residentState: true,
+  stripeAccountId: true, stripeAccountActive: true, active: true, firstWentLiveAt: true,
+  setup: true,
+  schedules: { orderBy: { startTime: 'asc' as const }, select: { tierName: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, holes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, memberRateWeekdayCents: true, memberRateWeekendCents: true, residentRateWeekdayCents: true, residentRateWeekendCents: true, cartFeeCents: true, cartFeeWeekendCents: true, active: true, productId: true, product: { select: { label: true, active: true } } } },
+  teeSets: { orderBy: { sortOrder: 'asc' as const }, select: { name: true, yardage: true, rating: true, slope: true } },
+  courseProducts: { orderBy: { sortOrder: 'asc' as const }, select: { label: true, holes: true, active: true } },
+  membershipTiers: { where: { active: true }, orderBy: { createdAt: 'asc' as const }, select: { name: true, annualFeeCents: true, initiationFeeCents: true, joinOnline: true } },
+  _count: { select: { photos: true } },
+} as const;
+
+const JOIN: Record<string, string> = { off: 'not sold online', instant: 'joins online', request: 'asks to join online' };
+const WALK: Record<string, string> = { always: 'Walking allowed', weekdays: 'Walking on weekdays', never: 'Carts only' };
+
+/** What the course entered, per step or page. null when the course doesn't exist. `stripeAccount`: how the route
+ *  reads the account from Stripe (left out, the Get paid rows say only what our own record knows). */
+export async function setupAnswers(courseId: string, opts: { stripeAccount?: (accountId: string) => Promise<StripeFacts> } = {}): Promise<SetupAnswers | null> {
+  const c = await prisma.course.findUnique({ where: { id: courseId }, select: ANSWER_SELECT });
+  if (!c) return null;
+  const today = todayIn(c.timezone);
+  const [agreements, signed, staff, events] = await Promise.all([
+    agreementStatus(courseId),
+    prisma.agreementAcceptance.findMany({ where: { courseId }, orderBy: { acceptedAt: 'desc' }, select: { document: true, version: true, signerName: true, signerTitle: true, acceptedAt: true, legacy: true } }),
+    prisma.courseStaff.findMany({ where: { courseId, removedAt: null }, orderBy: { name: 'asc' }, select: { name: true, role: true, active: true } }),
+    prisma.courseEvent.count({ where: { courseId, date: { gte: today } } }),
+  ]);
+  let acct: StripeFacts | undefined;
+  if (c.stripeAccountId && opts.stripeAccount) { try { acct = await opts.stripeAccount(c.stripeAccountId); } catch { acct = null; } }
+
+  const row = (k: string, v: string | null | undefined, extra: Partial<AnswerRow> = {}): AnswerRow => (v && v.trim() ? { k, v: v.trim(), ...extra } : { k, v: NONE, tone: 'warn', word: NONE });
+
+  // ── Agreements: which version, when, by whom ──
+  const agreementRows: AnswerRow[] = agreements.documents.map(d => {
+    const a = signed.find(s => s.document === d.document && s.version === d.acceptedVersion);
+    if (!d.signed) return { k: d.title, v: `Version ${d.version} is not signed`, tone: 'bad', word: 'Not signed' };
+    const by = a && !a.legacy && a.signerName ? ` by ${a.signerName}${a.signerTitle ? `, ${a.signerTitle}` : ''}` : '';
+    return { k: d.title, v: `Version ${d.acceptedVersion ?? d.version} · signed ${day(d.acceptedAt)}${by}${d.needsSigning ? ` · version ${d.version} still to sign` : ''}`, tone: d.needsSigning ? 'warn' : 'ok', word: d.needsSigning ? 'New version due' : 'Signed' };
+  });
+  if (agreementRows.length === 0) agreementRows.push({ k: 'Agreements', v: 'There is nothing to sign right now.' });
+
+  // ── Course basics ──
+  const place = [c.address.trim(), [c.city.trim(), [c.state.trim(), c.zipCode.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+  const facilities = facilityLines(c);
+  const basics: AnswerRow[] = [
+    row('Name', c.name),
+    c.address.trim() ? row('Address', place) : { k: 'Address', v: place ? `${place} (no street address)` : NONE, tone: 'warn', word: 'Incomplete' },
+    row('Time zone', US_TIMEZONES.find(z => z.id === c.timezone)?.label ?? c.timezone),
+    row('Phone', c.phone),
+    ...(c.proShopPhone.trim() && c.proShopPhone.trim() !== c.phone.trim() ? [row('Pro shop phone', c.proShopPhone)] : []),
+    { k: 'Holes', v: `${c.holes} holes · par ${c.par}${c.yardage > 0 ? ` · ${c.yardage.toLocaleString('en-US')} yards` : ''}` },
+    { k: 'Tees', v: c.teeSets.length ? c.teeSets.map(t => `${t.name}${t.yardage > 0 ? ` ${t.yardage.toLocaleString('en-US')} yd` : ''}${t.rating > 0 && t.slope > 0 ? ` (${t.rating} / ${t.slope})` : ''}`).join('\n') : 'None added', pre: true },
+    { k: 'Amenities', v: facilities.length ? facilities.join('\n') : 'None listed', pre: true },
+    ...(c.hasDrivingRange ? [{ k: 'Range balls', v: c.rangeBallsFree ? 'Included' : c.sellRangeOnline ? 'Sold, and offered with online bookings' : 'Sold at the course' }] : []),
+  ];
+
+  // ── Rates and tee times ──
+  const pair = (wd: number | null, we: number | null) => (wd === null && we === null ? '' : wd !== null && we !== null && wd !== we ? `${usd(wd)} weekdays, ${usd(we)} weekends` : usd((wd ?? we)!));
+  const rates: AnswerRow[] = [];
+  for (const s of c.schedules) {
+    const name = s.product?.label ?? (s.tierName && s.tierName !== 'standard' ? s.tierName : 'Tee times');
+    const bookable = isBookableSchedule(s);
+    const prices = [
+      `Green fee ${pair(s.greenFeeWeekdayCents, s.greenFeeWeekendCents)}`,
+      s.cartFeeCents > 0 || (s.cartFeeWeekendCents ?? 0) > 0 ? `Cart ${pair(s.cartFeeCents, s.cartFeeWeekendCents ?? s.cartFeeCents)}` : '',
+      pair(s.memberRateWeekdayCents, s.memberRateWeekendCents) && `Members ${pair(s.memberRateWeekdayCents, s.memberRateWeekendCents)}`,
+      pair(s.residentRateWeekdayCents, s.residentRateWeekendCents) && `Residents ${pair(s.residentRateWeekdayCents, s.residentRateWeekendCents)}`,
+    ].filter(Boolean);
+    rates.push({
+      k: name, pre: true,
+      v: `${daysWord(s.daysOfWeek)} · ${clock12(s.startTime)} to ${clock12(s.endTime)} · every ${s.intervalMinutes} minutes · ${s.holes} holes\n${prices.join(' · ')}`,
+      tone: bookable ? 'ok' : 'neutral', word: bookable ? 'Bookable' : s.active ? 'Not bookable' : 'Off',
+    });
+  }
+  if (c.schedules.length === 0) rates.push({ k: 'Tee times', v: 'No schedule saved', tone: 'bad', word: 'Missing' });
+  if (c.courseProducts.length) rates.push({ k: 'Rounds sold', v: c.courseProducts.map(p => `${p.label} (${p.holes} holes${p.active ? '' : ', off'})`).join('\n'), pre: true });
+  rates.push(
+    { k: 'Booking window', v: `${c.publicAdvanceDays} days ahead${c.hasMemberPricing ? ` · members ${c.memberAdvanceDays}` : ''}` },
+    { k: 'Group size', v: c.minPlayers === c.maxPlayers ? `${c.maxPlayers} players` : `${c.minPlayers} to ${c.maxPlayers} players` },
+    { k: 'Walking', v: c.cartRequired ? 'Carts only' : WALK[c.walkingAllowed] ?? c.walkingAllowed },
+  );
+
+  // ── Logo and photos ──
+  const { look: pageLook, accent } = bookingLookOf(c);
+  const banner = c.heroPhotoUrl || c.heroImageUrl;
+  const file = (k: string, u: string): AnswerRow => (u.trim() ? { k, v: 'Added', href: ourUpload(u) } : { k, v: 'Not added', tone: 'neutral' });
+  const look: AnswerRow[] = [
+    file('Logo', c.logoUrl),
+    { k: 'Booking page look', v: pageLook === 'dark' ? 'Dark' : 'Light' },
+    accent ? { k: 'Colour', v: BOOKING_ACCENT_LABELS[accent] } : { k: 'Colour', v: `Their own colour ${c.brandColor}`, ...(HEX.test(c.brandColor) ? { swatch: c.brandColor } : {}) },
+    file('Banner photo', banner),
+    { k: 'Photos', v: c._count.photos === 0 ? 'None' : `${c._count.photos}` },
+    c.description.trim() ? { k: 'Description', v: c.description.trim(), pre: true } : { k: 'Description', v: 'Not written', tone: 'neutral' },
+    c.website.trim() ? { k: 'Website', v: c.website.trim() } : { k: 'Website', v: 'None', tone: 'neutral' },
+    { k: 'Dress code', v: c.dresscode.filter(d => d.trim()).length ? c.dresscode.filter(d => d.trim()).join('\n') : 'None listed', pre: true },
+  ];
+
+  // ── Memberships and events ──
+  const extras: AnswerRow[] = [
+    { k: 'Sells memberships', v: yesNo(c.setup?.hasMemberships) },
+    ...(c.membershipTiers.length ? [{ k: 'Memberships', pre: true, v: c.membershipTiers.map(t => `${t.name}${t.annualFeeCents > 0 ? ` · ${usd(t.annualFeeCents)} a year` : ''}${t.initiationFeeCents > 0 ? ` · ${usd(t.initiationFeeCents)} to join` : ''} · ${JOIN[t.joinOnline] ?? t.joinOnline}`).join('\n') }] : []),
+    { k: 'Member prices', v: c.hasMemberPricing ? 'Yes' : 'No' },
+    { k: 'Resident prices', v: c.hasResidentPricing ? `Yes${[c.residentCounty, c.residentState].filter(x => x.trim()).length ? ` · ${[c.residentCounty, c.residentState].filter(x => x.trim()).join(', ')}` : ''}` : 'No' },
+    { k: 'Runs events', v: yesNo(c.setup?.runsEvents) },
+    ...(events > 0 ? [{ k: 'Events ahead', v: `${events} on the calendar` }] : []),
+  ];
+
+  // ── Counters, managers, devices: what the setup keeps for them today is whether each page was finished ──
+  const stamp = (k: string, at: Date | null | undefined): AnswerRow => (at ? { k, v: `Finished ${day(at)}`, tone: 'ok', word: 'Done' } : { k, v: 'Not finished', tone: 'neutral' });
+  const people = staff.filter(s => s.active);
+
+  return {
+    courseId,
+    sections: {
+      agreements: agreementRows,
+      basics,
+      rates,
+      cancel: policyRows(c),
+      look,
+      extras,
+      paid: stripeRows({ hasAccount: !!c.stripeAccountId, active: c.stripeAccountActive }, acct),
+      counters: [stamp('Your counters', c.setup?.countersDoneAt)],
+      tabs: [stamp('What each counter shows', c.setup?.tabsDoneAt)],
+      pins: [
+        stamp('Managers and counter PINs', c.setup?.pinsDoneAt),
+        { k: 'Team logins', pre: true, v: people.length ? people.map(s => `${s.name} · ${s.role}`).join('\n') : 'None added' },
+      ],
+      devices: [stamp('Set up your devices', c.setup?.devicesDoneAt)],
+      live: [
+        { k: 'Asked to go live', v: c.setup?.readyAt ? day(c.setup.readyAt) : c.active ? 'Answered' : 'Not yet' },
+        { k: 'First went live', v: c.firstWentLiveAt ? day(c.firstWentLiveAt) : 'Never' },
+        { k: 'Booking page', v: `${emailSite().replace(/^https?:\/\//, '')}/courses/${c.slug}` },
+      ],
+    },
+  };
+}
+
+// ── The go-live email: one rule, used by the send and by the preview ──
+
+export type GoLiveEmailArgs = { operatorName: string; operatorEmail: string; courseName: string; courseSlug: string; tour: boolean };
+export type GoLiveEmailPlan = {
+  /** One goes only the first time (welcomeEmailSentAt unset) and only to a course with an owner login. */
+  due: boolean;
+  whyNot: 'welcomed' | 'no_owner' | null;
+  /** What sendCourseLiveOrientationEmail is called with; null when none is due. */
+  send: GoLiveEmailArgs | null;
+};
+
+/** Which go-live email Set live sends for this course, if any. Emails redo (kept from the retired mark_live): an
+ *  owner who already had dashboard access gets the short go-live email, without the dashboard map. */
+export async function goLiveEmailPlan(courseId: string, course: { name: string; slug: string; welcomeEmailSentAt: Date | null; operator: { name: string; email: string } | null }): Promise<GoLiveEmailPlan> {
+  if (course.welcomeEmailSentAt) return { due: false, whyNot: 'welcomed', send: null };
+  if (!course.operator) return { due: false, whyNot: 'no_owner', send: null };
+  const hasDashboardAccess = (await prisma.inquiryStatusEvent.count({ where: { inquiry: { builtCourseId: courseId }, actorName: { startsWith: 'Dashboard access sent' } } })) > 0;
+  return {
+    due: true, whyNot: null,
+    send: { operatorName: course.operator.name, operatorEmail: course.operator.email, courseName: course.name, courseSlug: course.slug, tour: !hasDashboardAccess },
+  };
+}
+
+export type GoLivePreview = {
+  courseId: string;
+  email: {
+    due: boolean; whyNot: 'welcomed' | 'no_owner' | null;
+    /** 'tour': with the map of the dashboard; 'short': they already had dashboard access. */
+    version: 'tour' | 'short' | null;
+    from: string; to: string | null; toName: string | null;
+    subject: string | null; text: string | null; html: string | null;
+  };
+  live: {
+    /** Where golfers book once it is live. */
+    bookingUrl: string;
+    /** The first day with a tee time golfers can book, "Tue, Dec 8, 2026"; null when there is none yet. */
+    firstBookable: string | null;
+    firstBookableNote: string;
+    /** describePolicy(): the words golfers read. */
+    policy: { headline: string; lines: string[] };
+    fees: AnswerRow[];
+  };
+};
+
+/** What Set live will do, read before it is pressed. null when the course doesn't exist. Reads only. */
+export async function goLivePreview(courseId: string, now: Date = new Date()): Promise<GoLivePreview | null> {
+  const c = await prisma.course.findUnique({
+    where: { id: courseId },
+    select: {
+      name: true, slug: true, timezone: true, welcomeEmailSentAt: true, publicAdvanceDays: true,
+      cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true, noShowFeeCents: true, noShowFeeBasis: true,
+      autoNoShowMinutes: true, checkInWindowHours: true,
+      operator: { select: { name: true, email: true } },
+      schedules: { select: { active: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, cartFeeCents: true, cartFeeWeekendCents: true, productId: true, product: { select: { active: true } } } },
+    },
+  });
+  if (!c) return null;
+  const plan = await goLiveEmailPlan(courseId, c);
+  const built = plan.send ? goLiveEmail(plan.send) : null;
+
+  const today = todayIn(c.timezone, now);
+  const first = await prisma.teeTime.findFirst({
+    where: { courseId, date: { gte: today }, status: 'available', staffOnly: false, playersAvailable: { gt: 0 } },
+    orderBy: [{ date: 'asc' }, { time: 'asc' }], select: { date: true },
+  });
+  const firstBookable = first ? new Date(`${first.date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : null;
+
+  const p = policyFrom(c);
+  const said = describePolicy(p);
+  const bookable = c.schedules.filter(isBookableSchedule);
+  const green = bookable.flatMap(s => [s.greenFeeWeekdayCents, s.greenFeeWeekendCents]).filter(n => n > 0);
+  const carts = bookable.flatMap(s => [s.cartFeeCents, s.cartFeeWeekendCents ?? 0]).filter(n => n > 0);
+  const range = (ns: number[]) => (Math.min(...ns) === Math.max(...ns) ? usd(ns[0]) : `${usd(Math.min(...ns))} to ${usd(Math.max(...ns))}`);
+  const per = (b: string) => (b === 'player' ? 'per player' : 'per booking');
+  const fees: AnswerRow[] = [
+    green.length ? { k: 'Green fees', v: `${range(green)}, kept in full by the course` } : { k: 'Green fees', v: 'No price golfers can book at yet', tone: 'bad' },
+    ...(carts.length ? [{ k: 'Cart', v: range(carts) }] : []),
+    { k: 'GreenReserve', v: FEE_SENTENCES },
+    { k: 'Late cancellation', v: p.lateCancellationFeeCents > 0 ? `${usd(p.lateCancellationFeeCents)} ${per(p.lateFeeBasis)}` : 'No fee' },
+    { k: 'No-show', v: p.noShowFeeCents > 0 ? `${usd(p.noShowFeeCents)} ${per(p.noShowFeeBasis)}` : p.lateCancellationFeeCents > 0 && p.lateFeeTiming === 'late_cancel_or_no_show' ? 'The late cancellation fee' : 'No fee' },
+  ];
+
+  return {
+    courseId,
+    email: {
+      due: plan.due, whyNot: plan.whyNot, version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null,
+      from: ADMIN_EMAIL, to: c.operator?.email ?? null, toName: c.operator?.name ?? null,
+      subject: built?.subject ?? null, text: built?.text ?? null, html: built?.html ?? null,
+    },
+    live: {
+      bookingUrl: `${emailSite()}/courses/${c.slug}`,
+      firstBookable,
+      firstBookableNote: firstBookable ? `Golfers can book ${c.publicAdvanceDays} days ahead.` : 'No open tee time is on the sheet from today on. Check Rates and tee times before setting it live.',
+      policy: { headline: said.headline, lines: said.lines },
+      fees,
+    },
+  };
+}

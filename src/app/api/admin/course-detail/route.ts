@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
+import { goLiveEmailPlan } from '@/lib/setup-answers';
 import { getApprovalState } from '@/lib/approval-state';
 import { COMPLETED_BOOKING_STATUSES, computeCourseHealth } from '@/lib/course-metrics';
 import { closureImpact, cancelFutureBookingsForClosure, notifyOperatorOfClosure } from '@/lib/course-closure';
@@ -321,21 +322,15 @@ export async function PATCH(req: NextRequest) {
         },
       });
     }
-    // Send welcome email once only — guard via welcomeEmailSentAt
-    const due = !updated.welcomeEmailSentAt && !!updated.operator;
+    // Send welcome email once only — guard via welcomeEmailSentAt. Whether one is due and which version (the short
+    // one for an owner who already had dashboard access, without the dashboard map) is lib/setup-answers
+    // goLiveEmailPlan: the one rule the Set live review's preview reads too, so what admin saw is what goes.
+    const mail = await goLiveEmailPlan(courseId, updated);
+    const due = mail.due;
     golive = { emailDue: due, emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner', emailSent: null, emailError: null, emailTo: updated.operator?.email ?? null };
-    if (due && updated.operator) {
-      // Emails redo (kept from the retired mark_live): an owner who already had dashboard access gets the short
-      // go-live email, without the dashboard map.
-      const hasDashboardAccess = (await prisma.inquiryStatusEvent.count({ where: { inquiry: { builtCourseId: courseId }, actorName: { startsWith: 'Dashboard access sent' } } })) > 0;
+    if (due && mail.send) {
       try {
-        await sendCourseLiveOrientationEmail({
-          operatorName: updated.operator.name,
-          operatorEmail: updated.operator.email,
-          courseName: updated.name,
-          courseSlug: updated.slug,
-          tour: !hasDashboardAccess,
-        });
+        await sendCourseLiveOrientationEmail({ ...mail.send });
         await prisma.course.update({ where: { id: courseId }, data: { welcomeEmailSentAt: new Date() } });
         golive.emailSent = true;
       } catch (e) {
