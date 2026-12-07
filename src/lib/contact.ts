@@ -23,4 +23,7 @@ export const NOREPLY_EMAIL = 'noreply@greenreserve.app';
  *  outreach email as CAN-SPAM requires. While it is empty, sendOutreachEmail() refuses to send — an
  *  outreach email without it would break the law. It is read from the OUTREACH_POSTAL_ADDRESS environment
  *  variable (set in Vercel), not written here, because this repository is public (Cam 2026-12-07). */
-export const OUTREACH_POSTAL_ADDRESS = (process.env.OUTREACH_POSTAL_ADDRESS ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+export function postalAddressFrom(raw: string | undefined): string {
+  return (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+export const OUTREACH_POSTAL_ADDRESS = postalAddressFrom(process.env.OUTREACH_POSTAL_ADDRESS);
