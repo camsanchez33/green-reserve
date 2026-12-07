@@ -4,7 +4,8 @@
 //   Course basics              = Settings → Your course: Name and location, Facilities (CourseArea setup="basics")
 //   Rates and tee times        = the Schedule editor without Promotions, Demand pricing or member and resident rows
 //                                (ScheduleEditor setup), and under it the Range balls section (RangeBuckets setup)
-//   Cancellations and no-shows = Settings → Payments → Cancellations, describePolicy() live (PaymentsArea setup)
+//   Cancellations and no-shows = Settings → Payments' four policy cards, What golfers see (describePolicy()) first
+//                                (PaymentsArea setup)
 //   Logo and photos            = Settings → Your course → Booking Page (CourseArea setup="look")
 //   Memberships and events     = the two switches (POST /api/operator/setup extras)
 // Every row keeps its own popup and its own save; the frame stamps the page done after a save succeeds.

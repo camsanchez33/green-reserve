@@ -1,5 +1,5 @@
 'use client';
-// SETTINGS-6: Payments — Cancellations, Sales tax, Register. The cancellation policy, sales tax and card readers are
+// SETTINGS-6: Payments — the cancellation policy (four cards since CANCEL-GROUPS), Sales tax, Register. The cancellation policy, sales tax and card readers are
 // the owner's alone (the routes refuse staff too); a staff login reads the policy and changes nothing here.
 // "Takes cash" is the owner's too (TAKES-CASH-1, Cam 2026-11-17: off means no cash anywhere).
 import { useCallback, useEffect, useState } from 'react';
@@ -10,12 +10,15 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { toast } from '@/components/dashboard/Toast';
 import { SalesTaxCard } from '@/components/dashboard/SalesTaxCard';
 import { termsOf } from './BookingArea';
+import { cardValue, noShowValue, timingOf } from './cancel-values';
 import { type Ctx, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, Choices, SwitchLine, Switch, LINK, plural, num } from './ui';
 
 const s = (v: unknown) => (v == null ? '' : String(v));
 const usd = (v: unknown) => `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(v || 0)) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const per = (basis: unknown) => (basis === 'player' ? 'per player' : 'per booking');
 const hrs = (h: number) => plural(h, 'hour');
+/** "check-in" never breaks across a line. */
+const keepCheckIn = (v: string) => v.split(/(check-in)/).map((p, i) => (p === 'check-in' ? <span key={i} className="whitespace-nowrap">{p}</span> : p));
 
 type Pop = '' | 'card' | 'free' | 'late' | 'noshow' | 'auto' | 'repeat' | 'checkin' | 'rain' | 'tax' | 'addreader';
 type Reader = { id: string; label: string; online: boolean; simulated: boolean; device: string };
@@ -160,19 +163,24 @@ function AddReaderPopup({ list, onDone, onClose }: { list: Readers | null; onDon
   );
 }
 
-/** `setup`: onboarding v2's Cancellations and no-shows page (/dashboard/setup) — the Cancellations group alone, with
- *  describePolicy()'s lines live under it, and no owner intro note or explainer line (the approved mockup). Sales tax,
- *  Register, readers and the links line are not part of setup. A staff login still reads why it can't change it. */
+/** `setup`: onboarding v2's Cancellations and no-shows page (/dashboard/setup) — the four policy cards alone, with
+ *  What golfers see (describePolicy()'s lines, live) on top so the owner reads what they accept before Continue, and
+ *  no owner intro notes or $1.50 line. Sales tax, Register, readers and the links line are not part of setup. A staff
+ *  login still reads why it can't change it, on every card with rows. */
 export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
   const f = ctx.form;
   const [pop, setPop] = useState<Pop>('');
   const close = () => setPop('');
   const ownerEdit = ctx.owner ? (p: Pop) => () => setPop(p) : () => undefined;
   const t = termsOf(f);
-  const late = Number(f.lateCancellationFee) > 0, noShow = Number(f.noShowFee) > 0;
+  const late = Number(f.lateCancellationFee) > 0;
   const hoursFree = Number(f.cancellationHours ?? 24);
   const repeatOn = !!(f.onlineBlockNoShows || f.onlineBlockLateCancels);
-  const timing = LATE_FEE_TIMINGS.find(x => x.key === (s(f.lateFeeTiming) || 'hold_at_cutoff'));
+  const timing = LATE_FEE_TIMINGS.find(x => x.key === timingOf(f.lateFeeTiming));
+  const fees = { lateCents: Math.round(Number(f.lateCancellationFee || 0) * 100), noShowCents: Math.round(Number(f.noShowFee || 0) * 100), timing: f.lateFeeTiming };
+  // Who may change the policy: said on the first card, and to a staff login on every card whose rows it can't open.
+  const policyNote = ctx.owner ? (setup ? undefined : 'Owner only.') : 'Only the course owner’s login can change the cancellation policy.';
+  const staffNote = ctx.owner ? undefined : policyNote;
 
   const [readers, setReaders] = useState<Readers | null>(null);
   const [tax, setTax] = useState<Tax | null>(null);
@@ -196,41 +204,52 @@ export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
     : tax.on ? (tax.states.length ? `Set from your address in ${tax.states.join(', ')}` : 'Set from your address')
     : tax.active && tax.states.length ? 'Set up, turned off' : <Muted>Not set up</Muted>;
 
+  const explain = [
+    t.cardNeeded ? 'Because you charge a late or no-show fee, golfers save a card when they book.' : !t.cardAtBooking ? 'No fee to charge, so golfers book without a card.' : '',
+    setup ? '' : 'Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.',
+  ].filter(Boolean).join(' ');
+  const golfersSee = (
+    <>
+      {/* describePolicy()'s lines exactly as generated (termsOf), never hand-written; the line under them is the
+          owner's explanation of SP-B (cardRequired / cardAtBooking), not golfer wording. */}
+      <Group id="cancel-golfers" title="What golfers see"
+        note={ctx.owner && !setup ? 'Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.' : undefined}>
+        <div className="border-t border-line px-3 py-[11px]">
+          <ul className="flex flex-col gap-1 text-[13.5px] text-ink">{t.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          {explain && <p className="mt-2 text-[12.5px] text-ink-soft">{explain}</p>}
+        </div>
+      </Group>
+    </>
+  );
+
   return (
     <>
+      {setup && golfersSee}
       {/* CANCEL-GROUPS (Cam 2026-12-07, "this page should be more structured"): the policy in the order a course thinks
-          — Cancelling, No-shows, Reminders and weather, then What golfers see. Layout only: the same rows, conditions,
+          — Cancelling, No-shows, Reminders and weather, then What golfers see (first in setup). Layout only: the same rows, conditions,
           popups and saves as before. "Card at booking" stays a row (CARD-1: an explicit choice; "No card" zeroes both
           fees, and with no card it is the only way back to the fee rows). */}
       <Group id="cancel" setup="cancellation-policy" title="Cancelling"
-        note={ctx.owner ? (setup ? undefined : 'Owner only.') : 'Only the course owner’s login can change the cancellation policy.'}>
-        <Row id="cancel-card" label="Card at booking" note="So a late or no-show fee can be charged." value={!t.cardNeeded ? 'Not asked for' : late && (timing?.key ?? 'hold_at_cutoff') === 'hold_at_cutoff' ? 'Asked for · a hold at the cutoff, refunded at check-in' : 'Asked for, nothing charged until check-in'} onOpen={ownerEdit('card')} />
+        note={policyNote}>
+        <Row id="cancel-card" label="Card at booking" note="So a late or no-show fee can be charged." value={keepCheckIn(cardValue(fees))} onOpen={ownerEdit('card')} />
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
-        {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
+        {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? keepCheckIn(timing?.label ?? '') : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
       </Group>
 
-      <Group id="cancel-noshow" title="No-shows">
-        {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight to a group not checked in or paid." value={noShow ? `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}` : 'Off'} onOpen={ownerEdit('noshow')} />}
+      <Group id="cancel-noshow" title="No-shows" note={staffNote}>
+        {t.cardNeeded && <Row id="cancel-noshow" label="No-show" note="Charged at midnight to a group not checked in or paid." value={noShowValue(fees, `${usd(f.noShowFee)} ${per(f.noShowFeeBasis)}`)} onOpen={ownerEdit('noshow')} />}
         <Row id="cancel-auto" label="Mark no-shows earlier" note="Open groups are marked at midnight regardless." value={f.autoNoShowMinutes ? `${f.autoNoShowMinutes} minutes after the time` : 'Off'} onOpen={ownerEdit('auto')} />
         <Row id="cancel-repeat" label="Repeat no-shows" note="Those golfers can no longer book online." value={repeatOn
           ? `Phone only after ${[f.onlineBlockNoShows && plural(Number(f.onlineBlockNoShows), 'no-show'), f.onlineBlockLateCancels && plural(Number(f.onlineBlockLateCancels), 'late cancel')].filter(Boolean).join(' or ')} in ${plural(Number(f.onlineBlockMonths ?? 12), 'month')}`
           : 'Off'} onOpen={ownerEdit('repeat')} />
       </Group>
 
-      <Group id="cancel-remind" title="Reminders and weather">
+      <Group id="cancel-remind" title="Reminders and weather" note={staffNote}>
         <Row id="cancel-checkin" label={t.cardNeeded ? 'Check-in reminder' : 'Pay link'} note={t.cardNeeded ? 'Golfers get their check-in link this long before their time.' : 'Golfers get a link this long before their time to check in and pay.'} value={`${hrs(Number(f.checkInWindowHours ?? 3))} before`} onOpen={ownerEdit('checkin')} />
         <Row id="cancel-rain" label="Rain checks" note="Your rain check policy, in your words." value={s(f.rainCheckPolicy).trim() || <Muted>Not set</Muted>} onOpen={ownerEdit('rain')} />
       </Group>
 
-      {/* describePolicy()'s lines exactly as generated (termsOf), never hand-written; the card line under them is the
-          owner's explanation of SP-B (cardRequired), not golfer wording. */}
-      <Group id="cancel-golfers" title="What golfers see"
-        note={ctx.owner && !setup ? 'Golfers see this exact wording when they book and in their confirmation email, and keep the policy they booked under.' : undefined}>
-        <div className="border-t border-line px-3 py-[11px]">
-          <ul className="flex flex-col gap-1 text-[13.5px] text-ink">{t.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className="mt-2 text-[12.5px] text-ink-soft">{t.cardNeeded ? 'Because you charge a late or no-show fee, golfers save a card when they book.' : 'No fee to charge, so golfers book without a card.'}{!setup && ' Weather and course-closed cancellations are always free. Golfers pay $1.50 per player on each online booking, added to your price.'}</p>
-        </div>
-      </Group>
+      {!setup && golfersSee}
 
       {ctx.owner && !setup && (
         <Group id="tax" title="Sales tax" note="Owner only. Stripe adds sales tax to pro-shop items from your address and the item type. You still file and pay it.">
