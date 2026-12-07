@@ -22,7 +22,7 @@ async function authorize(bookingId: string, token: string | null) {
     where: { id: bookingId },
     include: {
       teeTime: { select: { date: true, time: true, holes: true, cartFeeCents: true, productId: true, product: { select: { label: true } } } },
-      course: { select: { name: true, slug: true, address: true, city: true, state: true, brandColor: true, bookingLook: true, bookingAccent: true, heroImageUrl: true, logoUrl: true, timezone: true } },
+      course: { select: { name: true, slug: true, phone: true, address: true, city: true, state: true, brandColor: true, bookingLook: true, bookingAccent: true, heroImageUrl: true, logoUrl: true, timezone: true } },
     },
   });
   if (!booking || booking.checkInToken !== token) return null;
@@ -49,6 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ book
     courseName: booking.course.name,
     courseSlug: booking.course.slug,
     courseAddress: `${booking.course.address}, ${booking.course.city}, ${booking.course.state}`,
+    coursePhone: booking.course.phone.trim(),
     brandColor: booking.course.brandColor,
     // Booking page look (BOOKING-LOOK-1): accent null until the course sets one; the page then uses brandColor.
     booking_look: bookingLookOf(booking.course),

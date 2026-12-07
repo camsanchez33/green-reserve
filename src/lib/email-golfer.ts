@@ -263,7 +263,8 @@ export function checkInReceiptEmail(d: CheckInReceiptData, course: EmailCourse):
   rows.push({ label: 'Paid', value: usd(d.totalAmount) });
   const after: string[] = [];
   if (d.feeRefunded) after.push(`The ${usd(d.feeRefundAmount)} late-cancellation fee charged earlier has been refunded.`);
-  if (d.feeRefundFailed) after.push(`Your earlier ${usd(d.feeRefundAmount)} late-cancellation fee is owed back to you, but the automatic refund didn’t go through. The course has been told; if it hasn’t appeared within a few days, call the course.`);
+  const phone = (course.phone ?? '').trim();
+  if (d.feeRefundFailed) after.push(`Your earlier ${usd(d.feeRefundAmount)} late-cancellation fee is owed back to you, but the refund didn’t go through. It will be tried again automatically. If it hasn’t reached your card within a few days, ${phone ? `call ${d.courseName} at ${phone}` : `contact ${d.courseName}`}.`);
   return built(`Receipt: ${usd(d.totalAmount)} – ${d.courseName}`, {
     ...from(course),
     preheader: `Paid ${usd(d.totalAmount)} on ${emailDate(d.date)}.`,

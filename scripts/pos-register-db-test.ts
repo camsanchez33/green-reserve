@@ -5,6 +5,7 @@
 import Stripe from 'stripe';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { createSale, quoteSale, refundSale, sendShopRefund, discountFor, spreadDiscount, reversePendingShopRefundTax } from '../src/lib/shop-sales';
 import { bySku } from '../src/lib/shop-tree';
 import { ALL_KEYS, PRESETS } from '../src/lib/staff-permissions';
@@ -38,6 +39,7 @@ tax.transactions.createReversal = async (p: { mode: string; flat_amount?: number
 const s = stripe as unknown as Record<string, Record<string, unknown>>;
 const refundsMade: { pi: string; amount: number; account: string; meta: Record<string, string> }[] = [];
 let refundNext: 'ok' | 'refuse' | 'timeout' = 'ok';
+stubChargeFacts(() => ({ amount: 3300 })); // these sales carry no service fee
 s.refunds.list = async (p: { payment_intent: string }) => ({ data: refundsMade.filter(r => r.pi === p.payment_intent).map((r, i) => ({ id: `re_${i}`, status: 'succeeded', metadata: r.meta })) });
 s.refunds.create = async (p: { payment_intent: string; amount: number; metadata: Record<string, string> }, o: { stripeAccount: string }) => {
   if (refundNext === 'refuse') throw new Stripe.errors.StripeInvalidRequestError({ message: 'Charge has already been refunded.', type: 'invalid_request_error' } as never);

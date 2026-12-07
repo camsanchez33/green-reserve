@@ -28,6 +28,7 @@ nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'fu
 
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { refundBooking } from '../src/lib/refund-booking';
 import { refundRound } from '../src/lib/staff-refund';
 import { signAdminToken } from '../src/lib/admin-session';
@@ -41,6 +42,8 @@ const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PAS
 
 const calls: { pi: string; amount?: number }[] = [];
 let beforeReturn: null | ((refundId: string) => Promise<void>) = null; // runs once, just before Stripe "answers"
+// A round here is $103 with GreenReserve's $3 on it; a hold or late fee carries no application fee.
+stubChargeFacts(id => id.includes('_hold_') ? { amount: 2000 } : { amount: 10300, fee: 300 });
 (stripe.refunds as unknown as { create: unknown }).create = async (p: { payment_intent: string; amount?: number }) => {
   calls.push({ pi: p.payment_intent, amount: p.amount });
   const id = `re_${TAG}_${calls.length}`;

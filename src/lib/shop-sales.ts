@@ -28,7 +28,7 @@ import { randomUUID } from 'crypto';
 import { ROUND_PACKS_ON, PACKS_OFF } from './round-packs-switch';
 import { prisma } from './prisma';
 import Stripe from 'stripe';
-import { stripe } from './stripe';
+import { stripe, refundOnConnectedAccount, chargeFacts } from './stripe';
 import { MAX_ITEM_PRICE_CENTS, MAX_LINE_QUANTITY, takeStock } from './shop';
 import { shopFeeForCourse } from './shop-fee';
 import { notifyLowStock } from './low-stock';
@@ -768,12 +768,11 @@ export async function sendShopRefund(courseId: string, refundId: string): Promis
     // What this sale had refunded before this one (refunds that didn't fail, oldest first), so the shares add up.
     const prior = (await prisma.shopSaleRefund.findMany({ where: { saleId: r.saleId, status: { not: 'failed' }, createdAt: { lt: r.createdAt } }, select: { amountCents: true } })).reduce((n, x) => n + x.amountCents, 0);
     const amount = Math.min(r.amountCents + serviceFeeShareOfRefund(prior, r.amountCents, r.sale), Math.max(r.amountCents, stillOnCard));
-    const sr = found ?? await stripe.refunds.create(
-      { payment_intent: r.sale.paymentIntentId, amount, ...(r.sale.serviceFeeCents > 0 ? { refund_application_fee: true } : {}), metadata: { shopRefundId: r.id, shopSaleId: r.saleId } },
-      { stripeAccount: account, idempotencyKey: `shop-refund-${r.id}` },
-    );
+    // The application fee goes back only when the charge itself carried one (read from Stripe, not from our row).
+    const facts = await chargeFacts(r.sale.paymentIntentId, account);
+    const sr = found ?? await refundOnConnectedAccount({ paymentIntentId: r.sale.paymentIntentId, connectedAccountId: account, amountCents: amount, metadata: { shopRefundId: r.id, shopSaleId: r.saleId }, idempotencyKey: `shop-refund-${r.id}`, noFeeKey: 'same', facts });
     await prisma.shopSaleRefund.update({ where: { id: r.id }, data: { status: 'done', stripeRefundId: sr.id, error: '' } });
-    await recordMove({ courseId, what: 'shop', direction: 'out', method: 'card', account: 'course', amountCents: sr.amount, platformFeeCents: feeBackCents(sr.amount, charged, r.sale.serviceFeeCents), stripeId: sr.id, saleId: r.saleId, actor: 'staff', note: r.reason });
+    await recordMove({ courseId, what: 'shop', direction: 'out', method: 'card', account: 'course', amountCents: sr.amount, platformFeeCents: feeBackCents(sr.amount, facts.chargedCents, facts.appFeeCents), stripeId: sr.id, saleId: r.saleId, actor: 'staff', note: r.reason });
     return { ok: true, value: { status: 'done' } };
   } catch (err) {
     if (err instanceof Stripe.errors.StripeInvalidRequestError || err instanceof Stripe.errors.StripeCardError) {

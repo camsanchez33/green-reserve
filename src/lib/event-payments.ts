@@ -23,7 +23,7 @@
 import { randomUUID } from 'crypto';
 import Stripe from 'stripe';
 import { prisma } from './prisma';
-import { stripe } from './stripe';
+import { stripe, refundOnConnectedAccount } from './stripe';
 import { ACCESS_FEE_CENTS, EVENT_FEE_ON } from './booking-fees';
 import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
@@ -459,10 +459,7 @@ export async function sendRefund(courseId: string, refundId: string): Promise<Re
       await recordMove({ courseId, what: 'event', direction: 'out', method: 'card', account: 'course', amountCents: found.amount, stripeId: found.id, eventPaymentId: r.paymentId, actor: 'staff', note: r.reason });
       return { ok: true, value: { status: 'done' } };
     }
-    const sr = await stripe.refunds.create(
-      { payment_intent: r.payment.paymentIntentId, amount: r.amountCents, metadata: { eventRefundId: r.id, eventPaymentId: r.paymentId } },
-      { stripeAccount: course.stripeAccountId, idempotencyKey: `event-refund-${r.id}` },
-    );
+    const sr = await refundOnConnectedAccount({ paymentIntentId: r.payment.paymentIntentId, connectedAccountId: course.stripeAccountId, amountCents: r.amountCents, platformFee: 'keep', metadata: { eventRefundId: r.id, eventPaymentId: r.paymentId }, idempotencyKey: `event-refund-${r.id}` });
     await prisma.courseEventRefund.update({ where: { id: r.id }, data: { status: 'done', stripeRefundId: sr.id, error: '' } });
     await recordMove({ courseId, what: 'event', direction: 'out', method: 'card', account: 'course', amountCents: sr.amount, stripeId: sr.id, eventPaymentId: r.paymentId, actor: 'staff', note: r.reason });
     return { ok: true, value: { status: 'done' } };

@@ -63,6 +63,8 @@ async function mockStripe() {
     pis.set(pi.id, pi); return pi;
   };
   s.paymentIntents.retrieve = async (id: string) => pis.get(id) ?? { id, status: 'succeeded', amount: 0 };
+  // lib/stripe reads the charge before a refund (is there an application fee to give back?).
+  (await import('./stripe-charge-stub')).stubChargeFacts(id => { const p = pis.get(id); return p ? { amount: p.amount, fee: p.application_fee_amount ?? 0 } : null; });
   s.paymentIntents.search = async () => ({ data: [] });
   s.paymentIntents.list = async () => ({ data: [] });
   s.refunds.create = async (p: any) => ({ id: `re_${TAG}_${++n}_${Date.now()}`, amount: p.amount ?? pis.get(p.payment_intent)?.amount ?? 0, status: 'succeeded' });

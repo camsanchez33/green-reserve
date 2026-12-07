@@ -4,6 +4,7 @@
 // Needs a database, no Stripe. Run: npx tsx scripts/pos-shop-test.ts
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
+import { stubChargeFacts } from './stripe-charge-stub';
 import { performCheckIn } from '../src/lib/checkin-booking';
 import { refundBooking } from '../src/lib/refund-booking';
 import { receiptCharges } from '../src/lib/receipt-charges';
@@ -38,6 +39,7 @@ s.paymentIntents.create = async (p: { amount: number; application_fee_amount?: n
   }
   sent.charges.push(p); return { id: `pi_${TAG}_${++piSeq}`, amount: p.amount, created: Math.floor(Date.now() / 1000) };
 };
+stubChargeFacts(id => { const c = sent.charges[Number(id.split('_').pop()) - 1]; return c ? { amount: c.amount, fee: c.application_fee_amount ?? 0 } : null; });
 s.refunds.create = async (p: { amount?: number; refund_application_fee?: boolean }) => { sent.refunds.push(p); return { id: `re_${TAG}_${sent.refunds.length}`, amount: p.amount ?? 0 }; };
 
 async function cleanup() {
