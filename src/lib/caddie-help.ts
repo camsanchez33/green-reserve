@@ -67,6 +67,6 @@ export function caddieHelp(topic: string): string {
   const picked = ranked.filter(x => x.n * 3 >= best).slice(0, HELP_MAX_SECTIONS);
   const head = 'From the GreenReserve dashboard guide. Answer only from this; if it does not cover the question, say so and suggest the Help page (/dashboard/support).\n\n';
   let text = head + picked.map(x => `${x.s.title}\n${x.s.body}`).join('\n\n');
-  if (text.length > HELP_MAX_CHARS) text = `${text.slice(0, HELP_MAX_CHARS - 40).trimEnd()}\n[The guide goes on; ask a narrower question.]`;
+  if (text.length > HELP_MAX_CHARS) text = `${text.slice(0, HELP_MAX_CHARS - 50).trimEnd()}\n[The guide goes on; ask a narrower question.]`;
   return text;
 }

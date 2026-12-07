@@ -120,7 +120,7 @@ function checkField(key: string, f: Field, v: unknown): string | null {
 export function checkInput(spec: Spec, input: unknown): { ok: true; args: Record<string, unknown> } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'The input must be an object.' };
   const args = input as Record<string, unknown>;
-  const unknown = Object.keys(args).filter(k => !(k in spec.props));
+  const unknown = Object.keys(args).filter(k => !Object.prototype.hasOwnProperty.call(spec.props, k));
   if (unknown.length) return { ok: false, error: `Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.map(k => k.slice(0, 40)).join(', ')}.` };
   for (const k of spec.required) if (args[k] === undefined) return { ok: false, error: `${k} is required.` };
   for (const [k, f] of Object.entries(spec.props)) {

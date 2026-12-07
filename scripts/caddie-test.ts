@@ -506,6 +506,10 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   ok('meta: the header follows access (no revenue question for a login without it)', !m.chips.some(c => /came in/.test(c)) && m.reads.find(r => r.key === 'revenue')?.on === false && m.reads.find(r => r.key === 'other')?.on === false);
   ok('the widget is called Caddie and uses CaddieIcon', widget.includes('aria-label="Ask Caddie"') && widget.includes('<CaddieIcon') && widget.includes('>Caddie</div>'));
   ok('the widget: the owner sees the notice with Accept, staff the plain line, and no input before acceptance', widget.includes('{meta.owner && <button') && widget.includes("'/api/operator/caddie/accept'") && widget.includes('{meta.accepted && <form'));
+    { const { caddieHelp } = await import('../src/lib/caddie-help');
+    const h = caddieHelp('record a delivery of polos with sizes');
+    ok('get_help: a sized item\'s delivery steps are the real ones', h.includes('+ Log a delivery') && h.includes('Came in') && h.includes('Reorder at'));
+    ok('get_help: the upload check link uses its real label', caddieHelp('add many items at once').includes('to check') && !caddieHelp('add many items at once').includes('"Rows to check"')); }
   ok('CaddieIcon is the one swappable component', src('src/components/caddie/CaddieIcon.tsx').includes('export default function CaddieIcon'));
   {
     const icon = src('src/components/caddie/CaddieIcon.tsx');
