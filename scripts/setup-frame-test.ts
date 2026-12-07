@@ -35,7 +35,7 @@ check('the frame\'s pages, in order', FRAME_PAGES.map(p => p.id).join() === 'agr
 check('every page is labelled from the step list', FRAME_PAGES.every(p => { const s = SETUP_V2_STEPS[p.stepIndex]; return s.pages.length ? s.pages.some(x => x.key === p.id && x.label === p.label) : s.label === p.label; }));
 check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).every(t => FRAME_PAGES.some(p => p.id === t)), FIX_PAGE);
 check('Stripe\'s return (?step=paid) opens Get paid', startPage({ progress: { next: { key: 'course' } }, pages: {} } as unknown as FrameView, 'paid') === 'paid');
-check('the rail says Can wait for a step counter mode will bring', rail.includes("st?.state === 'later'") && rail.includes('Can wait'));
+check('the rail says Optional (never a bare Can wait, Cam 2026-12-07) for an unanswered step counter mode will bring', rail.includes("st?.state === 'later'") && rail.includes('>Optional<') && !rail.includes('Can wait'));
 check('the rail shows "x of 7 done" from the API\'s progress', rail.includes('{done} of {total} done') && frame.includes('done={view.progress.done} total={view.progress.total}'));
 check('Back is an arrow with a label, not a word', frame.includes('aria-label="Back"') && frame.includes('<ArrowLeft />'));
 
@@ -82,7 +82,7 @@ check('the extras page posts its two switches', frame.includes("action: 'extras'
   check('once pressed, the page says it went to GreenReserve, with a StatusDot word and no button', other.includes('if (view.waitingForApproval) return (') && other.includes('<StateWord tone="neutral">Waiting for GreenReserve</StateWord>') && other.includes('Sent to GreenReserve. We’ll check everything and set you live.') && !other.includes('within a day'));
   check('the checklist reads Ready / Blocking / Can wait from the API with a Fix link', other.includes('view.progress.goLive.map') && other.includes('<StateWord tone={lineTone(r.line)}>{r.line}</StateWord>') && other.includes('>Fix</button>'));
   check('states are <StatusDot> plus plain text, never a pill: Ready green, Blocking red, Can wait neutral (amber is soon/close)', other.includes("(line === 'Ready' ? 'ok' : line === 'Blocking' ? 'bad' : 'neutral')") && other.includes("neutral: 'text-ink-muted'") && other.includes('<StatusDot status={tone} />') && !/<StatusDot[^>]*label=/.test(other + rail + frame) && !/status="warn"|text-warn/.test(other + rail));
-  check('the rail\'s Can wait is the same neutral', rail.includes('text-ink-muted whitespace-nowrap">Can wait</span>'));
+  check('the rail\'s Optional is the same neutral', rail.includes('text-ink-muted whitespace-nowrap">Optional</span>'));
   check('the ready button is pressable only when the server says so (canPressGoLive: first go-live, nothing Blocking, not pressed)', frame.includes('const disabled = isLive && !view.canPressGoLive;'));
   check('Logo and photos\' Continue stamps its page (no override)', !frame.includes("id === 'look' ? null"));
 
