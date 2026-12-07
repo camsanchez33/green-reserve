@@ -204,7 +204,7 @@ export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
           fees, and with no card it is the only way back to the fee rows). */}
       <Group id="cancel" setup="cancellation-policy" title="Cancelling"
         note={ctx.owner ? (setup ? undefined : 'Owner only.') : 'Only the course owner’s login can change the cancellation policy.'}>
-        <Row id="cancel-card" label="Card at booking" note="Golfers save a card online so a fee can be taken if they cancel late or don’t show." value={t.cardNeeded ? 'Asked for, nothing charged until check-in' : 'Not asked for'} onOpen={ownerEdit('card')} />
+        <Row id="cancel-card" label="Card at booking" note="So a late or no-show fee can be charged." value={!t.cardNeeded ? 'Not asked for' : late && (timing?.key ?? 'hold_at_cutoff') === 'hold_at_cutoff' ? 'Asked for · a hold at the cutoff, refunded at check-in' : 'Asked for, nothing charged until check-in'} onOpen={ownerEdit('card')} />
         {t.cardNeeded && <Row id="cancel-free" label="Free cancellation" note="Up to this point golfers cancel online and pay nothing." value={`Until ${hrs(hoursFree)} before`} onOpen={ownerEdit('free')} />}
         {t.cardNeeded && <Row id="cancel-late" label="Late cancellation" note={late ? timing?.label : 'Taken from the saved card after free cancellation ends.'} value={late ? `${usd(f.lateCancellationFee)} ${per(f.lateFeeBasis)}` : 'Off'} onOpen={ownerEdit('late')} />}
       </Group>
