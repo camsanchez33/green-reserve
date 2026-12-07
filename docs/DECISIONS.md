@@ -486,9 +486,24 @@ Schedules are in `vercel.json`.
 - `send-reminders` — pre-round reminders and membership pay links
 - `generate-tee-times` — materialises slots from `TeeTimeSchedule`
 - `chase-onboarding` — nudges courses stalled in onboarding
+- `admin-digest` — the daily admin digest email to the admin inbox (ADMIN-DAILY-DIGEST below); 10:30 UTC, reads only
 - `monthly-review` — BI-1 (PLATFORM_ROADMAP_SPEC §1): daily, writes each live course's AI review of its previous month once that month ends in the course's timezone (`src/lib/monthly-review.ts`). The numbers come from `computeAnalytics()`, except money, which is the ledger's (the Revenue page's `allSegments`, ledger fees; Analytics data, 2026-11-17; a month before Nov 2026 has no ledger money, never $0); the model only interprets them, and `validateNumbers()` rejects any draft carrying a number it wasn't given. First full live month = the baseline. Emails the owner; shown on Analytics → Monthly reviews
 
 Every cron route is wrapped in `cronRoute(job, handler)` (`src/lib/cron-log.ts`, MP-8b), which writes one `CronRunLog` row per run; Admin → System reads it and goes red on a failed, unfinished or overdue run. A new cron must use the wrapper AND be added to `vercel.json`, or System cannot see it. Stripe webhook receipts land in the same table as job `webhook:stripe`.
+
+- ADMIN-DAILY-DIGEST (Cam 2026-12-07, through his ops agent: "A daily admin digest email to Cam (calls today, replies waiting, setups stuck, ready to go live, fees missed), so the ops agent's morning brief can include admin data without a database login."): one email a day to the admin inbox (`ADMIN_EMAIL`, `src/lib/contact.ts`), nowhere else, built by `buildDailyDigest()` (`src/lib/admin-digest.ts`) and worded by `adminDailyDigestEmail()` (`src/lib/email-staff.ts`), subject "[GreenReserve] Daily admin digest – <Eastern day>".
+  - **When.** `/api/cron/admin-digest`, `30 10 * * *` in `vercel.json` (UTC): 5:30 AM Eastern in winter, 6:30 AM in summer. Always before 7 AM Eastern and never on the hour, where `hourly` runs. It is a second email, separate from AW-5's morning digest (`runMorningDigest`, 7 AM Eastern from `hourly`: problems, Needs you, the month's money); that one is unchanged. Whether to fold the two into one is Cam's call.
+  - **Sections, each from the derivation its admin page already uses** (so the email never disagrees with the page), each with a link per line and a link to its page, and "None." when empty:
+    - Calls today: Pipeline's calls strip (`listCalls`), booked calls on today's Eastern day with the time in Eastern, the course, who and their role; plus check-in calls with live courses, marked "check-in call" (Build's addition, so "None" never hides a call). Links `/admin/inquiries?tab=calls`.
+    - Replies waiting on us: every active inquiry whose `queueSignal` says it is our move (new question, the form sent again, a follow-up due, a call to log), read as Overview's Needs attention reads it, with the reason and the days at its stage. A call booked for today is under Calls today only. Links `/admin/inquiries?stage=talking`.
+    - Setups stuck: a course in a v2 setup, not live, not ready, never live before, whose owner has finished nothing for `SETUP_STUCK_DAYS` (7: the last of REMINDER-CADENCE's first reminders, so day 2, 4 and 7 have all gone). "Finished" is the latest page stamp, agreement or ask to go live. It says the next step, x of 7, who it waits on and the reminders sent. Links `/admin/inquiries?stage=setup`.
+    - Ready to go live: `setupIndex`'s `readyAt` (readyAt AND canGoLive AND not live, the rule of `course-golive`). Links `/admin/inquiries?stage=ready`.
+    - Fees missed yesterday: `counterFeesUncollected` over yesterday's Eastern day, rounds and dollars, by course. Links `/admin/revenue`.
+  - **TEST-2.** A test course is in none of it; nor is an inquiry whose course is a test course, nor an inquiry made before `OUTREACH_START` (test data by KEEP-OUTREACH).
+  - **Privacy.** No golfer's name, email or phone. Business contacts appear by name and role only (no email, no phone).
+  - **Once a day.** `runDailyDigest()` claims `AdminAlert` key `daily-digest:<Eastern day>` (kind `daily_digest`) before sending, so a retry or two runs at once send one email; a failed send releases the claim and the run is logged as failed (Platform activity goes red); a claim left by a run that died is taken over after 20 minutes. Sent through `getResend()` and recorded as a `SentMessage` of kind `admin_daily_digest`.
+  - **Email me today's digest** (Overview, owner only): `POST /api/admin/digest-now`, `requireOwner`, 3 an hour (fails closed), audited as `digest_send_now`. It sends today's digest to the admin inbox for checking and does not use up the day's scheduled one.
+  - `scripts/admin-digest-db-test.ts` pins all of it. The job is not on Platform activity's Re-run list (its list is pinned to three jobs).
 
 ---
 
