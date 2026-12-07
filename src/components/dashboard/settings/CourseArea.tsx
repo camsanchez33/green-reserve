@@ -16,7 +16,6 @@ import { ImageUpload } from '@/components/dashboard/ImageUpload';
 import CourseLayoutTab from '@/components/dashboard/CourseLayoutTab';
 import { RangeBuckets } from './RangeBuckets';
 import { BookingLookRow, BookingLookPopup } from './BookingLookSetting';
-import { BookingPagePreview } from './BookingPagePreview';
 import { BookingPageSetup, PAGE_HELP, type LookPop } from './BookingPageSetup';
 import { uploadWithProgress, uploadErrorText, UploadProgress } from '@/components/dashboard/upload';
 import { type Ctx, type Course, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, LINK, plural } from './ui';

@@ -6,6 +6,7 @@ import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { validateSettingsPatch } from '@/lib/settings-validation';
 import { windowHorizonDays, generateForLongerWindow, OPERATOR_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
 import { gettingAround } from '@/lib/facilities';
+import { courseColour } from '@/lib/booking-look';
 import { checkNameAddress, checkAddressChange, identityChanges, NAME_ADDRESS_FIELDS } from '@/lib/course-identity';
 import { renamedSlug } from '@/lib/course-identity-db';
 
@@ -35,7 +36,7 @@ export async function GET() {
   // changed and still sends/receives dollar field names.
   // AMENITIES-2: walking and riding carts, as the course's prices on Schedule say (shown, not edited, in Amenities).
   const rows = await prisma.teeTimeSchedule.findMany({ where: { courseId: session.courseId, active: true }, select: { walkingAllowed: true, walkingWeekend: true, cartFeeCents: true, cartFeeWeekendCents: true } });
-  return NextResponse.json({ ...operatorSafe(courseToWire(course)), twoFactorMethod, twoFactorPhone, gettingAround: gettingAround(rows) });
+  return NextResponse.json({ ...operatorSafe(courseToWire(course)), brandColor: courseColour(course) ?? course.brandColor, twoFactorMethod, twoFactorPhone, gettingAround: gettingAround(rows) });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -187,7 +188,7 @@ export async function PATCH(req: NextRequest) {
 
   // R-AUTH-010 / R-OPS-010: the same stripped shape as GET — never the raw row
   // (adminNotes, stripeAccountId).
-  return NextResponse.json(operatorSafe(courseToWire(updated)));
+  return NextResponse.json({ ...operatorSafe(courseToWire(updated)), brandColor: courseColour(updated) ?? updated.brandColor });
 }
 
 // SD-8 review (MEDIUM): courseToWire spreads the whole Course row. Two columns
