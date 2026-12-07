@@ -5,6 +5,7 @@ import { checkLoginCode, useLoginCode, hasAgreed, recordAgreement } from '@/lib/
 import { termsVersionNow } from '@/lib/terms';
 import { securityEvent } from '@/lib/security-events';
 import { rateLimit, evidentiaryIp } from '@/lib/rate-limit';
+import { isPubliclyBookable } from '@/lib/booking-open';
 
 // Log in with a code (Cam 2026-11-18, GOLFER-LOGIN-1). One answer for every wrong case — wrong, expired, used, too
 // many tries, never sent, or an email in no group here — so this never says whether an email is on a list. The
@@ -23,8 +24,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cou
   const typed = body.code.replace(/\D/g, '');
   if (typed.length !== 6) return NextResponse.json({ error: 'Enter the 6 digits from the message.', code: 'bad_code' }, { status: 400 });
 
-  const course = await prisma.course.findUnique({ where: { slug: courseSlug }, select: { id: true, active: true, liveStatus: true, timezone: true, hasResidentPricing: true, memberLoginOn: true } });
-  if (!course || !course.active || course.liveStatus !== 'live') return NextResponse.json({ error: 'Course not found' }, { status: 404 });
+  const course = await prisma.course.findUnique({ where: { slug: courseSlug }, select: { id: true, active: true, bookingOpensAt: true, liveStatus: true, timezone: true, hasResidentPricing: true, memberLoginOn: true } });
+  if (!course || !isPubliclyBookable(course) || course.liveStatus !== 'live') return NextResponse.json({ error: 'Course not found' }, { status: 404 });
   if (!course.memberLoginOn) return NextResponse.json({ error: 'This course doesn’t offer log-in online.', code: 'login_off' }, { status: 404 });
 
   const ip = evidentiaryIp(req);

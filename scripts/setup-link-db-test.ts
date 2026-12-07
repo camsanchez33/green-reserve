@@ -67,7 +67,8 @@ const req = (ip = freshIp()) => new Request('http://localhost/setup', { headers:
 const post = (body: unknown) => setupPOST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), undefined as never);
 const getStatus = (courseId: string) => setupGET(new NextRequest(`http://localhost/api/admin/course-setup?courseId=${courseId}`));
 // Set live must carry what was reviewed of the go-live email (SETUP-ANSWERS, Cam 2026-12-07): here, the email as it is now.
-const reviewedBody = async <B extends { courseId: string }>(b: B) => { const plan = await goLivePlanNow(b.courseId); return plan ? { ...b, reviewed: goLiveBuilt(plan).reviewed } : b; };
+// OPENS-LATER: and when the booking page opens (48 hours on), which the review carries too.
+const reviewedBody = async <B extends { courseId: string }>(b: B) => { const opens = new Date(Date.now() + 48 * 3600_000); const plan = await goLivePlanNow(b.courseId, opens); return plan ? { ...b, reviewed: goLiveBuilt(plan).reviewed, bookingOpensAt: opens.toISOString() } : b; };
 const tokenIn = (s: Sent | undefined) => (s?.text.match(/setup\?t=([A-Za-z0-9_-]{43})/) ?? [])[1] ?? '';
 
 async function cleanup() {

@@ -12,6 +12,7 @@
 // the current version, or an older one whose current version asks no re-acceptance or not yet. The gate's last
 // fallback, a legacy timeline line from before AG-1, is not read: every v2 course was made after AG-1, so it
 // can only have signed through AgreementAcceptance. This is a display; goLive() always runs the real gate.
+import { isPubliclyBookable, formatOpensAt } from './booking-open';
 import { prisma } from './prisma';
 import { currentVersion } from './agreements';
 import { SETUP_FACTS_SELECT, setupProgressFor } from './course-golive';
@@ -30,6 +31,8 @@ export type SetupIndexRow = {
   live: boolean;
   /** The owner pressed We're ready to go live (ISO), or null; admin approves by setting it live (Cam 2026-12-03). */
   readyAt: string | null;
+  /** OPENS-LATER: live, but the booking page opens later: when ("Thursday, Dec 10 at 9:00 AM"); null once it has. */
+  opensText: string | null;
 };
 
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || 'Owner';
@@ -40,7 +43,7 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
   const courses = await prisma.course.findMany({
     where: { setup: { isNot: null } },
     select: {
-      ...SETUP_FACTS_SELECT, id: true, name: true, stripeAccountId: true, stripeAccountActive: true,
+      ...SETUP_FACTS_SELECT, bookingOpensAt: true, timezone: true, id: true, name: true, stripeAccountId: true, stripeAccountActive: true,
       operator: { select: { name: true } },
       agreements: { where: { document: 'operator_agreement' }, select: { version: true } },
     },
@@ -82,6 +85,7 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
       waitingOn, startedAt: c.setup!.startedAt.toISOString(), live: c.active,
       // Ready only while nothing blocks (review): a request that something broke after is not shown as ready.
       readyAt: c.setup!.readyAt && p.canGoLive && !c.active ? c.setup!.readyAt.toISOString() : null,
+      opensText: c.active && c.bookingOpensAt && !isPubliclyBookable(c, now) ? formatOpensAt(c.bookingOpensAt, c.timezone) : null,
     };
   });
 }

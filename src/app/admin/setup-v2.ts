@@ -72,7 +72,7 @@ export async function setupV2Probe(f: Fetcher = fetch): Promise<SetupProbe> {
 
 /** One row of GET ?list=1 (lib/setup-index SetupIndexRow): a course with a v2 setup. waitingOn is the owner's first
  *  name (support+), 'Owner' (a viewer), 'Stripe', or null (live, or nothing left to wait on). */
-export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean; readyAt?: string | null };
+export type SetupListRow = { courseId: string; courseName: string; done: number; total: number; nextStep: string | null; waitingOn: string | null; startedAt: string; live: boolean; readyAt?: string | null; opensText?: string | null };
 
 /** The v2 setups (GET ?list=1 answers { courses }), or null when the list can't be read. */
 export async function loadSetupList(f: Fetcher = fetch): Promise<SetupListRow[] | null> {
@@ -94,7 +94,7 @@ export const isReadyToGoLive = (r: { live: boolean; readyAt?: string | null }) =
 export const READY_WORD = 'Ready to go live';
 
 /** The index's Setup column: Live, Ready to go live, or "x of 7". */
-export const indexSetup = (r: SetupListRow) => (r.live ? 'Live' : isReadyToGoLive(r) ? READY_WORD : `${r.done} of ${r.total}`);
+export const indexSetup = (r: SetupListRow) => (r.live ? (r.opensText ? `Opens ${r.opensText}` : 'Live') : isReadyToGoLive(r) ? READY_WORD : `${r.done} of ${r.total}`);
 
 export const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] || '';
 

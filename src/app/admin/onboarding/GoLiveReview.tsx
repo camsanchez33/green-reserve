@@ -23,6 +23,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Modal, ModalActions } from '@/components/ui/Modal';
 import { StatusDot } from '@/components/ui/StatusDot';
 import type { GoLivePreview, GoLiveReviewed } from '@/lib/setup-answers';
+import { utcToZonedLocal, zonedLocalToUtc } from '@/lib/booking-open';
+import { US_TIMEZONES } from '@/lib/course-time';
 import x from './setup.module.css';
 import a from './answers.module.css';
 import { D } from './setup-terms';
@@ -39,7 +41,7 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   checks: LiveCheck[]; canWait: string[];
   /** The one request that sets it live. Called only by the last button, with the email that was reviewed (which
    *  version, to whom): the route refuses (409) if the email it would send is no longer that one. */
-  send: (reviewed: GoLiveReviewed) => Promise<Sent>;
+  send: (reviewed: GoLiveReviewed, bookingOpensAt: string) => Promise<Sent>;
   onClose: () => void; onLive: (answer: Record<string, unknown>) => void;
   /** The gate refused: the box keeps the server's words; the caller may re-read, or close it and say them itself. */
   onRefused?: (body: Record<string, unknown>) => void;
@@ -53,6 +55,15 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [pageState, setPageState] = useState<'loading' | 'in' | 'failed'>('loading');
   const ready = checks.every(c => c.ready);
+  // OPENS-LATER (Cam 2026-12-07): when the booking page opens. `opens` is the picker's text in the course's own time zone;
+  // the review is read again for each time chosen (the email says it), and Set live sends that exact instant with what
+  // was reviewed, so the server refuses (409) if the two differ.
+  const [opens, setOpens] = useState('');
+  const [reading, setReading] = useState(false);
+  const zone = preview?.opens.timezone;
+  const chosen = zone && opens ? zonedLocalToUtc(opens, zone) : null;
+  const behind = !!(chosen && preview && chosen.getTime() < Date.parse(preview.opens.earliest) - 60_000);
+  const inSync = !!(chosen && preview && chosen.toISOString() === preview.opens.at && !reading);
 
   const loadPage = useCallback(async () => {
     setPageState('loading'); setPageUrl(null);
@@ -75,24 +86,36 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
     } catch { setPageState('failed'); }
   };
 
-  const load = useCallback(async () => {
-    setState('loading');
+  const load = useCallback(async (opensAt?: string, quiet = false) => {
+    if (!quiet) setState('loading');
     try {
-      const r = await fetch(`/api/admin/setup-answers?courseId=${encodeURIComponent(courseId)}&part=golive`, { cache: 'no-store' });
+      const r = await fetch(`/api/admin/setup-answers?courseId=${encodeURIComponent(courseId)}&part=golive${opensAt ? `&opensAt=${encodeURIComponent(opensAt)}` : ''}`, { cache: 'no-store' });
       const d = r.ok ? ((await r.json().catch(() => null)) as GoLivePreview | null) : null;
-      if (d?.email && d.live) { setPreview(d); setState('in'); } else setState('failed');
-    } catch { setState('failed'); }
+      if (d?.email && d.live && d.opens) {
+        setPreview(d); setState('in');
+        // First read (or a re-read after the email changed): the picker shows the server's time, in the course's zone.
+        if (!opensAt) setOpens(utcToZonedLocal(new Date(d.opens.at), d.opens.timezone));
+      } else if (!quiet) setState('failed');
+    } catch { if (!quiet) setState('failed'); }
+    setReading(false);
   }, [courseId]);
   useEffect(() => { load(); }, [load]);
+  const pick = (v: string) => {
+    setOpens(v);
+    const at = zone ? zonedLocalToUtc(v, zone) : null;
+    if (!at || (preview && at.getTime() < Date.parse(preview.opens.earliest) - 60_000)) return;
+    setReading(true);
+    load(at.toISOString(), true);
+  };
 
   const confirm = async () => {
     if (!preview) return;
     setBusy(true); setErr(null);
-    const r = await send(preview!.email.reviewed);
+    const r = await send(preview!.email.reviewed, preview!.opens.at);
     setBusy(false);
     if (r.ok) { onLive(r.body); return; }
     // The email changed since it was shown: nothing was set live. Show the new one; they review again.
-    if (r.status === 409 && r.body.code === 'review_changed') { setErr(String(r.body.error)); load(); return; }
+    if (r.status === 409 && r.body.code === 'review_changed') { setErr(String(r.body.error)); load(preview!.opens.at); return; }
     // The server's own words ("Before this course can go live: …"), then the page re-reads what changed.
     setErr(String(r.body.error));
     onRefused?.(r.body);
@@ -112,9 +135,20 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
       {!ready && <p className={x.err}>{D.liveBlocked}</p>}
 
       {state === 'loading' && <div className={a.skel} aria-busy="true" aria-label="Loading the review" />}
-      {state === 'failed' && <p className={x.err} role="alert">{A.previewFailed} <button type="button" className={x.lnk} onClick={load}>Try again</button></p>}
+      {state === 'failed' && <p className={x.err} role="alert">{A.previewFailed} <button type="button" className={x.lnk} onClick={() => load()}>Try again</button></p>}
 
       {e && lv && state === 'in' && <>
+        <section className={a.sec} aria-label={A.opensHead}>
+          <h3>{A.opensHead}</h3>
+          <p className={`${x.dp} ${x.small}`}>{A.opensLead}</p>
+          <label className={x.f} style={{ maxWidth: 280, marginTop: 8 }}>
+            {A.opensLabel(US_TIMEZONES.find(t => t.id === zone)?.label ?? 'course')}
+            <input type="datetime-local" value={opens} min={zone ? utcToZonedLocal(new Date(preview!.opens.earliest), zone) : undefined} onChange={ev => pick(ev.target.value)} disabled={busy} />
+          </label>
+          {!chosen && <p className={x.err} role="alert">{A.opensBad}</p>}
+          {behind && <p className={x.err} role="alert">{A.opensPast}</p>}
+        </section>
+
         <section className={a.sec} aria-label="The go-live email">
           <h3>{A.emailHead(who)}</h3>
           {e.due && e.subject ? (
@@ -148,7 +182,7 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
           <h3>{A.liveHead}</h3>
           <div className={a.box}>
             <AnswerRows rows={[
-              { k: 'Booking page', v: lv.bookingUrl.replace(/^https?:\/\//, '') },
+              { k: 'Booking page', v: `${lv.bookingUrl.replace(/^https?:\/\//, '')}, opens ${lv.opensText}` },
               lv.firstBookable ? { k: 'First day to book', v: `${lv.firstBookable}. ${lv.firstBookableNote}` } : { k: 'First day to book', v: lv.firstBookableNote, tone: 'bad', word: 'None yet' },
               { k: 'Golfers read', v: lv.policy.lines.join('\n'), pre: true },
               ...lv.fees,
@@ -158,7 +192,7 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
       </>}
 
       {err && <p className={x.err} role="alert">{err}</p>}
-      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel={A.confirm(!!e?.due)} working={busy} disabled={!ready || state !== 'in' || pageState !== 'in'} />
+      <ModalActions onCancel={onClose} onConfirm={confirm} confirmLabel={A.confirm(!!e?.due)} working={busy} disabled={!ready || state !== 'in' || pageState !== 'in' || !inSync || behind} />
     </Modal>
   );
 }
