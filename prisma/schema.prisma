@@ -325,6 +325,10 @@ model Course {
   readerOrders               ReaderOrder[]
   setupLinks                 SetupLink[]
   setupReminders             SetupReminder[]
+  /// COUNTER-MODE part 2: the course's counters, the people with counter PINs, and the paired counter devices.
+  counters                   Counter[]
+  counterPeople              CounterPerson[]
+  counterDevices             CounterDevice[]
 
   @@index([operatorId])
   @@index([groupId])
@@ -3012,4 +3016,111 @@ model ReaderOrder {
 
   @@index([courseId, createdAt])
   @@index([status, paidAt])
+}
+
+/// COUNTER-MODE part 2 (Cam 2026-12-07; lib/counter-pin, lib/counter-device): one counter is one register station
+/// with its own device (a pro shop with two registers is two counters). Data only: nothing reads these rows yet,
+/// and setup's answers (CourseSetup.countersAnswers) stay where they are until counter mode turns on and a later PR
+/// creates counters from them (countersFromSetup in lib/counter-pin). takesCash and overnightCashCents are per
+/// counter; Course.takesCash stays the live switch until then. tabs = the rail keys (OperatorNavKey) a counter PIN
+/// shows here: some of teesheet, shop, members, events. An archived counter keeps its history; its devices and shared
+/// PIN stop working (lib/counter-pin archiveCounter).
+model Counter {
+  id                 String          @id @default(cuid())
+  courseId           String
+  course             Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name               String
+  /// 'pro_shop' | 'snack_bar' | 'other'.
+  kind               String          @default("pro_shop")
+  takesCash          Boolean         @default(true)
+  /// Cash left in this register overnight, in cents (0 when card only).
+  overnightCashCents Int             @default(0)
+  tabs               String[]        @default([])
+  archivedAt         DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  people             CounterPerson[]
+  devices            CounterDevice[]
+
+  @@unique([id, courseId])
+  @@index([courseId])
+}
+
+/// COUNTER-MODE part 2: whoever unlocks a counter device with a PIN. COUNTER-PINS: 6 digits, assigned by GreenReserve
+/// (never chosen), shown once; only an HMAC of the course and the PIN under the server secret is stored (pinHash).
+/// kind 'shared' = one PIN for a whole counter (counterId set, name = the counter's), kind 'person' = one person's
+/// own PIN (counterId null = any of the course's counters). A person may stand for a login: staffId (a CourseStaff
+/// of this course, e.g. a manager, whose PIN opens what that login can) or operatorId (the course's owner); both null
+/// = counter staff with no account. pinHash is null whenever the PIN is not live (deactivated, or reset and not yet
+/// given), so the unique (courseId, pinHash) is uniqueness among live PINs only. Rows are never deleted: sales keep
+/// the `counter:<id>` actor label (lib/actor).
+model CounterPerson {
+  id            String    @id @default(cuid())
+  courseId      String
+  course        Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  /// 'person' | 'shared'.
+  kind          String    @default("person")
+  name          String
+  counterId     String?
+  /// Composite key: the counter must be this course's (a database rule, not only code).
+  counter       Counter?  @relation(fields: [counterId, courseId], references: [id, courseId], onDelete: NoAction)
+  staffId       String?
+  operatorId    String?
+  pinHash       String?
+  pinSetAt      DateTime?
+  /// The actorLabel of the owner who assigned or reset the PIN.
+  pinSetBy      String    @default("")
+  active        Boolean   @default(true)
+  deactivatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([courseId, pinHash])
+  @@unique([courseId, staffId])
+  @@unique([courseId, operatorId])
+  @@index([counterId])
+}
+
+/// COUNTER-MODE part 2: a device paired to one counter by the signed-in course owner (COUNTER-DEVICES-OWNER). Only the
+/// SHA-256 of its random token is stored (lib/token-hash). It works until revokedAt, until expiresAt (90 days after
+/// pairing, absolute) or once it has gone 14 days unused (lastUsedAt). The PIN pad's wrong tries are CounterPinMiss
+/// rows (the rolling 24 hours, lib/counter-pin) plus pinWrongTotal, every wrong PIN over the pairing's life.
+model CounterDevice {
+  id              String    @id @default(cuid())
+  courseId        String
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  counterId       String
+  /// Composite key: the counter must be this course's (a database rule, not only code).
+  counter         Counter   @relation(fields: [counterId, courseId], references: [id, courseId], onDelete: Cascade)
+  name            String    @default("")
+  tokenHash       String    @unique
+  /// Who paired it: their actorId and actorLabel (lib/actor), and whether that was a staff login.
+  registeredById  String
+  registeredBy    String
+  registeredStaff Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  lastUsedAt      DateTime  @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  /// The actorLabel of whoever removed it, or '' when the system did (too many wrong PINs, counter archived).
+  revokedBy       String    @default("")
+  /// 'removed' | 'pin_guessing' | 'counter_archived'.
+  revokedReason   String    @default("")
+  pinWrongTotal   Int       @default(0)
+  pinMisses       CounterPinMiss[]
+
+  @@index([courseId])
+  @@index([counterId])
+}
+
+/// COUNTER-MODE part 2: one wrong PIN typed on a counter device. The pad's lock and the device's removal are worked
+/// out from the device's rows of the last 24 hours (lib/counter-pin padState), which a right PIN does NOT clear; rows
+/// older than that are deleted as new ones are written. Never holds the PIN typed.
+model CounterPinMiss {
+  id       String        @id @default(cuid())
+  deviceId String
+  device   CounterDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  at       DateTime      @default(now())
+
+  @@index([deviceId, at])
 }
