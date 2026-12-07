@@ -76,10 +76,13 @@ function clean(s: string): string {
 
 const fmtEt = (d: Date) => d.toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';
 
+// Dated at the signing, not the render, so the same acceptance always renders to the same bytes: the PDF follow-up's
+// retry re-renders and re-sends under one Resend idempotency key, which Resend refuses if the payload differs.
 export function AgreementPdf({ doc, sig }: { doc: LoadedDocument; sig: SignatureBlock }) {
   const blocks = markdownBlocks(doc.markdown);
   return (
-    <Document title={`${doc.title} v${doc.version} — ${sig.legalName || sig.courseName}`} author="GreenReserve">
+    <Document title={`${doc.title} v${doc.version} — ${sig.legalName || sig.courseName}`} author="GreenReserve"
+      creationDate={sig.acceptedAt} modificationDate={sig.acceptedAt}>
       <Page size="LETTER" style={styles.page}>
         <Text style={styles.eyebrow}>GreenReserve · {doc.title}</Text>
         <Text style={styles.title}>{doc.title}</Text>

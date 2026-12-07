@@ -218,7 +218,9 @@ async function noteFailure(id: string) {
  * The follow-up for a document the signed email called "still being prepared": one email to the operator (copy to the
  * admin inbox) with the PDF attached. The claim (claimedAt) stops two runs both sending and is reclaimable once it is
  * older than 15 minutes, so a run killed mid-send cannot strand the row; the sent stamp is written only after the email
- * was accepted. A failed send releases the claim and the row backs off.
+ * was accepted. A failed send releases the claim and the row backs off. If the stamp write fails after Resend took the
+ * email (or the run dies between the two), the retry sends again with the same Resend idempotency key, which Resend
+ * dedupes for 24 hours, so the operator still gets one copy.
  */
 async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
   const now = new Date();
@@ -242,7 +244,7 @@ async function sendPdfFollowup(id: string, pdf?: Buffer): Promise<boolean> {
     let title: string = row.document;
     try { title = loadDocument(row.document as AgreementDocument, row.version).title; } catch { /* keep id */ }
     await sendSignedAgreementPdfFollowupEmail({
-      operatorEmail: to, courseName: row.course.name, legalName: row.course.legalName,
+      acceptanceId: id, operatorEmail: to, courseName: row.course.name, legalName: row.course.legalName,
       signerName: row.signerName, acceptedAt: row.acceptedAt, title, version: row.version,
       attachment: { filename: pdfFilename(title, row.version), content: attachment },
     });

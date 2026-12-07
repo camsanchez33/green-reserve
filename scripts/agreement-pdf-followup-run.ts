@@ -16,14 +16,25 @@ const blobServer = createServer((req, res) => {
   });
 });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
-globalThis.fetch = (async (u: unknown, init?: { body?: unknown; method?: string }) => {
+// Resend's idempotency, as Resend does it: a key it has accepted before returns the first response and sends nothing;
+// the same key with a different payload is refused (409). Every key seen is recorded, accepted or not.
+const keys: string[] = [];
+const accepted = new Map<string, { body: string; id: string }>();
+globalThis.fetch = (async (u: unknown, init?: { body?: unknown; method?: string; headers?: HeadersInit }) => {
   const url = String(u instanceof Request ? u.url : u);
   if (/resend\.com/.test(url)) {
-    const b = JSON.parse(String(init?.body ?? '{}'));
+    const raw = String(init?.body ?? '{}');
+    const b = JSON.parse(raw);
+    const key = new Headers(init?.headers).get('Idempotency-Key');
+    if (key) keys.push(key);
+    const prior = key ? accepted.get(key) : undefined;
+    if (prior) return prior.body === raw ? json({ id: prior.id }) : json({ name: 'invalid_idempotent_request', message: 'same key, different payload' }, 409);
     const to: string[] = Array.isArray(b.to) ? b.to : [b.to];
     if (to.some(a => failFor.has(a))) return json({ name: 'validation_error', message: 'refused' }, 422);
     mails.push({ to, cc: Array.isArray(b.cc) ? b.cc : b.cc ? [b.cc] : [], subject: b.subject, attachments: b.attachments ?? [] });
-    return json({ id: `em_${mails.length}` });
+    const id = `em_${mails.length}`;
+    if (key) accepted.set(key, { body: raw, id });
+    return json({ id });
   }
   return json({ error: `unstubbed fetch ${url}` }, 500);
 }) as typeof fetch;
@@ -139,6 +150,61 @@ async function main() {
   check('…so 12 bad rows cannot hold the 10 slots: the good row behind them is done', !!goodAfter?.pdfUrl && mails.length === t0 + 1 && mails[mails.length - 1].to.includes(good.op.email), { goodAfter, sent: mails.length - t0 });
   const again = await retryMissingAgreementPdfs();
   check('given-up rows are not picked again', again.tried === 0, again);
+
+  // Every follow-up carries Resend's idempotency key for its acceptance.
+  check('the follow-up send carries the idempotency key agreement-pdf-followup/<id>', keys.includes(`agreement-pdf-followup/${ra.id}`) && keys.every(k => /^agreement-pdf-followup\/\S+$/.test(k)), keys);
+
+  // Resend accepted the email but the sent stamp could not be written (simulated by a trigger that rejects the stamp
+  // for this row only). The next run sends again under the same key, and Resend (the stub, like Resend) dedupes it.
+  const H = await mk('h');
+  const rh = await row(H.course.id, d1, { pdfUrl: url, pdfFollowupDueAt: old });
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION pdffollowup_block_stamp() RETURNS trigger AS $$ BEGIN
+    IF NEW.id = '${rh.id}' AND NEW."pdfFollowupSentAt" IS NOT NULL AND OLD."pdfFollowupSentAt" IS NULL THEN RAISE EXCEPTION 'stamp write failed (test)'; END IF;
+    RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER pdffollowup_block_stamp BEFORE UPDATE ON "AgreementAcceptance" FOR EACH ROW EXECUTE FUNCTION pdffollowup_block_stamp()`);
+  const hKey = `agreement-pdf-followup/${rh.id}`;
+  try {
+    await retryMissingAgreementPdfs();
+  } finally {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS pdffollowup_block_stamp ON "AgreementAcceptance"`);
+    await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS pdffollowup_block_stamp()`);
+  }
+  const h1 = await prisma.agreementAcceptance.findUnique({ where: { id: rh.id } });
+  check('stamp write failed after the send: one email out, not stamped, claim released, backed off',
+    mails.filter(m => m.to.includes(H.op.email)).length === 1 && !h1?.pdfFollowupSentAt && !h1?.pdfFollowupClaimedAt && h1?.pdfAttempts === 1, h1);
+  await prisma.agreementAcceptance.update({ where: { id: rh.id }, data: { pdfNextAttemptAt: new Date(Date.now() - 1000) } });
+  await retryMissingAgreementPdfs();
+  const h2 = await prisma.agreementAcceptance.findUnique({ where: { id: rh.id } });
+  check('next run re-sends under the same key (same payload, so Resend dedupes): still one email, now stamped sent',
+    keys.filter(k => k === hKey).length === 2 && mails.filter(m => m.to.includes(H.op.email)).length === 1 && !!h2?.pdfFollowupSentAt, { keys: keys.filter(k => k === hKey), h2 });
+
+  // The retry cap: a row that has failed 7 times fails once more, is given up, and is not tried again.
+  const K = await mk('k');
+  const rk = await row(K.course.id, d1, { pdfUrl: url, pdfFollowupDueAt: old, pdfAttempts: 7 });
+  failFor.add(K.op.email);
+  const kTriesBefore = keys.filter(k => k === `agreement-pdf-followup/${rk.id}`).length;
+  await retryMissingAgreementPdfs();
+  const k1 = await prisma.agreementAcceptance.findUnique({ where: { id: rk.id } });
+  check('cap: the 8th failure gives the row up', k1?.pdfAttempts === 8 && !!k1.pdfGaveUpAt && !k1.pdfFollowupSentAt, k1);
+  await prisma.agreementAcceptance.update({ where: { id: rk.id }, data: { pdfNextAttemptAt: null } });
+  await retryMissingAgreementPdfs();
+  const k2 = await prisma.agreementAcceptance.findUnique({ where: { id: rk.id } });
+  check('cap: a given-up row is not tried on the next run', k2?.pdfAttempts === 8 && keys.filter(k => k === `agreement-pdf-followup/${rk.id}`).length === kTriesBefore + 1, { k2, tries: keys.filter(k => k === `agreement-pdf-followup/${rk.id}`).length - kTriesBefore });
+
+  // Backoff grows: 30 min, then 60, then 120 after each successive failure.
+  const L = await mk('l');
+  const rl = await row(L.course.id, d1, { pdfUrl: url, pdfFollowupDueAt: old });
+  failFor.add(L.op.email);
+  const waits: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const t = Date.now();
+    await retryMissingAgreementPdfs();
+    const l = await prisma.agreementAcceptance.findUnique({ where: { id: rl.id } });
+    waits.push(Math.round(((l?.pdfNextAttemptAt?.getTime() ?? 0) - t) / 60_000));
+    await prisma.agreementAcceptance.update({ where: { id: rl.id }, data: { pdfNextAttemptAt: new Date(Date.now() - 1000) } });
+  }
+  check('backoff grows: about 30, 60, then 120 minutes', waits[0] === 30 && waits[1] === 60 && waits[2] === 120, waits);
+  failFor.clear();
   blobServer.close();
 }
 
