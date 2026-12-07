@@ -16,7 +16,8 @@ export interface SessionActor {
   actorLabel: string;
 }
 
-/** A label a counter person's actions will carry once counter mode ships (`counter:<id>`); nothing writes one yet. */
+/** A label a counter person's actions will carry once counter mode ships (`counter:<id>`, the CounterPerson id,
+ *  lib/counter-pin); nothing writes one yet. actorNames resolves it to the person's name on the same course. */
 export const COUNTER_LABEL_PREFIX = 'counter:';
 
 /** The actor fields of an owner or staff email login. */
@@ -41,7 +42,13 @@ export const senderOf = (s: Pick<SessionActor, 'actorId' | 'actorName' | 'actorL
  */
 export async function actorNames(courseId: string, labels: string[]): Promise<Map<string, string>> {
   const want = [...new Set(labels.filter(e => e.includes('@')).map(e => e.toLowerCase()))];
+  const counterIds = [...new Set(labels.filter(l => l.startsWith(COUNTER_LABEL_PREFIX)).map(l => l.slice(COUNTER_LABEL_PREFIX.length)).filter(Boolean))];
   const out = new Map<string, string>();
+  if (counterIds.length) {
+    // COUNTER-MODE part 2: only this course's counter people (a label from another course resolves to nothing).
+    const people = await prisma.counterPerson.findMany({ where: { courseId, id: { in: counterIds } }, select: { id: true, name: true } });
+    for (const p of people) if (p.name.trim()) out.set(`${COUNTER_LABEL_PREFIX}${p.id}`.toLowerCase(), p.name.trim());
+  }
   if (!want.length) return out;
   const [staff, course] = await Promise.all([
     prisma.courseStaff.findMany({ where: { courseId }, select: { email: true, name: true } }), // a course's staff list is short; matched case-blind below

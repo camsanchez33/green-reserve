@@ -1,0 +1,375 @@
+// COUNTER-MODE part 2 (Cam 2026-12-07): counters, counter PINs and the PIN pad's checks. Library only: no route or
+// page calls this yet (part 3 adds the PIN pad and the counter session), and nothing existing reads these tables.
+//
+// Cam's decisions this follows: the course chooses one PIN per person or one shared PIN per counter (both kinds are
+// CounterPerson rows; a course may use either or both); a manager's PIN opens what that manager's login can (a person
+// linked to a staff login or to the owner carries that login, re-read on every PIN); the owner adds counter staff and
+// resets PINs (owner-only here); COUNTER-PINS: 6 digits, assigned (never chosen) and shown once.
+//
+// PINs, in one place:
+//   - newPin(): crypto-random (randomInt), 6 digits, never a weak one (isWeakPin: one digit repeated, a run up or down,
+//     a pair or triple repeated). Assigned under a per-course advisory lock and redrawn until no live PIN of the course
+//     has it, so it is unique per course among live PINs. Because PINs are assigned, nobody is ever told one is taken.
+//   - Stored as HMAC-SHA256(server secret, courseId + PIN), the repo's way for short codes (lib/member-login-code,
+//     lib/setup-link-code, lib/inquiry-signin). Why not bcrypt/scrypt: a 6-digit PIN has a million values, so a slow
+//     salted hash of a stolen table falls to brute force in hours anyway; the protection is the server secret (the
+//     pepper), which is not in the database. Keyed with the course id, the same PIN at two courses is two different
+//     hashes, and a deterministic hash lets the unique index (courseId, pinHash) hold uniqueness and lets a PIN be
+//     found with one indexed read (no loop that compares against each PIN, so no timing that says how many exist).
+//     The final comparison is timingSafeEqual. Rotating JWT_SECRET kills every PIN (owners re-assign), like sessions.
+//   - The PIN pad has ONE answer for every PIN that doesn't open (PIN_WRONG): not a live PIN, a deactivated person, a
+//     shared PIN of another counter, a disabled manager's PIN. It never says which PINs exist.
+//   - Wrong tries are counted per device (CounterDevice.pinFailures), claimed BEFORE the comparison in one conditional
+//     update, so parallel guesses can't compare more than PIN_TRIES_PER_LOCK times. After PIN_TRIES_PER_LOCK (5) wrong
+//     in a row the pad locks for LOCK_MINUTES[level]: 15, 30, 60, 120, then 240 minutes, the level rising with each
+//     lock in a row; a right PIN sets it back to zero. Five more wrong after the 240-minute lock (30 wrong in a row,
+//     about 8 hours of steady guessing) removes the device: a manager pairs it again. Why these numbers: a staff
+//     member who fat-fingers twice is never held up; a guesser gets 30 tries per pairing, which against a course with
+//     20 live PINs is a 30 × 20 / 1,000,000 = 0.06% chance; 5 then 15 minutes matches the rest of the app (member
+//     codes, setup codes, admin lockouts).
+//   - Every PIN entry writes securityEvent(): signin_ok (right), signin_failed (wrong, or a device that no longer
+//     works), locked_out (a lock starts, or the device is removed for guessing), rate_limited (tried while locked).
+//     Adding, resetting and removing a PIN write access_changed. No PIN, hash or token is ever in an event or a log.
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import type { Prisma } from '@prisma/client';
+import { prisma } from './prisma';
+import { securityEvent } from './security-events';
+import { COUNTER_LABEL_PREFIX } from './actor';
+import { validateCounterDevice, systemRevokeDevices, type ValidDevice } from './counter-device';
+import { hasProShop, hasSnackBar, type CountersAnswers } from './setup-counters';
+import type { ResolvedSession } from './session';
+
+export const PIN_LENGTH = 6;
+export const PIN_TRIES_PER_LOCK = 5;
+/** Lock lengths, in minutes, for the 1st, 2nd … lock in a row. One more lock than this list removes the device. */
+export const LOCK_MINUTES = [15, 30, 60, 120, 240] as const;
+/** The PIN pad's one answer for a PIN that doesn't open (mockup wording). */
+export const PIN_WRONG = 'That PIN isn’t right.';
+export const PIN_LOCKED = 'Too many wrong PINs. Ask a manager, or try again later.';
+export const PERSON_NAME_MAX = 40;
+export const COUNTER_NAME_MAX = 40;
+/** The rail tabs (OperatorNavKey) a counter can show. Home, Revenue, Schedule, Analytics, Team, Settings and Support
+ *  never show at a counter (lanes/build.md "Course onboarding and counter mode", step 4). */
+export const COUNTER_TABS = ['teesheet', 'shop', 'members', 'events'] as const;
+export type CounterTab = typeof COUNTER_TABS[number];
+export const COUNTER_KINDS = ['pro_shop', 'snack_bar', 'other'] as const;
+export type CounterKind = typeof COUNTER_KINDS[number];
+
+const rawSecret = process.env.JWT_SECRET || (process.env.NODE_ENV !== 'production' ? 'dev-secret-change-me' : undefined);
+if (!rawSecret) throw new Error('JWT_SECRET is not set — refusing to hash counter PINs in production');
+const KEY = `counter-pin:${rawSecret}`;
+
+// ── Pure ──────────────────────────────────────────────────────────────────────
+
+/** True for anything that is not 6 digits, and for PINs a person would guess first. */
+export function isWeakPin(pin: string): boolean {
+  if (!/^\d{6}$/.test(pin)) return true;
+  const d = [...pin].map(Number);
+  const step = (k: number) => d.every((v, i) => i === 0 || v === (d[i - 1] + k + 10) % 10);
+  if (step(0) || step(1) || step(-1)) return true;                 // 111111, 123456, 890123, 654321, 109876
+  if (pin === pin.slice(0, 2).repeat(3)) return true;              // 121212
+  if (pin === pin.slice(0, 3).repeat(2)) return true;              // 123123
+  return false;
+}
+
+/** A crypto-random 6-digit PIN that is not weak. */
+export function newPin(): string {
+  for (;;) {
+    const pin = randomInt(0, 1_000_000).toString().padStart(PIN_LENGTH, '0');
+    if (!isWeakPin(pin)) return pin;
+  }
+}
+
+/** What is stored for a PIN: HMAC-SHA256 under the server secret, bound to the course. */
+export function hashPin(courseId: string, pin: string): string {
+  return createHmac('sha256', KEY).update(`${courseId}\n${pin}`).digest('hex');
+}
+
+/** Is `pin` the one stored for this course? Constant time; false for anything malformed. */
+export function pinMatches(courseId: string, pin: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !/^\d{6}$/.test(String(pin ?? ''))) return false;
+  const want = Buffer.from(storedHash, 'hex');
+  const got = Buffer.from(hashPin(courseId, pin), 'hex');
+  return want.length === 32 && want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** Minutes the pad locks for, given how many locks in a row came before; null = no lock left, remove the device. */
+export function lockMinutes(level: number): number | null {
+  return level >= 0 && level < LOCK_MINUTES.length ? LOCK_MINUTES[level] : null;
+}
+
+/** The actor label a counter person's actions carry (lib/actor). */
+export const counterLabel = (personId: string) => `${COUNTER_LABEL_PREFIX}${personId}`;
+
+export type CounterDraft = { name: string; kind: CounterKind; takesCash: boolean; overnightCashCents: number; tabs: CounterTab[] };
+
+/**
+ * How setup's answers (CourseSetup.countersAnswers, lib/setup-counters) become counters when counter mode turns on:
+ * one counter per register ("Pro shop", or "Pro shop 1", "Pro shop 2" …), cash and the overnight amount from the
+ * answers, tabs from counterTabs' rule (pro shop: Tee sheet and Register, plus Memberships and Events when the course
+ * said yes; snack bar: Register). Nothing calls this yet: the PR that turns counter mode on creates the rows from it,
+ * once per course, and the owner confirms or edits them.
+ */
+export function countersFromSetup(a: CountersAnswers | null, extras: { hasMemberships: boolean | null; runsEvents: boolean | null }): CounterDraft[] {
+  if (!a || a.runs === 'neither') return [];
+  const takesCash = a.payments === 'cash_card';
+  const overnightCashCents = takesCash ? a.floatCents ?? 0 : 0;
+  const out: CounterDraft[] = [];
+  const add = (label: string, kind: CounterKind, n: number, tabs: CounterTab[]) => {
+    for (let i = 1; i <= n; i++) out.push({ name: n === 1 ? label : `${label} ${i}`, kind, takesCash, overnightCashCents, tabs });
+  };
+  if (hasProShop(a.runs)) add('Pro shop', 'pro_shop', a.proShopRegisters, ['teesheet', 'shop', ...(extras.hasMemberships ? ['members' as const] : []), ...(extras.runsEvents ? ['events' as const] : [])]);
+  if (hasSnackBar(a.runs)) add('Snack bar', 'snack_bar', a.snackBarRegisters, ['shop']);
+  return out;
+}
+
+// ── Owner actions ─────────────────────────────────────────────────────────────
+
+type Who = Pick<ResolvedSession, 'courseId' | 'isStaff' | 'operatorId' | 'actorId' | 'actorLabel'>;
+export type PinResultOf<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+const OWNER_ONLY = { ok: false as const, status: 403 as const, error: 'Only the course owner can do that.' };
+const isOwner = (s: Who) => !s.isStaff && !!s.operatorId;
+const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+/** Add a counter. Owner only. */
+export async function createCounter(session: Who, input: Partial<CounterDraft>): Promise<PinResultOf<{ counterId: string }>> {
+  if (!isOwner(session)) return OWNER_ONLY;
+  const name = cleanName(input.name);
+  if (!name || name.length > COUNTER_NAME_MAX) return { ok: false, status: 400, error: `Name the counter (up to ${COUNTER_NAME_MAX} characters).` };
+  const kind = (COUNTER_KINDS as readonly string[]).includes(String(input.kind)) ? input.kind as CounterKind : 'other';
+  const takesCash = input.takesCash !== false;
+  const cents = takesCash ? Number(input.overnightCashCents ?? 0) : 0;
+  if (!Number.isInteger(cents) || cents < 0 || cents > 500_000) return { ok: false, status: 400, error: 'Enter the cash left overnight, $0 to $5,000.' };
+  const tabs = COUNTER_TABS.filter(t => (input.tabs ?? []).includes(t));
+  const c = await prisma.counter.create({ data: { courseId: session.courseId, name, kind, takesCash, overnightCashCents: cents, tabs }, select: { id: true } });
+  return { ok: true, counterId: c.id };
+}
+
+/** Archive a counter: its devices are removed and its shared PIN stops at once. Owner only. History stays. */
+export async function archiveCounter(req: Request | null, session: Who, counterId: string, now = new Date()): Promise<PinResultOf<{ counterId: string }>> {
+  if (!isOwner(session)) return OWNER_ONLY;
+  const r = await prisma.counter.updateMany({ where: { id: String(counterId ?? ''), courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } });
+  if (r.count !== 1) return { ok: false, status: 404, error: 'Counter not found' };
+  await systemRevokeDevices({ courseId: session.courseId, counterId }, 'counter_archived', now);
+  await prisma.counterPerson.updateMany({ where: { courseId: session.courseId, counterId, kind: 'shared', active: true }, data: { active: false, pinHash: null, deactivatedAt: now } });
+  await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter archived: ${counterId}; its devices and shared PIN stopped` });
+  return { ok: true, counterId };
+}
+
+/** Give a person (or a counter's shared PIN) a PIN no live PIN of the course has, under the course's lock. */
+async function assignPin(courseId: string, write: (pinHash: string, tx: Prisma.TransactionClient) => Promise<string>): Promise<{ id: string; pin: string }> {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`counter-pin:${courseId}`}))`;
+    for (let i = 0; i < 50; i++) {
+      const pin = newPin();
+      const pinHash = hashPin(courseId, pin);
+      // Under the lock every PIN write of this course waits its turn, so this read can't go stale before the write.
+      if (await tx.counterPerson.findUnique({ where: { courseId_pinHash: { courseId, pinHash } }, select: { id: true } })) continue;
+      return { id: await write(pinHash, tx), pin };
+    }
+    throw new Error('counter-pin: no free PIN after 50 draws');
+  });
+}
+
+class SharedPinExists extends Error {}
+
+export type NewPerson =
+  | { kind: 'shared'; counterId: string }
+  | { kind: 'person'; name?: string; counterId?: string | null; staffId?: string | null; operatorId?: string | null };
+
+/**
+ * Add a person with their own PIN, or a counter's shared PIN. Owner only. Returns the PIN to show ONCE; it is never
+ * readable again (a lost PIN is reset). A person may stand for a staff login (staffId) or the owner (operatorId):
+ * their PIN then opens what that login can.
+ */
+export async function addCounterPerson(req: Request | null, session: Who, input: NewPerson, now = new Date()): Promise<PinResultOf<{ personId: string; pin: string }>> {
+  if (!isOwner(session)) return OWNER_ONLY;
+  const courseId = session.courseId;
+  const counterId = input.counterId ? String(input.counterId) : null;
+  let counterName = '';
+  if (counterId) {
+    const c = await prisma.counter.findFirst({ where: { id: counterId, courseId, archivedAt: null }, select: { name: true } });
+    if (!c) return { ok: false, status: 404, error: 'Counter not found' };
+    counterName = c.name;
+  }
+  let name = '';
+  let staffId: string | null = null;
+  let operatorId: string | null = null;
+  if (input.kind === 'shared') {
+    if (!counterId) return { ok: false, status: 400, error: 'Pick the counter.' };
+    if (await prisma.counterPerson.findFirst({ where: { courseId, counterId, kind: 'shared', active: true }, select: { id: true } })) return { ok: false, status: 409, error: 'That counter already has a shared PIN. Reset it instead.' };
+    name = counterName;
+  } else {
+    staffId = input.staffId ? String(input.staffId) : null;
+    operatorId = input.operatorId ? String(input.operatorId) : null;
+    if (staffId && operatorId) return { ok: false, status: 400, error: 'Pick one person.' };
+    if (staffId) {
+      const st = await prisma.courseStaff.findFirst({ where: { id: staffId, courseId, active: true, disabledAt: null, removedAt: null }, select: { name: true } });
+      if (!st) return { ok: false, status: 404, error: 'That person is not on this course’s team.' };
+      name = cleanName(input.name) || st.name;
+    } else if (operatorId) {
+      const c = await prisma.course.findUnique({ where: { id: courseId }, select: { operatorId: true, operator: { select: { name: true } } } });
+      if (!c || c.operatorId !== operatorId) return { ok: false, status: 404, error: 'That person is not this course’s owner.' };
+      name = cleanName(input.name) || c.operator?.name || 'Owner';
+    } else {
+      name = cleanName(input.name);
+    }
+    if (!name || name.length > PERSON_NAME_MAX) return { ok: false, status: 400, error: `Enter their name (up to ${PERSON_NAME_MAX} characters).` };
+    if (staffId || operatorId) {
+      const has = await prisma.counterPerson.findFirst({ where: { courseId, ...(staffId ? { staffId } : { operatorId }) }, select: { id: true } });
+      if (has) return { ok: false, status: 409, error: 'They already have a PIN. Reset it instead.' };
+    }
+  }
+  const kind = input.kind;
+  let made: { id: string; pin: string };
+  try {
+    made = await assignPin(courseId, async (pinHash, tx) => {
+      // Again under the course's lock, so two adds at once can't both give one counter a shared PIN.
+      if (kind === 'shared' && await tx.counterPerson.findFirst({ where: { courseId, counterId, kind: 'shared', active: true }, select: { id: true } })) throw new SharedPinExists();
+      return (await tx.counterPerson.create({ data: {
+        courseId, kind, name, counterId, staffId, operatorId, pinHash, pinSetAt: now, pinSetBy: session.actorLabel,
+      }, select: { id: true } })).id;
+    });
+  } catch (e) {
+    if (e instanceof SharedPinExists) return { ok: false, status: 409, error: 'That counter already has a shared PIN. Reset it instead.' };
+    if ((e as { code?: string })?.code === 'P2002') return { ok: false, status: 409, error: 'They already have a PIN. Reset it instead.' };
+    throw e;
+  }
+  await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter PIN added: ${kind} ${made.id}` });
+  return { ok: true, personId: made.id, pin: made.pin };
+}
+
+/** A new PIN for a person or a shared PIN; the old one stops at once. Owner only. Returns the PIN to show once. */
+export async function resetCounterPin(req: Request | null, session: Who, personId: string, now = new Date()): Promise<PinResultOf<{ personId: string; pin: string }>> {
+  if (!isOwner(session)) return OWNER_ONLY;
+  const courseId = session.courseId;
+  const p = await prisma.counterPerson.findFirst({ where: { id: String(personId ?? ''), courseId, active: true }, select: { id: true } });
+  if (!p) return { ok: false, status: 404, error: 'Person not found' };
+  const made = await assignPin(courseId, async (pinHash, tx) => {
+    const r = await tx.counterPerson.updateMany({ where: { id: p.id, courseId, active: true }, data: { pinHash, pinSetAt: now, pinSetBy: session.actorLabel } });
+    if (r.count !== 1) throw new Error('counter-pin: person changed during reset');
+    return p.id;
+  });
+  await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter PIN reset: ${p.id}` });
+  return { ok: true, personId: made.id, pin: made.pin };
+}
+
+/** Take a person's PIN away (they left, or the shared PIN is retired). The row stays for history. Owner only. */
+export async function deactivateCounterPerson(req: Request | null, session: Who, personId: string, now = new Date()): Promise<PinResultOf<{ personId: string }>> {
+  if (!isOwner(session)) return OWNER_ONLY;
+  const r = await prisma.counterPerson.updateMany({ where: { id: String(personId ?? ''), courseId: session.courseId, active: true }, data: { active: false, pinHash: null, deactivatedAt: now } });
+  if (r.count !== 1) return { ok: false, status: 404, error: 'Person not found' };
+  await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter PIN removed: ${personId}` });
+  return { ok: true, personId };
+}
+
+// ── The PIN pad ───────────────────────────────────────────────────────────────
+
+/** Who a right PIN opened the counter for. actor* are lib/actor's fields; `login` is the account whose powers the
+ *  PIN carries (a manager's or the owner's), null for counter staff, whose powers part 3 sets from the counter. */
+export type CounterActor = {
+  personId: string;
+  courseId: string;
+  counterId: string;
+  deviceId: string;
+  kind: 'person' | 'shared';
+  login: { type: 'staff'; id: string } | { type: 'owner'; id: string } | null;
+  actorId: string;
+  actorName: string;
+  actorLabel: string;
+};
+
+export type PinEntry =
+  | { ok: true; actor: CounterActor }
+  | { ok: false; reason: 'wrong'; error: string; triesLeft: number }
+  | { ok: false; reason: 'locked'; error: string; until: Date }
+  | { ok: false; reason: 'device'; error: string };
+
+const DEVICE_GONE = 'This device isn’t set up for a counter any more. Ask a manager to set it up again.';
+
+/** The person behind a hash on this device's course, if their PIN may open THIS counter now; else null. */
+async function personFor(device: ValidDevice, pin: string): Promise<CounterActor | null> {
+  if (!/^\d{6}$/.test(pin)) return null;
+  const pinHash = hashPin(device.courseId, pin);
+  const p = await prisma.counterPerson.findUnique({ where: { courseId_pinHash: { courseId: device.courseId, pinHash } } });
+  if (!p || !p.active || !pinMatches(device.courseId, pin, p.pinHash)) return null;
+  if (p.kind === 'shared' ? p.counterId !== device.counterId : p.counterId != null && p.counterId !== device.counterId) return null;
+  let login: CounterActor['login'] = null;
+  let actorName = p.name;
+  if (p.staffId) {
+    const st = await prisma.courseStaff.findFirst({ where: { id: p.staffId, courseId: device.courseId, active: true, disabledAt: null, removedAt: null }, select: { name: true } });
+    if (!st) return null;
+    login = { type: 'staff', id: p.staffId };
+    actorName = st.name.trim() || p.name;
+  } else if (p.operatorId) {
+    const c = await prisma.course.findUnique({ where: { id: device.courseId }, select: { operatorId: true, operator: { select: { name: true } } } });
+    if (!c || c.operatorId !== p.operatorId) return null;
+    login = { type: 'owner', id: p.operatorId };
+    actorName = c.operator?.name?.trim() || p.name;
+  }
+  return {
+    personId: p.id, courseId: device.courseId, counterId: device.counterId, deviceId: device.id,
+    kind: p.kind === 'shared' ? 'shared' : 'person', login,
+    actorId: p.id, actorName, actorLabel: counterLabel(p.id),
+  };
+}
+
+/**
+ * One PIN typed on a counter device. The course is the DEVICE's, never the request's. Returns who it opened for, or
+ * the pad's answer: wrong (with tries left before a lock), locked (until when), or a device that no longer works.
+ */
+export async function enterCounterPin(req: Request | null, deviceToken: string | null | undefined, pinRaw: unknown, now = new Date()): Promise<PinEntry> {
+  const device = await validateCounterDevice(deviceToken, now);
+  if (!device) {
+    await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: 'counter PIN on a device that is not paired, removed or expired' });
+    return { ok: false, reason: 'device', error: DEVICE_GONE };
+  }
+  const where = { id: device.id };
+  const lockedAnswer = async (until: Date): Promise<PinEntry> => {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: `counter PIN while the pad is locked, device ${device.id}` });
+    return { ok: false, reason: 'locked', error: PIN_LOCKED, until };
+  };
+  if (device.pinLockedUntil && device.pinLockedUntil > now) return lockedAnswer(device.pinLockedUntil);
+
+  // Claim the try before comparing (see the header): at most PIN_TRIES_PER_LOCK compares per lock window.
+  const claimed = await prisma.counterDevice.updateMany({
+    where: { ...where, revokedAt: null, pinFailures: { lt: PIN_TRIES_PER_LOCK }, OR: [{ pinLockedUntil: null }, { pinLockedUntil: { lte: now } }] },
+    data: { pinFailures: { increment: 1 } },
+  });
+  if (claimed.count !== 1) {
+    const d = await prisma.counterDevice.findUnique({ where, select: { revokedAt: true, pinLockedUntil: true, pinLockLevel: true } });
+    if (!d || d.revokedAt) return { ok: false, reason: 'device', error: DEVICE_GONE };
+    return lockedAnswer(d.pinLockedUntil && d.pinLockedUntil > now ? d.pinLockedUntil : new Date(now.getTime() + (lockMinutes(Math.max(0, d.pinLockLevel - 1)) ?? LOCK_MINUTES[0]) * 60_000));
+  }
+
+  const actor = await personFor(device, String(pinRaw ?? ''));
+  if (actor) {
+    await prisma.counterDevice.updateMany({ where, data: { pinFailures: 0, pinLockLevel: 0, pinLockedUntil: null } });
+    await securityEvent(req, { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
+    return { ok: true, actor };
+  }
+
+  const after = await prisma.counterDevice.findUnique({ where, select: { pinFailures: true, pinLockLevel: true } });
+  const failures = after?.pinFailures ?? PIN_TRIES_PER_LOCK;
+  if (failures < PIN_TRIES_PER_LOCK) {
+    await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: `counter PIN wrong, device ${device.id}` });
+    return { ok: false, reason: 'wrong', error: PIN_WRONG, triesLeft: PIN_TRIES_PER_LOCK - failures };
+  }
+  // The fifth wrong try: lock, or remove the device after the last lock. Conditional on the level read, so of two
+  // requests finishing at once only one locks (the other answers locked).
+  const level = after?.pinLockLevel ?? 0;
+  const minutes = lockMinutes(level);
+  if (minutes == null) {
+    const r = await prisma.counterDevice.updateMany({ where: { ...where, revokedAt: null, pinLockLevel: level, pinFailures: { gte: PIN_TRIES_PER_LOCK } }, data: { revokedAt: now, revokedBy: '', revokedReason: 'pin_guessing', pinFailures: 0 } });
+    if (r.count === 1) await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter device removed after ${PIN_TRIES_PER_LOCK * (LOCK_MINUTES.length + 1)} wrong PINs in a row, device ${device.id}` });
+    return { ok: false, reason: 'device', error: DEVICE_GONE };
+  }
+  const until = new Date(now.getTime() + minutes * 60_000);
+  const r = await prisma.counterDevice.updateMany({ where: { ...where, revokedAt: null, pinLockLevel: level, pinFailures: { gte: PIN_TRIES_PER_LOCK } }, data: { pinLockedUntil: until, pinLockLevel: level + 1, pinFailures: 0 } });
+  if (r.count === 1) {
+    await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter PIN pad locked ${minutes} min after ${PIN_TRIES_PER_LOCK} wrong PINs, device ${device.id}` });
+    return { ok: false, reason: 'locked', error: PIN_LOCKED, until };
+  }
+  const d = await prisma.counterDevice.findUnique({ where, select: { pinLockedUntil: true } });
+  return { ok: false, reason: 'locked', error: PIN_LOCKED, until: d?.pinLockedUntil ?? until };
+}

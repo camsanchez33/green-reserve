@@ -1,0 +1,96 @@
+// COUNTER-MODE part 2: the pure rules of counter PINs and counter devices (lib/counter-pin, lib/counter-device).
+// No database. Run: npx tsx scripts/counter-pin-test.ts
+import { readFileSync } from 'fs';
+import { isWeakPin, newPin, hashPin, pinMatches, lockMinutes, LOCK_MINUTES, PIN_TRIES_PER_LOCK, counterLabel, countersFromSetup } from '../src/lib/counter-pin';
+import { deviceDeadReason, canPairDevices, newDeviceToken, DEVICE_TTL_DAYS, DEVICE_IDLE_DAYS } from '../src/lib/counter-device';
+import { hashToken } from '../src/lib/token-hash';
+import { ALL_KEYS, PRESETS } from '../src/lib/staff-permissions';
+import type { CountersAnswers } from '../src/lib/setup-counters';
+
+let failed = 0;
+const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+const DAY = 86_400_000;
+
+// ── weak PINs ──
+for (const p of ['000000', '111111', '999999', '123456', '234567', '456789', '567890', '890123', '901234', '654321', '987654', '098765', '109876', '121212', '909090', '123123', '987987', '12345', '1234567', 'abcdef', '12 456', '']) ok(`weak: ${JSON.stringify(p)}`, isWeakPin(p));
+for (const p of ['583920', '102938', '000001', '424242'.slice(0, 5) + '7', '135790', '112233']) ok(`not weak: ${p}`, !isWeakPin(p));
+
+// ── newPin: crypto-random, 6 digits, never weak, spread ──
+const src = readFileSync('src/lib/counter-pin.ts', 'utf8');
+ok('PINs are drawn with crypto randomInt (not Math.random)', /import \{[^}]*randomInt[^}]*\} from 'crypto'/.test(src) && !/Math\.random/.test(src));
+const draws = Array.from({ length: 20000 }, () => newPin());
+ok('every PIN is exactly 6 digits', draws.every(p => /^\d{6}$/.test(p)));
+ok('no drawn PIN is weak', draws.every(p => !isWeakPin(p)));
+ok('PINs keep leading zeros (some start with 0)', draws.some(p => p.startsWith('0')));
+const firstDigits = new Set(draws.map(p => p[0]));
+ok('every first digit appears', firstDigits.size === 10);
+ok('20,000 draws are nearly all different (birthday bound ~200 repeats)', new Set(draws).size > 19_500, new Set(draws).size);
+
+// ── hashing ──
+const pin = '583920';
+const hA = hashPin('courseA', pin);
+ok('hash is 64 hex chars (HMAC-SHA256)', /^[0-9a-f]{64}$/.test(hA));
+ok('hash is not the PIN and does not contain it', hA !== pin && !hA.includes(pin));
+ok('same course and PIN hash the same (so the unique index holds)', hashPin('courseA', pin) === hA);
+ok('the same PIN at another course is another hash', hashPin('courseB', pin) !== hA);
+ok('another PIN is another hash', hashPin('courseA', '583921') !== hA);
+ok('the hash is keyed (not a bare SHA-256 of course and PIN)', hA !== hashToken(`courseA\n${pin}`));
+ok('pinMatches: right PIN, right course', pinMatches('courseA', pin, hA));
+ok('pinMatches: wrong PIN', !pinMatches('courseA', '583921', hA));
+ok('pinMatches: right PIN, other course', !pinMatches('courseB', pin, hA));
+ok('pinMatches: malformed PIN never matches', !pinMatches('courseA', ' 583920', hA) && !pinMatches('courseA', '58392', hA) && !pinMatches('courseA', '', hA));
+ok('pinMatches: no stored hash, or a short one', !pinMatches('courseA', pin, null) && !pinMatches('courseA', pin, '') && !pinMatches('courseA', pin, 'ab'));
+ok('the comparison is timingSafeEqual', /timingSafeEqual\(want, got\)/.test(src));
+
+// ── lockout numbers ──
+ok('5 tries per lock', PIN_TRIES_PER_LOCK === 5);
+ok('locks escalate 15, 30, 60, 120, 240 minutes', JSON.stringify(LOCK_MINUTES) === '[15,30,60,120,240]' && lockMinutes(0) === 15 && lockMinutes(4) === 240);
+ok('after the fifth lock there is none: the device is removed', lockMinutes(5) === null && lockMinutes(9) === null);
+
+// ── device life ──
+const t0 = new Date('2027-01-01T12:00:00Z');
+const dev = (o: Partial<{ revokedAt: Date | null; expiresAt: Date; lastUsedAt: Date; counterArchivedAt: Date | null }> = {}) => ({ revokedAt: null, expiresAt: new Date(t0.getTime() + DEVICE_TTL_DAYS * DAY), lastUsedAt: t0, counterArchivedAt: null, ...o });
+ok('90 days absolute, 14 days unused', DEVICE_TTL_DAYS === 90 && DEVICE_IDLE_DAYS === 14);
+ok('a fresh device works', deviceDeadReason(dev(), t0) === null);
+ok('13 days 23 hours unused still works', deviceDeadReason(dev(), new Date(t0.getTime() + 14 * DAY - 3_600_000)) === null);
+ok('14 days unused is dead', deviceDeadReason(dev(), new Date(t0.getTime() + 14 * DAY)) === 'unused');
+ok('used yesterday but 90 days after pairing is dead (absolute)', deviceDeadReason(dev({ lastUsedAt: new Date(t0.getTime() + 89 * DAY) }), new Date(t0.getTime() + 90 * DAY)) === 'expired');
+ok('removed is dead at once', deviceDeadReason(dev({ revokedAt: t0 }), t0) === 'revoked');
+ok('its counter archived is dead', deviceDeadReason(dev({ counterArchivedAt: t0 }), t0) === 'counter_archived');
+
+const tok = newDeviceToken();
+ok('device token: 32 random bytes, base64url', /^[A-Za-z0-9_-]{43}$/.test(tok) && newDeviceToken() !== tok);
+
+// ── who may pair ──
+const owner = { isStaff: false, operatorId: 'op1', permissions: ALL_KEYS };
+const keysOf = (k: string) => PRESETS.find(p => p.key === k)!.keys;
+ok('the owner may pair devices', canPairDevices(owner));
+ok('a Manager-preset staff login may', canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('manager') }));
+ok('Front desk may not', !canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('front_desk') }));
+ok('Starter may not', !canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('starter') }));
+ok('a non-staff session with no owner id may not', !canPairDevices({ isStaff: false, operatorId: null, permissions: ALL_KEYS }));
+
+// ── setup answers → counters ──
+const base: CountersAnswers = { runs: 'both', proShopRegisters: 2, snackBarRegisters: 1, payments: 'cash_card', floatCents: 20000, closeOut: 'safe', closeOutOther: '' };
+const c1 = countersFromSetup(base, { hasMemberships: true, runsEvents: false });
+ok('one counter per register, named', JSON.stringify(c1.map(c => c.name)) === '["Pro shop 1","Pro shop 2","Snack bar"]', c1);
+ok('pro shop tabs: tee sheet, register, memberships (said yes), no events', JSON.stringify(c1[0].tabs) === '["teesheet","shop","members"]');
+ok('snack bar: register only', JSON.stringify(c1[2].tabs) === '["shop"]');
+ok('cash and the overnight amount carry over', c1.every(c => c.takesCash && c.overnightCashCents === 20000));
+const c2 = countersFromSetup({ ...base, runs: 'pro_shop', proShopRegisters: 1, snackBarRegisters: 0, payments: 'card_only', floatCents: null, closeOut: null }, { hasMemberships: false, runsEvents: true });
+ok('one pro shop register, card only: "Pro shop", no cash, events tab', c2.length === 1 && c2[0].name === 'Pro shop' && !c2[0].takesCash && c2[0].overnightCashCents === 0 && JSON.stringify(c2[0].tabs) === '["teesheet","shop","events"]', c2);
+ok('neither, or never answered: no counters', countersFromSetup({ ...base, runs: 'neither' }, { hasMemberships: null, runsEvents: null }).length === 0 && countersFromSetup(null, { hasMemberships: null, runsEvents: null }).length === 0);
+
+// ── actor label ──
+ok('a counter person acts as counter:<id>', counterLabel('ck123') === 'counter:ck123');
+
+// ── nothing secret is logged ──
+for (const f of ['src/lib/counter-pin.ts', 'src/lib/counter-device.ts']) {
+  const s = readFileSync(f, 'utf8');
+  ok(`${f}: no console logging`, !/console\.(log|info|warn|error)/.test(s));
+  const details = [...s.matchAll(/detail: `([^`]*)`/g)].map(m => m[1]).concat([...s.matchAll(/detail: '([^']*)'/g)].map(m => m[1]));
+  ok(`${f}: every securityEvent detail names only ids (no pin, hash or token)`, details.length > 0 && details.every(d => !/\$\{[^}]*(pin|Pin|token|Token|hash|Hash)[^}]*\}/.test(d)), details);
+}
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
+process.exit(failed ? 1 : 0);
