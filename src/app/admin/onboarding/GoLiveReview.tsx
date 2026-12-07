@@ -10,9 +10,15 @@
 // "Set live and send", which is the caller's one request (PATCH /api/admin/course-detail active:true through
 // stepUpFetch; the route asks the owner for step-up; the shared goLive() gate), and that button waits until the
 // email, the booking page and the checks have all loaded.
-// The email is shown in a sandboxed frame: nothing in it can run or reach this page. The booking page is our own
-// /preview page (next.config.ts lets only /preview be framed, only by this site); it has to run its scripts and read
-// its own data, so its frame allows those two things and nothing else (no pop-ups, no forms, no leaving the frame).
+// The email is shown in a sandboxed frame with nothing allowed: nothing in it can run or reach this page.
+// The booking page's frame is NOT a security boundary. It is our own /preview page on our own origin, and it has to
+// run its scripts and read its own data, so the frame allows scripts and same-origin; a frame with both can do what
+// any page of ours can. That gives it no new privilege: it is the same page, with the same view-only token, that
+// "See their booking page" already opens in a tab. The sandbox only keeps it from opening pop-ups, sending forms or
+// navigating this window. next.config.ts lets /preview, and only /preview, be framed, and only by this site.
+// Bound to the review: the last button sends back preview.email.reviewed (the version, the recipient and a hash of
+// the subject and text shown). The route requires it, builds the email again, and answers 409 review_changed on any
+// difference; this box then loads and shows the new email.
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ModalActions } from '@/components/ui/Modal';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -59,8 +65,14 @@ export function GoLiveReview({ courseId, name, who, checks, canWait, send, onClo
   }, [courseId]);
   useEffect(() => { loadPage(); }, [loadPage]);
   const framed = (el: HTMLIFrameElement) => {
-    // A frame the browser refused holds an error page of another origin: reading it throws.
-    try { setPageState(el.contentWindow?.location.pathname.startsWith('/preview/') ? 'in' : 'failed'); } catch { setPageState('failed'); }
+    // Loaded means the frame really shows the course's page. A frame the browser refused holds an error page of
+    // another origin (reading it throws); an expired or invalid link shows /preview's own "Preview unavailable"
+    // (marked data-preview-error). Neither counts: Set live stays off and Try again fetches a fresh link.
+    try {
+      const doc = el.contentDocument;
+      const ok = !!doc && el.contentWindow?.location.pathname.startsWith('/preview/') === true && !doc.querySelector('[data-preview-error]');
+      setPageState(ok ? 'in' : 'failed');
+    } catch { setPageState('failed'); }
   };
 
   const load = useCallback(async () => {

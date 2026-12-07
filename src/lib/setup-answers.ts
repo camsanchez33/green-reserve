@@ -11,9 +11,13 @@
 // goLiveEmailPlan is THE rule for the go-live email: whether one is due (once per course, to its owner) and which
 // version (the short one when the owner already had dashboard access, the tour otherwise). PATCH
 // /api/admin/course-detail active:true sends with it and the preview shows it, so they can't differ.
+// And the send is bound to the review: the review returns `reviewed` (version, recipient and a sha256 of the built
+// subject and text); the PATCH requires it, builds the email again from the course as it is then, refuses with 409
+// on any difference, and sends from that same plan.
 //
 // Who may read: the route's gate (api/admin/setup-answers: the Courses area, support and up — the gate of
 // course-detail, course-settings and course-documents, which already return all of this and more).
+import { createHash } from 'crypto';
 import { prisma } from './prisma';
 import { describePolicy, policyFrom, LATE_FEE_TIMINGS } from './cancel-policy';
 import { facilityLines } from './facilities';
@@ -272,20 +276,33 @@ export async function goLiveEmailPlan(courseId: string, course: { name: string; 
   };
 }
 
-/** What the admin reviewed of the email: which version (null: none is due) and to whom. The Set live request carries
- *  it back, and the route refuses if the email it would send now is a different one. */
-export type GoLiveReviewed = { version: 'tour' | 'short' | null; to: string | null };
-export const goLiveReviewed = (plan: GoLiveEmailPlan): GoLiveReviewed => ({ version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null, to: plan.send?.operatorEmail ?? null });
-/** Read `reviewed` off a request body. undefined: not sent. null: sent, but not in the shape above. */
-export function readReviewed(v: unknown): GoLiveReviewed | null | undefined {
-  if (v === undefined) return undefined;
+/** What the admin reviewed of the email: which version (null: none is due), to whom, and a hash of the exact subject
+ *  and text the builder made. The Set live request must carry it back; the route builds the email again and refuses
+ *  on any difference (a renamed course, a changed address or slug, dashboard access sent meanwhile, already live). */
+export type GoLiveReviewed = { version: 'tour' | 'short' | null; to: string | null; hash: string | null };
+/** The email a plan sends, from the one builder, with what a review of it carries. */
+export function goLiveBuilt(plan: GoLiveEmailPlan): { email: ReturnType<typeof goLiveEmail> | null; reviewed: GoLiveReviewed } {
+  if (!plan.send) return { email: null, reviewed: { version: null, to: null, hash: null } };
+  const email = goLiveEmail(plan.send);
+  const hash = createHash('sha256').update(`${email.subject}\n${email.text}`, 'utf8').digest('hex');
+  return { email, reviewed: { version: plan.send.tour ? 'tour' : 'short', to: plan.send.operatorEmail, hash } };
+}
+/** Read `reviewed` off a request body; null when it is missing or not in the shape above. */
+export function readReviewed(v: unknown): GoLiveReviewed | null {
   if (!v || typeof v !== 'object') return null;
   const r = v as Record<string, unknown>;
-  const versionOk = r.version === null || r.version === 'tour' || r.version === 'short';
-  const toOk = r.to === null || typeof r.to === 'string';
-  return versionOk && toOk ? { version: r.version as GoLiveReviewed['version'], to: r.to as string | null } : null;
+  const none = r.version === null && r.to === null && r.hash === null;
+  const some = (r.version === 'tour' || r.version === 'short') && typeof r.to === 'string' && typeof r.hash === 'string' && /^[0-9a-f]{64}$/.test(r.hash);
+  return none || some ? { version: r.version as GoLiveReviewed['version'], to: r.to as string | null, hash: r.hash as string | null } : null;
 }
-export const sameReviewed = (a: GoLiveReviewed, b: GoLiveReviewed) => a.version === b.version && a.to === b.to;
+export const sameReviewed = (a: GoLiveReviewed, b: GoLiveReviewed) => a.version === b.version && a.to === b.to && a.hash === b.hash;
+const PLAN_SELECT = { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } as const;
+/** The plan for the course as it is now (null: no such course). */
+export async function goLivePlanNow(courseId: string): Promise<GoLiveEmailPlan | null> {
+  const c = await prisma.course.findUnique({ where: { id: courseId }, select: PLAN_SELECT });
+  return c ? goLiveEmailPlan(courseId, c) : null;
+}
+export const REVIEW_REQUIRED_ERROR = 'Review the go-live email first. Nothing was set live.';
 export const REVIEW_CHANGED_ERROR = 'The go-live email changed since you reviewed it. Nothing was set live. Review it again.';
 
 export type GoLivePreview = {
@@ -325,7 +342,7 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
   });
   if (!c) return null;
   const plan = await goLiveEmailPlan(courseId, c);
-  const built = plan.send ? goLiveEmail(plan.send) : null;
+  const { email: built, reviewed } = goLiveBuilt(plan);
 
   const today = todayIn(c.timezone, now);
   const first = await prisma.teeTime.findFirst({
@@ -354,7 +371,7 @@ export async function goLivePreview(courseId: string, now: Date = new Date()): P
       due: plan.due, whyNot: plan.whyNot, version: plan.send ? (plan.send.tour ? 'tour' : 'short') : null,
       from: ADMIN_EMAIL, to: c.operator?.email ?? null, toName: c.operator?.name ?? null,
       subject: built?.subject ?? null, text: built?.text ?? null, html: built?.html ?? null,
-      reviewed: goLiveReviewed(plan),
+      reviewed,
     },
     live: {
       bookingUrl: `${emailSite()}/courses/${c.slug}`,

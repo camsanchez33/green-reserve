@@ -39,7 +39,7 @@ import { previewPath } from '../src/app/admin/onboarding/answers-terms';
 import { currentVersion } from '../src/lib/agreements';
 import { describePolicy, policyFrom } from '../src/lib/cancel-policy';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
-import { setupAnswers, goLivePreview, stripeRows, policyRows, daysWord, clock12, ourUpload, readReviewed, REVIEW_CHANGED_ERROR, type SetupAnswers, type GoLivePreview } from '../src/lib/setup-answers';
+import { setupAnswers, goLivePreview, stripeRows, policyRows, daysWord, clock12, ourUpload, readReviewed, goLivePlanNow, goLiveBuilt, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, type SetupAnswers, type GoLivePreview } from '../src/lib/setup-answers';
 import { GET as answersGET } from '../src/app/api/admin/setup-answers/route';
 import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
 
@@ -49,7 +49,9 @@ let failed = 0;
 const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 const read = (f: string) => readFileSync(f, 'utf8');
 const getAnswers = (courseId: string, part = '') => answersGET(new NextRequest(`http://localhost/api/admin/setup-answers?courseId=${courseId}${part ? `&part=${part}` : ''}`));
-const setLive = (courseId: string, reviewed?: unknown) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify({ courseId, active: true, ...(reviewed === undefined ? {} : { reviewed }) }) }));
+const patchLive = (body: unknown) => courseDetailPATCH(new NextRequest('http://localhost/api/admin/course-detail', { method: 'PATCH', body: JSON.stringify(body) }));
+/** Set live carrying `reviewed`; left out, the review of the email as it is at this moment (what a just-opened box sends). */
+const setLive = async (courseId: string, reviewed?: unknown) => { const plan = reviewed === undefined ? await goLivePlanNow(courseId) : null; return patchLive({ courseId, active: true, reviewed: reviewed === undefined ? (plan ? goLiveBuilt(plan).reviewed : { version: null, to: null, hash: null }) : reviewed }); };
 
 async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
@@ -197,7 +199,7 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   const { op: op4, course: c4 } = await makeCourse('ash', 'Ana Ruiz');
   const inq4 = await prisma.courseInquiry.create({ data: { ...INQ, contactName: 'Ana Ruiz', email: MAIL('ashinq'), courseName: c4.name, city: 'Cary', state: 'NC', status: 'building', builtCourseId: c4.id } });
   const pv4 = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
-  ok('the review carries what it showed: the version and the address', JSON.stringify(pv4.email.reviewed) === JSON.stringify({ version: 'tour', to: op4.email }));
+  ok('the review carries what it showed: the version and the address', pv4.email.reviewed.version === 'tour' && pv4.email.reviewed.to === op4.email && /^[0-9a-f]{64}$/.test(pv4.email.reviewed.hash ?? '') && pv4.email.reviewed.hash !== pv.email.reviewed.hash);
   const stillOff = async () => { const c = await prisma.course.findUniqueOrThrow({ where: { id: c4.id } }); return !c.active && !c.welcomeEmailSentAt && !c.firstWentLiveAt && (await prisma.courseInquiry.findUniqueOrThrow({ where: { id: inq4.id } })).status === 'building' && (await prisma.adminAuditLog.count({ where: { action: 'course_go_live', courseId: c4.id } })) === 0; };
   // Dashboard access goes out after the review was opened: the email would now be the short one.
   await prisma.inquiryStatusEvent.create({ data: { inquiryId: inq4.id, fromStatus: 'building', toStatus: 'building', trigger: 'admin', actorName: 'Dashboard access sent by Test Admin' } });
@@ -210,7 +212,19 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   await prisma.courseOperator.update({ where: { id: op4.id }, data: { email: MAIL('ash-newer') } });
   const moved = await setLive(c4.id, pv4b.email.reviewed);
   ok('the address changed since the review: 409 too, nothing sent', moved.status === 409 && sent.length === 0 && (await stillOff()), moved.status);
-  ok('a reviewed that isn’t in shape: 400, nothing changed', (await setLive(c4.id, 'tour')).status === 400 && (await setLive(c4.id, { version: 'long', to: null })).status === 400 && (await setLive(c4.id, { version: 'tour' })).status === 400 && (await stillOff()) && readReviewed(undefined) === undefined && readReviewed(null) === null);
+  const noReview = await patchLive({ courseId: c4.id, active: true });
+  const bareJ = await noReview.json();
+  ok('Set live without a review is refused (400 review_required), nothing changed', noReview.status === 400 && bareJ.code === 'review_required' && bareJ.error === REVIEW_REQUIRED_ERROR && sent.length === 0 && (await stillOff()), { status: noReview.status, bareJ });
+  ok('a reviewed that isn’t in shape: 400 too, nothing changed', (await setLive(c4.id, 'tour')).status === 400 && (await setLive(c4.id, { version: 'long', to: null, hash: null })).status === 400 && (await setLive(c4.id, { version: 'tour', to: MAIL('ash-newer') })).status === 400 && (await setLive(c4.id, { version: 'tour', to: MAIL('ash-newer'), hash: 'abc' })).status === 400 && (await setLive(c4.id, { version: null, to: MAIL('ash-newer'), hash: null })).status === 400 && (await stillOff()) && readReviewed(undefined) === null && readReviewed(null) === null);
+  // The words changed, not the version or the address: a rename, then a new slug (the booking address in the email).
+  const pvName = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
+  await prisma.course.update({ where: { id: c4.id }, data: { name: `${TAG} ash renamed` } });
+  const renamed = await setLive(c4.id, pvName.email.reviewed);
+  const pvSlug = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
+  await prisma.course.update({ where: { id: c4.id }, data: { slug: `${TAG}-ash-moved` } });
+  const reslugged = await setLive(c4.id, pvSlug.email.reviewed);
+  ok('the course was renamed, or its booking address changed, since the review (same version, same recipient): 409, nothing sent', renamed.status === 409 && (await renamed.json()).code === 'review_changed' && reslugged.status === 409 && pvName.email.reviewed.version === pvSlug.email.reviewed.version && pvName.email.reviewed.to === pvSlug.email.reviewed.to && pvName.email.reviewed.hash !== pvSlug.email.reviewed.hash && sent.length === 0 && (await stillOff()), [renamed.status, reslugged.status]);
+  ok('a right version and recipient with a made-up hash: 409', (await setLive(c4.id, { ...pvSlug.email.reviewed, hash: 'f'.repeat(64) })).status === 409 && (await stillOff()));
   const pv4c = (await (await getAnswers(c4.id, 'golive')).json()) as GoLivePreview;
   const fine = await setLive(c4.id, pv4c.email.reviewed);
   const fineMail = sent.filter(m => m.to === MAIL('ash-newer'));
@@ -220,7 +234,7 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   // ── No owner login: none goes, and the review says so ──
   const bare = await prisma.course.create({ data: { name: `${TAG} bare`, slug: `${TAG}-bare` } });
   const pv3 = (await (await getAnswers(bare.id, 'golive')).json()) as GoLivePreview;
-  ok('no owner login: the review says no email will go', pv3.email.due === false && pv3.email.whyNot === 'no_owner' && pv3.email.to === null && JSON.stringify(pv3.email.reviewed) === JSON.stringify({ version: null, to: null }));
+  ok('no owner login: the review says no email will go', pv3.email.due === false && pv3.email.whyNot === 'no_owner' && pv3.email.to === null && JSON.stringify(pv3.email.reviewed) === JSON.stringify({ version: null, to: null, hash: null }));
 
   // ── Set live: the same request, step-up and gate ──
   const { course: c3 } = await makeCourse('elm', 'Jo Park', { stripeAccountActive: false });
@@ -269,13 +283,14 @@ async function makeCourse(n: string, owner: string, extra: Record<string, unknow
   const old = read('src/app/admin/inquiries/[id]/OldSetup.tsx');
   const hook = read('src/app/admin/courses/[id]/_parts/useCourseDetail.tsx');
   const patch = read('src/app/api/admin/course-detail/route.ts');
-  ok('the send and the review share one rule and one builder', patch.includes('const mail = await goLiveEmailPlan(courseId, updated);') && patch.includes('await sendCourseLiveOrientationEmail({ ...mail.send });') && read('src/lib/setup-answers.ts').includes('const built = plan.send ? goLiveEmail(plan.send) : null;') && read('src/lib/email.ts').includes('...mail(goLiveEmail({ ...data, tour }))'));
+  ok('the send and the review share one rule and one builder', patch.includes('mail = await goLivePlanNow(courseId);') && patch.includes('if (mail && !sameReviewed(goLiveBuilt(mail).reviewed, reviewed)) {') && patch.includes('mail ??= await goLiveEmailPlan(courseId, updated);') && patch.includes('await sendCourseLiveOrientationEmail({ ...mail.send });') && read('src/lib/setup-answers.ts').includes('const { email: built, reviewed } = goLiveBuilt(plan);') && read('src/lib/setup-answers.ts').includes('const email = goLiveEmail(plan.send);') && read('src/lib/email.ts').includes('...mail(goLiveEmail({ ...data, tour }))'));
   ok('Set live is still PATCH course-detail active:true through step-up, from all three places', dialogs.includes("send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: status.courseId, active: true, reviewed }, true)}") && old.includes("send={reviewed => send('/api/admin/course-detail', 'PATCH', { courseId: path.course!.id, active: true, reviewed }, true)}") && /async function sendSetLive\(reviewed: unknown\)[\s\S]{0,200}stepUpFetch\('\/api\/admin\/course-detail', \{ method: 'PATCH', headers: H\(\), body: JSON\.stringify\(\{ courseId, active: true, reviewed \}\)/.test(hook));
   ok('…carrying the email that was reviewed, and a changed email reloads the review instead of closing it', review.includes('const r = await send(preview!.email.reviewed);') && review.includes("if (r.status === 409 && r.body.code === 'review_changed') { setErr(String(r.body.error)); load(); return; }") && patch.indexOf('const su = stepUpRequired(session)') < patch.indexOf("code: 'review_changed'") && patch.indexOf("code: 'review_changed'") < patch.indexOf('const live = await goLive(courseId'));
   ok('nothing is sent until the last button: the request is made only by its confirm', (review.match(/await send\(/g) ?? []).length === 1 && /const confirm = async \(\) => \{\s*if \(!preview\) return;\s*setBusy\(true\); setErr\(null\);\s*const r = await send\(preview!\.email\.reviewed\);/.test(review) && review.includes('onConfirm={confirm}') && !/useEffect\([^)]*send\(/.test(review));
   ok('…which can’t be pressed while a check blocks or before the review has loaded; Cancel closes', review.includes("disabled={!ready || state !== 'in' || pageState !== 'in'}") && review.includes('<ModalActions onCancel={onClose}') && review.includes('confirmLabel={A.confirm(!!e?.due)}') && read('src/app/admin/onboarding/answers-terms.ts').includes("confirm: (email: boolean) => (email ? 'Set live and send' : 'Set live')"));
   ok('the review frames the existing view-only look link (course-look → /preview), at phone width, with a new-tab link', review.includes('/api/admin/course-look?courseId=') && review.includes('src={pageUrl} sandbox="allow-scripts allow-same-origin"') && review.includes('{A.pageHead}') && review.includes('target="_blank" rel="noopener noreferrer">{A.pageOpen}') && /\.phone \{ width: 390px;/.test(read('src/app/admin/onboarding/answers.module.css')) && review.indexOf('aria-label="The go-live email"') < review.indexOf('aria-label="What golfers will see"') && review.indexOf('aria-label="What golfers will see"') < review.indexOf('aria-label="What goes live"'));
-  ok('…and it counts as loaded only when the frame really shows our /preview page (a refused frame is a failure, with Try again)', review.includes("el.contentWindow?.location.pathname.startsWith('/preview/') ? 'in' : 'failed'") && review.includes('onClick={loadPage}>Try again'));
+  ok('…and it counts as loaded only when the frame really shows our /preview page (a refused frame is a failure, with Try again)', review.includes("el.contentWindow?.location.pathname.startsWith('/preview/') === true && !doc.querySelector('[data-preview-error]')") && review.includes('onClick={loadPage}>Try again') && /const loadPage = useCallback\(async \(\) => \{\s*setPageState\('loading'\); setPageUrl\(null\);\s*try \{\s*const r = await fetch\(`\/api\/admin\/course-look/.test(review));
+  ok('…an expired or invalid link (“Preview unavailable”) is marked on the look page, so it never counts as loaded', /function PreviewError[\s\S]{0,120}<div data-preview-error=""/.test(read('src/app/preview/[courseId]/page.tsx')));
   ok('the email is shown in a sandboxed frame (nothing in it can run)', review.includes('<iframe title="The go-live email" sandbox="" srcDoc={e.html ?? \'\'}'));
   ok('the course page’s Set live opens the same review instead of going live at once', hook.includes('if (active === true) { setLiveBlockReason(\'\'); setLiveBlockMissing(null); setClosureError(\'\'); setLiveReview(true); return; }') && read('src/app/admin/courses/[id]/page.tsx').includes('send={s.sendSetLive}'));
   ok('after it: the existing outcome (sent, failed, already welcomed) from liveSaid', read('src/app/admin/onboarding/SetupCourse.tsx').includes('const o = liveSaid(courseName, first, answer); if (o.failed) setLiveNote(o.text); else say(o.text);') && old.includes('const o = liveSaid(path.name, who, answer);'));

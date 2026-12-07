@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
-import { goLiveEmailPlan, goLiveReviewed, readReviewed, sameReviewed, REVIEW_CHANGED_ERROR } from '@/lib/setup-answers';
+import { goLiveEmailPlan, goLivePlanNow, goLiveBuilt, readReviewed, sameReviewed, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, type GoLiveEmailPlan } from '@/lib/setup-answers';
 import { getApprovalState } from '@/lib/approval-state';
 import { COMPLETED_BOOKING_STATUSES, computeCourseHealth } from '@/lib/course-metrics';
 import { closureImpact, cancelFutureBookingsForClosure, notifyOperatorOfClosure } from '@/lib/course-closure';
@@ -245,21 +245,22 @@ export async function PATCH(req: NextRequest) {
   // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
   // `prior` is read first, so the audit entry below still records the course as it was before.
   let prior: { active: boolean; liveStatus: string; featured: boolean } | null | undefined;
+  let mail: GoLiveEmailPlan | null = null;
   if (active === true) {
     // Cam 2026-12-07: Set live is a risky action like the others. The owner must have confirmed it's them in the last
     // few minutes (403 code 'step_up', which stepUpFetch turns into "Confirm it's you"), checked before anything is
     // read or changed. Employees have no second factor; their role and area gates above are unchanged.
     const su = stepUpRequired(session); if (su) return su;
-    // Bound to what was reviewed (final review 2026-12-07): the Set live review sends back the email it showed (which
-    // version, to whom). If the email this would send now is a different one (dashboard access was sent meanwhile,
-    // the owner's address changed, someone else already set it live), nothing happens and admin reviews again.
+    // Bound to what was reviewed (final review 2026-12-07). Set live must carry `reviewed`, what the review showed of
+    // the go-live email: the version, the recipient and a hash of the built subject and text. The email is built again
+    // here from the course as it is now; on any difference (dashboard access sent meanwhile, the owner's address, the
+    // course's name or address changed, someone else already set it live) nothing happens and admin reviews again.
+    // The send below uses this same plan, so what goes is what was compared.
     const reviewed = readReviewed(body.reviewed);
-    if (reviewed === null) return NextResponse.json({ error: 'Invalid reviewed' }, { status: 400 });
-    if (reviewed) {
-      const asNow = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, slug: true, welcomeEmailSentAt: true, operator: { select: { name: true, email: true } } } });
-      if (asNow && !sameReviewed(goLiveReviewed(await goLiveEmailPlan(courseId, asNow)), reviewed)) {
-        return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
-      }
+    if (!reviewed) return NextResponse.json({ error: REVIEW_REQUIRED_ERROR, code: 'review_required' }, { status: 400 });
+    mail = await goLivePlanNow(courseId);
+    if (mail && !sameReviewed(goLiveBuilt(mail).reviewed, reviewed)) {
+      return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
     }
     prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true } });
     const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name });
@@ -339,8 +340,9 @@ export async function PATCH(req: NextRequest) {
     }
     // Send welcome email once only — guard via welcomeEmailSentAt. Whether one is due and which version (the short
     // one for an owner who already had dashboard access, without the dashboard map) is lib/setup-answers
-    // goLiveEmailPlan: the one rule the Set live review's preview reads too, so what admin saw is what goes.
-    const mail = await goLiveEmailPlan(courseId, updated);
+    // goLiveEmailPlan: the one rule the Set live review's preview reads too. `mail` is the plan compared with the
+    // review above (the course existed, so it is set), so what admin saw is what goes.
+    mail ??= await goLiveEmailPlan(courseId, updated);
     const due = mail.due;
     golive = { emailDue: due, emailWhyNot: due ? null : updated.welcomeEmailSentAt ? 'welcomed' : 'no_owner', emailSent: null, emailError: null, emailTo: updated.operator?.email ?? null };
     if (due && mail.send) {
