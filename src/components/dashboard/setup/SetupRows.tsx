@@ -106,24 +106,33 @@ export const SHORT = FIELD + ' !w-[110px]';
 export type SaveGate = {
   run: (key: string, fn: () => Promise<string | null>) => Promise<string | null>;
   mark: (key: string, failed: boolean) => void;
+  /** The row is gone: its failure is cleared and a save of it still in flight is ignored when it ends. */
+  forget: (key: string) => void;
   settle: () => Promise<boolean>;
+  /** A new page: failures are cleared, and a save started before this is ignored when it ends. */
   reset: () => void;
 };
 export function makeGate(): SaveGate {
   const pending = new Set<Promise<unknown>>();
   const failed = new Set<string>();
+  const gone = new Set<string>();
+  let gen = 0;
   return {
     run(key, fn) {
-      const p = fn().then(e => { if (e) failed.add(key); else failed.delete(key); return e; }, () => { failed.add(key); return 'Could not save. Nothing was changed.'; });
+      const mine = gen;
+      gone.delete(key);
+      const note = (e: string | null) => { if (mine === gen && !gone.has(key)) { if (e) failed.add(key); else failed.delete(key); } return e; };
+      const p = fn().then(note, () => note('Could not save. Nothing was changed.'));
       pending.add(p); p.finally(() => pending.delete(p));
       return p;
     },
     mark(key, f) { if (f) failed.add(key); else failed.delete(key); },
+    forget(key) { failed.delete(key); gone.add(key); },
     async settle() { while (pending.size) await Promise.all([...pending]); return failed.size === 0; },
-    reset() { failed.clear(); },
+    reset() { gen++; failed.clear(); gone.clear(); },
   };
 }
-const NO_GATE: SaveGate = { run: (_k, fn) => fn(), mark: () => undefined, settle: async () => true, reset: () => undefined };
+const NO_GATE: SaveGate = { run: (_k, fn) => fn(), mark: () => undefined, forget: () => undefined, settle: async () => true, reset: () => undefined };
 const GateCtx = createContext<SaveGate>(NO_GATE);
 export const GateProvider = GateCtx.Provider;
 export const useGate = () => useContext(GateCtx);

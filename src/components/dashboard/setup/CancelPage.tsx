@@ -4,7 +4,7 @@
 // golfers' wording is describePolicy()'s alone (termsOf, as Settings → Payments shows it). Every row saves through
 // ctx.save (PATCH /api/operator/settings) with the same field names and shapes as the Settings popups
 // (components/dashboard/settings/PaymentsArea.tsx): scripts/setup-layout-test.ts pins them. The policy is the owner's.
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { LATE_FEE_TIMINGS } from '@/lib/cancel-policy';
 import { FIELD, num, type Ctx } from '@/components/dashboard/settings/ui';
 import { termsOf } from '@/components/dashboard/settings/BookingArea';
@@ -17,6 +17,7 @@ function useRun(ctx: Ctx) {
   const gate = useGate();
   const key = useId();
   const [err, setErr] = useState('');
+  useEffect(() => () => gate.forget(key), [gate, key]);
   return [err, async (p: Record<string, unknown>) => { setErr(''); const e = await gate.run(key, () => ctx.save(p)); if (e) setErr(e); return e; }] as const;
 }
 

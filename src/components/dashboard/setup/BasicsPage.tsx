@@ -22,6 +22,7 @@ function TextRow({ ctx, field, label, help, type = 'text', disabled }: { ctx: Ct
   const [err, setErr] = useState('');
   const gate = useGate();
   const key = useId();
+  useEffect(() => () => gate.forget(key), [gate, key]);
   useEffect(() => { setV(s(ctx.form[field])); }, [ctx.form[field]]); // eslint-disable-line react-hooks/exhaustive-deps
   async function leave() {
     if (v === s(ctx.form[field])) return;
@@ -47,13 +48,15 @@ function AddressRow({ ctx, disabled }: { ctx: Ctx; disabled: boolean }) {
   const [err, setErr] = useState('');
   const gate = useGate();
   const key = useId();
+  useEffect(() => () => gate.forget(key), [gate, key]);
   const set = (k: keyof typeof a) => (e: { target: { value: string } }) => setA(x => ({ ...x, [k]: e.target.value }));
   const whole = !!(a.address.trim() && a.city.trim() && a.state && a.zipCode.trim());
   const saved = { address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode) };
   const changed = (Object.keys(a) as (keyof typeof a)[]).some(k => a[k] !== saved[k]);
   const taxMoves = (f.shopTaxOn === true || asked) && (a.state !== saved.state || a.zipCode.trim() !== saved.zipCode.trim());
   async function save(confirmed: boolean) {
-    if (!whole || !changed) return;
+    if (!changed) { gate.mark(key, false); setErr(''); return; }
+    if (!whole) return;
     if (taxMoves && !confirmed) { setErr('Confirm the new address for sales tax, then it saves.'); gate.mark(key, true); return; }
     setErr('');
     const e = await gate.run(key, () => ctx.save(taxMoves && confirmed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a));

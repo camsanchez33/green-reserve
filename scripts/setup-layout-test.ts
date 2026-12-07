@@ -1,6 +1,7 @@
 // Setup layout: the setup-only rows send the same request bodies as the Settings components they replace in setup,
 // and keep to the approved mockup's rules. Each pair below is (the Settings component's body, the setup row's body).
 import { readFileSync } from 'fs';
+import { makeGate } from '../src/components/dashboard/setup/SetupRows';
 let fails = 0;
 const ok = (n: string, c: boolean) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) fails++; };
 const r = (p: string) => readFileSync(p, 'utf8');
@@ -75,4 +76,30 @@ ok('Basics: unconfirmed tax address is a failed row, not a skipped one', basics.
 ok('Cancel count is from stored answers, not constants', !cancel.includes('const total') && cancel.includes('const answers = [') && cancel.includes('answers.filter(Boolean).length'));
 ok('Driving range No reads as answered from the stored state', basics.includes("typeof f.hasDrivingRange === 'boolean'") && !basics.includes('chose'));
 ok('chips use the neutral selected style, not the green ok colour', rows.includes('border-ink text-ink font-semibold bg-[var(--op-sel)]') && !/Chips[\s\S]*border-ok/.test(rows.slice(rows.indexOf('export function Chips'), rows.indexOf('export function Money'))));
-process.exit(fails ? 1 : 0);
+// The gate, run for real
+async function gateTests() {
+  const g = makeGate();
+  ok('gate: a failed save blocks, and clearing the row (mark false) settles clean', (await g.run('a', async () => 'bad')) === 'bad' && (await g.settle()) === false && (g.mark('a', false), await g.settle()) === true);
+  const g2 = makeGate(); let done = false;
+  const p = g2.run('b', async () => { await new Promise(r => setTimeout(r, 20)); done = true; return null; });
+  ok('gate: settle waits for a save in flight', (await g2.settle()) === true && done && (await p) === null);
+  const g3 = makeGate();
+  const late = g3.run('c', async () => { await new Promise(r => setTimeout(r, 20)); return 'late failure'; });
+  g3.reset(); await late;
+  ok('gate: a save started before a reset cannot fail the next page', (await g3.settle()) === true);
+  const g4 = makeGate();
+  const gone = g4.run('d', async () => { await new Promise(r => setTimeout(r, 20)); return 'x'; });
+  g4.forget('d'); await gone;
+  ok('gate: a row that unmounted mid-save cannot fail Continue', (await g4.settle()) === true);
+  const g5 = makeGate(); g5.mark('e', true);
+  ok('gate: a marked row blocks until cleared; reset clears all', (await g5.settle()) === false && (g5.reset(), await g5.settle()) === true);
+  ok('gate: a throwing save is a failure', (await makeGate().run('f', async () => { throw new Error('x'); })) !== null);
+  // source checks for the rows
+  ok('rows clear their failure when they unmount', [cancel, basics, range].every(s => s.includes('gate.forget(key)')) && holes.includes("gate.forget('nine-'"));
+  ok('address: nothing changed clears the failure', basics.includes("if (!changed) { gate.mark(key, false); setErr(''); return; }"));
+  ok('range: a half-filled bucket is a failure, not dropped', range.includes('Finish or remove this bucket') && range.includes('return HALF_ERR'));
+  ok('nine pars save through the gate', holes.includes("gate.run(key, async () =>") && holes.includes("gate.mark('nine-'"));
+  process.exit(fails ? 1 : 0);
+}
+gateTests();
+if (false) process.exit(fails ? 1 : 0);

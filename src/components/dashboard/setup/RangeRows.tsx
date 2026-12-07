@@ -14,6 +14,7 @@ export const cents = (v: string) => Math.round(Number(v) * 100);
 
 const PRICE_ERR = 'Enter the price as a number, like 9.00';
 const BALLS_ERR = 'Enter the number of balls';
+const HALF_ERR = 'Finish or remove this bucket';
 
 function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boolean; onSaved: (b: Bucket) => void }) {
   const gate = useGate();
@@ -28,13 +29,17 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
   const inFlight = useRef(false);
   const again = useRef(false);
   // The newest boxes, for a save that runs after an earlier one finishes.
+  useEffect(() => () => gate.forget(key), [gate, key]);
   const vals = useRef({ name, balls, price });
   vals.current = { name, balls, price };
 
   /** One save of what is in the boxes now. null when saved or nothing to save; the refusal otherwise (also shown). */
   async function once(): Promise<string | null> {
     const v = vals.current;
-    if (!v.name.trim() || !v.balls.trim() || !v.price.trim()) return null; // not all three filled yet
+    const filled = [v.name, v.balls, v.price].filter(x => x.trim()).length;
+    if (filled === 0 && !savedRef.current) { setErr(''); return null; } // an empty new row is nothing to save
+    // Half filled (a new bucket, or a saved one with a box cleared) is never dropped silently.
+    if (filled < 3) { setErr(HALF_ERR); return HALF_ERR; }
     // Never skipped silently: a box that isn't a plain number says so under the row (a "$9" would otherwise show 9 and charge 8).
     if (!/^\d+$/.test(v.balls.trim()) || Number(v.balls) <= 0) { setErr(BALLS_ERR); return BALLS_ERR; }
     if (!/^\d+(\.\d{1,2})?$/.test(v.price.trim())) { setErr(PRICE_ERR); return PRICE_ERR; }
@@ -74,11 +79,11 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
     return r;
   }
   return (
-    <div>
+    <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) leave(); }}>
       <div className="grid grid-cols-[minmax(0,1fr)_72px_104px_44px] min-[821px]:grid-cols-[minmax(0,1fr)_90px_130px_44px] gap-2 items-center">
-        <input value={name} onChange={e => setName(e.target.value)} onBlur={leave} aria-label="Bucket name" disabled={disabled} className={FIELD} />
-        <input value={balls} onChange={e => setBalls(e.target.value)} onBlur={leave} aria-label="Balls" inputMode="numeric" disabled={disabled} className={FIELD} />
-        <Money value={price} onChange={setPrice} onBlur={leave} label="Price" disabled={disabled} />
+        <input value={name} onChange={e => setName(e.target.value)} aria-label="Bucket name" disabled={disabled} className={FIELD} />
+        <input value={balls} onChange={e => setBalls(e.target.value)} aria-label="Balls" inputMode="numeric" disabled={disabled} className={FIELD} />
+        <Money value={price} onChange={setPrice} label="Price" disabled={disabled} />
         <button type="button" onClick={remove} disabled={busy || disabled} aria-label="Remove this bucket" className="min-h-[44px] text-[20px] text-ink-muted hover:text-ink disabled:opacity-50">×</button>
       </div>
       {busy && <p className="mt-1 text-[13px] text-ink-muted">Saving, not saved yet…</p>}

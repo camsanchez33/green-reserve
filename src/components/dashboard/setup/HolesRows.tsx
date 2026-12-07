@@ -11,7 +11,7 @@ import { SHAPES, shapeDef, shapeNines, shapeRounds, guessShape, isStockLabel, ty
 import type { SetupPreview } from '@/lib/course-shape-setup';
 import { FIELD } from '@/components/dashboard/settings/ui';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
-import { QRow, Seg, Chips, SHORT } from './SetupRows';
+import { QRow, Seg, Chips, SHORT, useGate } from './SetupRows';
 
 export type Nine = { id: string; name: string; par: number; sortOrder: number };
 export type Product = { id: string; label: string; holes: number; nineIds: string[]; active: boolean; sortOrder: number };
@@ -150,12 +150,19 @@ export function HolesRows({ holes, par, layout, readOnly, onSaved }: {
 /** A nine's own par (27 and 36 holes): saved as you leave the box, as Settings does. */
 export function NineParRows({ nines, readOnly, onChange }: { nines: Nine[]; readOnly: boolean; onChange: (n: Nine[]) => void }) {
   const [err, setErr] = useState<Record<string, string>>({});
+  const gate = useGate();
+  useEffect(() => () => { for (const n of nines) gate.forget('nine-' + n.id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = [...nines].sort((a, b) => a.sortOrder - b.sortOrder);
   async function update(nine: Nine, v: number) {
     setErr(e => ({ ...e, [nine.id]: '' }));
-    const r = await dfetch<Nine>('/api/operator/nines', { method: 'PATCH', body: JSON.stringify({ id: nine.id, par: v }) });
-    if (!r.ok) { setErr(e => ({ ...e, [nine.id]: r.error || 'Could not save that par.' })); return; }
-    onChange(nines.map(x => (x.id === nine.id ? r.data : x)));
+    const key = 'nine-' + nine.id;
+    const msg = await gate.run(key, async () => {
+      const r = await dfetch<Nine>('/api/operator/nines', { method: 'PATCH', body: JSON.stringify({ id: nine.id, par: v }) });
+      if (!r.ok) return r.error || 'Could not save that par.';
+      onChange(nines.map(x => (x.id === nine.id ? r.data : x)));
+      return null;
+    });
+    if (msg) setErr(e => ({ ...e, [nine.id]: msg }));
   }
   return (
     <>
@@ -164,8 +171,8 @@ export function NineParRows({ nines, readOnly, onChange }: { nines: Nine[]; read
           <input id={`nine-${nine.id}`} inputMode="numeric" defaultValue={nine.par} disabled={readOnly} className={SHORT}
             onBlur={e => {
               const v = Number(e.target.value);
-              if (!v || v === nine.par) return;
-              if (v < 27 || v > 40) { setErr(x => ({ ...x, [nine.id]: 'Each nine’s par is usually 34 to 37.' })); e.target.value = String(nine.par); return; }
+              if (!v || v === nine.par) { gate.mark('nine-' + nine.id, false); setErr(x => ({ ...x, [nine.id]: '' })); return; }
+              if (v < 27 || v > 40) { setErr(x => ({ ...x, [nine.id]: 'Each nine’s par is usually 34 to 37.' })); gate.mark('nine-' + nine.id, true); return; }
               update(nine, v);
             }} />
         </QRow>
