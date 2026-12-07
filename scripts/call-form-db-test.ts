@@ -32,6 +32,7 @@ import { callPrefill } from '../src/lib/call-form-server';
 import { ADMIN_EMAIL } from '../src/lib/contact';
 import { POST as pathPOST } from '../src/app/api/admin/course-path/route';
 import { POST as setupPOST } from '../src/app/api/admin/course-setup/route';
+import { GET as inquiriesGET } from '../src/app/api/admin/inquiries/route';
 
 const TAG = 'callformdbtest';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -106,6 +107,15 @@ async function main() {
   const seen = (await coursePath({ inquiryId: inq.id }, viewerOnly))!.calls.find(k => k.id === call.id)!;
   check('a viewer reads the picks and numbers, never a name, typed text or a note', !JSON.stringify(seen).includes('Carol') && !JSON.stringify(seen).includes('ForeUp') && !JSON.stringify(seen).includes('Seniors') && !JSON.stringify(seen).includes('Fairway') && !JSON.stringify(seen).includes('Friendly') && seen.lines.some(l => l.text.includes('Pain points: No-shows, Phone tied up')) && seen.form.topics.tee_times.fields.par === 72, seen.lines);
 
+  // The older read of one inquiry (GET /api/admin/inquiries?id=) answers viewers and sends each call's columns: never the form.
+  const oldRead = async () => { const r = await (inquiriesGET as (r: NextRequest, c: never) => Promise<Response>)(new NextRequest(`http://localhost/api/admin/inquiries?id=${inq.id}`), undefined as never); return { status: r.status, text: await r.text() }; };
+  await as(viewer);
+  const vr = await oldRead();
+  check('a viewer’s GET /api/admin/inquiries?id= carries no formJson and none of the form’s typed words', vr.status === 200 && vr.text.includes(call.id) && !vr.text.includes('formJson') && !vr.text.includes('Carol Hill') && !vr.text.includes('ForeUp') && !vr.text.includes('12 Fairway Rd'), vr.text.slice(0, 300));
+  await as(manager);
+  const mr = await oldRead();
+  check('…nor does a manager’s: the form is read from the one page’s route only', mr.status === 200 && !mr.text.includes('formJson') && mr.text.includes('"answersJson"'));
+
   // ── Outcome: each result needs its next step; nothing is logged until it has it ──
   const noTime = await path({ action: 'log_call', ...base, result: 'follow_up_call' });
   const noDay = await path({ action: 'log_call', ...base, result: 'thinking' });
@@ -113,6 +123,20 @@ async function main() {
   const noHow = await path({ action: 'log_call', ...base });
   check('a follow-up call without its time, thinking it over without a day, not a fit without a reason, no result: each 400 in plain words', noTime.j.error === 'Pick the date and time of the follow-up call.' && noDay.j.error === 'Pick the day to check back with them.' && noWhy.j.error === 'Pick why it isn’t a fit.' && noHow.j.error === 'Pick how the call went.', [noTime, noDay, noWhy, noHow]);
   check('…and the call is still not logged', (await prisma.call.findUniqueOrThrow({ where: { id: call.id } })).outcome === 'scheduled');
+  // A log that is refused leaves no outcome on the draft, and a call cancelled afterwards never reads as that outcome.
+  const inqR = await mkInquiry('Refused'); const callR = await prisma.call.create({ data: { kind: 'discovery', inquiryId: inqR.id, scheduledAt: new Date(Date.now() + 3 * 3600_000), createdBy: 'Test Admin' } });
+  const early = await path({ action: 'log_call', inquiryId: inqR.id, callId: callR.id, result: 'said_yes', patch: { topics: { green_fees: { covered: true, fields: { weekday: 4000 } } } } });
+  let rowR = await prisma.call.findUniqueOrThrow({ where: { id: callR.id } });
+  check('a refused log keeps the answers as a draft and stores no outcome', early.status === 400 && rowR.outcome === 'scheduled' && (rowR.formJson as { topics: Record<string, unknown>; outcome: Record<string, unknown> }).topics.green_fees !== undefined && JSON.stringify((rowR.formJson as { outcome: unknown }).outcome) === '{}' && !sent.some(m => m.subject.includes('Refused')), [early, rowR.formJson]);
+  await prisma.call.update({ where: { id: callR.id }, data: { outcome: 'talked', result: 'follow_up' } });
+  check('a second log answered 409 stores no outcome either', (await path({ action: 'log_call', inquiryId: inqR.id, callId: callR.id, result: 'not_a_fit', reason: 'Price' })).status === 409 && JSON.stringify(((await prisma.call.findUniqueOrThrow({ where: { id: callR.id } })).formJson as { outcome: unknown }).outcome) === '{}');
+  // Even with an outcome left on the row (a draft from before this rule), a cancelled call reads as cancelled.
+  await prisma.call.update({ where: { id: callR.id }, data: { outcome: 'cancelled', result: null, formJson: { v: 1, topics: {}, outcome: { result: 'said_yes' } } } });
+  let pR = (await coursePath({ inquiryId: inqR.id }, full))!;
+  check('the 409-then-cancel case: the call and the timeline say Cancelled, never Said yes', pR.calls[0].resultLabel === 'Cancelled' && pR.calls[0].form.outcome.result === undefined && pR.timeline.find(t => t.kind === 'call')!.text.startsWith('Call · Cancelled') && pR.stage !== 'yes' && !pR.saidYesAt, [pR.calls[0].resultLabel, pR.stage]);
+  await prisma.call.update({ where: { id: callR.id }, data: { outcome: 'talked', result: 'follow_up', formJson: { v: 1, topics: {}, outcome: { result: 'not_a_fit', reason: 'Price', reasonNote: 'Too dear' } } } });
+  pR = (await coursePath({ inquiryId: inqR.id }, full))!;
+  check('…and a form outcome that disagrees with the call log is not read: the log’s own word, no reason', pR.calls[0].resultLabel === 'Follow up' && pR.calls[0].reason === null && pR.calls[0].reasonNote === null && !pR.timeline.find(t => t.kind === 'call')!.lines!.some(l => l.startsWith('Not a fit')));
 
   // Follow-up call: logged, and the next call is on the calendar.
   const nextAt = inDays(3);
@@ -167,6 +191,8 @@ async function main() {
   p = (await coursePath({ inquiryId: inq3.id }, full))!;
   const nfMail = sent.find(m => m.subject === `Call logged: ${TAG} Stone Bridge`);
   check('the summary of a Not a fit names the reason and goes only to the admin inbox', !!nfMail && nfMail.to === ADMIN_EMAIL && nfMail.text.includes('Not a fit: Staying with what they use — Three more years on their contract') && sent.every(m => !m.subject.startsWith('Call logged') || m.to === ADMIN_EMAIL));
+  const ledger = (await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: inq3.id } })).map(e => e.actorName ?? '');
+  check('the ledger line uses the form’s word: "Call logged — Not a fit", never "Not now" beside it', ledger.some(a => a.startsWith('Call logged — Not a fit — by')) && !ledger.some(a => a.includes('Not now')), ledger);
   check('Not a fit: the course is closed with that reason, and no recheck date', nf.status === 200 && after3.status === 'rejected' && after3.closedReason === 'Uses another platform' && after3.nextFollowUpAt === null && !!p.closed, [nf, after3.status, after3.closedReason]);
   check('…the call says so, with the reason; the words typed with it are support and up', p.calls[0].resultLabel === 'Not a fit' && p.calls[0].reason === 'Uses another platform' && p.calls[0].reasonNote === 'Three more years on their contract' && p.timeline.find(t => t.kind === 'call')!.lines!.includes('Not a fit: Uses another platform — Three more years on their contract')
     && (await coursePath({ inquiryId: inq3.id }, viewerOnly))!.calls[0].reasonNote === null);
@@ -196,26 +222,33 @@ async function main() {
   p = (await coursePath({ inquiryId: inq.id }, full))!;
   check('Said yes: logged, the yes stamped, stage Said yes', yes2.status === 200 && p.stage === 'yes' && !!p.saidYesAt && p.calls.find(k => k.id === nextCall!.id)!.resultLabel === 'Said yes', yes2);
   const pre = await callPrefill(inq.id);
-  check('pre-fill read: the newest call’s par, the first call’s holes, website and address', pre.course.par === 71 && pre.course.holes === 18 && pre.course.website === 'tallpines.example.com' && pre.course.address === '12 Fairway Rd', pre);
+  check('pre-fill read: the newest call’s par, the first call’s holes, website and address', pre.course.par === 71 && pre.course.holes === 18 && pre.course.website === 'https://tallpines.example.com/' && pre.course.address === '12 Fairway Rd', pre);
   sent.length = 0;
   const made = await setup({ action: 'create_and_send', inquiryId: inq.id });
   const course = await prisma.course.findUniqueOrThrow({ where: { id: String(made.j.courseId) }, include: { setup: true, schedules: true } });
   check('Create course: made, the setup link emailed', made.status === 200 && sent.filter(m => m.to === MAIL('tall-pines')).length === 1 && sent.filter(m => !m.subject.startsWith('Call logged')).length === 1, made);
-  check('…the new course opens with holes, par, website and address from the call', course.holes === 18 && course.par === 71 && course.website === 'tallpines.example.com' && course.address === '12 Fairway Rd' && course.city === 'Wilson');
+  check('…the new course opens with holes, par, website and address from the call', course.holes === 18 && course.par === 71 && course.website === 'https://tallpines.example.com/' && course.address === '12 Fairway Rd' && course.city === 'Wilson');
   check('…nothing of the owner’s is set for them: no schedule or price, no range, the cart fee and policy at their defaults, no setup page done', course.schedules.length === 0 && course.hasDrivingRange === false && course.cartRequired === false && course.lateCancellationFeeCents === 1000 && !!course.setup && course.setup.basicsDoneAt === null && course.setup.ratesDoneAt === null && course.setup.extrasDoneAt === null && course.setup.hasMemberships === null && course.active === false);
   p = (await coursePath({ inquiryId: inq.id }, full))!;
   check('…and the timeline says what was filled in from the call', p.timeline.some(t => t.text === 'Setup filled in from the call: Holes, Par, Website, Address'), p.timeline.filter(t => t.kind === 'status').map(t => t.text));
   // The owner changes one; a second press of Create does not write over it.
-  await prisma.course.update({ where: { id: course.id }, data: { par: 70, website: 'ownersite.example.com' } });
+  await prisma.course.update({ where: { id: course.id }, data: { par: 70, website: 'https://ownersite.example.com/' } });
   const again = await setup({ action: 'create_and_send', inquiryId: inq.id });
   const kept = await prisma.course.findUniqueOrThrow({ where: { id: course.id } });
-  check('pre-fill never overwrites: a second Create finds the course and changes nothing', again.j.alreadyCreated === true && kept.par === 70 && kept.website === 'ownersite.example.com' && sent.filter(m => !m.subject.startsWith('Call logged')).length === 1, again);
+  check('pre-fill never overwrites: a second Create finds the course and changes nothing', again.j.alreadyCreated === true && kept.par === 70 && kept.website === 'https://ownersite.example.com/' && sent.filter(m => !m.subject.startsWith('Call logged')).length === 1, again);
   // A course created with no call answers gets the plain defaults.
   const bare = await setup({ action: 'create_and_send', inquiryId: inq2.id, ownerEmail: MAIL('cedar-owner') });
   const bareCourse = bare.j.courseId ? await prisma.course.findUnique({ where: { id: String(bare.j.courseId) } }) : null;
   check('a course whose call captured none of these keeps the defaults, and no "filled in" line', !!bareCourse && bareCourse.holes === 18 && bareCourse.par === 72 && bareCourse.website === '' && bareCourse.address === '' && !(await coursePath({ inquiryId: inq2.id }, full))!.timeline.some(t => t.text.startsWith('Setup filled in')), bare);
 
-  check('the log is audited as the call log always was', (await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } })) === 6);
+  // 27 holes: the call said so, but the new course is left for the owner's Holes and nines step.
+  const inq27 = await mkInquiry('Three Nines'); const call27 = await mkCall(inq27.id);
+  await path({ action: 'log_call', inquiryId: inq27.id, callId: call27.id, result: 'said_yes', patch: { topics: { tee_times: { fields: { holes: '27', par: 108 } }, assets: { fields: { address: '9 Links Ln' } } } } });
+  const made27 = await setup({ action: 'create_and_send', inquiryId: inq27.id });
+  const c27 = made27.j.courseId ? await prisma.course.findUnique({ where: { id: String(made27.j.courseId) }, include: { courseProducts: true } }) : null;
+  const nines27 = c27 ? await prisma.nine.count({ where: { courseId: c27.id } }) : -1;
+  check('a 27-hole course: holes and par are not written (defaults stay, no nines or rounds made); the address still is', !!c27 && c27.holes === 18 && c27.par === 72 && nines27 === 0 && c27.courseProducts.length === 0 && c27.address === '9 Links Ln' && (await coursePath({ inquiryId: inq27.id }, full))!.timeline.some(t => t.text === 'Setup filled in from the call: Address'), made27);
+  check('the log is audited as the call log always was', (await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } })) === 7);
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 }

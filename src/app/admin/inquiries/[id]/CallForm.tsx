@@ -126,15 +126,18 @@ export function CallForm({ path, call, canWrite, onDone }: { path: PathData; cal
   const dirty = useRef<Dirty>(noDirt());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const running = useRef(false);
+  const inFlight = useRef<Promise<void> | null>(null);
   const pending = () => hasDirt(dirty.current);
   const body = useCallback((d: Dirty) => ({ action: 'save_call', inquiryId, callId: call.id, patch: { topics: d.topics }, agendaNotes: d.agendaNotes, ...(d.notes !== undefined ? { notes: d.notes } : {}) }), [inquiryId, call.id]);
   const flush = useCallback(async () => {
     if (running.current || !pending()) return;
     running.current = true;
+    let landed = () => {};
+    inFlight.current = new Promise<void>(r => { landed = r; });
     const d = dirty.current; dirty.current = noDirt();
     setSave({ state: 'saving' });
     const res = await api(API, { method: 'POST', body: body(d) });
-    running.current = false;
+    running.current = false; inFlight.current = null; landed();
     if (!res.ok) {
       dirty.current = mergeDirt(d, dirty.current);
       setSave({ state: 'error', msg: res.error });
@@ -180,9 +183,12 @@ export function CallForm({ path, call, canWrite, onDone }: { path: PathData; cal
   const missing = !result ? 'Pick how it went.' : result === 'follow_up_call' && !nextCallAt ? 'Pick the follow-up call’s date and time.' : result === 'thinking' && !day ? 'Pick the day to check back.' : result === 'not_a_fit' && !reason ? 'Pick why it isn’t a fit.' : '';
   const log = async () => {
     setBusy(true); setErr('');
-    // The log carries the whole form, so nothing set a moment ago is waiting behind it.
+    // No autosave may land after the log with older values: the one waiting is cancelled, the one already on its way
+    // is waited for. The log then carries the whole form, so nothing set a moment ago is left behind it.
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    dirty.current = noDirt();
+    if (inFlight.current) await inFlight.current;
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const unsent = dirty.current; dirty.current = noDirt();
     const topics = Object.fromEntries(FORM_TOPICS.map(t => [t.key, { covered: !!covered[t.key], fields: Object.fromEntries(t.fields.map(f => [f.key, fields[t.key]?.[f.key] ?? null])) }]));
     const r = await api<{ handoff: { ok: boolean; error?: string } | null; next: { ok: boolean; error?: string } | null; summary: { sent: boolean; error?: string } }>(API, { method: 'POST', body: {
       action: 'log_call', inquiryId, callId: call.id, result, nextStep, patch: { topics }, agendaNotes: notes, notes: other,
@@ -193,7 +199,13 @@ export function CallForm({ path, call, canWrite, onDone }: { path: PathData; cal
       ...(needEmail ? { email: email.trim() } : {}),
     } });
     setBusy(false);
-    if (!r.ok) { if (r.body.code === 'email_needed') setNeedEmail(true); setErr(r.error); return; }
+    if (!r.ok) {
+      // Refused or not reached: what was waiting to save is put back and saved as a draft, so nothing is lost.
+      dirty.current = mergeDirt(unsent, dirty.current);
+      if (pending()) queue();
+      if (r.body.code === 'email_needed') setNeedEmail(true);
+      setErr(r.error); return;
+    }
     const snag = r.data.handoff && !r.data.handoff.ok ? r.data.handoff.error : r.data.next && !r.data.next.ok ? `The next call wasn’t booked (${r.data.next.error}).` : '';
     const mail = r.data.summary.sent ? '' : ` The summary email didn’t send (${r.data.summary.error ?? 'unknown error'}).`;
     onDone((snag ? `Call logged. ${snag}` : r.data.next?.ok ? 'Call logged. Next call booked.' : 'Call logged.') + mail);

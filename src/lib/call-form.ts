@@ -12,7 +12,7 @@
 // Who sees what (the page's existing rule): the picks and numbers are a summary any pipeline login may read; what
 // was typed (a short text field, a note, a reason's note) can carry a name or a number, so it is support and up.
 import { AGENDA } from './inquiry-call';
-import { cleanWebsite } from './outreach';
+import { normalizeHttpUrl } from './settings-validation';
 
 export type FormFieldType = 'money' | 'time' | 'date' | 'int' | 'yn' | 'pick' | 'chips' | 'days' | 'text';
 export type FormField = {
@@ -292,6 +292,18 @@ export function redactForm(form: CallForm): CallForm {
   return out;
 }
 
+/**
+ * How a logged call went, in the form's words, or null. The form's outcome is trusted only when it agrees with what
+ * the call log itself recorded (Call.result) and the call was not cancelled: an outcome left on a draft by a log
+ * that was refused, on a call later cancelled or logged another way, is never read back as how it went.
+ */
+const AGREES: Record<FormResult, string> = { said_yes: 'said_yes', follow_up_call: 'follow_up', thinking: 'follow_up', not_a_fit: 'not_now', no_answer: 'no_answer' };
+export function loggedOutcome(form: CallForm, call: { outcome: string; result: string | null }): FormOutcome | null {
+  const r = form.outcome.result;
+  if (!r || call.outcome === 'scheduled' || call.outcome === 'cancelled' || AGREES[r] !== call.result) return null;
+  return form.outcome;
+}
+
 export const coveredCount = (form: CallForm) => FORM_TOPICS.filter(t => form.topics[t.key]?.covered).length;
 
 // ── The outcome's required next step ──
@@ -363,9 +375,18 @@ export function setupPrefill(forms: CallForm[]): SetupPrefill {
   const num = (v: FormValue | undefined) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : undefined);
   const str = (v: FormValue | undefined) => (typeof v === 'string' ? v : undefined);
   const out: SetupPrefill = { course: {}, owner: {} };
-  const holes = num(get('tee_times', 'holes')); if (holes) out.course.holes = holes;
-  const par = num(get('tee_times', 'par')); if (par) out.course.par = par;
-  const site = cleanWebsite(str(get('assets', 'website')) ?? ''); if (site) out.course.website = site;
+  // Holes and par only as a shape the course row can hold by itself: 9 or 18 holes, and a par inside that shape's
+  // range (the owner's Holes and nines step, lib/course-shape-setup validate: 27 to 40 for nine, 54 to 80 for 18).
+  // 27 or 36 holes need nines and rounds, which only that step makes, so both are left for the owner there.
+  const holesAnswer = num(get('tee_times', 'holes'));
+  const holes = holesAnswer === 9 || holesAnswer === 18 ? holesAnswer : undefined;
+  if (holes) out.course.holes = holes;
+  const par = num(get('tee_times', 'par'));
+  // With holes unanswered the new course is 18 holes (the column's default), so par is checked against 18.
+  const shape = holes ?? (holesAnswer === undefined ? 18 : null);
+  if (par !== undefined && shape && (shape === 9 ? par >= 27 && par <= 40 : par >= 54 && par <= 80)) out.course.par = par;
+  // The website as the owner's own save stores it (lib/settings-validation normalizeHttpUrl): a whole http(s) address.
+  const site = normalizeHttpUrl(str(get('assets', 'website')) ?? ''); if (site) out.course.website = site;
   const address = str(get('assets', 'address')); if (address) out.course.address = address;
   const interval = num(get('tee_times', 'interval')); if (interval) out.owner.intervalMinutes = interval;
   const first = str(get('tee_times', 'first')); if (first) out.owner.firstTeeTime = first;

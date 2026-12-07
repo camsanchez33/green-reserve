@@ -7,7 +7,7 @@ import { AGENDA } from '../src/lib/inquiry-call';
 import { CLOSED_REASONS } from '../src/lib/inquiry-status';
 import {
   FORM_TOPICS, TOPIC_FIELDS, FORM_RESULTS, NOT_FIT_REASONS, emptyForm, validateForm, applyFormPatch, formLines, lineText, redactForm, coveredCount,
-  planOutcome, setupPrefill, type CallForm,
+  planOutcome, setupPrefill, loggedOutcome, type CallForm,
 } from '../src/lib/call-form';
 import { draftFollowUp } from '../src/lib/course-path';
 import { callLoggedEmail } from '../src/lib/email-staff';
@@ -75,9 +75,17 @@ check('…and carries none of the form’s picks or numbers', !mail.body.include
 // ── What the answers pre-fill ──
 const older = applyFormPatch(emptyForm(), { topics: { tee_times: { fields: { holes: '9', par: 36 } }, assets: { fields: { website: 'WWW.TallPines.com/', address: '12 Fairway Rd' } }, carts_caddies: { fields: { range: true, cartFee: 1800 } } } }) as CallForm;
 const pre = setupPrefill([f, older]);
-check('pre-fill: the newest call that answered wins, the older call fills what it left open', pre.course.holes === 18 && pre.course.par === 72 && pre.course.website === 'tallpines.com' && pre.course.address === '12 Fairway Rd', pre.course);
+check('pre-fill: the newest call that answered wins, the older call fills what it left open', pre.course.holes === 18 && pre.course.par === 72 && pre.course.website === 'https://www.tallpines.com/' && pre.course.address === '12 Fairway Rd', pre.course);
 check('pre-fill: only plain course facts are written (holes, par, website, address)', Object.keys(pre.course).sort().join(',') === 'address,holes,par,website');
 check('…rates, tee times, the cart fee, memberships and the range are read for the owner, not written', pre.owner.weekdayCents === 3800 && pre.owner.intervalMinutes === 10 && pre.owner.firstTeeTime === '07:00' && pre.owner.lastTeeTime === '17:30' && pre.owner.cartFeeCents === 1800 && pre.owner.hasDrivingRange === true);
+const shapeOf = (holes: string | null, par: number | null) => setupPrefill([applyFormPatch(emptyForm(), { topics: { tee_times: { fields: { ...(holes ? { holes } : {}), ...(par ? { par } : {}) } } } }) as CallForm]).course;
+check('pre-fill: 27 and 36 holes need nines and rounds, so holes and par are both left for the owner', JSON.stringify(shapeOf('27', 108)) === '{}' && JSON.stringify(shapeOf('36', 144)) === '{}' && JSON.stringify(shapeOf('27', 72)) === '{}');
+check('pre-fill: par only inside the shape’s range (9: 27 to 40, 18: 54 to 80)', JSON.stringify(shapeOf('9', 36)) === '{"holes":9,"par":36}' && JSON.stringify(shapeOf('9', 72)) === '{"holes":9}' && JSON.stringify(shapeOf('18', 36)) === '{"holes":18}' && JSON.stringify(shapeOf('18', 108)) === '{"holes":18}' && JSON.stringify(shapeOf(null, 71)) === '{"par":71}' && JSON.stringify(shapeOf(null, 36)) === '{}');
+check('pre-fill: the website is stored as the owner’s own save stores it, a whole http(s) address, or not at all', setupPrefill([applyFormPatch(emptyForm(), { topics: { assets: { fields: { website: 'tallpines.example.com/golf' } } } }) as CallForm]).course.website === 'https://tallpines.example.com/golf' && !('website' in setupPrefill([applyFormPatch(emptyForm(), { topics: { assets: { fields: { website: 'ftp://tallpines.example.com' } } } }) as CallForm]).course));
+// ── How it went is read from the form only when the call log agrees ──
+const withOutcome = (result: string) => ({ ...emptyForm(), outcome: { result } }) as CallForm;
+check('the form’s outcome counts only when the call log agrees with it', loggedOutcome(withOutcome('thinking'), { outcome: 'talked', result: 'follow_up' })?.result === 'thinking' && loggedOutcome(withOutcome('follow_up_call'), { outcome: 'talked', result: 'follow_up' })?.result === 'follow_up_call' && loggedOutcome(withOutcome('not_a_fit'), { outcome: 'talked', result: 'not_now' })?.result === 'not_a_fit' && loggedOutcome(withOutcome('said_yes'), { outcome: 'talked', result: 'said_yes' })?.result === 'said_yes' && loggedOutcome(withOutcome('no_answer'), { outcome: 'no_answer', result: 'no_answer' })?.result === 'no_answer');
+check('…never on a draft, a cancelled call, or a call logged another way', loggedOutcome(withOutcome('said_yes'), { outcome: 'scheduled', result: null }) === null && loggedOutcome(withOutcome('said_yes'), { outcome: 'cancelled', result: null }) === null && loggedOutcome(withOutcome('said_yes'), { outcome: 'cancelled', result: 'said_yes' }) === null && loggedOutcome(withOutcome('not_a_fit'), { outcome: 'talked', result: 'follow_up' }) === null && loggedOutcome(withOutcome('said_yes'), { outcome: 'talked', result: null }) === null && loggedOutcome(emptyForm(), { outcome: 'talked', result: 'said_yes' }) === null);
 check('pre-fill: no calls, nothing', JSON.stringify(setupPrefill([])) === '{"course":{},"owner":{}}' && !('website' in setupPrefill([applyFormPatch(emptyForm(), { topics: { assets: { fields: { website: 'not a site' } } } }) as CallForm]).course));
 
 // ── The page ──
@@ -87,6 +95,9 @@ check('the page’s one call guide is the structured form; the logged call reads
 check('top to bottom: before the call, during the call, the outcome', form.indexOf('Before the call') > 0 && form.indexOf('Before the call') < form.indexOf('During the call') && form.indexOf('During the call') < form.indexOf('<h3>Outcome</h3>'));
 check('every topic is a fieldset with a tick, its fields and one short note', form.includes('{FORM_TOPICS.map((t, i) => (') && form.includes('<input type="checkbox" checked={!!covered[t.key]}') && form.includes('aria-label={`Note for ${t.short}`}'));
 check('chips are real buttons that say whether they are on (keyboard and screen reader)', form.includes('<button key={String(v)} type="button" aria-pressed={on(v)}') && form.includes('role="group" aria-label={f.label}'));
+check('a failed log puts the unsaved changes back, and no autosave can land after the log', form.includes('dirty.current = mergeDirt(unsent, dirty.current);') && form.indexOf('if (inFlight.current) await inFlight.current;') < form.indexOf("action: 'log_call'") && form.indexOf('if (inFlight.current) await inFlight.current;') > form.indexOf('const log = async'));
+check('the autosave never carries how the call went', !/save_call[^\n]*outcome/.test(form) && read('src/lib/call-form-server.ts').includes("delete (patch as Record<string, unknown>).outcome;"));
+check('the old inquiry read never sends the form (it answers viewers)', /calls: \{ where: \{ kind: 'discovery' \}, orderBy: \{ scheduledAt: 'desc' \}, select: CALL_SELECT \}/.test(read('src/app/api/admin/inquiries/route.ts')) && !/CALL_SELECT = \{[^}]*formJson/.test(read('src/app/api/admin/inquiries/route.ts')));
 check('no placeholder words in any input', !/placeholder=/.test(form));
 check('the draft saves through the page’s route and the log is one call', form.includes("action: 'save_call'") && form.includes("action: 'log_call'") && !form.includes('/api/admin/outreach/calls/'));
 check('the look: no pills, no big radii, no heavy type', !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|uppercase/.test(form + read('src/app/admin/inquiries/[id]/call-form.module.css')));

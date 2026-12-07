@@ -21,7 +21,7 @@ import { LEAD_STATUS, STATUS_LABEL, ACTIVE_STATUSES, CALL_STATUSES, REPLY_EVENT_
 import { describeChangeEvent } from './change-requests';
 import { AGENDA } from './inquiry-call';
 import { parseCallAnswers, summarize } from './call-answers';
-import { validateForm, redactForm, formLines, lineText, coveredCount, FORM_RESULT_LABEL } from './call-form';
+import { validateForm, redactForm, formLines, lineText, coveredCount, loggedOutcome, FORM_RESULT_LABEL } from './call-form';
 import { calcomUidOf, calcomManageLinks } from './calcom';
 import { CALL_RESULT_LABEL, NOT_NOW_REASON, EMAIL_RE, courseKind, townLabel, type CallResult } from './outreach';
 import { saidYes, stampSaidYes, lastClosedAt, type Fail, type Viewer } from './outreach-server';
@@ -147,12 +147,14 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
     // The structured call form (Cam 2026-12-07). What was typed (short text, notes) is support and up; the picks and
     // numbers are a summary any pipeline login reads.
     const whole = validateForm(c.formJson);
-    const form = full ? whole : redactForm(whole);
+    const shown = { ...whole, outcome: loggedOutcome(whole, c) ?? {} };
+    const form = full ? shown : redactForm(shown);
     const agenda = AGENDA.map(a => ({ key: a.key, label: a.label, short: a.short, note: full ? (answers.items[a.key]?.note || summarize(a.key, answers.items[a.key]) || '') : '' }));
-    const logged = c.outcome !== 'scheduled';
+    // How it went in the form's words, only when the call log agrees (lib/call-form loggedOutcome).
+    const went = loggedOutcome(whole, c);
     return {
       id: c.id, scheduledAt: c.scheduledAt.toISOString(), durationMin: c.durationMin, direction: c.direction, phone: full ? c.phone : '',
-      outcome: c.outcome, result: c.result, resultLabel: logged && whole.outcome.result ? FORM_RESULT_LABEL[whole.outcome.result] : c.result === 'said_yes' ? 'Said yes' : c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
+      outcome: c.outcome, result: c.result, resultLabel: went?.result ? FORM_RESULT_LABEL[went.result] : c.result === 'said_yes' ? 'Said yes' : c.result ? CALL_RESULT_LABEL[c.result as CallResult] ?? c.result : c.outcome === 'talked' ? 'Talked' : c.outcome === 'no_answer' ? 'No answer' : c.outcome === 'cancelled' ? 'Cancelled' : null,
       upcoming: c.outcome === 'scheduled', due: c.outcome === 'scheduled' && c.scheduledAt.getTime() <= now.getTime() + 15 * 60_000,
       nextStep: full ? c.nextStep : null, followUpAt: iso(c.followUpAt), notes: full ? c.notes : '', bookedByCourse: c.bookedByCourse,
       joinUrl: full ? c.meetingUrl : null, calcom: full && uid ? calcomManageLinks(uid) : null, attendee: full ? c.attendeeName : null,
@@ -162,7 +164,7 @@ async function inquiryPath(inquiryId: string, viewer: Viewer, now: Date) {
       // One readable line per topic covered or captured: the timeline's record of the call, and the call summary.
       lines: formLines(form, Object.fromEntries(agenda.map(a => [a.key, a.note])), full),
       // Why it was not a fit, as picked; the note typed with it is support and up.
-      reason: logged ? whole.outcome.reason ?? null : null, reasonNote: logged && full ? whole.outcome.reasonNote ?? null : null,
+      reason: went?.reason ?? null, reasonNote: full ? went?.reasonNote ?? null : null,
       followUpSent: emailed.has(c.id),
     };
   });

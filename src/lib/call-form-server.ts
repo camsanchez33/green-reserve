@@ -16,7 +16,7 @@ import { parseCallAnswers } from './call-answers';
 import { mergeNotes, logOutreachCall, type Fail } from './outreach-server';
 import { scheduleCall } from './course-path-server';
 import { CLOSED_STATUSES, fmtWhen, fmtDay } from './course-path';
-import { applyFormPatch, validateForm, planOutcome, setupPrefill, formLines, FORM_RESULT_LABEL, NOT_FIT_REASONS, type CallForm, type SetupPrefill, type OutcomePlan } from './call-form';
+import { applyFormPatch, validateForm, planOutcome, setupPrefill, formLines, FORM_RESULT_LABEL, NOT_FIT_REASONS, type CallForm, type SetupPrefill, type OutcomePlan, type FormOutcome } from './call-form';
 import { townLabel } from './outreach';
 import { sendCallLoggedEmail, CALL_LOGGED_KIND } from './email';
 import { logSent } from './sent-messages';
@@ -26,8 +26,9 @@ const fail = (status: number, error: string, extra: Record<string, unknown> = {}
 const NOT_HERE = 'That call is not on this course.';
 type Row = { id: string; kind: string; inquiryId: string | null; outcome: string; answersJson: string; formJson: unknown };
 
-/** Merge an autosave into the call. `withOutcome`: the outcome picked is part of the draft only until it is logged. */
-export async function saveCallForm(inquiryId: string, body: Record<string, unknown>) {
+/** Merge an autosave into the call. It never carries how the call went: that is written by logCallForm alone, once
+ *  the log has succeeded (`outcome`), so a log that is refused leaves no outcome behind on the draft. */
+export async function saveCallForm(inquiryId: string, body: Record<string, unknown>, outcome?: FormOutcome) {
   const callId = typeof body.callId === 'string' ? body.callId : '';
   if (!callId) return fail(400, 'Which call?');
   const notes = typeof body.notes === 'string' ? body.notes.slice(0, 8000) : undefined;
@@ -36,9 +37,9 @@ export async function saveCallForm(inquiryId: string, body: Record<string, unkno
     const call = rows[0];
     if (!call || call.kind !== 'discovery' || call.inquiryId !== inquiryId) return fail(404, NOT_HERE);
     const patch = body.patch && typeof body.patch === 'object' && !Array.isArray(body.patch) ? { ...(body.patch as Record<string, unknown>) } : body.patch;
-    // Once logged, how it went is on the record: a late autosave may add answers, never change the outcome.
-    if (call.outcome !== 'scheduled' && patch && typeof patch === 'object') delete (patch as Record<string, unknown>).outcome;
-    const form = applyFormPatch(validateForm(call.formJson), patch);
+    if (patch && typeof patch === 'object') delete (patch as Record<string, unknown>).outcome;
+    const merged = applyFormPatch(validateForm(call.formJson), patch);
+    const form = typeof merged === 'string' || !outcome ? merged : applyFormPatch(merged, { outcome });
     if (typeof form === 'string') return fail(400, form);
     const answers = mergeNotes(parseCallAnswers(call.answersJson), body.agendaNotes);
     if (typeof answers === 'string') return fail(400, answers);
@@ -65,10 +66,12 @@ export async function logCallForm(inquiryId: string, body: Record<string, unknow
   const dry = applyFormPatch(validateForm(call.formJson), { ...patch, outcome: plan.outcome });
   if (typeof dry === 'string') return fail(400, dry);
   // The form first (still a draft if the log is refused: nothing typed is lost), then the one call log.
-  const saved = await saveCallForm(inquiryId, { callId, patch: { ...patch, outcome: plan.outcome }, agendaNotes: body.agendaNotes, notes: body.notes });
+  const saved = await saveCallForm(inquiryId, { callId, patch, agendaNotes: body.agendaNotes, notes: body.notes });
   if (!saved.ok) return saved;
-  const logged = await logOutreachCall(callId, { ...plan.log, nextStep: body.nextStep, email: body.email }, admin.name);
+  const logged = await logOutreachCall(callId, { ...plan.log, nextStep: body.nextStep, email: body.email, resultLabel: FORM_RESULT_LABEL[plan.result] }, admin.name);
   if (!logged.ok) return logged;
+  // How it went, on the form, only now that the call log holds it.
+  await saveCallForm(inquiryId, { callId }, plan.outcome);
   let next: { ok: boolean; error?: string; scheduledAt?: string } | null = null;
   if (plan.nextCallAt) {
     const b = await scheduleCall(inquiryId, { scheduledAt: plan.nextCallAt, durationMin: body.nextCallMin, direction: body.nextCallDirection }, admin.name);
