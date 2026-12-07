@@ -1,40 +1,58 @@
 # Email 1 — first touch
 
 **To:** the course's published business contact (pro shop, manager, or the parks/recreation office for
-a town or county course). **From:** Cam, admin@greenreserve.app. Plain text, no images, no tracking
-pixels, no attachments — a first email from a stranger with any of those lands in spam.
+a town or county course). **From:** Cam, admin@greenreserve.app. No tracking pixels and no attachments.
+The only image is the small wordmark in Cam's signature (Cam 2026-12-07).
 
 Fill the `{…}` from the list. If you can't fill `{one true thing}` with something real you saw on their
 website, leave the sentence out — a fake personal line is worse than none.
 
 ---
 
-**Subject:** Online tee times for {Course name}
+**Subject:** Free online booking and tee sheet for {Course short name}
+
+**Format (Cam 2026-12-07):** the whole email is in a serif font (Times New Roman; Gmail's "Serif"), the two links are
+bold, and every outreach email ends with Cam's signature below, word for word, including the GreenReserve wordmark.
 
 Good morning,
 
-I'm Cam, the founder of GreenReserve. We built an online booking page and tee sheet for public golf
-courses, and I'm looking for a few courses to set up first.
+I'm Cam, founder of GreenReserve. We offer public golf courses online tee-time booking for free with no setup fee, no monthly fee and no commission.
 
-{One true thing — e.g. "I saw that tee times at {Course} are booked by phone." / "I saw {Course}
-offers a resident rate."}
+I noticed golfers at {Course short name} call ahead to book. With GreenReserve you get:
+- A booking page with your course's name, logo and colors.
+- One tee sheet for online, phone and walk-in bookings.
+- Online payments paid straight to your course
+- And more
 
-What your course would get: its own booking page in your name, logo and colors; one tee sheet for
-online, phone and walk-in bookings; and golfers who pay with one card payment to your course's own
-Stripe account.
+Learn more about what we offer: **[greenreserve.app](https://greenreserve.app)**
 
-No setup fee, no monthly fee, no commission on your green fees. Golfers pay $1.50 per player on each
-online booking, added to your price.
+If you are interested, book a call and demo here: **[greenreserve.app/demo](https://greenreserve.app/demo)**
 
-I set every course up myself. If it's worth a look, you can pick a time for a demo here:
-https://greenreserve.app/demo
+Feel free to respond to this email with any questions.
 
-Or just reply and tell me how you take bookings today.
+--
 
-Cam
-Founder, GreenReserve
-admin@greenreserve.app · (845) 499-3515
-greenreserve.app
+Best,
+
+**Cam Sanchez**
+Founder | **GreenReserve LLC**
+admin@greenreserve.app
+{Postal address — the OUTREACH_POSTAL_ADDRESS setting; never written in this repo}
+[GreenReserve wordmark, 191 × 22]
+
+The "I noticed…" line must be true for that course (from their website or a call). If it isn't, write a
+true one or leave the sentence out.
+
+### HTML for Gmail drafts (use exactly this shape)
+
+```html
+<div dir="ltr"><font face="times new roman, serif">Good morning,<br><br>I'm Cam, founder of GreenReserve. We offer public golf courses online tee-time booking for free with no setup fee, no monthly fee and no commission.<br><br>I noticed golfers at {Course short name} call ahead to book. With GreenReserve you get:<br>- A booking page with your course's name, logo and colors.<br>- One tee sheet for online, phone and walk-in bookings.<br>- Online payments paid straight to your course<br>- And more<br><br>Learn more about what we offer: <a href="https://greenreserve.app"><b>greenreserve.app</b></a><br><br>If you are interested, book a call and demo here: <a href="https://greenreserve.app/demo"><b>greenreserve.app/demo</b></a><br><br>Feel free to respond to this email with any questions.<br></font><br>
+<font face="garamond, times new roman, serif">-- <br><br>Best,<br><br><b>Cam Sanchez</b><br>Founder | <b>GreenReserve LLC</b><br><a href="mailto:admin@greenreserve.app">admin@greenreserve.app</a><br>{postal address}<br><br></font>
+<img src="https://greenreserve.app/brand/email-wordmark-3x.png" alt="GreenReserve" width="191" height="22"></div>
+```
+
+Drafts made through the Gmail API don't get Gmail's own signature added, so the signature above is always
+written into the draft itself. The wordmark is our hosted image (`public/brand/email-wordmark-3x.png`).
 
 ---
 
