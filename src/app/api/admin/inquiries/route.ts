@@ -29,6 +29,16 @@ function stripSecrets<T extends { detailsToken?: string | null; callInviteToken?
   return safe;
 }
 
+// The call columns this read sends: every one it sent before the structured call form, and NOT Call.formJson
+// (Cam 2026-12-07). The form holds typed names and words, and this route answers viewers; the one page reads the
+// form from /api/admin/course-path, which redacts it by role (lib/call-form redactForm). A new Call column is not
+// sent from here until it is added to this list on purpose.
+const CALL_SELECT = {
+  id: true, kind: true, inquiryId: true, courseId: true, scheduledAt: true, durationMin: true, direction: true, phone: true, agendaJson: true,
+  agendaExtra: true, outcome: true, answersJson: true, notes: true, followUpAt: true, completedAt: true, createdBy: true, createdAt: true,
+  updatedAt: true, bookedByCourse: true, gcalEventId: true, attendeeName: true, attendeeEmail: true, meetingUrl: true, result: true, nextStep: true,
+} as const;
+
 export async function GET(req: NextRequest) {
   const session = await resolveAdminSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -41,7 +51,7 @@ export async function GET(req: NextRequest) {
   }
   const id = req.nextUrl.searchParams.get('id');
   if (id) {
-    const inquiry = await prisma.courseInquiry.findUnique({ where: { id }, include: { events: { orderBy: { createdAt: 'asc' } }, calls: { where: { kind: 'discovery' }, orderBy: { scheduledAt: 'desc' } }, touches: { orderBy: { at: 'desc' } } } });
+    const inquiry = await prisma.courseInquiry.findUnique({ where: { id }, include: { events: { orderBy: { createdAt: 'asc' } }, calls: { where: { kind: 'discovery' }, orderBy: { scheduledAt: 'desc' }, select: CALL_SELECT }, touches: { orderBy: { at: 'desc' } } } });
     if (!inquiry) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json(stripSecrets(inquiry));
   }

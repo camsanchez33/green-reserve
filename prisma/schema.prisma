@@ -1225,6 +1225,10 @@ model Call {
   result         String?
   /// The agreed next step, e.g. "Send town board one-pager".
   nextStep       String?
+  /// The structured call form (Cam 2026-12-07, lib/call-form CallForm): the fields captured under each agenda
+  /// topic, which topics were covered, and the outcome picked. Null for a call from before it (no backfill);
+  /// the per-topic notes stay in answersJson.
+  formJson       Json?
 
   @@index([inquiryId, scheduledAt])
   @@index([courseId, scheduledAt])

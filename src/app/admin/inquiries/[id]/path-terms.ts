@@ -10,7 +10,7 @@ export const P = {
   say: {
     lead: (inOutreach: boolean, missing: number) => (inOutreach ? 'In outreach. No call yet.' : missing ? 'New. Fill in the brief, then book a call.' : 'New. Book a call, or write back.'),
     callSoon: (when: string) => `Call ${when}. The guide is below.`,
-    callNow: 'The call is on. Take notes under each topic and log it when you hang up.',
+    callNow: 'The call is on. Work down the guide and log it when you hang up.',
     callLate: (when: string) => `The call was ${when} and isn’t logged yet.`,
     followUpToSend: 'Call logged. Read the follow-up below, edit it and send it.',
     followUpThenCall: (when: string) => `Call logged. Read the follow-up below and send it. Next call ${when}.`,
@@ -34,9 +34,7 @@ export const P = {
   contactNeedsRole: 'Your role doesn’t include contact details.',
   // The call guide
   showEmail: 'Read the email',
-  guideLead: 'One guide for every call. Notes save as you type.',
   guideNotYet: 'It can be logged from 15 minutes before the call.',
-  guideLogged: 'Logged. Notes can still be added.',
   emailNeeded: 'Their email, so the setup link can reach them',
   // Booking a call
   bookLead: 'Pick a time, or copy the Cal.com link and let them choose.',
@@ -59,10 +57,3 @@ export const P = {
   byHand: 'Added by hand, with no inquiry: there is no brief, call or notes list for it. Its setup is below.',
   pageFoot: 'Rates, policy and the tee sheet are the owner’s, set in their setup.',
 } as const;
-
-export const RESULT_OPTIONS: { key: 'said_yes' | 'follow_up' | 'not_now' | 'no_answer'; label: string }[] = [
-  { key: 'said_yes', label: 'Said yes' },
-  { key: 'follow_up', label: 'Follow up on a date' },
-  { key: 'not_now', label: 'Not now' },
-  { key: 'no_answer', label: 'No answer' },
-];

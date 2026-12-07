@@ -8,6 +8,15 @@
 //     said_yes       { email? }                                     they said yes (a course in outreach is handed over)
 //     schedule_call  { scheduledAt, durationMin?, direction?, phone?, emailContact? }   book a call from the page
 //     send_email     { subject, body, callId? }                     the after-call follow-up (or a plain message)
+//     save_call      { callId, patch?, agendaNotes?, notes? }       the structured call form's autosave (lib/call-form):
+//                                                                   what changed, merged into the call's draft
+//     log_call       { callId, result, nextCallAt?, nextCallMin?, nextCallDirection?, checkBackAt?, reason?,
+//                      reasonNote?, recheckAt?, tryAgainAt?, nextStep?, patch?, agendaNotes?, notes?, email? }
+//                                                                   log the call from the form in one go; result is
+//                                                                   said_yes | follow_up_call (books the next call) |
+//                                                                   thinking | not_a_fit (closes with the reason) | no_answer.
+//                                                                   Then emails the summary to the admin inbox
+//                                                                   (`summary: { sent, error? }`; never undoes the log)
 // Everything else the page does goes to the routes that already own it: course facts (PATCH /api/admin/outreach/[id]),
 // call notes and the call log (/api/admin/outreach/calls/[id]), create_and_send, resend, remind and revoke
 // (/api/admin/course-setup), Set live (PATCH /api/admin/course-detail).
@@ -15,6 +24,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveAdminSession, areaGate } from '@/lib/admin-session';
 import { coursePath, openInquiries, addPipelineNote, markSaidYes, scheduleCall, sendPathEmail } from '@/lib/course-path-server';
+import { saveCallForm, logCallForm } from '@/lib/call-form-server';
 import { auditAdmin } from '@/lib/admin-audit';
 import { signedOut, outreachRole, viewerOf, failRes, readJson } from '../outreach/gate';
 
@@ -73,6 +83,18 @@ export async function POST(req: NextRequest) {
     // The audit names the email, not its words (they are on the course's timeline).
     await auditAdmin(session, { action: 'pipeline_email_send', targetType: 'inquiry', targetId: inquiryId, after: { emailId: r.id, callId: typeof body.callId === 'string' ? body.callId : null } });
     return NextResponse.json({ success: true, sentTo: r.sentTo });
+  }
+  if (action === 'save_call') {
+    // An autosave: not worth an audit row each (as the notes autosave it replaces).
+    const r = await saveCallForm(inquiryId, body);
+    if (!r.ok) return failRes(r);
+    return NextResponse.json({ success: true, savedAt: r.savedAt });
+  }
+  if (action === 'log_call') {
+    const r = await logCallForm(inquiryId, body, admin);
+    if (!r.ok) return failRes(r);
+    await auditAdmin(session, { action: 'outreach_call_log', targetType: 'call', targetId: String(body.callId), after: { result: r.result, handoff: r.handoff, next: r.next, summaryEmailed: r.summary.sent } });
+    return NextResponse.json({ success: true, result: r.result, handoff: r.handoff, next: r.next, summary: r.summary });
   }
   return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
 }

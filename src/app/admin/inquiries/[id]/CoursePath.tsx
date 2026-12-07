@@ -7,7 +7,7 @@
 // Onboarding are two lists that open it.
 // Top to bottom: the header (name, town, one status line), the stages, the BRIEF (what we should know before a call:
 // the course, the contact and their role, how they found us, what they wrote, the outreach research), then the work of
-// the stage it is at (PathWork.tsx; the Setup stage is onboarding/SetupCourse's SetupSection), the one notes list, and
+// the stage it is at (CallForm.tsx: the structured call form; PathWork.tsx; the Setup stage is onboarding/SetupCourse's SetupSection), the one notes list, and
 // one timeline of every email, call and move.
 // Reads GET /api/admin/course-path (lib/course-path-server); a course still in outreach also reads
 // /api/admin/outreach/[id] for the outreach panel it embeds. Gates are the routes'.
@@ -25,7 +25,8 @@ import { setupActivity } from '../../onboarding/setup-page';
 import { T } from '../../onboarding/setup-terms';
 import { api, useCanWrite, dateLabel, dayLabel, stamp, type Res } from '../shared';
 import { OutreachCourse, EditFacts, type Course as OutreachData } from './OutreachCourse';
-import { CallGuide, BookCall, EmailComposer, YesAndCreate } from './PathWork';
+import { BookCall, EmailComposer, YesAndCreate } from './PathWork';
+import { CallForm, CallSummary } from './CallForm';
 import { OldSetup, SheetAnswers } from './OldSetup';
 import { Resubmit } from './Resubmit';
 import { FOCUS_SECTIONS, type PageFocus } from './focus';
@@ -201,7 +202,10 @@ export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inq
 
   const callOn = !!nextCall?.due;
   const toGuide = () => document.querySelector('section[aria-label="Call guide"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const guide = open && path.stage === 'call' && nextCall ? <CallGuide key={nextCall.id} call={nextCall} canWrite={canWrite} onDone={done} /> : null;
+  const guide = open && path.stage === 'call' && nextCall ? <CallForm key={nextCall.id} path={path} call={nextCall} canWrite={canWrite} onDone={done} /> : null;
+  // The last logged call read back, topic by topic, until the course is in setup (the timeline keeps it after).
+  const lastCall = preYes || path.stage === 'yes' ? path.calls.find(k => !k.upcoming && k.outcome !== 'cancelled') ?? null : null;
+  const summary = lastCall ? <CallSummary key={`summary-${lastCall.id}`} call={lastCall} mail={path.summaryEmail} /> : null;
   const email = open && path.followUp && canWrite ? <EmailComposer key={path.followUp.callId} inquiryId={path.id!} callId={path.followUp.callId} to={path.followUp.to} draft={path.followUp} title="Follow-up email" lead={P.emailLead} onSent={done} /> : null;
   const create = open && path.stage === 'yes' ? <YesAndCreate path={path} saidYes onDone={done} /> : null;
   // A plain email from the page (POST course-path send_email): not to a course still in outreach (its emails go from
@@ -233,6 +237,7 @@ export function CoursePath({ inquiryId, courseId, initial, focus = null }: { inq
       {create}
       {email}
       {!callOn && guide}
+      {summary}
       {/* A course still in outreach keeps its outreach actions (Said yes, Not now, Snooze, logging a touch, contacts) at
           every stage before yes, not only before its first call. */}
       {open && path.inOutreach && oc && <OutreachCourse course={oc} reload={load} embedded onSaidYes={load} onOpenCall={toGuide} />}
