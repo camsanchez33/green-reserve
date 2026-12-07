@@ -6,6 +6,7 @@ import { CARD } from '@/components/ui/Card';
 // emailed — the same PATCH as before (waive_late_fee); the route decides what may go back.
 import { useState } from 'react';
 import Link from 'next/link';
+import { RefundFields } from './RefundFields';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { NO_FEE_LABEL } from '@/lib/no-fee-labels';
@@ -109,15 +110,11 @@ function CancelDetail({ b, canWaive, onClose, onRefunded }: { b: MoneyBooking; c
       {canWaive && b.paymentStatus === 'cancellation_fee_charged' && !give && <button type="button" className={BTN_GHOST} onClick={() => setGive(true)}>Refund fee</button>}
       {b.noFeeReason === 'charge_failed' && <p className="text-[12.5px] text-ink-muted">Still owed. The card was declined when the fee was charged.</p>}
       {give && (
-        <div className="flex flex-col gap-2 mt-2.5">
-          <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} aria-label="Reason the golfer will see" className={INPUT} />
-          <div className="flex gap-2 items-center">
-            <button type="button" className={BTN} disabled={busy} onClick={doGive}>{busy ? 'Refunding…' : `Refund ${usd2(b.cancellationFeeTotal)}`}</button>
-            <button type="button" className={BTN_GHOST} onClick={() => { setGive(false); setError(''); }}>Cancel</button>
-          </div>
-        </div>
+        <RefundFields reason={reason} onReason={setReason} reasonError={error}
+          summary={`Refund ${usd2(b.cancellationFeeTotal)} to the golfer’s card`} busy={busy} submitLabel={busy ? 'Refunding…' : `Refund ${usd2(b.cancellationFeeTotal)}`}
+          onSubmit={doGive} onCancel={() => { setGive(false); setError(''); }} />
       )}
-      {error && <p role="alert" className="text-[12.5px] text-bad mt-2.5">{error}</p>}
+      {error && !give && <p role="alert" className="text-[12.5px] text-bad mt-2.5">{error}</p>}
     </SideCard>
   );
 }
