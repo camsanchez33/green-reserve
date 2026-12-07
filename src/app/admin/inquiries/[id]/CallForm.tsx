@@ -299,6 +299,7 @@ export function CallForm({ path, call, canWrite, onDone }: { path: PathData; cal
                   <h2>{t.short}</h2>
                   <label className={c.tick}><input type="checkbox" checked={!!covered[t.key]} onChange={e => tick(t.key, e.target.checked)} />Covered</label>
                 </div>
+                <p className={c.ask}>{t.label}</p>
                 <div className={c.grid}>{t.fields.map(f => <Field key={f.key} f={f} value={fields[t.key]?.[f.key]} disabled={!canWrite} onSet={v => setField(t.key, f.key, v)} onBlur={flush} />)}</div>
                 <label className={c.nt}>Note<input type="text" value={notes[t.key] ?? ''} maxLength={4000} aria-label={`Note for ${t.short}`} onChange={e => editNote(t.key, e.target.value)} onBlur={flush} /></label>
                 {(i + 1 < FORM_TOPICS.length || canWrite) && <div className={c.nx}><button type="button" className={x.ghost} onClick={() => nextTopic(i)}>Next topic</button></div>}
