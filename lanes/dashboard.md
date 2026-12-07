@@ -103,8 +103,8 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
      Memberships." Groups are NOT repeated here.
    - **"Let golfers set tee time alerts"**: "Golfers can ask to be emailed (or texted, if they agree) when a tee time
      opens on a day they pick, right from your booking page. First come, first served; nothing is held."
-   - **"Sell range balls with tee times"**: "Golfers can add a bucket when they book. Buckets and prices come from
-     your Range settings."
+   - ~~**"Sell range balls with tee times"**~~ — removed (AMENITIES-2, Cam 2026-12-07: "get rid of the option to
+     include range balls with tee times"). Range buckets sit under Amenities → Driving range; see `docs/DECISIONS.md`.
    - The Join online and Residents-copy follow-ups are under Small follow-ups (GOLFER-SIGNIN-RETIRED).
 
 11. **Event setup, simpler — APPROVED** (Cam 2026-12-02). Mockup `lanes/dashboard/events-setup-mockup.html`; the steps
