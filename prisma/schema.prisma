@@ -3081,11 +3081,10 @@ model CounterPerson {
   @@index([counterId])
 }
 
-/// COUNTER-MODE part 2: a device paired to one counter by a signed-in owner or manager. Only the SHA-256 of its
-/// random token is stored (lib/token-hash). It works until revokedAt, until expiresAt (90 days after pairing,
-/// absolute) or once it has gone 14 days unused (lastUsedAt). The PIN pad's wrong-try state lives here, per device:
-/// pinFailures wrong PINs since the last right one or lock, pinLockLevel locks in a row (lib/counter-pin LOCK_MINUTES),
-/// pinLockedUntil while locked.
+/// COUNTER-MODE part 2: a device paired to one counter by the signed-in course owner (COUNTER-DEVICES-OWNER). Only the
+/// SHA-256 of its random token is stored (lib/token-hash). It works until revokedAt, until expiresAt (90 days after
+/// pairing, absolute) or once it has gone 14 days unused (lastUsedAt). The PIN pad's wrong tries are CounterPinMiss
+/// rows (the rolling 24 hours, lib/counter-pin) plus pinWrongTotal, every wrong PIN over the pairing's life.
 model CounterDevice {
   id              String    @id @default(cuid())
   courseId        String
@@ -3107,10 +3106,21 @@ model CounterDevice {
   revokedBy       String    @default("")
   /// 'removed' | 'pin_guessing' | 'counter_archived'.
   revokedReason   String    @default("")
-  pinFailures     Int       @default(0)
-  pinLockLevel    Int       @default(0)
-  pinLockedUntil  DateTime?
+  pinWrongTotal   Int       @default(0)
+  pinMisses       CounterPinMiss[]
 
   @@index([courseId])
   @@index([counterId])
+}
+
+/// COUNTER-MODE part 2: one wrong PIN typed on a counter device. The pad's lock and the device's removal are worked
+/// out from the device's rows of the last 24 hours (lib/counter-pin padState), which a right PIN does NOT clear; rows
+/// older than that are deleted as new ones are written. Never holds the PIN typed.
+model CounterPinMiss {
+  id       String        @id @default(cuid())
+  deviceId String
+  device   CounterDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  at       DateTime      @default(now())
+
+  @@index([deviceId, at])
 }

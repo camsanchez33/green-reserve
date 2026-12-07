@@ -20,6 +20,10 @@ const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PAS
 const secrets: string[] = [];   // every PIN, PIN hash and device token handed out, to look for in the events
 const keysOf = (k: string) => PRESETS.find(p => p.key === k)!.keys as PermissionKey[];
 
+let ipSeq = 0;
+const RUN = Math.floor(Math.random() * 250) + 1;
+const reqFrom = () => { ipSeq++; return new Request('https://greenreserve.test/', { headers: { 'x-real-ip': `198.18.${RUN}.${(ipSeq % 254) + 1}` } }); };
+
 async function cleanup() {
   const courses = await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } });
   const ids = courses.map(c => c.id);
@@ -29,6 +33,7 @@ async function cleanup() {
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.rateLimit.deleteMany({ where: { key: { contains: ':198.18.' } } });
 }
 
 async function seed(n: string) {
@@ -134,7 +139,9 @@ async function main() {
   ok('the database refuses a device pointing at another course\'s counter (composite key)', enforced === 'P2003', enforced);
 
   // ── the PIN pad ──
-  const pad = (token: string, pin: string, at = now) => enterCounterPin(null, token, pin, at);
+  // A fresh test address per PIN (198.18.0.0/15, the benchmarking range): securityEvent records 'rate_limited' once per
+  // 10 minutes per address, so a fixed one (or none) would hide this run's events on a rerun.
+  const pad = (token: string, pin: string, at = now) => enterCounterPin(reqFrom(), token, pin, at);
   const r1 = await pad(dPro.token, shared.pin);
   ok('the shared PIN opens its own counter, as counter:<id>', r1.ok && r1.actor.actorLabel === `counter:${shared.personId}` && r1.actor.kind === 'shared' && r1.actor.login === null && r1.actor.courseId === A.course.id && r1.actor.counterId === pro.counterId, r1);
   const r2 = await pad(dSnack.token, shared.pin);
@@ -153,7 +160,7 @@ async function main() {
   const r7 = await pad(dPro.token, mgrPin.pin);
   ok('a disabled manager\'s PIN stops at once, as a wrong PIN', !r7.ok && r7.reason === 'wrong');
   await prisma.courseStaff.update({ where: { id: A.mgr.id }, data: { disabledAt: null } });
-  await pad(dPro.token, shared.pin); // a right PIN clears the wrong tries so far
+  await pad(dPro.token, shared.pin);
 
   // cross-course
   const x1 = await pad(dB.token, shared.pin);
@@ -161,7 +168,7 @@ async function main() {
   ok('course A\'s PIN on course B\'s device, and B\'s on A\'s, never open', !x1.ok && x1.reason === 'wrong' && !x2.ok && x2.reason === 'wrong');
   await pad(dB.token, bShared.pin); await pad(dPro.token, shared.pin);
 
-  // reset and remove
+  // reset and remove; a removed login's PIN can be given again (same row, new PIN)
   const reset = must(await resetCounterPin(null, A.owner, sam.personId, now), 'reset');
   secrets.push(reset.pin);
   ok('a manager cannot reset a PIN', !(await resetCounterPin(null, A.manager, sam.personId, now)).ok);
@@ -173,12 +180,23 @@ async function main() {
   const gone = await pad(dSnack.token, snackOnly.pin);
   const goneRow = await prisma.counterPerson.findUnique({ where: { id: snackOnly.personId } });
   ok('a removed PIN stops; the row stays for history with no hash', !gone.ok && goneRow?.active === false && goneRow.pinHash === null);
-  await pad(dSnack.token, sam.pin.length ? reset.pin : ''); // clear the snack device's tries
+  must(await deactivateCounterPerson(null, A.owner, mgrPin.personId, now), 'deact mgr');
+  const resetGone = await resetCounterPin(null, A.owner, mgrPin.personId, now);
+  const again = must(await addCounterPerson(null, A.owner, { kind: 'person', staffId: A.mgr.id }), 'again');
+  secrets.push(again.pin);
+  const againUse = await pad(dPro.token, again.pin);
+  const oldMgr = await pad(dSnack.token, mgrPin.pin);
+  ok('removed, a manager\'s PIN is given again with Add: same row (same counter:<id>), new PIN that works, old one dead', !resetGone.ok && again.personId === mgrPin.personId && again.pin !== mgrPin.pin && againUse.ok && againUse.actor.login?.type === 'staff' && !oldMgr.ok, { resetGone, againUse });
+  ok('…and while it is live, a second Add is still refused', (await addCounterPerson(null, A.owner, { kind: 'person', staffId: A.mgr.id })).ok === false);
+  must(await deactivateCounterPerson(null, A.owner, ownerPin.personId, now), 'deact owner');
+  const ownerAgain = must(await addCounterPerson(null, A.owner, { kind: 'person', operatorId: A.op.id }), 'owner again');
+  secrets.push(ownerAgain.pin);
+  ok('the owner\'s removed PIN is given again the same way', ownerAgain.personId === ownerPin.personId);
 
   // ── lockout ──
   const fresh2 = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'lockdev');
   secrets.push(fresh2.token);
-  const wrongPin = (() => { for (;;) { const p = String(100000 + Math.floor(Math.random() * 899999)); if (!allLive.includes(p) && !pins.includes(p) && p !== reset.pin) return p; } })();
+  const wrongPin = (() => { for (;;) { const p = String(100000 + Math.floor(Math.random() * 899999)); if (!allLive.includes(p) && !pins.includes(p) && p !== reset.pin && !isWeakPin(p)) return p; } })();
   const tries: unknown[] = [];
   for (let i = 0; i < 4; i++) tries.push(await pad(fresh2.token, wrongPin));
   ok('four wrong: still wrong, tries count down 4…1', tries.every((t, i) => (t as { reason: string }).reason === 'wrong' && (t as { triesLeft: number }).triesLeft === 4 - i), tries);
@@ -188,29 +206,90 @@ async function main() {
   ok('while locked even the right PIN is refused (never compared)', !duringLock.ok && duringLock.reason === 'locked');
   const afterLock = await pad(fresh2.token, shared.pin, new Date(now.getTime() + 15 * MIN));
   ok('at 15 minutes the right PIN opens again', afterLock.ok);
-  const lvl = await prisma.counterDevice.findUnique({ where: { id: fresh2.deviceId } });
-  ok('a right PIN sets the lock level back to zero', lvl?.pinLockLevel === 0 && lvl.pinFailures === 0 && lvl.pinLockedUntil === null);
+  ok('a right PIN clears nothing: the five wrong ones still count', (await prisma.counterPinMiss.count({ where: { deviceId: fresh2.deviceId } })) === 5);
 
-  // escalation to removal
+  // escalation to removal, with a right PIN after every lock
   let t = new Date(now.getTime() + 20 * MIN);
   const seen: number[] = [];
   let last: Awaited<ReturnType<typeof pad>> | null = null;
-  for (let lock = 0; lock <= LOCK_MINUTES.length; lock++) {
+  for (let lock = 1; lock < LOCK_MINUTES.length; lock++) {   // the first lock (15 min, 5 wrong) is above
     for (let i = 0; i < 5; i++) last = await pad(fresh2.token, wrongPin, t);
     if (last && !last.ok && last.reason === 'locked') { seen.push((last.until.getTime() - t.getTime()) / MIN); t = last.until; }
+    const right = await pad(fresh2.token, shared.pin, t);
+    if (!right.ok) seen.push(-1);
   }
-  ok('locks in a row escalate 15, 30, 60, 120, 240 minutes', JSON.stringify(seen) === '[15,30,60,120,240]', seen);
+  ok('with a right PIN after every lock, the next locks still escalate 30, 60, 120, 240 minutes (10, 15, 20, 25 wrong)', JSON.stringify(seen) === '[30,60,120,240]', seen);
+  for (let i = 0; i < 5; i++) last = await pad(fresh2.token, wrongPin, t);
   const removed = await prisma.counterDevice.findUnique({ where: { id: fresh2.deviceId } });
-  ok('five more wrong after the last lock removes the device (30 wrong in a row)', !!last && !last.ok && last.reason === 'device' && !!removed?.revokedAt && removed.revokedReason === 'pin_guessing', { last, removed });
+  ok('the 30th wrong PIN in 24 hours removes the device', !!last && !last.ok && last.reason === 'device' && !!removed?.revokedAt && removed.revokedReason === 'pin_guessing', { last, removed });
   ok('…and then not even the right PIN opens it', (await pad(fresh2.token, shared.pin, t)).ok === false);
 
-  // parallel guesses cannot exceed the tries
+  // an insider interleaving 4 guesses with their own right PIN (the review's probe): locked at 5, removed at 30
+  const ins = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'insider');
+  secrets.push(ins.token);
+  let ti = new Date(now.getTime());
+  let compared = 0, lockedAt = -1, insiderLast: Awaited<ReturnType<typeof pad>> | null = null;
+  for (let cyc = 0; cyc < 50; cyc++) {
+    for (let i = 0; i < 4; i++) {
+      let g = 200000 + cyc * 4 + i;
+      while (secrets.includes(String(g))) g += 1000;
+      const r = await pad(ins.token, String(g), ti);
+      insiderLast = r;
+      if (!r.ok && r.reason === 'wrong') compared++;
+      if (!r.ok && r.reason === 'locked') { if (lockedAt < 0) lockedAt = compared + 1; ti = new Date(r.until.getTime()); }
+      if (!r.ok && r.reason === 'device') break;
+    }
+    if (insiderLast && !insiderLast.ok && insiderLast.reason === 'device') break;
+    await pad(ins.token, sam.pin.length ? reset.pin : '', ti);
+  }
+  const insRow = await prisma.counterDevice.findUnique({ where: { id: ins.deviceId } });
+  ok('interleaving right PINs: locked at the 5th wrong, device removed by the 30th, at most 25 wrong ones answered', lockedAt === 5 && !!insRow?.revokedAt && compared <= 25, { lockedAt, compared, revoked: insRow?.revokedAt });
+
+  // the rolling window: wrong PINs older than 24 hours stop counting
+  const roll = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'roll');
+  secrets.push(roll.token);
+  for (let i = 0; i < 4; i++) await pad(roll.token, wrongPin, now);
+  const nextDay = new Date(now.getTime() + DAY + MIN);
+  await pad(roll.token, shared.pin, new Date(now.getTime() + 12 * DAY / 24)); // keep it in use
+  const fifthNextDay = await pad(roll.token, wrongPin, nextDay);
+  ok('four wrong yesterday and one today is not a lock (rolling 24 hours)', !fifthNextDay.ok && fifthNextDay.reason === 'wrong' && fifthNextDay.triesLeft === 4, fifthNextDay);
+  ok('…and the old rows are deleted as new ones are written', (await prisma.counterPinMiss.count({ where: { deviceId: roll.deviceId } })) === 1);
+
+  // the life cap: 150 wrong over a pairing removes it even under the daily cap
+  const lifeCap = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'lifecap');
+  secrets.push(lifeCap.token);
+  await prisma.counterDevice.update({ where: { id: lifeCap.deviceId }, data: { pinWrongTotal: 149 } });
+  const lastLife = await pad(lifeCap.token, wrongPin, now);
+  ok('the 150th wrong PIN of a pairing removes the device', !lastLife.ok && lastLife.reason === 'device' && !!(await prisma.counterDevice.findUnique({ where: { id: lifeCap.deviceId } }))?.revokedAt);
+
+  // nothing stuck: a lock is worked out from the wrong PINs, and a removal due but not written is written next time
+  const stuck = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'stuck');
+  secrets.push(stuck.token);
+  await prisma.counterPinMiss.createMany({ data: Array.from({ length: 5 }, (_, i) => ({ deviceId: stuck.deviceId, at: new Date(now.getTime() - (5 - i) * 1000) })) });
+  const sLocked = await pad(stuck.token, shared.pin, now);
+  const sOpen = await pad(stuck.token, shared.pin, new Date(now.getTime() + 15 * MIN));
+  ok('five wrong rows with no lock written: locked for 15 minutes from the last, then open (never locked for good)', !sLocked.ok && sLocked.reason === 'locked' && sOpen.ok, { sLocked, sOpen });
+  let aborted = '';
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.counterPinMiss.create({ data: { deviceId: stuck.deviceId, at: now } });
+      throw new Error('request died');
+    });
+  } catch (e) { aborted = (e as Error).message; }
+  ok('a request that dies half way leaves no wrong try behind (one transaction)', aborted === 'request died' && (await prisma.counterPinMiss.count({ where: { deviceId: stuck.deviceId } })) === 5);
+  const due = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'due');
+  secrets.push(due.token);
+  await prisma.counterPinMiss.createMany({ data: Array.from({ length: 30 }, (_, i) => ({ deviceId: due.deviceId, at: new Date(now.getTime() - (30 - i) * 60_000) })) });
+  const dueTry = await pad(due.token, shared.pin, now);
+  ok('30 wrong rows with the device not yet removed: the next try removes it and compares nothing', !dueTry.ok && dueTry.reason === 'device' && (await prisma.counterDevice.findUnique({ where: { id: due.deviceId } }))?.revokedReason === 'pin_guessing');
+
+  // parallel guesses cannot pass a lock
   const par = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'pardev');
   secrets.push(par.token);
   const burst = await Promise.all(Array.from({ length: 15 }, () => pad(par.token, wrongPin)));
   const wrongs = burst.filter(b => !b.ok && b.reason === 'wrong').length;
-  const parRow = await prisma.counterDevice.findUnique({ where: { id: par.deviceId } });
-  ok('15 guesses at once: at most 4 answered wrong, the rest locked, one lock', wrongs <= 4 && burst.every(b => !b.ok && (b.reason === 'wrong' || b.reason === 'locked')) && parRow?.pinLockLevel === 1, { wrongs, level: parRow?.pinLockLevel });
+  const parMisses = await prisma.counterPinMiss.count({ where: { deviceId: par.deviceId } });
+  ok('15 guesses at once: exactly 5 compared (4 wrong, 1 lock), the rest locked', wrongs === 4 && parMisses === 5 && burst.every(b => !b.ok && (b.reason === 'wrong' || b.reason === 'locked')), { wrongs, parMisses });
 
   // ── device life ──
   const life = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId }, now), 'life');
@@ -262,7 +341,7 @@ async function main() {
   const mine = events.filter(e => devIds.some(d => e.detail.includes(d)) || personIds.some(p => e.detail.includes(p) || e.accountId === p) || e.detail.includes(snack.counterId) || e.detail.includes('not paired'));
   const kinds = new Set(mine.map(e => e.kind));
   ok('events written for right PIN, wrong PIN, lock, tries while locked, pairing and removal', ['signin_ok', 'signin_failed', 'locked_out', 'rate_limited', 'new_device', 'access_changed'].every(k => kinds.has(k)), [...kinds]);
-  ok('the removal for guessing is on record', mine.some(e => e.kind === 'locked_out' && e.detail.includes('removed after 30 wrong PINs')));
+  ok('the removal for guessing is on record', mine.some(e => e.kind === 'locked_out' && e.detail.includes('removed for wrong PINs: 30 in 24 hours')));
   ok('a right PIN names the person (accountId), never the PIN', mine.some(e => e.kind === 'signin_ok' && e.accountId === shared.personId));
   const leaked = mine.filter(e => secrets.some(s => s && (e.detail.includes(s) || e.email.includes(s) || e.userAgent.includes(s) || (e.accountId ?? '').includes(s))));
   ok(`no event (${mine.length}) holds a PIN, a PIN hash or a device token`, mine.length > 20 && leaked.length === 0, leaked.slice(0, 3));

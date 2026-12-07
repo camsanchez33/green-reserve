@@ -65,7 +65,7 @@ export async function pairCounterDevice(req: Request | null, session: Who, input
   return { ok: true, deviceId: d.id, token, expiresAt };
 }
 
-export type ValidDevice = { id: string; courseId: string; counterId: string; pinFailures: number; pinLockLevel: number; pinLockedUntil: Date | null };
+export type ValidDevice = { id: string; courseId: string; counterId: string };
 
 /**
  * The device this token belongs to, while it still works; else null. With `courseId`, a device of any other course
@@ -82,7 +82,7 @@ export async function validateCounterDevice(token: string | null | undefined, no
     // Conditional: never revives a device removed in between, never moves lastUsedAt backwards.
     await prisma.counterDevice.updateMany({ where: { id: d.id, revokedAt: null, lastUsedAt: { lt: now } }, data: { lastUsedAt: now } });
   }
-  return { id: d.id, courseId: d.courseId, counterId: d.counterId, pinFailures: d.pinFailures, pinLockLevel: d.pinLockLevel, pinLockedUntil: d.pinLockedUntil };
+  return { id: d.id, courseId: d.courseId, counterId: d.counterId };
 }
 
 /** Remove one of this course's devices; it stops working on its next request. Owner only. */
