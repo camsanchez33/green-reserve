@@ -38,6 +38,7 @@ import { COUNTER_LABEL_PREFIX } from './actor';
 import { validateCounterDevice, systemRevokeDevices, type ValidDevice } from './counter-device';
 import { hasProShop, hasSnackBar, type CountersAnswers } from './setup-counters';
 import type { ResolvedSession } from './session';
+import { PRESETS, type PermissionKey } from './staff-permissions';
 
 export const PIN_LENGTH = 6;
 export const PIN_TRIES_PER_LOCK = 5;
@@ -121,6 +122,20 @@ export function countersFromSetup(a: CountersAnswers | null, extras: { hasMember
   if (hasProShop(a.runs)) add('Pro shop', 'pro_shop', a.proShopRegisters, ['teesheet', 'shop', ...(extras.hasMemberships ? ['members' as const] : []), ...(extras.runsEvents ? ['events' as const] : [])]);
   if (hasSnackBar(a.runs)) add('Snack bar', 'snack_bar', a.snackBarRegisters, ['shop']);
   return out;
+}
+
+/**
+ * Cam 2026-12-07: a counter-staff PIN (no login) gets Front desk's permissions limited to the counter's tabs, with no
+ * refunds, and a return under it needs a manager's PIN. So: the Front desk preset, minus every money power
+ * (shop.return included: the return is approved by a manager's PIN, which carries that manager's own login), minus
+ * what belongs to a tab a counter never shows (Revenue's money.cancellations, Support's messages.use), and minus a
+ * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Memberships and Events add
+ * nothing: Front desk has no keys there. Nothing calls this yet; part 3's counter session will.
+ */
+export const COUNTER_STAFF_NEVER: PermissionKey[] = ['shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'shop.discount', 'money.cancellations', 'messages.use'];
+export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
+  const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
+  return frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
 }
 
 // ── Owner actions ─────────────────────────────────────────────────────────────

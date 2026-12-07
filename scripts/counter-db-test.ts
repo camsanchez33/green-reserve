@@ -113,15 +113,18 @@ async function main() {
 
   // ── devices ──
   ok('front desk cannot pair a device', (await pairCounterDevice(null, A.frontDesk, { counterId: pro.counterId }, now)).ok === false);
-  const dPro = must(await pairCounterDevice(null, A.manager, { counterId: pro.counterId, name: 'Front tablet' }, now), 'dpro');
+  const mgrPair = await pairCounterDevice(null, A.manager, { counterId: pro.counterId }, now);
+  ok('a manager cannot pair a device (Cam 2026-12-07: owner only)', !mgrPair.ok && mgrPair.status === 403);
+  const dPro = must(await pairCounterDevice(null, A.owner, { counterId: pro.counterId, name: 'Front tablet' }, now), 'dpro');
   const dSnack = must(await pairCounterDevice(null, A.owner, { counterId: snack.counterId }, now), 'dsnack');
   const dB = must(await pairCounterDevice(null, B.owner, { counterId: bPro.counterId }, now), 'db');
   secrets.push(dPro.token, dSnack.token, dB.token);
-  ok('a manager pairs a device (owner too)', !!dPro.deviceId && !!dSnack.deviceId);
+  ok('the owner pairs devices', !!dPro.deviceId && !!dSnack.deviceId);
+  ok('no device was made by the refused tries', (await prisma.counterDevice.count({ where: { courseId: A.course.id, registeredStaff: true } })) === 0);
   const cross = await pairCounterDevice(null, A.owner, { counterId: bPro.counterId }, now);
   ok('course A cannot pair a device to course B\'s counter', !cross.ok && cross.status === 404);
   const devRow = await prisma.counterDevice.findUnique({ where: { id: dPro.deviceId } });
-  ok('only the token\'s hash is stored; who paired it is recorded', !!devRow && devRow.tokenHash !== dPro.token && !JSON.stringify(devRow).includes(dPro.token) && devRow.registeredBy === A.mgr.email && devRow.registeredStaff === true);
+  ok('only the token\'s hash is stored; who paired it is recorded', !!devRow && devRow.tokenHash !== dPro.token && !JSON.stringify(devRow).includes(dPro.token) && devRow.registeredBy === A.op.email && devRow.registeredStaff === false);
   ok('expires 90 days after pairing', devRow!.expiresAt.getTime() === now.getTime() + 90 * DAY);
   ok('a wrong token is nothing', (await validateCounterDevice('nope', now)) === null && (await validateCounterDevice('', now)) === null);
   ok('the right token is the device', (await validateCounterDevice(dPro.token, now))?.id === dPro.deviceId);
@@ -235,10 +238,12 @@ async function main() {
   const bRevoke = await revokeCounterDevice(null, B.owner, life.deviceId, now);
   ok('course B\'s owner cannot remove course A\'s device', !bRevoke.ok && bRevoke.status === 404);
   ok('the device still works', (await validateCounterDevice(life.token, later)) !== null);
-  must(await revokeCounterDevice(null, A.manager, life.deviceId, later), 'revoke');
-  ok('removed by a manager, it stops at once', (await validateCounterDevice(life.token, later)) === null && !(await pad(life.token, shared.pin, later)).ok);
+  const mgrRevoke = await revokeCounterDevice(null, A.manager, life.deviceId, later);
+  ok('a manager cannot remove a device', !mgrRevoke.ok && mgrRevoke.status === 403 && (await validateCounterDevice(life.token, later)) !== null);
+  must(await revokeCounterDevice(null, A.owner, life.deviceId, later), 'revoke');
+  ok('removed by the owner, it stops at once', (await validateCounterDevice(life.token, later)) === null && !(await pad(life.token, shared.pin, later)).ok);
   const revRow = await prisma.counterDevice.findUnique({ where: { id: life.deviceId } });
-  ok('who removed it is recorded', revRow?.revokedBy === A.mgr.email && revRow.revokedReason === 'removed');
+  ok('who removed it is recorded', revRow?.revokedBy === A.op.email && revRow.revokedReason === 'removed');
 
   // archive
   const arch = must(await pairCounterDevice(null, A.owner, { counterId: snack.counterId }, now), 'arch');

@@ -1,7 +1,7 @@
 // COUNTER-MODE part 2: the pure rules of counter PINs and counter devices (lib/counter-pin, lib/counter-device).
 // No database. Run: npx tsx scripts/counter-pin-test.ts
 import { readFileSync } from 'fs';
-import { isWeakPin, newPin, hashPin, pinMatches, lockMinutes, LOCK_MINUTES, PIN_TRIES_PER_LOCK, counterLabel, countersFromSetup } from '../src/lib/counter-pin';
+import { isWeakPin, newPin, hashPin, pinMatches, lockMinutes, LOCK_MINUTES, PIN_TRIES_PER_LOCK, counterLabel, countersFromSetup, counterStaffPermissions } from '../src/lib/counter-pin';
 import { deviceDeadReason, canPairDevices, newDeviceToken, DEVICE_TTL_DAYS, DEVICE_IDLE_DAYS } from '../src/lib/counter-device';
 import { hashToken } from '../src/lib/token-hash';
 import { ALL_KEYS, PRESETS } from '../src/lib/staff-permissions';
@@ -65,10 +65,21 @@ ok('device token: 32 random bytes, base64url', /^[A-Za-z0-9_-]{43}$/.test(tok) &
 const owner = { isStaff: false, operatorId: 'op1', permissions: ALL_KEYS };
 const keysOf = (k: string) => PRESETS.find(p => p.key === k)!.keys;
 ok('the owner may pair devices', canPairDevices(owner));
-ok('a Manager-preset staff login may', canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('manager') }));
-ok('Front desk may not', !canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('front_desk') }));
-ok('Starter may not', !canPairDevices({ isStaff: true, operatorId: null, permissions: keysOf('starter') }));
-ok('a non-staff session with no owner id may not', !canPairDevices({ isStaff: false, operatorId: null, permissions: ALL_KEYS }));
+ok('a Manager-preset staff login may NOT (Cam 2026-12-07: owner only)', !canPairDevices({ isStaff: true, operatorId: null }));
+ok('…not even a staff login holding every key', !canPairDevices({ isStaff: true, operatorId: 'op1' }));
+ok('a non-staff session with no owner id may not', !canPairDevices({ isStaff: false, operatorId: null }));
+const devSrc = readFileSync('src/lib/counter-device.ts', 'utf8');
+ok('pairing reads no permission key (no manager rule left)', !/\.permissions\b|permissions\s*:/.test(devSrc) && !/DEVICE_PAIR_KEY/.test(devSrc));
+
+// ── counter-staff PIN permissions (Cam 2026-12-07) ──
+const fd = keysOf('front_desk');
+const proKeys = counterStaffPermissions(['teesheet', 'shop', 'members']);
+const snackKeys = counterStaffPermissions(['shop']);
+ok('counter staff get only Front desk keys', proKeys.every(k => fd.includes(k)));
+ok('no refunds, no returns (a manager PIN approves those), no discounts, no Revenue or Support keys', ['money.refund', 'money.refund_rounds', 'shop.return', 'shop.discount', 'money.cancellations', 'messages.use'].every(k => !proKeys.includes(k as never)));
+ok('a pro shop with the tee sheet: tee sheet and register keys', proKeys.includes('sheet.checkin') && proKeys.includes('shop.sell') && proKeys.includes('shop.close'));
+ok('a snack bar (Register only): no tee sheet keys at all', snackKeys.length > 0 && snackKeys.every(k => k.startsWith('shop.')));
+ok('no tabs, no keys', counterStaffPermissions([]).length === 0);
 
 // ── setup answers → counters ──
 const base: CountersAnswers = { runs: 'both', proShopRegisters: 2, snackBarRegisters: 1, payments: 'cash_card', floatCents: 20000, closeOut: 'safe', closeOutOther: '' };

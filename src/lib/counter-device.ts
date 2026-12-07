@@ -1,11 +1,11 @@
-// COUNTER-MODE part 2 (Cam 2026-12-07): a counter device is a tablet or computer paired to one counter by a signed-in
-// owner or manager; a counter PIN works only on a paired device (lib/counter-pin). Library only: no route calls this
+// COUNTER-MODE part 2 (Cam 2026-12-07): a counter device is a tablet or computer paired to one counter by the signed-in
+// course owner; a counter PIN works only on a paired device (lib/counter-pin). Library only: no route calls this
 // yet (part 3 adds the pairing and PIN pad routes).
 //
 // The rules, in one place:
-//   - Pairing takes the resolved owner or manager session (canPairDevices). "Manager" is a staff login holding
-//     DEVICE_PAIR_KEY (settings.edit: the Manager preset has it, Front desk and Starter don't). The counter must be
-//     this session's course's and not archived.
+//   - Pairing and removing take the resolved session and are the OWNER's only (canPairDevices; Cam 2026-12-07,
+//     reversing COUNTER-MODE point 5 "managers may register devices": no staff login pairs or removes, whatever its
+//     permissions). The counter must be this session's course's and not archived.
 //   - The device gets 32 random bytes (base64url) once; only their SHA-256 is stored (lib/token-hash), as setup links
 //     and owner devices do. The token is 256 bits, so a plain hash is enough: there is nothing to guess.
 //   - A device works until it is removed (revokedAt), until DEVICE_TTL_DAYS after pairing (absolute, Cam: 90 days),
@@ -18,21 +18,17 @@ import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { securityEvent } from './security-events';
 import type { ResolvedSession } from './session';
-import type { PermissionKey } from './staff-permissions';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const DEVICE_TTL_DAYS = 90;
 export const DEVICE_IDLE_DAYS = 14;
 export const LAST_USED_EVERY_MS = 10 * 60 * 1000;
 export const DEVICE_NAME_MAX = 40;
-/** The staff permission that makes a login a manager for pairing devices (Cam: "managers may register devices"). */
-export const DEVICE_PAIR_KEY: PermissionKey = 'settings.edit';
+type Who = Pick<ResolvedSession, 'courseId' | 'isStaff' | 'operatorId' | 'actorId' | 'actorLabel'>;
 
-type Who = Pick<ResolvedSession, 'courseId' | 'isStaff' | 'operatorId' | 'permissions' | 'actorId' | 'actorLabel'>;
-
-/** The course owner, or a staff login holding DEVICE_PAIR_KEY. */
-export function canPairDevices(s: Pick<ResolvedSession, 'isStaff' | 'operatorId' | 'permissions'>): boolean {
-  return (!s.isStaff && !!s.operatorId) || (s.isStaff && s.permissions.includes(DEVICE_PAIR_KEY));
+/** The course owner only (Cam 2026-12-07). A staff login never pairs or removes a device, whatever its permissions. */
+export function canPairDevices(s: Pick<ResolvedSession, 'isStaff' | 'operatorId'>): boolean {
+  return !s.isStaff && !!s.operatorId;
 }
 
 export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404; error: string };
@@ -53,7 +49,7 @@ export function deviceDeadReason(d: { revokedAt: Date | null; expiresAt: Date; l
 
 /** Pair a device to one of this course's counters. Returns the token to hand the device once. */
 export async function pairCounterDevice(req: Request | null, session: Who, input: { counterId: string; name?: string }, now = new Date()): Promise<DeviceResult<{ deviceId: string; token: string; expiresAt: Date }>> {
-  if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the owner or a manager can set up a counter device.' };
+  if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the course owner can set up a counter device.' };
   const name = String(input.name ?? '').replace(/\s+/g, ' ').trim();
   if (name.length > DEVICE_NAME_MAX) return { ok: false, status: 400, error: `Keep the name to ${DEVICE_NAME_MAX} characters.` };
   const counter = await prisma.counter.findFirst({ where: { id: String(input.counterId ?? ''), courseId: session.courseId, archivedAt: null }, select: { id: true } });
@@ -89,9 +85,9 @@ export async function validateCounterDevice(token: string | null | undefined, no
   return { id: d.id, courseId: d.courseId, counterId: d.counterId, pinFailures: d.pinFailures, pinLockLevel: d.pinLockLevel, pinLockedUntil: d.pinLockedUntil };
 }
 
-/** Remove one of this course's devices; it stops working on its next request. Owner or manager. */
+/** Remove one of this course's devices; it stops working on its next request. Owner only. */
 export async function revokeCounterDevice(req: Request | null, session: Who, deviceId: string, now = new Date()): Promise<DeviceResult<{ deviceId: string }>> {
-  if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the owner or a manager can remove a counter device.' };
+  if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the course owner can remove a counter device.' };
   const r = await prisma.counterDevice.updateMany({ where: { id: String(deviceId ?? ''), courseId: session.courseId, revokedAt: null }, data: { revokedAt: now, revokedBy: session.actorLabel, revokedReason: 'removed' } });
   if (r.count !== 1) return { ok: false, status: 404, error: 'Device not found' };
   await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter device removed: ${deviceId}` });
