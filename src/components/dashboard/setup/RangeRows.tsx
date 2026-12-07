@@ -3,44 +3,75 @@
 // Amenities uses (/api/operator/range-buckets, lib/range-buckets; AMENITIES-2). Each row saves itself when you leave
 // it; a bucket that is removed is stopped ("active: false"), as Settings' Stop selling does. Range balls are never
 // included with a round, so there is no such question here.
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { FIELD } from '@/components/dashboard/settings/ui';
-import { Money } from './SetupRows';
+import { Money, useGate } from './SetupRows';
 
 export type Bucket = { id: string; name: string; rangeBalls: number | null; priceCents: number; active: boolean };
 const dollars = (c: number) => (c / 100).toFixed(2);
 export const cents = (v: string) => Math.round(Number(v) * 100);
 
+const PRICE_ERR = 'Enter the price as a number, like 9.00';
+const BALLS_ERR = 'Enter the number of balls';
+
 function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boolean; onSaved: (b: Bucket) => void }) {
+  const gate = useGate();
+  const key = useId();
   const [name, setName] = useState(b?.name ?? '');
   const [balls, setBalls] = useState(b ? String(b.rangeBalls ?? '') : '');
   const [price, setPrice] = useState(b ? dollars(b.priceCents) : '');
-  const [id, setId] = useState(b?.id ?? '');
-  const [saved, setSaved] = useState<Bucket | null>(b);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const idRef = useRef(b?.id ?? '');
+  const savedRef = useRef<Bucket | null>(b);
+  const inFlight = useRef(false);
+  const again = useRef(false);
+  // The newest boxes, for a save that runs after an earlier one finishes.
+  const vals = useRef({ name, balls, price });
+  vals.current = { name, balls, price };
+
+  /** One save of what is in the boxes now. null when saved or nothing to save; the refusal otherwise (also shown). */
+  async function once(): Promise<string | null> {
+    const v = vals.current;
+    if (!v.name.trim() || !v.balls.trim() || !v.price.trim()) return null; // not all three filled yet
+    // Never skipped silently: a box that isn't a plain number says so under the row (a "$9" would otherwise show 9 and charge 8).
+    if (!/^\d+$/.test(v.balls.trim()) || Number(v.balls) <= 0) { setErr(BALLS_ERR); return BALLS_ERR; }
+    if (!/^\d+(\.\d{1,2})?$/.test(v.price.trim())) { setErr(PRICE_ERR); return PRICE_ERR; }
+    const s = savedRef.current;
+    if (s && v.name.trim() === s.name && Number(v.balls) === s.rangeBalls && cents(v.price) === s.priceCents) { setErr(''); return null; }
+    setErr('');
+    const r = s
+      ? await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id: idRef.current, name: v.name, balls: Number(v.balls), priceCents: cents(v.price) }) })
+      : await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'POST', body: JSON.stringify({ name: v.name, balls: Number(v.balls), priceCents: cents(v.price) }) });
+    if (!r.ok) { setErr(r.error); return r.error; }
+    idRef.current = r.data.bucket.id; savedRef.current = r.data.bucket; onSaved(r.data.bucket);
+    return null;
+  }
   async function leave() {
-    if (busy || disabled) return;
-    const whole = name.trim() && Number(balls) > 0 && price.trim() !== '' && cents(price) >= 0;
-    if (!whole) return;
-    const changed = !saved || name.trim() !== saved.name || Number(balls) !== saved.rangeBalls || cents(price) !== saved.priceCents;
-    if (!changed) return;
-    setBusy(true); setErr('');
-    const r = saved
-      ? await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id, name, balls: Number(balls), priceCents: cents(price) }) })
-      : await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'POST', body: JSON.stringify({ name, balls: Number(balls), priceCents: cents(price) }) });
-    setBusy(false);
-    if (!r.ok) { setErr(r.error); return; }
-    setId(r.data.bucket.id); setSaved(r.data.bucket); onSaved(r.data.bucket);
+    if (disabled) return;
+    // An edit while a save is in flight is saved after it, from the boxes as they are then.
+    if (inFlight.current) { again.current = true; return; }
+    inFlight.current = true; setBusy(true);
+    await gate.run(key, async () => {
+      let e: string | null = null;
+      do { again.current = false; e = await once(); } while (again.current && !e);
+      return e;
+    });
+    inFlight.current = false; setBusy(false);
   }
   async function remove() {
-    if (!saved) { onSaved({ id: '', name: '', rangeBalls: null, priceCents: 0, active: false }); return; }
+    const s = savedRef.current;
+    if (!s) { gate.mark(key, false); onSaved({ id: '', name: '', rangeBalls: null, priceCents: 0, active: false }); return; }
     setBusy(true); setErr('');
-    const r = await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id, active: false }) });
+    const r = await gate.run(key, async () => {
+      const x = await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id: idRef.current, active: false }) });
+      if (!x.ok) { setErr(x.error); return x.error; }
+      onSaved(x.data.bucket);
+      return null;
+    });
     setBusy(false);
-    if (!r.ok) { setErr(r.error); return; }
-    onSaved(r.data.bucket);
+    return r;
   }
   return (
     <div>
@@ -50,6 +81,7 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
         <Money value={price} onChange={setPrice} onBlur={leave} label="Price" disabled={disabled} />
         <button type="button" onClick={remove} disabled={busy || disabled} aria-label="Remove this bucket" className="min-h-[44px] text-[20px] text-ink-muted hover:text-ink disabled:opacity-50">×</button>
       </div>
+      {busy && <p className="mt-1 text-[13px] text-ink-muted">Saving, not saved yet…</p>}
       {err && <p role="alert" className="mt-1 text-[13px] text-bad">{err}</p>}
     </div>
   );

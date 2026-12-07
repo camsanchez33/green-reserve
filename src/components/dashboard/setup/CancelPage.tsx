@@ -4,18 +4,20 @@
 // golfers' wording is describePolicy()'s alone (termsOf, as Settings → Payments shows it). Every row saves through
 // ctx.save (PATCH /api/operator/settings) with the same field names and shapes as the Settings popups
 // (components/dashboard/settings/PaymentsArea.tsx): scripts/setup-layout-test.ts pins them. The policy is the owner's.
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { LATE_FEE_TIMINGS } from '@/lib/cancel-policy';
 import { FIELD, num, type Ctx } from '@/components/dashboard/settings/ui';
 import { termsOf } from '@/components/dashboard/settings/BookingArea';
-import { PageCount, SetupCard, QRow, SubRow, Seg, Money, RowSwitch, SHORT } from './SetupRows';
+import { PageCount, SetupCard, QRow, SubRow, Seg, Money, RowSwitch, SHORT, useGate } from './SetupRows';
 
 const s = (v: unknown) => (v == null ? '' : String(v));
 
 /** Runs a save and keeps its refusal to show under the row. */
 function useRun(ctx: Ctx) {
+  const gate = useGate();
+  const key = useId();
   const [err, setErr] = useState('');
-  return [err, async (p: Record<string, unknown>) => { setErr(''); const e = await ctx.save(p); if (e) setErr(e); return e; }] as const;
+  return [err, async (p: Record<string, unknown>) => { setErr(''); const e = await gate.run(key, () => ctx.save(p)); if (e) setErr(e); return e; }] as const;
 }
 
 /** One fee: a switch, and when on its amount, how it is charged and (late fee only) when it is taken. */
@@ -98,11 +100,15 @@ export function CancelPage({ ctx }: { ctx: Ctx }) {
   const [cardErr, run] = useRun(ctx);
   const explain = t.cardNeeded ? 'Because you charge a late or no-show fee, golfers save a card when they book.' : !t.cardAtBooking ? 'No fee to charge, so golfers book without a card.' : '';
   const checkin = s(f.checkInWindowHours ?? 3);
-  const total = t.cardNeeded ? 4 : 2;
-  const done = (t.cardNeeded ? [true, !!s(f.cancellationHours ?? 24), true, true] : [true]).filter(Boolean).length + (checkin ? 1 : 0);
+  // Answered from what is stored, row by row (only the rows shown).
+  const answers = [
+    f.lateCancellationFee != null || f.noShowFee != null,
+    ...(t.cardNeeded ? [!!s(f.cancellationHours ?? 24).trim(), f.lateCancellationFee != null, f.noShowFee != null] : []),
+    !!checkin.trim(),
+  ];
   return (
     <div className="flex flex-col gap-4 min-w-0">
-      <PageCount done={Math.min(done, total)} total={total} />
+      <PageCount done={answers.filter(Boolean).length} total={answers.length} />
       {!ctx.owner && <p className="max-w-[760px] text-[13.5px] text-ink-soft">Only the course owner’s login can change the cancellation policy.</p>}
       {/* describePolicy()'s lines exactly as generated (termsOf), never hand-written. */}
       <div className="max-w-[760px] rounded-lg border-l-[3px] border-ok bg-[var(--op-field)] px-3.5 py-3 text-[14px] text-ink-soft">

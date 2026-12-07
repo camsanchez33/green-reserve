@@ -4,7 +4,7 @@
 // the answered count, the card, the row, segmented buttons, chips, a money box and a note that a save failed.
 // Tokens only, so Charcoal and Light both follow. A row's saves are the page's own and send the same bodies as the
 // Settings components (scripts/setup-layout-test.ts pins them).
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { FIELD } from '@/components/dashboard/settings/ui';
@@ -74,7 +74,7 @@ export function Chips({ name, options, on, onToggle, disabled }: { name: string;
     <div role="group" aria-label={name} className="flex flex-wrap gap-2">
       {options.map(o => (
         <button key={o.key} type="button" aria-pressed={on(o.key)} disabled={disabled} onClick={() => onToggle(o.key, !on(o.key))}
-          className={'min-h-[44px] md:min-h-[40px] px-3 rounded-lg border text-[13.5px] disabled:opacity-50 ' + (on(o.key) ? 'border-ok text-ink font-semibold bg-[var(--op-sel)]' : 'border-line text-ink-soft hover:text-ink')}>{o.label}</button>
+          className={'min-h-[44px] md:min-h-[40px] px-3 rounded-lg border text-[13.5px] disabled:opacity-50 ' + (on(o.key) ? 'border-ink text-ink font-semibold bg-[var(--op-sel)]' : 'border-line text-ink-soft hover:text-ink')}>{o.label}</button>
       ))}
     </div>
   );
@@ -97,3 +97,33 @@ export function RowSwitch({ label, on, onChange, disabled }: { label: string; on
 }
 
 export const SHORT = FIELD + ' !w-[110px]';
+
+/**
+ * The page's saves, seen by the frame. Rows save when you leave a box; Continue must not outrun a save that is still
+ * going or lose one that failed. A row runs its save through `run` (its key says which row) and calls `mark` for an
+ * answer it refuses locally. `settle()` waits for every save in flight and says whether every row is clean.
+ */
+export type SaveGate = {
+  run: (key: string, fn: () => Promise<string | null>) => Promise<string | null>;
+  mark: (key: string, failed: boolean) => void;
+  settle: () => Promise<boolean>;
+  reset: () => void;
+};
+export function makeGate(): SaveGate {
+  const pending = new Set<Promise<unknown>>();
+  const failed = new Set<string>();
+  return {
+    run(key, fn) {
+      const p = fn().then(e => { if (e) failed.add(key); else failed.delete(key); return e; }, () => { failed.add(key); return 'Could not save. Nothing was changed.'; });
+      pending.add(p); p.finally(() => pending.delete(p));
+      return p;
+    },
+    mark(key, f) { if (f) failed.add(key); else failed.delete(key); },
+    async settle() { while (pending.size) await Promise.all([...pending]); return failed.size === 0; },
+    reset() { failed.clear(); },
+  };
+}
+const NO_GATE: SaveGate = { run: (_k, fn) => fn(), mark: () => undefined, settle: async () => true, reset: () => undefined };
+const GateCtx = createContext<SaveGate>(NO_GATE);
+export const GateProvider = GateCtx.Provider;
+export const useGate = () => useContext(GateCtx);

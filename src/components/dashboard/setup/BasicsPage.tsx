@@ -5,12 +5,12 @@
 // untouched and still editable in Settings. Driving range is No / Yes with the range buckets under Yes (AMENITIES-2,
 // the same list and route as Settings). Every save is the Settings component's own body: PATCH /api/operator/settings
 // through ctx.save (scripts/setup-layout-test.ts).
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { US_TIMEZONES } from '@/lib/course-time';
 import { amenitiesFrom, amenityPatch, type FacilityFields, type RangeKind } from '@/lib/facilities';
 import { US_STATES, TAX_ADDRESS_NOTICE, taxAddressKey } from '@/lib/course-identity';
 import { FIELD, type Ctx } from '@/components/dashboard/settings/ui';
-import { PageCount, SetupCard, QRow, Seg } from './SetupRows';
+import { PageCount, SetupCard, QRow, Seg, useGate } from './SetupRows';
 import { HolesRows, NineParRows, loadLayout, type Layout } from './HolesRows';
 import { RangeRows } from './RangeRows';
 
@@ -20,11 +20,13 @@ const s = (v: unknown) => (v == null ? '' : String(v));
 function TextRow({ ctx, field, label, help, type = 'text', disabled }: { ctx: Ctx; field: string; label: string; help?: string; type?: 'text' | 'tel'; disabled?: boolean }) {
   const [v, setV] = useState(s(ctx.form[field]));
   const [err, setErr] = useState('');
+  const gate = useGate();
+  const key = useId();
   useEffect(() => { setV(s(ctx.form[field])); }, [ctx.form[field]]); // eslint-disable-line react-hooks/exhaustive-deps
   async function leave() {
     if (v === s(ctx.form[field])) return;
     setErr('');
-    const e = await ctx.save({ [field]: v });
+    const e = await gate.run(key, () => ctx.save({ [field]: v }));
     if (e) setErr(e);
   }
   const id = 'f-' + field;
@@ -43,6 +45,8 @@ function AddressRow({ ctx, disabled }: { ctx: Ctx; disabled: boolean }) {
   const [asked, setAsked] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [err, setErr] = useState('');
+  const gate = useGate();
+  const key = useId();
   const set = (k: keyof typeof a) => (e: { target: { value: string } }) => setA(x => ({ ...x, [k]: e.target.value }));
   const whole = !!(a.address.trim() && a.city.trim() && a.state && a.zipCode.trim());
   const saved = { address: s(f.address), city: s(f.city), state: s(f.state).toUpperCase(), zipCode: s(f.zipCode) };
@@ -50,9 +54,9 @@ function AddressRow({ ctx, disabled }: { ctx: Ctx; disabled: boolean }) {
   const taxMoves = (f.shopTaxOn === true || asked) && (a.state !== saved.state || a.zipCode.trim() !== saved.zipCode.trim());
   async function save(confirmed: boolean) {
     if (!whole || !changed) return;
-    if (taxMoves && !confirmed) return;
+    if (taxMoves && !confirmed) { setErr('Confirm the new address for sales tax, then it saves.'); gate.mark(key, true); return; }
     setErr('');
-    const e = await ctx.save(taxMoves && confirmed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a);
+    const e = await gate.run(key, () => ctx.save(taxMoves && confirmed ? { ...a, confirmTaxAddress: taxAddressKey(a.state, a.zipCode) } : a));
     if (e === TAX_ADDRESS_NOTICE && !asked) { setAsked(true); setAgreed(false); setErr('Confirm the new address for sales tax, then it saves.'); return; }
     if (e) setErr(e);
   }
@@ -83,19 +87,23 @@ export function BasicsPage({ ctx }: { ctx: Ctx }) {
   const f = ctx.form;
   const [layout, setLayout] = useState<Layout | null>(null);
   const [layoutErr, setLayoutErr] = useState('');
-  const [chose, setChose] = useState(false);
+  const gate = useGate();
+  const rangeKey = useId();
+  const tzKey = useId();
   const [rangeErr, setRangeErr] = useState('');
   const load = async () => { const r = await loadLayout(); if (typeof r === 'string') setLayoutErr(r); else { setLayout(r); setLayoutErr(''); } };
   useEffect(() => { load(); }, []);
 
   const amen = amenitiesFrom(f as FacilityFields);
   const rangeOn = amen.range !== 'none';
+  // Read from what is stored: a range of No is the stored state (hasDrivingRange false), so it reads as answered on a later visit.
+  const rangeAnswered = typeof f.hasDrivingRange === 'boolean';
   // Driving range: No keeps the stored amenities as they are and only turns the range off; Yes turns it on (a surface
   // the course already had stays). Same fields as Settings' Amenities save (lib/facilities amenityPatch).
   async function setRange(yes: boolean) {
-    setChose(true); setRangeErr('');
+    setRangeErr('');
     const next: RangeKind = yes ? (amen.range === 'none' ? 'yes' : amen.range) : 'none';
-    const e = await ctx.save(amenityPatch({ ...amen, range: next }));
+    const e = await gate.run(rangeKey, () => ctx.save(amenityPatch({ ...amen, range: next })));
     if (e) setRangeErr(e);
   }
 
@@ -103,7 +111,7 @@ export function BasicsPage({ ctx }: { ctx: Ctx }) {
   const layoutDone = !!f.holes && !!f.par;
   const answers = [
     !!s(f.name).trim(), !!(s(f.address).trim() && s(f.city).trim() && s(f.state) && s(f.zipCode).trim()), !!s(f.timezone), !!s(f.phone).trim(),
-    !!f.holes, !!f.par, !!layout?.products.some(x => x.active), rangeOn || chose,
+    !!f.holes, !!f.par, !!layout?.products.some(x => x.active), rangeAnswered,
   ];
   const tzId = s(f.timezone) || 'America/New_York';
   const tzOptions = US_TIMEZONES.some(z => z.id === tzId) ? US_TIMEZONES : [...US_TIMEZONES, { id: tzId, label: tzId }];
@@ -117,7 +125,7 @@ export function BasicsPage({ ctx }: { ctx: Ctx }) {
         <AddressRow ctx={ctx} disabled={!ctx.owner} />
         <QRow label="Time zone" labelFor="f-timezone" error={tzErr}>
           <select id="f-timezone" value={tzId} disabled={!ctx.owner} className={FIELD}
-            onChange={async e => { setTzErr(''); const err = await ctx.save({ timezone: e.target.value }); if (err) setTzErr(err); }}>
+            onChange={async e => { setTzErr(''); const err = await gate.run(tzKey, () => ctx.save({ timezone: e.target.value })); if (err) setTzErr(err); }}>
             {tzOptions.map(z => <option key={z.id} value={z.id}>{`${z.label} — ${z.id}`}</option>)}
           </select>
         </QRow>
@@ -138,14 +146,14 @@ export function BasicsPage({ ctx }: { ctx: Ctx }) {
       </SetupCard>
 
       <SetupCard title="Driving range">
-        <QRow label="Driving range" unanswered={!(rangeOn || chose)} error={rangeErr}
+        <QRow label="Driving range" unanswered={!rangeAnswered} error={rangeErr}
           more={rangeOn ? (
             <div className="grid gap-2">
               <div><span className="text-[14.5px] font-semibold text-ink">Range balls</span><div className="text-[13px] text-ink-muted">Each size you sell and its price.</div></div>
               <RangeRows disabled={!ctx.canEdit} />
             </div>
           ) : undefined}>
-          <Seg name="Driving range" value={rangeOn ? 'yes' : chose ? 'no' : null} disabled={!ctx.canEdit} options={[{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes' }]} onChange={v => setRange(v === 'yes')} />
+          <Seg name="Driving range" value={rangeOn ? 'yes' : rangeAnswered ? 'no' : null} disabled={!ctx.canEdit} options={[{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes' }]} onChange={v => setRange(v === 'yes')} />
         </QRow>
       </SetupCard>
     </div>

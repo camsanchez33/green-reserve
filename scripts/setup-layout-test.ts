@@ -40,9 +40,9 @@ same('course shape preview first', holes, tab, "'/api/operator/course-shape', { 
 same('nine par body', holes, tab, "{ id: nine.id, par: v }", "{ id: nine.id, par }");
 
 // Range buckets
-same('bucket add body', range, rangeOld, "{ name, balls: Number(balls), priceCents: cents(price) }", "{ name: add.name, balls: Number(add.balls), priceCents: cents(add.price) }");
-same('bucket edit body', range, rangeOld, "{ id, name, balls: Number(balls), priceCents: cents(price) }", "{ id: b.id, ...body }");
-same('bucket stop body', range, rangeOld, "{ id, active: false }", "{ active: !b.active }");
+same('bucket add body', range, rangeOld, "{ name: v.name, balls: Number(v.balls), priceCents: cents(v.price) }", "{ name: add.name, balls: Number(add.balls), priceCents: cents(add.price) }");
+same('bucket edit body', range, rangeOld, "{ id: idRef.current, name: v.name, balls: Number(v.balls), priceCents: cents(v.price) }", "{ id: b.id, ...body }");
+same('bucket stop body', range, rangeOld, "{ id: idRef.current, active: false }", "{ active: !b.active }");
 same('cents()', range, rangeOld, 'Math.round(Number(v) * 100)', 'Math.round(Number(v) * 100)');
 
 // The mockup's rules
@@ -59,4 +59,20 @@ ok('rows stack on a phone', set('SetupRows.tsx').includes('grid-cols-1 min-[821p
 const pages = set('CoursePages.tsx');
 ok('Course basics and Cancellations are the setup rows', pages.includes('<BasicsPage ctx={ctx} />') && pages.includes('<CancelPage ctx={ctx} />') && !pages.includes('PaymentsArea'));
 ok('Logo and photos still the real CourseArea look', pages.includes('<CourseArea ctx={ctx} setup="look" />'));
+
+// Review fixes: no silent failures, Continue waits for saves, counts from real answers
+const rows = set('SetupRows.tsx'), frame = set('SetupFrame.tsx');
+ok('range: a price or balls box that is not a number says so, never skipped', range.includes('PRICE_ERR') && range.includes('BALLS_ERR') && range.includes('setErr(BALLS_ERR)') && range.includes('setErr(PRICE_ERR)') && range.includes('Enter the price as a number, like 9.00') && range.includes('Enter the number of balls'));
+ok('range: the price is checked before it is turned into cents', range.indexOf("test(v.price.trim())") > 0 && range.indexOf("test(v.price.trim())") < range.indexOf('priceCents: cents(v.price)'));
+ok('range: an edit during a save is saved again after it, and the row says it is not saved yet', range.includes('again.current = true') && range.includes('while (again.current && !e)') && range.includes('Saving, not saved yet'));
+ok('range: the save runs through the gate', range.includes('gate.run(key'));
+ok('gate: settle waits for pending saves and reports failures', rows.includes('export function makeGate') && rows.includes('await Promise.all([...pending])') && rows.includes('failed.size === 0'));
+ok('Continue on Basics and Cancellations awaits the saves and stops with the message', frame.includes("gate.current.settle()") && frame.includes("Fix the highlighted answer first.") && frame.includes('<GateProvider value={gate.current}>'));
+ok('the stop comes before the page is stamped', frame.indexOf('gate.current.settle()') < frame.indexOf('continuePage(page'));
+ok('Cancel rows save through the gate', cancel.includes('gate.run(key, () => ctx.save(p))'));
+ok('Basics text, address, time zone and range saves go through the gate', (basics.match(/gate\.run\(/g) || []).length >= 4);
+ok('Basics: unconfirmed tax address is a failed row, not a skipped one', basics.includes('gate.mark(key, true)'));
+ok('Cancel count is from stored answers, not constants', !cancel.includes('const total') && cancel.includes('const answers = [') && cancel.includes('answers.filter(Boolean).length'));
+ok('Driving range No reads as answered from the stored state', basics.includes("typeof f.hasDrivingRange === 'boolean'") && !basics.includes('chose'));
+ok('chips use the neutral selected style, not the green ok colour', rows.includes('border-ink text-ink font-semibold bg-[var(--op-sel)]') && !/Chips[\s\S]*border-ok/.test(rows.slice(rows.indexOf('export function Chips'), rows.indexOf('export function Money'))));
 process.exit(fails ? 1 : 0);
