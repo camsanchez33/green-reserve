@@ -228,6 +228,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
           amountCents,
           applicationFeeCents: 0,
           description: `No-show fee - ${booking.course.name} - booking ${booking.id}`,
+          kind: 'no_show',
           idempotencyKey: `noshowfee-${booking.id}-${attempt}-${booking.stripePaymentMethodId}`,
         });
         await recordMove({ courseId: booking.courseId, what: 'no_show_fee', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, stripeId: pi.id, bookingId, actor: 'cron' });

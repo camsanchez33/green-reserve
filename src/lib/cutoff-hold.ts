@@ -68,6 +68,8 @@ export async function chargeCutoffHold(bookingId: string, now: Date = new Date()
       amountCents,
       applicationFeeCents: 0,
       description: `Late-cancellation fee - ${booking.course.name} - booking ${booking.id}`,
+      // STATEMENT-NAME: 'hold' (TEE TIME), as cancel-booking sends under this same key.
+      kind: 'hold',
       // AUDIT-1: changes after a hold was handed back, so a refunded hold is never replayed (lib/hold-key).
       idempotencyKey: await holdChargeKey(booking.id, booking.stripePaymentMethodId),
     });

@@ -13,6 +13,7 @@
 //
 // The register gate (DRAWER-1: the reader is the register's) is the route's, as for rounds on the reader.
 import Stripe from 'stripe';
+import { statementSuffix } from './statement-suffix';
 import { prisma } from './prisma';
 import { stripe } from './stripe';
 import { courseStripe, ownReader, stripeMessage } from './card-reader';
@@ -107,6 +108,7 @@ export async function startDuesOnReader(courseId: string, membershipId: string, 
       amount: due.totalCents, currency: 'usd', payment_method_types: ['card_present'],
       application_fee_amount: due.feeCents > 0 ? due.feeCents : undefined,
       description: `Membership dues - ${full.tier?.name ?? full.membershipType} - ${c.value.name}`,
+      ...(await statementSuffix('dues', c.value.account)),
       metadata: { membershipId, source: 'card_reader' },
     }, { ...acct, idempotencyKey: `reader-dues-${membershipId}-${stamp.getTime()}` });
   } catch (err) {

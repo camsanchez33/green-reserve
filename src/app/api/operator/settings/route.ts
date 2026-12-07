@@ -8,6 +8,7 @@ import { windowHorizonDays, generateForLongerWindow, OPERATOR_WINDOW_FIELDS, tou
 import { gettingAround } from '@/lib/facilities';
 import { checkNameAddress, checkAddressChange, identityChanges, NAME_ADDRESS_FIELDS } from '@/lib/course-identity';
 import { renamedSlug } from '@/lib/course-identity-db';
+import { syncStatementName } from '@/lib/statement-name-sync';
 
 // Never cache — the dashboard's live/draft status must reflect the DB the
 // moment admin flips it, not a stale response served to an already-open tab.
@@ -155,6 +156,7 @@ export async function PATCH(req: NextRequest) {
       : { type: 'operator' as const, id: session.operatorId ?? '', name: (await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } }))?.name ?? '' }
     : null;
   const horizonBefore = touchesWindow(OPERATOR_WINDOW_FIELDS, data) ? await windowHorizonDays(session.courseId) : null;
+  let renamed = false;
   const updated = await prisma.$transaction(async tx => {
     const before = actor ? await tx.course.findUnique({ where: { id: session.courseId }, select: { residentAdvanceDays: true, name: true, address: true, city: true, state: true, zipCode: true, timezone: true, phone: true, slug: true } }) : null;
     // The booking link follows a new name only while the course has never gone live (lib/course-identity).
@@ -171,8 +173,12 @@ export async function PATCH(req: NextRequest) {
     if (actor && changes.length) {
       await tx.courseSettingChange.createMany({ data: changes.map(c => ({ courseId: session.courseId, actorType: actor.type, actorId: actor.id, actorName: actor.name.slice(0, 120), ...c })) });
     }
+    if (before && before.name !== row.name) renamed = true;
     return row;
   });
+  // STATEMENT-NAME: a new course name carries to golfers' card statements when GreenReserve set that name (the
+  // owner's own is never replaced). After the save, never part of it: Stripe refusing a name never blocks a rename.
+  if (renamed) await syncStatementName({ id: session.courseId }, { renamed: true });
   // A window made longer gets its new days now, not at 03:00 UTC (only if it grew; only this course).
   if (horizonBefore != null) { const courseId = session.courseId; after(() => generateForLongerWindow(courseId, horizonBefore)); }
 

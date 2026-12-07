@@ -18,6 +18,7 @@
 // refunded in full: two payments for one round are never kept. A claim left 10
 // minutes is settled from Stripe by the next thing that touches the round.
 import Stripe from 'stripe';
+import { statementSuffix } from './statement-suffix';
 import { prisma } from './prisma';
 import { stripe } from './stripe';
 import { courseStripe, ownReader, stripeMessage } from './card-reader';
@@ -105,6 +106,7 @@ export async function startRoundOnReader(courseId: string, bookingId: string, re
       amount, currency: 'usd', payment_method_types: ['card_present'],
       application_fee_amount: fee > 0 ? fee : undefined,
       description: `Round charge - ${c.value.name} - booking ${bookingId}`,
+      ...(await statementSuffix('round', c.value.account)),
       metadata: { bookingId, source: 'card_reader' },
     }, { stripeAccount: c.value.account, idempotencyKey: `reader-round-${bookingId}-${stamp.getTime()}` });
   } catch (err) {

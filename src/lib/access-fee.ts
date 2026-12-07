@@ -22,6 +22,7 @@
 // at the counter after all.
 
 import Stripe from 'stripe';
+import { STATEMENT_SUFFIX } from './statement-name';
 import { prisma } from './prisma';
 import { ON_REAL_COURSE } from './real-courses';
 import { stripe } from './stripe';
@@ -114,7 +115,7 @@ export async function chargeAccessFeeSeparately(bookingId: string, opts: {
       off_session: true,
       confirm: true,
       description: `GreenReserve booking fee — ${n} player${n === 1 ? '' : 's'} (${WHY_LABEL[opts.why]})`,
-      statement_descriptor_suffix: 'BOOKING FEE',
+      statement_descriptor_suffix: STATEMENT_SUFFIX.booking_fee,
       metadata: { bookingId, courseId: b.courseId, kind: 'access_fee', why: opts.why },
     }, { idempotencyKey: `accessfee-${bookingId}-${attempt}-${amountCents}` });
   } catch (err) {

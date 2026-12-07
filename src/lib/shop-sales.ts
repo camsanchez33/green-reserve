@@ -25,6 +25,7 @@
 // link"). A charge claims the sale first, so two taps cannot both charge, and
 // the sale has ONE PaymentIntent, so a retry can never charge twice.
 import { randomUUID } from 'crypto';
+import { statementSuffix } from './statement-suffix';
 import { ROUND_PACKS_ON, PACKS_OFF } from './round-packs-switch';
 import { prisma } from './prisma';
 import Stripe from 'stripe';
@@ -509,6 +510,7 @@ export async function saleIntent(saleId: string, existingId: string, amountCents
     amount: amountCents, currency: 'usd', payment_method_types: [method],
     application_fee_amount: fee > 0 ? fee : undefined,
     description: `Pro shop - ${courseName} - sale ${saleId}`,
+    ...(await statementSuffix('shop', account)),
     metadata: { shopSaleId: saleId, ...(method === 'card_present' ? { source: 'card_reader' } : {}) },
   }, { stripeAccount: account, idempotencyKey: method === 'card' ? `shop-sale-intent-${saleId}` : `shop-sale-reader-intent-${saleId}` });
   await prisma.shopSale.update({ where: { id: saleId }, data: { paymentIntentId: pi.id } });

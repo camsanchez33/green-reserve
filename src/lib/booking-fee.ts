@@ -18,6 +18,7 @@
 // cancel, "still coming", cash at the counter) never mistakes it for its own
 // charge and refunds it. Off while FEE_AT_BOOKING_ON is false.
 import Stripe from 'stripe';
+import { STATEMENT_SUFFIX } from './statement-name';
 import { prisma } from './prisma';
 import { stripe } from './stripe';
 import { recordPaymentEvent } from './refund-booking';
@@ -53,7 +54,7 @@ export async function chargeBookingFee(bookingId: string): Promise<{ ok: true; a
       amount: amountCents, currency: 'usd', customer: b.stripeCustomerId, payment_method: b.stripePaymentMethodId,
       off_session: true, confirm: true,
       description: `GreenReserve booking fee — ${b.players} player${b.players === 1 ? '' : 's'}`,
-      statement_descriptor_suffix: 'BOOKING FEE',
+      statement_descriptor_suffix: STATEMENT_SUFFIX.booking_fee,
       metadata: { bookingId, courseId: b.courseId, kind: 'access_fee', why: 'booking' },
     }, { idempotencyKey: `bookingfee-${bookingId}` });
   } catch (err) {
