@@ -14,16 +14,21 @@ import { verifyCalcomSignature, calcomCreatedBy } from '@/lib/calcom';
 import { defaultAgenda, parseJson } from '@/lib/inquiry-call';
 import { ALIVE_STATUSES, CALL_STATUSES } from '@/lib/inquiry-status';
 import { ciEquals } from '@/lib/like-exact';
-import { readCalcomAnswers, briefFromAnswers, fillEmpty, bookingNote, BOOKING_NOTE_AUTHOR, filledLine, demoFilledKeys, type CalcomBrief } from '@/lib/calcom-answers';
+import {
+  readCalcomAnswers, briefFromAnswers, fillEmpty, fillContact, readCalcomName, readCalcomPhone, bookingNote, BOOKING_NOTE_AUTHOR, filledLine, demoFilledKeys,
+  type CalcomBrief, type CalcomName,
+} from '@/lib/calcom-answers';
 
-type Attendee = { name?: string; email?: string; phoneNumber?: string | null };
+type Attendee = { name?: string; firstName?: string; lastName?: string; email?: string; phoneNumber?: string | null };
 type Payload = {
   uid?: string;
   videoCallData?: { url?: string } | null;
   startTime?: string;
   endTime?: string;
   attendees?: Attendee[];
-  responses?: { attendeePhoneNumber?: { value?: string } | string } & Record<string, unknown>;
+  /** Cal.com's own fields (name: a string, or { firstName, lastName } when the Name field is split; email;
+   *  attendeePhoneNumber) and the booking questions, each a bare value or { label, value, isHidden }. */
+  responses?: Record<string, unknown>;
   /** Older Cal.com shapes of the same answers (src/lib/calcom-answers readCalcomAnswers). */
   userFieldsResponses?: Record<string, unknown>;
   customInputs?: Record<string, unknown>;
@@ -31,19 +36,29 @@ type Payload = {
   rescheduleUid?: string;
 };
 
+/**
+ * What went wrong, for the log, without what was being saved: a Prisma error's message carries the whole create or
+ * update call (the booker's name, phone, email and answers), so only its class and code are ever logged.
+ */
+function errTag(err: unknown): string {
+  const e = err && typeof err === 'object' ? err as { name?: unknown; code?: unknown } : {};
+  const name = typeof e.name === 'string' ? e.name.slice(0, 80) : 'Error';
+  return typeof e.code === 'string' ? `${name} ${e.code.slice(0, 20)}` : name;
+}
+
 const fmtWhen = (d: Date) => d.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 
 async function timeline(inquiryId: string, status: string, text: string) {
   await prisma.inquiryStatusEvent.create({
     data: { inquiryId, fromStatus: status, toStatus: status, trigger: 'course', actorName: text },
-  }).catch(err => console.error('Cal.com timeline event failed:', err));
+  }).catch(err => console.error('Cal.com timeline event failed:', errTag(err)));
 }
 
 /** Inquiries data: who booked, for the Calls tab. Business contact the course gave Cal.com. */
 function attendeeOf(p: Payload): { attendeeName: string | null; attendeeEmail: string | null } {
   const a = p.attendees?.[0] ?? {};
   const email = (a.email || '').trim().toLowerCase().slice(0, 200);
-  return { attendeeName: (a.name || '').trim().slice(0, 120) || null, attendeeEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null };
+  return { attendeeName: readCalcomName(p).name.slice(0, 120).trim() || null, attendeeEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null };
 }
 
 /**
@@ -63,20 +78,24 @@ function meetingUrlOf(p: Payload): string | null {
  * Cal.com booking questions (docs/CALCOM.md) → the inquiry's call brief: only the fields still empty, never what
  * admin or the inquiry form filled (lib/calcom-answers fillEmpty). The role goes on the inquiry only when the booker
  * IS its contact (same email), and on the booker's own contact row when that row has none (a course in outreach
- * shows its contacts). A note that cannot go in "They wrote" is kept as a page note. Filling only empties, it is safe to repeat on a
+ * shows its contacts). A note that cannot go in "They wrote" is kept as a page note. Who booked (Cal.com's Name and
+ * Phone number fields) fills the same way: the inquiry's first/last name and phone when they are empty and the
+ * booker is its contact, and the booker's own contact row where its name or phone is empty. A phone from a booking
+ * never counts as agreeing to texts. Filling only empties, it is safe to repeat on a
  * reschedule. A failure is logged, not thrown: the call matters more than the answers, which admin can still
  * fill in on the page.
  */
-async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, attendeeEmail: string): Promise<void> {
-  if (!Object.keys(b).length) return;
+async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, attendeeEmail: string, who: { name: CalcomName; phone: string }): Promise<void> {
+  if (!Object.keys(b).length && !who.name.name && !who.phone) return;
   try {
     const cur = await prisma.courseInquiry.findUnique({
       where: { id: inquiryId },
-      select: { email: true, courseName: true, city: true, state: true, website: true, contactTitle: true, additionalNotes: true },
+      select: { email: true, courseName: true, city: true, state: true, website: true, contactTitle: true, additionalNotes: true, firstName: true, lastName: true, contactName: true, phone: true },
     });
     if (!cur) return;
     const email = attendeeEmail.trim();
-    const patch = fillEmpty(cur, b, { bookerIsPrimary: !!email && email.toLowerCase() === cur.email.trim().toLowerCase() });
+    const bookerIsPrimary = !!email && email.toLowerCase() === cur.email.trim().toLowerCase();
+    const patch = { ...fillEmpty(cur, b, { bookerIsPrimary }), ...fillContact(cur, who, { bookerIsPrimary }) };
     if (Object.keys(patch).length) await prisma.courseInquiry.update({ where: { id: inquiryId }, data: patch });
     // A note the course wrote on the booking when "They wrote" already holds other words: kept as a page note
     // (support and up, like "They wrote"), once — a reschedule repeating it adds nothing.
@@ -86,18 +105,19 @@ async function applyAnswers(inquiryId: string, status: string, b: CalcomBrief, a
       : false;
     const roled = b.role && email ? (await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), role: '' }, data: { role: b.role } })).count : 0;
     // Where these came from: admin reading the brief can tell the course's own answers from research.
-    const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : []), ...(noted ? ['note'] : [])]);
+    // The booker's own contact row (a course in outreach): its phone and name, where it has none.
+    const phoned = who.phone && email ? (await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), phone: '' }, data: { phone: who.phone } })).count : 0;
+    const named = who.name.name && email ? (await prisma.courseContact.updateMany({ where: { inquiryId, email: ciEquals(email), name: '' }, data: { name: who.name.name } })).count : 0;
+    const line = filledLine([...Object.keys(patch), ...(roled ? ['contactRole'] : []), ...(phoned ? ['contactPhone'] : []), ...(named ? ['contactRowName'] : []), ...(noted ? ['note'] : [])]);
     if (line) await timeline(inquiryId, status, line);
   } catch (err) {
-    console.error('Cal.com booking answers not saved:', err);
+    console.error('Cal.com booking answers not saved:', errTag(err));
   }
 }
 
+/** The number for the call: the booking's (lib/calcom-answers readCalcomPhone), else the one already on record. */
 function phoneOf(p: Payload, fallback: string): string {
-  const r = p.responses?.attendeePhoneNumber;
-  const fromResponses = typeof r === 'string' ? r : r?.value;
-  const raw = p.attendees?.[0]?.phoneNumber || fromResponses || fallback;
-  return String(raw).replace(/[^0-9+()\-. x]/g, '').trim().slice(0, 40);
+  return readCalcomPhone(p) || String(fallback).replace(/[^0-9+()\-. x]/g, '').trim().slice(0, 40);
 }
 
 export async function POST(req: NextRequest) {
@@ -230,8 +250,8 @@ export async function POST(req: NextRequest) {
     const who = p.attendees?.[0] ?? {};
     const email = (who.email || '').trim().slice(0, 200);
     if (!email) return NextResponse.json({ ignored: 'no attendee email' });
-    const name = (who.name || '').trim().slice(0, 120);
-    const [firstName = '', ...rest] = name.split(/\s+/).filter(Boolean);
+    // First and last as the booker typed them when Cal.com's Name field is split; else the one name, split.
+    const { firstName, lastName, name } = readCalcomName(p);
     const fromHome = p.metadata?.source === 'homepage';
     const phone = phoneOf(p, '');
     // The booking is never lost to its answers: if the inquiry cannot be made with them (something in them the
@@ -239,7 +259,7 @@ export async function POST(req: NextRequest) {
     const openDemo = (a: CalcomBrief) => prisma.$transaction(async tx => {
       const inquiry = await tx.courseInquiry.create({
         data: {
-          firstName, lastName: rest.join(' '), contactName: name || email, contactTitle: a.role ?? '', email, phone,
+          firstName, lastName, contactName: name || email, contactTitle: a.role ?? '', email, phone,
           courseName: a.courseName ?? '', address: '', city: a.city ?? '', state: a.state ?? '', zipCode: '', courseType: '', lookingFor: [],
           website: a.website ?? '',
           source: 'Demo booking',
@@ -261,7 +281,7 @@ export async function POST(req: NextRequest) {
     });
     const made = await openDemo(brief).catch(async err => {
       if (!Object.keys(brief).length) throw err;
-      console.error('Cal.com demo booking: inquiry not made with its answers, making it without them:', err);
+      console.error('Cal.com demo booking: inquiry not made with its answers, making it without them:', errTag(err));
       return openDemo({});
     });
     return NextResponse.json({ ok: true, created: made.call, inquiry: made.inquiry });
@@ -271,7 +291,7 @@ export async function POST(req: NextRequest) {
   const phone = phoneOf(p, previous?.phone || inq?.phone || '');
   // Only an inquiry that can still take a call: a reschedule on the plain link reaches the inquiry through the
   // call it moves (inq is null then), so a course closed since booking must not have its brief written to.
-  if ((CALL_STATUSES as readonly string[]).includes(status)) await applyAnswers(inquiryId, status, brief, p.attendees?.[0]?.email || '');
+  if ((CALL_STATUSES as readonly string[]).includes(status)) await applyAnswers(inquiryId, status, brief, p.attendees?.[0]?.email || '', { name: readCalcomName(p), phone: readCalcomPhone(p) });
 
   if (previous) {
     await prisma.call.update({
