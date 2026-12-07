@@ -1,7 +1,7 @@
 'use client';
 import { useRouter, usePathname } from 'next/navigation';
 import Image from 'next/image';
-import { useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Calendar, BarChart2, Clock, Users, Settings, LogOut, XCircle,
   Flag, DollarSign, MessageSquare, ShoppingBag, Home, UserCheck, AlertTriangle, ExternalLink,
@@ -241,6 +241,18 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   const grouped = new Set([...railGroups.flatMap(g => g.keys), ...PINNED]);
   railGroups[1].keys.push(...navItems.map(n => n.key).filter(k => !grouped.has(k)));
 
+  // Cam 2026-12-07: the full course name shows in the ribbon. The name stays fixed at the left edge (above the rail);
+  // its measured width is handed to the band as --op-name-w so the search box starts after it (globals.css .op-band).
+  const bandId = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = bandId.current; const band = el?.parentElement;
+    if (!el || !band || typeof ResizeObserver === 'undefined') return;
+    const set = () => band.style.setProperty('--op-name-w', el.offsetWidth + 'px');
+    set();
+    const ro = new ResizeObserver(set); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
     <>
     <AnnouncementBanner />
@@ -253,7 +265,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         it stays put while the page scrolls. On a phone the search stays in the More menu. */}
     <div className="op-band hidden md:flex shrink-0 items-center px-6 print:hidden">
       {/* UI-KIT-4 (Cam 2026-11-26, the v4 ribbon): the course's logo and name sit on the left of the 48px ribbon. */}
-      <div className="op-band-id" title={meta}>
+      <div className="op-band-id" title={meta} ref={bandId}>
         {identity.logoUrl ? (
           <Image src={identity.logoUrl} unoptimized alt="" width={24} height={24} className="w-6 h-6 rounded-md object-contain shrink-0" />
         ) : (
@@ -261,6 +273,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         )}
         <span>{name || 'Your course'}</span>
       </div>
+      <span className="op-band-device" />
       <div className="w-[min(420px,100%)]"><OperatorSearch /></div>
     </div>
 
