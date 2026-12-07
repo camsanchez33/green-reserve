@@ -8,7 +8,8 @@ import { saveBookingLook } from '@/lib/booking-look-save';
 // Booking page look (Cam 2026-11-18, Settings → Your course → Booking Page): Light or Dark
 // plus one of four preset accents (never red). Gated by settings.edit like the rest of
 // Settings; each changed field is written to CourseSettingChange in the same transaction.
-// Not in the generic PATCH /api/operator/settings allowlist, so this is the only writer.
+// Not in the generic PATCH /api/operator/settings allowlist, so this is the only writer. ONE-COLOUR (Cam 2026-12-07):
+// the accent is the course's one colour, so the save also writes Course.brandColor (lib/booking-look-save).
 
 export const dynamic = 'force-dynamic';
 
@@ -29,5 +30,5 @@ export async function PATCH(req: NextRequest) {
     : { type: 'operator' as const, id: session.operatorId ?? '', name: me?.name ?? '' };
   const saved = await saveBookingLook(session.courseId, input.data, actor);
   if (!saved) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ bookingLook: saved.look, bookingAccent: saved.accent });
+  return NextResponse.json({ bookingLook: saved.look, bookingAccent: saved.accent, brandColor: saved.brandColor });
 }

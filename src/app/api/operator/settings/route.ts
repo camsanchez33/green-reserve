@@ -109,7 +109,8 @@ export async function PATCH(req: NextRequest) {
     'hasRestaurant','hasBar','hasSnackBar',
     'hasTournaments','tournamentFrequency','hasCaddies','caddieType','caddieNote',
     'amenities',
-    'brandColor','establishedYear','giftCardUrl',
+    // brandColor is not here: the booking look's accent is the one colour (ONE-COLOUR), written by booking-look-save.
+    'establishedYear','giftCardUrl',
     // PERS-1: the golfer-facing note on the confirmation page and email.
     'confirmationNote',
     // Settings data (Cam 2026-11-17): the course's own parts of the confirmation email

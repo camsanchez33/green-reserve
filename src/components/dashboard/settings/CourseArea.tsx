@@ -31,7 +31,7 @@ export const facilityPreview = (f: Course) => amenityGroups(f as FacilityFields,
 /** The fields the Amenities form saves (lib/facilities amenityPatch). */
 export const FACILITY_FIELDS = Object.keys(amenityPatch(amenitiesFrom({})));
 
-type Pop = '' | 'name' | 'address' | 'tz' | 'phone' | 'look' | 'logo' | 'colour' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
+type Pop = '' | 'name' | 'address' | 'tz' | 'phone' | 'logo' | 'bookLook' | 'hero' | 'photos' | 'desc' | 'type' | 'year' | 'web' | 'gift' | 'dress' | 'layout' | 'amen';
 
 /** The full address: street, city, state and ZIP, saved together (the settings route checks and records them). */
 function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
@@ -74,23 +74,11 @@ function AddressPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   );
 }
 
-/** Logo and colour. Settings shows both in one popup; the setup page opens each part from its own row. */
-function LookPopup({ ctx, part, onClose }: { ctx: Ctx; part?: 'logo' | 'colour'; onClose: () => void }) {
-  const f = ctx.form;
-  const [color, setColor] = useState(s(f.brandColor) || DEFAULT_COLOUR);
-  const logo = <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(f.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint={`${PAGE_HELP.logo} Max 8MB. Saves on upload.`} /></div>;
-  if (part === 'logo') return <EditPopup title="Logo" onClose={onClose}>{logo}</EditPopup>;
+/** Logo. The colour is the booking look's accent (ONE-COLOUR, Cam 2026-12-07); there is no free colour picker. */
+function LookPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   return (
-    <EditPopup title={part === 'colour' ? 'Colour' : 'Logo and colour'} size="lg" onClose={onClose} onSave={() => ctx.save({ brandColor: color })}
-      hint="Receipts, emails, your dashboard; your booking page until its look is set.">
-      {!part && logo}
-      <Field label="Your colour">
-        <span className="flex items-center gap-2">
-          <input type="color" value={color} onChange={e => setColor(e.target.value)} aria-label="Pick a colour" className="w-10 h-10 rounded-full border border-line cursor-pointer p-0.5 bg-paper" />
-          <input value={color} onChange={e => setColor(e.target.value)} maxLength={7} aria-label="Colour code" className={FIELD + ' !w-32 font-mono'} />
-        </span>
-      </Field>
-      <BookingPagePreview form={f} brandColor={color} fallback={DEFAULT_COLOUR} detailsOnly={part === 'colour'} />
+    <EditPopup title="Logo" onClose={onClose}>
+      <div data-setup="logo"><ImageUpload label="Your logo" kind="logo" value={s(ctx.form.logoUrl)} onUploaded={url => ctx.merge({ logoUrl: url })} hint={`${PAGE_HELP.logo} Max 8MB. Saves on upload.`} /></div>
     </EditPopup>
   );
 }
@@ -273,12 +261,9 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
 
       {show('page') && setup === 'look' && <BookingPageSetup ctx={ctx} photos={photos} open={lookOpen} defaultColour={DEFAULT_COLOUR} />}
       {show('page') && setup !== 'look' && <Group id="page" title="Booking Page">
-        <Row id="page-look" setup="logo" label="Logo and colour" note="Receipts, emails, your dashboard; your booking page until its look is set."
-          value={<span className="inline-flex items-center gap-2">
-            {f.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s(f.logoUrl)} alt="" className="w-6 h-6 rounded-[7px] object-cover" /> : <Muted>No logo</Muted>}
-            <i aria-hidden="true" className="w-4 h-4 rounded-full border border-line" style={{ background: s(f.brandColor) || DEFAULT_COLOUR }} />
-            <span className="font-mono text-[12.5px]">{s(f.brandColor) || DEFAULT_COLOUR}</span></span>}
-          onOpen={edit('look')} />
+        <Row id="page-logo" setup="logo" label="Logo" note={PAGE_HELP.logo}
+          value={f.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s(f.logoUrl)} alt="" className="w-6 h-6 rounded-[7px] object-cover" /> : <Muted>No logo</Muted>}
+          onOpen={edit('logo')} />
         <BookingLookRow form={f} onOpen={edit('bookLook')} />
         <Row id="page-hero" setup="hero" label="Banner photo" note={PAGE_HELP.hero} value={f.heroImageUrl ? 'Added' : notSet} onOpen={edit('hero')} />
         <Row id="page-photos" setup="gallery" label="Photos" note={PAGE_HELP.photos} value={photos ? plural(photos.length, 'photo') : '…'} onOpen={edit('photos')} />
@@ -302,8 +287,7 @@ export function CourseArea({ ctx, setup }: { ctx: Ctx; setup?: CourseSetupPage }
       {pop === 'address' && <AddressPopup ctx={ctx} onClose={close} />}
       {pop === 'tz' && <SelectPopup ctx={ctx} field="timezone" title="Time zone" hint="Your tee sheet's today, and the check-in and cancellation clocks, all run on this." options={US_TIMEZONES.map(z => [z.id, `${z.label} — ${z.id}`])} onClose={close} />}
       {pop === 'phone' && <TextEdit ctx={ctx} field="phone" title="Phone" type="tel" onClose={close} />}
-      {pop === 'look' && <LookPopup ctx={ctx} onClose={close} />}
-      {(pop === 'logo' || pop === 'colour') && <LookPopup ctx={ctx} part={pop} onClose={close} />}
+      {pop === 'logo' && <LookPopup ctx={ctx} onClose={close} />}
       {pop === 'bookLook' && <BookingLookPopup ctx={ctx} onClose={close} />}
       {pop === 'hero' && (
         <EditPopup title="Banner photo" onClose={close}>

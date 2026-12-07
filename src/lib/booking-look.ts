@@ -1,8 +1,10 @@
 // Booking page look (Cam 2026-11-18, lanes/build.md "Booking page look"): a course picks
 // Light or Dark for its golfer booking pages, plus one accent from four presets. No red:
 // red means a problem. The accent is stored by NAME because each preset has its own light
-// and dark values on the golfer pages (lanes/golfer/booking-page-mockup.html). brandColor
-// stays the course's hex for receipts, emails and the dashboard.
+// and dark values on the golfer pages (lanes/golfer/booking-page-mockup.html).
+// ONE-COLOUR (Cam 2026-12-07): the preset is the course's ONE colour. Saving it also writes
+// Course.brandColor to accentHex(), so receipts, emails, the details page and the dashboard rail
+// (which read brandColor) wear the same colour. No free hex any more.
 //
 // Also here: the pure parts of the booking page's extra payload fields (has_live_promo,
 // closed_dates), so normalizeDbCourse stays a plain mapping and the rules are testable.
@@ -28,6 +30,22 @@ export const BOOKING_ACCENT_COLOURS: Record<BookingAccent, Record<BookingLook, {
   blue: { light: { acc: '#1D4ED8', hover: '#1A3FA8', soft: '#E7EDFC', onAcc: '#FFFFFF' }, dark: { acc: '#A8BFF7', hover: '#C5D4FA', soft: '#222A40', onAcc: '#0E1529' } },
   yellow: { light: { acc: '#8A6200', hover: '#6E4E00', soft: '#F7EDCF', onAcc: '#FFFFFF' }, dark: { acc: '#E8B931', hover: '#F2CF66', soft: '#352C14', onAcc: '#1A1400' } },
 };
+
+/**
+ * The ONE hex a preset is on receipts, emails, the course details page and the dashboard rail:
+ * the preset's Light accent. It is also the text-safe shade: every Light accent carries white
+ * text at AA (yellow is the deep gold #8A6200, not the bright Dark yellow), so it reads as a
+ * button or link colour on a white email. scripts/booking-look-test.ts pins the contrast.
+ */
+export function accentHex(a: BookingAccent): string { return BOOKING_ACCENT_COLOURS[a].light.acc; }
+
+/**
+ * The course's colour as one hex: its preset's hex once an accent is chosen, else the stored
+ * brandColor (a course with no accent yet keeps what it has; no backfill).
+ */
+export function courseColour(c: { bookingAccent?: unknown; brandColor?: string | null }): string | null {
+  return isAccent(c.bookingAccent) ? accentHex(c.bookingAccent) : (c.brandColor ?? null);
+}
 
 const isLook = (v: unknown): v is BookingLook => typeof v === 'string' && (BOOKING_LOOKS as readonly string[]).includes(v);
 const isAccent = (v: unknown): v is BookingAccent => typeof v === 'string' && (BOOKING_ACCENTS as readonly string[]).includes(v);

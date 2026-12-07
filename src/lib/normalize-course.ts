@@ -4,7 +4,7 @@ import { centsToDollarsOr0 } from './money';
 import { walkingSummary } from './walking';
 import { golferConditionLines } from './course-conditions';
 import { onlineRangeOn } from './range-buckets';
-import { bookingLookOf } from './booking-look';
+import { bookingLookOf, courseColour } from './booking-look';
 
 /** Booking page fields that need their own queries (lib/public-course bookingPageExtras). */
 export type BookingPageExtras = { hasLivePromo: boolean; closedDates: { date: string; reason: string }[]; loginGroups: ('members' | 'residents')[] };
@@ -94,7 +94,7 @@ export function normalizeDbCourse(c: any, startingGreenFee = 0, extras?: Booking
     late_cancellation_fee:   c.lateCancellationFeeCents != null ? centsToDollarsOr0(c.lateCancellationFeeCents) : 10,
     // SP-B: the full cancellation & card policy, in cents — describePolicy() turns it into the golfer's words.
     cancel_policy:           policyFrom({ cancellationHours: c.cancellationHours, lateCancellationFeeCents: c.lateCancellationFeeCents ?? 1000, lateFeeBasis: c.lateFeeBasis, lateFeeTiming: c.lateFeeTiming, noShowFeeCents: c.noShowFeeCents, noShowFeeBasis: c.noShowFeeBasis, autoNoShowMinutes: c.autoNoShowMinutes, checkInWindowHours: c.checkInWindowHours }),
-    brand_color:             c.brandColor ?? '#173B2A',
+    brand_color:             courseColour(c) ?? '#173B2A',
     // Booking page look (Cam 2026-11-18): Light or Dark plus one preset accent, by name; accent null
     // until the course picks one; until then the golfer pages use brand_color (BOOKING-LOOK-1).
     booking_look:            bookingLookOf(c),

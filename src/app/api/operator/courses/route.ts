@@ -74,7 +74,7 @@ export async function PATCH(req: NextRequest) {
   // public site while confirmed bookings stand with cards on file, which is
   // exactly what lib/course-closure.ts exists to prevent. The admin archive
   // path goes through that; an operator PATCH never did.
-  const checked = validateSettingsPatch(body, ['type', 'phone', 'description', 'holes', 'par', 'yardage', 'slope', 'brandColor', 'establishedYear']);
+  const checked = validateSettingsPatch(body, ['type', 'phone', 'description', 'holes', 'par', 'yardage', 'slope', 'establishedYear']);
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   Object.assign(body, checked.data);
 
@@ -91,7 +91,6 @@ export async function PATCH(req: NextRequest) {
       par: body.par ? Number(body.par) : course.par,
       yardage: body.yardage ? Number(body.yardage) : course.yardage,
       slope: body.slope ? Number(body.slope) : course.slope,
-      brandColor: body.brandColor ?? course.brandColor,
       establishedYear: body.establishedYear !== undefined ? (body.establishedYear ? Number(body.establishedYear) : null) : course.establishedYear,
     },
   });
