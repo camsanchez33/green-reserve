@@ -83,7 +83,7 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
   ok('tools: no tool takes a course', [...READ_TOOLS, ...PROPOSE_TOOLS].every(t => !props(t).some(p => /course/i.test(p))), [...READ_TOOLS, ...PROPOSE_TOOLS].map(props));
   const prismaCalls = [...tools.matchAll(/prisma\.(\w+)\.(\w+)\(\{([\s\S]*?)\}\)/g)];
   ok('tools: every direct query filters on ctx.courseId', prismaCalls.length >= 3 && prismaCalls.every(m => /courseId: ctx\.courseId|^ where: \{ id: ctx\.courseId \}/.test(m[3])), prismaCalls.map(m => `${m[1]}.${m[2]}`));
-  ok('tools: who counted the drawer is looked up only among this course\'s own staff and owner', /courseStaff\.findMany\(\{ where: \{ courseId: ctx\.courseId, email:/.test(tools) && /course\.findUnique\(\{ where: \{ id: ctx\.courseId \}, select: \{ operator:/.test(tools));
+  ok('tools: who counted the drawer is looked up only among this course\'s own staff and owner', tools.includes('await actorNames(ctx.courseId, closes.map(c => c.closedBy.trim()))') && /courseStaff\.findMany\(\{ where: \{ courseId \}/.test(src('src/lib/actor.ts')) && /course\.findUnique\(\{ where: \{ id: courseId \}, select: \{ operator:/.test(src('src/lib/actor.ts')));
   const proposals = src('src/lib/birdie/proposals.ts');
   const modelText = proposals.split('\n').filter(l => /return err\(|\{ error: `/.test(l));
   ok('drafts: every golfer name in a refusal the model reads is flattened (nm)', modelText.every(l => !/\$\{(g|h)\.golferName\}|groups\.map\(g => g\.golferName\)|hits\.map\(g => g\.golferName\)/.test(l)), modelText.filter(l => /golferName\}/.test(l)));
@@ -122,7 +122,7 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
     ok(`${f}: no money-moving call or write`, !hit, hit?.[0]);
   }
   ok('payouts reader: only lists payouts and reads the balance', /stripe\.payouts\.list\(/.test(src('src/lib/payouts-read.ts')) && /stripe\.balance\.retrieve\(/.test(src('src/lib/payouts-read.ts')));
-  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-close-group', '../register-open', '../ledger-view', '../payouts-read', '../assistant/brief', '../no-show-def', '../staff-permissions'].includes(m)));
+  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-close-group', '../register-open', '../actor', '../ledger-view', '../payouts-read', '../assistant/brief', '../no-show-def', '../staff-permissions'].includes(m)));
   // NS-DEF: the no-show helper is pure predicates — no database, no money.
   ok('no-show-def: imports nothing', !/^import /m.test(src('src/lib/no-show-def.ts')));
   ok('proposals: no money-moving tool by name', !PROPOSE_TOOLS.some(t => /refund|charge|pay(?!_link)|cash|register|payout|drawer|cancel_booking|check_?in/i.test(t.name)), PROPOSE_TOOLS.map(t => t.name));

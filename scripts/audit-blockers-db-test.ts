@@ -76,7 +76,7 @@ async function cleanup() {
   ok('3. a billed round can\'t be credited against (its fee was taken with that statement)', (await creditAccount(c.id, m.id, 100, 'late', 'staff', kept)).ok === false);
   const ui = read('src/components/dashboard/MemberAccount.tsx');
   const route = read('src/app/api/operator/member-accounts/route.ts');
-  ok('3. "Credit back" on a round line sends its id', ui.includes(">Credit back</button>") && ui.includes('...(credit.chargeId ? { chargeId: credit.chargeId } : {})') && route.includes('b.reason, session.email, b.chargeId)'));
+  ok('3. "Credit back" on a round line sends its id', ui.includes(">Credit back</button>") && ui.includes('...(credit.chargeId ? { chargeId: credit.chargeId } : {})') && route.includes('b.reason, session.actorLabel, b.chargeId)'));
 
   // 4. Emails
   const email = read('src/lib/email.ts');

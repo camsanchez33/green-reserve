@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
+import { eventActor } from '@/lib/actor';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { todayIn } from '@/lib/course-time';
 import { formatTeeTime, formatTeeDate } from '@/lib/format';
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
   const name = course?.name ?? 'The course';
   const span = window ? `from ${formatTeeTime(window.from)}${window.to === '24:00' ? '' : ` to ${formatTeeTime(window.to)}`}` : 'for the day';
   const why = `${name} has called off play on ${formatTeeDate(date)} ${span} because of the weather${reason ? ` (${reason})` : ''}, so your round has been cancelled. Nothing is owed — any hold already taken is refunded. Sorry for the day.`;
-  const result = await applyWeatherCancel(session.courseId, plan, { type: 'staff', id: session.staffId ?? session.operatorId }, why, reason);
-  console.log(JSON.stringify({ ev: 'weather_cancel.applied', courseId: session.courseId, date, from: plan.from, to: plan.to, cancelled: result.cancelled.length, failed: result.failed.length, blocked: result.blocked, by: session.email }));
+  const result = await applyWeatherCancel(session.courseId, plan, eventActor(session), why, reason);
+  console.log(JSON.stringify({ ev: 'weather_cancel.applied', courseId: session.courseId, date, from: plan.from, to: plan.to, cancelled: result.cancelled.length, failed: result.failed.length, blocked: result.blocked, by: session.actorLabel }));
   return NextResponse.json(result);
 }
