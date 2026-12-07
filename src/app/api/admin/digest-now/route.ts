@@ -1,13 +1,14 @@
 // ADMIN-DAILY-DIGEST (Cam 2026-12-07): "Email me today's digest" on Overview, for checking the daily admin digest
 // without waiting for the morning. Owner only (requireOwner: the owner, signed in with the second factor), at most
 // 3 an hour, audited. It builds today's digest and emails it to the admin inbox, the only place it ever goes. It does
-// not touch the once-a-day record (lib/admin-digest runDailyDigest), so the scheduled one still goes as usual.
+// not touch the once-a-day record (lib/admin-digest runDailyDigest) and is recorded under its own kind, so the
+// scheduled one still goes as usual.
 import { NextResponse } from 'next/server';
 import { resolveAdminSession, requireOwner, ownerGateError } from '@/lib/admin-session';
 import { auditAdmin } from '@/lib/admin-audit';
 import { rateLimit } from '@/lib/rate-limit';
 import { buildDailyDigest } from '@/lib/admin-digest';
-import { sendAdminDailyDigest } from '@/lib/email';
+import { sendAdminDailyDigest, DAILY_DIGEST_NOW_KIND } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -23,7 +24,7 @@ export async function POST() {
   }
   try {
     const digest = await buildDailyDigest(new Date());
-    await sendAdminDailyDigest(digest);
+    await sendAdminDailyDigest(digest, DAILY_DIGEST_NOW_KIND);
     await auditAdmin(session, { action: 'digest_send_now', targetType: 'system', targetId: digest.date, detail: 'Emailed the daily admin digest to the admin inbox' });
     return NextResponse.json({ ok: true });
   } catch (err) {

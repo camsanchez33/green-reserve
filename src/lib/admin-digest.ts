@@ -1,22 +1,33 @@
 // ADMIN-DAILY-DIGEST (Cam 2026-12-07, through his ops agent: "A daily admin digest email to Cam (calls today, replies
 // waiting, setups stuck, ready to go live, fees missed), so the ops agent's morning brief can include admin data
 // without a database login."). One email a day to the admin inbox (lib/contact ADMIN_EMAIL), from
-// api/cron/admin-digest. It is NOT the 7 AM morning digest (lib/admin-checks runMorningDigest: problems, Needs you,
-// the month's money); this one is the day's work list, and it goes first.
+// api/cron/admin-digest.
+//
+// DIGEST-FOLD (Cam 2026-12-07: one morning email, not two): it is also what the 7 AM morning digest was. That one's
+// summary, problems, Needs you, month's money and pipeline counts are read here from the same place as before
+// (lib/admin-checks digestInputs) and the old send is retired. Nothing is said twice: a problem about a course listed
+// under Replies, Setups stuck or Ready is left to that section, and "Also needs you" is only what Needs you holds
+// beyond the problems and the replies.
 //
 // Every section reads the derivation its admin page already uses, so the email never disagrees with the page:
+//   Problems               the hourly check's open AdminAlerts (lib/admin-checks), as the Problems page
 //   Calls today            Pipeline's calls strip (lib/outreach-server listCalls), plus check-in calls with live courses
 //   Replies waiting on us  lib/inquiry-status queueSignal (yourMove), fed as Overview's Needs attention feeds it
 //   Setups stuck           lib/setup-index rows not live and not ready, with no step finished for SETUP_STUCK_DAYS
 //   Ready to go live       lib/setup-index readyAt (readyAt AND canGoLive AND not live: course-golive's rule)
+//   Also needs you         lib/admin-action-queue rows that are not money problems or inquiries
 //   Fees missed yesterday  lib/access-fee counterFeesUncollected over yesterday's Eastern day
+//   This month so far      lib/admin-today todayMoney
+//   Pipeline               lib/admin-today todayOnboarding's count per stage
 //
-// TEST-2: a test course is in none of it, nor an inquiry whose course is a test course, nor an inquiry made before
-// outreach started (lib/data-reset OUTREACH_START: those are test data and go with the launch wipe).
+// TEST-2: a test course is in none of it, nor (in the sections built here) an inquiry whose course is a test course or
+// one made before outreach started (lib/data-reset OUTREACH_START: those are test data and go with the launch wipe).
 //
-// Once a day: the day's row (AdminAlert, key `daily-digest:<Eastern day>`) is claimed before sending, so a cron retry
-// or two overlapping runs can't both send. A failed send releases the claim; a claim left by a run that died is taken
-// over after 20 minutes. The same guard as the morning digest.
+// Once a day: the day's row (AdminAlert, key `daily-digest:<Eastern day>`) is claimed before sending, so the later
+// scheduled runs, a retry or two overlapping runs can't send a second one. A failed send releases the claim, and the
+// next scheduled run (vercel.json runs the job several times each morning) sends it. A claim left by a run that died
+// before sending is taken over after 20 minutes; one whose email went is never taken over: the mark is retried, and a
+// stale claim is first checked against the send record (SentMessage, written by getResend).
 import { prisma } from './prisma';
 import { REAL_COURSE } from './real-courses';
 import { dayKey, startOfPlatformDay, startOfPlatformDaysAgo } from './admin-day';
@@ -28,7 +39,8 @@ import { setupIndex } from './setup-index';
 import { counterFeesUncollected } from './access-fee';
 import { REMINDER_DAYS } from './reminder-cadence';
 import { OUTREACH_START } from './data-reset';
-import { sendAdminDailyDigest } from './email';
+import { digestInputs, factsFrom, digestSummary, type Summarizer } from './admin-checks';
+import { sendAdminDailyDigest, DAILY_DIGEST_KIND } from './email';
 import type { DailyDigest } from './email-staff';
 
 /** A setup is stuck once its owner has finished no step for this many days: the day of the last of the first
@@ -36,6 +48,7 @@ import type { DailyDigest } from './email-staff';
 export const SETUP_STUCK_DAYS = REMINDER_DAYS[REMINDER_DAYS.length - 1];
 const CLAIM_KIND = 'daily_digest';
 const CLAIM_STALE_MS = 20 * 60_000;
+const MARK_TRIES = 3;
 const DAY_MS = 86_400_000;
 export const dailyDigestKey = (now: Date) => `daily-digest:${dayKey(now)}`;
 
@@ -44,25 +57,28 @@ export function isTestInquiry(inq: { createdAt: Date; builtCourseId: string | nu
   return inq.createdAt.getTime() < OUTREACH_START.getTime() || (!!inq.builtCourseId && testCourseIds.has(inq.builtCourseId));
 }
 
-/** Pure: when the owner last finished something in setup: the latest page stamp, agreement or ask to go live. */
+/** Pure: when a setup last moved: the latest page stamp, move on the Stripe step (CourseSetup.stripeStepAt),
+ *  agreement or ask to go live. A reminder we sent is not the owner's progress. */
 export function lastSetupProgress(setup: Record<string, unknown> & { startedAt: Date }, agreementsAt: Date[]): Date {
   let last = setup.startedAt.getTime();
-  for (const [k, v] of Object.entries(setup)) if ((k.endsWith('DoneAt') || k === 'readyAt') && v instanceof Date) last = Math.max(last, v.getTime());
+  for (const [k, v] of Object.entries(setup)) if ((k.endsWith('DoneAt') || k === 'readyAt' || k === 'stripeStepAt') && v instanceof Date) last = Math.max(last, v.getTime());
   for (const a of agreementsAt) last = Math.max(last, a.getTime());
   return new Date(last);
 }
 
-/** Everything the digest says, for the Eastern day containing `now`. Reads only. */
-export async function buildDailyDigest(now = new Date()): Promise<DailyDigest> {
+/** Everything the digest says, for the Eastern day containing `now`. Reads only. `summarize`: the summary's writer
+ *  (left out: the model when it is set up; null: no summary). */
+export async function buildDailyDigest(now = new Date(), opts: { summarize?: Summarizer | null } = {}): Promise<DailyDigest> {
   const dayStart = startOfPlatformDay(now);
   const dayEnd = startOfPlatformDay(new Date(dayStart.getTime() + 36 * 3600_000));
   const yesterday = { gte: startOfPlatformDaysAgo(now, 1), lt: dayStart };
 
-  const [testCourses, callList, checkIns, pipeline, setups, fees] = await Promise.all([
+  const [testCourses, callList, checkIns, pipeline, setups, fees, older] = await Promise.all([
     prisma.course.findMany({ where: { isTest: true }, select: { id: true } }),
     listCalls({ canSeeContactDetails: false }, now),
+    // Check-in calls are with LIVE courses only (active), never a test or archived one.
     prisma.call.findMany({
-      where: { kind: 'checkin', outcome: 'scheduled', scheduledAt: { gte: dayStart, lt: dayEnd }, course: { archivedAt: null, ...REAL_COURSE } },
+      where: { kind: 'checkin', outcome: 'scheduled', scheduledAt: { gte: dayStart, lt: dayEnd }, course: { active: true, archivedAt: null, ...REAL_COURSE } },
       select: { id: true, scheduledAt: true, course: { select: { id: true, name: true, operator: { select: { name: true } } } } },
     }),
     // The same read as Overview's Needs attention (lib/admin-action-queue), so both say the same about an inquiry.
@@ -77,6 +93,8 @@ export async function buildDailyDigest(now = new Date()): Promise<DailyDigest> {
     }),
     setupIndex({ seesNames: true, now }),
     counterFeesUncollected(yesterday),
+    // DIGEST-FOLD: what the morning digest read (open problems, Needs you, the month's money, the pipeline).
+    digestInputs(now),
   ]);
   const testIds = new Set(testCourses.map(c => c.id));
 
@@ -139,47 +157,97 @@ export async function buildDailyDigest(now = new Date()): Promise<DailyDigest> {
     .map(c => ({ course: c.name, ...fees.byCourse.get(c.id)!, href: `/admin/courses/${c.id}` }))
     .sort((a, b) => b.cents - a.cents);
 
+  // ---- DIGEST-FOLD: the morning digest's sections, each thing once ----
+  // A problem about a course or inquiry already listed above is left to that line.
+  const listed = new Set([...replies, ...stuck, ...ready].map(r => r.href));
+  const problems = older.open.filter(a => !listed.has(a.href)).map(a => ({ title: a.title, detail: a.detail, since: dayKey(a.firstSeenAt), href: a.href || '/admin/problems' }));
+  // Needs you's red rows are the money problems (Problems has them); its inquiry rows are Replies waiting on us; and a
+  // check-in that is booked for today is already under Calls today.
+  const called = new Set(calls.map(c => c.href));
+  const needs = older.needs.rows.filter(r => r.severity === 'warn' && !r.id.startsWith('iq-') && !listed.has(r.href) && !called.has(r.href))
+    .map(r => ({ who: r.who, why: r.why, days: r.ageDays, href: r.href }));
+  const summaryFacts = factsFrom(now, older);
+  const summary = await digestSummary(summaryFacts, ...(opts.summarize === undefined ? [] : [opts.summarize]));
+
   return {
-    date: dayKey(now), calls, replies, stuck, stuckDays: SETUP_STUCK_DAYS, ready,
+    date: dayKey(now), summary, problems, calls, replies, stuck, stuckDays: SETUP_STUCK_DAYS, ready, needs,
     fees: { day: dayKey(yesterday.gte), rounds: fees.rounds, cents: fees.cents, byCourse },
+    money: summaryFacts.money,
+    pipeline: older.onboarding.stages.map(s => ({ stage: s.label, count: s.count })),
   };
 }
 
 export type DailyDigestOutcome = 'sent' | 'already' | 'failed';
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-/** Build and send today's digest, once per Eastern day. `send` is swapped in tests. Never throws. */
-export async function runDailyDigest(now = new Date(), send: (d: DailyDigest) => Promise<void> = sendAdminDailyDigest): Promise<{ outcome: DailyDigestOutcome; digest?: DailyDigest; error?: string }> {
+/** Mark the day's claim sent. Tried a few times: an unmarked claim whose email went must not look dead. */
+async function markSent(key: string, at: Date): Promise<boolean> {
+  for (let i = 0; i < MARK_TRIES; i++) {
+    try {
+      const r = await prisma.adminAlert.updateMany({ where: { key, kind: CLAIM_KIND }, data: { alertedAt: at } });
+      if (r.count === 1) return true;
+      // The row is gone (deleted under us): put it back, already marked.
+      await prisma.adminAlert.create({ data: { key, kind: CLAIM_KIND, title: `Daily admin digest ${key.slice(key.indexOf(':') + 1)}`, firstSeenAt: at, lastSeenAt: at, alertedAt: at } });
+      return true;
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') continue; // someone re-made the row between the two: mark it on the next try
+      console.error(JSON.stringify({ ev: 'admin.daily_digest.mark_retry', attempt: i + 1, error: err instanceof Error ? err.message : String(err) }));
+      await wait(200 * (i + 1));
+    }
+  }
+  return false;
+}
+
+/** Whether the scheduled digest was recorded as sent since `since` (getResend's send record). */
+async function sendRecorded(since: Date): Promise<boolean> {
+  return !!(await prisma.sentMessage.findFirst({ where: { kind: DAILY_DIGEST_KIND, channel: 'email', status: 'sent', createdAt: { gte: since } }, select: { id: true } }));
+}
+
+/**
+ * Claim the day. 'mine' = this run sends; 'already' = sent, or another run is sending.
+ * A claim that was never marked sent and is 20+ minutes old is a run that died: it is taken over, unless the send
+ * record shows its email went (then it is marked sent here instead, and nothing is sent again).
+ */
+async function claimDay(key: string, now: Date): Promise<'mine' | 'already'> {
+  const row = await prisma.adminAlert.findUnique({ where: { key }, select: { kind: true, alertedAt: true, firstSeenAt: true, lastSeenAt: true } });
+  if (!row) {
+    try {
+      await prisma.adminAlert.create({ data: { key, kind: CLAIM_KIND, title: `Daily admin digest ${dayKey(now)}`, firstSeenAt: now, lastSeenAt: now } });
+      return 'mine';
+    } catch (err) {
+      // The unique key: another run claimed it this instant. Anything else is a real failure.
+      if ((err as { code?: string }).code === 'P2002') return 'already';
+      throw err;
+    }
+  }
+  if (row.alertedAt || row.kind !== CLAIM_KIND) return 'already';
+  if (row.lastSeenAt.getTime() >= now.getTime() - CLAIM_STALE_MS) return 'already';
+  if (await sendRecorded(row.firstSeenAt)) {
+    await markSent(key, now);
+    return 'already';
+  }
+  const takenOver = await prisma.adminAlert.updateMany({ where: { key, kind: CLAIM_KIND, alertedAt: null, lastSeenAt: row.lastSeenAt }, data: { lastSeenAt: now } });
+  return takenOver.count === 1 ? 'mine' : 'already';
+}
+
+/** Build and send today's digest, once per Eastern day. `send` and `summarize` are swapped in tests. Never throws. */
+export async function runDailyDigest(now = new Date(), send: (d: DailyDigest) => Promise<void> = sendAdminDailyDigest, opts: { summarize?: Summarizer | null } = {}): Promise<{ outcome: DailyDigestOutcome; digest?: DailyDigest; error?: string }> {
   const key = dailyDigestKey(now);
   let claimed = false;
-  let sent = false;
+  let digest: DailyDigest;
   try {
-    // A claim left by a run that was killed mid-send (never marked sent, 20+ minutes old) is taken over.
-    const takenOver = await prisma.adminAlert.updateMany({ where: { key, kind: CLAIM_KIND, alertedAt: null, lastSeenAt: { lt: new Date(now.getTime() - CLAIM_STALE_MS) } }, data: { lastSeenAt: now } });
-    if (takenOver.count !== 1) {
-      try {
-        await prisma.adminAlert.create({ data: { key, kind: CLAIM_KIND, title: `Daily admin digest ${dayKey(now)}`, firstSeenAt: now, lastSeenAt: now } });
-      } catch (err) {
-        // The unique key: today's is sent or being sent. Anything else is a real failure.
-        if ((err as { code?: string }).code === 'P2002') return { outcome: 'already' };
-        throw err;
-      }
-    }
+    if (await claimDay(key, now) === 'already') return { outcome: 'already' };
     claimed = true;
-    const digest = await buildDailyDigest(now);
+    digest = await buildDailyDigest(now, opts);
     await send(digest);
-    sent = true;
-    await prisma.adminAlert.update({ where: { key }, data: { alertedAt: now } });
-    return { outcome: 'sent', digest };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    if (sent) {
-      // It went out; only the bookkeeping failed. Never release, or it would send twice.
-      console.error(JSON.stringify({ ev: 'admin.daily_digest.mark_fail', error }));
-      return { outcome: 'sent' };
-    }
-    // Release the claim so a re-run can send it.
+    // Nothing went out: release the claim so the next scheduled run sends it.
     if (claimed) await prisma.adminAlert.deleteMany({ where: { key, kind: CLAIM_KIND, alertedAt: null } }).catch(() => {});
     console.error(JSON.stringify({ ev: 'admin.daily_digest.fail', error }));
     return { outcome: 'failed', error };
   }
+  // It went out. From here the claim is never released, whatever happens to the bookkeeping.
+  if (!(await markSent(key, now))) console.error(JSON.stringify({ ev: 'admin.daily_digest.mark_fail', key }));
+  return { outcome: 'sent', digest };
 }

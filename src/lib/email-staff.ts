@@ -487,39 +487,17 @@ export function adminUrgentEmail(d: { findings: { title: string; detail: string;
   });
 }
 
-export type DigestFacts = {
-  date: string;
-  urgentOpen: { title: string; detail: string; since: string }[];
-  needsYou: { total: number; money: number; stalled: number };
-  money: { daysIn: number; volume: number; volumeLastMonth: number; fees: number; feesLastMonth: number; net: number | null; netLastMonth: number | null };
-  onboarding: { stage: string; count: number; stuck: number }[];
-};
-export function adminDigestEmail(d: { summary: string; facts: DigestFacts }): BuiltEmail {
-  const f = d.facts;
-  const money = (v: number | null) => v === null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`;
-  const urgent: EmailNote[] = f.urgentOpen.length ? f.urgentOpen.map(u => ({ label: u.title, text: `${u.detail} (since ${u.since})` })) : [{ text: 'Nothing urgent.' }];
-  return gr(`[GreenReserve] Morning digest – ${f.date}`, {
-    line: 'Good morning.',
-    paragraphs: d.summary ? [d.summary] : [],
-    sections: [
-      { title: 'Urgent', notes: urgent },
-      { title: 'Needs you', notes: [{ text: f.needsYou.total === 0 ? 'Nothing on the list.' : `${f.needsYou.total} on the list: ${f.needsYou.money} about money, ${f.needsYou.stalled} stalled.` }] },
-      { title: `This month so far (${plural(f.money.daysIn, 'day')})`, rows: [
-        { label: 'Booked through courses', value: `${money(f.money.volume)}\n${money(f.money.volumeLastMonth)} by now last month` },
-        { label: 'GreenReserve fees', value: `${money(f.money.fees)}\n${money(f.money.feesLastMonth)} by now last month` },
-        { label: 'Net after Stripe and expenses', value: `${money(f.money.net)}\n${f.money.net === null ? 'Stripe didn’t answer' : `${money(f.money.netLastMonth)} by now last month`}` },
-      ] },
-      { title: 'Onboarding', rows: f.onboarding.map(o => ({ label: o.stage, value: `${o.count}${o.stuck ? ` (${o.stuck} stuck)` : ''}` })) },
-    ],
-    button: { label: 'Open Today', url: adminUrl('/admin') },
-  });
-}
-
 /** ADMIN-DAILY-DIGEST (Cam 2026-12-07): what the daily admin digest says. lib/admin-digest builds it; test courses
- *  and test inquiries are already left out there (TEST-2). Every href is an admin path. */
+ *  and test inquiries are already left out there (TEST-2). Every href is an admin path.
+ *  DIGEST-FOLD (Cam 2026-12-07): it also carries what the 7 AM morning digest did (summary, problems, Needs you, the
+ *  month's money, the pipeline counts), each thing once: nothing listed in one section is repeated in another. */
 export type DailyDigest = {
   /** The Eastern day it is for, YYYY-MM-DD. */
   date: string;
+  /** Two sentences from the model, already checked against the facts; '' when there is none. */
+  summary: string;
+  /** Open problems from the hourly check (lib/admin-checks), oldest first. */
+  problems: { title: string; detail: string; since: string; href: string }[];
   /** Booked calls on that day, soonest first. `time` is Eastern ("10:30 AM"). */
   calls: { time: string; course: string; who: string; role: string; checkIn: boolean; href: string }[];
   /** Inquiries where the next move is ours (lib/inquiry-status queueSignal), most pressing first. */
@@ -529,48 +507,87 @@ export type DailyDigest = {
   stuckDays: number;
   /** The owner asked to go live and nothing blocks (lib/setup-index). */
   ready: { course: string; days: number; href: string }[];
+  /** The rest of Needs you (lib/admin-action-queue): what is not a problem, a reply or a setup above. */
+  needs: { who: string; why: string; days: number; href: string }[];
   /** Online bookings paid at the counter the day before, whose booking fee was never collected (lib/access-fee). */
   fees: { day: string; rounds: number; cents: number; byCourse: { course: string; rounds: number; cents: number; href: string }[] };
+  /** This month so far against the same point last month, in dollars; net is null when Stripe didn't answer. */
+  money: { daysIn: number; volume: number; volumeLastMonth: number; fees: number; feesLastMonth: number; net: number | null; netLastMonth: number | null };
+  /** How many courses sit at each pipeline stage. */
+  pipeline: { stage: string; count: number }[];
 };
 /** The admin pages each section of the daily digest links to. */
 export const DAILY_DIGEST_PAGES = {
+  problems: '/admin/problems',
   calls: '/admin/inquiries?tab=calls',
   replies: '/admin/inquiries?stage=talking',
   stuck: '/admin/inquiries?stage=setup',
   ready: '/admin/inquiries?stage=ready',
+  needs: '/admin',
   fees: '/admin/revenue',
+  money: '/admin/revenue',
+  pipeline: '/admin/inquiries',
 } as const;
 export const DAILY_DIGEST_SUBJECT = 'Daily admin digest';
+// Line breaks, tabs, control characters and invisible or direction-changing ones.
+const NOT_ONE_LINE = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]+/g;
+/** One line of plain text from a value that someone typed (a course name, a person, a note) or the model wrote:
+ *  line breaks, tabs, control and invisible characters become one space, so a value can never start a new line in the
+ *  plain-text part or a <br> in the HTML, and it is cut at `max`. */
+export function digestLine(v: unknown, max = 300): string {
+  const t = String(v ?? '').replace(NOT_ONE_LINE, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
 /** The daily admin digest, to admin@ only. The plain-text part keeps one fact per line under fixed headings, so the
- *  morning brief can read it without the database. An empty section says "None." and still links its page. */
+ *  morning brief can read it without the database. An empty section says "None." and still links its page.
+ *  Every value that came from a person or the model goes through digestLine. */
 export function adminDailyDigestEmail(d: DailyDigest): BuiltEmail {
+  const L = digestLine;
   const days = (n: number) => (n < 1 ? 'today' : plural(n, 'day'));
+  const dollars = (v: number | null) => v === null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`;
+  const pageNote = (page: { label: string; href: string }): EmailNote => ({ label: page.label, text: 'Open in admin.', url: adminUrl(page.href) });
   const section = (title: string, items: EmailNote[], page: { label: string; href: string }): { title: string; notes: EmailNote[] } =>
-    ({ title, notes: [...(items.length ? items : [{ text: 'None.' }]), { label: page.label, text: 'Open in admin.', url: adminUrl(page.href) }] });
+    ({ title, notes: [...(items.length ? items : [{ text: 'None.' }]), pageNote(page)] });
   const f = d.fees;
-  return gr(`[GreenReserve] ${DAILY_DIGEST_SUBJECT} – ${d.date}`, {
-    preheader: `${plural(d.calls.length, 'call')} today, ${d.replies.length} waiting on us, ${d.stuck.length} stuck, ${d.ready.length} ready to go live.`,
-    line: `Admin digest for ${emailDate(d.date)}.`,
+  const m = d.money;
+  const summary = L(d.summary, 600);
+  return gr(`[GreenReserve] ${DAILY_DIGEST_SUBJECT} – ${L(d.date, 20)}`, {
+    preheader: `${plural(d.problems.length, 'problem')}, ${plural(d.calls.length, 'call')} today, ${d.replies.length} waiting on us, ${d.stuck.length} stuck, ${d.ready.length} ready to go live.`,
+    line: `Admin digest for ${emailDate(L(d.date, 20))}.`,
+    paragraphs: summary ? [summary] : [],
     sections: [
+      section(`Problems (${d.problems.length})`, d.problems.map(p => ({
+        label: L(p.title), url: adminUrl(p.href), text: `${L(p.detail) || 'Open it for the detail.'} · since ${L(p.since, 20)}`,
+      })), { label: 'Problems', href: DAILY_DIGEST_PAGES.problems }),
       section(`Calls today (${d.calls.length})`, d.calls.map(c => ({
-        label: `${c.time} Eastern, ${c.course}`, url: adminUrl(c.href),
-        text: [[c.who, c.role].filter(Boolean).join(', ') || 'Nobody named yet', c.checkIn ? 'check-in call' : ''].filter(Boolean).join(' · '),
+        label: `${L(c.time, 20)} Eastern, ${L(c.course)}`, url: adminUrl(c.href),
+        text: [[L(c.who), L(c.role)].filter(Boolean).join(', ') || 'Nobody named yet', c.checkIn ? 'check-in call' : ''].filter(Boolean).join(' · '),
       })), { label: 'All calls', href: DAILY_DIGEST_PAGES.calls }),
       section(`Replies waiting on us (${d.replies.length})`, d.replies.map(r => ({
-        label: r.course, url: adminUrl(r.href), text: `${r.reason} · at this stage ${r.days < 1 ? 'since today' : `for ${plural(r.days, 'day')}`}`,
+        label: L(r.course), url: adminUrl(r.href), text: `${L(r.reason)} · at this stage ${r.days < 1 ? 'since today' : `for ${plural(r.days, 'day')}`}`,
       })), { label: 'Pipeline, talking', href: DAILY_DIGEST_PAGES.replies }),
       section(`Setups stuck (${d.stuck.length})`, d.stuck.map(x => ({
-        label: x.course, url: adminUrl(x.href),
-        text: [`On "${x.step}" (${x.done} of ${x.total} steps done)`, `nothing finished for ${days(x.days)}`, x.waitingOn ? `waiting on ${x.waitingOn}` : '', `${plural(x.reminders, 'reminder')} sent`].filter(Boolean).join(' · '),
+        label: L(x.course), url: adminUrl(x.href),
+        text: [`On "${L(x.step)}" (${x.done} of ${x.total} steps done)`, `nothing finished for ${days(x.days)}`, x.waitingOn ? `waiting on ${L(x.waitingOn)}` : '', `${plural(x.reminders, 'reminder')} sent`].filter(Boolean).join(' · '),
       })), { label: 'Pipeline, setting up', href: DAILY_DIGEST_PAGES.stuck }),
       section(`Ready to go live (${d.ready.length})`, d.ready.map(r => ({
-        label: r.course, url: adminUrl(r.href), text: `Asked to go live ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · nothing blocks · set it live`,
+        label: L(r.course), url: adminUrl(r.href), text: `Asked to go live ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · nothing blocks · set it live`,
       })), { label: 'Pipeline, ready to go live', href: DAILY_DIGEST_PAGES.ready }),
+      section(`Also needs you (${d.needs.length})`, d.needs.map(x => ({
+        label: L(x.who), url: adminUrl(x.href), text: `${L(x.why)} · ${x.days < 1 ? 'since today' : `for ${plural(x.days, 'day')}`}`,
+      })), { label: 'Overview', href: DAILY_DIGEST_PAGES.needs }),
       section(`Fees missed yesterday (${plural(f.rounds, 'round')}, ${usd(f.cents)})`, f.byCourse.map(c => ({
-        label: c.course, url: adminUrl(c.href), text: `${plural(c.rounds, 'round')} paid at the counter · ${usd(c.cents)} in booking fees not collected`,
+        label: L(c.course), url: adminUrl(c.href), text: `${plural(c.rounds, 'round')} paid at the counter · ${usd(c.cents)} in booking fees not collected`,
       })), { label: 'Revenue', href: DAILY_DIGEST_PAGES.fees }),
+      { title: `This month so far (${plural(m.daysIn, 'day')})`, rows: [
+        { label: 'Booked through courses', value: `${dollars(m.volume)}\n${dollars(m.volumeLastMonth)} by now last month` },
+        { label: 'GreenReserve fees', value: `${dollars(m.fees)}\n${dollars(m.feesLastMonth)} by now last month` },
+        { label: 'Net after Stripe and expenses', value: `${dollars(m.net)}\n${m.net === null ? 'Stripe didn’t answer' : `${dollars(m.netLastMonth)} by now last month`}` },
+      ] },
+      { title: 'Pipeline', rows: d.pipeline.map(o => ({ label: L(o.stage, 80), value: String(o.count) })), notes: [...(d.pipeline.length ? [] : [{ text: 'None.' }]), pageNote({ label: 'Pipeline', href: DAILY_DIGEST_PAGES.pipeline })] },
     ],
-    after: [`A stuck setup is one whose owner has finished no step for ${d.stuckDays} days. Fees missed are for ${emailDate(f.day)}, Eastern. Test courses are left out.`],
+    button: { label: 'Open Overview', url: adminUrl('/admin') },
+    after: [`A stuck setup is one whose owner has finished no step for ${d.stuckDays} days. Fees missed are for ${emailDate(L(f.day, 20))}, Eastern. Test courses are left out.`],
   });
 }
 

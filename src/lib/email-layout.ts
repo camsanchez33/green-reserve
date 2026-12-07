@@ -44,7 +44,7 @@ export type EmailCourse = {
 export type EmailRow = { label: string; value: string };
 export type EmailLink = { label: string; url: string };
 export type EmailNote = { label?: string; text: string; /** The label links here (admin alerts). */ url?: string };
-/** A titled block after the notes: rows and/or notes under a small heading (the morning digest, a setup sheet recap). */
+/** A titled block after the notes: rows and/or notes under a small heading (the daily admin digest, a setup sheet recap). */
 export type EmailSection = { title: string; rows?: EmailRow[]; notes?: EmailNote[] };
 
 export type LetterInput = {
