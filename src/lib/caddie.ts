@@ -277,58 +277,87 @@ async function settle(deps: CaddieDeps, g: { login: CaddieLogin; api: CaddieApi 
 }
 
 /** Sessions this course started more than a day ago, deleted (ours only: our agent, environment, tag and course). */
-async function sweep(deps: CaddieDeps, g: { login: CaddieLogin; cfg: CaddieConfig; api: CaddieApi }) {
-  const now = (deps.now ?? (() => new Date()))();
-  let seen = 0, deleted = 0;
-  try {
-    const page = g.api.beta.sessions.list({ agent_id: g.cfg.agentId, 'created_at[lt]': new Date(now.getTime() - SWEEP_AFTER_MS).toISOString(), order: 'desc', limit: 50 });
-    for await (const s of page) {
-      if (++seen > SWEEP_SCAN) break;
-      const md = (s.metadata ?? {}) as Record<string, unknown>;
-      if (s.agent?.id !== g.cfg.agentId || s.environment_id !== g.cfg.environmentId || md[CADDIE_TAG.key] !== CADDIE_TAG.value || md[COURSE_KEY] !== g.login.courseId) continue;
-      if (s.status === 'running' || s.status === 'rescheduling') continue;
-      try { await g.api.beta.sessions.delete(s.id); deleted++; } catch (err) { (deps.log ?? defaultLog)({ ev: 'caddie.sweep', outcome: 'delete_failed', kind: apiErrorKind(err) }); }
-      if (deleted >= SWEEP_DELETE) break;
-    }
-  } catch (err) {
-    (deps.log ?? defaultLog)({ ev: 'caddie.sweep', outcome: 'error', kind: apiErrorKind(err) });
-  }
-  if (deleted) (deps.log ?? defaultLog)({ ev: 'caddie.sweep', outcome: 'ok', deleted });
-}
-
+/** Per-request limits for the cleanups (the SDK's default is a 10-minute timeout): one try, 10 s at most. */
+export const CLEANUP_REQUEST = { timeout: 10_000, maxRetries: 0 } as const;
+/** The per-start sweep's whole time budget, so a slow Anthropic never holds up a start for long. */
+export const SWEEP_BUDGET_MS = 15_000;
 /** The hourly cleanup's time budget (api/cron/hourly runs it as one step of a 300 s job). */
 export const CLEANUP_BUDGET_MS = 60_000;
 
+class DeadlineError extends Error { constructor() { super('deadline'); this.name = 'DeadlineError'; } }
+/** `p`, or a DeadlineError after `ms`. The request itself is also given an abort signal for the same time, so the
+ *  real SDK call is cancelled; this race is the guarantee even if a call ignores its signal. */
+async function beforeDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new DeadlineError()), Math.max(1, ms)); })]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+type ListedSession = { id: string; status?: unknown; created_at?: unknown; environment_id?: unknown; agent?: { id?: unknown } | null; metadata?: Record<string, unknown> | null };
+
+/**
+ * Walks the agent's sessions created before the cutoff (documented filters agent_id and created_at[lt]; the SDK
+ * iterator follows next_page) and deletes each one `mine` accepts, until the list ends, `max` are deleted or the time
+ * budget is spent. Every list page and every delete carries CLEANUP_REQUEST and an abort signal for the time left, and
+ * is raced against that same deadline, so a stalled request can't run past the budget.
+ */
+async function deleteOld(api: CaddieApi, cfg: CaddieConfig, opts: { now: Date; budgetMs: number; clock: () => number; order: 'asc' | 'desc'; scan?: number; max?: number; mine: (s: ListedSession) => boolean }) {
+  const began = opts.clock();
+  const left = () => opts.budgetMs - (opts.clock() - began);
+  const out = { seen: 0, deleted: 0, failed: 0, stopped: 'done' as 'done' | 'budget' | 'error' };
+  const signalFor = () => AbortSignal.timeout(Math.max(1, left()));
+  const list = api.beta.sessions.list(
+    { agent_id: cfg.agentId, 'created_at[lt]': new Date(opts.now.getTime() - SWEEP_AFTER_MS).toISOString(), order: opts.order, limit: 100 },
+    { ...CLEANUP_REQUEST, signal: signalFor() },
+  ) as unknown as AsyncIterable<ListedSession>;
+  const it = list[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      if (left() <= 0) { out.stopped = 'budget'; break; }
+      const step = await beforeDeadline(it.next(), left());
+      if (step.done) break;
+      const s = step.value;
+      out.seen++;
+      if (opts.scan && out.seen > opts.scan) break;
+      if (!opts.mine(s)) continue;
+      if (Date.parse(String(s.created_at)) >= opts.now.getTime() - SWEEP_AFTER_MS) continue;
+      if (s.status === 'running' || s.status === 'rescheduling') continue;
+      if (left() <= 0) { out.stopped = 'budget'; break; }
+      try { await beforeDeadline(api.beta.sessions.delete(s.id, {}, { ...CLEANUP_REQUEST, signal: signalFor() }), left()); out.deleted++; }
+      catch (err) { out.failed++; if (err instanceof DeadlineError) { out.stopped = 'budget'; break; } }
+      if (opts.max && out.deleted >= opts.max) break;
+    }
+  } catch (err) {
+    out.stopped = err instanceof DeadlineError ? 'budget' : 'error';
+  }
+  return out;
+}
+
+/** Sessions this course started more than a day ago, deleted (ours only: our agent, environment, tag and course). */
+async function sweep(deps: CaddieDeps, g: { login: CaddieLogin; cfg: CaddieConfig; api: CaddieApi }) {
+  const r = await deleteOld(g.api, g.cfg, {
+    now: (deps.now ?? (() => new Date()))(), budgetMs: SWEEP_BUDGET_MS, clock: Date.now, order: 'desc', scan: SWEEP_SCAN, max: SWEEP_DELETE,
+    mine: s => { const md = s.metadata ?? {}; return s.agent?.id === g.cfg.agentId && s.environment_id === g.cfg.environmentId && md[CADDIE_TAG.key] === CADDIE_TAG.value && md[COURSE_KEY] === g.login.courseId; },
+  });
+  if (r.deleted || r.failed || r.stopped !== 'done') (deps.log ?? defaultLog)({ ev: 'caddie.sweep', ...r });
+}
+
 /**
  * The hourly cleanup (api/cron/hourly, cronRoute): deletes EVERY Caddie session older than SWEEP_AFTER_MS, any
- * course, whose agent, environment and purpose tag all match ours. It pages through the documented list (agent_id,
- * created_at[lt]; the SDK's iterator follows next_page) until the list ends or the time budget is spent; the next hour
+ * course, whose agent, environment and purpose tag all match ours, until the list ends or the time budget is spent
+ * (deleteOld above: each request has a 10 s timeout, no retry and an abort signal for the time left); the next hour
  * carries on. A running session is left (it can't be deleted while running). Awaited throughout; logs counts only.
  */
 export async function cleanupOldSessions(deps: { api: CaddieApi | null; config: ReturnType<typeof caddieConfig>; log?: (e: Record<string, unknown>) => void; now?: () => Date; clock?: () => number; budgetMs?: number }): Promise<{ seen: number; deleted: number; failed: number; stopped: 'done' | 'budget' | 'off' | 'error' }> {
   const log = deps.log ?? defaultLog;
   if (!deps.config.ok || !deps.api) return { seen: 0, deleted: 0, failed: 0, stopped: 'off' };
   const cfg = deps.config.config;
-  const clock = deps.clock ?? Date.now;
-  const began = clock();
-  const budget = deps.budgetMs ?? CLEANUP_BUDGET_MS;
-  const now = (deps.now ?? (() => new Date()))();
-  const out = { seen: 0, deleted: 0, failed: 0, stopped: 'done' as 'done' | 'budget' | 'off' | 'error' };
-  try {
-    const list = deps.api.beta.sessions.list({ agent_id: cfg.agentId, 'created_at[lt]': new Date(now.getTime() - SWEEP_AFTER_MS).toISOString(), order: 'asc', limit: 100 });
-    for await (const s of list) {
-      if (clock() - began > budget) { out.stopped = 'budget'; break; }
-      out.seen++;
-      const md = (s.metadata ?? {}) as Record<string, unknown>;
-      if (s.agent?.id !== cfg.agentId || s.environment_id !== cfg.environmentId || md[CADDIE_TAG.key] !== CADDIE_TAG.value) continue;
-      if (Date.parse(String(s.created_at)) >= now.getTime() - SWEEP_AFTER_MS) continue;
-      if (s.status === 'running' || s.status === 'rescheduling') continue;
-      try { await deps.api.beta.sessions.delete(s.id); out.deleted++; } catch { out.failed++; }
-    }
-  } catch (err) {
-    out.stopped = 'error';
-    log({ ev: 'caddie.cleanup', outcome: 'error', kind: apiErrorKind(err) });
-  }
+  const out = await deleteOld(deps.api, cfg, {
+    now: (deps.now ?? (() => new Date()))(), budgetMs: deps.budgetMs ?? CLEANUP_BUDGET_MS, clock: deps.clock ?? Date.now, order: 'asc',
+    mine: s => { const md = s.metadata ?? {}; return s.agent?.id === cfg.agentId && s.environment_id === cfg.environmentId && md[CADDIE_TAG.key] === CADDIE_TAG.value; },
+  });
+  if (out.stopped === 'error') log({ ev: 'caddie.cleanup', outcome: 'error' });
   log({ ev: 'caddie.cleanup', ...out });
   return out;
 }

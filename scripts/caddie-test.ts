@@ -82,7 +82,7 @@ ok('the login gate: session, sheet.view, the switches, the course switch', login
 ok('the course comes from the session only', /courseId: session\.courseId/.test(loginSrc) && !/body[?]?\.(courseId|course)\b/.test(lib + route + turnRoute));
 ok('no vault is ever attached', !/vault_ids:/.test(lib));
 const callLines = lib.split('\n').filter(l => /api\.beta\./.test(l) && !/^\s*(\/\/|\*|type|agents:|sessions:|events:)/.test(l.trim()) && !l.includes('Pick<'));
-ok('no fire-and-forget: every Anthropic call in the handlers is awaited (or iterated with for await)', callLines.length >= 8 && callLines.every(l => /await /.test(l) || /const (page|list) = (g|deps)\.api\.beta\.sessions\.list\(/.test(l)), callLines.filter(l => !/await /.test(l)));
+ok('no fire-and-forget: every Anthropic call in the handlers is awaited (or iterated with for await)', callLines.length >= 8 && callLines.every(l => /await /.test(l) || /const list = api\.beta\.sessions\.list\($/.test(l.trim())), callLines.filter(l => !/await /.test(l)));
 
 // ── Links ──
 const parts = caddieLinkParts('Open [Schedule](/dashboard/schedules) or [Stripe](https://evil.example/x) or https://weather.gov/a. Not [x](javascript:alert(1)) nor [y](http://a.b) nor [z](/admin).');
@@ -108,7 +108,7 @@ function harness(opts: { agent?: unknown; sessions?: Record<string, Record<strin
         },
         retrieve: async (id: string) => { if (!sessions[id]) throw Object.assign(new Error('nf'), { status: 404 }); return sessions[id]; },
         delete: async (id: string) => { rec.deleted.push(id); return {}; },
-        list: (_p: unknown) => (opts.listed ?? []) as never,
+        list: (_p: unknown) => (async function* () { for (const x of opts.listed ?? []) yield x; })() as never,
         events: {
           stream: async () => (async function* () { for (const e of opts.stream ?? []) yield e; })(),
           list: (_id: string, _p: unknown) => [...(opts.historyEvents ?? [])].reverse() as never,
@@ -428,6 +428,33 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     const api2 = { beta: { sessions: { list: api.beta.sessions.list, delete: async (id: string) => { deleted2.push(id); t += 40_000; return {}; } } } } as unknown as CaddieApi;
     const r2 = await cleanupOldSessions({ api: api2, config: { ok: true, config: CFG }, log: () => {}, clock: () => t, budgetMs: 60_000 });
     ok('cleanup: stops at the time budget (the next hour carries on)', r2.stopped === 'budget' && deleted2.length < 3, { r2, deleted2 });
+    // A stalled Anthropic: a delete or a page that never answers. The cleanup returns within its budget anyway.
+    const never = <T>() => new Promise<T>(() => {});
+    const opts: unknown[] = [];
+    const stallDelete = { beta: { sessions: {
+      list: (_p: unknown, o: unknown) => { opts.push(o); return (async function* () { yield mkS('sesn_hang'); yield mkS('sesn_next'); })(); },
+      delete: (_id: string, _p: unknown, o: unknown) => { opts.push(o); return never(); },
+    } } } as unknown as CaddieApi;
+    let t0 = Date.now();
+    const h1 = await cleanupOldSessions({ api: stallDelete, config: { ok: true, config: CFG }, log: () => {}, budgetMs: 300 });
+    const ms1 = Date.now() - t0;
+    ok('cleanup: a delete that never answers is cut off at the budget', h1.stopped === 'budget' && h1.deleted === 0 && ms1 < 1500, { h1, ms1 });
+    const o = opts as { timeout?: number; maxRetries?: number; signal?: AbortSignal }[];
+    ok('cleanup: every request carries a 10 s timeout, no retry and an abort signal', o.length === 2 && o.every(x => x.timeout === 10_000 && x.maxRetries === 0 && x.signal instanceof AbortSignal), o.map(x => ({ timeout: x.timeout, maxRetries: x.maxRetries, signal: !!x.signal })));
+    const stallPage = { beta: { sessions: {
+      list: () => ({ [Symbol.asyncIterator]: () => ({ next: () => never<IteratorResult<unknown>>() }) }),
+      delete: async () => ({}),
+    } } } as unknown as CaddieApi;
+    t0 = Date.now();
+    const h2 = await cleanupOldSessions({ api: stallPage, config: { ok: true, config: CFG }, log: () => {}, budgetMs: 300 });
+    const ms2 = Date.now() - t0;
+    ok('cleanup: a page that never arrives is cut off at the budget', h2.stopped === 'budget' && ms2 < 1500, { h2, ms2 });
+    {
+      const sweepSrc = src('src/lib/caddie.ts');
+      ok('start sweep: the same request limits and its own short budget', sweepSrc.includes('budgetMs: SWEEP_BUDGET_MS') && /SWEEP_BUDGET_MS = 15_000/.test(sweepSrc) && sweepSrc.includes('{ ...CLEANUP_REQUEST, signal: signalFor() }'));
+    }
+    const hr = src('src/app/api/cron/hourly/route.ts');
+    ok('cron: the cleanup runs last, after the admin checks and tee time alerts, with a 10 s, no-retry client', hr.indexOf('await cleanupOldSessions(') > hr.indexOf('await sweepTeeTimeAlerts(now)') && hr.indexOf('await cleanupOldSessions(') > hr.indexOf('await runAdminChecks(now)') && hr.includes('maxRetries: 0, timeout: 10_000'));
     ok('cleanup: off without the config', (await cleanupOldSessions({ api: null, config: { ok: false, problem: 'x' } })).stopped === 'off');
     const hourly = src('src/app/api/cron/hourly/route.ts');
     const vercel = src('vercel.json');
