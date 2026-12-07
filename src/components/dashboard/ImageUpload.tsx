@@ -4,24 +4,23 @@
 // onboarding page review (Cam 2026-10-27: add a missing photo "now or later").
 import { useState } from 'react';
 import { downscaleImage } from '@/lib/image-resize';
+import { uploadWithProgress, UploadProgress, sentence } from './upload';
 
 export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: string; kind: 'logo' | 'hero'; value: string; onUploaded: (url: string) => void; hint: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [pct, setPct] = useState<number | null>(null);
 
   async function handleFile(file: File | null) {
     if (!file) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setPct(0);
     const fd = new FormData();
     fd.append('file', await downscaleImage(file));
     fd.append('kind', kind);
-    try {
-      const res = await fetch('/api/operator/upload', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (res.ok) onUploaded(data.url);
-      else setErr(data.error || 'Upload failed');
-    } catch { setErr('Upload failed — try again.'); }
-    setBusy(false);
+    const r = await uploadWithProgress('/api/operator/upload', fd, setPct);
+    if (r.ok) onUploaded(String(r.data.url ?? ''));
+    else setErr(sentence(r.error) + ' Try again.');
+    setPct(null); setBusy(false);
   }
 
   async function remove() {
@@ -48,14 +47,15 @@ export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: s
         )}
         <div className="flex flex-col gap-1.5">
           <label className="cursor-pointer inline-flex px-3 py-1.5 rounded-md bg-paper border border-line hover:border-line-strong text-xs font-medium text-ink-soft w-fit transition-colors">
-            {busy ? 'Working…' : value ? 'Replace' : 'Upload image'}
+            {busy ? (pct !== null ? 'Uploading…' : 'Working…') : value ? 'Replace' : 'Upload image'}
             <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={busy} onChange={e => handleFile(e.target.files?.[0] ?? null)}/>
           </label>
           {value && <button onClick={remove} disabled={busy} className="text-xs text-ink-faint hover:text-bad text-left transition-colors">Remove</button>}
         </div>
       </div>
+      {pct !== null && <UploadProgress pct={pct} />}
       <p className="text-xs text-ink-soft mt-1.5">{hint}</p>
-      {err && <p className="text-xs text-bad mt-1">{err}</p>}
+      {err && <p role="alert" className="text-[13px] text-bad mt-1">{err}</p>}
     </div>
   );
 }
