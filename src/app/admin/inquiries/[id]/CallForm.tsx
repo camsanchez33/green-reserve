@@ -2,6 +2,7 @@
 
 // The structured call form (Cam 2026-12-07: "the call form for when they first do the call should be a lot more
 // structured and better for the admin"). The page's ONE call guide, run from top to bottom:
+//   Layout (Cam 2026-12-07): a sticky section list (top bar on a phone), each topic its own card, Enter to the next field.
 //   Before the call   the brief, compact: who and their role, the course, town, website, what they wrote, the
 //                     Cal.com booking.
 //   During the call   the approved 11-topic agenda (lib/inquiry-call AGENDA, in order). Each topic: a tick when
@@ -22,6 +23,7 @@ import x from '../../onboarding/setup.module.css';
 import { Card, Row } from '../../onboarding/SetupCourse';
 import { api, whenLabel, directionLabel, dateInputToIso, todayInput } from '../shared';
 import { P } from './path-terms';
+import g from '../../admin-glass.module.css';
 import c from './call-form.module.css';
 
 type Call = PathData['calls'][number];
@@ -214,63 +216,134 @@ export function CallForm({ path, call, canWrite, onDone }: { path: PathData; cal
   const done = FORM_TOPICS.filter(t => covered[t.key]).length;
   const dateWord = result === 'thinking' ? 'Check back on' : result === 'not_a_fit' ? 'Recheck on' : result === 'no_answer' ? 'Try again on' : 'Date';
   const showDate = result === 'follow_up_call' || result === 'thinking' || result === 'no_answer' || (result === 'not_a_fit' && reason === RECHECK_REASON);
+
+  // Layout only: the section list (sticky left column, top bar on a phone), the current section as you scroll, Enter to
+  // the next field, and Next topic. None of it touches the form's values or the save.
+  const form = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState('before');
+  const sections: { id: string; name: string; done: boolean | null }[] = [
+    { id: 'before', name: 'Before the call', done: null },
+    ...FORM_TOPICS.map(t => ({ id: t.key, name: t.short, done: !!covered[t.key] })),
+    ...(canWrite ? [{ id: 'outcome', name: 'Outcome', done: !!result }] : []),
+  ];
+  useEffect(() => {
+    const root = form.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const seen = new Set<string>();
+    const order = Array.from(root.querySelectorAll<HTMLElement>('[data-sec]'));
+    const io = new IntersectionObserver(es => {
+      for (const e of es) { const id = (e.target as HTMLElement).dataset.sec!; if (e.isIntersecting) seen.add(id); else seen.delete(id); }
+      const first = order.find(el => seen.has(el.dataset.sec!));
+      if (first) setActive(first.dataset.sec!);
+    }, { rootMargin: '-110px 0px -55% 0px' });
+    order.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, [canWrite]);
+  const jump = (id: string) => {
+    setActive(id);
+    const el = document.getElementById(`cf-${id}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  // Fields in reading order: inputs, selects, notes, and the first chip of each group. Enter on a field goes to the next.
+  const stops = () => Array.from(form.current?.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [role="group"] > button:first-child:not(:disabled)') ?? []);
+  const onEnter = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    if (e.key !== 'Enter' || e.shiftKey || (t.tagName !== 'INPUT' && t.tagName !== 'SELECT')) return;
+    if ((t as HTMLInputElement).type === 'checkbox') return;
+    const all = stops();
+    const i = all.indexOf(t);
+    if (i < 0 || i === all.length - 1) return;
+    e.preventDefault();
+    all[i + 1].focus();
+  };
+  const nextTopic = (i: number) => {
+    const id = i + 1 < FORM_TOPICS.length ? FORM_TOPICS[i + 1].key : canWrite ? 'outcome' : null;
+    if (!id) return;
+    jump(id);
+    const first = document.getElementById(`cf-${id}`)?.querySelector<HTMLElement>('input:not([type="checkbox"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [role="group"] > button:first-child:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  };
+
   return (
-    <Card title="Call guide" sum={<span>{[whenLabel(call.scheduledAt), `${call.durationMin} min`, directionLabel(call.direction), call.phone].filter(Boolean).join(' · ')}</span>}
-      foot={call.joinUrl || call.calcom ? <>
-        {call.joinUrl && <a className={x.ghost} href={call.joinUrl} target="_blank" rel="noopener noreferrer">Join the call</a>}
-        {call.calcom && <a className={x.lnk} href={call.calcom.reschedule} target="_blank" rel="noopener noreferrer">Reschedule or cancel on Cal.com</a>}
-      </> : undefined}>
-      <div className={c.part} style={{ borderTop: 0, paddingTop: 0 }}><h3>Before the call</h3></div>
-      <Before path={path} call={call} />
-
-      <div className={c.part}>
-        <h3>During the call</h3>
-        <span>{done} of {FORM_TOPICS.length} covered</span>
-        <span aria-live="polite">{save.state === 'saving' ? 'Saving…' : save.state === 'saved' ? <span className={x.okc}>Draft saved</span> : save.state === 'error' ? <span className={x.badc} role="alert">Not saved: {save.msg}</span> : null}</span>
-      </div>
-      {FORM_TOPICS.map((t, i) => (
-        <fieldset key={t.key} className={c.topic} disabled={!canWrite}>
-          <legend className="sr-only">{t.short}</legend>
-          <label className={c.th}><input type="checkbox" checked={!!covered[t.key]} onChange={e => tick(t.key, e.target.checked)} /><b>{t.label}</b><small>{i + 1}</small></label>
-          <div className={c.grid}>{t.fields.map(f => <Field key={f.key} f={f} value={fields[t.key]?.[f.key]} disabled={!canWrite} onSet={v => setField(t.key, f.key, v)} onBlur={flush} />)}</div>
-          <label className={c.nt}>Note<input type="text" value={notes[t.key] ?? ''} maxLength={4000} aria-label={`Note for ${t.short}`} onChange={e => editNote(t.key, e.target.value)} onBlur={flush} /></label>
-        </fieldset>
-      ))}
-      <fieldset className={c.topic} disabled={!canWrite}>
-        <legend className="sr-only">Other notes</legend>
-        <label className={c.fl}>Other notes<textarea rows={2} value={other} aria-label="Other notes" onChange={e => editOther(e.target.value)} onBlur={flush} /></label>
-      </fieldset>
-
-      {canWrite && <>
-        <div className={c.part}><h3>Outcome</h3></div>
-        <div className={c.out}>
-          <div className={c.chips} role="group" aria-label="How it went">{FORM_RESULTS.map(o => <button key={o.key} type="button" aria-pressed={result === o.key} onClick={() => setResult(o.key)}>{o.label}</button>)}</div>
-          {result === 'not_a_fit' && (
-            <div className={x.two}>
-              <label className={x.f}>Why<select value={reason} onChange={e => setReason(e.target.value)}><option value="">Pick a reason</option>{NOT_FIT_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-              <label className={x.f}>In a few words<input type="text" value={reasonNote} maxLength={FORM_TEXT_MAX} onChange={e => setReasonNote(e.target.value)} /></label>
-            </div>
-          )}
-          {result && result !== 'said_yes' && (
-            <div className={x.two}>
-              {showDate && <label className={x.f}>{dateWord}<input type="date" value={day} onChange={e => setDay(e.target.value)} /></label>}
-              {result === 'follow_up_call' && <>
-                <label className={x.f}>Time (Eastern)<input type="time" value={time} onChange={e => setTime(e.target.value)} /></label>
-                <label className={x.f}>Length<select value={len} onChange={e => setLen(e.target.value)}>{['15', '30', '45', '60'].map(m => <option key={m} value={m}>{m} min</option>)}</select></label>
-                <label className={x.f}>Who calls<select value={dir} onChange={e => setDir(e.target.value)}><option value="we_call">I call them</option><option value="they_call">They call me</option></select></label>
-              </>}
-              <label className={x.f}>Next step<input type="text" value={nextStep} maxLength={300} onChange={e => setNextStep(e.target.value)} /></label>
-            </div>
-          )}
-          {needEmail && <label className={x.f}>{P.emailNeeded}<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
-          <div className={x.acts}>
-            <button type="button" className={PRI} disabled={!!missing || busy || !call.due} onClick={log}>{busy ? 'Saving…' : 'Log the call'}</button>
-            <p className={c.need}>{!call.due ? P.guideNotYet : missing}</p>
-          </div>
-          {err && <p className={x.badc} role="alert" style={{ margin: 0, fontSize: 12.5 }}>{err}</p>}
+    <div className={c.wrap}>
+      <Card title="Call guide" sum={<span>{[whenLabel(call.scheduledAt), `${call.durationMin} min`, directionLabel(call.direction), call.phone].filter(Boolean).join(' · ')}</span>}
+        foot={call.joinUrl || call.calcom ? <>
+          {call.joinUrl && <a className={x.ghost} href={call.joinUrl} target="_blank" rel="noopener noreferrer">Join the call</a>}
+          {call.calcom && <a className={x.lnk} href={call.calcom.reschedule} target="_blank" rel="noopener noreferrer">Reschedule or cancel on Cal.com</a>}
+        </> : undefined}>
+        <div className={c.prog}>
+          <span>{done} of {FORM_TOPICS.length} topics covered</span>
+          <span className={c.bar} aria-hidden="true"><i style={{ width: `${(done / FORM_TOPICS.length) * 100}%` }} /></span>
+          <span aria-live="polite">{save.state === 'saving' ? 'Saving…' : save.state === 'saved' ? <span className={x.okc}>Draft saved</span> : save.state === 'error' ? <span className={x.badc} role="alert">Not saved: {save.msg}</span> : null}</span>
         </div>
-      </>}
-    </Card>
+      </Card>
+      <div className={c.body}>
+        <nav className={c.nav} aria-label="Call sections">
+          {sections.map(sec => (
+            <button key={sec.id} type="button" className={c.navb} aria-current={active === sec.id ? 'true' : undefined} onClick={() => jump(sec.id)}>
+              <span className={c.mark} data-done={sec.done ? 'yes' : 'no'} role="img" aria-label={sec.done === null ? '' : sec.done ? 'Done' : 'Not done'} />
+              <span>{sec.name}</span>
+            </button>
+          ))}
+        </nav>
+        <div className={c.main} ref={form} onKeyDown={onEnter}>
+          <section id="cf-before" data-sec="before" className={`${g.glass} ${c.sec}`} aria-label="Before the call">
+            <div className={x.chd}><h2>Before the call</h2></div>
+            <Before path={path} call={call} />
+          </section>
+          {FORM_TOPICS.map((t, i) => (
+            <section key={t.key} id={`cf-${t.key}`} data-sec={t.key} className={`${g.glass} ${c.sec}`} aria-label={t.short}>
+              <fieldset className={c.topic} disabled={!canWrite}>
+                <legend className="sr-only">{t.short}</legend>
+                <div className={c.th}>
+                  <h2>{t.short}</h2>
+                  <label className={c.tick}><input type="checkbox" checked={!!covered[t.key]} onChange={e => tick(t.key, e.target.checked)} />Covered</label>
+                </div>
+                <p className={c.ask}>{t.label}</p>
+                <div className={c.grid}>{t.fields.map(f => <Field key={f.key} f={f} value={fields[t.key]?.[f.key]} disabled={!canWrite} onSet={v => setField(t.key, f.key, v)} onBlur={flush} />)}</div>
+                <label className={c.nt}>Note<input type="text" value={notes[t.key] ?? ''} maxLength={4000} aria-label={`Note for ${t.short}`} onChange={e => editNote(t.key, e.target.value)} onBlur={flush} /></label>
+                {(i + 1 < FORM_TOPICS.length || canWrite) && <div className={c.nx}><button type="button" className={x.ghost} onClick={() => nextTopic(i)}>Next topic</button></div>}
+              </fieldset>
+            </section>
+          ))}
+          <section className={`${g.glass} ${c.sec}`} aria-label="Other notes">
+            <fieldset className={c.topic} disabled={!canWrite}>
+              <legend className="sr-only">Other notes</legend>
+              <label className={c.fl}>Other notes<textarea rows={2} value={other} aria-label="Other notes" onChange={e => editOther(e.target.value)} onBlur={flush} /></label>
+            </fieldset>
+          </section>
+          {canWrite && <section id="cf-outcome" data-sec="outcome" className={`${g.glass} ${c.sec}`} aria-label="Outcome">
+            <div className={x.chd}><h2>Outcome</h2></div>
+            <div className={c.out}>
+              <div className={c.chips} role="group" aria-label="How it went">{FORM_RESULTS.map(o => <button key={o.key} type="button" aria-pressed={result === o.key} onClick={() => setResult(o.key)}>{o.label}</button>)}</div>
+              {result === 'not_a_fit' && (
+                <div className={x.two}>
+                  <label className={x.f}>Why<select value={reason} onChange={e => setReason(e.target.value)}><option value="">Pick a reason</option>{NOT_FIT_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+                  <label className={x.f}>In a few words<input type="text" value={reasonNote} maxLength={FORM_TEXT_MAX} onChange={e => setReasonNote(e.target.value)} /></label>
+                </div>
+              )}
+              {result && result !== 'said_yes' && (
+                <div className={x.two}>
+                  {showDate && <label className={x.f}>{dateWord}<input type="date" value={day} onChange={e => setDay(e.target.value)} /></label>}
+                  {result === 'follow_up_call' && <>
+                    <label className={x.f}>Time (Eastern)<input type="time" value={time} onChange={e => setTime(e.target.value)} /></label>
+                    <label className={x.f}>Length<select value={len} onChange={e => setLen(e.target.value)}>{['15', '30', '45', '60'].map(m => <option key={m} value={m}>{m} min</option>)}</select></label>
+                    <label className={x.f}>Who calls<select value={dir} onChange={e => setDir(e.target.value)}><option value="we_call">I call them</option><option value="they_call">They call me</option></select></label>
+                  </>}
+                  <label className={x.f}>Next step<input type="text" value={nextStep} maxLength={300} onChange={e => setNextStep(e.target.value)} /></label>
+                </div>
+              )}
+              {needEmail && <label className={x.f}>{P.emailNeeded}<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+              <div className={x.acts}>
+                <button type="button" className={PRI} disabled={!!missing || busy || !call.due} onClick={log}>{busy ? 'Saving…' : 'Log the call'}</button>
+                <p className={c.need}>{!call.due ? P.guideNotYet : missing}</p>
+              </div>
+              {err && <p className={x.badc} role="alert" style={{ margin: 0, fontSize: 12.5 }}>{err}</p>}
+            </div>
+          </section>}
+        </div>
+      </div>
+    </div>
   );
 }
 
