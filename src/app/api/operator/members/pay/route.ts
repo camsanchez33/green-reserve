@@ -23,7 +23,7 @@ async function gate() {
   if (!session) return { res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   const denied = requirePermission(session, 'members.edit');
   if (denied) return { res: denied };
-  return { session, actor: session.email ?? '' };
+  return { session, actor: session.actorLabel };
 }
 
 export async function GET(req: NextRequest) {

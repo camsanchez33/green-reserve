@@ -32,6 +32,7 @@ import { declinedCards } from '../operator-home';
 import { daySummary, drawerBase, recentCloses, blindSummary } from '../register-close';
 import { groupCloses } from '../register-close-group';
 import { registerOpenFor } from '../register-open';
+import { actorNames } from '../actor';
 import { dayStart } from '../ledger-view';
 import { coursePayouts } from '../payouts-read';
 import { courseText } from '../assistant/brief';
@@ -383,13 +384,9 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
   const [opened, base, closes] = await Promise.all([registerOpenFor(ctx.courseId, v.day), drawerBase(ctx.courseId, v.day), recentCloses(ctx.courseId, 30)]);
   // close-outs record who counted by their sign-in email; the model gets the display name of THIS course's own staff
   // or owner, or "staff" — never an email.
-  const emails = [...new Set(closes.map(c => c.closedBy.trim().toLowerCase()).filter(e => e.includes('@')))];
-  const [staffRows, ownerRow] = emails.length ? await Promise.all([
-    prisma.courseStaff.findMany({ where: { courseId: ctx.courseId, email: { in: emails } }, select: { email: true, name: true } }),
-    prisma.course.findUnique({ where: { id: ctx.courseId }, select: { operator: { select: { email: true, name: true } } } }),
-  ]) : [[], null];
-  const who = new Map<string, string>([...staffRows.map(r => [r.email.toLowerCase(), r.name] as const), ...(ownerRow?.operator ? [[ownerRow.operator.email.toLowerCase(), ownerRow.operator.name] as const] : [])]);
-  const countedBy = (by: string) => { const n = who.get(by.trim().toLowerCase()); return n && n.trim() ? name(n) : by.includes('@') || !by.trim() ? 'staff' : name(by); };
+  // Resolved by the one helper every surface uses (lib/actor): only people with a name on file come back.
+  const who = await actorNames(ctx.courseId, closes.map(c => c.closedBy.trim()));
+  const countedBy = (by: string) => { const n = who.get(by.trim().toLowerCase()); return n ? name(n) : by.includes('@') || !by.trim() ? 'staff' : name(by); };
   const view = opened.ok ? opened.value : null;
   // REGISTER-FIX (2026-12-01): a blind count, as the close-out route — until THIS register session (each opening or
   // reopen) has a count, nothing that says what the drawer should hold reaches the model. A login that sees Revenue

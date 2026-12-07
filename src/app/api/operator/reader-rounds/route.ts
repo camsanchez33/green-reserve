@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRegisterOpen } from '@/lib/register-open';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
+import { eventActor } from '@/lib/actor';
 import { startRoundOnReader, roundReaderStatus, cancelRoundOnReader } from '@/lib/reader-rounds';
 import { simulateReaderTap } from '@/lib/card-reader';
 
@@ -15,7 +16,7 @@ async function gate() {
   if (!session) return { res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   const denied = requirePermission(session, 'sheet.checkin');
   if (denied) return { res: denied };
-  return { session, actor: { type: 'staff' as const, id: session.staffId ?? session.operatorId } };
+  return { session, actor: eventActor(session) };
 }
 
 export async function POST(req: NextRequest) {

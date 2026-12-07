@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
+import { senderOf } from '@/lib/actor';
 import { sendMessageNotificationEmail } from '@/lib/email';
 import { ADMIN_EMAIL } from '@/lib/contact';
 
@@ -40,14 +41,7 @@ export async function POST(req: NextRequest) {
   if (!body?.trim()) return NextResponse.json({ error: 'Missing body' }, { status: 400 });
 
   // Resolve sender name
-  let senderName = session.email;
-  if (!session.isStaff && session.operatorId) {
-    const op = await prisma.courseOperator.findUnique({ where: { id: session.operatorId }, select: { name: true } });
-    if (op?.name) senderName = op.name;
-  } else if (session.isStaff && session.staffId) {
-    const staff = await prisma.courseStaff.findUnique({ where: { id: session.staffId }, select: { name: true } });
-    if (staff?.name) senderName = staff.name;
-  }
+  const { id: senderId, name: senderName } = senderOf(session);
 
   const course = await prisma.course.findUnique({
     where: { id: session.courseId },
@@ -62,7 +56,6 @@ export async function POST(req: NextRequest) {
     update: {},
   });
 
-  const senderId = session.operatorId || session.staffId || session.email;
   const message = await prisma.message.create({
     data: {
       threadId: thread.id,

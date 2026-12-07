@@ -65,13 +65,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'record': {
         // Events audit 23: saying money was taken (check, cash, card elsewhere) is a counter-payment power, not just "Run events".
         { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await recordCoursePayment(courseId, id, body, session.email);
+        const r = await recordCoursePayment(courseId, id, body, session.actorLabel);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
       case 'link': {
         if (!event.course.stripeAccountId || !event.course.stripeAccountActive) return bad('Connect Stripe in Settings before sending pay links — or record the payment when it’s taken at the course.', 409);
-        const r = await createPayLink(courseId, id, body, session.email);
+        const r = await createPayLink(courseId, id, body, session.actorLabel);
         if (!r.ok) return bad(r.error, r.status);
         const via = body.via === 'sms' ? 'sms' : body.via === 'email' ? 'email' : null;
         const payUrl = `${process.env.NEXT_PUBLIC_URL}/pay/event/${r.value.id}?token=${r.value.payToken}`;
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const p = await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: r.value.id } });
         // SMS-1: staff read the script and the payer said yes — record it (verbal) before the link goes.
         if (via === 'sms' && body.smsConsent === 'verbal' && p.payerPhone) await optInAndConfirm(p.payerPhone, { method: 'verbal', courseId, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
-        const err = await sendLink(courseId, p, event, event.course.name, via, session.email);
+        const err = await sendLink(courseId, p, event, event.course.name, via, session.actorLabel);
         // The link exists either way; say if it didn't send so staff can copy it instead.
         return NextResponse.json({ ok: true, payUrl, sent: err ? null : via, sendError: err });
       }
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (!own || own.status !== 'open') return bad('Only an unpaid link can be sent again.', 409);
         const via = body.via === 'sms' ? 'sms' : 'email';
         if (via === 'sms' && body.smsConsent === 'verbal' && own.payerPhone) await optInAndConfirm(own.payerPhone, { method: 'verbal', courseId, recordedBy: session.staffId ?? `operator:${session.operatorId}` });
-        const err = await sendLink(courseId, own, event, event.course.name, via, session.email);
+        const err = await sendLink(courseId, own, event, event.course.name, via, session.actorLabel);
         if (err) return bad(err, 502);
         return NextResponse.json({ ok: true, sent: via });
       }
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { const denied = requirePermission(session, 'money.refund'); if (denied) return denied; }
         if (body.action === 'refund') {
           if (!own) return bad('Pick a payment.');
-          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.email);
+          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel);
           if (!r.ok) return bad(r.error, r.status);
           return NextResponse.json({ ok: true, refund: r.value.status });
         }

@@ -32,7 +32,7 @@ const prismaStaff = async (id: string) => {
   const row = await prisma.courseStaff.findUnique({
     where: { id },
     select: {
-      active: true, removedAt: true, sessionVersion: true, courseId: true, permissions: true, permissionsSetAt: true, lastActiveAt: true,
+      active: true, removedAt: true, sessionVersion: true, courseId: true, name: true, permissions: true, permissionsSetAt: true, lastActiveAt: true,
       roleId: true, grantKeys: true, revokeKeys: true, courseRole: { select: { courseId: true, permissions: true } },
       course: { select: { staffLastSeenAt: true } },
     },
@@ -43,7 +43,7 @@ const prismaStaff = async (id: string) => {
 };
 const prismaOperator = async (id: string) => prisma.courseOperator.findUnique({
   where: { id },
-  select: { sessionVersion: true, course: { select: { id: true, staffLastSeenAt: true }, orderBy: { createdAt: 'asc' } } },
+  select: { sessionVersion: true, name: true, course: { select: { id: true, staffLastSeenAt: true }, orderBy: { createdAt: 'asc' } } },
 });
 const sortKeys = (o: Record<string, unknown> | null) => (o ? Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))) : o);
 
@@ -88,7 +88,7 @@ async function main() {
   }
   const three = await operatorAuthRow(op.id);
   ok('…the order is by createdAt, not insertion', j(three?.course.map(c => c.id)) === j([c1.id, c2.id, c3.id]) && three?.sessionVersion === 4);
-  ok('…an operator with no course has an empty list (resolveDashboardSession then refuses)', j(await operatorAuthRow(lonely.id)) === j({ sessionVersion: 0, course: [] }));
+  ok('…an operator with no course has an empty list (resolveDashboardSession then refuses)', j(await operatorAuthRow(lonely.id)) === j({ sessionVersion: 0, name: lonely.name, course: [] }));
   ok('an unknown operator id → null', (await operatorAuthRow('nope')) === null);
 
   // The seen write: fresh → nothing; stale or never → written; an un-read time (undefined) writes as before.

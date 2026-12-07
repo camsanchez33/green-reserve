@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
   const taken = await prisma.promoCode.findUnique({ where: { courseId_code: { courseId: g.session.courseId, code: r.data.code } }, select: { id: true } });
   if (taken) return NextResponse.json({ error: `You already have a code ${r.data.code}.` }, { status: 409 });
-  const made = await prisma.promoCode.create({ data: { ...r.data, courseId: g.session.courseId, createdBy: g.session.email } });
+  const made = await prisma.promoCode.create({ data: { ...r.data, courseId: g.session.courseId, createdBy: g.session.actorLabel } });
   return NextResponse.json({ id: made.id });
 }
 

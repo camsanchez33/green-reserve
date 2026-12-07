@@ -34,7 +34,8 @@ import { todayIn, addDaysStr } from './course-time';
 import { teeTimeInstant } from './booking-events';
 import { counterDueCents } from './counter-pay';
 import { roundChargeCents } from './shop';
-import { sessionRows, kindOf, peopleNames, nameOf } from './register-open';
+import { sessionRows, kindOf } from './register-open';
+import { actorNames, actorDisplay } from './actor';
 import { groupCloses } from './register-close-group';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
@@ -270,9 +271,9 @@ async function viewsOf(courseId: string, rows: DbClose[]): Promise<CloseView[]> 
   const days = [...new Set(rows.map(r => r.day))];
   const [opens, names] = await Promise.all([
     days.length ? prisma.registerOpen.findMany({ where: { courseId, day: { in: days } }, orderBy: { seq: 'asc' }, select: { day: true, seq: true, kind: true, createdAt: true } }) : Promise.resolve([]),
-    peopleNames(courseId, rows.map(r => r.closedBy)),
+    actorNames(courseId, rows.map(r => r.closedBy)),
   ]);
-  return rows.map(r => ({ ...closeView(r, sessionOf(r, opens.filter(o => o.day === r.day))), closedBy: nameOf(names, r.closedBy) }));
+  return rows.map(r => ({ ...closeView(r, sessionOf(r, opens.filter(o => o.day === r.day))), closedBy: actorDisplay(names, r.closedBy) }));
 }
 
 /** The last two weeks' counts, newest business day first, then newest first within the day; each session's latest count stands. */

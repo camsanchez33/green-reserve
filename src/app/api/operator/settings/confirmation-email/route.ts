@@ -58,7 +58,7 @@ export async function POST() {
     ? await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { email: true, name: true } })
     : await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { email: true, name: true } });
   if (!me?.email) return NextResponse.json({ error: 'Your login has no email address to send to.' }, { status: 400 });
-  if (!(await rateLimit(`settings:test-email:${session.staffId ?? session.operatorId}`, 5, 3600))) {
+  if (!(await rateLimit(`settings:test-email:${session.actorId}`, 5, 3600))) {
     return NextResponse.json({ error: 'That’s 5 test emails this hour — try again later.' }, { status: 429 });
   }
   const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: COURSE_SELECT });

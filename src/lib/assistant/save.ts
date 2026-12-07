@@ -1,6 +1,7 @@
 // ASSIST-1: Settings → Assistant writes, each with its CourseSettingChange row in the same transaction. Every query is
 // scoped by the courseId the route took from the signed-in session; a note id from another course matches nothing.
 import { prisma } from '../prisma';
+import { settingActor } from '../actor';
 import type { SettingActor } from '../booking-look-save';
 import { MAX_NOTES, type SettingsPatch, type NoteAudience } from './settings';
 
@@ -12,11 +13,8 @@ const audit = (courseId: string, actor: SettingActor, field: string, before: str
 const str = (v: unknown) => (Array.isArray(v) ? v.join(',') : String(v ?? ''));
 
 /** The actor comes from the signed-in login's own row, never from the request. */
-export async function actorFor(session: { isStaff: boolean; staffId?: string | null; operatorId?: string | null }): Promise<SettingActor> {
-  const me = session.isStaff
-    ? await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { name: true } })
-    : await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } });
-  return session.isStaff ? { type: 'staff', id: session.staffId ?? '', name: me?.name ?? '' } : { type: 'operator', id: session.operatorId ?? '', name: me?.name ?? '' };
+export async function actorFor(session: { isStaff: boolean; actorId: string; actorName: string }): Promise<SettingActor> {
+  return settingActor(session);
 }
 
 const FIELDS = ['assistantStaffOn', 'assistantGolferOn', 'assistantTone', 'assistantGolferTopics', 'assistantUnknownLine', 'assistantGolferDailyLimit'] as const;
