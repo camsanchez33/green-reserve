@@ -7,6 +7,7 @@ import { logSettingsChanged } from '@/lib/course-timeline';
 import { auditAdmin, changedFields } from '@/lib/admin-audit';
 import { checkNameAddress, checkAddressChange } from '@/lib/course-identity';
 import { renamedSlug } from '@/lib/course-identity-db';
+import { syncStatementName } from '@/lib/statement-name-sync';
 import { US_TIMEZONES } from '@/lib/course-time';
 import { windowHorizonDays, generateForLongerWindow, ADMIN_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
 
@@ -103,6 +104,8 @@ export async function PATCH(req: NextRequest) {
   Object.assign(data, money);
   const horizonBefore = touchesWindow(ADMIN_WINDOW_FIELDS, data) ? await windowHorizonDays(courseId) : null;
   const updated = await prisma.course.update({ where: { id: courseId }, data });
+  // STATEMENT-NAME: as the owner's own rename (lib/statement-name-sync): follows only a name GreenReserve set; never throws.
+  if (typeof data.name === 'string' && data.name !== identityNow.name) await syncStatementName({ id: courseId }, { renamed: true });
   // A window made longer gets its new days now, not at 03:00 UTC (only if it grew; only this course).
   if (horizonBefore != null) { const id = updated.id; after(() => generateForLongerWindow(id, horizonBefore)); }
 

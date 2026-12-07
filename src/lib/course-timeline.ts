@@ -199,6 +199,8 @@ const STAGE: Record<string, string> = {
 const IDENTITY_LABELS: Record<string, string> = {
   name: 'Course name', address: 'Street address', city: 'City', state: 'State', zipCode: 'ZIP code',
   timezone: 'Time zone', phone: 'Phone', slug: 'Booking link',
+  // STATEMENT-NAME: the owner's own name for golfers' card statements (Get paid → Edit).
+  statementDescriptor: 'Name on card statements',
 };
 
 export const FEED_PAGE = 60;

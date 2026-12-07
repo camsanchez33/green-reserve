@@ -148,6 +148,17 @@ model Course {
   hasTournaments             Boolean               @default(false)
   stripeAccountId            String                @default("")
   stripeAccountActive        Boolean               @default(false)
+  /// STATEMENT-NAME (Cam 2026-12-07): the name golfers see on their card statement for this course's charges, as it
+  /// stands on the course's Stripe account (settings.payments.statement_descriptor; "" = none known yet).
+  statementDescriptor        String                @default("")
+  /// The short name card charges carry before "* TEE TIME" (settings.card_payments.statement_descriptor_prefix).
+  /// A charge sends its suffix only when this is set (lib/statement-suffix).
+  statementPrefix            String                @default("")
+  /// Who set it: '' (none yet) | 'auto' (GreenReserve, from the course name; follows a rename) | 'owner' (the owner
+  /// typed it on Get paid, or changed it at Stripe; never overwritten).
+  statementSetBy             String                @default("")
+  /// Why GreenReserve could not set a name (Stripe's reason, or no usable letters in the course name). "" = none.
+  statementError             String                @default("")
   /// POS-3 R3: the Stripe Terminal location on the course's account that its card readers belong to ("" = none yet).
   terminalLocationId         String                @default("")
   /// READER-1 (Cam 2026-12-07): when Stripe last reported one of the course's registered card readers online
