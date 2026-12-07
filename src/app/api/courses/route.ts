@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
 import { normalizeDbCourse } from '@/lib/normalize-course';
 import { ciContains } from '@/lib/like-exact';
+import { bookingOpenedClause } from '@/lib/booking-open';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   // shouldn't appear in search — a course card that dead-ends at checkout is
   // worse than not listing it at all.
   // TEST-2: a test course never lists.
-  const where: Record<string, unknown> = { active: true, liveStatus: 'live', city: { not: '' }, archivedAt: null, isTest: false };
+  const where: Record<string, unknown> = { active: true, liveStatus: 'live', city: { not: '' }, archivedAt: null, isTest: false, AND: [bookingOpenedClause()] };
   if (type) where.type = type;
   if (state) where.state = state;
   if (featured) where.featured = true;

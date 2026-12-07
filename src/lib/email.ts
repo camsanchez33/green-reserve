@@ -1,12 +1,13 @@
 import { Resend } from 'resend';
 import { logSent, type SendMeta } from '@/lib/sent-messages';
-import { ADMIN_EMAIL, NOREPLY_EMAIL, OUTREACH_POSTAL_ADDRESS } from '@/lib/contact';
+import { ADMIN_EMAIL, NOREPLY_EMAIL } from '@/lib/contact';
+import { OUTREACH_POSTAL_ADDRESS } from '@/lib/outreach-address';
 import { type ConfirmationParts } from './confirmation-parts';
 import { type WelcomeInput } from './team-welcome';
 import { prisma } from './prisma';
 import { roundChargeCents } from './booking-fees';
 import { courseFrom, type EmailCourse } from './email-layout';
-import { BOOKING_ACCENT_COLOURS, bookingLookOf } from './booking-look';
+import { BOOKING_ACCENT_COLOURS, bookingLookOf, courseColour } from './booking-look';
 import {
   bookingConfirmationEmail, bookingModifiedEmail, reminderEmail, cancellationWarningEmail, cancellationEmail,
   cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
@@ -25,7 +26,7 @@ import {
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
   setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
-  adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData,
+  adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData, setupLinkCodeEmail,
 } from './email-staff';
 export { courseNoticeEmail };
 
@@ -122,7 +123,7 @@ export async function emailCourse(ref: { bookingId?: string | null; courseId?: s
         name: c.name || courseName,
         address: [c.address, c.city, stateZip].map(x => (x ?? '').trim()).filter(Boolean).join(', '),
         phone: (c.proShopPhone || c.phone || '').trim(),
-        accent: preset ? preset.acc : c.brandColor,
+        accent: courseColour(c) ?? undefined,
         onAccent: preset ? preset.onAcc : undefined,
       },
       booking,
@@ -454,6 +455,11 @@ export async function sendTwoFactorCodeEmail(data: {
   await getResend().emails.send({ meta: { kind: 'two_factor_code_email' }, from: FROM_NOREPLY, to: data.operatorEmail, ...mail(twoFactorCodeEmail(data)) });
 }
 
+/** SETUP-LINK-CODE (Cam 2026-12-07): the 6-digit code a setup link needs. `email` is always SetupLink.email. */
+export async function sendSetupLinkCodeEmail(data: { email: string; code: string; courseId: string }) {
+  await getResend().emails.send({ meta: { kind: 'setup_link_code', courseId: data.courseId }, from: FROM_NOREPLY, to: data.email, ...mail(setupLinkCodeEmail(data)) });
+}
+
 export async function sendAdminTwoFactorCode(data: { email: string; name: string; code: string }) {
   await getResend().emails.send({ meta: { kind: 'admin_two_factor_code' }, from: FROM_NOREPLY, to: data.email, ...mail(adminTwoFactorEmail(data)) });
 }
@@ -656,6 +662,9 @@ export async function sendCourseLiveOrientationEmail(data: {
   courseSlug: string;
   /** false: the owner already had dashboard access, so no map of the dashboard (the old short "You're live"). */
   tour?: boolean;
+  /** OPENS-LATER: when the booking page opens to golfers (null: now), and the course's time zone it is said in. */
+  opensAt: Date | null;
+  timezone: string;
 }) {
   // Emails redo: one go-live email (merged with the old sendGoLiveSimpleEmail).
   const tour = data.tour !== false;

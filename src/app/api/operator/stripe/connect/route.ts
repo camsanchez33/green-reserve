@@ -4,6 +4,7 @@ import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { stripeFrom, stripeReturnUrl } from '@/lib/stripe-return';
 import { stampStripeStep } from '@/lib/setup-stripe-step';
+import { createAccountWithStatementName } from '@/lib/statement-name-sync';
 
 const CAPABILITIES = {
   card_payments: { requested: true },
@@ -32,7 +33,8 @@ export async function GET(req: NextRequest) {
     let accountId = course.stripeAccountId;
 
     if (!accountId) {
-      const account = await stripe.accounts.create({ type: 'express', capabilities: CAPABILITIES });
+      // STATEMENT-NAME: created with the name golfers will see on their card statement (from the course name).
+      const account = await createAccountWithStatementName(course, { type: 'express', capabilities: CAPABILITIES });
       accountId = account.id;
       await prisma.course.update({ where: { id: course.id }, data: { stripeAccountId: accountId } });
       // The owner started the Get paid step (lib/setup-stripe-step; never throws).

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, type ResolvedSession } from '@/lib/session';
+import { settingActor } from '@/lib/actor';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { askToGoLive, type GoLiveRefusal } from '@/lib/course-golive';
 import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SELECT, COMES_WITH_COUNTER_MODE, type SetupPageNow } from '@/lib/setup-owner';
@@ -61,12 +62,8 @@ async function gate(): Promise<Gate> {
 
 /** Who is writing, from the signed-in login's own row (never from the request), as the booking-look route. */
 async function actorOf(session: ResolvedSession) {
-  if (session.isStaff) {
-    const me = await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { name: true } });
-    return { type: 'staff' as const, id: session.staffId ?? '', name: (me?.name ?? '').slice(0, 120) };
-  }
-  const me = await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } });
-  return { type: 'operator' as const, id: session.operatorId ?? '', name: (me?.name ?? '').slice(0, 120) };
+  const a = settingActor(session);
+  return { ...a, name: a.name.slice(0, 120) };
 }
 
 /** One writer at a time on a course's setup row, so two saves can't each read the list the other is replacing. */

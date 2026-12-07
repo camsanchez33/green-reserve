@@ -3,6 +3,7 @@ import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
+import { settingActor } from '@/lib/actor';
 import { todayIn } from '@/lib/course-time';
 import { memberRoundStats } from '@/lib/member-stats';
 import { randomUUID } from 'crypto';
@@ -311,13 +312,8 @@ export async function PATCH(req: NextRequest) {
     // Dues left on the card reader 10 minutes are settled first (as mark_paid and the renewal charge do), then re-read.
     await settleStaleDuesReader(membership);
     const current = await prisma.courseMembership.findUniqueOrThrow({ where: { id }, select: { id: true, courseId: true, expiresAt: true, autoRenewFailedAt: true, autoRenewRetryAt: true } });
-    const me = session.isStaff
-      ? await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { name: true } })
-      : await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } });
     // The actor comes from the signed-in login's own row, never from the request.
-    const actor = session.isStaff
-      ? { type: 'staff' as const, id: session.staffId ?? '', name: me?.name ?? '' }
-      : { type: 'operator' as const, id: session.operatorId ?? '', name: me?.name ?? '' };
+    const actor = settingActor(session);
     const set = await setEndDateByStaff(current, { was, next: expiresAt ? new Date(expiresAt) : null }, actor);
     if (!set.ok) return NextResponse.json({ error: 'This membership changed or is being paid right now. Reload and try again.' }, { status: 409 });
   }

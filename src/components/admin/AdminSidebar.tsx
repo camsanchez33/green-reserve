@@ -21,6 +21,7 @@ const ICONS: Record<AdminNavKey, React.ReactNode> = {
   system: <Activity className={IC}/>, profile: <Settings className={IC}/>, employees: <UserCheck className={IC}/>, goals: <Target className={IC}/>,
   audit: <ClipboardList className={IC}/>, security: <Lock className={IC}/>, company: <FileText className={IC}/>,
   problems: <Activity className={IC}/>, groups: <MapPin className={IC}/>, messages: <MessageSquare className={IC}/>,
+  agent: <MessageSquare className={IC}/>,
 };
 
 // SHELL-SPEED (Cam 2026-11-30): a page change used to mount a fresh rail that asked for the badges again, and with the
@@ -47,7 +48,7 @@ function readBadges(): Promise<Badges> {
 
 // Pipeline (Cam 2026-12-05): Inquiries and Onboarding are one list, /admin/inquiries; every inquiry, call and onboarding
 // page lights 'pipeline' (the old 'outreach' and 'inquiries' keys are gone).
-export type AdminNavKey = 'overview' | 'bookings' | 'problems' | 'goals' | 'pipeline' | 'courses' | 'groups' | 'employees' | 'announcements' | 'messages' | 'profile' | 'revenue' | 'expenses' | 'finance' | 'support' | 'business' | 'golfers' | 'system' | 'company' | 'audit' | 'security';
+export type AdminNavKey = 'overview' | 'bookings' | 'problems' | 'goals' | 'pipeline' | 'courses' | 'groups' | 'employees' | 'announcements' | 'messages' | 'profile' | 'revenue' | 'expenses' | 'finance' | 'support' | 'business' | 'golfers' | 'system' | 'company' | 'audit' | 'security' | 'agent';
 
 export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 }: {
   active: AdminNavKey;
@@ -159,6 +160,8 @@ export default function AdminSidebar({ active: activeProp, pendingInquiries = 0 
       { key: 'audit', label: 'Audit', href: '/admin/audit', minRole: OWNER_ONLY },
       { key: 'security', label: 'Security', href: '/admin/security', minRole: OWNER_ONLY },
       { key: 'company', label: 'Company docs', href: '/admin/company-documents', minRole: OWNER_ONLY },
+      // SUPPORT-AGENT (Cam 2026-12-07): the Console support agent, owner only and read-only (its routes refuse everyone else).
+      { key: 'agent', label: 'Support agent', href: '/admin/support-agent', minRole: OWNER_ONLY },
     ] },
   ];
   // My profile is open to every login, so it sits outside the gate tables' pattern (admin-nav-test): the account menu.

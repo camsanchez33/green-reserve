@@ -7,7 +7,7 @@ function check(name: string, cond: boolean, got?: unknown) {
   if (cond) console.log('  ok   ', name);
   else { failed++; console.log('  FAIL ', name, got !== undefined ? '— got: ' + JSON.stringify(got) : ''); }
 }
-const ALLOWED = ['amenities', 'name', 'holes', 'par', 'minPlayers', 'maxPlayers', 'cancellationHours', 'giftCardUrl', 'website', 'brandColor', 'type', 'walkingAllowed', 'hasCaddies', 'description', 'establishedYear', 'courseRating', 'phone'];
+const ALLOWED = ['amenities', 'name', 'holes', 'par', 'minPlayers', 'maxPlayers', 'cancellationHours', 'giftCardUrl', 'website', 'type', 'walkingAllowed', 'hasCaddies', 'description', 'establishedYear', 'courseRating', 'phone'];
 const v = (body: Record<string, unknown>) => validateSettingsPatch(body, ALLOWED);
 
 console.log('normalizeHttpUrl');
@@ -27,8 +27,9 @@ console.log('validateSettingsPatch');
 { const r = v({ minPlayers: 4, maxPlayers: 2 }); check('min > max refused', !r.ok, r); }
 { const r = v({ cancellationHours: 99999 }); check('absurd cancellation window refused', !r.ok, r); }
 { const r = v({ cancellationHours: 0 }); check('zero cancellation window allowed (no-fee course)', r.ok && r.data.cancellationHours === 0, r); }
-{ const r = v({ brandColor: 'red' }); check('non-hex brand colour refused', !r.ok, r); }
-{ const r = v({ brandColor: '#24513B' }); check('hex brand colour accepted', r.ok, r); }
+// ONE-COLOUR (Cam 2026-12-07): no free colour. brandColor is in no allow-list, so a client's value is dropped, hex or not.
+{ const r = v({ brandColor: '#24513B', phone: '555' }); check('a client brandColor is ignored (not in the allow-list)', r.ok && !('brandColor' in r.data) && r.data.phone === '555', r); }
+{ const r = v({ brandColor: 'red' }); check('…even a bad one is dropped, not an error', r.ok && !('brandColor' in r.data), r); }
 { const r = v({ type: 'country-club' }); check('unknown type refused', !r.ok, r); }
 { const r = v({ walkingAllowed: 'after12' }); check('walking enum accepted', r.ok, r); }
 { const r = v({ hasCaddies: 'true' }); check('boolean coerced from string', r.ok && r.data.hasCaddies === true, r); }

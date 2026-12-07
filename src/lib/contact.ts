@@ -19,7 +19,3 @@ export const BILLING_EMAIL = 'billing@greenreserve.app';
  *  replies bounce. Never show it as a contact. */
 export const NOREPLY_EMAIL = 'noreply@greenreserve.app';
 
-/** Outreach (emails redo, Cam 2026-11-19): GreenReserve's postal address, printed in the footer of every
- *  outreach email as CAN-SPAM requires. Cam still owes it. While it is empty, sendOutreachEmail() refuses
- *  to send — an outreach email without it would break the law. Fill it in here, nowhere else. */
-export const OUTREACH_POSTAL_ADDRESS = '';

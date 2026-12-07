@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   }
   { const denied = requirePermission(session, 'shop.catalog'); if (denied) return denied; }
   if (body.action === 'receive') {
-    const r = await receiveStock(session.courseId, itemId, { quantity: body.quantity, unitCostCents: body.unitCostCents, note: body.note }, session.email, !session.isStaff);
+    const r = await receiveStock(session.courseId, itemId, { quantity: body.quantity, unitCostCents: body.unitCostCents, note: body.note }, session.actorLabel, !session.isStaff);
     return r.ok ? NextResponse.json({ ok: true, stockCount: r.value.stockCount }) : NextResponse.json({ error: r.error }, { status: r.status });
   }
   if (body.action === 'reorder') {

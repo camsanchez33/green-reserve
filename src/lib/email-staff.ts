@@ -13,6 +13,7 @@ import { letterEmail, plainEmail, emailSite, emailDate, emailTime, usd, plural, 
 import { welcomeParts, type WelcomeInput } from './team-welcome';
 import { sheetRecap, SHEET_NEXT_STEPS } from './setup-sheet-recap';
 import { ADMIN_EMAIL } from './contact';
+import { formatOpensAt } from './booking-open';
 import { reminderJob } from './reminder-cadence';
 
 export type BuiltEmail = { subject: string; html: string; text: string };
@@ -133,6 +134,19 @@ export function twoFactorCodeEmail(d: { code: string }): BuiltEmail {
     code: d.code,
     paragraphs: ['Enter this code to finish signing in to your GreenReserve dashboard. It expires in 10 minutes.'],
     after: [`Didn’t try to sign in? Email ${ADMIN_EMAIL}.`],
+  });
+}
+
+/** SETUP-LINK-CODE (Cam 2026-12-07): the code a setup link asks for before a password is chosen. The subject is
+ *  "Your GreenReserve code: 123456" and the code sits alone on its own line, which is what mail apps read to offer
+ *  it in the box (CODE-AUTOFILL). */
+export function setupLinkCodeEmail(d: { code: string }): BuiltEmail {
+  return gr(`Your GreenReserve code: ${d.code}`, {
+    preheader: 'It works for 10 minutes.',
+    line: 'Your setup code',
+    code: d.code,
+    paragraphs: ['Enter this code on your setup page to choose your password. It works for 10 minutes.'],
+    after: [`Didn’t open your setup link? Email ${ADMIN_EMAIL}.`],
   });
 }
 
@@ -519,6 +533,9 @@ export type DailyDigest = {
   /** READER-1: card readers a course has paid GreenReserve for that are not ordered yet, oldest first
    *  (lib/reader-orders readersPaidNotOrdered). Left out (no section) while READER_SALES_ON is off and none is owed. */
   readers?: { course: string; model: string; days: number; href: string }[];
+  /** OPENS-LATER: courses set live whose booking page opens today, soonest first ("Thursday, Dec 10 at 9:00 AM", the
+   *  course's own zone). Left out (no section) when none opens today. */
+  opening?: { course: string; text: string; href: string }[];
 };
 /** The admin pages each section of the daily digest links to. */
 export const DAILY_DIGEST_PAGES = {
@@ -582,6 +599,9 @@ export function adminDailyDigestEmail(d: DailyDigest): BuiltEmail {
       section(`Also needs you (${d.needs.length})`, d.needs.map(x => ({
         label: L(x.who), url: adminUrl(x.href), text: `${L(x.why)} · ${x.days < 1 ? 'since today' : `for ${plural(x.days, 'day')}`}`,
       })), { label: 'Overview', href: DAILY_DIGEST_PAGES.needs }),
+      ...(d.opening?.length ? [section(`Booking pages opening today (${d.opening.length})`, d.opening.map(o => ({
+        label: L(o.course), url: adminUrl(o.href), text: `Opens ${L(o.text, 60)} · golfers can book from then`,
+      })), { label: 'Pipeline, live', href: DAILY_DIGEST_READERS_PAGE })] : []),
       ...(d.readers ? [section(`Card readers to order (${d.readers.length})`, d.readers.map(r => ({
         label: r.course, url: adminUrl(r.href), text: `${r.model} · paid ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · not ordered yet`,
       })), { label: 'Pipeline, readers to order', href: DAILY_DIGEST_READERS_PAGE })] : []),
@@ -686,7 +706,7 @@ export function ownerTwoFactorChangedEmail(d: { change: 'set_up' | 'replaced' | 
 /** The footer's one line: "<postal address> · Reply “no thanks” to stop." Throws while the address is empty. */
 export function outreachFooterLine(postalAddress: string): string {
   const a = String(postalAddress ?? '').replace(/\s+/g, ' ').trim();
-  if (!a) throw new Error('Outreach is off until GreenReserve’s postal address is set (OUTREACH_POSTAL_ADDRESS in lib/contact.ts): the law needs it in every outreach email.');
+  if (!a) throw new Error('Outreach is off until GreenReserve’s postal address is set (the OUTREACH_POSTAL_ADDRESS environment variable): the law needs it in every outreach email.');
   return `${a} · Reply “no thanks” to stop.`;
 }
 
@@ -811,33 +831,33 @@ export function courseReadyToGoLiveAdminEmail(d: { courseName: string; courseId:
 }
 
 /**
- * The course went live. One email (merged with the old short "You're live"): an owner who already
- * had dashboard access gets the short version; one who didn't also gets the map of the dashboard.
+ * The course was set live (OPENS-LATER, Cam 2026-12-07): the dashboard is open now and the booking page opens later,
+ * at `opensAt` in the course's time zone (null: it is open now). Short. An owner who already had dashboard access gets
+ * just that; one who didn't also gets where things are, by the dashboard's own labels (Tee sheet, Schedule, Settings,
+ * Team; blocking a day is Schedule, then Closed days). The review's preview and the send both come from this builder.
  */
-export function goLiveEmail(d: { courseName: string; courseSlug: string; tour: boolean }): BuiltEmail {
-  const bookingUrl = `${site()}/courses/${d.courseSlug}`;
-  const shown = bookingUrl.replace(/^https?:\/\//, '');
+export function goLiveEmail(d: { courseName: string; courseSlug: string; tour: boolean; opensAt: Date | null; timezone: string }): BuiltEmail {
+  const shown = `${site()}/courses/${d.courseSlug}`.replace(/^https?:\/\//, '');
+  const when = d.opensAt ? formatOpensAt(d.opensAt, d.timezone) : null;
   const sections = d.tour ? [
-    { title: 'Where everything lives', notes: [
-      { label: 'Settings', text: 'Course info, pricing, policies (walking, cancellation, dress code) and your facilities.' },
-      { label: 'Payments', text: 'Your Stripe connection and payout details, inside Settings.' },
-      { label: 'Schedule', text: 'Your tee time templates: hours, interval, green fees, cart fee, member and resident rates. Changes regenerate future tee times.' },
-      { label: 'Bookings', text: 'Every reservation on your tee sheet, with golfer contact details and payment status.' },
-      { label: 'Members', text: 'Member accounts and tiers, if you offer member pricing.' },
-      { label: 'Staff', text: 'Logins for your pro shop team, without your owner password.' },
-    ] },
-    { title: 'Worth knowing', notes: [
-      { text: FEE_SENTENCES },
-      { text: 'Need to close for a day (weather, maintenance, an outing)? Block it from Schedule.' },
-      { text: 'Payouts come from Stripe on its normal schedule for your account; Settings → Payments shows their status.' },
+    { title: 'Where things are', notes: [
+      { label: 'Tee sheet', text: 'Every booking, with the golfer’s details and payment status.' },
+      { label: 'Schedule', text: 'Hours, interval and prices, and Closed days.' },
+      { label: 'Settings', text: 'Course info and policies. Your Stripe payouts are under Revenue, then Payouts.' },
+      { label: 'Team', text: 'Logins for your pro shop staff.' },
     ] },
   ] : [];
-  return gr(d.tour ? `You're live! Here's how to run ${d.courseName} on GreenReserve` : `You're live! ${d.courseName} is now bookable on GreenReserve`, {
+  return gr(when ? `${d.courseName} is live on GreenReserve. Your booking page opens ${when}` : `${d.courseName} is live on GreenReserve`, {
     line: `${d.courseName} is live on GreenReserve.`,
-    paragraphs: [`Golfers can find and book your tee sheet at ${shown}. New bookings show in your dashboard as they come in.`],
+    paragraphs: [
+      when
+        ? `Your dashboard is open now. Your booking page opens ${when} at ${shown}. Until then golfers can’t see it or book.`
+        : `Your dashboard is open, and golfers can book at ${shown}.`,
+      FEE_SENTENCES,
+      'Need to close a day for weather or an outing? Open Schedule, then Closed days.',
+    ],
     sections,
     button: { label: 'Open your dashboard', url: `${site()}/dashboard` },
-    small: { label: 'See your booking page', url: bookingUrl },
     after: ['Questions, or something looks wrong? Reply to this email: a real person reads it.'],
   });
 }
