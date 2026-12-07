@@ -51,6 +51,22 @@ async function cleanup() {
   ok('the Settings switch says what Off does and only the owner can flip it', sw.includes('Off: cash is refused everywhere') && sw.includes('disabled={!ctx.owner || cashBusy}') && !sw.includes('except Takes cash'));
   ok('staff cannot change Takes cash', /session\.isStaff && 'takesCash' in body\) return NextResponse\.json\([^)]*\{ status: 403 \}/.test(settings));
 
+  // CASH-OFF-REGISTER (Cam 2026-12-07): with cash off there is no register to open or count, and the shop offers no cash.
+  const roRoute = readFileSync('src/app/api/operator/register-open/route.ts', 'utf8');
+  const rcRoute = readFileSync('src/app/api/operator/register-close/route.ts', 'utf8');
+  const openReg = readFileSync('src/components/dashboard/OpenRegister.tsx', 'utf8');
+  const regClose = readFileSync('src/components/dashboard/RegisterClose.tsx', 'utf8');
+  const shopPage = readFileSync('src/app/dashboard/shop/page.tsx', 'utf8');
+  ok('register-open GET returns takesCash, read from the course', /select: \{[^}]*takesCash: true/.test(roRoute) && roRoute.includes('takesCash: !!course?.takesCash'));
+  ok('register-close GET returns takesCash and keeps its shop.close gate', rcRoute.includes('takesCash: !!course?.takesCash') && rcRoute.includes("requirePermission(session, 'shop.close')"));
+  ok('OpenRegister renders nothing with cash off', openReg.includes('if (!data || data.takesCash === false ||'));
+  ok("OpenRegister reports 'open' with cash off (card sales ring up) and tells the page", openReg.includes("statusCb.current?.(r.data.takesCash === false ? 'open' : r.data.status)") && openReg.includes('cashCb.current?.(r.data.takesCash !== false)'));
+  ok('the Pro shop learns takesCash from OpenRegister and the Sales read', shopPage.includes('onTakesCash={setTakesCash}') && shopPage.includes('setTakesCash(!off)'));
+  ok('the Close out tab is not offered with cash off', shopPage.includes("access.can('shop.close') && takesCash !== false ? [['close', 'Close out']") && shopPage.includes("{view === 'close' && access.can('shop.close') && takesCash !== false && <RegisterClose page />}"));
+  ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = canCash && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
+  ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
+  ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("This course doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
+
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
   const c = await prisma.course.create({ data: { name: 'Cash GC', slug: `${TAG}-a`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '0', holes: 18, timezone: 'UTC' } });

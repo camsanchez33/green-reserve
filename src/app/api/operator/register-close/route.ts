@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { daySummary, closeDay, recentCloses, drawerBase, blindSummary, sessionCloses } from '@/lib/register-close';
 import { registerOpenFor } from '@/lib/register-open';
+import { prisma } from '@/lib/prisma';
 
 // POS-3 R4: the end-of-day close-out. Seeing the day's money and counting the
 // drawer is "Close out the register" (shop.close). The course is always the session's.
@@ -32,7 +33,8 @@ export async function GET(req: NextRequest) {
   const base = await drawerBase(g.session.courseId, s.value.day);
   const counted = base.sessionCloses > 0;
   const revealed = counted || can(g.session, 'money.payments');
-  const [recent, session] = await Promise.all([recentCloses(g.session.courseId), counted ? sessionCloses(g.session.courseId, s.value.day, base.openSeq) : Promise.resolve([])]);
+  const [recent, session, course] = await Promise.all([recentCloses(g.session.courseId), counted ? sessionCloses(g.session.courseId, s.value.day, base.openSeq) : Promise.resolve([]),
+    prisma.course.findUnique({ where: { id: g.session.courseId }, select: { takesCash: true } })]);
   return NextResponse.json({
     summary: revealed ? s.value : blindSummary(s.value),
     revealed,
@@ -42,6 +44,8 @@ export async function GET(req: NextRequest) {
     opened: opened.ok ? opened.value.current : null, status: opened.ok ? opened.value.status : null,
     base: { floatCents: base.floatCents, takenBaseCents: revealed ? base.takenBaseCents : null, opened: base.opened, sessionCloses: base.sessionCloses },
     canCloseUnopened: can(g.session, 'shop.open_fix'),
+    // CASH-OFF-REGISTER (Cam 2026-12-07): with cash off there is no drawer to count, so the page says so instead.
+    takesCash: !!course?.takesCash,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
