@@ -1,11 +1,10 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import ProductShot from './ProductShot';
 import { featureHref } from './features';
 import { OVERVIEW, type OverviewItem } from './overview-data';
 import s from '@/app/home.module.css';
 
-// "What's in GreenReserve." (Cam 2026-11-28, a combo of rows and grid): the tee sheet leads as one wide row, then the
+// "What's in GreenReserve." (Cam 2026-11-28, a combo of rows and grid): the tee sheet and the golfer booking page lead as two half-width cards, then the
 // other six features in a two-column grid of cards with a medium screenshot, heading, bullets and a link.
 function Bullets({ items, n }: { items: string[]; n: number }) {
   return <ul className={s.ovBullets}>{items.slice(0, n).map(b => <li key={b}>{b}</li>)}</ul>;
@@ -13,22 +12,20 @@ function Bullets({ items, n }: { items: string[]; n: number }) {
 
 function Lead({ it }: { it: OverviewItem }) {
   return (
-    <div className={s.ovRow}>
-      <div className={s.ovShot}><ProductShot shot={`features/${it.shot}`} device="laptop" alt={it.alt} /></div>
-      <div className={s.ovTxt}>
-        <h3 className={s.display}>{it.title}</h3>
-        <Bullets items={it.bullets} n={5} />
-        <Link className={s.ovLink} href={featureHref(it.slug)}>See the full page<span className={s.sr}> for {it.title.toLowerCase()}</span></Link>
-      </div>
+    <div className={s.ovLead}>
+      <div className={s.ovThumb}><Image src={`/home/shots/features/${it.shot}.png`} alt={it.alt} width={it.pos ? 1170 : 2160} height={it.pos ? 2532 : 1350} sizes="(max-width: 880px) 100vw, 640px" style={it.pos ? { objectPosition: it.pos } : undefined} /></div>
+      <h3 className={s.display}>{it.title}</h3>
+      <Bullets items={it.bullets} n={5} />
+      <Link className={s.ovLink} href={featureHref(it.slug)}>See the full page<span className={s.sr}> for {it.title.toLowerCase()}</span></Link>
     </div>
   );
 }
 
 export default function HomeOverview() {
-  const [lead, ...rest] = OVERVIEW;
+  const [lead, lead2, ...rest] = OVERVIEW;
   return (
     <div className={s.ovStack}>
-      <Lead it={lead} />
+      <div className={s.ovLeads}><Lead it={lead} /><Lead it={lead2} /></div>
       <div className={s.ovGrid}>
         {rest.map(it => (
           <Link key={it.slug} href={featureHref(it.slug)} className={s.ovCard}>

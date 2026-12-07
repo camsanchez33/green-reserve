@@ -335,6 +335,10 @@
 .ovShot { min-width: 0; }
 .ovShot > div { width: 100%; max-width: none; }
 .ovRow { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; align-items: center; }
+.ovLeads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px; align-items: start; }
+.ovLead { display: grid; grid-template-rows: auto auto 1fr auto; align-content: start; min-width: 0; }
+.ovLead h3 { font-size: clamp(24px, 2.6vw, 30px); line-height: 1.12; color: var(--forest); margin-top: 22px; }
+.ovLead .ovLink { justify-self: start; margin-top: 4px; }
 .ovGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .ovCard { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 20px 20px 12px; display: grid; grid-template-rows: auto auto 1fr auto; align-content: start; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
 .ovCard:hover { border-color: #B9C4B4; box-shadow: 0 10px 24px -14px rgba(20,24,20,.28); }
@@ -344,7 +348,7 @@
 .ovThumb { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; aspect-ratio: 16 / 10; background: #1E2B22; }
 .ovThumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 @media (prefers-reduced-motion: reduce) { .ovCard { transition: none; } }
-@media (max-width: 880px) { .ovRow { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+@media (max-width: 880px) { .ovLeads { grid-template-columns: minmax(0, 1fr); gap: 48px; } .ovRow { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
 @media (max-width: 720px) { .ovGrid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Hero slogan and the small down arrow to the overview. */
