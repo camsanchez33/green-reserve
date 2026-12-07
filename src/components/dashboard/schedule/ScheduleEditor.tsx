@@ -31,7 +31,7 @@ import { Promotions } from '@/components/dashboard/schedule/Promotions';
 import { DemandLocked } from '@/components/dashboard/schedule/DemandLocked';
 import { ClosedDays, type Blackout } from '@/components/dashboard/schedule/ClosedDays';
 import { Popup, PopupFoot, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
-import { readPlan, checkPlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
+import { readPlanKept, checkPlan, normalizePlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
 import { ScheduleBodySkeleton } from '@/components/dashboard/PageSkeletons';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
@@ -84,6 +84,10 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   // The rounds themselves (name, holes) are the course's; the route refuses staff.
   const canEditRounds = canEdit && !pageAccess.isStaff;
   const [rows, setRows] = useState<Row[]>([]);
+  // TIME-PRICE-ROUNDS: the plan as last saved (kept beside the rows); readPlan uses it while it still matches them.
+  const [keptPlan, setKeptPlan] = useState<unknown>(null);
+  // Rows were changed outside this page since its last save, so part of the plan was read from the rows.
+  const [setAside, setSetAside] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [plan, setPlan] = useState<CoursePlan | null>(null);
@@ -111,9 +115,10 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
 
   const loadSchedules = useCallback(async () => {
     setLoading(true);
-    const r = await dfetch<Row[]>('/api/operator/schedule');
-    if (r.ok) { setRows(Array.isArray(r.data) ? r.data : []); setLoadError(''); }
-    else { setRows([]); setLoadError(r.error); }
+    const r = await dfetch<{ schedules: Row[]; plan: unknown } | Row[]>('/api/operator/schedule?plan=1');
+    // A bare list (a server from before the plan was kept) is still the course's rows — never an empty schedule.
+    if (r.ok) { const d = r.data; setKeptPlan(Array.isArray(d) ? null : d?.plan ?? null); setRows(Array.isArray(d) ? d : Array.isArray(d?.schedules) ? d.schedules : []); setLoadError(''); }
+    else { setKeptPlan(null); setRows([]); setLoadError(r.error); }
     setLoading(false);
   }, []);
   const loadSettings = useCallback(async () => {
@@ -157,7 +162,9 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const roundsKey = rounds.map(r => r.key).join(',');
   useEffect(() => {
     if (loading || !productsLoaded || loadError) return;
-    const p = splitWeek(readPlan(rows, rounds));
+    const read = readPlanKept(rows, rounds, keptPlan);
+    setSetAside(read.setAside);
+    const p = splitWeek(read.plan);
     // Nothing saved yet: the suggested plan counts as unsaved, so the save pill shows.
     setSaved(rows.length ? JSON.stringify(p) : '');
     const on = turnOn.current;
@@ -216,9 +223,11 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
     if (!plan) return;
     setBusy(true);
     try {
-      const r = await dfetch<Row[]>('/api/operator/schedule', { method: 'PUT', body: JSON.stringify({ coursePlan: plan }) });
+      // What is sent is what the server keeps beside the rows (normalizePlan on both sides), so it reads back exactly.
+      const sent = normalizePlan(plan);
+      const r = await dfetch<Row[]>('/api/operator/schedule', { method: 'PUT', body: JSON.stringify({ coursePlan: sent }) });
       if (!r.ok || !Array.isArray(r.data)) { toast(r.ok ? 'Came back empty — refresh.' : r.error); fb.fail(); return; }
-      setRows(r.data);
+      setKeptPlan(sent); setRows(r.data);
       setup?.onSaved?.();
       // SAVE-1: the check in Save is the confirmation (it was a "Saved." toast).
       setBusy(false); fb.ok(); await savedPause();
@@ -269,6 +278,9 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
           {tab === 'closed' && (
             <ClosedDays blackouts={blackouts} error={blackoutError} reload={loadBlackouts} canEdit={canEdit}
               publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
+          )}
+          {planTab && plan && setAside && !loadError && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-ink"><StatusDot status="warn" />Some times were changed outside this page; check which times are sold and their prices before saving.</p>
           )}
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (

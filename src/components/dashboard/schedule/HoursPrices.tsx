@@ -9,9 +9,9 @@
 import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
-import { formatTeeTime as fmtTime } from '@/lib/format';
-import { columnNames, daysOf, snap, isTime, autoName, type CoursePlan, type DayPlan, type PriceCell } from '@/lib/course-plan';
-import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { formatTeeTime as fmtTime, formatMoney } from '@/lib/format';
+import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type SaleChange, type PriceChange, type DayPlan, type PriceCell } from '@/lib/course-plan';
+import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import type { PageRound } from './BookableRounds';
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -50,6 +50,7 @@ const KEYS: Record<Kind, [keyof PriceCell, keyof PriceCell]> = {
   green: ['weekday', 'weekend'], cart: ['cart', 'cartWeekend'], member: ['memberWeekday', 'memberWeekend'],
   resident: ['residentWeekday', 'residentWeekend'], senior: ['seniorWeekday', 'seniorWeekend'], junior: ['juniorWeekday', 'juniorWeekend'],
 };
+const MODES = [['own', 'Its own price'], ['same', 'Same as before'], ['off', 'Not sold then']] as const;
 type ColDraft = { i: number; col: number | null; label: 'twilight' | 'early' | 'own'; name: string; at: string };
 
 export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, showResident, showAges, onAddAges }: {
@@ -64,32 +65,63 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   const [pick, setPick] = useState('');
   const round = sold.find(r => r.key === pick) ?? sold[0];
   const labelOf = (key: string) => rounds.find(r => r.key === key)?.label ?? 'Round';
+  const listOf = (n: string[]) => (n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]);
   const [more, setMore] = useState(false);
   const [colDraft, setColDraft] = useState<ColDraft | null>(null);
+  const [note, setNote] = useState('');
 
   const dayAt = (p: CoursePlan, i: number) => (i === 0 ? p.usual : p.different[i - 1]);
   const put = (p: CoursePlan, i: number, next: DayPlan): CoursePlan => (i === 0 ? { ...p, usual: next } : { ...p, different: p.different.map((x, j) => (j === i - 1 ? next : x)) });
   const setDay = (i: number, patch: Partial<DayPlan>) => edit(p => put(p, i, { ...dayAt(p, i), ...patch }));
   function setCell(i: number, key: string, col: number, patch: Partial<PriceCell>) {
-    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: (d.prices[key] ?? []).map((c, j) => (j === col ? { ...c, ...patch } : c)) } }); });
+    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: syncModes((d.prices[key] ?? []).map((c, j) => (j === col ? { ...c, ...patch } : c))) } }); });
   }
-  /** A new price column from `at`, starting with the prices of the column it splits. */
+  /** TIME-PRICE-ROUNDS: what a round does in a column after the first: its own price, the earlier one, or not sold. */
+  function setMode(i: number, key: string, col: number, mode: 'same' | 'off' | undefined) {
+    setNote('');
+    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, prices: { ...d.prices, [key]: syncModes((d.prices[key] ?? []).map((c, j) => (j === col ? withMode(c, mode) : c))) } }); });
+  }
+  /** A new price column from `at`: the round on screen starts with its own price there (a copy of the column it splits),
+   *  every other round keeps its earlier price until the owner changes it (TIME-PRICE-ROUNDS, Cam 2026-12-07). */
   function addColumn(i: number, at: string, name: string | null, firstName?: string | null): boolean {
     const d = dayAt(plan, i);
     const t = snap(d, at);
     if (!isTime(at) || t <= d.first || t > d.last) { toast(`Pick a time after ${fmtTime(d.first)} and no later than ${fmtTime(d.last)}.`, 'warn'); return false; }
     if (d.changes.some(c => c.at === t)) { toast(`A price already starts at ${fmtTime(t)}.`, 'warn'); return false; }
-    edit(p => {
-      const d = dayAt(p, i);
-      const changes = [...d.changes, { at: t, name }].sort((a, b) => a.at.localeCompare(b.at));
-      const col = changes.findIndex(c => c.at === t) + 1;
-      const prices = Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, [...cells.slice(0, col), { ...cells[col - 1] }, ...cells.slice(col)]]));
-      return put(p, i, { ...d, changes, prices, ...(firstName !== undefined ? { firstName } : {}) });
-    });
+    const shown = round?.key;
+    edit(p => put(p, i, { ...addPriceColumn(dayAt(p, i), t, name, shown).day, ...(firstName !== undefined ? { firstName } : {}) }));
+    // The line names only the rounds that really keep an earlier price in the new column. A round not sold in the
+    // period it splits stays not sold (its control says so) and is not named.
+    const { day, col } = addPriceColumn(d, t, name, shown);
+    const keep = sold.filter(r => r.key !== shown && day.prices[r.key]?.[col]?.mode === 'same').map(r => labelOf(r.key));
+    setNote(keep.length ? `${listOf(keep)} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
     return true;
   }
-  function removeColumn(i: number, col: number) {
-    edit(p => { const d = dayAt(p, i); return put(p, i, { ...d, changes: d.changes.filter((_, j) => j !== col - 1), prices: Object.fromEntries(Object.entries(d.prices).map(([k, cells]) => [k, cells.filter((_, j) => j !== col)])) }); });
+  /** Taking a column out joins its period to the one before, for every round. It never puts a round on sale where
+   *  the owner had it "not sold then": that is refused, naming the round and when. A round not on screen that stops
+   *  being sold somewhere is named in the line (TIME-PRICE-ROUNDS, review 2026-12-07). */
+  function removeColumn(i: number, col: number): boolean {
+    const d = dayAt(plan, i);
+    // "Back 9 (11:00 AM–3:00 PM)": the round and the stretch of its day that changes.
+    const at = (x: SaleChange) => `${labelOf(x.key)} (${fmtTime(x.from)}–${fmtTime(x.to ?? d.last)})`;
+    const say = (list: SaleChange[]) => listOf(list.map(at));
+    // The green fee the set charges (weekday first); where only cart, walking or other prices change, just that it does.
+    const wdSet = daysOf(plan, d).some(x => x >= 1 && x <= 5);
+    const fee = (x: PriceChange) => {
+      const [a, b] = wdSet ? [x.was.weekday, x.now.weekday] : [x.was.weekend, x.now.weekend];
+      return a !== b ? `${at(x)} goes from ${formatMoney(a)} to ${formatMoney(b)}` : `${at(x)} changes price`;
+    };
+    const out = removePriceColumn(d, col, plan.rounds);
+    const on = out.nowOn.filter(x => sold.some(r => r.key === x.key));
+    if (on.length) {
+      toast(`${say(on)} would go on sale. Set Same as before there first.`, 'warn');
+      return false;
+    }
+    const off = out.nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    const repriced = out.newPrice.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    setNote([off.length ? `${say(off)} ${off.length > 1 ? 'are' : 'is'} no longer sold` : '', ...repriced.map(fee)].filter(Boolean).join('; '));
+    edit(p => put(p, i, removePriceColumn(dayAt(p, i), col, p.rounds).day));
+    return true;
   }
   function saveColumn(c: ColDraft) {
     const name = c.name.trim() || null;
@@ -109,7 +141,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     } else setDay(c.i, { firstName: name });
     setColDraft(null);
   }
-  function removeSet(i: number) { edit(p => ({ ...p, different: p.different.filter((_, k) => k !== i - 1) })); setOpen(0); }
+  function removeSet(i: number) { edit(p => ({ ...p, different: p.different.filter((_, k) => k !== i - 1) })); setOpen(0); setNote(''); }
 
   const priceTable = (i: number, d: DayPlan) => {
     if (!round) return <p className="text-[13.5px] text-ink-muted">Put a round on sale in Bookable rounds to price it.</p>;
@@ -121,6 +153,8 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     const from = round.from ?? d.first, to = round.to ?? d.last;
     const soldIn = (col: number) => { const end = starts[col + 1]; return end ? from < end && to >= starts[col] : from <= d.last && to >= starts[col]; };
     const cells = d.prices[round.key] ?? [];
+    /** Prices show only where the round has its own price for that time. */
+    const shown = (col: number) => soldIn(col) && !cells[col]?.mode;
     const pair = (col: number, kind: Kind, label: string) => {
       const c = cells[col];
       if (!c) return null;
@@ -167,15 +201,29 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
               </span>
             ))}
           </div>
+          {/* The first column has no earlier price; its choice shows only when the round is not sold then (the rows say
+              so, read back), so the owner can put it on sale. */}
+          {(names.length > 1 || cells[0]?.mode === 'off') && (
+            <div className="grid gap-2.5 sm:gap-3.5 items-start py-2 border-t border-line text-[13px]" style={grid}>
+              <span className="text-ink-soft pt-1.5">{labelOf(round.key)}</span>
+              {names.map((n, col) => col === 0 && cells[0]?.mode !== 'off' ? <span key={col} /> : (
+                <span key={col}>
+                  <Segmented stack label={`${labelOf(round.key)}, ${n}`} disabled={!canEdit} value={cells[col]?.mode ?? 'own'}
+                    options={MODES.filter(o => col > 0 || o[0] !== 'same')}
+                    onChange={v => setMode(i, round.key, col, v === 'own' ? undefined : v)} />
+                </span>
+              ))}
+            </div>
+          )}
           {rows.map(r => (
             <div key={r.kind} className="grid gap-2.5 sm:gap-3.5 items-center py-2 border-t border-line text-[13px]" style={grid}>
               <span className="text-ink-soft">{r.label}</span>
-              {names.map((_, col) => <span key={col}>{soldIn(col) ? pair(col, r.kind, r.label) : <span className="text-ink-muted">—</span>}</span>)}
+              {names.map((_, col) => <span key={col}>{shown(col) ? pair(col, r.kind, r.label) : <span className="text-ink-muted">{soldIn(col) && cells[col]?.mode === 'same' ? 'Same' : '—'}</span>}</span>)}
             </div>
           ))}
           <div className="grid gap-2.5 sm:gap-3.5 items-center py-2.5 border-t border-line text-[13px]" style={grid}>
             <span className="text-ink-soft">Walking allowed</span>
-            {names.map((_, col) => <span key={col}>{soldIn(col) ? walk(col) : <span className="text-ink-muted">—</span>}</span>)}
+            {names.map((_, col) => <span key={col}>{shown(col) ? walk(col) : <span className="text-ink-muted">{soldIn(col) && cells[col]?.mode === 'same' ? 'Same' : '—'}</span>}</span>)}
           </div>
         </div>
       </div>
@@ -198,11 +246,12 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
         </div>
         <div className="text-[12.5px] font-semibold text-ink-soft mt-1.5">Prices</div>
         {sold.length > 1 && (
-          <div role="radiogroup" aria-label="Round" className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="Round" className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] text-ink-muted mr-1">Round</span>
             {sold.map(r => {
               const pr = rounds.find(x => x.key === r.key)!;
               return (
-                <button key={r.key} type="button" role="radio" aria-checked={round?.key === r.key} onClick={() => setPick(r.key)}
+                <button key={r.key} type="button" role="radio" aria-checked={round?.key === r.key} onClick={() => { setPick(r.key); setNote(''); }}
                   className={'text-left rounded-[12px] border px-3.5 py-2 ' + (round?.key === r.key ? 'border-ink shadow-[inset_0_0_0_1px_var(--color-ink)]' : 'border-line bg-paper hover:border-ink-soft')}>
                   <b className="block text-[13px] font-semibold text-ink">{labelOf(r.key)}</b><small className="block text-[11.5px] text-ink-muted">{pr.holes} holes</small>
                 </button>
@@ -211,6 +260,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
           </div>
         )}
         {priceTable(i, d)}
+        {note && <p role="status" className="text-[12.5px] text-ink-soft">{note}</p>}
         {canEdit && (
           <button type="button" onClick={() => setColDraft({ i, col: null, label: 'twilight', name: '', at: d.first < '15:00' && d.last > '15:00' ? '15:00' : '' })}
             className="flex gap-3 items-center text-left border-[1.5px] border-dashed border-line rounded-[12px] px-3.5 py-3 hover:border-ink-soft text-ink">
@@ -232,7 +282,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
         const isOpen = open === i;
         return (
           <div key={i} className="border-t border-line">
-            <button type="button" onClick={() => setOpen(isOpen ? null : i)} aria-expanded={isOpen}
+            <button type="button" onClick={() => { setOpen(isOpen ? null : i); setNote(''); }} aria-expanded={isOpen}
               className="w-full flex justify-between items-center gap-3 p-3 text-left rounded-[10px] hover:bg-paper">
               <span className="min-w-0"><b className="block font-semibold text-[14px] text-ink">{setName(daysOf(plan, d))}</b><small className="block text-[12.5px] text-ink-muted mt-0.5 tabular-nums">{setLine(plan, d)}</small></span>
               <ChevIcon open={isOpen} />
@@ -268,7 +318,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
             </Block>
           )}
           {colDraft.col !== null && colDraft.col > 0 && (
-            <button type="button" onClick={() => { removeColumn(colDraft.i, colDraft.col!); setColDraft(null); }} className={LINK_BAD}>Remove this price</button>
+            <button type="button" onClick={() => { if (removeColumn(colDraft.i, colDraft.col!)) setColDraft(null); }} className={LINK_BAD}>Remove this price</button>
           )}
           <PopupFoot onCancel={() => setColDraft(null)}>
             <button type="button" onClick={() => saveColumn(colDraft)} className={PRIMARY}>{colDraft.col === null ? 'Add column' : 'Done'}</button>

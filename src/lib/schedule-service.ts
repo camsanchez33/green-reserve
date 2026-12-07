@@ -22,7 +22,7 @@ import { regenerateUpcoming } from './tee-sheet-engine';
 import { logSettingsChanged } from './course-timeline';
 import { findScheduleConflict } from './schedule-conflict';
 import { checkPeriods } from './schedule-plans';
-import { checkPlan, compilePlan, checkRows, type CoursePlan, type PlanRound } from './course-plan';
+import { checkPlan, compilePlan, checkRows, normalizePlan, type CoursePlan, type PlanRound } from './course-plan';
 
 export type ScheduleScope = { scopeCourseId?: string; actor?: string };
 
@@ -303,13 +303,23 @@ export async function compileCoursePlan(courseId: string, plan: CoursePlan) {
   const rounds = await planRounds(courseId);
   const why = checkPlan(plan, rounds);
   if (why) throw new SchedulePlanError(why);
-  const rows = compilePlan(plan, rounds);
+  // The rows come from the plan exactly as it is kept beside them (normalizePlan compiles to the same rows).
+  let clean: CoursePlan;
+  try { clean = normalizePlan(plan); } catch { throw new SchedulePlanError('Tell us what you are changing.'); }
+  const rows = compilePlan(clean, rounds);
   const [products, nines] = await Promise.all([
     prisma.courseProduct.findMany({ where: { courseId }, select: { id: true, label: true, nineIds: true, holes: true } }),
     prisma.nine.findMany({ where: { courseId }, select: { id: true, name: true } }),
   ]);
   const checks = checkRows(rows, products, nines);
-  return { rows, checks };
+  return { rows, checks, plan: clean };
+}
+
+/** TIME-PRICE-ROUNDS: the plan the course last saved from the Schedule page, or null. The page (readPlan) uses it
+ *  only while it still compiles to exactly the course's rows. */
+export async function savedCoursePlan(courseId: string): Promise<unknown> {
+  const row = await prisma.courseSchedulePlan.findUnique({ where: { courseId }, select: { plan: true } });
+  return row?.plan ?? null;
 }
 
 /**
@@ -319,9 +329,11 @@ export async function compileCoursePlan(courseId: string, plan: CoursePlan) {
  * and blocked tee times are never touched by the rebuild.
  */
 export async function saveCoursePlan(courseId: string, plan: CoursePlan, opts: ScheduleScope = {}) {
-  const { rows, checks } = await compileCoursePlan(courseId, plan);
+  const { rows, checks, plan: clean } = await compileCoursePlan(courseId, plan);
   if (checks.refusal) throw new ScheduleConflictError(checks.refusal);
   await prisma.$transaction([
+    // TIME-PRICE-ROUNDS: the plan and its rows are written together, so the plan kept is always the plan of these rows.
+    prisma.courseSchedulePlan.upsert({ where: { courseId }, create: { courseId, plan: clean }, update: { plan: clean } }),
     prisma.teeTimeSchedule.deleteMany({ where: { courseId } }),
     ...rows.map(r => prisma.teeTimeSchedule.create({ data: {
       courseId, productId: r.productId, daysOfWeek: r.daysOfWeek, startTime: r.startTime, endTime: r.endTime,
