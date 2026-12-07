@@ -7,7 +7,7 @@
 // Client-safe: Intl only, no Node APIs (the Set live review's picker uses the zone helpers).
 import { DEFAULT_TZ, isValidTimezone } from './course-time';
 
-export function isPubliclyBookable(course: { active: boolean; bookingOpensAt?: Date | null }, now: Date = new Date()): boolean {
+export function isPubliclyBookable(course: { active: boolean; bookingOpensAt: Date | null }, now: Date = new Date()): boolean {
   return course.active && (course.bookingOpensAt == null || course.bookingOpensAt.getTime() <= now.getTime());
 }
 

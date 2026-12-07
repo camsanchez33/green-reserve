@@ -830,7 +830,7 @@ export function goLiveEmail(d: { courseName: string; courseSlug: string; tour: b
     { title: 'Where things are', notes: [
       { label: 'Tee sheet', text: 'Every booking, with the golfer’s details and payment status.' },
       { label: 'Schedule', text: 'Hours, interval and prices, and Closed days.' },
-      { label: 'Settings', text: 'Course info, policies and Payments (your Stripe connection).' },
+      { label: 'Settings', text: 'Course info and policies. Your Stripe payouts are under Revenue, then Payouts.' },
       { label: 'Team', text: 'Logins for your pro shop staff.' },
     ] },
   ] : [];
