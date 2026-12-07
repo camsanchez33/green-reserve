@@ -84,14 +84,17 @@ export function CourseHeader({
               <span className="h-[72px] w-[72px] sm:h-[88px] sm:w-[88px] rounded-full flex items-center justify-center text-white font-serif font-semibold text-[28px] sm:text-[34px]" style={{ backgroundColor: accent }}>{initials(course.name)}</span>
             </span>
           )}
-          <div className="flex-1 min-w-[240px] pt-0 sm:pt-16">
+          {/* Without a banner photo the band is only a strip of the course's colour, so on a phone the name and the
+              button each take their own row under the logo: dark words never sit on the band, and the button (the
+              same colour as the band) never sits in it. With a photo, and from sm up, the row is as it was. */}
+          <div className={`flex-1 ${hasPhoto ? 'min-w-[240px]' : 'min-w-full sm:min-w-[240px]'} pt-0 sm:pt-16`}>
             <h1 className="font-serif font-semibold text-ink text-[32px] sm:text-[44px] leading-[1.05] text-balance">{course.name}</h1>
             <p className="mt-2 text-sm text-ink-muted flex flex-wrap gap-x-3 gap-y-1">
               {details.map((d, i) => <span key={i}>{d}</span>)}
               {(course.review_count ?? 0) > 0 && <span>{(course.rating ?? 0).toFixed(1)} ★ ({course.review_count!.toLocaleString()})</span>}
             </p>
           </div>
-          <div className="sm:pt-[68px]">
+          <div className={`${hasPhoto ? '' : 'w-full sm:w-auto '}sm:pt-[68px]`}>
             <a href={active === 'times' ? '#times' : base}
               className="inline-flex items-center rounded-lg px-5 py-3 text-[15px] font-semibold text-white transition-opacity hover:opacity-90"
               style={{ backgroundColor: accent }}>
