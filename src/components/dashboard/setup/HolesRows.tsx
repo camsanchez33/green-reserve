@@ -147,36 +147,37 @@ export function HolesRows({ holes, par, layout, readOnly, onSaved }: {
   );
 }
 
-/** A nine's own par (27 and 36 holes): saved as you leave the box, as Settings does. */
-export function NineParRows({ nines, readOnly, onChange }: { nines: Nine[]; readOnly: boolean; onChange: (n: Nine[]) => void }) {
-  const [err, setErr] = useState<Record<string, string>>({});
+/** One nine's par row: its own failure is cleared when its row goes away (a nine removed by a new shape, or added then removed). */
+function NineParRow({ nine, readOnly, onSaved }: { nine: Nine; readOnly: boolean; onSaved: (n: Nine) => void }) {
   const gate = useGate();
-  useEffect(() => () => { for (const n of nines) gate.forget('nine-' + n.id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const sorted = [...nines].sort((a, b) => a.sortOrder - b.sortOrder);
-  async function update(nine: Nine, v: number) {
-    setErr(e => ({ ...e, [nine.id]: '' }));
-    const key = 'nine-' + nine.id;
+  const key = 'nine-' + nine.id;
+  const [err, setErr] = useState('');
+  useEffect(() => () => gate.forget(key), [gate, key]);
+  async function update(v: number) {
+    setErr('');
     const msg = await gate.run(key, async () => {
       const r = await dfetch<Nine>('/api/operator/nines', { method: 'PATCH', body: JSON.stringify({ id: nine.id, par: v }) });
       if (!r.ok) return r.error || 'Could not save that par.';
-      onChange(nines.map(x => (x.id === nine.id ? r.data : x)));
+      onSaved(r.data);
       return null;
     });
-    if (msg) setErr(e => ({ ...e, [nine.id]: msg }));
+    if (msg) setErr(msg);
   }
   return (
-    <>
-      {sorted.map(nine => (
-        <QRow key={nine.id} label={`${nine.name} par`} labelFor={`nine-${nine.id}`} error={err[nine.id]}>
-          <input id={`nine-${nine.id}`} inputMode="numeric" defaultValue={nine.par} disabled={readOnly} className={SHORT}
-            onBlur={e => {
-              const v = Number(e.target.value);
-              if (!v || v === nine.par) { gate.mark('nine-' + nine.id, false); setErr(x => ({ ...x, [nine.id]: '' })); return; }
-              if (v < 27 || v > 40) { setErr(x => ({ ...x, [nine.id]: 'Each nine’s par is usually 34 to 37.' })); gate.mark('nine-' + nine.id, true); return; }
-              update(nine, v);
-            }} />
-        </QRow>
-      ))}
-    </>
+    <QRow label={`${nine.name} par`} labelFor={`nine-${nine.id}`} error={err}>
+      <input id={`nine-${nine.id}`} inputMode="numeric" defaultValue={nine.par} disabled={readOnly} className={SHORT}
+        onBlur={e => {
+          const v = Number(e.target.value);
+          if (!v || v === nine.par) { gate.mark(key, false); setErr(''); return; }
+          if (v < 27 || v > 40) { setErr('Each nine’s par is usually 34 to 37.'); gate.mark(key, true); return; }
+          update(v);
+        }} />
+    </QRow>
   );
+}
+
+/** A nine's own par (27 and 36 holes): saved as you leave the box, as Settings does. */
+export function NineParRows({ nines, readOnly, onChange }: { nines: Nine[]; readOnly: boolean; onChange: (n: Nine[]) => void }) {
+  const sorted = [...nines].sort((a, b) => a.sortOrder - b.sortOrder);
+  return <>{sorted.map(nine => <NineParRow key={nine.id} nine={nine} readOnly={readOnly} onSaved={n => onChange(nines.map(x => (x.id === n.id ? n : x)))} />)}</>;
 }

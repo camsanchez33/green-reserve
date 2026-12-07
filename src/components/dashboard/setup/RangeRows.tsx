@@ -28,6 +28,7 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
   const savedRef = useRef<Bucket | null>(b);
   const inFlight = useRef(false);
   const again = useRef(false);
+  const removeAfter = useRef(false);
   // The newest boxes, for a save that runs after an earlier one finishes.
   useEffect(() => () => gate.forget(key), [gate, key]);
   const vals = useRef({ name, balls, price });
@@ -64,18 +65,21 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
       return e;
     });
     inFlight.current = false; setBusy(false);
+    if (removeAfter.current) { removeAfter.current = false; remove(); }
   }
   async function remove() {
+    // A removal asked for during a save waits for it (the button stays enabled, so no click is swallowed).
+    if (inFlight.current) { removeAfter.current = true; return; }
     const s = savedRef.current;
     if (!s) { gate.mark(key, false); onSaved({ id: '', name: '', rangeBalls: null, priceCents: 0, active: false }); return; }
-    setBusy(true); setErr('');
+    inFlight.current = true; setBusy(true); setErr('');
     const r = await gate.run(key, async () => {
       const x = await dfetch<{ bucket: Bucket }>('/api/operator/range-buckets', { method: 'PATCH', body: JSON.stringify({ id: idRef.current, active: false }) });
       if (!x.ok) { setErr(x.error); return x.error; }
       onSaved(x.data.bucket);
       return null;
     });
-    setBusy(false);
+    inFlight.current = false; setBusy(false);
     return r;
   }
   return (
@@ -84,7 +88,7 @@ function BucketRow({ b, disabled, onSaved }: { b: Bucket | null; disabled: boole
         <input value={name} onChange={e => setName(e.target.value)} aria-label="Bucket name" disabled={disabled} className={FIELD} />
         <input value={balls} onChange={e => setBalls(e.target.value)} aria-label="Balls" inputMode="numeric" disabled={disabled} className={FIELD} />
         <Money value={price} onChange={setPrice} label="Price" disabled={disabled} />
-        <button type="button" onClick={remove} disabled={busy || disabled} aria-label="Remove this bucket" className="min-h-[44px] text-[20px] text-ink-muted hover:text-ink disabled:opacity-50">×</button>
+        <button type="button" onClick={remove} disabled={disabled} aria-label="Remove this bucket" className="min-h-[44px] text-[20px] text-ink-muted hover:text-ink disabled:opacity-50">×</button>
       </div>
       {busy && <p className="mt-1 text-[13px] text-ink-muted">Saving, not saved yet…</p>}
       {err && <p role="alert" className="mt-1 text-[13px] text-bad">{err}</p>}

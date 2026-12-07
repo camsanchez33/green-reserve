@@ -95,10 +95,22 @@ async function gateTests() {
   ok('gate: a marked row blocks until cleared; reset clears all', (await g5.settle()) === false && (g5.reset(), await g5.settle()) === true);
   ok('gate: a throwing save is a failure', (await makeGate().run('f', async () => { throw new Error('x'); })) !== null);
   // source checks for the rows
-  ok('rows clear their failure when they unmount', [cancel, basics, range].every(s => s.includes('gate.forget(key)')) && holes.includes("gate.forget('nine-'"));
+  ok('rows clear their failure when they unmount', [cancel, basics, range, holes].every(s => s.includes('gate.forget(key)')));
   ok('address: nothing changed clears the failure', basics.includes("if (!changed) { gate.mark(key, false); setErr(''); return; }"));
   ok('range: a half-filled bucket is a failure, not dropped', range.includes('Finish or remove this bucket') && range.includes('return HALF_ERR'));
-  ok('nine pars save through the gate', holes.includes("gate.run(key, async () =>") && holes.includes("gate.mark('nine-'"));
+  ok('nine pars save through the gate', holes.includes("gate.run(key, async () =>") && holes.includes("gate.mark(key, true)"));
+  // One nine's row goes away while the others stay (36 -> 27 after a bad par on the fourth nine)
+  const g6 = makeGate(); const rows6 = new Set(['A', 'B', 'C', 'D']);
+  const mountRow = (n: string) => { const key = 'nine-' + n; return { fail: () => g6.mark(key, true), unmount: () => { rows6.delete(n); g6.forget(key); } }; };
+  const r6 = ['A', 'B', 'C', 'D'].map(mountRow);
+  r6[3].fail(); const blocked = (await g6.settle()) === false;
+  r6[3].unmount();
+  ok('gate: one nine\'s row going away clears only its failure', blocked && (await g6.settle()) === true);
+  r6[1].fail(); ok('gate: the others still block', (await g6.settle()) === false);
+  const g7 = makeGate(); const added = mountRow.call(null, 'E'); g7.mark('nine-E', true); g7.forget('nine-E');
+  ok('gate: a nine added then removed leaves nothing behind', (await g7.settle()) === true && !!added);
+  ok('each nine has its own row component that forgets on unmount', holes.includes('function NineParRow(') && holes.includes('useEffect(() => () => gate.forget(key), [gate, key])') && holes.includes('<NineParRow key={nine.id}'));
+  ok('bucket remove is not disabled while saving; it waits for the save', range.includes('removeAfter.current = true') && !/aria-label="Remove this bucket"[^>]*/.exec(range)![0].includes('busy'));
   process.exit(fails ? 1 : 0);
 }
 gateTests();
