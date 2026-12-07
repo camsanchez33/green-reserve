@@ -418,25 +418,31 @@ async function verified(token: string) {
   const pgRow = await linkOf(pg.token);
   ok('wrong guesses at once that cross the 20: every one refused, the link revoked, locked_out written exactly once', pgBurst.every(q => q.status === 400 && (q.text === WRONG || q.text === GENERIC) && !q.setCookie) && !!pgRow.revokedAt && !pgRow.codeVerifiedAt && (await events('locked_out', pg.op.id)).length === 1, { texts: pgBurst.map(q => q.text), attempts: pgRow.codeAttempts });
   ok('…and the right code afterwards is the link’s one answer', (await verify(pg.token, pgCode)).text === GENERIC);
-  // The right code racing the wrong one that revokes: whichever lands first, no password can be set afterwards.
-  let raceWins = 0;
-  for (let i = 0; i < 8; i++) {
+  // The right code racing the wrong one that would be the 20th. Two fair outcomes, never a third: the wrong guess was
+  // compared and counted, so the link is revoked and sets no password even from a browser holding a proof; or the
+  // right code used the code up first, so the wrong guess was never compared or counted and the link carries on.
+  const race = { revoked: 0, rightFirst: 0 };
+  for (let i = 0; i < 12; i++) {
     const rc = await fresh();
     await send(rc.token);
     const rcCode = lastCode();
     await verify(rc.token, other(rcCode));
-    await prisma.rateLimit.update({ where: { key: `setup-code:wrong:life:${rc.link.id}` }, data: { count: SETUP_CODE_WRONG_PER_LINK_LIFE - 1 } });
+    const wrongKey = `setup-code:wrong:life:${rc.link.id}`;
+    await prisma.rateLimit.update({ where: { key: wrongKey }, data: { count: SETUP_CODE_WRONG_PER_LINK_LIFE - 1 } });
     const [right, wrongOne] = await Promise.all([verify(rc.token, rcCode), verify(rc.token, other(rcCode))]);
     const cookie = proofCookie(right);
-    if (cookie) raceWins++;
+    const counted = (await prisma.rateLimit.findUniqueOrThrow({ where: { key: wrongKey } })).count;
+    const mid = await linkOf(rc.token);
     const after = await use(rc.token, PW, { cookie: cookie || undefined });
-    const row = await linkOf(rc.token);
     const opRow = await prisma.courseOperator.findUniqueOrThrow({ where: { id: rc.op.id } });
-    if (!(!!row.revokedAt && !row.usedAt && after.status === 400 && after.text === GENERIC && opRow.password === 'x' && wrongOne.status === 400 && (await events('locked_out', rc.op.id)).length === 1)) {
-      ok(`the right code racing the revoking wrong one (round ${i}): the link ends revoked and sets no password`, false, { right: right.text, wrongOne: wrongOne.text, after: after.text, revokedAt: row.revokedAt });
-    }
+    const lockedOut = (await events('locked_out', rc.op.id)).length;
+    const revokedFair = !!mid.revokedAt && counted === SETUP_CODE_WRONG_PER_LINK_LIFE && lockedOut === 1 && after.status === 400 && after.text === GENERIC && opRow.password === 'x';
+    const rightFirstFair = !mid.revokedAt && counted === SETUP_CODE_WRONG_PER_LINK_LIFE - 1 && lockedOut === 0 && !!cookie && wrongOne.text === WRONG && after.status === 200;
+    if (revokedFair) race.revoked++; else if (rightFirstFair) race.rightFirst++;
+    else ok(`the right code racing the 20th wrong one (round ${i})`, false, { right: right.text, wrongOne: wrongOne.text, after: after.text, revokedAt: mid.revokedAt, counted, lockedOut });
   }
-  ok('the right code racing the revoking wrong one, 8 rounds: the link always ends revoked and no password is set, even holding a proof', true, { raceWins });
+  ok('the right code racing the 20th wrong one, 12 rounds: a counted 20th always revokes and no password is set, even holding a proof; otherwise it was never counted', race.revoked + race.rightFirst === 12, race);
+  console.log(`      (revoked in ${race.revoked} rounds, the right code first in ${race.rightFirst})`);
 
   // ---------- 14. The older set-your-password link ----------
   const v2 = await fresh();

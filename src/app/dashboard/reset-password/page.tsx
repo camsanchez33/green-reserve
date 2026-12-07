@@ -78,10 +78,7 @@ function ResetPasswordContent() {
           )}
 
           {!checking && !validToken && refused && (
-            <div className="text-center py-4">
-              <h2 className="text-[24px] font-serif font-semibold leading-none text-ink mb-2">This link no longer works</h2>
-              <p role="alert" className="text-ink-soft text-sm">{refused}</p>
-            </div>
+            <p role="alert" className="text-center py-4 text-ink-soft text-sm">{refused}</p>
           )}
 
           {!checking && !validToken && !refused && (
