@@ -11,7 +11,10 @@
 //   6. A price changed on a row elsewhere is taken into the kept plan; the result still compiles to the rows.
 //   7. One row changed elsewhere in a way the plan cannot follow (last or first tee, gap, days, paused) or renamed:
 //      every OTHER set of days reads back exactly as kept, and a save neither puts a tee time on sale nor takes
-//      one off for any other set of days or any other round. "Not sold then" never goes back on sale.
+//      one off for any other set of days or any other round; whatever the edit, nothing is on sale after the
+//      save that neither the kept plan nor the rows sold.
+//   8. No save ever writes a $0 green fee that was not in the plan or the rows: rows paused or removed elsewhere,
+//      with and without a kept plan, and a round with no rows on some days is not sold on them.
 //
 // Pure, seeded (the same plans every run). Run: npx tsx scripts/course-plan-fuzz-test.ts
 import { compilePlan, readPlan, readPlanKept, checkPlan, normalizePlan, syncModes, withMode, daysOf, snap, columnNames, emptyCell, type CoursePlan, type DayPlan, type PriceCell, type PlanRound, type CompiledRow } from '../src/lib/course-plan';
@@ -53,7 +56,8 @@ function mkDay(days: number[], modeSet: Mode[] | null, onGrid: boolean): DayPlan
   for (const k of keys) {
     const cs = Array.from({ length: n + 1 }, cell);
     // Raw modes, as any client could send them (same after off included); syncModes is the page's own tidy-up.
-    prices[k] = modeSet ? cs.map((c, j) => (j === 0 ? c : withMode(c, pick(modeSet)))) : cs;
+    // The first column is a price, or (now and then) not sold.
+    prices[k] = modeSet ? cs.map((c, j) => (j === 0 ? (modeSet.includes('off') && rnd() < 0.1 ? withMode(c, 'off') : c) : withMode(c, pick(modeSet)))) : cs;
   }
   return { days, closed: false, first, last, interval, firstName: rnd() < 0.1 ? 'Early bird' : null, changes, prices };
 }
@@ -128,7 +132,7 @@ function model(p: CoursePlan, date: string): Map<string, string> {
         const t = toTime(m); if (t < from || t > to) continue;
         let j = 0; for (let k = 0; k < starts.length; k++) if (starts[k] <= t) j = k;
         let c = d.prices[r.key][j], sold = true;
-        while (j > 0 && c.mode) { if (c.mode === 'off') { sold = false; break; } j--; c = d.prices[r.key][j]; }
+        while (c.mode) { if (c.mode === 'off') { sold = false; break; } j--; c = d.prices[r.key][j]; }
         if (sold) out.set(`${r.key}|${t}`, `${Math.round((we ? c.weekend : c.weekday) * 100)}/${Math.round((we ? c.cartWeekend ?? c.cart : c.cart) * 100)}/${(we ? c.walkWeekend ?? c.walk : c.walk) !== false}`);
       }
     }
@@ -178,18 +182,25 @@ for (const sets of [1, 2, 3]) for (const windows of [false, true]) for (const on
   check(`4. ${what}: reload and save writes the same rows — no tee time lost, added or repriced`, rowsDiffer === 0 && sheet === 0, `${rowsDiffer} rows, ${sheet} sheets`);
 }
 
-// 5. Rows with no kept plan (every course so far): no mode appears, so the page reads them exactly as it always has.
+// 5. Rows with no kept plan (every course so far): the only mode read is "not sold" in every column for a round
+//    that has no rows on those days (it used to read as a $0 price on sale); a save sells no $0 tee time.
 {
-  let n = 0, modes = 0;
+  let n = 0, modes = 0, zero = 0, noRows = 0;
   for (let i = 0; i < 3000; i++) {
     const p = mkPlan(null, true, pick([1, 2]), true);
     if (checkPlan(p, rounds)) continue;
     const rows = oldCompile(p); if (!rows.length) continue;
     n++;
     const back = readPlan(rows.map(r => ({ ...r })), rounds);
-    if ([back.usual, ...back.different].some(d => Object.values(d.prices).some(cs => cs.some(c => c.mode)))) modes++;
+    for (const d of [back.usual, ...back.different]) for (const [k, cs] of Object.entries(d.prices)) {
+      if (!cs.some(c => c.mode)) continue;
+      const has = rows.some(r => r.productId === k && r.daysOfWeek.join() === daysOf(back, d).join());
+      if (has || !cs.every(c => c.mode === 'off')) modes++; else noRows++;
+    }
+    if (checkPlan(back, rounds) === null && compilePlan(back, rounds).some(r => !(r.greenFeeWeekday > 0) || !(r.greenFeeWeekend > 0))) zero++;
   }
-  check(`5. ${n} sets of old rows with no kept plan read back with no mode`, n > 2000 && modes === 0, `${modes}`);
+  check(`5. ${n} sets of old rows with no kept plan: no mode read, but "not sold" for a round with no rows on those days (${noRows})`, n > 2000 && modes === 0, `${modes}`);
+  check('5. …and a save of what was read writes no $0 row', zero === 0, `${zero}`);
 }
 
 // 6. A price changed on one row elsewhere (the admin row editor, the assistant's schedule card).
@@ -218,6 +229,9 @@ for (const sets of [1, 2, 3]) for (const windows of [false, true]) for (const on
   type LiveRow = Omit<CompiledRow, 'active'> & { active: boolean };
   const edits: Record<string, (r: LiveRow, d: DayPlan) => void> = {
     'last tee 30 minutes later': r => { r.endTime = toTime(toMin(r.endTime) + 30); },
+    'first tee earlier': (r, d) => { r.startTime = toTime(Math.max(toMin(d.first), toMin(r.startTime) - d.interval * (1 + Math.floor(rnd() * 12)))); },
+    'last tee later, inside the day': (r, d) => { r.endTime = toTime(Math.min(toMin(d.last), toMin(r.endTime) + d.interval * (1 + Math.floor(rnd() * 12)))); },
+    'removed': r => { r.active = false; r.tierName = 'gone'; },
     'last tee earlier': (r, d) => { r.endTime = toTime(Math.max(toMin(r.startTime), toMin(r.endTime) - 2 * d.interval)); },
     'first tee later': (r, d) => { r.startTime = toTime(Math.min(toMin(r.endTime), toMin(r.startTime) + 2 * d.interval)); },
     'another gap': r => { r.intervalMinutes += 1; },
@@ -227,7 +241,7 @@ for (const sets of [1, 2, 3]) for (const windows of [false, true]) for (const on
   };
   const setsOf = (p: CoursePlan) => [p.usual, ...p.different];
   for (const [label, edit] of Object.entries(edits)) {
-    let n = 0, otherSetRead = 0, otherSold = 0, offBack = 0, said = 0, example = '';
+    let n = 0, otherSetRead = 0, otherSold = 0, offBack = 0, said = 0, zero = 0, example = '';
     for (let i = 0; i < 1500; i++) {
       const p = mkPlan(ALL, rnd() < 0.4, pick([2, 3]), true);
       if (checkPlan(p, rounds)) continue;
@@ -250,23 +264,53 @@ for (const sets of [1, 2, 3]) for (const windows of [false, true]) for (const on
       const again = compilePlan(back, rounds);
       const others = (rs: CompiledRow[]) => sorted(rs.filter(r => !(r.daysOfWeek.join() === hitDays && r.productId === hitKey)).map(r => ({ ...r, tierName: '' })));
       if (!same(others(again), others(compilePlan(sent, rounds)))) { otherSold++; example ||= JSON.stringify(p); }
-      // And for the touched round on the touched days, nothing "not sold then" in the kept plan is sold after the save.
-      const kept = new Set<string>(), now = new Set<string>();
-      for (const date of [WED, SAT, MON]) { for (const k of slots(compilePlan(sent, rounds), date).keys()) kept.add(date + k); for (const k of slots(again, date).keys()) now.add(date + k); }
-      if (label !== 'last tee 30 minutes later' && [...now].some(k => !kept.has(k))) { offBack++; example ||= JSON.stringify(p); }
+      // And nothing is on sale after the save that neither the kept plan nor the rows as they are now sold.
+      const live = rows.filter(r => r.active) as unknown as CompiledRow[];
+      const had = new Set<string>(), now = new Set<string>();
+      for (const date of [WED, SAT, MON]) { for (const k of slots(compilePlan(sent, rounds), date).keys()) had.add(date + k); for (const k of slots(live, date).keys()) had.add(date + k); for (const k of slots(again, date).keys()) now.add(date + k); }
+      if ([...now].some(k => !had.has(k))) { offBack++; example ||= JSON.stringify(p); }
+      if (again.some(r => !(r.greenFeeWeekday > 0) || !(r.greenFeeWeekend > 0))) zero++;
     }
     check(`7. ${n} plans, one row ${label} elsewhere: every other set of days reads back exactly as kept`, n > 500 && otherSetRead === 0, `${otherSetRead} ${example}`);
     check(`7. ${label}: a save writes every other round and set of days as it was`, otherSold === 0, `${otherSold} ${example}`);
-    check(`7. ${label}: a save puts nothing on sale that the kept plan did not sell`, offBack === 0, `${offBack} ${example}`);
+    check(`7. ${label}: on sale after a save is inside what the kept plan sold or the rows sell now`, offBack === 0, `${offBack} ${example}`);
+    check(`7. ${label}: a save writes no $0 row`, zero === 0, `${zero}`);
     check(`7. ${label}: the page ${label === 'renamed' ? 'says nothing (the name is taken in)' : 'says times were changed outside it'}`, said === 0, `${said}`);
   }
+}
+
+// 8. Rows paused or removed elsewhere, one to three of them, with a kept plan and with none (every older course).
+//    Every price in these plans is above $0, so a $0 row in a save could only come from the reader.
+for (const keptPlan of [true, false]) {
+  let n = 0, zero = 0, sells = 0, example = '';
+  for (let i = 0; i < 3000; i++) {
+    const p = mkPlan(keptPlan ? ALL : null, rnd() < 0.3, pick([1, 2, 3]), true);
+    if (checkPlan(p, rounds)) continue;
+    const sent = normalizePlan(p);
+    const all = (keptPlan ? compilePlan(sent, rounds) : oldCompile(p)).map(r => ({ ...r, active: true as boolean }));
+    if (all.length < 2) continue;
+    for (let k = pick([1, 2, 3]); k > 0; k--) all[Math.floor(rnd() * all.length)].active = false;
+    const rows = rnd() < 0.5 ? all.filter(r => r.active) : all;
+    const live = all.filter(r => r.active) as unknown as CompiledRow[];
+    if (!live.length) continue;
+    n++;
+    const back = readPlan(rows.map(r => ({ ...r })), rounds, keptPlan ? sent : undefined);
+    if (checkPlan(back, rounds) !== null) continue; // the page refuses to save it
+    const again = compilePlan(normalizePlan(back), rounds);
+    if (again.some(r => !(r.greenFeeWeekday > 0) || !(r.greenFeeWeekend > 0))) { zero++; example ||= JSON.stringify(rows); }
+    // A round with no rows left on a set of days is not sold on those days after the save.
+    const daysWith = (rs: CompiledRow[], key: string | null) => new Set(rs.filter(r => r.productId === key).flatMap(r => r.daysOfWeek));
+    for (const key of keys) { const a = daysWith(live, key), b = daysWith(again, key); if ((keptPlan || a.size) && [...b].some(d => !a.has(d))) { sells++; example ||= JSON.stringify(rows); break; } }
+  }
+  check(`8. ${n} sets of rows with some paused or removed elsewhere, ${keptPlan ? 'with a kept plan' : 'no kept plan'}: a save writes no $0 row`, n > 2000 && zero === 0, `${zero} ${example}`);
+  check(`8. ${keptPlan ? 'with a kept plan' : 'no kept plan'}: a round with no rows left on some days is not sold on them`, sells === 0, `${sells} ${example}`);
 }
 
 // syncModes is stable: the page's cells never change under a second pass.
 {
   let bad = 0;
-  for (let i = 0; i < 2000; i++) { const cs = syncModes(mkDay([], ALL, true).prices.p18); if (!same(syncModes(cs), cs) || cs.some((c, j) => c.mode === 'same' && cs[j - 1].mode === 'off') || cs[0].mode) bad++; }
-  check('syncModes: stable, the first column its own price, never "same" after "off"', bad === 0, `${bad}`);
+  for (let i = 0; i < 2000; i++) { const cs = syncModes(mkDay([], ALL, true).prices.p18); if (!same(syncModes(cs), cs) || cs.some((c, j) => c.mode === 'same' && cs[j - 1].mode === 'off') || cs[0].mode === 'same') bad++; }
+  check('syncModes: stable, the first column never "same", never "same" after "off"', bad === 0, `${bad}`);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

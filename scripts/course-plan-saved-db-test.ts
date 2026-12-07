@@ -98,7 +98,7 @@ async function cleanup() {
   const page = readFileSync('src/components/dashboard/schedule/ScheduleEditor.tsx', 'utf8');
   const get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'));
   ok('the kept plan is read behind the schedule.view gate, for the session\'s course only', get.indexOf("requirePermission(session, 'schedule.view')") > 0 && get.indexOf("requirePermission(session, 'schedule.view')") < get.indexOf('savedCoursePlan(session.courseId)'));
-  ok('the page reads the plan with it and sends the plan as it is kept', page.includes("'/api/operator/schedule?plan=1'") && page.includes('readPlanKept(rows, rounds, keptPlan)') && page.includes('Some times were changed outside this page; check the prices below before saving.') && page.includes('const sent = normalizePlan(plan);') && page.includes('coursePlan: sent'));
+  ok('the page reads the plan with it and sends the plan as it is kept', page.includes("'/api/operator/schedule?plan=1'") && page.includes('readPlanKept(rows, rounds, keptPlan)') && page.includes('Some times were changed outside this page; check which times are sold and their prices before saving.') && page.includes('const sent = normalizePlan(plan);') && page.includes('coursePlan: sent'));
 
   await cleanup();
   ok('deleting the course takes its kept plan with it', (await prisma.courseSchedulePlan.count({ where: { courseId: c.id } })) === 0);

@@ -280,7 +280,7 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
               publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
           )}
           {planTab && plan && setAside && !loadError && (
-            <p role="status" className="flex items-center gap-2 text-[13px] text-ink"><StatusDot status="warn" />Some times were changed outside this page; check the prices below before saving.</p>
+            <p role="status" className="flex items-center gap-2 text-[13px] text-ink"><StatusDot status="warn" />Some times were changed outside this page; check which times are sold and their prices before saving.</p>
           )}
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (

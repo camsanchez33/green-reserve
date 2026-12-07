@@ -39,7 +39,8 @@ export type PriceCell = {
   seniorWeekday?: number | null; seniorWeekend?: number | null; juniorWeekday?: number | null; juniorWeekend?: number | null;
   /** TIME-PRICE-ROUNDS (Cam 2026-12-07): what this round does in a time-of-day column after the first.
    *  Absent = its own price for that time. 'same' = keeps the earlier column's price (follows edits to it).
-   *  'off' = not sold in that period. The first column is always its own price. */
+   *  'off' = not sold in that period. The first column is its own price or 'off' (a round the rows don't sell in
+   *  the first period of a set of days, or on those days at all, reads back so — never as a $0 price on sale). */
   mode?: 'same' | 'off';
 };
 
@@ -108,11 +109,11 @@ export function daysOf(plan: CoursePlan, d: DayPlan): number[] {
 export const emptyCell = (): PriceCell => ({ weekday: 0, weekend: 0, cart: 0, cartWeekend: 0, walk: true, walkWeekend: true, memberWeekday: null, memberWeekend: null, residentWeekday: null, residentWeekend: null });
 
 /** A round's cells with every 'same' or 'off' column carrying the numbers of the column before it (so switching it
- *  back to its own price starts from them). The first column is always its own price. "Same as before" right after
+ *  back to its own price starts from them). The first column has no earlier price: it is its own, or 'off'. "Same as before" right after
  *  "Not sold then" has no earlier price to keep and sells nothing, so it IS "Not sold then" — and shows as it. */
 export function syncModes(cells: PriceCell[]): PriceCell[] {
   const out = [...cells];
-  if (out[0]?.mode) { const { mode: _m, ...rest } = out[0]; out[0] = rest; }
+  if (out[0]?.mode && out[0].mode !== 'off') { const { mode: _m, ...rest } = out[0]; out[0] = rest; }
   for (let j = 1; j < out.length; j++) {
     const mode = out[j].mode;
     if (mode === 'same' || mode === 'off') out[j] = { ...out[j - 1], mode: mode === 'same' && out[j - 1].mode === 'off' ? 'off' : mode };
@@ -208,7 +209,7 @@ export function checkPlan(plan: CoursePlan, rounds: PlanRound[]): string | null 
       const cells = d.prices[r.key];
       if (!cells || cells.length !== d.changes.length + 1) return 'Fill in a price for every round and price change.';
       if (cells.some(c => c.mode !== undefined && c.mode !== 'same' && c.mode !== 'off')) return 'Pick a price, the earlier price, or not sold for each round and time of day.';
-      if (cells[0].mode !== undefined) return 'The first price of the day can’t copy an earlier one.';
+      if (cells[0].mode !== undefined && cells[0].mode !== 'off') return 'The first price of the day can’t copy an earlier one.';
       const okOpt = (v: number | null) => v == null || (typeof v === 'number' && v >= 0);
       if (cells.some(c => !(c.weekday >= 0) || !(c.weekend >= 0) || !(c.cart >= 0) || !((c.cartWeekend ?? c.cart) >= 0)
         || !okOpt(c.memberWeekday) || !okOpt(c.memberWeekend) || !okOpt(c.residentWeekday) || !okOpt(c.residentWeekend)
@@ -245,7 +246,8 @@ function compileFrom(plan: CoursePlan, rounds: PlanRound[]): { row: CompiledRow;
       let src: PriceCell | null = null, srcCol = 0;
       let head: CompiledRow | null = null;
       for (let i = 0; i < starts.length; i++) {
-        const mode = i === 0 ? undefined : d.prices[r.key]?.[i]?.mode;
+        const own = d.prices[r.key]?.[i]?.mode;
+        const mode = i === 0 && own !== 'off' ? undefined : own;
         if (mode === 'off') { src = null; head = null; continue; }
         // An own-price column is the price a later 'same' keeps even when none of it is inside the round's sold
         // window (a round sold from 3 PM with "same" at twilight sells twilight at its morning price).
@@ -306,9 +308,11 @@ const rowMoney = (r: StoredRow | CompiledRow) => [r.walkingAllowed !== false, (r
 
 /** One round's cells in one set of days, read from the rows it has there now, on the columns the kept plan has: a
  *  column a row begins in is that row's price, a column a row runs on into is "same", a column inside the round's
- *  hours with no row is "not sold then". Nothing is put on sale that the rows don't sell — except the first column,
- *  which is always a price (it keeps the kept one). What the columns cannot say (one round's last tee moved past the
- *  day's, another gap) is left out; the page says times were changed elsewhere. */
+ *  hours with no row is "not sold then". A column the kept plan has as "not sold then" stays so unless the rows sell
+ *  every tee time of it inside the round's hours: a row moved part-way into it never puts the rest of it on sale. So
+ *  a save sells nothing that neither the kept plan nor the rows sold. What the columns cannot say (part of a
+ *  not-sold period sold, one round's last tee moved past the day's, another gap) is left out; the page says times
+ *  were changed elsewhere. */
 function cellsFromRows(d: DayPlan, r: RoundSale, have: StoredRow[]): PriceCell[] {
   const old = d.prices[r.key] ?? [];
   const starts = [d.first, ...d.changes.map(c => snap(d, c.at))];
@@ -324,7 +328,9 @@ function cellsFromRows(d: DayPlan, r: RoundSale, have: StoredRow[]): PriceCell[]
     // tee (its last tee goes off at its end time) is the column before's, not this one's.
     const inCol = have.filter(x => x.startTime <= e && (x.endTime > s || (x.endTime === s && s === e))).sort((a, b) => a.startTime.localeCompare(b.startTime));
     const row = inCol.find(x => x.startTime >= s) ?? inCol[0];
-    if (!row) { prev = null; return j === 0 ? old[0] ?? emptyCell() : { ...(old[j] ?? emptyCell()), mode: 'off' as const }; }
+    let all = !!row;
+    for (let m = toMin(s); all && m <= toMin(e); m += d.interval) { const t = toTime(m); all = have.some(x => x.intervalMinutes === d.interval && x.startTime <= t && t <= x.endTime && (toMin(t) - toMin(x.startTime)) % d.interval === 0); }
+    if (!row || (old[j]?.mode === 'off' && !all)) { prev = null; return { ...(old[j] ?? emptyCell()), mode: 'off' as const }; }
     const runsOn = j > 0 && row === prev;
     prev = row;
     return runsOn ? { ...(old[j] ?? emptyCell()), mode: 'same' as const } : cellOf(row);
@@ -376,7 +382,7 @@ export function keptPlanFor(saved: unknown, rows: StoredRow[], rounds: PlanRound
             if (rowMoney(row) !== rowMoney(m.row)) d.prices[r.key][m.col] = cellOf(row);
             if (row.tierName && row.tierName !== m.row.tierName) { if (m.name === 0) d.firstName = row.tierName; else d.changes[m.name - 1].name = row.tierName; }
           }
-          if (want.length) matched++;
+          matched++; // a round not sold on these days, with no rows on them, is as kept too
         } else { changed = true; d.prices[r.key] = cellsFromRows(sets[i], r, have); }
       }
       for (const k of Object.keys(d.prices)) d.prices[k] = syncModes(d.prices[k]);
@@ -495,7 +501,11 @@ function planFromRows(rows: StoredRow[], rounds: PlanRound[]): CoursePlan {
     for (const r of roundSales) {
       if (!r.on) continue;
       const cells = d.prices[r.key] ?? [];
-      d.prices[r.key] = Array.from({ length: d.changes.length + 1 }, (_, i) => cells[i] ?? cells[cells.length - 1] ?? emptyCell());
+      // A round with no rows on these days is not sold on them: every column "not sold then", holding the round's
+      // price from another set of days for when the owner puts it on sale. It used to read as a $0 price on sale.
+      const seed = cells.length ? null : [usual, ...different].map(x => x.prices[r.key]?.[0]).find(Boolean);
+      d.prices[r.key] = seed ? Array.from({ length: d.changes.length + 1 }, () => ({ ...withMode(seed, undefined), mode: 'off' as const }))
+        : Array.from({ length: d.changes.length + 1 }, (_, i) => cells[i] ?? cells[cells.length - 1] ?? emptyCell());
     }
   }
   return { rounds: roundSales, usual, different };

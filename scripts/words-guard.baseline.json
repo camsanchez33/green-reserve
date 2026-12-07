@@ -139,7 +139,7 @@
   "src/components/dashboard/money/revenue/Top.tsx": 178,
   "src/components/dashboard/onboarding/PageReviewStep.tsx": 264,
   "src/components/dashboard/schedule/HoursPrices.tsx": 239,
-  "src/components/dashboard/schedule/ScheduleEditor.tsx": 173,
+  "src/components/dashboard/schedule/ScheduleEditor.tsx": 177,
   "src/components/dashboard/settings/AccountArea.tsx": 162,
   "src/components/dashboard/settings/AssistantArea.tsx": 343,
   "src/components/dashboard/settings/BookingArea.tsx": 347,

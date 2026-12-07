@@ -50,6 +50,7 @@ const KEYS: Record<Kind, [keyof PriceCell, keyof PriceCell]> = {
   green: ['weekday', 'weekend'], cart: ['cart', 'cartWeekend'], member: ['memberWeekday', 'memberWeekend'],
   resident: ['residentWeekday', 'residentWeekend'], senior: ['seniorWeekday', 'seniorWeekend'], junior: ['juniorWeekday', 'juniorWeekend'],
 };
+const MODES = [['own', 'Its own price'], ['same', 'Same as before'], ['off', 'Not sold then']] as const;
 type ColDraft = { i: number; col: number | null; label: 'twilight' | 'early' | 'own'; name: string; at: string };
 
 export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, showResident, showAges, onAddAges }: {
@@ -181,13 +182,15 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
               </span>
             ))}
           </div>
-          {names.length > 1 && (
+          {/* The first column has no earlier price; its choice shows only when the round is not sold then (the rows say
+              so, read back), so the owner can put it on sale. */}
+          {(names.length > 1 || cells[0]?.mode === 'off') && (
             <div className="grid gap-2.5 sm:gap-3.5 items-start py-2 border-t border-line text-[13px]" style={grid}>
               <span className="text-ink-soft pt-1.5">{labelOf(round.key)}</span>
-              {names.map((n, col) => col === 0 ? <span key={col} /> : (
+              {names.map((n, col) => col === 0 && cells[0]?.mode !== 'off' ? <span key={col} /> : (
                 <span key={col}>
                   <Segmented stack label={`${labelOf(round.key)}, ${n}`} disabled={!canEdit} value={cells[col]?.mode ?? 'own'}
-                    options={[['own', 'Its own price'], ['same', 'Same as before'], ['off', 'Not sold then']] as const}
+                    options={MODES.filter(o => col > 0 || o[0] !== 'same')}
                     onChange={v => setMode(i, round.key, col, v === 'own' ? undefined : v)} />
                 </span>
               ))}

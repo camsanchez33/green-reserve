@@ -171,7 +171,7 @@ const offOwn = withModes(['own', 'off', 'own']);
 check('off in the middle, own price after', rowsOf(offOwn, 'pb9').map(r => `${r.startTime}-${r.endTime}:${r.greenFeeWeekday}`).join() === '07:00-10:50:35,15:00-17:00:25');
 const everyMode = [offTw, sameTw, sameSame, offSame, offOwn, withModes(['own', 'same', 'off'], ['own', 'off', 'same'])];
 check('no $0 row ever comes from a mode', everyMode.every(p => compilePlan(p, rounds).every(r => r.greenFeeWeekday > 0 && r.greenFeeWeekend > 0)));
-check('the first column can\'t be same or off', checkPlan({ ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: [{ ...base.usual.prices.pb9[0], mode: 'same' }, ...base.usual.prices.pb9.slice(1)] } } }, rounds) !== null);
+check('the first column can\'t be same', checkPlan({ ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: [{ ...base.usual.prices.pb9[0], mode: 'same' }, ...base.usual.prices.pb9.slice(1)] } } }, rounds) !== null);
 check('an unknown mode is refused', checkPlan({ ...base, usual: { ...base.usual, prices: { ...base.usual.prices, pb9: [base.usual.prices.pb9[0], { ...base.usual.prices.pb9[1], mode: 'skip' as never }, base.usual.prices.pb9[2]] } } }, rounds) !== null);
 
 // Round trips: readPlan(compilePlan(plan)) is the plan.
@@ -253,6 +253,40 @@ outside('renamed', () => ({ tierName: 'Sunset' }), p => p.different[0].changes[1
 check('a rename alone is still the kept plan, with the name on its column', savedPlanFor(kb.n, kb.rws.map(r => (weekendTw(r) ? { ...r, tierName: 'Sunset' } : { ...r })), rounds)?.different[0].changes[1].name === 'Sunset');
 check('nothing changed elsewhere, or no kept plan: nothing is said', !readPlanKept(kb.rws, rounds, kb.n).setAside && !readPlanKept(kb.rws, rounds).setAside && !readPlanKept(repriced, rounds, kb.n).setAside);
 check('a kept plan that fits none of the rows is set aside whole, and the page says so', readPlanKept(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds, kb.n).setAside && eq(readPlan(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds, kb.n), readPlan(kb.rws.map(r => ({ ...r, startTime: '06:00' })), rounds)));
+// Re-review 2: a row moved part-way into a period the kept plan has as "not sold then" never puts the rest of it on sale.
+const league: CoursePlan = { ...withModes(['own', 'same', 'same'], ['own', 'off', 'own']), different: [{ ...deepClone(base.usual), days: [6, 0] }] };
+const lg = keep(league);
+const wkRow = (key: string, start: string) => (r: { productId: string | null; daysOfWeek: number[]; startTime: string }) => r.productId === key && r.daysOfWeek.length === 5 && r.startTime === start;
+const sellsOnly = (rs: typeof lg.rws, label: string) => {
+  const got = readPlanKept(rs, rounds, lg.n);
+  const next = slots(compilePlan(normalizePlan(got.plan), rounds), '2030-06-12'), had = slots(lg.rws, '2030-06-12'), nowS = slots(rs.filter(r => (r as { active: boolean }).active), '2030-06-12');
+  check(`${label}: a save sells nothing that neither the kept plan nor the rows sold, and the page says times were changed`, got.setAside && [...next.keys()].every(k => had.has(k) || nowS.has(k)), [...next.keys()].filter(k => !had.has(k) && !nowS.has(k)).join(' '));
+  return got.plan;
+};
+const early = sellsOnly(lg.rws.map(r => (wkRow('p18', '15:00')(r) ? { ...r, startTime: '14:30' } : { ...r })), 'first tee moved earlier into a not-sold period');
+check('…the not-sold period is still not sold', early.usual.prices.p18.map(c => c.mode ?? 'own').join() === 'own,off,own');
+const late = sellsOnly(keep(wkOff).rws.map(r => (wkRow('pb9', '11:00')(r) ? { ...r, endTime: '16:00' } : { ...r })), 'last tee moved later into a not-sold period');
+void late;
+const whole = readPlanKept(lg.rws.map(r => (wkRow('p18', '15:00')(r) ? { ...r, startTime: '11:00' } : wkRow('p18', '07:00')(r) ? { ...r, endTime: '11:00' } : { ...r })), rounds, lg.n).plan;
+check('a not-sold period the rows now sell every tee time of reads as sold', whole.usual.prices.p18[1].mode !== 'off' && rowsOf(whole, 'p18').filter(r => r.daysOfWeek.length === 5).some(r => r.startTime === '11:00'));
+// The first column is a price or "not sold" — a round the rows don't sell at the start of the day, or on those days at all.
+const firstOff = withModes(['off', 'own', 'own']);
+check('first column not sold: checks out, no row for it, the round starts at the next column', checkPlan(firstOff, rounds) === null && firstOff.usual.prices.pb9[0].mode === 'off' && rowsOf(firstOff, 'pb9').map(r => `${r.startTime}-${r.endTime}:${r.greenFeeWeekday}`).join() === '11:00-15:00:30,15:00-17:00:25');
+check('first column not sold, then same: not sold either', withModes(['off', 'same', 'own']).usual.prices.pb9.map(c => c.mode ?? 'own').join() === 'off,off,own');
+check('first column not sold reads back as saved', eq(keep(firstOff).back, keep(firstOff).n));
+const pausedFirst = sellsOnly(lg.rws.map(r => (wkRow('p18', '07:00')(r) ? { ...r, active: false as never } : { ...r })), 'the first row of the day paused');
+check('…that round is not sold in the first period, and a save changes no tee time', pausedFirst.usual.prices.p18[0].mode === 'off' && eq([...slots(compilePlan(pausedFirst, rounds), '2030-06-12')], [...slots(lg.rws.filter(r => !wkRow('p18', '07:00')(r)), '2030-06-12')]));
+// Re-review 2 (4): a round whose only row on some days was paused elsewhere must never read back as a $0 price on sale.
+const oneCol = (days: number[]) => ({ days, closed: false, first: '07:00', last: '17:00', interval: 10, firstName: null, changes: [], prices: { p18: [cellN(65, 85, 20)], pb9: [cellN(35, 45, 12)] } });
+const onePlan = normalizePlan({ rounds: [{ key: 'p18', on: true, from: null, to: null }, { key: 'pb9', on: true, from: null, to: null }, { key: 'pf9', on: false, from: null, to: null }], usual: oneCol([]), different: [oneCol([6, 0])] });
+const oneRows = compilePlan(onePlan, rounds).map(r => ({ ...r, active: !(r.productId === 'p18' && r.daysOfWeek.length === 5) }));
+for (const [label, kept] of [['no kept plan', undefined], ['a kept plan', onePlan]] as const) {
+  const got = readPlanKept(oneRows, rounds, kept);
+  const next = compilePlan(normalizePlan(got.plan), rounds);
+  check(`one All day column, the weekday 18-hole row paused elsewhere, ${label}: read as not sold on weekdays, still sold on weekends`, checkPlan(got.plan, rounds) === null && got.plan.usual.prices.p18[0].mode === 'off' && got.plan.usual.prices.p18[0].weekday === 65 && got.plan.different[0].prices.p18[0].mode === undefined);
+  check(`…${label}: a save writes no $0 row and changes no tee time`, next.every(r => r.greenFeeWeekday > 0 && r.greenFeeWeekend > 0) && ['2030-06-12', '2030-06-15'].every(day => eq([...slots(next, day)], [...slots(oneRows.filter(r => r.active) as never, day)])));
+}
+
 // Removing a column: a round's later "same" that kept the removed price, after a period it is not sold in, is not sold now.
 const gone = removePriceColumn({ ...base.usual, changes: [...base.usual.changes, { at: '16:00', name: null }], prices: { p18: [cellN(65, 85, 20), cellN(55, 75, 20), cellN(40, 50, 15), cellN(30, 40, 15)], pb9: syncModes([cellN(35, 45, 12), { ...cellN(0, 0, 0), mode: 'off' }, cellN(25, 30, 10), { ...cellN(0, 0, 0), mode: 'same' }]) } }, 2);
 check('a column removed: the round whose later "same" lost its price is named, with the time, and is not sold then', eq(gone.nowOff, [{ key: 'pb9', at: '16:00' }]) && gone.day.prices.pb9.map(c => c.mode ?? 'own').join() === 'own,off,off' && gone.day.changes.map(c => c.at).join() === '11:00,16:00' && gone.day.prices.p18.length === 3);
