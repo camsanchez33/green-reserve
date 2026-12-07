@@ -25,6 +25,10 @@ jobs:
         run: npx prisma generate
 
       - name: Type check
+        # The project outgrew Node's default heap: tsc died with "JavaScript heap out of memory"
+        # on PRs 669 and 674 (2026-12-07). 6 GB is under the runner's 16 GB.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsc --noEmit
 
       # MP-9: no new hand-typed card / eyebrow / input class strings on staff
