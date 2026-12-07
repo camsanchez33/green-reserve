@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
+import { eventActor } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest) {
       taxCalculationId: typeof body.taxCalculationId === 'string' ? body.taxCalculationId : undefined,
       bookingIds,
       walkIns: walkIns.map(w => ({ teeTimeId: String(w.teeTimeId ?? ''), golferName: String(w.golferName ?? ''), golferPhone: String(w.golferPhone ?? ''), golferEmail: String(w.golferEmail ?? ''), players: Number(w.players), cartSelected: w.cartSelected === true, rate: typeof w.rate === 'string' ? w.rate : undefined })),
-      soldBy: g.session.email, actor: { type: 'staff', id: g.session.staffId ?? g.session.operatorId },
+      soldBy: g.session.actorLabel, actor: eventActor(g.session),
       customerName: body.customerName as string, customerPhone: body.customerPhone as string, customerEmail: body.customerEmail as string,
     });
     // Rounds already settled when the items failed: the page takes them out of the sale.
@@ -161,7 +162,7 @@ export async function POST(req: NextRequest) {
     if (via === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return NextResponse.json({ error: 'Add an email address to send the link.' }, { status: 400 });
   }
   const r = await createSale({
-    courseId: g.session.courseId, lines: body.lines, pay, soldBy: g.session.email,
+    courseId: g.session.courseId, lines: body.lines, pay, soldBy: g.session.actorLabel,
     customerName: body.customerName as string, customerPhone: body.customerPhone as string, customerEmail: body.customerEmail as string,
     taxCalculationId: typeof body.taxCalculationId === 'string' ? body.taxCalculationId : undefined,
     discount: body.discount as never, cashTenderedCents: pay === 'cash' ? body.cashTenderedCents : undefined,
@@ -265,7 +266,7 @@ export async function PATCH(req: NextRequest) {
     // next opener's count would be off. Card and account refunds don't touch the drawer and are never refused.
     const paidCash = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId, status: 'paid_cash' }, select: { id: true } });
     if (paidCash) { const closed = await requireRegisterOpen(g.session.courseId, 'refunds'); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
-    const r = await refundSale(g.session.courseId, id, { amountCents: body.amountCents, reason: body.reason, restock: body.restock, lines: body.lines }, g.session.email);
+    const r = await refundSale(g.session.courseId, id, { amountCents: body.amountCents, reason: body.reason, restock: body.restock, lines: body.lines }, g.session.actorLabel);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json(r.value);
   }

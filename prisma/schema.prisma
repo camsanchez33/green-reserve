@@ -244,6 +244,9 @@ model Course {
   firstWentLiveAt            DateTime?
   offlineAt                  DateTime?
   welcomeEmailSentAt         DateTime?
+  /// OPENS-LATER (Cam 2026-12-07): when a course set live opens its booking page to golfers. Null: open as soon as it is
+  /// active (every course before this). Read only through isPubliclyBookable() (src/lib/booking-open.ts).
+  bookingOpensAt             DateTime?
   adminNotes                 String                @default("")
   archivedAt                 DateTime?
   archivedBy                 String?

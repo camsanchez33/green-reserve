@@ -662,6 +662,9 @@ export async function sendCourseLiveOrientationEmail(data: {
   courseSlug: string;
   /** false: the owner already had dashboard access, so no map of the dashboard (the old short "You're live"). */
   tour?: boolean;
+  /** OPENS-LATER: when the booking page opens to golfers (null: now), and the course's time zone it is said in. */
+  opensAt: Date | null;
+  timezone: string;
 }) {
   // Emails redo: one go-live email (merged with the old sendGoLiveSimpleEmail).
   const tour = data.tour !== false;

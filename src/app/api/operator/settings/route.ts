@@ -3,6 +3,7 @@ import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { courseToWire, courseMoneyFromWire } from '@/lib/course-wire';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
+import { settingActor } from '@/lib/actor';
 import { validateSettingsPatch } from '@/lib/settings-validation';
 import { windowHorizonDays, generateForLongerWindow, OPERATOR_WINDOW_FIELDS, touchesWindow } from '@/lib/window-generation';
 import { gettingAround } from '@/lib/facilities';
@@ -149,11 +150,7 @@ export async function PATCH(req: NextRequest) {
   // The resident booking window is logged when it changes (CourseSettingChange); a save that sends the same value
   // writes no row. The actor is the signed-in login's own row, never the request.
   const logged = 'residentAdvanceDays' in data || NAME_ADDRESS_FIELDS.some(k => k in data) || 'timezone' in data || 'phone' in data;
-  const actor = logged
-    ? session.isStaff
-      ? { type: 'staff' as const, id: session.staffId ?? '', name: (await prisma.courseStaff.findUnique({ where: { id: session.staffId ?? '' }, select: { name: true } }))?.name ?? '' }
-      : { type: 'operator' as const, id: session.operatorId ?? '', name: (await prisma.courseOperator.findUnique({ where: { id: session.operatorId ?? '' }, select: { name: true } }))?.name ?? '' }
-    : null;
+  const actor = logged ? settingActor(session) : null;
   const horizonBefore = touchesWindow(OPERATOR_WINDOW_FIELDS, data) ? await windowHorizonDays(session.courseId) : null;
   const updated = await prisma.$transaction(async tx => {
     const before = actor ? await tx.course.findUnique({ where: { id: session.courseId }, select: { residentAdvanceDays: true, name: true, address: true, city: true, state: true, zipCode: true, timezone: true, phone: true, slug: true } }) : null;

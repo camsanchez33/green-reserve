@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   const shopItemId = typeof body.shopItemId === 'string' ? body.shopItemId : '';
   if (!bookingId || !shopItemId) return NextResponse.json({ error: 'Pick an item.' }, { status: 400 });
   const quantity = body.quantity == null ? 1 : Number(body.quantity);
-  return respond(bookingId, await addItemToBooking(g.session.courseId, bookingId, shopItemId, quantity, g.session.email));
+  return respond(bookingId, await addItemToBooking(g.session.courseId, bookingId, shopItemId, quantity, g.session.actorLabel));
 }
 
 export async function DELETE(req: NextRequest) {

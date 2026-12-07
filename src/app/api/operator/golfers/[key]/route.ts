@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   if ('res' in g) return g.res;
   const { session, key } = g;
   const body = await req.json().catch(() => ({})) as { action?: string; body?: unknown; bookingId?: unknown; noteId?: unknown; reason?: unknown };
-  const who = session.email;
+  const who = session.actorLabel;
 
   if (body.action === 'note') {
     const text = String(body.body ?? '').trim().slice(0, 1000);

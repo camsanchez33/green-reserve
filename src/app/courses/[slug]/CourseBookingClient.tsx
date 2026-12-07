@@ -115,6 +115,8 @@ type CourseWithBrand = Course & {
   nines?: { name: string; par: number }[];
   page_approval_status?: 'none' | 'approved' | 'changes_requested';
   is_live?: boolean;
+  /** OPENS-LATER: set live, booking page not open yet: when it opens (the preview says so). */
+  opens_text?: string | null;
   // BOOKING WINDOWS
   public_advance_days?: number;
   twilight_start?: string | null;
@@ -995,12 +997,17 @@ export default function CourseDetailPage({
           This course is already live — you&apos;re viewing it as golfers see it. Questions or changes? Message the GreenReserve team from your dashboard, or reply to any of our emails.
         </div>
       )}
-      {previewMode?.look && !course.is_live && (
+      {previewMode && !course.is_live && course.opens_text && (
+        <div className={g.banner}>
+          Your booking page opens {course.opens_text}. Until then golfers can&apos;t see it or book; this is how it will look. Booking is off here.
+        </div>
+      )}
+      {previewMode?.look && !course.is_live && !course.opens_text && (
         <div className={g.banner}>
           Your look at this page before the course sees it — not live, booking is off. Send them the preview from the inquiry when it&apos;s right.
         </div>
       )}
-      {previewMode && !previewMode.look && !course.is_live && (
+      {previewMode && !previewMode.look && !course.is_live && !course.opens_text && (
         <div className={g.banner}>
           <div className="flex items-center gap-3 flex-wrap">
             <span>Preview of your GreenReserve page &mdash; not live yet. Booking is disabled.</span>

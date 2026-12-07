@@ -11,6 +11,7 @@
 //     can see (lib/announcement-audience); an owner's unread = not yet seen (AnnouncementDismissal).
 // Routes: /api/operator/support (messages.use) and /api/admin/support (support+, Messages area).
 import { prisma } from './prisma';
+import { senderOf } from './actor';
 import { replyDueAt, waitingSince } from './support-ticket';
 import { sendMessageNotificationEmail } from './email';
 import { ADMIN_EMAIL } from './contact';
@@ -162,16 +163,8 @@ export async function openCourseChat(courseId: string, id: string, operatorId: s
 export type Sender = { id: string; name: string };
 
 /** Who is writing for the course: the owner's or staff member's name (as the old Messages route), else the email. */
-export async function courseSender(session: { email: string; isStaff?: boolean; operatorId?: string | null; staffId?: string | null }): Promise<Sender> {
-  let name = session.email;
-  if (!session.isStaff && session.operatorId) {
-    const op = await prisma.courseOperator.findUnique({ where: { id: session.operatorId }, select: { name: true } });
-    if (op?.name) name = op.name;
-  } else if (session.isStaff && session.staffId) {
-    const staff = await prisma.courseStaff.findUnique({ where: { id: session.staffId }, select: { name: true } });
-    if (staff?.name) name = staff.name;
-  }
-  return { id: session.operatorId || session.staffId || session.email, name };
+export async function courseSender(session: { actorId: string; actorName: string; actorLabel: string }): Promise<Sender> {
+  return senderOf(session);
 }
 
 /** Email GreenReserve about a course's message, at most once an hour per course. Never throws. */

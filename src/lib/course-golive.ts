@@ -31,6 +31,7 @@ import { policyFrom, describePolicy, isLateFeeTiming, isFeeBasis } from './cance
 import { CANCELLATION_HOURS_MAX } from './settings-validation';
 import { sendCourseReadyToGoLiveAlert } from './email';
 import { readerSwitch } from './reader-switch';
+import { isPubliclyBookable } from './booking-open';
 import { readerGate, refreshReaderOnline } from './reader-orders';
 
 export const GO_LIVE_STRIPE_ERROR = 'Stripe must be connected before this course can go live — no exceptions.';
@@ -179,14 +180,20 @@ async function goLiveGate(courseId: string, requireSetup: boolean): Promise<GoLi
 
 /**
  * Set a course live (admin only). Refusals are returned (never thrown) with today's exact words and `missing` code;
- * an admin route answers them as `{ error, missing }` with `status`. `now`: the moment the hooks are stamped with.
+ * an admin route answers them as `{ error, missing }` with `status`. `opensAt`: when the booking page opens to golfers
+ * (OPENS-LATER; null: now). `now`: the moment the hooks are stamped with.
  * The calling admin route keeps its own audit entry, inquiry move and go-live email.
  */
-export async function goLive(courseId: string, actor: GoLiveActor, now: Date = new Date()): Promise<GoLiveResult> {
+export async function goLive(courseId: string, actor: GoLiveActor, opensAt: Date | null = null, now: Date = new Date()): Promise<GoLiveResult> {
   void actor;
   const refused = await goLiveGate(courseId, false);
   if (refused) return refused;
-  await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live' } });
+  // OPENS-LATER (Cam 2026-12-07): the dashboard opens now, the booking page at `opensAt` (the time chosen in the Set live
+  // review; null: open now). A course whose page golfers can already book from keeps it open: pressing Set live on it
+  // again never closes the page.
+  const was = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, bookingOpensAt: true } });
+  const keepOpen = !!was && isPubliclyBookable(was, now);
+  await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live', ...(keepOpen ? {} : { bookingOpensAt: opensAt }) } });
   await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
   await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
   // The owner's request is answered: a course taken offline later never reads as "ready to go live" again

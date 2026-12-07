@@ -85,7 +85,7 @@ async function cleanup() {
   const route = readFileSync('src/app/api/operator/settings/booking-look/route.ts', 'utf8');
   ok('the save route requires settings.edit', route.includes("requirePermission(session, 'settings.edit')"));
   ok('the save route checks the agreement', route.includes('requireAgreementCurrent('));
-  ok('the actor comes from the login’s own row', /courseStaff\.findUnique|courseOperator\.findUnique/.test(route));
+  ok('the actor comes from the login’s own row', route.includes('const actor = settingActor(session);') && !/actor[^\n]*body\./.test(route));
   const settings = readFileSync('src/app/api/operator/settings/route.ts', 'utf8');
   ok('the generic settings PATCH cannot write the look (one writer)', !settings.includes("'bookingLook'") && !settings.includes("'bookingAccent'"));
   const pub = readFileSync('src/lib/public-course.ts', 'utf8');

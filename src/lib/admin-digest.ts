@@ -52,6 +52,7 @@ import { OUTREACH_START } from './data-reset';
 import { digestInputs, factsFrom, digestSummary, digestDetail, type Summarizer, type DigestInputs } from './admin-checks';
 import { sendAdminDailyDigest, DAILY_DIGEST_KIND } from './email';
 import { readerSwitch } from './reader-switch';
+import { formatOpensAt } from './booking-open';
 import { readersPaidNotOrdered } from './reader-orders';
 import type { DailyDigest } from './email-staff';
 
@@ -185,6 +186,12 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
   ready.sort((a, b) => b.days - a.days);
   stuck.sort((a, b) => b.days - a.days);
 
+  // ---- OPENS-LATER: booking pages that open today (set live, the page opens later; REAL_COURSE leaves tests out) ----
+  const opening: NonNullable<DailyDigest['opening']> = (await prisma.course.findMany({
+    where: { active: true, archivedAt: null, bookingOpensAt: { gte: dayStart, lt: dayEnd }, ...REAL_COURSE },
+    select: { id: true, name: true, timezone: true, bookingOpensAt: true }, orderBy: { bookingOpensAt: 'asc' },
+  })).map(c => ({ course: c.name, text: formatOpensAt(c.bookingOpensAt!, c.timezone), href: `/admin/courses/${c.id}` }));
+
   // ---- Fees missed yesterday (counterFeesUncollected already leaves test courses out) ----
   const feeCourses = fees.byCourse.size
     ? await prisma.course.findMany({ where: { id: { in: [...fees.byCourse.keys()] }, ...REAL_COURSE }, select: { id: true, name: true } })
@@ -207,6 +214,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
     fees: { day: dayKey(yesterday.gte), rounds: fees.rounds, cents: fees.cents, byCourse },
     money: summaryFacts.money,
     pipeline: older.onboarding.stages.map(s => ({ stage: s.label, count: s.count })),
+    ...(opening.length ? { opening } : {}),
     ...(readerSwitch.salesOn() || readersOwed.length ? { readers: readersOwed } : {}),
   };
 }
