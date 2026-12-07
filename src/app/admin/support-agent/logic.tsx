@@ -12,7 +12,7 @@ export const connectorName = (server: string) => LABELS[server.toLowerCase().spl
 
 /** The words for how a turn ended, or '' when it simply finished. */
 export function endedWords(state: string): string {
-  if (state === 'budget') return 'This conversation reached its $5 limit. Start a new one.';
+  if (state === 'budget') return 'This conversation reached its $3 limit. Start a new one.';
   if (state === 'failed') return 'The agent gave up after retries. Try again.';
   if (state === 'ended') return 'This conversation has ended. Start a new one.';
   return '';
