@@ -48,7 +48,7 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  *    render or store get another go (the row is the record either way).
  *
  * 6b. HOLD REFUNDS — a cutoff hold owed back after the round was paid, whose
- *    refund failed, is tried again (lib/hold-back). Only holds charged since
+ *    refund failed, is tried again (lib/hold-back). Only rounds paid since
  *    HOLD_RETRY_FROM (HOLD-RETRY-CUTOFF, Cam 2026-12-07); ~60 s budget.
  *
  * 6. CALL REMINDERS — SC-3: "Talking tomorrow" to the course 24 h before each

@@ -1,7 +1,8 @@
 // HOLD-RETRY-CUTOFF (Cam 2026-12-07, "New holds only + list old"): the hourly cron gives back only holds
-// charged at or after HOLD_RETRY_FROM. Before that every hold give-back failed and staff and golfers were
-// told GreenReserve would follow up, so a course may already have settled some by hand. This lists the old
-// ones that LOOK owed (the cron's own test, minus the cutoff and the 60-day window) for Cam to decide.
+// whose round was paid at or after HOLD_RETRY_FROM. Before that every hold give-back failed and staff and
+// golfers were told GreenReserve would follow up, so a course may already have settled some by hand. This
+// lists the holds whose round was paid before the cutoff (or has no paid date) and that LOOK owed (the
+// cron's own test otherwise, without the 60-day window) for Cam to decide.
 //
 // READ ONLY: database reads only — no writes, no Stripe call. Real courses only (TEST-2).
 // It cannot see a hold a course settled by hand (cash off, a refund made outside Stripe's webhook), and a
@@ -25,7 +26,7 @@ export function firstAndInitial(name: string): string {
 
 export async function owedHoldsBeforeCutoff(now: Date = new Date()) {
   const rows = await prisma.booking.findMany({
-    where: { ...owedHoldWhere(now, null, HOLD_RETRY_FROM), ...ON_REAL_COURSE },
+    where: { ...owedHoldWhere(now, 'before_cutoff'), ...ON_REAL_COURSE },
     select: { id: true, golferName: true, cancellationFeeTotal: true, cancellationFeeChargedAt: true, course: { select: { name: true } } },
     orderBy: [{ cancellationFeeChargedAt: 'asc' }, { id: 'asc' }],
   });
@@ -41,7 +42,7 @@ if (require.main === module) {
     const rows = await owedHoldsBeforeCutoff();
     console.log('booking_id,course,golfer,amount,charged_at');
     for (const r of rows) console.log([r.bookingId, r.course, r.golfer, r.amount, r.chargedAt].map(csv).join(','));
-    console.error(`${rows.length} hold(s) charged before ${HOLD_RETRY_FROM.toISOString()} look owed`);
+    console.error(`${rows.length} hold(s) on rounds paid before ${HOLD_RETRY_FROM.toISOString()} look owed`);
     await prisma.$disconnect();
   })().catch(async e => { console.error(e); await prisma.$disconnect().catch(() => {}); process.exit(1); });
 }

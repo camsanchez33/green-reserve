@@ -12,10 +12,12 @@
 // Owed is read from the booking, not from the failure row.
 //
 // HOLD-RETRY-CUTOFF (Cam 2026-12-07, "New holds only + list old"): the automatic retry only ever looks at
-// holds charged at or after HOLD_RETRY_FROM, the deploy of this fix. Before it every hold give-back failed
-// and staff and golfers were told GreenReserve would follow up, so a course may already have settled an old
-// one by hand (e.g. took $10 less cash) — nothing here can see that, and refunding it would pay twice.
-// Those old holds are listed for Cam by the read-only scripts/owed-holds-report.ts; never refunded here.
+// holds whose ROUND WAS PAID at or after HOLD_RETRY_FROM, the deploy of this fix. Before it every hold
+// give-back (made when the round is paid) failed and staff and golfers were told GreenReserve would follow
+// up, so a course may already have settled such a hold by hand (e.g. took $10 less cash) — nothing here can
+// see that, and refunding it would pay twice. A round paid since the fix was told "tried again
+// automatically", so no course had a reason to settle it by hand. The old ones are listed for Cam by the
+// read-only scripts/owed-holds-report.ts; never refunded here.
 import { prisma } from './prisma';
 import { stripe, chargeFacts, refundOnConnectedAccount } from './stripe';
 import { recordMove, chargeWhat } from './money-ledger';
@@ -26,9 +28,10 @@ import { holdRefundCents, hasShareToRefund } from './split-booking-db';
 /** How far back a paid booking's hold is looked at. */
 export const HOLD_BACK_LOOKBACK_DAYS = 60;
 /**
- * HOLD-RETRY-CUTOFF (Cam 2026-12-07): the deploy of the refund_application_fee fix. A hold charged before
- * this is NEVER refunded automatically — a course may have settled it by hand while the give-back was
- * broken, and we can't see that. Fixed, not relative to now: moving it would be a backfill, which needs Cam.
+ * HOLD-RETRY-CUTOFF (Cam 2026-12-07): the deploy of the refund_application_fee fix. A hold whose round was
+ * paid before this (or with no paid date) is NEVER refunded automatically — its give-back failed while it
+ * was broken and a course may have settled it by hand, which we can't see. Compared with Booking.paidAt.
+ * Fixed, not relative to now: moving it earlier would be a backfill, which needs Cam.
  */
 export const HOLD_RETRY_FROM = new Date('2026-12-07T20:00:00Z');
 /** The cron step stops starting new bookings after this long (each one is a few Stripe calls). */
@@ -49,9 +52,10 @@ export const holdBackKey = (bookingId: string, chargeId: string) => `hold-back-$
 export async function noteHoldRefundFailed(bookingId: string, chargeId: string, amountCents: number, actor: 'cron' | 'admin' | 'operator' | 'golfer' | 'system', message: string): Promise<void> {
   try {
     if (await prisma.paymentEvent.findFirst({ where: { bookingId, kind: 'refund_failed', stripeId: chargeId }, select: { id: true } })) return;
-    // HOLD-RETRY-CUTOFF: only a hold charged since the fix is tried again; say so truthfully on an older one.
-    const chargedAt = (await prisma.booking.findUnique({ where: { id: bookingId }, select: { cancellationFeeChargedAt: true } }))?.cancellationFeeChargedAt;
-    const next = chargedAt && chargedAt >= HOLD_RETRY_FROM ? 'it will be tried again each hour' : 'charged before 2026-12-07 20:00 UTC, so it is NOT tried again automatically';
+    // HOLD-RETRY-CUTOFF: only a hold whose round was paid since the fix is tried again; say so truthfully.
+    // Called as the round is paid, often before paidAt is written: no paidAt yet means "paid now".
+    const paidAt = (await prisma.booking.findUnique({ where: { id: bookingId }, select: { paidAt: true } }))?.paidAt ?? new Date();
+    const next = paidAt >= HOLD_RETRY_FROM ? 'it will be tried again each hour' : 'round paid before 2026-12-07 20:00 UTC, so it is NOT tried again automatically';
     await recordPaymentEvent({ bookingId, kind: 'refund_failed', amountCents: Math.max(0, Math.round(amountCents)), stripeId: chargeId, actor, detail: `Late-cancellation hold owed back after the round was paid — ${next}: ${message}`.slice(0, 500) });
   } catch (err) {
     console.error(JSON.stringify({ ev: 'hold_back.note_fail', bookingId, error: err instanceof Error ? err.message : String(err) }));
@@ -65,13 +69,13 @@ export async function retryHoldRefund(bookingId: string): Promise<HoldBackResult
   const b = await prisma.booking.findUnique({
     where: { id: bookingId },
     select: {
-      id: true, courseId: true, status: true, paymentStatus: true, players: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, cancellationFeeChargedAt: true,
+      id: true, courseId: true, status: true, paymentStatus: true, players: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, paidAt: true,
       course: { select: { stripeAccountId: true, timezone: true } }, teeTime: { select: { date: true, time: true } },
     },
   });
   if (!b || !PAID.includes(b.paymentStatus) || b.status === 'cancelled' || !b.cancellationFeeChargeId || b.cancellationFeeTotal <= 0 || !b.course.stripeAccountId) return 'not_owed';
-  // HOLD-RETRY-CUTOFF: a hold from before the fix is Cam's to decide (owed-holds-report), never ours to refund.
-  if (!b.cancellationFeeChargedAt || b.cancellationFeeChargedAt < HOLD_RETRY_FROM) return 'not_owed';
+  // HOLD-RETRY-CUTOFF: a round paid before the fix is Cam's to decide (owed-holds-report), never ours to refund.
+  if (!b.paidAt || b.paidAt < HOLD_RETRY_FROM) return 'not_owed';
   const chargeId = b.cancellationFeeChargeId, account = b.course.stripeAccountId;
   if (await alreadyBack([b.id]).then(s => s.has(b.id))) return 'not_owed';
   // PARTIAL-1: a hold shared with a part split off this group gives back only this booking's share.
@@ -123,17 +127,22 @@ async function alreadyBack(bookingIds: string[]): Promise<Set<string>> {
 }
 
 /**
- * The test for "this paid booking may still owe its hold back", from the booking alone. `from` is the
- * earliest charge looked at: the cron passes max(HOLD_RETRY_FROM, 60 days ago); the read-only report passes
- * no cutoff (and an upper bound of HOLD_RETRY_FROM) to list the old ones for Cam.
+ * The test for "this paid booking may still owe its hold back", from the booking alone.
+ *  'retry' (the cron): round paid at or after HOLD_RETRY_FROM and settled (over 10 minutes ago), hold
+ *    charged within the last 60 days.
+ *  'before_cutoff' (the read-only report for Cam): round paid before HOLD_RETRY_FROM, or with no paid date;
+ *    any charge date.
  */
-export function owedHoldWhere(now: Date, chargedFrom: Date | null, chargedBefore: Date | null = null) {
-  return {
+export function owedHoldWhere(now: Date, which: 'retry' | 'before_cutoff') {
+  const settled = new Date(now.getTime() - SETTLING_MS);
+  const base = {
     paymentStatus: { in: PAID }, status: { not: 'cancelled' }, cancellationFeeChargeId: { not: '' }, cancellationFeeTotal: { gt: 0 },
-    cancellationFeeChargedAt: { not: null, ...(chargedFrom ? { gte: chargedFrom } : {}), ...(chargedBefore ? { lt: chargedBefore } : {}) },
-    OR: [{ paidAt: null }, { paidAt: { lt: new Date(now.getTime() - SETTLING_MS) } }],
     course: { stripeAccountId: { not: '' } },
   };
+  if (which === 'retry') {
+    return { ...base, cancellationFeeChargedAt: { gte: new Date(now.getTime() - HOLD_BACK_LOOKBACK_DAYS * 86_400_000) }, paidAt: { gte: HOLD_RETRY_FROM, lt: settled } };
+  }
+  return { ...base, cancellationFeeChargedAt: { not: null }, OR: [{ paidAt: null }, { paidAt: { lt: settled < HOLD_RETRY_FROM ? settled : HOLD_RETRY_FROM } }] };
 }
 
 /** Of these bookings, the ones still owed (nothing shows their hold as given back). */
@@ -143,15 +152,13 @@ export async function notYetBack(bookingIds: string[]): Promise<string[]> {
 }
 
 /**
- * Paid bookings still carrying a hold that nothing shows as given back, charged at or after HOLD_RETRY_FROM
- * and within the last 60 days. Oldest first: newer holds that keep failing can never push an older owed one
+ * Paid bookings still carrying a hold that nothing shows as given back, whose round was paid at or after
+ * HOLD_RETRY_FROM, with the hold charged within the last 60 days. Oldest first: newer holds that keep failing can never push an older owed one
  * past the 200 cap or the time budget (with the cutoff, the list is small; the next hour picks up the rest).
  */
 export async function owedHoldRefunds(now: Date = new Date()): Promise<string[]> {
-  const lookback = new Date(now.getTime() - HOLD_BACK_LOOKBACK_DAYS * 86_400_000);
-  const from = lookback > HOLD_RETRY_FROM ? lookback : HOLD_RETRY_FROM;
   const rows = await prisma.booking.findMany({
-    where: owedHoldWhere(now, from),
+    where: owedHoldWhere(now, 'retry'),
     select: { id: true }, orderBy: [{ cancellationFeeChargedAt: 'asc' }, { id: 'asc' }], take: 200,
   });
   return notYetBack(rows.map(r => r.id));

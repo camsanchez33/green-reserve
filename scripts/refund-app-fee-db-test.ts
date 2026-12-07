@@ -10,8 +10,8 @@
 //  3. A hold refund that fails is recorded (refund_failed: admin Problems) and tried again by the hourly cron,
 //     including one that failed before any of this existed (nothing but the booking says it is owed).
 //  4. The golfer is sent to the course (its own number), not to a GreenReserve address.
-//  5. HOLD-RETRY-CUTOFF (Cam 2026-12-07): a hold charged before HOLD_RETRY_FROM is never refunded
-//     automatically (a course may have settled it by hand); it is listed by scripts/owed-holds-report.ts.
+//  5. HOLD-RETRY-CUTOFF (Cam 2026-12-07): a hold whose round was paid before HOLD_RETRY_FROM is never
+//     refunded automatically (a course may have settled it by hand); it is listed by scripts/owed-holds-report.ts.
 //     The cron step goes oldest first and stops starting bookings after its time budget.
 // The Stripe fake below refuses the flag on a charge with no fee, as Stripe does. Real database.
 // Run: npx tsx scripts/refund-app-fee-db-test.ts
@@ -83,9 +83,12 @@ s.refunds.create = async (p: { payment_intent: string; amount?: number; refund_a
 };
 const charge = (id: string, amount: number, fee = 0) => { charges.set(id, { amount, fee, refunded: 0 }); return id; };
 const sentFlag = (c: RefundCall | undefined) => !!c && 'refund_application_fee' in c.params;
-// Holds in sections 2–3 are charged after the cutoff (the fix is live for them), whatever today's clock says.
+// Holds in sections 2–3 are charged after the cutoff, whatever today's clock says.
 const AFTER = Math.max(Date.now(), HOLD_RETRY_FROM.getTime() + 3 * 86_400_000);
 const chargedAgo = (ms: number) => new Date(AFTER - ms);
+// …and their rounds are paid after it too (the cutoff is on Booking.paidAt); NOW is the cron's clock.
+const NOW = new Date(AFTER), LATER = new Date(AFTER + 11 * 60_000);
+const paidAgo = (ms: number) => new Date(AFTER - ms);
 
 async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
@@ -184,7 +187,7 @@ async function cleanup() {
     ok('…the ledger: $10 out on the course’s account, GreenReserve’s share 0', out.length === 1 && out[0].amountCents === 1000 && out[0].platformFeeCents === 0 && out[0].account === 'course', out);
     const round = await prisma.moneyMove.findFirst({ where: { bookingId: b.id, what: 'round', direction: 'in' } });
     ok('…and the round itself was charged with GreenReserve’s $3 on it', round?.amountCents === 10300 && round.platformFeeCents === 300, round);
-    ok('…nothing is owed afterwards', !(await owedHoldRefunds()).includes(b.id) && (await events(b.id, 'refund_failed')).length === 0);
+    ok('…nothing is owed afterwards', !(await owedHoldRefunds(NOW)).includes(b.id) && (await events(b.id, 'refund_failed')).length === 0);
 
     // ── 2b. The round's own refunds: with a fee, and without one ─────────────────
     const half = await refundBooking(b.id, { amountCents: 5150, reason: 'Rain after nine', actor: 'operator', actorName: 'Pro' });
@@ -221,13 +224,14 @@ async function cleanup() {
     s.refunds.create = async (p: { payment_intent: string }, o: unknown) => { if (p.payment_intent === b.cancellationFeeChargeId) { calls.push({ params: { ...p } }); throw refuse(NO_FEE(p.payment_intent)); } return realCreate(p, o); };
     const r = await performCheckIn(b.id, STAFF);
     s.refunds.create = realCreate;
+    await prisma.booking.update({ where: { id: b.id }, data: { paidAt: NOW } }); // paid after the cutoff, on the test's clock
     const after = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
     const failedRows = await events(b.id, 'refund_failed');
     ok('a hold refund that fails at check-in: the round stands (paid, checked in) and the golfer is told it is owed', 'success' in r && r.feeRefundFailed === true && r.feeRefunded === false && after.status === 'completed' && after.paymentStatus === 'paid', r);
     ok('…it is recorded: one refund_failed row naming the hold’s charge and Stripe’s reason', failedRows.length === 1 && failedRows[0].stripeId === b.cancellationFeeChargeId && failedRows[0].amountCents === 1000 && failedRows[0].detail.includes('has no application fee to refund'), failedRows);
     const problems = await openMoneyEventProblems(new Date(), today);
     ok('…a failed refund is a Problem (admin sees it; admin does not refund it)', problems.refundsOwed.some(p => p.bookingId === b.id), problems.refundsOwed.map(p => p.bookingId));
-    ok('…and it is owed — once the payment has settled (a payment in the last 10 minutes may still be refunding it itself)', !(await owedHoldRefunds()).includes(b.id) && (await owedHoldRefunds(new Date(Date.now() + 11 * 60_000))).includes(b.id));
+    ok('…and it is owed — once the payment has settled (a payment in the last 10 minutes may still be refunding it itself)', !(await owedHoldRefunds(NOW)).includes(b.id) && (await owedHoldRefunds(LATER)).includes(b.id));
 
     // The retry fails too (Stripe down): still one row.
     stripeDown = true;
@@ -236,7 +240,7 @@ async function cleanup() {
     ok('a retry that fails again adds no second row', again === 'failed' && (await events(b.id, 'refund_failed')).length === 1);
 
     const from = calls.length;
-    const run = await retryOwedHoldRefunds(new Date(Date.now() + 11 * 60_000));
+    const run = await retryOwedHoldRefunds(LATER);
     const call = calls.slice(from).find(x => x.params.payment_intent === b.cancellationFeeChargeId);
     const out = await ledgerOut(b.id, 'hold');
     ok('the hourly retry refunds it: the same refund the check-in asked for (key, whole hold, metadata), no flag', run.refunded === 1 && !!call && !sentFlag(call) && call.key === `hold-back-${b.id}-${b.cancellationFeeChargeId}-nofee` && call.params.amount === undefined && (call.params.metadata as Record<string, string>)?.kind === 'hold_back', { run, call });
@@ -246,28 +250,28 @@ async function cleanup() {
     const closed = await openMoneyEventProblems(new Date(), today);
     ok('…a hold_refunded row closes the Problem', (await events(b.id, 'hold_refunded')).length === 1 && !closed.refundsOwed.some(p => p.bookingId === b.id));
     const sent = calls.length;
-    const rerun = await retryOwedHoldRefunds(new Date(Date.now() + 11 * 60_000));
-    ok('…and the next hour does nothing: not owed, nothing sent, Stripe holds $0 of the hold', !(await owedHoldRefunds(new Date(Date.now() + 11 * 60_000))).includes(b.id) && calls.slice(sent).every(x => x.params.payment_intent !== b.cancellationFeeChargeId) && (await retryHoldRefund(b.id)) === 'not_owed' && charges.get(b.cancellationFeeChargeId)!.refunded === 1000, rerun);
+    const rerun = await retryOwedHoldRefunds(LATER);
+    ok('…and the next hour does nothing: not owed, nothing sent, Stripe holds $0 of the hold', !(await owedHoldRefunds(LATER)).includes(b.id) && calls.slice(sent).every(x => x.params.payment_intent !== b.cancellationFeeChargeId) && (await retryHoldRefund(b.id)) === 'not_owed' && charges.get(b.cancellationFeeChargeId)!.refunded === 1000, rerun);
   }
 
   // ── 3b. The bookings already out there: paid on 2026-12-07, hold never returned, nothing recorded ──
   {
     const hold = charge(`pi_${TAG}_hold_live`, 1000), round = charge(`pi_${TAG}_round_live`, 10300, 300);
-    const paidAt = new Date(Date.now() - 2 * 3600_000);
+    const paidAt = paidAgo(2 * 3600_000);
     const b = await prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: 'Liv Live', golferEmail: `${TAG}+live@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300, roundChargedCents: 10300,
       status: 'completed', paymentStatus: 'paid', paidAt, checkedInAt: paidAt, roundPaymentIntentId: round,
       cancellationFeeTotal: 1000, cancellationFeeApplies: true, lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeChargeId: hold, cancellationFeeChargedAt: chargedAgo(20 * 3600_000) } });
     await recordMove({ courseId: c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: hold, bookingId: b.id, actor: 'cron' });
-    ok('a hold whose failure left no refund_failed row (only a log line) is found as owed from the booking itself', (await owedHoldRefunds()).includes(b.id) && (await events(b.id, 'refund_failed')).length === 0);
-    const run = await retryOwedHoldRefunds();
+    ok('a hold whose failure left no refund_failed row (only a log line) is found as owed from the booking itself', (await owedHoldRefunds(NOW)).includes(b.id) && (await events(b.id, 'refund_failed')).length === 0);
+    const run = await retryOwedHoldRefunds(NOW);
     const out = await ledgerOut(b.id, 'hold');
     ok('…the hourly cron gives it back, with nobody doing anything: $10 to the golfer, ledger share 0', run.refunded === 1 && run.failed === 0 && charges.get(hold)!.refunded === 1000 && out.length === 1 && out[0].platformFeeCents === 0 && charges.get(round)!.refunded === 0, { run, out });
-    ok('…once', (await retryOwedHoldRefunds()).refunded === 0 && made.filter(r => r.pi === hold).length === 1);
+    ok('…once', (await retryOwedHoldRefunds(NOW)).refunded === 0 && made.filter(r => r.pi === hold).length === 1);
   }
   {
     // The refund reached Stripe but was never recorded here, and the key has long been forgotten.
     const hold = charge(`pi_${TAG}_hold_lost`, 1000);
-    const paidAt = new Date(Date.now() - 30 * 3600_000);
+    const paidAt = paidAgo(30 * 3600_000);
     const b = await prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: 'Lou Lost', golferEmail: `${TAG}+lost@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
       status: 'completed', paymentStatus: 'paid', paidAt, checkedInAt: paidAt, roundPaymentIntentId: charge(`pi_${TAG}_round_lost`, 10300, 300),
       cancellationFeeTotal: 1000, cancellationFeeChargeId: hold, cancellationFeeChargedAt: chargedAgo(40 * 3600_000) } });
@@ -280,21 +284,21 @@ async function cleanup() {
   }
   {
     // Refunded by hand in the Stripe dashboard (the webhook mirrors it, actor 'stripe'), and one Stripe shows fully back with no record at all.
-    const mk = async (i: string) => { const hold = charge(`pi_${TAG}_hold_${i}`, 1000); const paidAt = new Date(Date.now() - 5 * 3600_000);
+    const mk = async (i: string) => { const hold = charge(`pi_${TAG}_hold_${i}`, 1000); const paidAt = paidAgo(5 * 3600_000);
       return prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: `Dash ${i}`, golferEmail: `${TAG}+${i}@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300, status: 'completed', paymentStatus: 'paid', paidAt, checkedInAt: paidAt,
         roundPaymentIntentId: charge(`pi_${TAG}_round_${i}`, 10300, 300), cancellationFeeTotal: 1000, cancellationFeeChargeId: hold, cancellationFeeChargedAt: chargedAgo(20 * 3600_000) } }); };
     const byHand = await mk('hand'), gone = await mk('gone');
     await recordMove({ courseId: c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_dash`, bookingId: byHand.id, actor: 'stripe', note: 'Refund recorded from Stripe' });
     charges.get(gone.cancellationFeeChargeId)!.refunded = 1000;
     const sent = calls.length;
-    const owed = await owedHoldRefunds();
+    const owed = await owedHoldRefunds(NOW);
     const r = await retryHoldRefund(gone.id), h = await retryHoldRefund(byHand.id);
     ok('a hold refunded by hand in Stripe is left alone; one Stripe shows fully back is never refunded twice', !owed.includes(byHand.id) && h === 'not_owed' && r === 'not_owed' && calls.length === sent && (await events(gone.id, 'refund_failed')).length === 0, { owed: owed.includes(byHand.id), r, h });
 
     // A kept fee is never touched: a no-show, a late cancel, an unpaid round.
     const noShow = await held({ noShowAt: new Date(), cancellationFeeChargedAt: chargedAgo(20 * 3600_000) });
     const cancelled = await held({ status: 'cancelled', cancellationFeeChargedAt: chargedAgo(20 * 3600_000) });
-    const now = await owedHoldRefunds();
+    const now = await owedHoldRefunds(NOW);
     ok('a hold on a round that was never paid (still held, a no-show, a late cancel) is not owed back', !now.includes(noShow.id) && !now.includes(cancelled.id) && (await retryHoldRefund(noShow.id)) === 'not_owed' && (await retryHoldRefund(cancelled.id)) === 'not_owed' && calls.length === sent);
   }
   {
@@ -304,47 +308,56 @@ async function cleanup() {
     s.refunds.create = async () => { throw new Error('Request timed out'); };
     const r = await settleAtCounter(c.id, b.id, { actor: STAFF, actorName: 'Front desk' });
     s.refunds.create = realCreate;
+    await prisma.booking.update({ where: { id: b.id }, data: { paidAt: NOW } }); // paid after the cutoff, on the test's clock
     const rows = await events(b.id, 'refund_failed');
     ok('paid at the counter with the hold refund failing: recorded, staff told it will be tried again (GreenReserve never refunds for a course)', r.ok && !!r.note && /tried again automatically/.test(r.note) && !/GreenReserve will follow up/.test(r.note) && rows.length === 1 && rows[0].stripeId === b.cancellationFeeChargeId, { r, rows });
-    const run = await retryOwedHoldRefunds(new Date(Date.now() + 11 * 60_000));
+    const run = await retryOwedHoldRefunds(LATER);
     const out = await ledgerOut(b.id, 'hold');
     ok('…and the hourly retry gives it back', run.refunded === 1 && out.length === 1 && out[0].amountCents === 1000 && out[0].platformFeeCents === 0, { run, out });
   }
 
-  // ── 3d. HOLD-RETRY-CUTOFF: holds charged before the fix are never refunded automatically ──
+  // ── 3d. HOLD-RETRY-CUTOFF: a hold on a round paid before the fix is never refunded automatically ──
   {
-    const paidAt = new Date(Date.now() - 5 * 3600_000);
-    const mk = async (i: string, name: string, chargedAt: Date) => {
+    const T = HOLD_RETRY_FROM.getTime(), H = 3600_000, D = 86_400_000;
+    const mk = async (i: string, name: string, chargedAt: Date, paidAt: Date | null, paymentStatus = 'paid') => {
       const hold = charge(`pi_${TAG}_hold_${i}`, 1000);
       const b = await prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: name, golferEmail: `${TAG}+${i}@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
-        status: 'completed', paymentStatus: 'paid', paidAt, checkedInAt: paidAt, roundPaymentIntentId: charge(`pi_${TAG}_round_${i}`, 10300, 300),
+        status: 'completed', paymentStatus, paidAt, checkedInAt: paidAt ?? new Date(T - 3 * H), roundPaymentIntentId: charge(`pi_${TAG}_round_${i}`, 10300, 300),
         cancellationFeeTotal: 1000, cancellationFeeApplies: true, lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeChargeId: hold, cancellationFeeChargedAt: chargedAt } });
       await recordMove({ courseId: c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: hold, bookingId: b.id, actor: 'cron' });
       return b;
     };
-    const old = await mk('old', 'Olga Anne Oldfield', new Date(HOLD_RETRY_FROM.getTime() - 1));
-    const older = await mk('older', 'Ozzie Older', new Date(HOLD_RETRY_FROM.getTime() - 20 * 86_400_000));
-    const atCut = await mk('atcut', 'Cora Cutoff', new Date(HOLD_RETRY_FROM));
+    const old = await mk('old', 'Olga Anne Oldfield', new Date(T - 2 * H), new Date(T - 1));
+    const older = await mk('older', 'Ozzie Older', new Date(T - 20 * D - H), new Date(T - 20 * D));
+    const undated = await mk('undated', 'Una Dated', new Date(T - 5 * H), null, 'paid_offline');
+    const atCut = await mk('atcut', 'Cora Cutoff', new Date(T - H), new Date(T));
+    const across = await mk('across', 'Abe Across', new Date(T - 5 * H), paidAgo(5 * H));
     const sent = calls.length;
-    const owed = await owedHoldRefunds();
-    ok('a hold charged before HOLD_RETRY_FROM (even by 1 ms) is not on the cron’s list; one charged at the cutoff is', !owed.includes(old.id) && !owed.includes(older.id) && owed.includes(atCut.id), { owed });
-    ok('…retryHoldRefund refuses it too (not_owed), and nothing goes to Stripe', (await retryHoldRefund(old.id)) === 'not_owed' && (await retryHoldRefund(older.id)) === 'not_owed' && calls.length === sent);
-    const run = await retryOwedHoldRefunds();
-    ok('…the hourly run gives back the one charged at the cutoff and never touches the old ones', run.refunded === 1 && charges.get(atCut.cancellationFeeChargeId)!.refunded === 1000 && charges.get(old.cancellationFeeChargeId)!.refunded === 0 && charges.get(older.cancellationFeeChargeId)!.refunded === 0 && (await ledgerOut(old.id, 'hold')).length === 0, run);
-    ok('…a hold since the cutoff but older than 60 days is not looked at either', !(await owedHoldRefunds(new Date(HOLD_RETRY_FROM.getTime() + 61 * 86_400_000))).includes(atCut.id));
+    const owed = await owedHoldRefunds(NOW);
+    ok('a round paid before HOLD_RETRY_FROM (even by 1 ms) or with no paid date is not on the cron’s list; one paid at the cutoff is', !owed.includes(old.id) && !owed.includes(older.id) && !owed.includes(undated.id) && owed.includes(atCut.id), { owed });
+    ok('…a hold charged before the cutoff on a round paid after it IS on the list (no course could have settled it by hand)', owed.includes(across.id));
+    ok('…retryHoldRefund refuses the old ones too (not_owed), and nothing goes to Stripe', (await retryHoldRefund(old.id)) === 'not_owed' && (await retryHoldRefund(older.id)) === 'not_owed' && (await retryHoldRefund(undated.id)) === 'not_owed' && calls.length === sent);
+    await noteHoldRefundFailed(across.id, across.cancellationFeeChargeId, 1000, 'operator', 'Request timed out');
+    const acrossNote = (await events(across.id, 'refund_failed'))[0];
+    ok('…a failure on a round paid since the cutoff says it is tried again each hour (true: it is)', !!acrossNote && /tried again each hour/.test(acrossNote.detail), acrossNote?.detail);
+    const run = await retryOwedHoldRefunds(NOW);
+    ok('…the hourly run gives back the two paid since the cutoff and never touches the old ones', run.refunded === 2 && charges.get(atCut.cancellationFeeChargeId)!.refunded === 1000 && charges.get(across.cancellationFeeChargeId)!.refunded === 1000 && [old, older, undated].every(b => charges.get(b.cancellationFeeChargeId)!.refunded === 0) && (await ledgerOut(old.id, 'hold')).length === 0, run);
+    const late = await mk('late', 'Lee Late', new Date(T + H), new Date(T + 2 * H));
+    ok('…a hold charged more than 60 days ago is not looked at, whenever the round was paid', !(await owedHoldRefunds(new Date(T + H + 61 * D))).includes(late.id) && (await owedHoldRefunds(new Date(T + H + 59 * D))).includes(late.id));
+    await prisma.booking.update({ where: { id: late.id }, data: { cancellationFeeTotal: 0 } });
     await noteHoldRefundFailed(old.id, old.cancellationFeeChargeId, 1000, 'operator', 'Request timed out');
     const note = (await events(old.id, 'refund_failed'))[0];
-    ok('…a failure recorded on an old hold says it is NOT tried again (never promises a retry that won’t come)', !!note && /NOT tried again automatically/.test(note.detail) && !/tried again each hour/.test(note.detail), note?.detail);
+    ok('…a failure recorded on a round paid before the cutoff says it is NOT tried again (never promises a retry that won’t come)', !!note && /NOT tried again automatically/.test(note.detail) && !/tried again each hour/.test(note.detail), note?.detail);
 
-    // The report: the old ones, oldest first, first name + last initial, read only.
-    const report = await owedHoldsBeforeCutoff();
+    // The report: rounds paid before the cutoff (or undated), oldest charge first, first name + last initial, read only.
+    const report = await owedHoldsBeforeCutoff(NOW);
     const ids = report.map(r => r.bookingId);
-    ok('owed-holds-report lists the old holds that look owed, oldest first, and nothing since the cutoff', ids.includes(old.id) && ids.includes(older.id) && ids.indexOf(older.id) < ids.indexOf(old.id) && !ids.includes(atCut.id) && report.every(r => r.chargedAt < HOLD_RETRY_FROM.toISOString()), report);
+    ok('owed-holds-report lists the holds on rounds paid before the cutoff (or undated) that look owed, oldest first, and none paid since', ids.includes(old.id) && ids.includes(older.id) && ids.includes(undated.id) && ids.indexOf(older.id) < ids.indexOf(old.id) && !ids.includes(atCut.id) && !ids.includes(across.id), report);
     const row = report.find(r => r.bookingId === old.id);
-    ok('…with the course, the golfer as first name + last initial, the amount and the charge date', row?.course === 'App Fee GC' && row.golfer === 'Olga O.' && row.amount === '10.00' && row.chargedAt === new Date(HOLD_RETRY_FROM.getTime() - 1).toISOString() && firstAndInitial('Cher') === 'Cher' && firstAndInitial('  ') === '', row);
-    // A hold given back by hand in Stripe before the cutoff is not listed.
+    ok('…with the course, the golfer as first name + last initial, the amount and the charge date', row?.course === 'App Fee GC' && row.golfer === 'Olga O.' && row.amount === '10.00' && row.chargedAt === new Date(T - 2 * H).toISOString() && firstAndInitial('Cher') === 'Cher' && firstAndInitial('  ') === '', row);
+    // A hold given back by hand in Stripe is not listed.
     await recordMove({ courseId: c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_olddash`, bookingId: older.id, actor: 'stripe', note: 'Refund recorded from Stripe' });
-    ok('…a hold the webhook shows as refunded by hand is not listed', !(await owedHoldsBeforeCutoff()).some(r => r.bookingId === older.id));
+    ok('…a hold the webhook shows as refunded by hand is not listed', !(await owedHoldsBeforeCutoff(NOW)).some(r => r.bookingId === older.id));
     const src = fs.readFileSync('scripts/owed-holds-report.ts', 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
     ok('…and the report only reads: no create/update/delete/upsert/raw SQL, no Stripe', !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$execute|\$queryRaw|stripe|recordMove|recordPaymentEvent|retryHoldRefund/.test(src) && /findMany/.test(src));
   }
@@ -352,30 +365,30 @@ async function cleanup() {
   // ── 3e. The cron step: oldest first, and a time budget ────────────────────────
   {
     // Start from an empty list (earlier sections leave one Stripe shows fully back, which stays "owed" here but is never refunded).
-    for (const id of await owedHoldRefunds()) await prisma.booking.update({ where: { id }, data: { cancellationFeeTotal: 0 } });
-    const paidAt = new Date(Date.now() - 5 * 3600_000);
+    for (const id of await owedHoldRefunds(NOW)) await prisma.booking.update({ where: { id }, data: { cancellationFeeTotal: 0 } });
+    const paidAt = paidAgo(5 * 3600_000);
     const mk = async (i: number, hoursAgo: number) => prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: `Bud ${i}`, golferEmail: `${TAG}+bud${i}@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
       status: 'completed', paymentStatus: 'paid', paidAt, checkedInAt: paidAt, cancellationFeeTotal: 1000, cancellationFeeChargeId: charge(`pi_${TAG}_hold_bud${i}`, 1000), cancellationFeeChargedAt: chargedAgo(hoursAgo * 3600_000) } });
     const newest = await mk(1, 1), oldest = await mk(2, 30), middle = await mk(3, 10);
-    const owed = await owedHoldRefunds();
+    const owed = await owedHoldRefunds(NOW);
     ok('the cron’s list is oldest first', JSON.stringify(owed) === JSON.stringify([oldest.id, middle.id, newest.id]), { owed, want: [oldest.id, middle.id, newest.id] });
     // A clock that has used up the budget after the first booking.
     const ticks = [0, 0, 61_000, 61_000, 61_000];
     let t = 0;
-    const run = await retryOwedHoldRefunds(new Date(), { clock: () => ticks[Math.min(t++, ticks.length - 1)] });
+    const run = await retryOwedHoldRefunds(NOW, { clock: () => ticks[Math.min(t++, ticks.length - 1)] });
     ok('past ~60 s it starts no new booking: one refunded (the oldest), the other two deferred to the next hour', run.refunded === 1 && run.failed === 0 && run.deferred === 2 && charges.get(oldest.cancellationFeeChargeId)!.refunded === 1000 && charges.get(middle.cancellationFeeChargeId)!.refunded === 0 && charges.get(newest.cancellationFeeChargeId)!.refunded === 0, run);
-    const next = await retryOwedHoldRefunds();
+    const next = await retryOwedHoldRefunds(NOW);
     ok('…the next hour gives back the rest', next.refunded === 2 && next.deferred === 0 && charges.get(newest.cancellationFeeChargeId)!.refunded === 1000, next);
     // A hold that keeps failing does not keep an older one waiting.
     const stuck = await mk(4, 2), waiting = await mk(5, 40);
     stripeDown = true;
     let u = 0;
     const ticks2 = [0, 0, 61_000];
-    const down = await retryOwedHoldRefunds(new Date(), { clock: () => ticks2[Math.min(u++, ticks2.length - 1)] });
+    const down = await retryOwedHoldRefunds(NOW, { clock: () => ticks2[Math.min(u++, ticks2.length - 1)] });
     stripeDown = false;
-    const order = await owedHoldRefunds();
+    const order = await owedHoldRefunds(NOW);
     ok('…and a newer hold that keeps failing never goes ahead of an older owed one', order.indexOf(waiting.id) < order.indexOf(stuck.id) && down.failed === 1 && down.deferred === 1, { order, down });
-    await retryOwedHoldRefunds();
+    await retryOwedHoldRefunds(NOW);
   }
 
   // ── 3c. The cron runs it ──────────────────────────────────────────────────────
