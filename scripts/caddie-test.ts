@@ -12,6 +12,7 @@ import { checkCaddieAgent, checkCaddieSession, CADDIE_TOOLS, CADDIE_TAG, COURSE_
 import { runCaddieTool, NO_ACCESS, MAX_RESULT_CHARS, DRAFT_KIND_LIST, capResult, type CaddieToolContext } from '../src/lib/caddie-tools';
 import { acceptCaddie, NOT_ACCEPTED_WORDS, CADDIE_NOTICE } from '../src/lib/caddie-accept';
 import { CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_DAY, CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY } from '../src/lib/assistant/caps';
+import { cleanupOldSessions } from '../src/lib/caddie';
 import { start, send, poll, remove, caddieConfig, caddieSwitchedOn, caddieMeta, toCaddieEvent, type CaddieDeps, type CaddieLogin, type CaddieApi } from '../src/lib/caddie';
 import { caddieLinkParts, isDashboardPath } from '../src/lib/caddie-links';
 import { isProposalCard } from '../src/lib/birdie/proposal-types';
@@ -81,14 +82,15 @@ ok('the login gate: session, sheet.view, the switches, the course switch', login
 ok('the course comes from the session only', /courseId: session\.courseId/.test(loginSrc) && !/body[?]?\.(courseId|course)\b/.test(lib + route + turnRoute));
 ok('no vault is ever attached', !/vault_ids:/.test(lib));
 const callLines = lib.split('\n').filter(l => /api\.beta\./.test(l) && !/^\s*(\/\/|\*|type|agents:|sessions:|events:)/.test(l.trim()) && !l.includes('Pick<'));
-ok('no fire-and-forget: every Anthropic call in the handlers is awaited (or iterated with for await)', callLines.length >= 8 && callLines.every(l => /await /.test(l) || /const page = g\.api\.beta\.sessions\.list\(/.test(l)), callLines.filter(l => !/await /.test(l)));
+ok('no fire-and-forget: every Anthropic call in the handlers is awaited (or iterated with for await)', callLines.length >= 8 && callLines.every(l => /await /.test(l) || /const (page|list) = (g|deps)\.api\.beta\.sessions\.list\(/.test(l)), callLines.filter(l => !/await /.test(l)));
 
 // ── Links ──
 const parts = caddieLinkParts('Open [Schedule](/dashboard/schedules) or [Stripe](https://evil.example/x) or https://weather.gov/a. Not [x](javascript:alert(1)) nor [y](http://a.b) nor [z](/admin).');
 ok('links: dashboard pages are in-app links', parts.some(p => p.kind === 'page' && p.href === '/dashboard/schedules'));
-ok('links: a labelled https link shows its real host', parts.some(p => p.kind === 'web' && p.text === 'Stripe' && p.host === 'evil.example'));
-ok('links: a bare https address is a link (trailing dot left out)', parts.some(p => p.kind === 'web' && p.href === 'https://weather.gov/a' && p.host === null));
-ok('links: javascript:, http: and other paths stay text', parts.filter(p => p.kind !== 'text').length === 3 && !isDashboardPath('/dashboardevil') && !isDashboardPath('/admin'));
+ok('links: dashboard pages only, as the old assistant; https, javascript:, http: and other paths stay plain text',
+  parts.filter(p => p.kind !== 'text').length === 1 && parts.map(p => p.text).join('').includes('[Stripe](https://evil.example/x)') && parts.map(p => p.text).join('').includes('https://weather.gov/a')
+  && !isDashboardPath('/dashboardevil') && !isDashboardPath('/admin') && !isDashboardPath('//dashboard'), parts);
+ok('links: the widget renders no external anchor', !src('src/components/caddie/CaddieWidget.tsx').includes('target="_blank"'));
 
 // ── Fake SDK ──
 type Rec = { sent: unknown[]; created: Record<string, unknown>[]; deleted: string[]; logs: string[]; keys: string[]; limits: Record<string, number> };
@@ -372,6 +374,66 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     const del = await remove(h2.deps, loginA, 'sesn_a1');
     ok('delete: "+" deletes its own conversation', del.status === 200 && h2.rec.deleted.join() === 'sesn_a1');
   }
+  // ── Each custom tool call is answered exactly once ──
+  const resultsFor = (rec: Rec, id: string) => rec.sent.filter(e => (e as { type: string; custom_tool_use_id?: string }).type === 'user.custom_tool_result' && (e as { custom_tool_use_id?: string }).custom_tool_use_id === id).length;
+  {
+    let ran = 0;
+    const h = harness({ runTool: async () => { ran++; return { content: '{}', isError: false }; }, historyEvents: [
+      { type: 'user.message', id: 'sevt_u', processed_at: 'now' },
+      { type: 'agent.custom_tool_use', id: 'sevt_done', name: 'get_tee_sheet', input: { date: day } },
+      { type: 'user.custom_tool_result', id: 'sevt_r', custom_tool_use_id: 'sevt_done', is_error: false, processed_at: 'now' },
+      { type: 'session.status_idle', id: 'sevt_i', stop_reason: { type: 'end_turn' } },
+    ] });
+    h.sessions['sesn_a1'] = sess(A.id);
+    const r = await poll(h.deps, loginA, 'sesn_a1');
+    const d = await r.json() as { state: string };
+    ok('once: a poll whose history already answered a call sends nothing and runs nothing', r.status === 200 && resultsFor(h.rec, 'sevt_done') === 0 && h.rec.sent.length === 0 && ran === 0 && d.state === 'idle', { sent: h.rec.sent, ran, d });
+  }
+  {
+    let ran = 0;
+    const call = { type: 'agent.custom_tool_use', id: 'sevt_dup', name: 'get_tee_sheet', input: { date: day } };
+    const h = harness({
+      runTool: async () => { ran++; return { content: '{}', isError: false }; },
+      historyEvents: [{ type: 'user.message', id: 'sevt_old', processed_at: 'now' }, call],
+      stream: [call, { type: 'user.message', id: 'sevt_sent', processed_at: 'now' }, call, { type: 'session.status_idle', id: 'sevt_i2', stop_reason: { type: 'end_turn' } }],
+    });
+    h.sessions['sesn_a1'] = sess(A.id);
+    await drain(await send(h.deps, loginA, { sessionId: 'sesn_a1', text: 'hi' }));
+    ok('once: a call in both the history and the stream is answered exactly once', resultsFor(h.rec, 'sevt_dup') === 1 && ran === 1, { results: resultsFor(h.rec, 'sevt_dup'), ran });
+  }
+
+  // ── The hourly cleanup: every course, ours only, paging, a time budget ──
+  {
+    const old = new Date(Date.now() - 2 * 86400_000).toISOString();
+    const recent = new Date(Date.now() - 3600_000).toISOString();
+    const mkS = (id: string, over: Record<string, unknown> = {}) => ({ id, status: 'idle', created_at: old, agent: { id: CFG.agentId }, environment_id: CFG.environmentId, metadata: md(A.id), ...over });
+    const pages = [
+      [mkS('sesn_p1_a'), mkS('sesn_p1_b', { metadata: md(B.id, 'o:owner-b') }), mkS('sesn_p1_untagged', { metadata: { [COURSE_KEY]: A.id } })],
+      [mkS('sesn_p2_otherenv', { environment_id: 'env_other' }), mkS('sesn_p2_otheragent', { agent: { id: 'agent_other' } }), mkS('sesn_p2_running', { status: 'running' })],
+      [mkS('sesn_p3_recent', { created_at: recent }), mkS('sesn_p3_c', { metadata: md('course-c', 's:x') })],
+    ];
+    let fetched = 0; let listParams: Record<string, unknown> = {};
+    const deleted: string[] = [];
+    const api = { beta: { sessions: {
+      list: (p: Record<string, unknown>) => { listParams = p; return (async function* () { for (const pg of pages) { fetched++; for (const x of pg) yield x; } })(); },
+      delete: async (id: string) => { deleted.push(id); return {}; },
+    } } } as unknown as CaddieApi;
+    const logs: string[] = [];
+    const r = await cleanupOldSessions({ api, config: { ok: true, config: CFG }, log: e => logs.push(JSON.stringify(e)) });
+    ok('cleanup: only old sessions with our agent, environment and tag are deleted, from every course and every page',
+      deleted.sort().join() === 'sesn_p1_a,sesn_p1_b,sesn_p3_c' && fetched === 3 && r.stopped === 'done' && r.seen === 8, { deleted, fetched, r });
+    ok('cleanup: lists by our agent and created before a day ago (documented filters)', listParams.agent_id === CFG.agentId && typeof listParams['created_at[lt]'] === 'string' && Date.parse(String(listParams['created_at[lt]'])) <= Date.now() - 86400_000 + 5000, listParams);
+    ok('cleanup: logs counts only', logs.length === 1 && !/sesn_|course-c|owner/.test(logs[0]) && logs[0].includes('"deleted":3'), logs);
+    let t = 0; const deleted2: string[] = [];
+    const api2 = { beta: { sessions: { list: api.beta.sessions.list, delete: async (id: string) => { deleted2.push(id); t += 40_000; return {}; } } } } as unknown as CaddieApi;
+    const r2 = await cleanupOldSessions({ api: api2, config: { ok: true, config: CFG }, log: () => {}, clock: () => t, budgetMs: 60_000 });
+    ok('cleanup: stops at the time budget (the next hour carries on)', r2.stopped === 'budget' && deleted2.length < 3, { r2, deleted2 });
+    ok('cleanup: off without the config', (await cleanupOldSessions({ api: null, config: { ok: false, problem: 'x' } })).stopped === 'off');
+    const hourly = src('src/app/api/cron/hourly/route.ts');
+    const vercel = src('vercel.json');
+    ok('cleanup: a step of the hourly cron (cronRoute, in vercel.json), awaited', hourly.includes("export const GET = cronRoute('hourly'") && hourly.includes('await cleanupOldSessions(') && vercel.includes('"/api/cron/hourly"'));
+  }
+
   ok('events: a stored user message is never sent back to the widget', toCaddieEvent({ type: 'user.message', id: 'x', content: [{ type: 'text', text: 'hi' }] }) === null);
   const m = caddieMeta(frontDesk.can, 'Alder Creek');
   ok('meta: the header follows access (no revenue question for a login without it)', !m.chips.some(c => /came in/.test(c)) && m.reads.find(r => r.key === 'revenue')?.on === false && m.reads.find(r => r.key === 'other')?.on === false);

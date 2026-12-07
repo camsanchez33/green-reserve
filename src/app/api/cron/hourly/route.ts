@@ -23,6 +23,7 @@ import { recordPendingRoundShopTax } from '@/lib/round-shop-tax';
 import { runAdminChecks } from '@/lib/admin-checks';
 import { settleStaleDuesReaders } from '@/lib/dues-reader';
 import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
+import { caddieConfig, cleanupOldSessions } from '@/lib/caddie';
 
 /**
  * Runs every hour (Vercel Pro). Handles all time-sensitive booking actions:
@@ -55,6 +56,9 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  *    scheduled discovery call, once per call (RateLimit key as the belt).
  * 7. TEE TIME ALERTS — ALERTS-2: ends alerts past their last tee time and sends
  *    openings the generator or staff made (lib/tee-time-alerts.ts).
+ * 7b. CADDIE CLEANUP — CADDIE (Cam 2026-12-07): deletes Caddie conversations older than a day at Anthropic (ours
+ *    only: our agent, environment and tag; lib/caddie cleanupOldSessions), ~60 s budget, counts only. Off without
+ *    CADDIE_AGENT_ID / CADDIE_ENVIRONMENT_ID.
  * 8. ADMIN CHECKS   — AW-5: urgent problems emailed to the admin inbox once each
  *    (lib/admin-checks.ts). The morning digest is no longer sent from here (DIGEST-FOLD: api/cron/admin-digest).
  */
@@ -254,6 +258,17 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   let duesReadersSettled = 0;
   try { duesReadersSettled = await settleStaleDuesReaders(); } catch (err) { console.error('Dues reader settle failed:', err); }
 
+  // ─── 7b: CADDIE — delete our Caddie sessions older than a day (any course), ~60 s budget; never blocks the rest ──
+  let caddieSessionsDeleted = 0;
+  try {
+    const config = caddieConfig();
+    if (config.ok) {
+      const { default: Anthropic } = await import('@anthropic-ai/sdk');
+      const api = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 1 });
+      caddieSessionsDeleted = (await cleanupOldSessions({ api, config, now: () => now })).deleted;
+    }
+  } catch (err) { console.error('Caddie cleanup failed:', err instanceof Error ? err.name : 'error'); }
+
   // ─── 8: AW-5 — the admin's urgent alerts (last: it only reads, and never blocks the steps above) ──
   const adminChecks = await runAdminChecks(now);
 
@@ -261,5 +276,5 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // nothing above waits on it (never throws; sends capped per course).
   const teeTimeAlerts = await sweepTeeTimeAlerts(now);
 
-  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, holdRefundsRetried, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, adminChecks });
+  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, holdRefundsRetried, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, caddieSessionsDeleted, adminChecks });
 });

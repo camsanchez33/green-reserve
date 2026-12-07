@@ -6,8 +6,8 @@
 // (ConfirmCard), whose button calls the page's own route; Caddie itself never changes anything.
 //
 // Fallback: while CADDIE_AGENT_ID is unset, GET /api/operator/caddie says { caddie: false } and this renders the
-// current assistant (BirdieWidget) unchanged. Links: dashboard pages, and https only with the real host shown
-// (lib/caddie-links). Nothing is stored by us: the conversation lives here and at Anthropic until "+" deletes it.
+// current assistant (BirdieWidget) unchanged. Links: dashboard pages only, as before (lib/caddie-links); any other
+// address stays plain text. Nothing is stored by us: the conversation lives here and at Anthropic until "+" deletes it.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import BirdieWidget from '@/components/birdie/BirdieWidget';
@@ -46,7 +46,6 @@ function guardLink(e: React.MouseEvent) {
 function renderLinks(text: string, key: string, plain = false) {
   return caddieLinkParts(text).map((p, i) => {
     if (p.kind === 'text') return <span key={`${key}${i}`}>{p.text}</span>;
-    if (p.kind === 'web') return <span key={`${key}${i}`}><a href={p.href} target="_blank" rel="noopener noreferrer nofollow" className="font-medium text-pine hover:underline">{p.text}</a>{p.host ? <span className="text-ink-muted"> ({p.host})</span> : null}</span>;
     return plain
       ? <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="font-medium text-pine hover:underline">{p.text}</Link>
       : <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-pine border border-pine/30 hover:bg-pine/5 rounded-lg px-2.5 py-1 transition-colors">{p.text} <span aria-hidden="true">→</span></Link>;

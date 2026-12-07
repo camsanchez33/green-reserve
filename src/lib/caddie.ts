@@ -296,6 +296,43 @@ async function sweep(deps: CaddieDeps, g: { login: CaddieLogin; cfg: CaddieConfi
   if (deleted) (deps.log ?? defaultLog)({ ev: 'caddie.sweep', outcome: 'ok', deleted });
 }
 
+/** The hourly cleanup's time budget (api/cron/hourly runs it as one step of a 300 s job). */
+export const CLEANUP_BUDGET_MS = 60_000;
+
+/**
+ * The hourly cleanup (api/cron/hourly, cronRoute): deletes EVERY Caddie session older than SWEEP_AFTER_MS, any
+ * course, whose agent, environment and purpose tag all match ours. It pages through the documented list (agent_id,
+ * created_at[lt]; the SDK's iterator follows next_page) until the list ends or the time budget is spent; the next hour
+ * carries on. A running session is left (it can't be deleted while running). Awaited throughout; logs counts only.
+ */
+export async function cleanupOldSessions(deps: { api: CaddieApi | null; config: ReturnType<typeof caddieConfig>; log?: (e: Record<string, unknown>) => void; now?: () => Date; clock?: () => number; budgetMs?: number }): Promise<{ seen: number; deleted: number; failed: number; stopped: 'done' | 'budget' | 'off' | 'error' }> {
+  const log = deps.log ?? defaultLog;
+  if (!deps.config.ok || !deps.api) return { seen: 0, deleted: 0, failed: 0, stopped: 'off' };
+  const cfg = deps.config.config;
+  const clock = deps.clock ?? Date.now;
+  const began = clock();
+  const budget = deps.budgetMs ?? CLEANUP_BUDGET_MS;
+  const now = (deps.now ?? (() => new Date()))();
+  const out = { seen: 0, deleted: 0, failed: 0, stopped: 'done' as 'done' | 'budget' | 'off' | 'error' };
+  try {
+    const list = deps.api.beta.sessions.list({ agent_id: cfg.agentId, 'created_at[lt]': new Date(now.getTime() - SWEEP_AFTER_MS).toISOString(), order: 'asc', limit: 100 });
+    for await (const s of list) {
+      if (clock() - began > budget) { out.stopped = 'budget'; break; }
+      out.seen++;
+      const md = (s.metadata ?? {}) as Record<string, unknown>;
+      if (s.agent?.id !== cfg.agentId || s.environment_id !== cfg.environmentId || md[CADDIE_TAG.key] !== CADDIE_TAG.value) continue;
+      if (Date.parse(String(s.created_at)) >= now.getTime() - SWEEP_AFTER_MS) continue;
+      if (s.status === 'running' || s.status === 'rescheduling') continue;
+      try { await deps.api.beta.sessions.delete(s.id); out.deleted++; } catch { out.failed++; }
+    }
+  } catch (err) {
+    out.stopped = 'error';
+    log({ ev: 'caddie.cleanup', outcome: 'error', kind: apiErrorKind(err) });
+  }
+  log({ ev: 'caddie.cleanup', ...out });
+  return out;
+}
+
 // ── Handlers ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** POST: start a conversation from the stored agent, pinned to the version that passed the check. */

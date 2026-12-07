@@ -47,8 +47,9 @@ export const WEATHER_DAYS = 6;
 
 /**
  * The draft kinds Caddie may ask for, each the dashboard assistant's own propose tool (lib/birdie/proposals). Nothing
- * else: money, refunds, cancelling, check-in, the cancellation policy, Stripe and staff have no kind. Cam sets this
- * same list as draft_change.kind's enum in the Console.
+ * else: money, refunds, cancelling, check-in, the cancellation policy, Stripe and staff have no kind. The kind is
+ * enforced HERE, on our server (checkInput below refuses any other value); the Console may also list it as an enum,
+ * which only guides the model.
  */
 export const DRAFT_KINDS = {
   schedule_change: 'propose_schedule_change',
@@ -75,7 +76,11 @@ type Spec = { props: Record<string, Field>; required: readonly string[] };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_STRING = 2000;
 
-/** The tools' input schemas, as the Console holds them (strict: true; draft_change.kind is the DRAFT_KINDS enum). */
+/**
+ * The tools' input schemas as our server checks them. Managed Agents custom tools take no `strict` flag (the API
+ * rejects it), so nothing upstream guarantees the shape: every input is validated here (checkInput) before any tool
+ * runs, and draft_change.kind must be one of DRAFT_KINDS whatever the Console lists.
+ */
 export const CADDIE_TOOL_SPECS: Record<CaddieToolName, Spec> = {
   get_tee_sheet: { props: { date: { type: 'string', max: 10 } }, required: [] },
   get_booking: { props: { booking_ref: { type: 'string', max: 40 } }, required: ['booking_ref'] },
