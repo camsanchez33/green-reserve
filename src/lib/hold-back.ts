@@ -1,4 +1,4 @@
-// @brain money-movement
+// @brain hold-give-back
 // A cutoff hold owed back to a golfer who has since paid the round, whose refund did not go through.
 //
 // The hold is given back the moment the round is paid (check-in, the counter). When Stripe refuses or
