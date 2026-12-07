@@ -11,10 +11,10 @@ website, leave the sentence out — a fake personal line is worse than none.
 
 **Subject:** Online tee times for {Course name}
 
-Hi {first name, or "there" if no name is published},
+Good morning,
 
 I'm Cam, the founder of GreenReserve. We built an online booking page and tee sheet for public golf
-courses, and I'm looking for a few courses in the Hudson Valley to set up first.
+courses, and I'm looking for a few courses to set up first.
 
 {One true thing — e.g. "I saw that tee times at {Course} are booked by phone." / "I saw {Course}
 offers a resident rate."}

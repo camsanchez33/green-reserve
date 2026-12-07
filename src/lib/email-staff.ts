@@ -686,7 +686,7 @@ export function ownerTwoFactorChangedEmail(d: { change: 'set_up' | 'replaced' | 
 /** The footer's one line: "<postal address> · Reply “no thanks” to stop." Throws while the address is empty. */
 export function outreachFooterLine(postalAddress: string): string {
   const a = String(postalAddress ?? '').replace(/\s+/g, ' ').trim();
-  if (!a) throw new Error('Outreach is off until GreenReserve’s postal address is set (OUTREACH_POSTAL_ADDRESS in lib/contact.ts): the law needs it in every outreach email.');
+  if (!a) throw new Error('Outreach is off until GreenReserve’s postal address is set (the OUTREACH_POSTAL_ADDRESS environment variable): the law needs it in every outreach email.');
   return `${a} · Reply “no thanks” to stop.`;
 }
 
