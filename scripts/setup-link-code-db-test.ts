@@ -15,6 +15,10 @@
 //  9. The owner-email change (lib/owner-email-change): the old link sends no code; the new link's code goes to the
 //     new address.
 // 10. A failed send leaves no live code.
+// 12. A link's whole life: 20 codes at most (fails closed); 20 wrong codes in total revoke the link.
+// 13. A failed send writes its own security row.
+// 14. The older set-your-password link (lib/operator-setup) is neither minted nor honoured for an owner of a
+//     new-setup course (CourseSetup); old-era courses and forgot-password links are untouched.
 // 11. securityEvent rows: setup_code_sent, second_factor_failed, setup_code_verified, password_changed, rate_limited.
 // Resend is stubbed (every email is captured, none leaves). Run: npx tsx scripts/setup-link-code-db-test.ts
 import { NextRequest } from 'next/server';
@@ -24,7 +28,9 @@ import { createHash } from 'crypto';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const nextHeaders = require('next/headers');
 nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
-nextHeaders.cookies = async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {} });
+// Admin routes (section 14) read their session from this jar; the setup routes take no session.
+let jar: Record<string, string> = {};
+nextHeaders.cookies = async () => ({ get: (k: string) => (jar[k] ? { name: k, value: jar[k] } : undefined), getAll: () => Object.entries(jar).map(([name, value]) => ({ name, value })), has: (k: string) => k in jar, set: () => {} });
 const afterTasks: Promise<unknown>[] = [];
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const nextServer = require('next/server');
@@ -49,6 +55,12 @@ import {
   hashSetupCode, maskEmail,
 } from '../src/lib/setup-link-code';
 import { changeOwnerEmail } from '../src/lib/owner-email-change';
+import { signAdminToken } from '../src/lib/admin-session';
+import { issueSetupLink, NewSetupCourseError, OLD_LINK_ADMIN_MESSAGE, OLD_LINK_OWNER_MESSAGE } from '../src/lib/operator-setup';
+import { SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_WRONG_PER_LINK_LIFE } from '../src/lib/setup-link-code';
+import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
+import { POST as inquiriesPOST } from '../src/app/api/admin/inquiries/route';
+import { POST as previewPOST } from '../src/app/api/preview/send/route';
 import { POST as openPOST } from '../src/app/api/setup/open/route';
 import { POST as codePOST } from '../src/app/api/setup/code/route';
 import { POST as verifyPOST } from '../src/app/api/setup/verify/route';
@@ -87,6 +99,11 @@ async function cleanup() {
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { userAgent: 'test-browser' }] } }).catch(() => {});
   await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { startsWith: 'setup-link:' } }, { key: { startsWith: 'setup-code:' } }, { key: { startsWith: 'secev:' } }] } }).catch(() => {});
   await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
+  const inqs = (await prisma.courseInquiry.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(i => i.id);
+  await prisma.inquiryStatusEvent.deleteMany({ where: { inquiryId: { in: inqs } } });
+  await prisma.courseInquiry.deleteMany({ where: { id: { in: inqs } } });
+  await prisma.adminAuditLog.deleteMany({ where: { actorName: `${TAG} admin` } });
+  await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -339,7 +356,99 @@ async function verified(token: string) {
   console.error = quiet2;
   const sfRow = await linkOf(sf.token);
   ok('a send that fails: 502 with plain words, no live code left, no "sent" event for it', failedSend.status === 502 && failedSend.j.error === SETUP_CODE_SEND_FAILED && sfRow.codeHash === null && (await events('setup_code_sent', sf.op.id)).length === 1, failedSend);
+  const sfEvents = await events('setup_code_send_failed', sf.op.id);
+  ok('…and its own security row (setup_code_send_failed), with no code in it', sfEvents.length === 1 && sfEvents[0].email === sf.op.email && sfEvents[0].detail === 'owner, setup link', sfEvents.map(ev => ev.detail));
   ok('…the earlier code was replaced, so it no longer works either', (await verify(sf.token, sfCode)).text === WRONG);
+
+  // ---------- 12. A link's whole life ----------
+  const life = await fresh();
+  await send(life.token);
+  // 19 already sent over the week (the hourly caps make that a matter of days; the counter is set here).
+  await prisma.rateLimit.update({ where: { key: `setup-code:send:life:${life.link.id}` }, data: { count: SETUP_CODES_PER_LINK_LIFE - 1 } });
+  await prisma.rateLimit.deleteMany({ where: { key: `setup-code:send:link:${life.link.id}` } });
+  sent.length = 0;
+  const life20 = await send(life.token);
+  const life21 = await send(life.token);
+  ok(`a link sends ${SETUP_CODES_PER_LINK_LIFE} codes in its life, then 429 though the hour's cap has room`, life20.status === 200 && life21.status === 429 && life21.j.error === SETUP_CODE_TOO_MANY && sent.length === 1, [life20.status, life21.status]);
+  const lifeKey = await prisma.rateLimit.findUniqueOrThrow({ where: { key: `setup-code:send:life:${life.link.id}` } });
+  ok('…counted on a 7-day key under the fail-closed prefix', lifeKey.key.startsWith('setup-code:') && lifeKey.count === SETUP_CODES_PER_LINK_LIFE + 1);
+  ok('…the code it last sent still works', (await verify(life.token, lastCode())).status === 200);
+  // 20 wrong codes in total, across four codes of five tries each.
+  const wl = await fresh();
+  const wlAnswers: Answer[] = [];
+  for (let round = 0; round < SETUP_CODE_WRONG_PER_LINK_LIFE / SETUP_CODE_MAX_TRIES; round++) {
+    await send(wl.token);
+    const cd = lastCode();
+    for (let i = 0; i < SETUP_CODE_MAX_TRIES; i++) {
+      if (wlAnswers.length === SETUP_CODE_WRONG_PER_LINK_LIFE - 1) ok('19 wrong codes in total: the link still works', !(await linkOf(wl.token)).revokedAt && (await open(wl.token)).status === 200);
+      wlAnswers.push(await verify(wl.token, other(cd)));
+    }
+  }
+  const wlRow = await linkOf(wl.token);
+  ok(`${SETUP_CODE_WRONG_PER_LINK_LIFE} wrong codes in total: each the wrong-code answer, and the link is revoked`, wlAnswers.length === SETUP_CODE_WRONG_PER_LINK_LIFE && wlAnswers.every(q => q.status === 400 && q.text === WRONG) && !!wlRow.revokedAt && !wlRow.usedAt && wlRow.codeHash === null);
+  const wlAfter = [await open(wl.token), await send(wl.token), await verify(wl.token, '123456'), await use(wl.token, PW)];
+  ok('…after that open, send, verify and use get the link’s one answer; no password was set', wlAfter.every(q => q.status === 400 && q.text === GENERIC) && (await prisma.courseOperator.findUniqueOrThrow({ where: { id: wl.op.id } })).password === 'x', wlAfter.map(q => q.text));
+  ok('…securityEvent locked_out, once', (await events('locked_out', wl.op.id)).length === 1 && (await events('locked_out', wl.op.id))[0].detail === `setup link revoked after ${SETUP_CODE_WRONG_PER_LINK_LIFE} wrong codes`);
+  const wlNew = tokOf((await issueSetupLinkV2(wl.course.id, { operatorId: wl.op.id })).url);
+  ok('…a new link from GreenReserve starts clean and works', (await use(wlNew, PW, { cookie: await verified(wlNew) })).status === 200);
+  ok('…right codes never count toward it', (await prisma.rateLimit.count({ where: { key: `setup-code:wrong:life:${b.link.id}`, count: { gt: SETUP_CODE_MAX_TRIES - 1 } } })) === 0);
+
+  // ---------- 14. The older set-your-password link ----------
+  const v2 = await fresh();
+  let threw: unknown = null;
+  try { await issueSetupLink(v2.op.id); } catch (err) { threw = err; }
+  const v2Op = await prisma.courseOperator.findUniqueOrThrow({ where: { id: v2.op.id } });
+  ok('issueSetupLink refuses an owner of a new-setup course, and leaves their sign-in untouched', threw instanceof NewSetupCourseError && (threw as Error).message === OLD_LINK_ADMIN_MESSAGE && v2Op.resetToken === null);
+  // One already in their inbox (minted before this change): not honoured, with or without the page's setup flag.
+  const resetPost = async (body: unknown) => answer(await resetPOST(new NextRequest('http://localhost/api/auth/reset-password', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-real-ip': freshIp(), 'user-agent': 'test-browser' } })));
+  const oldLink = 'a'.repeat(64);
+  await prisma.courseOperator.update({ where: { id: v2.op.id }, data: { resetToken: hashToken(oldLink), resetTokenExpiry: new Date(Date.now() + 5 * 86_400_000) } });
+  const oldTries = [await resetPost({ token: oldLink, password: PW, setup: true }), await resetPost({ token: oldLink, password: PW })];
+  const v2After = await prisma.courseOperator.findUniqueOrThrow({ where: { id: v2.op.id } });
+  ok('an older link already sent to a new-setup owner is refused with what to do, flag or no flag; no password, no session', oldTries.every(q => q.status === 400 && q.j.error === OLD_LINK_OWNER_MESSAGE && !q.setCookie.includes('gr_operator=')) && v2After.password === 'x' && v2After.sessionVersion === v2.op.sessionVersion, oldTries.map(q => q.j));
+  ok('…recorded as a refused link', (await events('signin_failed', v2.op.id)).some(ev => ev.detail === 'owner set-your-password link refused, the course is on the new setup'));
+  ok('…their setup link still works, through the code', (await use(v2.token, PW, { cookie: await verified(v2.token) })).status === 200);
+  // A forgot-password link (1 hour) for the same owner is an ordinary reset.
+  const forgot = 'b'.repeat(64);
+  await prisma.courseOperator.update({ where: { id: v2.op.id }, data: { resetToken: hashToken(forgot), resetTokenExpiry: new Date(Date.now() + 50 * 60_000) } });
+  const forgotUse = await resetPost({ token: forgot, password: PW + 'y' });
+  await Promise.all(afterTasks);
+  ok('a forgot-password link for that owner still resets the password', forgotUse.status === 200 && await bcrypt.compare(PW + 'y', (await prisma.courseOperator.findUniqueOrThrow({ where: { id: v2.op.id } })).password), forgotUse.j);
+  const ar0 = await fresh();
+  // An old-era course (no CourseSetup) keeps the older link.
+  const eraOp = await prisma.courseOperator.create({ data: { name: 'Old Era', email: MAIL('oldera'), password: 'x' } });
+  const eraCourse = await prisma.course.create({ data: { name: `${TAG} Old Era`, slug: `${TAG}-oldera`, operatorId: eraOp.id } });
+  const eraUrl = await issueSetupLink(eraOp.id);
+  const eraUse = await resetPost({ token: new URL(eraUrl, 'http://localhost').searchParams.get('token'), password: PW, setup: true });
+  ok('an old-era course (no CourseSetup): the older link is minted and sets the password as before', eraUse.status === 200 && await bcrypt.compare(PW, (await prisma.courseOperator.findUniqueOrThrow({ where: { id: eraOp.id } })).password), eraUse.j);
+  setupV2Switch.isOn = () => false;
+  let offUrl = '';
+  try { offUrl = await issueSetupLink(ar0.op.id); } catch { /* refused */ }
+  setupV2Switch.isOn = () => true;
+  ok('with the new setup switched off the older link is minted as before (it is the only way in then)', offUrl.includes('/dashboard/reset-password?token='));
+  // The admin routes that send it.
+  const admin = await prisma.adminUser.create({ data: { name: `${TAG} admin`, email: MAIL('admin'), passwordHash: 'x', role: 'manager', active: true } });
+  jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };
+  const INQ = { contactTitle: 'Owner', phone: '', address: '', zipCode: '', courseType: 'public', city: 'T', state: 'VT' };
+  const ar = await fresh();
+  const arInq = await prisma.courseInquiry.create({ data: { contactName: 'Jo Park', email: MAIL('inq-new'), courseName: ar.course.name, ...INQ, status: 'building', builtCourseId: ar.course.id } });
+  const adminPost = async (handler: (r: NextRequest, c: never) => Promise<Response>, url: string, body: unknown) => answer(await handler(new NextRequest(url, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'user-agent': 'test-browser' } }), undefined as never));
+  sent.length = 0;
+  const access = await adminPost(inquiriesPOST as never, 'http://localhost/api/admin/inquiries', { action: 'send_dashboard_access', inquiryId: arInq.id });
+  const preview = await adminPost(previewPOST as never, 'http://localhost/api/preview/send', { courseId: ar.course.id });
+  const previewInq = await adminPost(previewPOST as never, 'http://localhost/api/preview/send', { inquiryId: arInq.id });
+  const arOp = await prisma.courseOperator.findUniqueOrThrow({ where: { id: ar.op.id } });
+  ok('admin Send dashboard access for a new-setup course: 409 "send its setup link instead", no email, no link minted', access.status === 409 && access.j.error === OLD_LINK_ADMIN_MESSAGE && sent.length === 0 && arOp.resetToken === null, access);
+  ok('admin Send preview for a new-setup course (by course and by inquiry): the same 409, no email', [preview, previewInq].every(q => q.status === 409 && q.j.error === OLD_LINK_ADMIN_MESSAGE) && sent.length === 0, [preview, previewInq]);
+  const eraInq = await prisma.courseInquiry.create({ data: { contactName: 'Old Era', email: MAIL('inq-old'), courseName: eraCourse.name, ...INQ, status: 'building', builtCourseId: eraCourse.id } });
+  const eraOp2 = await prisma.courseOperator.create({ data: { name: 'Old Era Two', email: MAIL('oldera2'), password: 'x' } });
+  const eraCourse2 = await prisma.course.create({ data: { name: `${TAG} Old Era 2`, slug: `${TAG}-oldera2`, operatorId: eraOp2.id } });
+  const eraInq2 = await prisma.courseInquiry.create({ data: { contactName: 'Old Era Two', email: MAIL('inq-old2'), courseName: eraCourse2.name, ...INQ, status: 'building', builtCourseId: eraCourse2.id } });
+  sent.length = 0;
+  const eraAccess = await adminPost(inquiriesPOST as never, 'http://localhost/api/admin/inquiries', { action: 'send_dashboard_access', inquiryId: eraInq2.id });
+  ok('…an old-era course still gets the set-your-password email from the same button', eraAccess.status === 200 && sent.length === 1 && sent[0].to === MAIL('oldera2') && sent[0].text.includes('/dashboard/reset-password?token='), eraAccess);
+  void eraInq;
+  jar = {};
 
   // ---------- 11. Nothing leaks ----------
   const everything = [o1, s1, w1, v1, u1, u0, cross, crossUse, stale].map(q => q.text).join('\n');

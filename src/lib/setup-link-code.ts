@@ -15,6 +15,8 @@
 //     that cookie AND a codeVerifiedAt inside SETUP_CODE_VERIFIED_MS, so someone else holding the same link can't
 //     ride on the owner's verification from another browser.
 //   - Sends are capped per link and per address, wrong tries per address; all three fail CLOSED (lib/rate-limit).
+//   - Over its whole life a link sends at most 20 codes (fails closed too), and 20 wrong codes in total revoke it
+//     (GreenReserve sends a new one), so the hourly caps can't be waited out for a week of guessing.
 // This file is the pure part plus the hashing: no database, no request.
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 
@@ -24,6 +26,11 @@ export const SETUP_CODE_MAX_TRIES = 5;
 export const SETUP_CODE_VERIFIED_MS = 30 * 60 * 1000;
 export const SETUP_CODES_PER_LINK_HOUR = 5;
 export const SETUP_CODES_PER_IP_HOUR = 10;
+/** Over a link's whole life (7 days): codes sent, and wrong codes typed. At the second the link is revoked and
+ *  GreenReserve sends a new one. */
+export const SETUP_CODES_PER_LINK_LIFE = 20;
+export const SETUP_CODE_WRONG_PER_LINK_LIFE = 20;
+export const SETUP_CODE_LIFE_WINDOW_S = 7 * 24 * 60 * 60;
 export const SETUP_CODE_TRIES_PER_IP = 30;
 export const SETUP_CODE_TRIES_WINDOW_S = 15 * 60;
 /** The proof of a right code, kept by the browser that typed it. Sent only to /api/setup. */

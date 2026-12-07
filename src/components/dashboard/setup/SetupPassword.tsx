@@ -145,7 +145,7 @@ export default function SetupPassword() {
               <p className="text-[14px] text-ink">We sent a 6-digit code to <span className="font-semibold whitespace-nowrap">{to}</span>. It works for 10 minutes.</p>
               <label htmlFor="setup-code" className="flex flex-col gap-1.5 text-[12.5px] text-ink-muted">Code
                 <CodeInput id="setup-code" value={code} onChange={v => { setCode(v); if (err) setErr(''); }} busy={busy}
-                  className={FIELD + ' max-w-[220px] !text-[18px] tabular-nums tracking-[0.25em]'} autoFocus />
+                  className={FIELD + ' max-w-[220px] !text-[18px] tabular-nums'} autoFocus />
               </label>
               <div className="flex flex-col gap-1.5">
                 <button type="button" onClick={() => sendCode(true)} disabled={busy} className={LINK + ' self-start min-h-[44px] inline-flex items-center'}>Send a new code</button>

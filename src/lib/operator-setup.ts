@@ -15,11 +15,35 @@
 import { randomBytes } from 'crypto';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
+import { setupV2Switch } from './onboarding-switch';
 
 export const SETUP_LINK_DAYS = 7;
 
-/** Mint a fresh setup link for this owner. The current password is left alone. */
+// SETUP-LINK-CODE (Cam 2026-12-07, final review): a course of the new setup (it has a CourseSetup row) is set up
+// through its setup link (lib/setup-link), which asks for an emailed code before a password can be chosen. This
+// older link has no such step, so it is neither minted nor honoured for an owner of such a course. Courses of the
+// old era (no CourseSetup) are untouched.
+/** Said to admin when a route would have sent the older link. */
+export const OLD_LINK_ADMIN_MESSAGE = 'This course is on the new setup. Send its setup link from the course’s page instead; the older set-your-password email is not used for it.';
+/** Said to someone who follows an older link already in their inbox. */
+export const OLD_LINK_OWNER_MESSAGE = 'This link is from the older setup and no longer works. Use the setup link in your latest GreenReserve email, or ask GreenReserve to send you a new one.';
+
+export class NewSetupCourseError extends Error {
+  constructor() { super(OLD_LINK_ADMIN_MESSAGE); this.name = 'NewSetupCourseError'; }
+}
+
+/** Does this owner have a course of the new setup (a CourseSetup row)? Always no while the new setup is switched
+ *  off (lib/onboarding-switch): /setup is not found then, so the older link is the only way in. */
+export async function ownsNewSetupCourse(operatorId: string): Promise<boolean> {
+  if (!setupV2Switch.isOn()) return false;
+  return (await prisma.course.count({ where: { operatorId, setup: { isNot: null } } })) > 0;
+}
+
+/** Mint a fresh setup link for this owner. The current password is left alone. Throws NewSetupCourseError for an
+ *  owner of a new-setup course (their sign-in is untouched). */
 export async function issueSetupLink(operatorId: string): Promise<string> {
+  // Refused here, so no caller can mint one for a new-setup course whatever its own checks.
+  if (await ownsNewSetupCourse(operatorId)) throw new NewSetupCourseError();
   const token = randomBytes(32).toString('hex');
   await prisma.courseOperator.update({
     where: { id: operatorId },

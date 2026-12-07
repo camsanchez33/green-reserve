@@ -27,7 +27,7 @@
 // SETUP-LINK-CODE (Cam 2026-12-07; rules in lib/setup-link-code): the link alone no longer sets a password. The
 // page asks for a 6-digit code (sendSetupLinkCode emails it to the link's own address), the person types it
 // (verifySetupLinkCode), and useSetupLink refuses unless that code was verified for THIS link, in THIS browser,
-// in the last SETUP_CODE_VERIFIED_MS. Events: 'setup_code_sent', 'second_factor_failed' (a wrong code),
+// in the last SETUP_CODE_VERIFIED_MS. Events: 'setup_code_sent', 'setup_code_send_failed', 'second_factor_failed' (a wrong code), 'locked_out' (the link revoked after 20 wrong codes),
 // 'setup_code_verified', and the 'password_changed' above. Every refused link still gets the one answer; the code
 // answers are given only to a link that works, which the open door already tells apart.
 import { randomBytes } from 'crypto';
@@ -39,11 +39,12 @@ import { prisma } from './prisma';
 import { hashToken, tokenMatches } from './token-hash';
 import { emailSite } from './email-layout';
 import { securityEvent, linkRefusalEvent } from './security-events';
-import { rateLimit, clientIp } from './rate-limit';
+import { rateLimit, rateLimitCount, clientIp } from './rate-limit';
 import { validatePasswordStrength } from './password';
 import { signToken, signStaffToken } from './auth';
 import {
   SETUP_CODE_TTL_MS, SETUP_CODE_MAX_TRIES, SETUP_CODE_VERIFIED_MS, SETUP_CODES_PER_LINK_HOUR, SETUP_CODES_PER_IP_HOUR,
+  SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_WRONG_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S,
   SETUP_CODE_TRIES_PER_IP, SETUP_CODE_TRIES_WINDOW_S, SETUP_CODE_WRONG, SETUP_CODE_NEEDED, SETUP_CODE_TOO_MANY, SETUP_CODE_SEND_FAILED,
   newSetupCode, hashSetupCode, setupCodeMatches, newSetupProof, readSetupProof, maskEmail,
 } from './setup-link-code';
@@ -299,7 +300,9 @@ export async function sendSetupLinkCode(req: Request, token: unknown, now = new 
   if (!c.ok) return c;
   const { link } = c;
   const ip = clientIp(req).slice(0, 64);
-  if (!(await rateLimit(`setup-code:send:ip:${ip}`, SETUP_CODES_PER_IP_HOUR, 3600)) || !(await rateLimit(`setup-code:send:link:${link.id}`, SETUP_CODES_PER_LINK_HOUR, 3600))) {
+  if (!(await rateLimit(`setup-code:send:ip:${ip}`, SETUP_CODES_PER_IP_HOUR, 3600)) || !(await rateLimit(`setup-code:send:link:${link.id}`, SETUP_CODES_PER_LINK_HOUR, 3600))
+    // The link's whole life (it lasts 7 days): fails closed like the two above.
+    || !(await rateLimit(`setup-code:send:life:${link.id}`, SETUP_CODES_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S))) {
     await securityEvent(req, { kind: 'rate_limited', ...eventFor(link), detail: 'setup link code, send' });
     return { ok: false, status: 429, error: SETUP_CODE_TOO_MANY };
   }
@@ -316,6 +319,7 @@ export async function sendSetupLinkCode(req: Request, token: unknown, now = new 
     console.error(JSON.stringify({ ev: 'setup_code.send_fail', error: err instanceof Error ? err.message : String(err) }));
     // The code that never arrived is ended (only if it is still the live one: a newer send keeps its own).
     await prisma.setupLink.updateMany({ where: { id: link.id, codeHash }, data: { codeHash: null, codeExpiresAt: null } });
+    await securityEvent(req, { kind: 'setup_code_send_failed', ...eventFor(link), detail: `${link.operatorId ? 'owner' : 'manager'}, setup link` });
     return { ok: false, status: 502, error: SETUP_CODE_SEND_FAILED };
   }
   await securityEvent(req, { kind: 'setup_code_sent', ...eventFor(link), detail: `${link.operatorId ? 'owner' : 'manager'}, setup link` });
@@ -349,6 +353,15 @@ export async function verifySetupLinkCode(req: Request, token: unknown, codeRaw:
   if (claimed.count !== 1) return wrong('replaced or out of tries at the same moment');
   if (!setupCodeMatches(link.id, code, link.codeHash)) {
     const ended = await prisma.setupLink.updateMany({ where: { ...live, codeAttempts: { gte: SETUP_CODE_MAX_TRIES } }, data: { codeHash: null, codeExpiresAt: null } });
+    // Wrong codes over the link's whole life: at SETUP_CODE_WRONG_PER_LINK_LIFE the link itself is revoked, and
+    // GreenReserve sends a new one. This try still gets the wrong-code answer; the next gets the link's one answer.
+    // (A broken counter revokes nothing: the five tries per code still hold.)
+    const total = await rateLimitCount(`setup-code:wrong:life:${link.id}`, SETUP_CODE_WRONG_PER_LINK_LIFE, SETUP_CODE_LIFE_WINDOW_S);
+    if (total.used >= SETUP_CODE_WRONG_PER_LINK_LIFE) {
+      const revoked = await prisma.setupLink.updateMany({ where: { id: link.id, usedAt: null, revokedAt: null }, data: { revokedAt: now, codeHash: null, codeExpiresAt: null, codeProofHash: null } });
+      if (revoked.count) await securityEvent(req, { kind: 'locked_out', ...eventFor(link), detail: `setup link revoked after ${SETUP_CODE_WRONG_PER_LINK_LIFE} wrong codes` });
+      return wrong('wrong, the link is revoked');
+    }
     return wrong(ended.count ? 'wrong, the code is ended' : 'wrong');
   }
   const proof = newSetupProof();

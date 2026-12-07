@@ -4,7 +4,7 @@
 import type { Check } from '@/lib/security-checklist';
 import type { SentryIssuesResult } from '@/lib/sentry-issues';
 
-export type Kind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'second_factor_failed' | 'step_up_failed' | 'rate_limited' | 'new_device' | 'password_changed' | 'access_changed' | 'second_factor_changed' | 'reset_requested' | 'setup_link_opened' | 'account_email_changed' | 'setup_code_sent' | 'setup_code_verified'
+export type Kind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'second_factor_failed' | 'step_up_failed' | 'rate_limited' | 'new_device' | 'password_changed' | 'access_changed' | 'second_factor_changed' | 'reset_requested' | 'setup_link_opened' | 'account_email_changed' | 'setup_code_sent' | 'setup_code_verified' | 'setup_code_send_failed'
   | 'checker_action' | 'checker_undo' | 'checker_decision';
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
@@ -54,6 +54,7 @@ export const KIND: Record<Kind, [string, Tone, string]> = {
   account_email_changed: ['Sign-in email changed', 'warn', 'GreenReserve changed the email a course owner signs in with. Both addresses were told if the owner had already signed in.'],
   setup_link_opened: ['Setup link opened', 'neutral', 'A course owner or manager opened the setup link GreenReserve emailed them.'],
   setup_code_sent: ['Setup code sent', 'neutral', 'Someone with a setup link asked for its 6-digit code. It went to the email the link was sent to.'],
+  setup_code_send_failed: ['Setup code not sent', 'warn', 'The email with a setup link’s 6-digit code could not be sent. The person was told to try again.'],
   setup_code_verified: ['Setup code entered', 'ok', 'The code emailed for a setup link was typed back correctly, so a password can be chosen.'],
   second_factor_changed: ['Authenticator changed', 'warn', 'The owner’s authenticator app was set up or moved to a new phone, or new recovery codes were made. If that wasn’t you, act at once.'],
   checker_action: ['Checker acted', 'warn', 'The security checker took a safe step on its own, such as blocking an address.'],
