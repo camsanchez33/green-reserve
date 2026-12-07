@@ -1,0 +1,316 @@
+// SUPPORT-AGENT (Cam 2026-12-07: owner only, read-only): the owner's Console support agent, with a fake SDK (no
+// network). Every handler refuses anyone but the live owner; the read-only guard refuses write tools, a toolset that
+// defaults to on, bash/web/custom tools and multiagent, and accepts a read-only agent; every approval request is
+// denied; the session is pinned to the version that passed; logs carry no words; the routes gate first.
+// Run: npx tsx scripts/support-agent-test.ts
+import { readFileSync } from 'node:fs';
+import { checkReadOnly, isReadToolName, unsettled, toClientEvent, READ_TOOL_VERBS } from '../src/lib/support-agent-guard';
+import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
+import { linkParts, safeHttps } from '../src/app/admin/support-agent/logic';
+
+let failed = 0;
+const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+
+// ── Fixtures ──
+const mcp = (server: string, configs: { name: string; enabled: boolean }[], defaultOn = false) => ({
+  type: 'mcp_toolset', mcp_server_name: server, default_config: { enabled: defaultOn, permission_policy: { type: 'always_allow' } },
+  configs: configs.map(c => ({ ...c, permission_policy: { type: 'always_allow' } })),
+});
+const READ_ONLY = {
+  id: 'agent_abc', version: 7, archived_at: null, multiagent: null,
+  tools: [
+    { type: 'agent_toolset_20260401', default_config: { enabled: false, permission_policy: { type: 'auto' } }, configs: [{ name: 'read', enabled: true }, { name: 'bash', enabled: false }] },
+    mcp('stripe', [{ name: 'list_customers', enabled: true }, { name: 'retrieve_balance', enabled: true }, { name: 'create_refund', enabled: false }]),
+    mcp('notion', [{ name: 'notion-search', enabled: true }, { name: 'notion-fetch', enabled: true }, { name: 'notion-update-page', enabled: false }]),
+    mcp('slack', [{ name: 'slack_read_channel', enabled: true }, { name: 'slack_send_message', enabled: false }]),
+    mcp('github', [{ name: 'get_file_contents', enabled: true }, { name: 'search_issues', enabled: true }, { name: 'push_files', enabled: false }]),
+    mcp('cal', [{ name: 'getBookings', enabled: true }, { name: 'cancelBooking', enabled: false }]),
+    mcp('resend', [{ name: 'list-emails', enabled: true }, { name: 'send-email', enabled: false }]),
+    mcp('twilio', [{ name: 'twilio_api_v2010_fetch_message', enabled: true }]),
+  ],
+};
+const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
+const withTool = (t: unknown) => ({ ...clone(READ_ONLY), tools: [...clone(READ_ONLY).tools, t] });
+
+// ── The guard ──
+ok('accepts a read-only agent', checkReadOnly(READ_ONLY).ok === true, checkReadOnly(READ_ONLY));
+const r1 = checkReadOnly(withTool(mcp('stripe2', [{ name: 'create_refund', enabled: true }])));
+ok('refuses a write tool that is on, and names it', !r1.ok && /create_refund/.test(r1.problem) && /stripe2/.test(r1.problem), r1);
+const r2 = checkReadOnly(withTool(mcp('slack2', [], true)));
+ok('refuses an MCP toolset whose default is on (every tool on), and names it', !r2.ok && /slack2/.test(r2.problem), r2);
+const r2b = checkReadOnly(withTool({ type: 'mcp_toolset', mcp_server_name: 'x', configs: [] }));
+ok('refuses an MCP toolset with no default (the API default is on)', !r2b.ok, r2b);
+for (const [label, tool] of [
+  ['get_or_create (a compound write)', mcp('stripe3', [{ name: 'get_or_create_customer', enabled: true }])],
+  ['send_email', mcp('resend2', [{ name: 'send_email', enabled: true }])],
+  ['a camelCase write (createBooking)', mcp('cal2', [{ name: 'createBooking', enabled: true }])],
+  ['a name with no verb (merge_pull_request)', mcp('github2', [{ name: 'merge_pull_request', enabled: true }])],
+  ['an unnamed tool', mcp('x2', [{ name: '', enabled: true }])],
+  ['bash on', { type: 'agent_toolset_20260401', default_config: { enabled: false }, configs: [{ name: 'bash', enabled: true }] }],
+  ['write on', { type: 'agent_toolset_20260401', default_config: { enabled: false }, configs: [{ name: 'write', enabled: true }] }],
+  ['web_fetch on', { type: 'agent_toolset_20260401', default_config: { enabled: false }, configs: [{ name: 'web_fetch', enabled: true }] }],
+  ['the built-in toolset defaulting on', { type: 'agent_toolset_20260401', default_config: { enabled: true }, configs: [{ name: 'bash', enabled: false }] }],
+  ['a custom tool', { type: 'custom', name: 'do_thing', input_schema: { type: 'object' } }],
+  ['an unknown tool type', { type: 'computer_20260101' }],
+  ['a malformed configs field', { type: 'mcp_toolset', mcp_server_name: 'x', default_config: { enabled: false }, configs: 'all' }],
+] as const) {
+  const r = checkReadOnly(withTool(tool));
+  ok(`refuses ${label}`, !r.ok, r);
+}
+ok('refuses multiagent (a roster or advisor brings its own tools)', !checkReadOnly({ ...clone(READ_ONLY), multiagent: { type: 'multiagent_20261001' } }).ok);
+ok('refuses an agent whose tools can\'t be read', !checkReadOnly({ multiagent: null }).ok && !checkReadOnly(null).ok);
+ok('a tool switched OFF may be a write tool', checkReadOnly(withTool(mcp('stripe4', [{ name: 'create_refund', enabled: false }]))).ok);
+ok('the verb list is the documented read-only set', READ_TOOL_VERBS.join() === 'get,list,search,retrieve,read,fetch,query,find,describe');
+for (const n of ['list_customers', 'retrieve_balance', 'notion-search', 'slack_read_channel', 'getBookings', 'search_stripe_resources', 'twilio_api_v2010_fetch_message', 'describe_table', 'find_user']) ok(`read name: ${n}`, isReadToolName(n, n.startsWith('notion') ? 'notion' : ''));
+for (const n of ['create_refund', 'refund_charge', 'send-email', 'slack_post_message', 'notion-update-page', 'push_files', 'cancelBooking', 'get_or_create', 'search_and_replace', 'fetch_then_delete', 'stripe_create_charge', 'run_query', 'x'.repeat(200)]) ok(`not a read name: ${n.slice(0, 30)}`, !isReadToolName(n));
+
+// ── Config ──
+const KEYED = { ANTHROPIC_API_KEY: 'k' };
+ok('config: missing IDs = not set up, no crash', !supportAgentConfig({ ...KEYED }).ok);
+ok('config: no key = not set up', !supportAgentConfig({ SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_1' }).ok);
+ok('config: no vault = not set up (the connectors sign in only through it)', !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc' }).ok);
+ok('config: Cam\'s Console ID formats pass', supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_01GdL2F7CiATQuXNo8RUmRe6', SUPPORT_ENVIRONMENT_ID: 'env_0141ETqt449uzNdo9h6s5YgA', SUPPORT_VAULT_IDS: 'vlt_011Chneiebt9gH5537tJ28oj' }).ok);
+ok('config: wrong-looking IDs refused', !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'abc', SUPPORT_ENVIRONMENT_ID: 'env_abc' }).ok && !supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_a,https://x' }).ok);
+const good = supportAgentConfig({ ...KEYED, SUPPORT_AGENT_ID: 'agent_abc', SUPPORT_ENVIRONMENT_ID: 'env_abc', SUPPORT_VAULT_IDS: 'vlt_1, vlt_2' });
+ok('config: IDs and vaults read', good.ok && good.config.vaultIds.join() === 'vlt_1,vlt_2', good);
+
+// ── A fake SDK ──
+type Call = { fn: string; args: unknown[] };
+function fake(opts: { agent?: unknown; session?: Record<string, unknown>; history?: unknown[]; stream?: unknown[]; sendData?: unknown[] } = {}) {
+  const calls: Call[] = [];
+  const session = { id: 'sesn_1', status: 'idle', archived_at: null, resources: [], environment_id: 'env_abc', metadata: { [SESSION_TAG.key]: SESSION_TAG.value }, agent: clone(READ_ONLY), ...opts.session };
+  const api = {
+    beta: {
+      agents: { retrieve: async (...a: unknown[]) => { calls.push({ fn: 'agents.retrieve', args: a }); return opts.agent ?? clone(READ_ONLY); } },
+      sessions: {
+        create: async (...a: unknown[]) => { calls.push({ fn: 'sessions.create', args: a }); return { ...session, id: 'sesn_new' }; },
+        retrieve: async (...a: unknown[]) => { calls.push({ fn: 'sessions.retrieve', args: a }); return session; },
+        delete: async (...a: unknown[]) => { calls.push({ fn: 'sessions.delete', args: a }); return { id: 'sesn_1', type: 'session_deleted' }; },
+        events: {
+          stream: async (...a: unknown[]) => { calls.push({ fn: 'events.stream', args: a }); return (async function* () { for (const e of opts.stream ?? []) yield e; })(); },
+          list: (...a: unknown[]) => { calls.push({ fn: 'events.list', args: a }); return (async function* () { for (const e of opts.history ?? []) yield e; })(); },
+          send: async (...a: unknown[]) => { calls.push({ fn: 'events.send', args: a }); return { data: opts.sendData ?? [{ type: 'user.message', id: 'sevt_mine' }] }; },
+        },
+      },
+    },
+  } as unknown as SupportAgentApi;
+  return { api, calls };
+}
+const logs: Record<string, unknown>[] = [];
+const depsFor = (api: SupportAgentApi): Deps => ({ api, config: good, allow: async () => true, log: e => { logs.push(e); }, sleep: async () => {} });
+const OWNER = { role: 'owner', mfa: true, ownerSessionId: 'os_1', adminId: 'a1' };
+const sends = (calls: Call[]) => calls.filter(c => c.fn === 'events.send').flatMap(c => ((c.args[1] as { events: Record<string, unknown>[] }).events));
+const read = async (res: Response) => { const t = await res.text(); return t.trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); };
+
+(async () => {
+  // Every handler refuses anyone but the live owner, before any call to Anthropic.
+  const NOT_OWNER: [string, unknown][] = [
+    ['no session', null],
+    ['an admin manager', { role: 'manager', mfa: true, adminId: 'a2' }],
+    ['an admin support employee', { role: 'support', adminId: 'a3' }],
+    ['an owner role without an owner session (not from /admin/cam)', { role: 'owner', mfa: true, adminId: 'a1' }],
+    ['an owner session without the second factor', { role: 'owner', mfa: false, ownerSessionId: 'os_1', adminId: 'a1' }],
+  ];
+  for (const [who, sess] of NOT_OWNER) {
+    const { api, calls } = fake();
+    const d = depsFor(api);
+    const s = sess as Parameters<typeof status>[1];
+    const codes = [
+      (await status(d, s)).status, (await start(d, s)).status, (await remove(d, s, 'sesn_1')).status,
+      (await poll(d, s, 'sesn_1')).status, (await send(d, s, { sessionId: 'sesn_1', text: 'hi' })).status,
+    ];
+    ok(`${who}: refused on all five handlers (403), Anthropic never called`, codes.every(c => c === 403) && calls.length === 0, { codes, calls: calls.map(c => c.fn) });
+  }
+  ok('isLiveOwner: owner + mfa + owner session only', isLiveOwner(OWNER as never) && !isLiveOwner({ role: 'owner', mfa: true, adminId: 'a1' }));
+
+  // Not set up: a plain state, no crash, no call.
+  {
+    const { api, calls } = fake();
+    const res = await status({ api: null, config: supportAgentConfig({}), allow: async () => true }, OWNER as never);
+    const j = await res.json();
+    ok('not set up: status says so plainly, with the note', res.status === 200 && j.ready === false && j.setUp === false && j.note === SYSTEM_NOTE && calls.length === 0, j);
+    const st = await start({ api, config: supportAgentConfig({}), allow: async () => true }, OWNER as never);
+    ok('not set up: starting is a 503, nothing called', st.status === 503 && calls.length === 0);
+  }
+
+  // Start: refuses a write agent before creating anything; pins the version that passed.
+  {
+    const { api, calls } = fake({ agent: withTool(mcp('stripe', [{ name: 'create_refund', enabled: true }])) });
+    const res = await start(depsFor(api), OWNER as never);
+    const j = await res.json();
+    ok('start: a write tool on = refused with its name, no session created', res.status === 409 && /create_refund/.test(j.error) && !calls.some(c => c.fn === 'sessions.create'), j);
+  }
+  {
+    const { api, calls } = fake({ agent: { ...withTool(mcp('slack', [], true)) } });
+    const res = await start(depsFor(api), OWNER as never);
+    ok('start: a toolset defaulting on = refused, no session', res.status === 409 && !calls.some(c => c.fn === 'sessions.create'));
+  }
+  {
+    const { api, calls } = fake();
+    const res = await start(depsFor(api), OWNER as never);
+    const j = await res.json();
+    const p = calls.find(c => c.fn === 'sessions.create')?.args[0] as Record<string, unknown> | undefined;
+    ok('start: a read-only agent starts', res.status === 200 && j.sessionId === 'sesn_new', j);
+    ok('…pinned to the exact version that passed', JSON.stringify(p?.agent) === JSON.stringify({ type: 'agent', id: 'agent_abc', version: 7 }), p?.agent);
+    ok('…in our environment, with the vaults, our tag and a $5 budget', p?.environment_id === 'env_abc' && JSON.stringify(p?.vault_ids) === '["vlt_1","vlt_2"]' && (p?.metadata as Record<string, string>)?.[SESSION_TAG.key] === SESSION_TAG.value && JSON.stringify(p?.budget) === JSON.stringify({ type: 'limit', max_list_cost: { amount: '500', currency: 'USD' } }), p);
+    ok('…no tools, system or model sent on the session', !!p && !('tools' in p) && !('system' in p) && !('model' in p) && !('resources' in p));
+  }
+  {
+    const { api } = fake({ agent: { ...clone(READ_ONLY), archived_at: '2026-12-01T00:00:00Z' } });
+    ok('start: an archived agent is refused', (await start(depsFor(api), OWNER as never)).status === 409);
+  }
+  {
+    const d = { ...depsFor(fake().api), allow: async () => false };
+    ok('start and send: over the cap = 429', (await start(d, OWNER as never)).status === 429 && (await send(d, OWNER as never, { sessionId: 'sesn_1', text: 'hi' })).status === 429);
+  }
+
+  // Send: denies every approval request (from history and on the stream), ends after our message, logs no words.
+  {
+    logs.length = 0;
+    const SECRET_Q = 'What did Pine Hollow pay in November?';
+    const { api, calls } = fake({
+      history: [
+        { id: 'sevt_old_ask', type: 'agent.mcp_tool_use', name: 'list_charges', mcp_server_name: 'stripe', evaluated_permission: 'ask' },
+        { id: 'sevt_old_ok', type: 'agent.mcp_tool_use', name: 'list_customers', mcp_server_name: 'stripe', evaluated_permission: 'ask' },
+        { id: 'sevt_conf', type: 'user.tool_confirmation', tool_use_id: 'sevt_old_ok', result: 'deny' },
+      ],
+      stream: [
+        { id: 'sevt_idle_old', type: 'session.status_idle', stop_reason: { type: 'end_turn' } }, // before our message: not the end
+        { id: 'sevt_mine', type: 'user.message', processed_at: null },
+        { id: 'sevt_mine', type: 'user.message', processed_at: '2026-12-07T10:00:00Z' },
+        { id: 'sevt_t1', type: 'agent.mcp_tool_use', name: 'list_invoices', mcp_server_name: 'stripe', evaluated_permission: 'allow' },
+        { id: 'sevt_ask', type: 'agent.mcp_tool_use', name: 'create_refund', mcp_server_name: 'stripe', evaluated_permission: 'ask' },
+        { id: 'sevt_old_ask', type: 'agent.mcp_tool_use', name: 'list_charges', mcp_server_name: 'stripe', evaluated_permission: 'ask' }, // seen twice: answered once
+        { id: 'sevt_ra', type: 'session.status_idle', stop_reason: { type: 'requires_action', event_ids: ['sevt_ask'] } },
+        { id: 'sevt_use', type: 'span.model_request_end', model_usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 1 } },
+        { id: 'sevt_msg', type: 'agent.message', content: [{ type: 'text', text: 'Pine Hollow paid $412.' }] },
+        { id: 'sevt_idle', type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+        { id: 'sevt_after', type: 'agent.message', content: [{ type: 'text', text: 'never read' }] },
+      ],
+    });
+    const res = await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: SECRET_Q });
+    const lines = await read(res);
+    const sent = sends(calls);
+    const denies = sent.filter(e => e.type === 'user.tool_confirmation');
+    ok('send: streams NDJSON', res.headers.get('content-type')?.startsWith('application/x-ndjson') === true);
+    ok('send: stream opened before the message was sent (stream-first)', calls.findIndex(c => c.fn === 'events.stream') < calls.findIndex(c => c.fn === 'events.send' && JSON.stringify(c.args).includes('user.message')));
+    ok('send: every approval request is denied, each exactly once (history and stream)', denies.length === 2 && denies.every(e => e.result === 'deny' && e.deny_message === DENY_MESSAGE) && denies.map(e => e.tool_use_id).sort().join() === 'sevt_ask,sevt_old_ask', denies);
+    ok('send: never allows anything', !sent.some(e => e.result === 'allow'));
+    ok('send: the old answered request is not answered again', !denies.some(e => e.tool_use_id === 'sevt_old_ok'));
+    ok('send: the answer reaches the page', lines.some(l => l.t === 'text' && l.text === 'Pine Hollow paid $412.'));
+    ok('send: an idle from before our message does not end the turn; requires_action does not either', lines.filter(l => l.t === 'idle').length === 3 && lines.some(l => l.t === 'text'));
+    ok('send: stops at end_turn after our message (nothing after it)', !lines.some(l => l.text === 'never read') && lines[lines.length - 1].t === 'end' && lines[lines.length - 1].state === 'idle', lines.slice(-2));
+    ok('send: the tool line carries names only, never inputs or results', lines.filter(l => l.t === 'tool').every(l => Object.keys(l).sort().join() === 'id,name,refused,server,t'));
+    const turn = logs.find(l => l.ev === 'support_agent.turn');
+    ok('send: usage logged (tokens, how it ended, tools, denials)', turn?.inputTokens === 100 && turn?.outputTokens === 20 && turn?.stop === 'end_turn' && turn?.denied === 2 && Array.isArray(turn?.tools), turn);
+    ok('send: no log carries the question or the answer', !JSON.stringify(logs).includes('Pine Hollow'));
+  }
+  // A tool that ran but isn't a read tool (only possible if the guard were bypassed) stops the turn.
+  {
+    const { api, calls } = fake({ stream: [
+      { id: 'sevt_mine', type: 'user.message', processed_at: 'x' },
+      { id: 'sevt_bad', type: 'agent.mcp_tool_use', name: 'create_refund', mcp_server_name: 'stripe', evaluated_permission: 'allow' },
+      { id: 'sevt_idle', type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+    ] });
+    const lines = await read(await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' }));
+    ok('send: an unexpected write that ran interrupts the session and says so', sends(calls).some(e => e.type === 'user.interrupt') && lines.some(l => l.t === 'error'));
+  }
+  // A custom tool call (refused by the guard, but never left hanging) gets an error result.
+  {
+    const { api, calls } = fake({ stream: [
+      { id: 'sevt_mine', type: 'user.message', processed_at: 'x' },
+      { id: 'sevt_c', type: 'agent.custom_tool_use', name: 'x' },
+      { id: 'sevt_idle', type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+    ] });
+    await read(await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' }));
+    ok('send: a custom tool call gets an error result', sends(calls).some(e => e.type === 'user.custom_tool_result' && e.is_error === true && e.custom_tool_use_id === 'sevt_c'));
+  }
+  // The session must be ours and still read-only, every turn.
+  {
+    const { api, calls } = fake({ session: { agent: { ...clone(READ_ONLY), id: 'agent_other' } } });
+    const res = await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' });
+    ok('send: another agent\'s session is refused, nothing sent', res.status === 404 && !calls.some(c => c.fn === 'events.send'));
+  }
+  {
+    const { api, calls } = fake({ session: { metadata: {} } });
+    ok('send: a session without our tag is refused', (await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' })).status === 404 && !calls.some(c => c.fn === 'events.send'));
+  }
+  {
+    const { api, calls } = fake({ session: { agent: withTool(mcp('slack', [{ name: 'slack_send_message', enabled: true }])) } });
+    const res = await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' });
+    ok('send: a session whose own agent snapshot has a write tool is refused', res.status === 409 && !calls.some(c => c.fn === 'events.send'));
+  }
+  {
+    const { api, calls } = fake({ session: { resources: [{ type: 'github_repository' }] } });
+    ok('send: a session with a repository attached is refused', (await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' })).status === 409 && !calls.some(c => c.fn === 'events.send'));
+  }
+  {
+    const { api, calls } = fake();
+    const bad = await Promise.all([
+      send(depsFor(api), OWNER as never, { sessionId: '../agents/agent_abc', text: 'q' }),
+      send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: '' }),
+      send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'x'.repeat(4001) }),
+    ]);
+    ok('send: a bad session ID, an empty or an over-long message = 400, nothing called', bad.every(r => r.status === 400) && calls.length === 0);
+  }
+
+  // Poll: denies anything waiting, reports state.
+  {
+    const { api, calls } = fake({ session: { status: 'idle' }, history: [
+      { id: 'sevt_a', type: 'agent.mcp_tool_use', name: 'create_refund', mcp_server_name: 'stripe', evaluated_permission: 'ask' },
+      { id: 'sevt_i', type: 'session.status_idle', stop_reason: { type: 'requires_action' } },
+    ] });
+    const res = await poll(depsFor(api), OWNER as never, 'sesn_1');
+    const j = await res.json();
+    ok('poll: a waiting approval request is denied', sends(calls).some(e => e.type === 'user.tool_confirmation' && e.tool_use_id === 'sevt_a' && e.result === 'deny'));
+    ok('poll: still working after denying', j.state === 'working', j);
+  }
+  {
+    const { api } = fake({ session: { status: 'idle' }, history: [
+      { id: 'sevt_m', type: 'agent.message', content: [{ type: 'text', text: 'Done.' }] },
+      { id: 'sevt_i', type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+    ] });
+    const j = await (await poll(depsFor(api), OWNER as never, 'sesn_1')).json();
+    ok('poll: finished turn = idle, with the answer', j.state === 'idle' && j.events.some((e: { t: string }) => e.t === 'text'), j);
+  }
+
+  // Delete: only ours, through sessions.delete, after the session stops.
+  {
+    const { api, calls } = fake({ session: { status: 'running' } });
+    const res = await remove(depsFor(api), OWNER as never, 'sesn_1');
+    ok('delete: a running session is interrupted first, and refused while it still runs', sends(calls).some(e => e.type === 'user.interrupt') && res.status === 409 && !calls.some(c => c.fn === 'sessions.delete'));
+  }
+  {
+    const { api, calls } = fake();
+    const res = await remove(depsFor(api), OWNER as never, 'sesn_1');
+    ok('delete: an idle session of ours is deleted', res.status === 200 && calls.some(c => c.fn === 'sessions.delete' && c.args[0] === 'sesn_1'));
+  }
+  {
+    const { api, calls } = fake({ session: { environment_id: 'env_other' } });
+    ok('delete: someone else\'s session is never deleted', (await remove(depsFor(api), OWNER as never, 'sesn_1')).status === 404 && !calls.some(c => c.fn === 'sessions.delete'));
+  }
+
+  // Pure helpers.
+  ok('unsettled: answered requests are not listed', unsettled([{ id: 'a', type: 'agent.tool_use', evaluated_permission: 'ask' }, { id: 'b', type: 'user.tool_confirmation', tool_use_id: 'a' }]).asks.length === 0);
+  ok('client events: a session.error never carries the error\'s own message', JSON.stringify(toClientEvent({ id: 'e', type: 'session.error', error: { type: 'unknown_error', message: 'sk-ant-secret leaked' } })).indexOf('secret') === -1);
+  ok('links: https only', safeHttps('https://dashboard.stripe.com/x') !== null && safeHttps('javascript:alert(1)') === null && safeHttps('http://x.com') === null && safeHttps('https://u:p@x.com') === null);
+  const lp = linkParts('See [Stripe](https://dashboard.stripe.com/c/1) or https://notion.so/p. Not [bad](javascript:alert(1)) nor http://x.com');
+  ok('links: markdown and bare https become links; javascript: and http: stay text', lp.filter(p => 'href' in p).map(p => (p as { href: string }).href).join() === 'https://dashboard.stripe.com/c/1,https://notion.so/p' && lp.map(p => p.text).join('').includes('javascript:alert(1)'), lp);
+
+  // The routes: every handler gates to the owner first; the gate is the owner session, plus the area check.
+  for (const f of ['src/app/api/admin/support-agent/route.ts', 'src/app/api/admin/support-agent/turn/route.ts']) {
+    const src = readFileSync(f, 'utf8');
+    const exportsN = (src.match(/^export async function (GET|POST|DELETE|PUT|PATCH)\b/gm) || []).length;
+    const gated = (src.match(/^export async function (GET|POST|DELETE)\([^)]*\) \{\n  const g = await ownerOnly\(\); if \('res' in g\) return g\.res;/gm) || []).length;
+    ok(`${f}: every handler starts with the owner gate (${exportsN})`, exportsN >= 2 && gated === exportsN, { exportsN, gated });
+    ok(`${f}: the gate is requireOwner + a live owner session + the area check`, src.includes('if (!session || !requireOwner(session) || !session.ownerSessionId) return { res: NextResponse.json({ error: \'Owner only.\' }, { status: 403 }) } as const;') && /const noArea = areaGate\(session, 'company'\);\n  if \(noArea\) return \{ res: noArea \};/.test(src));
+    ok(`${f}: no console logging of the body in the route`, !/console\.(log|error)\([^)]*(text|body)/.test(src));
+  }
+  const lib = readFileSync('src/lib/support-agent.ts', 'utf8');
+  ok('lib: no database writes (no conversation stored)', !/prisma/.test(lib));
+  ok('lib: only documented SDK calls', [...lib.matchAll(/beta\.(\w+(?:\.\w+)*)\(/g)].map(m => m[1]).every(c => ['agents.retrieve', 'sessions.create', 'sessions.retrieve', 'sessions.delete', 'sessions.events.stream', 'sessions.events.list', 'sessions.events.send'].includes(c)));
+  ok('lib: never sends an allow', !/result: 'allow'/.test(lib));
+
+  console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
+  process.exit(failed ? 1 : 0);
+})();

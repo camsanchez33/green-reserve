@@ -1,0 +1,20 @@
+/* SUPPORT-AGENT (Cam 2026-12-07): the owner's support agent chat. Admin dark green glass tokens (--g-*) from
+   ../admin-glass.module.css; Libre Franklin throughout (the page heading alone is EB Garamond, via .head h1). */
+.card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; max-width: 900px; min-width: 0; }
+.note { margin: 0; font-size: 13px; color: var(--g-muted); line-height: 1.5; }
+.muted { margin: 0; font-size: 13px; color: var(--g-muted); }
+.problem { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; font-size: 13.5px; color: var(--g-down); }
+.list { display: flex; flex-direction: column; gap: 10px; min-height: 160px; max-height: min(60vh, 640px); overflow-y: auto; padding: 4px 0; border-top: 1px solid var(--g-line); }
+.you, .agent { max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; padding: 8px 12px; border-radius: 10px; }
+.you { align-self: flex-end; background: var(--g-active); color: var(--g-ink); }
+.agent { align-self: flex-start; background: var(--g-hover); color: var(--g-ink); }
+.agent a { color: var(--g-ink); text-decoration: underline; text-decoration-color: var(--g-focus); text-underline-offset: 3px; }
+.tool { align-self: flex-start; font-size: 12px; color: var(--g-muted); padding: 0 12px; }
+.error { margin: 0; align-self: flex-start; font-size: 13px; color: var(--g-down); padding: 0 12px; }
+.form { display: flex; gap: 8px; align-items: flex-end; }
+.form textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; font-size: 14px; color: var(--g-ink); background: transparent; border: 1px solid var(--g-line); border-radius: 10px; padding: 9px 12px; min-height: 44px; }
+.form textarea:focus { outline: 2px solid var(--g-focus); outline-offset: -1px; }
+.send { font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--g-line); background: var(--g-active); color: var(--g-ink); cursor: pointer; }
+.send:disabled { opacity: .5; cursor: default; }
+.foot { display: flex; gap: 8px; flex-wrap: wrap; }
+.danger { color: var(--g-down); }
