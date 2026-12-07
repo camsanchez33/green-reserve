@@ -12,7 +12,7 @@ import { REAL_COURSE } from './real-courses';
 import { LEAD_STATUS, STATUS_LABEL, CLOSED_REASONS } from './inquiry-status';
 import { AGENDA, parseJson, easternToIso } from './inquiry-call';
 import { parseCallAnswers, validateAnswers, summarize, NOTE_MAX, type CallAnswers } from './call-answers';
-import { FORM_RESULT_LABEL } from './call-form';
+import { FORM_RESULT_LABEL, LOGGED_AS } from './call-form';
 import { calcomUidOf, calcomManageLinks } from './calcom';
 import {
   OUTREACH_STAGES, STAGE_LABEL, NOT_NOW_REASON, CALL_RESULTS, CALL_RESULT_LABEL, LIMITS, EMAIL_RE,
@@ -627,7 +627,9 @@ export async function logOutreachCall(callId: string, body: Record<string, unkno
   // The next step stays on the call row (support+); the timeline, which viewers read, only says how it went.
   // The call form (Cam 2026-12-07) names its own results ("Not a fit", "Thinking it over"): the ledger line uses that
   // word, so it never reads "Not now" beside a course closed as not a fit. Only one of the form's own labels is taken.
-  const word = typeof body.resultLabel === 'string' && (Object.values(FORM_RESULT_LABEL) as string[]).includes(body.resultLabel) ? body.resultLabel : CALL_RESULT_LABEL[result];
+  // …and only when it is the label of a form result that is logged as THIS result (lib/call-form LOGGED_AS): a label
+  // for a different result ("Said yes" on a call logged Not now) is ignored and the default word is used.
+  const word = (Object.keys(FORM_RESULT_LABEL) as (keyof typeof FORM_RESULT_LABEL)[]).some(k => FORM_RESULT_LABEL[k] === body.resultLabel && LOGGED_AS[k] === result) ? String(body.resultLabel) : CALL_RESULT_LABEL[result];
   await logEvent(call.inquiryId, status, status, `Call logged — ${word} — by ${adminName}`);
   let handoff: { ok: boolean; error?: string } | null = null;
   if (result === 'said_yes' && status === LEAD_STATUS) {

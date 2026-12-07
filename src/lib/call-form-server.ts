@@ -70,8 +70,15 @@ export async function logCallForm(inquiryId: string, body: Record<string, unknow
   if (!saved.ok) return saved;
   const logged = await logOutreachCall(callId, { ...plan.log, nextStep: body.nextStep, email: body.email, resultLabel: FORM_RESULT_LABEL[plan.result] }, admin.name);
   if (!logged.ok) return logged;
-  // How it went, on the form, only now that the call log holds it.
-  await saveCallForm(inquiryId, { callId }, plan.outcome);
+  // How it went, on the form, only now that the call log holds it. The call IS logged by this point: if this write
+  // fails, nothing is undone or refused. The page then reads the call log's own word for the result (lib/call-form
+  // loggedOutcome finds no form outcome), and the summary email and the audit row still go.
+  try {
+    const kept = await saveCallForm(inquiryId, { callId }, plan.outcome);
+    if (!kept.ok) console.error('[call-form] outcome not kept on the form:', kept.error);
+  } catch (err) {
+    console.error('[call-form] outcome not kept on the form:', err instanceof Error ? err.message : String(err));
+  }
   let next: { ok: boolean; error?: string; scheduledAt?: string } | null = null;
   if (plan.nextCallAt) {
     const b = await scheduleCall(inquiryId, { scheduledAt: plan.nextCallAt, durationMin: body.nextCallMin, direction: body.nextCallDirection }, admin.name);

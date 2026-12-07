@@ -203,6 +203,36 @@ async function main() {
   check('Not a fit, "Timing: not now": closed as Not now with its recheck date (the Outreach list’s Not now)', after4.status === 'rejected' && after4.closedReason === 'Not now' && after4.nextFollowUpAt?.toISOString() === recheck);
   check('a closed course’s call cannot be logged from the form', (await path({ action: 'log_call', inquiryId: inq4.id, callId: (await mkCall(inq4.id)).id, result: 'said_yes' })).status === 409);
 
+  // The ledger word is the form's only when it is a label for the result being logged.
+  const inqL = await mkInquiry('Label'); const callL = await mkCall(inqL.id);
+  await logOutreachCall(callL.id, { result: 'not_now', resultLabel: 'Said yes' }, 'Test Admin');
+  const inqM = await mkInquiry('Label Two'); const callM = await mkCall(inqM.id);
+  await logOutreachCall(callM.id, { result: 'follow_up', followUpAt: inDays(3), resultLabel: 'Thinking it over' }, 'Test Admin');
+  const inqN = await mkInquiry('Label Three'); const callN = await mkCall(inqN.id);
+  await logOutreachCall(callN.id, { result: 'follow_up', followUpAt: inDays(3), resultLabel: '<b>anything</b>' }, 'Test Admin');
+  const wordOf = async (id: string) => (await prisma.inquiryStatusEvent.findMany({ where: { inquiryId: id } })).map(e => e.actorName ?? '').find(a => a.startsWith('Call logged')) ?? '';
+  check('a result label for a different result is ignored: the default word is written', (await wordOf(inqL.id)) === 'Call logged — Not now — by Test Admin' && !(await wordOf(inqL.id)).includes('Said yes'), await wordOf(inqL.id));
+  check('…a label that belongs to the result is used, and free text never is', (await wordOf(inqM.id)) === 'Call logged — Thinking it over — by Test Admin' && (await wordOf(inqN.id)) === 'Call logged — Follow up — by Test Admin', [await wordOf(inqM.id), await wordOf(inqN.id)]);
+
+  // The outcome write after the log fails (the database refuses it): the call stays logged, the route answers
+  // success, the summary is emailed and the audit row is written; the page falls back to the call log's own word.
+  const inqF = await mkInquiry('Outcome Fails'); const callF = await mkCall(inqF.id);
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION ${TAG}_refuse() RETURNS trigger AS $$ BEGIN IF NEW.id = '${callF.id}' AND NEW."formJson"->'outcome'->>'result' IS NOT NULL THEN RAISE EXCEPTION 'outcome write refused (test)'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER ${TAG}_refuse_t BEFORE UPDATE ON "Call" FOR EACH ROW EXECUTE FUNCTION ${TAG}_refuse()`);
+  const auditsBefore = await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } });
+  let ff: Awaited<ReturnType<typeof path>>;
+  try {
+    ff = await path({ action: 'log_call', inquiryId: inqF.id, callId: callF.id, result: 'thinking', checkBackAt: inDays(6), patch: { topics: { green_fees: { covered: true, fields: { weekday: 4200 } } } } });
+  } finally {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${TAG}_refuse_t ON "Call"`);
+    await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${TAG}_refuse()`);
+  }
+  const rowF = await prisma.call.findUniqueOrThrow({ where: { id: callF.id } });
+  const pF = (await coursePath({ inquiryId: inqF.id }, full))!;
+  check('the outcome write failing after the log: still success, the call is logged with its answers', ff.status === 200 && ff.j.success === true && rowF.outcome === 'talked' && rowF.result === 'follow_up' && (rowF.formJson as { topics: Record<string, { fields: Record<string, unknown> }>; outcome: Record<string, unknown> }).topics.green_fees.fields.weekday === 4200 && JSON.stringify((rowF.formJson as { outcome: unknown }).outcome) === '{}', [ff, rowF.formJson]);
+  check('…the summary email still goes and the audit row is still written', sent.some(m => m.subject === `Call logged: ${TAG} Outcome Fails` && m.to === ADMIN_EMAIL && m.text.includes('Thinking it over')) && (ff.j.summary as { sent: boolean }).sent === true && (await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } })) === auditsBefore + 1);
+  check('…and the page degrades to the call log’s own label', pF.calls[0].resultLabel === 'Follow up' && pF.stage === 'followup', pF.calls[0].resultLabel);
+
   // No answer: only logs.
   const inq5 = await mkInquiry('Fox Den'); const call5 = await mkCall(inq5.id);
   const na = await path({ action: 'log_call', inquiryId: inq5.id, callId: call5.id, result: 'no_answer' });
@@ -248,7 +278,7 @@ async function main() {
   const c27 = made27.j.courseId ? await prisma.course.findUnique({ where: { id: String(made27.j.courseId) }, include: { courseProducts: true } }) : null;
   const nines27 = c27 ? await prisma.nine.count({ where: { courseId: c27.id } }) : -1;
   check('a 27-hole course: holes and par are not written (defaults stay, no nines or rounds made); the address still is', !!c27 && c27.holes === 18 && c27.par === 72 && nines27 === 0 && c27.courseProducts.length === 0 && c27.address === '9 Links Ln' && (await coursePath({ inquiryId: inq27.id }, full))!.timeline.some(t => t.text === 'Setup filled in from the call: Address'), made27);
-  check('the log is audited as the call log always was', (await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } })) === 7);
+  check('the log is audited as the call log always was', (await prisma.adminAuditLog.count({ where: { actorName: { startsWith: TAG }, action: 'outreach_call_log' } })) === 8);
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 }

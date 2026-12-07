@@ -297,10 +297,10 @@ export function redactForm(form: CallForm): CallForm {
  * the call log itself recorded (Call.result) and the call was not cancelled: an outcome left on a draft by a log
  * that was refused, on a call later cancelled or logged another way, is never read back as how it went.
  */
-const AGREES: Record<FormResult, string> = { said_yes: 'said_yes', follow_up_call: 'follow_up', thinking: 'follow_up', not_a_fit: 'not_now', no_answer: 'no_answer' };
+export const LOGGED_AS: Record<FormResult, string> = { said_yes: 'said_yes', follow_up_call: 'follow_up', thinking: 'follow_up', not_a_fit: 'not_now', no_answer: 'no_answer' };
 export function loggedOutcome(form: CallForm, call: { outcome: string; result: string | null }): FormOutcome | null {
   const r = form.outcome.result;
-  if (!r || call.outcome === 'scheduled' || call.outcome === 'cancelled' || AGREES[r] !== call.result) return null;
+  if (!r || call.outcome === 'scheduled' || call.outcome === 'cancelled' || LOGGED_AS[r] !== call.result) return null;
   return form.outcome;
 }
 
