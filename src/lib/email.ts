@@ -889,12 +889,13 @@ export async function sendAdminUrgentAlert(data: { findings: { title: string; de
 
 /** The SentMessage kind of the scheduled daily digest. lib/admin-digest reads it to know the day's email went. */
 export const DAILY_DIGEST_KIND = 'admin_daily_digest';
-/** The owner's "Email me today's digest": its own kind, so it is never mistaken for the day's scheduled one. */
+/** The owner's "Email me today's digest" (sendNow): its own kind, so it is never mistaken for the day's scheduled one. */
 export const DAILY_DIGEST_NOW_KIND = 'admin_daily_digest_now';
 /** ADMIN-DAILY-DIGEST (Cam 2026-12-07): the daily admin digest, to the admin inbox only. Recorded as a SentMessage
  *  by getResend, like every email. lib/admin-digest decides when; it throws on a refusal. */
-export async function sendAdminDailyDigest(digest: DailyDigest, kind: typeof DAILY_DIGEST_KIND | typeof DAILY_DIGEST_NOW_KIND = DAILY_DIGEST_KIND) {
-  await getResend().emails.send({ meta: { kind }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(adminDailyDigestEmail(digest)) });
+export async function sendAdminDailyDigest(digest: DailyDigest, sendNow = false) {
+  // The two kinds are DAILY_DIGEST_NOW_KIND and DAILY_DIGEST_KIND above, written out so every sender names its kind in place.
+  await getResend().emails.send({ meta: { kind: sendNow ? 'admin_daily_digest_now' : 'admin_daily_digest' }, from: FROM_ADMIN, to: ADMIN_EMAIL, ...mail(adminDailyDigestEmail(digest)) });
 }
 
 /** W2-9: a player's group in an event — sent from the event's player list. Replies go to the course (the staff who sent it). */

@@ -402,7 +402,7 @@ async function main() {
   const lib = readFileSync('src/lib/admin-digest.ts', 'utf8');
   check('the digest reads the pages’ own derivations', ['listCalls(', 'queueSignal(', 'setupIndex(', 'counterFeesUncollected(', 'digestInputs(', 'digestSummary(', 'REAL_COURSE', 'OUTREACH_START'].every(x => lib.includes(x)));
   const emailSrc = readFileSync('src/lib/email.ts', 'utf8');
-  check('it is sent through getResend to the admin inbox only, and recorded by kind', /sendAdminDailyDigest[\s\S]{0,260}getResend\(\)\.emails\.send\(\{ meta: \{ kind \}, from: FROM_ADMIN, to: ADMIN_EMAIL,/.test(emailSrc) && emailSrc.includes("export const DAILY_DIGEST_KIND = 'admin_daily_digest';"));
+  check('it is sent through getResend to the admin inbox only, and recorded by kind', /sendAdminDailyDigest[\s\S]{0,260}getResend\(\)\.emails\.send\(\{ meta: \{ kind: sendNow \? 'admin_daily_digest_now' : 'admin_daily_digest' \}, from: FROM_ADMIN, to: ADMIN_EMAIL,/.test(emailSrc) && emailSrc.includes("export const DAILY_DIGEST_NOW_KIND = 'admin_daily_digest_now';") && emailSrc.includes("export const DAILY_DIGEST_KIND = 'admin_daily_digest';"));
 
   const { GET } = await import('../src/app/api/cron/admin-digest/route');
   const call = (auth?: string) => GET(new NextRequest('http://localhost/api/cron/admin-digest', { headers: auth ? { authorization: auth } : {} }));
@@ -422,7 +422,7 @@ async function main() {
   // ---- "Email me today's digest" (owner only) ----
   const now = readFileSync('src/app/api/admin/digest-now/route.ts', 'utf8');
   check('the send-now route is owner only, rate-limited and audited', now.includes('requireOwner(session)') && /rateLimit\(`send:admin-digest-now:\$\{session\.adminId\}`, PER_HOUR, 3600\)/.test(now) && now.includes("action: 'digest_send_now'") && !/SUPPORT_PLUS|MANAGER_PLUS|VIEWER_PLUS/.test(now));
-  check('…awaits the send, under its own kind, and never touches the once-a-day record', now.includes('await sendAdminDailyDigest(digest, DAILY_DIGEST_NOW_KIND)') && !now.includes('runDailyDigest(') && !now.includes('adminAlert'));
+  check('…awaits the send, under its own kind, and never touches the once-a-day record', now.includes('await sendAdminDailyDigest(digest, true)') && !now.includes('runDailyDigest(') && !now.includes('adminAlert'));
   const page = readFileSync('src/app/admin/page.tsx', 'utf8');
   check('Overview shows the button to the owner only', page.includes("{role === 'owner' && <DigestNow />}") && readFileSync('src/components/admin/DigestNow.tsx', 'utf8').includes("fetch('/api/admin/digest-now', { method: 'POST' })"));
 

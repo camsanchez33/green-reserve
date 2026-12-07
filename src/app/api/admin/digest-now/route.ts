@@ -8,7 +8,7 @@ import { resolveAdminSession, requireOwner, ownerGateError } from '@/lib/admin-s
 import { auditAdmin } from '@/lib/admin-audit';
 import { rateLimit } from '@/lib/rate-limit';
 import { buildDailyDigest } from '@/lib/admin-digest';
-import { sendAdminDailyDigest, DAILY_DIGEST_NOW_KIND } from '@/lib/email';
+import { sendAdminDailyDigest } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,7 +24,7 @@ export async function POST() {
   }
   try {
     const digest = await buildDailyDigest(new Date());
-    await sendAdminDailyDigest(digest, DAILY_DIGEST_NOW_KIND);
+    await sendAdminDailyDigest(digest, true); // true: recorded as the owner's send-now, not the day's scheduled one
     await auditAdmin(session, { action: 'digest_send_now', targetType: 'system', targetId: digest.date, detail: 'Emailed the daily admin digest to the admin inbox' });
     return NextResponse.json({ ok: true });
   } catch (err) {
