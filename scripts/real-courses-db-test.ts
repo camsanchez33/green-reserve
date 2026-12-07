@@ -53,7 +53,7 @@ async function main() {
     ['src/lib/admin-home.ts', /ON_REAL_COURSE[\s\S]*REAL_COURSE/],
     ['src/lib/admin-today.ts', /courseId \? \{ courseId \} : ON_REAL_COURSE[\s\S]*platformFeesCents\(from, to, courseId\)/],
     // GreenReserve's fees everywhere (Home, Today, Golf Courses, the course page): the ledger, real courses only.
-    ['src/lib/platform-fees.ts', /export const OURS = \{ platformFeeCents: \{ gt: 0 \}, course: \{ isTest: false \} \}[\s\S]*WHERE c\."isTest" = false/],
+    ['src/lib/platform-fees.ts', /export const OURS = \{ platformFeeCents: \{ gt: 0 \}, what: \{ not: 'hardware' \}, course: \{ isTest: false \} \}[\s\S]*WHERE c\."isTest" = false/],
     // ADMIN-REDO Bookings: the list, every filter count and the card.
     // The card opened by id is one record, not a platform number: any course's opens (the course page links it).
     ['src/app/api/admin/bookings/route.ts', /const base: Prisma\.BookingWhereInput = \{ \.\.\.ON_REAL_COURSE[\s\S]*prisma\.booking\.count\(\{ where: \{ AND: \[base,/],

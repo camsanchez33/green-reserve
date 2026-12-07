@@ -11,10 +11,15 @@
 //    (ev 'money_ledger.write_failed') and reported to Sentry.
 //  • scripts/money-ledger-test.ts fails on any file that moves money through Stripe
 //    without calling recordMove.
+//  • 'hardware' (READER-1, Cam 2026-12-07) is the one row a COURSE pays GreenReserve: a card reader bought in
+//    setup (lib/reader-orders), always on GreenReserve's account. It is not a fee and not the course's takings,
+//    so the fee totals (lib/platform-fees NOT_HARDWARE) and the course's own ledger (lib/ledger-view) leave it out.
 import * as Sentry from '@sentry/nextjs';
 import { prisma } from './prisma';
 
-export type MoveWhat = 'round' | 'hold' | 'late_fee' | 'no_show_fee' | 'booking_fee' | 'shop' | 'dues' | 'event' | 'account';
+export type MoveWhat = 'round' | 'hold' | 'late_fee' | 'no_show_fee' | 'booking_fee' | 'shop' | 'dues' | 'event' | 'account' | 'hardware';
+/** READER-1: the kind every fee total and course view leaves out (a reader sold to the course is neither). */
+export const HARDWARE = 'hardware';
 export type MoveMethod = 'card' | 'card_present' | 'cash' | 'other';
 
 export type Move = {

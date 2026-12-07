@@ -31,8 +31,8 @@ export function SetupV2Tracker({ v2 }: { v2: SetupV2State }) {
   const links = linkRows(d.links, owner, detail.staff);
   const steps = stepRows(d, c.operator?.name);
   const blocked = reminderBlocked(d.setup.lastReminderAt);
-  // Nothing to remind them of while Stripe reviews their details.
-  const onOwner = waitingOn(d.progress, c.operator?.name) !== 'Stripe';
+  // Nothing to remind them of while Stripe reviews their details, or while their card reader is on its way (READER-1).
+  const onOwner = !['Stripe', 'the card reader'].includes(waitingOn(d.progress, c.operator?.name) ?? '');
   const msg = (where: 'link' | 'remind') => v2.msg?.where === where
     ? <p className={'px-5 py-2.5 text-xs ' + (v2.msg.ok ? 'text-ok' : 'text-bad')} role={v2.msg.ok ? 'status' : 'alert'}>{v2.msg.text}</p> : null;
 

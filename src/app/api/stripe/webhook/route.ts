@@ -8,6 +8,7 @@ import { bookingIdForFeeCharge } from '@/lib/access-fee';
 import { logStripeWebhook } from '@/lib/cron-log';
 import { mirrorMove } from '@/lib/money-ledger';
 import { stampStripeStep } from '@/lib/setup-stripe-step';
+import { settleReaderSession, expireReaderSession } from '@/lib/reader-orders';
 
 // MP-6b: this handled exactly ONE event type (account.updated), so the first
 // chargeback was invisible until the bank letter, and a refund issued from the
@@ -15,6 +16,12 @@ import { stampStripeStep } from '@/lib/setup-stripe-step';
 // connected accounts, so this endpoint must be registered in Stripe as a
 // CONNECT webhook ("listen to events on connected accounts") for the charge,
 // refund and dispute events to arrive at all — `event.account` is set on those.
+//
+// READER-1 (Cam 2026-12-07): a course pays GreenReserve for its card reader with a Checkout Session on
+// GreenReserve's OWN account, so its events (checkout.session.completed / .expired) are platform events: they come
+// from a second Stripe endpoint ("Your account", not Connect) that points at this same URL and has its own signing
+// secret, STRIPE_PLATFORM_WEBHOOK_SECRET. A payload is accepted when either secret verifies it. Those events are
+// handled only when they carry no `event.account` (a connected account's Checkout is never a reader order).
 
 const piOf = (v: string | Stripe.PaymentIntent | null | undefined) => (typeof v === 'string' ? v : v?.id ?? '');
 
@@ -27,13 +34,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Webhook not configured' }, { status: 500 });
   }
 
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(payload, sig, secret);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: `Webhook signature invalid: ${msg}` }, { status: 400 });
+  let event: Stripe.Event | null = null;
+  let invalid = 'Unknown error';
+  // The Connect endpoint's secret, then the platform endpoint's (READER-1), when it is set.
+  for (const s of [secret, process.env.STRIPE_PLATFORM_WEBHOOK_SECRET]) {
+    if (!s) continue;
+    try { event = stripe.webhooks.constructEvent(payload, sig, s); break; } catch (err) { invalid = err instanceof Error ? err.message : 'Unknown error'; }
   }
+  if (!event) return NextResponse.json({ error: `Webhook signature invalid: ${invalid}` }, { status: 400 });
 
   try {
     switch (event.type) {
@@ -144,6 +152,20 @@ export async function POST(req: NextRequest) {
           bookingId: booking.id, kind: 'charge_failed', amountCents: pi.amount, stripeId: marker, actor: 'stripe',
           detail: pi.last_payment_error?.message ?? 'Card declined',
         });
+        break;
+      }
+
+      // READER-1: a course paid GreenReserve for its card reader (GreenReserve's own account only). Settling is
+      // idempotent: the order is claimed once and the ledger row is keyed by the PaymentIntent.
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
+        if (event.account) break;
+        await settleReaderSession(event.data.object as Stripe.Checkout.Session);
+        break;
+      }
+      case 'checkout.session.expired': {
+        if (event.account) break;
+        await expireReaderSession(event.data.object as Stripe.Checkout.Session);
         break;
       }
 

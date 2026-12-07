@@ -141,7 +141,7 @@ export async function GET(req: NextRequest) {
     !seesRevenue ? Promise.resolve([] as RevRow[]) : prisma.$queryRaw<RevRow[]>`
       SELECT m."courseId", SUM(CASE WHEN m."direction" = 'out' THEN -m."platformFeeCents" ELSE m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-      WHERE c."isTest" = false AND m."platformFeeCents" > 0
+      WHERE c."isTest" = false AND m."platformFeeCents" > 0 AND m."what" <> 'hardware'
         AND m."at" >= (${cur.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY 1`,
     prisma.course.count({ where: { active: true, liveStatus: 'live', archivedAt: null, ...REAL_COURSE } }),

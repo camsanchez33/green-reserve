@@ -6,7 +6,7 @@
 import Image from 'next/image';
 import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import { SETUP_V2_STEPS } from '@/lib/setup-steps';
-import { FRAME_PAGES, pageOf, type FramePageId } from './setup-pages';
+import { FRAME_PAGES, pageOf, type FramePage, type FramePageId } from './setup-pages';
 
 export type RailStep = { state: 'done' | 'waiting' | 'todo' | 'later'; pagesDone: Partial<Record<FramePageId, boolean>>; pagesOpen?: Partial<Record<FramePageId, boolean>>; open?: boolean };
 
@@ -34,7 +34,7 @@ export function SetupBand({ name, logoUrl, colour }: { name: string; logoUrl?: s
 const Powered = () => <span className="flex items-center gap-1.5 px-2.5 pt-2 text-[12px] text-ink-muted whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></span>;
 
 /** The seven steps; the current one lists its pages under it. `onGo` is absent on the password page (nothing opens). */
-export function StepList({ steps, current, onGo }: { steps?: RailStep[]; current?: FramePageId; onGo?: (step: number, page?: FramePageId) => void }) {
+export function StepList({ steps, current, onGo, pages = FRAME_PAGES }: { steps?: RailStep[]; current?: FramePageId; onGo?: (step: number, page?: FramePageId) => void; pages?: readonly FramePage[] }) {
   const cur = current ? pageOf(current) : null;
   return (
     <div className="flex flex-col gap-px">
@@ -42,7 +42,7 @@ export function StepList({ steps, current, onGo }: { steps?: RailStep[]; current
         const st = steps?.[i];
         const done = st?.state === 'done';
         const on = cur?.stepIndex === i;
-        const subs = FRAME_PAGES.filter(p => p.stepIndex === i);
+        const subs = pages.filter(p => p.stepIndex === i);
         // SETUP-ORDER (Cam 2026-12-07): a step not reached yet is listed, muted, and doesn't open.
         const locked = !!st && st.open === false;
         const Tag = onGo && !locked ? 'button' : 'div';
@@ -74,7 +74,7 @@ export function StepList({ steps, current, onGo }: { steps?: RailStep[]; current
 }
 
 /** The rail (computer): progress, the steps, the look switch. `done` is absent on the password page. */
-export function SetupRail({ done, total, steps, current, onGo }: { done?: number; total: number; steps?: RailStep[]; current?: FramePageId; onGo?: (step: number, page?: FramePageId) => void }) {
+export function SetupRail({ done, total, steps, current, onGo, pages }: { done?: number; total: number; steps?: RailStep[]; current?: FramePageId; onGo?: (step: number, page?: FramePageId) => void; pages?: readonly FramePage[] }) {
   return (
     <aside className="op-rail hidden md:flex fixed inset-y-0 left-0 z-30 w-[var(--op-rail-w)] flex-col gap-4 bg-rail border-r border-rail-line px-3 pt-3 pb-4 overflow-y-auto">
       <nav aria-label="Setup steps" className="flex flex-col gap-4">
@@ -84,7 +84,7 @@ export function SetupRail({ done, total, steps, current, onGo }: { done?: number
             <div className="h-[3px] rounded-sm bg-line overflow-hidden"><i className="block h-full bg-[var(--op-focus)] transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${(done / total) * 100}%` }} /></div>
           </div>
         )}
-        <StepList steps={steps} current={current} onGo={onGo} />
+        <StepList steps={steps} current={current} onGo={onGo} pages={pages} />
       </nav>
       <div className="mt-auto border-t border-line pt-3 flex flex-col">
         <div className="px-1"><ThemeSwitch /></div>

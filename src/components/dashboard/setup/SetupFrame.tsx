@@ -19,9 +19,10 @@ import { SETUP_V2_STEPS } from '@/lib/setup-steps';
 import { CoursePage } from './CoursePages';
 import { PaidPage, GoLivePage } from './OtherPages';
 import { CounterPage } from './CounterPages';
+import { ReaderPage } from './ReaderPage';
 import { SetupBand, SetupRail, SetupStrip, StepList, type RailStep } from './SetupRail';
 import {
-  FRAME_PAGES, continuePage, firstOpenPage, isCoursePage, lockReason, nextPage, pageDone, pageIndex, pageOf, pageOpen, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
+  framePages, continuePage, firstOpenPage, isCoursePage, lockReason, nextPage, pageDone, pageIndex, pageOf, pageOpen, prevPage, showGoLiveButton, startPage, stepState, READY_LABEL,
   type FrameView, type FramePageId,
 } from './setup-pages';
 
@@ -60,6 +61,8 @@ export default function SetupFrame() {
   const pageSave = useRef<(() => Promise<string | null>) | null>(null);
   const pageRef = useRef<FramePageId | null>(null);
   pageRef.current = page;
+  // READER-1: "Your card reader" is a page only while the setup API returns one (READER_SALES_ON).
+  const pages = framePages(!!view?.reader);
   // The newest view, for Continue's order check right after its own page_done answered.
   const viewRef = useRef<FrameView | null>(null);
   viewRef.current = view;
@@ -107,8 +110,8 @@ export default function SetupFrame() {
    *  cancellation policy is the owner's (SP-A), and Rates also needs schedule.edit. A manager reads those pages. */
   const stampsPage = useCallback((id: FramePageId) => !(id === 'cancel' && !owner) && !(id === 'rates' && !access.can('schedule.edit')), [owner, access]);
   /** SETUP-ORDER: the pages this login may move past without finishing them (setup-pages pagePassed): the ones it
-   *  can't stamp, and Get paid, which only the owner connects. */
-  const passFor = useCallback((id: FramePageId) => !stampsPage(id) || (id === 'paid' && !owner), [stampsPage, owner]);
+   *  can't stamp, and Get paid and Your card reader, which are the owner's alone. */
+  const passFor = useCallback((id: FramePageId) => !stampsPage(id) || ((id === 'paid' || id === 'reader') && !owner), [stampsPage, owner]);
   // The first page opens once both the setup and who this login is have loaded (a page further on than the first
   // one not passed lands there instead: setup-pages startPage).
   useEffect(() => {
@@ -161,7 +164,7 @@ export default function SetupFrame() {
     const e = await continuePage(page, { save: pageSave.current ?? undefined, markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });
     setBusy(false);
     if (e) { setErr(e); fb.fail(); return; }
-    const next = nextPage(page);
+    const next = nextPage(page, pages);
     // SETUP-ORDER: Continue moves on only once this page is passed (Agreements signed, Stripe details sent, a page
     // saved and stamped); the server's own refusal, when it had one, was shown above.
     const locked = viewRef.current ? lockReason(viewRef.current, page, passFor) : null;
@@ -193,7 +196,7 @@ export default function SetupFrame() {
 
   const cur = pageOf(page);
   const steps: RailStep[] = SETUP_V2_STEPS.map(s => {
-    const inStep = FRAME_PAGES.filter(p => p.step === s.key);
+    const inStep = pages.filter(p => p.step === s.key);
     return {
       state: stepState(view, s.key),
       pagesDone: Object.fromEntries(inStep.map(p => [p.id, pageDone(view, p.id)])),
@@ -204,7 +207,7 @@ export default function SetupFrame() {
   });
   const onGo = (i: number, id?: FramePageId) => {
     if (id) return go(id);
-    const inStep = FRAME_PAGES.filter(p => p.stepIndex === i);
+    const inStep = pages.filter(p => p.stepIndex === i);
     go((inStep.find(p => !pageDone(view, p.id) && pageOpen(view, p.id, passFor)) ?? inStep[0]).id);
   };
   const isLive = page === 'live';
@@ -222,16 +225,19 @@ export default function SetupFrame() {
     : formErr ? <FormError message={formErr} onRetry={loadForm} /> : <SettingsAreaSkeleton />;
   else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} reviewing={stepState(view, 'paid') === 'waiting'} owner={owner} stripeParam={params.get('stripe')} />;
   else if (page === 'live') body = <GoLivePage view={view} slug={String(form.slug ?? '')} onFix={go} />;
+  else if (page === 'reader') body = view.reader
+    ? <ReaderPage reader={view.reader} owner={owner} accessLoaded={access.loaded} paidParam={params.get('paid')} reload={load} onGo={go} />
+    : null;
   else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} />;
 
   return (
     <div className="flex flex-col min-h-screen">
       <Toaster />
       {band}
-      <SetupRail done={view.progress.done} total={view.progress.total} steps={steps} current={page} onGo={onGo} />
+      <SetupRail done={view.progress.done} total={view.progress.total} steps={steps} current={page} onGo={onGo} pages={pages} />
       <SetupStrip open={mopen} onToggle={() => setMopen(o => !o)}
         label={<><b className="font-semibold">Step {cur.stepIndex + 1} of {view.progress.total}</b> · {view.progress.done} done</>}>
-        <StepList steps={steps} current={page} onGo={onGo} />
+        <StepList steps={steps} current={page} onGo={onGo} pages={pages} />
       </SetupStrip>
       <main className="flex-1 flex flex-col gap-4 px-4 md:px-6 pt-5 md:pt-7 min-w-0">
         <h1 className="font-serif text-[30px] md:text-[34px] font-semibold leading-none text-ink">{title}</h1>
@@ -239,8 +245,8 @@ export default function SetupFrame() {
         {access.failed && <FormError message="Your login’s access didn’t load." onRetry={() => window.location.reload()} />}
         <div className="flex-1 flex flex-col gap-3.5 w-full max-w-[980px] min-w-0">{body}</div>
         <footer className="sticky bottom-0 z-[12] -mx-4 md:-mx-6 mt-2.5 px-4 md:px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] bg-page border-t border-line flex items-center gap-3.5">
-          {pageIndex(page) > 0 && (
-            <button type="button" onClick={() => go(prevPage(page)!)} aria-label="Back"
+          {pageIndex(page, pages) > 0 && (
+            <button type="button" onClick={() => go(prevPage(page, pages)!)} aria-label="Back"
               className="w-11 h-11 shrink-0 grid place-items-center rounded-[10px] border border-line-strong text-ink hover:bg-[var(--op-field)]"><ArrowLeft /></button>
           )}
           {err ? <p role="alert" className="flex-1 text-[13px] text-bad">{err}</p> : <span className="flex-1 text-[12.5px] text-ink-muted">Your progress is saved as you go.</span>}

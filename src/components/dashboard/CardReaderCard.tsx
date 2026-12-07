@@ -3,7 +3,8 @@
 // card reader with the code it shows on screen; the register then offers
 // "Card reader". With test keys a simulated reader can be added instead, so
 // the whole flow can be tried before a reader arrives. Owner only — the route
-// refuses staff.
+// refuses staff. READER-1: setup's "Your card reader" page shows this same card
+// (never a copy) and passes onChange to hear when a reader is added or removed.
 import { useCallback, useEffect, useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -12,7 +13,7 @@ import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 type Reader = { id: string; label: string; online: boolean; simulated: boolean; device: string };
 type List = { readers: Reader[]; testMode: boolean; simulatedCode: string | null };
 
-export function CardReaderCard() {
+export function CardReaderCard({ onChange }: { onChange?: () => void } = {}) {
   const [list, setList] = useState<List | null>(null);
   const [loadError, setLoadError] = useState('');
   const [code, setCode] = useState('');
@@ -35,7 +36,7 @@ export function CardReaderCard() {
     setBusy('');
     if (!r.ok) { setError(r.error); return; }
     setCode(''); setNote(`${r.data.reader.label} is connected. Pick “Card reader” at the register.`);
-    load();
+    await load(); onChange?.();
   }
 
   async function remove(r: Reader) {
@@ -45,7 +46,7 @@ export function CardReaderCard() {
     setBusy('');
     if (!res.ok) { setError(res.error); return; }
     setNote(`${r.label} removed.`);
-    load();
+    await load(); onChange?.();
   }
 
   if (loadError) return <p className="text-[13px] text-bad" role="alert">{loadError} <button type="button" onClick={load} className="underline font-medium">Try again</button></p>;

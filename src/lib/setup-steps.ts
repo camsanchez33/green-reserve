@@ -25,6 +25,13 @@
 // the owner can answer steps 4-6 now, but no PIN exists and no device is paired, so an answered row reads
 // 'Answered' with COUNTER_ROW_ANSWERED under it, and stays not ready and not blocking. The *DoneAt stamps of steps
 // 4-6 mean "answered" only; whoever turns countersBuilt on must re-derive or clear them first (docs/DECISIONS.md).
+//
+// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): when the snapshot carries
+// `reader` (READER_REQUIRED on and not a test course; lib/reader-orders readerGate), Go live has one more Blocking
+// row, "Card reader set up", Ready only once a registered reader has been seen online. Its Fix opens the frame's
+// "Your card reader" page, the last page of Set up your devices, so that step is then never 'later': it is To do
+// while there is something for the owner to do (order a reader, or plug in the one that shipped) and Waiting while
+// the reader is on its way. Without `reader` nothing here changes.
 
 export type StepKey = 'agreements' | 'course' | 'paid' | 'counters' | 'pins' | 'devices' | 'live';
 export type PageKey = 'basics' | 'rates' | 'cancel' | 'look' | 'extras' | 'counters' | 'tabs' | 'pins' | 'devices';
@@ -33,7 +40,12 @@ export type GoLiveLine = 'Ready' | 'Blocking' | 'Can wait' | 'Answered';
 /** Under a counter row of the Go live checklist while counter mode is not built: answered, and not answered. */
 export const COUNTER_ROW_ANSWERED = 'Used when counter mode arrives';
 export const COUNTER_ROW_OPTIONAL = 'Optional until counter mode';
-export type GoLiveRowKey = 'agreements' | 'stripe' | 'basics' | 'rates' | 'cancel' | 'counters' | 'devices' | 'logo' | 'ownerApp';
+/** READER-1: Go live's reader row, and the line under it while the course waits (kept here: this file imports nothing). */
+export const READER_ROW_LABEL = 'Card reader set up';
+export const READER_ROW_WAIT = 'Your reader ships in 3 to 7 days; you can go live once it’s plugged in';
+export const READER_ROW_ORDER = 'Order your card reader in Set up your devices';
+export const READER_ROW_OFFLINE = 'Turn your reader on and connect it to the internet';
+export type GoLiveRowKey = 'agreements' | 'stripe' | 'basics' | 'rates' | 'cancel' | 'reader' | 'counters' | 'devices' | 'logo' | 'ownerApp';
 
 /** The CourseSetup fields this list reads (a Prisma CourseSetup row fits it). */
 export type SetupFields = { [K in PageKey as `${K}DoneAt`]: Date | string | null } & {
@@ -64,6 +76,9 @@ export type SetupSnapshot = {
   /** The course has its name and full address (street, city, state, ZIP) saved. Omitted: read from Course basics'
    *  doneAt. */
   nameAddressSet?: boolean;
+  /** READER-1: present only when this course must have a card reader to go live. ready = a registered reader has
+   *  been seen online; order = none, 'waiting' (paid for or ordered, not shipped yet) or 'shipped'. */
+  reader?: { ready: boolean; order: 'none' | 'waiting' | 'shipped' };
 };
 
 export type SetupPage = { key: PageKey; label: string };
@@ -102,7 +117,7 @@ export type StepStatus = {
 
 /** One row of Go live's "Before golfers can book". `step` is where its Fix goes. */
 export type GoLiveCheck = { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; line: GoLiveLine;
-  /** What an 'Answered' or optional counter row means, shown beside its word. */
+  /** What an 'Answered' or optional counter row means, or why the reader row is waiting, shown under its label. */
   note?: string };
 
 export type SetupProgress = {
@@ -130,7 +145,8 @@ function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
   const pd = (p: PageKey) => setupV2PageDone(s.setup, p);
   // Before counter mode a counter row is only ever answered: nothing it names (a PIN, a paired device) exists yet.
   const counter = (answered: boolean) => (s.countersBuilt ? { ready: answered, blocks: true } : { ready: false, blocks: false, answered });
-  const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean; answered?: boolean }[] = [
+  const readerWhy = !s.reader || s.reader.ready ? undefined : s.reader.order === 'waiting' ? READER_ROW_WAIT : s.reader.order === 'shipped' ? READER_ROW_OFFLINE : READER_ROW_ORDER;
+  const rows: { key: GoLiveRowKey; label: string; step: StepKey; ready: boolean; blocks: boolean; answered?: boolean; why?: string }[] = [
     { key: 'agreements', label: 'Agreements signed', step: 'agreements', ready: s.agreementsSigned, blocks: true },
     { key: 'stripe', label: 'Stripe connected', step: 'paid', ready: s.stripeActive, blocks: true },
     // GO-LIVE-ADDRESS (Cam 2026-12-07, a test course was "Ready to go live" with no full address): the name and full
@@ -138,6 +154,7 @@ function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
     { key: 'basics', label: 'Name and full address set', step: 'course', ready: s.nameAddressSet ?? pd('basics'), blocks: true },
     { key: 'rates', label: 'Rates and tee times set', step: 'course', ready: pd('rates'), blocks: true },
     { key: 'cancel', label: 'Cancellation policy set', step: 'course', ready: pd('cancel'), blocks: true },
+    ...(s.reader ? [{ key: 'reader' as const, label: READER_ROW_LABEL, step: 'devices' as const, ready: s.reader.ready, blocks: true, why: readerWhy }] : []),
     { key: 'counters', label: 'Counters and PINs set', step: 'counters', ...counter(pd('counters') && pd('pins')) },
     { key: 'devices', label: 'Every counter’s device is ready', step: 'devices', ...counter(pd('devices')) },
     { key: 'logo', label: 'Logo added', step: 'course', ready: s.logoAdded ?? pd('look'), blocks: false },
@@ -145,7 +162,7 @@ function goLiveRows(s: SetupSnapshot): GoLiveCheck[] {
   ];
   return rows.map(r => {
     const line: GoLiveLine = r.ready ? 'Ready' : r.blocks ? 'Blocking' : r.answered ? 'Answered' : 'Can wait';
-    const note = r.answered === undefined ? undefined : r.answered ? COUNTER_ROW_ANSWERED : COUNTER_ROW_OPTIONAL;
+    const note = r.why ?? (r.answered === undefined ? undefined : r.answered ? COUNTER_ROW_ANSWERED : COUNTER_ROW_OPTIONAL);
     return { key: r.key, label: r.label, step: r.step, ready: r.ready, line, ...(note ? { note } : {}) };
   });
 }
@@ -157,9 +174,12 @@ export function setupV2Progress(s: SetupSnapshot): SetupProgress {
 
   const steps: StepStatus[] = SETUP_V2_STEPS.map(d => {
     const pages = d.pages.map(p => ({ key: p.key, label: p.label, done: setupV2PageDone(s.setup, p.key) }));
-    const done = d.key in factDone ? !!factDone[d.key] : pages.every(p => p.done);
+    // READER-1: with a reader required, Set up your devices is done only with the reader online too.
+    const readerOwed = d.key === 'devices' && !!s.reader && !s.reader.ready;
+    const done = (d.key in factDone ? !!factDone[d.key] : pages.every(p => p.done)) && !readerOwed;
     let state: StepState;
     if (done) state = 'done';
+    else if (readerOwed) state = s.reader!.order === 'waiting' ? 'waiting' : 'todo';
     else if (d.needsCounters && !s.countersBuilt) state = 'later';
     else if (d.key === 'paid' && s.stripeStarted) state = 'waiting';
     else if (d.key === 'live' && blocked) state = 'waiting';

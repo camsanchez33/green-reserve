@@ -516,6 +516,9 @@ export type DailyDigest = {
   money: { daysIn: number; volume: number; volumeLastMonth: number; fees: number; feesLastMonth: number; net: number | null; netLastMonth: number | null };
   /** How many courses sit at each pipeline stage. */
   pipeline: { stage: string; count: number }[];
+  /** READER-1: card readers a course has paid GreenReserve for that are not ordered yet, oldest first
+   *  (lib/reader-orders readersPaidNotOrdered). Left out (no section) while READER_SALES_ON is off and none is owed. */
+  readers?: { course: string; model: string; days: number; href: string }[];
 };
 /** The admin pages each section of the daily digest links to. */
 export const DAILY_DIGEST_PAGES = {
@@ -529,6 +532,8 @@ export const DAILY_DIGEST_PAGES = {
   money: '/admin/revenue',
   pipeline: '/admin/inquiries',
 } as const;
+/** READER-1: where "Card readers to order" links (its section is there only while one can be owed). */
+export const DAILY_DIGEST_READERS_PAGE = '/admin/inquiries';
 export const DAILY_DIGEST_SUBJECT = 'Daily admin digest';
 // Line breaks, tabs, control characters and invisible or direction-changing ones.
 const NOT_ONE_LINE = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]+/g;
@@ -577,6 +582,9 @@ export function adminDailyDigestEmail(d: DailyDigest): BuiltEmail {
       section(`Also needs you (${d.needs.length})`, d.needs.map(x => ({
         label: L(x.who), url: adminUrl(x.href), text: `${L(x.why)} · ${x.days < 1 ? 'since today' : `for ${plural(x.days, 'day')}`}`,
       })), { label: 'Overview', href: DAILY_DIGEST_PAGES.needs }),
+      ...(d.readers ? [section(`Card readers to order (${d.readers.length})`, d.readers.map(r => ({
+        label: r.course, url: adminUrl(r.href), text: `${r.model} · paid ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · not ordered yet`,
+      })), { label: 'Pipeline, readers to order', href: DAILY_DIGEST_READERS_PAGE })] : []),
       section(`Fees missed yesterday (${plural(f.rounds, 'round')}, ${usd(f.cents)})`, f.byCourse.map(c => ({
         label: L(c.course), url: adminUrl(c.href), text: `${plural(c.rounds, 'round')} paid at the counter · ${usd(c.cents)} in booking fees not collected`,
       })), { label: 'Revenue', href: DAILY_DIGEST_PAGES.fees }),

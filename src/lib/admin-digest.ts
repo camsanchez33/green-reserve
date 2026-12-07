@@ -19,6 +19,8 @@
 //   Fees missed yesterday  lib/access-fee counterFeesUncollected over yesterday's Eastern day
 //   This month so far      lib/admin-today todayMoney
 //   Pipeline               lib/admin-today todayOnboarding's count per stage
+//   Card readers to order  lib/reader-orders readersPaidNotOrdered (READER-1, Cam 2026-12-07): paid for, not ordered
+//                          yet. The section is there only while READER_SALES_ON is on, or while one is still owed.
 //
 // No golfer is named: Calls and contacts are business people by name and role only, and a problem whose detail names
 // a golfer (lib/admin-checks GOLFER_NAMED_PROBLEM_PREFIXES) goes without its detail, in the email and in the facts the
@@ -49,6 +51,8 @@ import { REMINDER_DAYS } from './reminder-cadence';
 import { OUTREACH_START } from './data-reset';
 import { digestInputs, factsFrom, digestSummary, digestDetail, type Summarizer, type DigestInputs } from './admin-checks';
 import { sendAdminDailyDigest, DAILY_DIGEST_KIND } from './email';
+import { readerSwitch } from './reader-switch';
+import { readersPaidNotOrdered } from './reader-orders';
 import type { DailyDigest } from './email-staff';
 
 /** A setup is stuck once its owner has finished no step for this many days: the day of the last of the first
@@ -104,7 +108,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
   const dayEnd = startOfPlatformDay(new Date(dayStart.getTime() + 36 * 3600_000));
   const yesterday = { gte: startOfPlatformDaysAgo(now, 1), lt: dayStart };
 
-  const [testCourses, callList, checkIns, pipeline, setups, fees, older] = await Promise.all([
+  const [testCourses, callList, checkIns, pipeline, setups, fees, older, readersOwed] = await Promise.all([
     prisma.course.findMany({ where: { isTest: true }, select: { id: true } }),
     listCalls({ canSeeContactDetails: false }, now),
     // Check-in calls are with LIVE courses only (active), never a test or archived one.
@@ -126,6 +130,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
     counterFeesUncollected(yesterday),
     // DIGEST-FOLD: what the morning digest read (open problems, Needs you, the month's money, the pipeline).
     digestInputs(now),
+    readersPaidNotOrdered(now),
   ]);
   const testIds = new Set(testCourses.map(c => c.id));
 
@@ -202,6 +207,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
     fees: { day: dayKey(yesterday.gte), rounds: fees.rounds, cents: fees.cents, byCourse },
     money: summaryFacts.money,
     pipeline: older.onboarding.stages.map(s => ({ stage: s.label, count: s.count })),
+    ...(readerSwitch.salesOn() || readersOwed.length ? { readers: readersOwed } : {}),
   };
 }
 

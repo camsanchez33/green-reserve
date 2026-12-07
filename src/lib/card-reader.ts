@@ -23,6 +23,7 @@ import { createHash } from 'crypto';
 import { prisma } from './prisma';
 import { stripe } from './stripe';
 import { saleIntent, saleCardCents, markCardPaid, whyNotOpen, packSaleOff } from './shop-sales';
+import { noteReaderRegistered } from './reader-orders';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
@@ -39,7 +40,7 @@ const view = (r: Stripe.Terminal.Reader): ReaderView => ({
 const locationOf = (r: Stripe.Terminal.Reader) => (typeof r.location === 'string' ? r.location : r.location?.id ?? '');
 
 export async function courseStripe(courseId: string) {
-  const c = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true, stripeAccountId: true, stripeAccountActive: true, terminalLocationId: true } });
+  const c = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, address: true, city: true, state: true, zipCode: true, stripeAccountId: true, stripeAccountActive: true, terminalLocationId: true, readerOnlineAt: true } });
   if (!c) return fail(404, 'Course not found.');
   if (!c.stripeAccountId || !c.stripeAccountActive) return fail(409, 'Connect Stripe on Money → Payouts before adding a card reader.');
   return { ok: true as const, value: { ...c, account: c.stripeAccountId } };
@@ -60,9 +61,41 @@ export async function listReaders(courseId: string): Promise<Result<ReaderView[]
   if (!c.value.terminalLocationId) return { ok: true, value: [] };
   try {
     const list = await stripe.terminal.readers.list({ location: c.value.terminalLocationId, limit: 20 }, { stripeAccount: c.value.account });
+    await stampReaderOnline(courseId, c.value.readerOnlineAt, list.data);
     return { ok: true, value: list.data.map(view) };
   } catch (err) {
     return fail(502, stripeMessage(err, 'Couldn’t reach Stripe for your card readers — try again.'));
+  }
+}
+
+/**
+ * READER-1: Course.readerOnlineAt follows what Stripe just said. Set the first time a registered reader is online
+ * (kept after: a reader switched off overnight was still set up), cleared when the course has no reader left.
+ * Writes only when it changes, and never fails the read it rides on.
+ */
+async function stampReaderOnline(courseId: string, was: Date | null, readers: Stripe.Terminal.Reader[]) {
+  try {
+    if (!readers.length) { if (was) await prisma.course.updateMany({ where: { id: courseId, readerOnlineAt: { not: null } }, data: { readerOnlineAt: null } }); return; }
+    if (!was && readers.some(r => r.status === 'online')) await prisma.course.updateMany({ where: { id: courseId, readerOnlineAt: null }, data: { readerOnlineAt: new Date() } });
+  } catch (err) {
+    console.error(JSON.stringify({ ev: 'card_reader.online_stamp.fail', courseId, error: err instanceof Error ? err.message : String(err) }));
+  }
+}
+
+/**
+ * READER-1: the course's Terminal location id, made now if it has none, so a reader GreenReserve orders can be
+ * sent already registered to it. "" when it can't be made yet (Stripe not connected, no city/state/ZIP, Stripe down).
+ */
+export async function ensureTerminalLocation(courseId: string): Promise<string> {
+  const c = await courseStripe(courseId);
+  if (!c.ok) return '';
+  if (c.value.terminalLocationId) return c.value.terminalLocationId;
+  if (!c.value.city.trim() || !c.value.state.trim() || !c.value.zipCode.trim()) return '';
+  try {
+    return await ensureLocation(courseId, c.value);
+  } catch (err) {
+    console.error(JSON.stringify({ ev: 'card_reader.location.fail', courseId, error: err instanceof Error ? err.message : String(err) }));
+    return '';
   }
 }
 
@@ -93,6 +126,9 @@ export async function registerReader(courseId: string, input: { code?: unknown; 
   try {
     const location = await ensureLocation(courseId, c.value);
     const r = await stripe.terminal.readers.create({ registration_code: code, label, location }, { stripeAccount: c.value.account });
+    // READER-1: a reader bought in setup is now registered; and what Stripe says of it counts for Go live.
+    await stampReaderOnline(courseId, c.value.readerOnlineAt, [r]);
+    await noteReaderRegistered(courseId, r.id);
     return { ok: true, value: view(r) };
   } catch (err) {
     console.error(JSON.stringify({ ev: 'card_reader.register.fail', courseId, error: err instanceof Error ? err.message : String(err) }));
