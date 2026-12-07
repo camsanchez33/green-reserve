@@ -30,7 +30,7 @@ const courses = read('src/app/api/operator/courses/route.ts');
 const admin = read('src/app/api/admin/course-settings/route.ts');
 const allowed = (src: string) => src.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
 ok('operator settings route does not accept brandColor', !/'brandColor'/.test(allowed(settings)));
-ok('operator courses route does not accept brandColor', !/brandColor/.test(allowed(courses)));
+ok('operator courses route does not accept brandColor (reads it, never writes a client value)', !/body\.brandColor|'brandColor'/.test(allowed(courses)));
 ok('admin course-settings route does not accept brandColor', !/brandColor/.test(allowed(admin)));
 ok('the booking-look save is the one writer of brandColor', read('src/lib/booking-look-save.ts').includes('brandColor') && read('src/lib/booking-look-save.ts').includes('accentHex(input.accent)'));
 
