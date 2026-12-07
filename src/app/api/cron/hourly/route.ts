@@ -51,9 +51,10 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  * 7. TEE TIME ALERTS — ALERTS-2: ends alerts past their last tee time and sends
  *    openings the generator or staff made (lib/tee-time-alerts.ts).
  * 8. ADMIN CHECKS   — AW-5: urgent problems emailed to the admin inbox once each
- *    (lib/admin-checks.ts), and the morning digest on the first run after 7am ET.
+ *    (lib/admin-checks.ts). The morning digest is no longer sent from here (DIGEST-FOLD: api/cron/admin-digest).
  */
-// AW-5: step 8 may make one model call (bounded at 60s) and two Stripe reads, once a day.
+// AW-5: step 8 makes no model call and no Stripe read any more: the digest that did moved to api/cron/admin-digest
+// (DIGEST-FOLD). It is database reads and, when a new problem appears, one email.
 export const maxDuration = 300;
 
 export const GET = cronRoute('hourly', async (req: NextRequest) => {
@@ -243,7 +244,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   let duesReadersSettled = 0;
   try { duesReadersSettled = await settleStaleDuesReaders(); } catch (err) { console.error('Dues reader settle failed:', err); }
 
-  // ─── 8: AW-5 — the admin's urgent alerts and the morning digest (last: it only reads, and never blocks the steps above) ──
+  // ─── 8: AW-5 — the admin's urgent alerts (last: it only reads, and never blocks the steps above) ──
   const adminChecks = await runAdminChecks(now);
 
   // ALERTS-2: end expired tee time alerts and tell the rest about times opened since. Last, so

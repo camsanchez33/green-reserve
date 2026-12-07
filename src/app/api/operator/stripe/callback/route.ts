@@ -3,6 +3,7 @@ import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession } from '@/lib/session';
 import { stripeFrom, stripeReturnUrl, isStripeFullyActive } from '@/lib/stripe-return';
+import { stampStripeStep } from '@/lib/setup-stripe-step';
 
 // SD-11 (from the SD review): this was unauthenticated and un-try/caught — any
 // visitor could make it call stripe.accounts.retrieve with a junk id (a 500
@@ -35,6 +36,8 @@ export async function GET(req: NextRequest) {
     // is not sufficient; without card_payments the account cannot accept card charges.
     const isActive = isStripeFullyActive(account);
     await prisma.course.update({ where: { id: course.id }, data: { stripeAccountActive: isActive } });
+    // The owner came back from Stripe's form: the Get paid step moved (lib/setup-stripe-step; never throws).
+    await stampStripeStep({ id: course.id });
     return NextResponse.redirect(back(isActive ? 'success' : 'pending'));
   } catch (err) {
     console.error('Stripe callback error:', err);

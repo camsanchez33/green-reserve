@@ -55,8 +55,9 @@ const cases: Case[] = [
   { name: 'course approved (to Cam)', e: S.courseApprovedEmail({ courseName: 'Maple Run', contactName: 'Sam' }), line: 'Maple Run approved their page.', button: 'Review in Admin' },
   { name: 'agreement notice summary (to Cam)', e: S.agreementBumpSummaryEmail({ title: 'Operator Agreement', version: '2026-12', reacceptBy: when, notified: 3, failures: ['x@example.test'] }), line: 'Operator Agreement v2026-12: the day-0 notice went out.', must: ['3 operators', 'Failed to send to: x@example.test'] },
   { name: 'urgent (to Cam, each finding links)', e: S.adminUrgentEmail({ findings: [{ title: 'Webhook failing', detail: 'Stripe 500s', href: '/admin/system' }] }), line: 'Something needs you.', button: 'Open Today', must: ['href="https://greenreserve.app/admin/system"', '[GreenReserve] Webhook failing'] },
-  { name: 'morning digest (to Cam)', e: S.adminDigestEmail({ summary: 'Quiet night.', facts: { date: 'Nov 20', urgentOpen: [], needsYou: { total: 0, money: 0, stalled: 0 }, money: { daysIn: 20, volume: 1000, volumeLastMonth: 900, fees: 30, feesLastMonth: 20, net: null, netLastMonth: null }, onboarding: [{ stage: 'Building', count: 2, stuck: 1 }] } }),
-    line: 'Good morning.', must: ['Nothing urgent.', 'Stripe didn’t answer', '2 (1 stuck)'] },
+  { name: 'daily admin digest (to Cam)', e: S.adminDailyDigestEmail({ date: '2026-11-20', summary: 'Quiet night.', problems: [], calls: [], replies: [], stuck: [], stuckDays: 7, ready: [], needs: [],
+    fees: { day: '2026-11-19', rounds: 0, cents: 0, byCourse: [] }, money: { daysIn: 20, volume: 1000, volumeLastMonth: 900, fees: 30, feesLastMonth: 20, net: null, netLastMonth: null }, pipeline: [{ stage: 'Building', count: 2 }] }),
+    line: 'Admin digest for Fri, Nov 20.', button: 'Open Overview', must: ['Quiet night.', 'None.', 'Stripe didn’t answer', 'Building'] },
   { name: 'sign-in email changed (to both addresses)', e: S.signInEmailChangedEmail({ courseName: 'Maple <Run>', when: 'December 5, 2026' }), line: 'The sign-in email for Maple <Run> was changed.',
     must: ['was changed by GreenReserve on December 5, 2026. If this wasn’t expected, reply to this email.', 'Maple &lt;Run&gt;'] },
   { name: 'admin code', e: S.adminTwoFactorEmail({ code: '555111' }), line: 'Your admin code', must: ['>555111<', '10 minutes', 'Not you? Email admin@greenreserve.app'], noreply: true },
@@ -115,7 +116,7 @@ for (const n of ['sendTwoFactorCodeEmail', 'sendAdminTwoFactorCode', 'sendOperat
 for (const n of ['sendOperatorBookingNotification', 'sendStaffLoginLinkEmail', 'sendLowStockEmail', 'sendMessageNotificationEmail', 'sendAnnouncementEmail', 'sendMonthlyReviewEmail', 'sendCourseClosedNotice', 'sendStaffWelcomeEmail', 'sendInquiryConfirmation', 'sendInquiryAlreadyBuilt', 'sendDetailsSheetConfirmationEmail', 'sendDetailsRequestEmail',
   'sendCallInviteEmail', 'sendCallReminderEmail', 'sendCallScheduledEmail', 'sendInquiryDeclinedEmail', 'sendInquiryReply', 'sendOnboardingChaseEmail', 'sendSignedAgreementsEmail', 'sendAgreementBumpNoticeEmail', 'sendSignInEmailChanged'])
   check(`${n}: from admin@, so a reply reaches Cam`, fn(n).includes('from: FROM_ADMIN') && fn(n).includes('...mail('));
-for (const n of ['sendInquiryNotification', 'sendLockedOutOperatorAlert', 'sendDetailsSubmittedNotification', 'sendCourseApprovedNotification', 'sendAgreementBumpAdminSummaryEmail', 'sendAdminUrgentAlert', 'sendAdminDigest'])
+for (const n of ['sendInquiryNotification', 'sendLockedOutOperatorAlert', 'sendDetailsSubmittedNotification', 'sendCourseApprovedNotification', 'sendAgreementBumpAdminSummaryEmail', 'sendAdminUrgentAlert', 'sendAdminDailyDigest'])
   check(`${n}: to Cam at admin@`, fn(n).includes('to: ADMIN_EMAIL') && fn(n).includes('...mail('));
 check('the Invite popup previews the exact invite email', src.includes('return staffWelcomeEmail(data, setupLink).html;'));
 check('team-welcome keeps one source for the invite words', welcomeParts({ personName: 'Jo', ownerName: '', courseName: 'C', roleName: 'R', roleCan: '' }).subject === 'The course owner added you to C on GreenReserve');

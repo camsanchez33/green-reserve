@@ -1,32 +1,33 @@
 // AW-5 (Cam 2026-10-21: "hourly; a morning digest email plus an immediate
-// alert for anything urgent"). Run from the hourly cron.
+// alert for anything urgent"). The urgent checks run from the hourly cron. The
+// morning digest's sections (problems, Needs you, the month's money, the
+// pipeline counts) and its summary now go out in the daily admin digest
+// (DIGEST-FOLD, Cam 2026-12-07: lib/admin-digest reads digestInputs below);
+// nothing here sends a digest any more.
 //
 // Urgent alerts are RULES, not the model: each problem below has a stable key,
 // is emailed to the admin inbox once when it first appears, and is marked
 // resolved when a later run no longer sees it (AdminAlert). The model only
-// writes the two-sentence summary at the top of the morning digest, and that
+// writes the two-sentence summary at the top of the daily digest, and that
 // summary is dropped if it carries a number the facts don't (monthly-review's
 // validateNumbers) — the digest itself is built from the same numbers as Today.
 import Anthropic from '@anthropic-ai/sdk';
 import { prisma } from './prisma';
 import { REAL_COURSE, ON_REAL_COURSE } from './real-courses';
-import { dayKey, platformHour } from './admin-day';
+import { dayKey } from './admin-day';
 import { FAILED_CHARGE_WHERE, openDisputes, openMoneyEventProblems } from './money-problems';
 import { cronHealth, lastStripeWebhook } from './cron-log';
 import { todayMoney, todayOnboarding } from './admin-today';
 import { buildActionQueue } from './admin-action-queue';
 import { draftProblems } from './monthly-review';
-import { sendAdminUrgentAlert, sendAdminDigest } from './email';
+import { sendAdminUrgentAlert } from './email';
 import { securityFindings, purgeOldSecurityEvents } from './security-events';
 import { purgeOldLoginCodes } from './member-login-code';
 import vercelConfig from '../../vercel.json';
 
 const CRONS = ((vercelConfig as { crons?: { path: string; schedule: string }[] }).crons ?? []);
-/** The digest goes out on the first hourly run at or after this hour, US Eastern. */
-export const DIGEST_HOUR_ET = 7;
 const WEBHOOK_QUIET_DAYS = 7;
 const SUMMARY_MODEL = 'claude-opus-5-5';
-const DIGEST_CLAIM_STALE_MS = 20 * 60_000;
 
 /** BRAIN-2a: `courseId` when the problem is about one course — the Problems page and the course timeline file it there. */
 export type Finding = { key: string; title: string; detail: string; href: string; courseId?: string | null };
@@ -140,16 +141,43 @@ export type DigestFacts = {
   onboarding: { stage: string; count: number; stuck: number }[];
 };
 
-export async function digestFacts(now = new Date()): Promise<DigestFacts> {
+/**
+ * The hourly check's problems whose DETAIL names a golfer (a chargeback, a failed refund, a declined cancellation hold:
+ * urgentFindings above). The Problems page shows that to an admin with the Money area; the daily digest is an email
+ * and its facts go to the model, so neither carries it (DIGEST-FOLD privacy rule): the title, which names only the
+ * course, stays, and the detail is blank. A new problem kind that names a golfer goes in this list.
+ */
+export const GOLFER_NAMED_PROBLEM_PREFIXES = ['dispute:', 'refundfail:', 'holddeclined:'] as const;
+export const namesGolfer = (key: string) => GOLFER_NAMED_PROBLEM_PREFIXES.some(p => key.startsWith(p));
+/** A problem's detail as the digest may carry it: '' when it names a golfer. */
+export const digestDetail = (a: { key: string; detail: string }) => (namesGolfer(a.key) ? '' : a.detail);
+/** The month's-net Stripe read gets this long in the digest; past it the net reads "Stripe didn't answer". */
+export const DIGEST_STRIPE_TIMEOUT_MS = 15_000;
+/** The summary's one model call gets this long, with no retry; past it the digest goes with no summary. */
+export const SUMMARY_TIMEOUT_MS = 30_000;
+
+/** What the digest's older sections are read from: the open problems, Needs you, the month's money and the pipeline. */
+export async function digestInputs(now = new Date()) {
   const [open, needs, money, onboarding] = await Promise.all([
     prisma.adminAlert.findMany({ where: { kind: 'urgent', resolvedAt: null }, orderBy: { firstSeenAt: 'asc' } }),
     buildActionQueue(now),
-    todayMoney(now, true),
+    todayMoney(now, true, { stripeTimeoutMs: DIGEST_STRIPE_TIMEOUT_MS }),
     todayOnboarding(now),
   ]);
+  return { open, needs, money, onboarding };
+}
+export type DigestInputs = Awaited<ReturnType<typeof digestInputs>>;
+
+export async function digestFacts(now = new Date()): Promise<DigestFacts> {
+  return factsFrom(now, await digestInputs(now));
+}
+
+/** Pure: the facts the summary is written from (and checked against). */
+export function factsFrom(now: Date, { open, needs, money, onboarding }: DigestInputs): DigestFacts {
   return {
     date: dayKey(now),
-    urgentOpen: open.map(a => ({ title: a.title, detail: a.detail, since: dayKey(a.firstSeenAt) })),
+    // No golfer's name reaches the model or the email: digestDetail blanks the details that carry one.
+    urgentOpen: open.map(a => ({ title: a.title, detail: digestDetail(a), since: dayKey(a.firstSeenAt) })),
     needsYou: { total: needs.rows.length, money: needs.redCount, stalled: needs.amberCount },
     money: {
       daysIn: money.daysIn,
@@ -168,8 +196,9 @@ const SUMMARY_SYSTEM = `You write the first two sentences of GreenReserve's morn
 You get one JSON object of facts the software computed. Say what matters most this morning: anything urgent first, then how the month compares with last month. Use only numbers that appear in the facts, written the same way; never compute a new one (no percentages, no differences). Plain words, no preamble, no sign-off, no lists. Two sentences.`;
 
 async function claudeSummary(facts: DigestFacts): Promise<string> {
-  // Bounded: this runs inside the hourly cron that charges holds.
-  const client = new Anthropic({ timeout: 60_000, maxRetries: 1 });
+  // Bounded: one call, SUMMARY_TIMEOUT_MS, no retry, so the daily digest's run (api/cron/admin-digest, the only caller
+  // since DIGEST-FOLD) always fits its time limit. A timeout is a digest with no summary, never a failed digest.
+  const client = new Anthropic({ timeout: SUMMARY_TIMEOUT_MS, maxRetries: 0 });
   const msg = await client.messages.create({
     model: SUMMARY_MODEL, max_tokens: 4000, system: SUMMARY_SYSTEM,
     output_config: { effort: 'low' },
@@ -193,49 +222,13 @@ export async function digestSummary(facts: DigestFacts, write: Summarizer | null
   }
 }
 
-/** Both, for the hourly cron. Neither can stop the other or the cron's money steps. */
+/** For the hourly cron: the urgent checks and the purges. Neither can stop the other or the cron's money steps. */
 export async function runAdminChecks(now = new Date()) {
   let urgent: Awaited<ReturnType<typeof runUrgentChecks>> | { error: string };
   try { urgent = await runUrgentChecks(now); } catch (err) { console.error('Admin urgent checks failed:', err); urgent = { error: 'failed' }; }
-  const digest = await runMorningDigest(now).catch(err => { console.error('Admin digest failed:', err); return 'failed' as const; });
   // SEC-3: security events are kept 90 days.
   const securityPurged = await purgeOldSecurityEvents(now).catch(err => { console.error('Security event purge failed:', err); return -1; });
   // GOLFER-LOGIN-1: per-course log-in codes are spent within 10 minutes; a day later they go (they hold emails).
   await purgeOldLoginCodes(now).catch(err => { console.error('Log-in code purge failed:', err); return -1; });
-  return { urgent, digest, securityPurged };
-}
-
-/** Once a day, on the first run at or after DIGEST_HOUR_ET. The row is claimed before sending so two runs can't both send. */
-export async function runMorningDigest(now = new Date(), write?: Summarizer | null, send: typeof sendAdminDigest = sendAdminDigest): Promise<'sent' | 'not_yet' | 'already' | 'failed'> {
-  if (platformHour(now) < DIGEST_HOUR_ET) return 'not_yet';
-  const key = `digest:${dayKey(now)}`;
-  // A claim left by a run that was killed mid-send (no alertedAt, 20+ minutes
-  // old) is taken over, so a hung run can't cost the day's digest.
-  const takenOver = await prisma.adminAlert.updateMany({ where: { key, kind: 'digest', alertedAt: null, lastSeenAt: { lt: new Date(now.getTime() - DIGEST_CLAIM_STALE_MS) } }, data: { lastSeenAt: now } });
-  if (takenOver.count !== 1) {
-    try {
-      await prisma.adminAlert.create({ data: { key, kind: 'digest', title: `Morning digest ${dayKey(now)}`, firstSeenAt: now, lastSeenAt: now } });
-    } catch {
-      return 'already';
-    }
-  }
-  let sent = false;
-  try {
-    const facts = await digestFacts(now);
-    const summary = await digestSummary(facts, write);
-    await send({ facts, summary });
-    sent = true;
-    await prisma.adminAlert.update({ where: { key }, data: { alertedAt: now } });
-    return 'sent';
-  } catch (err) {
-    if (sent) {
-      // It went out; only the bookkeeping failed. Never release, or it would send twice.
-      console.error(JSON.stringify({ ev: 'admin.digest.mark_fail', error: err instanceof Error ? err.message : String(err) }));
-      return 'sent';
-    }
-    // Release the claim so the next hourly run tries again.
-    await prisma.adminAlert.delete({ where: { key } }).catch(() => {});
-    console.error(JSON.stringify({ ev: 'admin.digest.fail', error: err instanceof Error ? err.message : String(err) }));
-    return 'failed';
-  }
+  return { urgent, securityPurged };
 }

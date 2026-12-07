@@ -1,11 +1,12 @@
-// AW-5: the admin's urgent alerts and morning digest against a real database.
+// AW-5: the admin's urgent alerts and the digest's facts and summary against a real database.
 // An urgent problem is emailed once, stays quiet while it lasts, resolves when
 // it clears and alerts again if it comes back; a failed email is retried next
-// hour. The digest goes once a day after 7am Eastern, retries if sending
-// failed, and drops an AI summary carrying a number the facts don't.
+// hour. The digest itself is sent by api/cron/admin-digest (DIGEST-FOLD); here: its
+// facts, and an AI summary carrying a number the facts don't is dropped.
 // Needs a database; emails and the model are stubbed. Run: npx tsx scripts/admin-checks-db-test.ts
 import { PrismaClient } from '@prisma/client';
-import { runUrgentChecks, runMorningDigest, digestSummary, digestFacts, urgentFindings } from '../src/lib/admin-checks';
+import { readFileSync } from 'node:fs';
+import { runUrgentChecks, runAdminChecks, digestSummary, digestFacts, urgentFindings } from '../src/lib/admin-checks';
 import { dayKey } from '../src/lib/admin-day';
 
 const prisma = new PrismaClient();
@@ -65,24 +66,13 @@ async function main() {
   await runUrgentChecks(new Date(), send);
   check('…and the next run sends it', mine().length === 1 && !!(await prisma.adminAlert.findUnique({ where: { key } }))?.alertedAt);
 
-  // Digest — dates in 2031 so a real digest row can't collide.
-  const digests: unknown[] = [];
-  const sendDigest = async (d: unknown) => { digests.push(d); };
-  check('before 7am Eastern: not yet', await runMorningDigest(new Date('2031-03-10T10:30:00Z'), null, sendDigest) === 'not_yet');   // 6:30 EDT
-  check('after 7am Eastern: sent', await runMorningDigest(new Date('2031-03-10T12:05:00Z'), null, sendDigest) === 'sent' && digests.length === 1);
-  check('…once a day', await runMorningDigest(new Date('2031-03-10T13:05:00Z'), null, sendDigest) === 'already' && digests.length === 1);
-  check('a failed send', await runMorningDigest(new Date('2031-03-11T12:05:00Z'), null, async () => { throw new Error('down'); }) === 'failed');
-  check('…is retried the next hour', await runMorningDigest(new Date('2031-03-11T13:05:00Z'), null, sendDigest) === 'sent' && digests.length === 2);
-
-  // A claim left by a run that died mid-send is taken over after 20 minutes.
-  await prisma.adminAlert.create({ data: { key: 'digest:2031-03-12', kind: 'digest', firstSeenAt: new Date('2031-03-12T12:05:00Z'), lastSeenAt: new Date('2031-03-12T12:05:00Z') } });
-  check('a fresh claim from another run is left alone', await runMorningDigest(new Date('2031-03-12T12:10:00Z'), null, sendDigest) === 'already' && digests.length === 2);
-  check('a stale claim (run killed) is taken over and sent', await runMorningDigest(new Date('2031-03-12T13:05:00Z'), null, sendDigest) === 'sent' && digests.length === 3);
-  // Sent, but marking it failed: never released, so never sent twice.
-  const sentOnce: unknown[] = [];
-  // The sender removes the claim row, so marking it sent then fails.
-  const r = await runMorningDigest(new Date('2031-03-13T12:05:00Z'), null, async d => { sentOnce.push(d); await prisma.adminAlert.deleteMany({ where: { key: 'digest:2031-03-13' } }); });
-  check('…a digest that went out counts as sent', r === 'sent' && sentOnce.length === 1);
+  // DIGEST-FOLD (Cam 2026-12-07): the morning digest is no longer sent from the hourly check; its sections go out in
+  // the daily admin digest (scripts/admin-digest-db-test.ts). The hourly run still does the urgent checks and purges.
+  const checksSrc = readFileSync('src/lib/admin-checks.ts', 'utf8');
+  check('the hourly check sends no digest any more', !/runMorningDigest|sendAdminDigest|DIGEST_HOUR_ET/.test(checksSrc) && !/sendAdminDigest|adminDigestEmail/.test(readFileSync('src/lib/email.ts', 'utf8') + readFileSync('src/lib/email-staff.ts', 'utf8')));
+  const hourlyRun = await runAdminChecks(new Date());
+  check('…and still runs the urgent checks and the purges', 'urgent' in hourlyRun && 'securityPurged' in hourlyRun && !('digest' in hourlyRun), JSON.stringify(Object.keys(hourlyRun)));
+  check('the hourly cron still calls it', readFileSync('src/app/api/cron/hourly/route.ts', 'utf8').includes('const adminChecks = await runAdminChecks(now);'));
 
   const facts = await digestFacts(new Date('2031-03-10T12:05:00Z'));
   check('the digest lists the open problem', facts.urgentOpen.some(u => u.title.includes(TAG)));

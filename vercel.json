@@ -7,6 +7,6 @@
     { "path": "/api/cron/cancellation-cutoff", "schedule": "0 9 * * *" },
     { "path": "/api/cron/chase-onboarding", "schedule": "0 14 * * *" },
     { "path": "/api/cron/monthly-review", "schedule": "0 12 * * *" },
-    { "path": "/api/cron/admin-digest", "schedule": "30 10 * * *" }
+    { "path": "/api/cron/admin-digest", "schedule": "5,35 10-11 * * *" }
   ]
 }
