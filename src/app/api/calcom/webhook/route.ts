@@ -264,7 +264,8 @@ export async function POST(req: NextRequest) {
           website: a.website ?? '',
           source: 'Demo booking',
           // "They wrote" on the brief: the course's own words when it gave any, else how this inquiry came to be.
-          additionalNotes: a.notes ?? `Booked a demo on Cal.com${fromHome ? ' from the homepage' : ''} before filling in the inquiry form.`,
+          // The Cal.com booking IS the intake (the inquiry form only shows while Cal.com is off), so never imply a form was skipped (Cam 2026-12-07).
+          additionalNotes: a.notes ?? `Booked a call on Cal.com${fromHome ? ' from the homepage' : ''}. They left no notes.`,
         },
         select: { id: true, status: true },
       });
