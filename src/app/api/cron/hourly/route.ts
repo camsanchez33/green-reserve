@@ -48,7 +48,8 @@ import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
  *    render or store get another go (the row is the record either way).
  *
  * 6b. HOLD REFUNDS — a cutoff hold owed back after the round was paid, whose
- *    refund failed, is tried again (lib/hold-back).
+ *    refund failed, is tried again (lib/hold-back). Only holds charged since
+ *    HOLD_RETRY_FROM (HOLD-RETRY-CUTOFF, Cam 2026-12-07); ~60 s budget.
  *
  * 6. CALL REMINDERS — SC-3: "Talking tomorrow" to the course 24 h before each
  *    scheduled discovery call, once per call (RateLimit key as the belt).
@@ -237,7 +238,7 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
 
   // ─── 6b: holds owed back to golfers who have since paid, whose refund failed — the same refund, tried again ──
   // (lib/hold-back: on the course's account, same idempotency key; a hold already given back is never touched.)
-  let holdRefundsRetried = { refunded: 0, failed: 0 };
+  let holdRefundsRetried = { refunded: 0, failed: 0, deferred: 0 };
   try { holdRefundsRetried = await retryOwedHoldRefunds(now); } catch (err) { console.error('Hold refund retry failed:', err); }
 
   // ─── 7: W2-7 part B — record sales tax for paid pro-shop sales still missing it ──
