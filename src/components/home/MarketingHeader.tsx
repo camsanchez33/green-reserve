@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FEATURE_MENU, featureHref } from './features';
 import s from '@/app/home.module.css';
 
-// One slim header for every marketing page (home, the seven feature pages, Pricing, Contact, the legal pages). Golfer mark left (Cam 2026-12-01: the wordmark-only header goes everywhere, no Book a call in the header); centre nav:
-// Features (a dropdown listing the seven feature pages by name only — Cam 2026-11-30: cleaner; click in for more), Pricing and Contact.
+// One slim header for every marketing page (home, the eight feature pages, Pricing, Contact, the legal pages). Golfer mark left (Cam 2026-12-01: the wordmark-only header goes everywhere, no Book a call in the header); centre nav:
+// Features (a dropdown listing the eight feature pages by name only — Cam 2026-11-30: cleaner; click in for more), Pricing and Contact.
 // On a phone the centre nav becomes a Menu button that opens the same list as a sheet under the header.
 // Keyboard: the button opens on click or Enter/Space and puts focus on the first link; Arrow keys move between links,
 // Escape closes and returns focus to the button, and Tab out of the panel closes it. `overlay` sits transparent over a
