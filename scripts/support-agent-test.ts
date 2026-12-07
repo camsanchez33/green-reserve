@@ -5,7 +5,7 @@
 // Run: npx tsx scripts/support-agent-test.ts
 import { readFileSync } from 'node:fs';
 import { checkReadOnly, isReadToolName, unsettled, toClientEvent, READ_TOOL_VERBS, APPROVED_READ_TOOLS, DENIED_TOOLS } from '../src/lib/support-agent-guard';
-import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, OWNER_TAG, CONVERSATIONS_PER_DAY, BUDGET_WORDS, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
+import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, OWNER_TAG, CONVERSATIONS_PER_DAY, SESSION_BUDGET_CENTS, BUDGET_WORDS, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
 import { linkParts, safeHttps } from '../src/app/admin/support-agent/logic';
 
 let failed = 0;
@@ -203,7 +203,7 @@ const read = async (res: Response) => { const t = await res.text(); return t.tri
     const p = calls.find(c => c.fn === 'sessions.create')?.args[0] as Record<string, unknown> | undefined;
     ok('start: a read-only agent starts', res.status === 200 && j.sessionId === 'sesn_new', j);
     ok('…pinned to the exact version that passed', JSON.stringify(p?.agent) === JSON.stringify({ type: 'agent', id: 'agent_abc', version: 7 }), p?.agent);
-    ok('…in our environment, with the vaults, our tag and a $5 budget', p?.environment_id === 'env_abc' && JSON.stringify(p?.vault_ids) === '["vlt_1","vlt_2"]' && (p?.metadata as Record<string, string>)?.[SESSION_TAG.key] === SESSION_TAG.value && JSON.stringify(p?.budget) === JSON.stringify({ type: 'limit', max_list_cost: { amount: '500', currency: 'USD' } }), p);
+    ok('…in our environment, with the vaults, our tag and a $3 budget', p?.environment_id === 'env_abc' && JSON.stringify(p?.vault_ids) === '["vlt_1","vlt_2"]' && (p?.metadata as Record<string, string>)?.[SESSION_TAG.key] === SESSION_TAG.value && JSON.stringify(p?.budget) === JSON.stringify({ type: 'limit', max_list_cost: { amount: '300', currency: 'USD' } }), p);
     ok('…tagged with the starting owner', (p?.metadata as Record<string, string>)?.[OWNER_TAG] === 'a1');
     ok('…and the start is audited with the session ID only', audits.includes('support_agent_start:sesn_new'));
     ok('…no tools, system or model sent on the session', !!p && !('tools' in p) && !('system' in p) && !('model' in p) && !('resources' in p));
@@ -357,14 +357,16 @@ const read = async (res: Response) => { const t = await res.text(); return t.tri
     const keys: string[] = [];
     const d = { ...depsFor(fake().api), allow: async (k: string, limit: number) => { keys.push(`${k}|${limit}`); return !k.includes(':day:'); } };
     const res = await start(d, OWNER as never);
-    ok(`start: a daily ceiling of ${CONVERSATIONS_PER_DAY} on a birdie: key`, res.status === 429 && keys.some(k => /^birdie:support-agent:day:\d{4}-\d{2}-\d{2}\|20$/.test(k)), keys);
+    ok(`start: a daily ceiling of ${CONVERSATIONS_PER_DAY} on a birdie: key`, res.status === 429 && keys.some(k => /^birdie:support-agent:day:\d{4}-\d{2}-\d{2}\|5$/.test(k)), keys);
+    ok('the limits are Cam\'s (2026-12-07): 5 conversations a day, $3 each', CONVERSATIONS_PER_DAY === 5 && SESSION_BUDGET_CENTS === '300');
   }
-  // (e) Anthropic's budget refusal reads as the $5 limit.
+  // (e) Anthropic's budget refusal reads as the $3 limit.
   {
     const { api } = fake({ sendError: Object.assign(new Error('budget: session paused at its budget; only settle events are accepted'), { status: 400 }) });
     const res = await send(depsFor(api), OWNER as never, { sessionId: 'sesn_1', text: 'q' });
     const j = await res.json();
-    ok('send: a budget 400 = "reached its $5 limit, start a new conversation"', res.status === 409 && j.error === BUDGET_WORDS && j.code === 'gone', j);
+    ok('send: a budget 400 = "reached its $3 limit, start a new conversation"', res.status === 409 && j.error === BUDGET_WORDS && BUDGET_WORDS.includes('$3 limit') && j.code === 'gone', j);
+    ok('the page\'s budget message names the same $3 limit', readFileSync('src/app/admin/support-agent/logic.tsx', 'utf8').includes('reached its $3 limit') && !readFileSync('src/app/admin/support-agent/logic.tsx', 'utf8').includes('$5'));
   }
   // (c) History is read newest first, so a recent approval request is never cut off by the cap.
   {

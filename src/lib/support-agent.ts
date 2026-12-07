@@ -23,10 +23,10 @@ import { checkReadOnly, unsettled, toClientEvent, isReadToolName, isSandboxReadT
 export const SESSION_TAG = { key: 'gr_purpose', value: 'admin-support-agent' } as const;
 /** Metadata key holding the adminId of the owner who started the session; every later call must be that owner. */
 export const OWNER_TAG = 'gr_owner';
-/** Platform-wide ceiling on new conversations per UTC day (each can spend up to SESSION_BUDGET_CENTS): 20 = $100 a day at most. */
-export const CONVERSATIONS_PER_DAY = 20;
-/** Hard spend cap per conversation (docs: Session budgets). Minor units: "500" = $5.00. */
-export const SESSION_BUDGET_CENTS = '500';
+/** Platform-wide ceiling on new conversations per UTC day (each can spend up to SESSION_BUDGET_CENTS): 5 = $15 a day at most (Cam 2026-12-07; was 20). */
+export const CONVERSATIONS_PER_DAY = 5;
+/** Hard spend cap per conversation (docs: Session budgets). Minor units: "300" = $3.00 (Cam 2026-12-07; was $5). The page's budget message (admin/support-agent/logic) says the same. */
+export const SESSION_BUDGET_CENTS = '300';
 /** How long one streamed turn may run before the page switches to polling (route maxDuration is 300). */
 export const TURN_BUDGET_MS = 270_000;
 export const MAX_MESSAGE_CHARS = 4000;
@@ -82,7 +82,7 @@ export type Deps = {
   sleep?: (ms: number) => Promise<void>;
 };
 
-export const BUDGET_WORDS = 'This conversation reached its $5 limit. Start a new conversation.';
+export const BUDGET_WORDS = 'This conversation reached its $3 limit. Start a new conversation.';
 export function isBudgetRefusal(err: unknown): boolean {
   const e = err as { status?: unknown; message?: unknown };
   return e?.status === 400 && typeof e.message === 'string' && /budget/i.test(e.message);
