@@ -1,3 +1,4 @@
+import { existsSync } from 'fs';
 // CADDIE (Cam 2026-12-07): the course dashboard's Managed Agent, with a fake SDK (no network) and real tools on the
 // test database. Pins: the guard refuses any agent that isn't exactly the seven custom tools (an extra tool, MCP, a
 // toolset, a skill, multiagent); each session is pinned, vault-free, tagged with the course and the login, and every
@@ -508,7 +509,7 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   ok('CaddieIcon is the one swappable component', src('src/components/caddie/CaddieIcon.tsx').includes('export default function CaddieIcon'));
   {
     const icon = src('src/components/caddie/CaddieIcon.tsx');
-    ok('CaddieIcon: full colour, gradient ids unique per instance, a face crop for small sizes', !icon.includes('currentColor') && icon.includes('useId()') && /id=\{id\('body'\)\}/.test(icon) && !/id="[a-z]/.test(icon) && icon.includes("crop = 'face'"));
+    ok('CaddieIcon: Cam\'s own image, a face crop for small sizes and the full character for large', icon.includes("/brand/caddie-face.png") && icon.includes("/brand/caddie-full.png") && icon.includes("crop = 'face'") && existsSync('public/brand/caddie-face.png') && existsSync('public/brand/caddie-full.png'));
   }
 
   await cleanup(); await prisma.$disconnect();
