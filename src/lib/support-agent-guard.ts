@@ -4,13 +4,17 @@
 //
 // What an agent must look like to pass (shapes from the Managed Agents docs, shared/managed-agents-tools.md):
 //   - every `mcp_toolset` has default_config.enabled === false (an MCP toolset is ALL tools on unless that is set),
-//     and every config entry with enabled === true names a read tool (isReadToolName below);
+//     and every config entry with enabled === true names a read tool (isReadToolName below: a read verb, or an exact
+//     name on APPROVED_READ_TOOLS, and never a name on DENIED_TOOLS or carrying a DENIED_WORDS fragment);
+//   - MCP permission policies are always_allow or always_ask only (default and every tool turned on; none set = the
+//     API's MCP default, always_ask). `auto` is refused: it hands each call to Anthropic's evaluator, which can run it
+//     with nobody asked, and we want the Console to say exactly what runs. Any type we don't know is refused too;
 //   - the prebuilt `agent_toolset_20260401`, if present, also defaults to off, and only read / glob / grep may be on
 //     (they see only the session's empty sandbox). bash, write, edit, web_fetch and web_search are refused: bash and
 //     the web tools can reach the network, and the web tools can carry data out in a URL or a query;
 //   - no custom tools (we would have to run them), no other tool type, and no multiagent block (a roster agent or an
 //     advisor brings its own tools, which this check would not see).
-// Permission policies do not matter here: a call that would ask is always denied by our server (lib/support-agent).
+// A call that would ask is always denied by our server (lib/support-agent), so always_ask on a read tool only means it never runs.
 
 /**
  * Words a read tool's name may start with. A tool name is split into words on `_`, `-`, `.`, spaces and camelCase,
@@ -30,6 +34,28 @@ export const READ_TOOL_REFUSED_WORDS = [
   'reverse', 'transfer', 'payout', 'and', 'or', 'then',
 ] as const;
 
+/**
+ * Read tools whose names the verb rule can't match, by exact name only (a suffix, as in stripe_api_read_all, is not
+ * this tool and is refused). Cam approved 2026-12-07: GitHub's consolidated read tools, Stripe's read-only API tools
+ * (stripe_api_read only calls GET; writes go through stripe_api_write, which is denied) and its account picker, and
+ * Notion's suggested-edit reader. Adding a name here widens what the agent may do: it needs Cam.
+ */
+export const APPROVED_READ_TOOLS = [
+  'issue_read', 'pull_request_read', 'actions_get', 'actions_list', 'projects_get', 'projects_list', 'github_support_docs_search',
+  'stripe_api_read', 'stripe_api_search', 'stripe_api_details', 'stripe_analytics',
+  // The verb rule refuses these for a write-shaped word that is only a noun here ("or" in the account picker, "edit" in
+  // the reader of a suggested edit); both only read.
+  'list_available_accounts_or_orgs', 'notion-get-suggested-edit',
+] as const;
+
+/** Refused even though they look like reads: they return secrets, logs that can hold secrets, or write. */
+export const DENIED_TOOLS = [
+  'get_secret_scanning_alert', 'list_secret_scanning_alerts', 'get_job_logs', 'list-api-keys', 'list-oauth-grants', 'get-webhook', 'stripe_api_write',
+] as const;
+
+/** Refused anywhere in a name (matched with separators removed, so api-key, api_key and apiKey all hit `apikey`). */
+export const DENIED_WORDS = ['secret', 'apikey', 'token', 'oauth', 'credential', 'webhook'] as const;
+
 /** Connector names that may come before the verb (besides the toolset's own mcp_server_name). */
 const CONNECTOR_WORDS = new Set(['stripe', 'resend', 'twilio', 'notion', 'github', 'gh', 'slack', 'cal', 'calcom', 'mcp']);
 /** The prebuilt tools that may be on: they read the session's own sandbox, which holds nothing of ours. */
@@ -42,11 +68,31 @@ export function toolWords(name: string): string[] {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-/** True when an MCP tool's name says it only reads. `server` is the toolset's mcp_server_name. */
+const APPROVED = new Set<string>(APPROVED_READ_TOOLS);
+const DENIED = new Set<string>(DENIED_TOOLS);
+const APPROVED_WORDS = APPROVED_READ_TOOLS.map(n => toolWords(n));
+
+/** True when a name is denied outright, whatever its verb. */
+export function isDeniedToolName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (DENIED.has(lower)) return true;
+  const squashed = lower.replace(/[^a-z0-9]+/g, '');
+  return DENIED_WORDS.some(w => squashed.includes(w));
+}
+
+/**
+ * True when an MCP tool's name says it only reads. `server` is the toolset's mcp_server_name. Order: denied (always
+ * refused) → an exact approved name → never a longer name built on an approved one → the verb rule.
+ */
 export function isReadToolName(name: string, server = ''): boolean {
   if (typeof name !== 'string' || !name || name.length > 128) return false;
+  if (isDeniedToolName(name)) return false;
+  if (APPROVED.has(name)) return true;
   const words = toolWords(name);
   if (!words.length) return false;
+  // stripe_api_read_all, Stripe-API-Read, actions_list_and_run…: not the approved tool (it was not an exact match above),
+  // and the verb rule must not wave it through.
+  if (APPROVED_WORDS.some(a => words.length >= a.length && a.every((w, k) => words[k] === w))) return false;
   const serverWords = new Set(toolWords(server));
   let i = 0;
   // Up to three leading words that only name the connector or its API (`twilio_api_v2010_fetch_account`).
@@ -57,7 +103,18 @@ export function isReadToolName(name: string, server = ''): boolean {
 
 // Loose shapes: the agent comes from the API (or a test), so nothing here trusts a field to exist.
 type Cfg = { name?: unknown; enabled?: unknown };
-type Tool = { type?: unknown; mcp_server_name?: unknown; name?: unknown; default_config?: { enabled?: unknown } | null; configs?: unknown };
+type Cfg2 = Cfg & { permission_policy?: unknown };
+type Tool = { type?: unknown; mcp_server_name?: unknown; name?: unknown; default_config?: { enabled?: unknown; permission_policy?: unknown } | null; configs?: unknown };
+
+/** The MCP permission policies we accept. Absent = the API's MCP default (always_ask). */
+const MCP_POLICIES = new Set(['always_allow', 'always_ask']);
+/** The policy type set, '' when none is set, or null when it is there but unreadable. */
+function policyType(p: unknown): string | null {
+  if (p == null) return '';
+  if (typeof p !== 'object') return null;
+  const t = (p as { type?: unknown }).type;
+  return typeof t === 'string' ? t : null;
+}
 export type AgentLike = { tools?: unknown; multiagent?: unknown };
 
 export type GuardResult = { ok: true; readTools: string[] } | { ok: false; problem: string };
@@ -78,10 +135,14 @@ export function checkReadOnly(agent: AgentLike | null | undefined): GuardResult 
       const server = typeof t.mcp_server_name === 'string' ? t.mcp_server_name : '';
       const label = server || 'an MCP connector';
       if (t.default_config?.enabled !== false) return fail(`The ${label} toolset turns every tool on. Set its default to off and turn on only read tools.`);
-      for (const c of configs) {
+      const def = policyType(t.default_config.permission_policy);
+      if (def === null || (def !== '' && !MCP_POLICIES.has(def))) return fail(`The ${label} toolset’s default permission must be “always ask” or “always allow”, not ${def || 'unreadable'}.`);
+      for (const c of configs as Cfg2[]) {
         if (c?.enabled !== true) continue;
         const name = typeof c.name === 'string' ? c.name : '';
-        if (!isReadToolName(name, server)) return fail(`${label}: “${name || 'a tool'}” can change things. Turn it off in the Console.`);
+        if (!isReadToolName(name, server)) return fail(`${label}: “${name || 'a tool'}” can change things or show secrets. Turn it off in the Console.`);
+        const own = policyType(c.permission_policy);
+        if (own === null || (own !== '' && !MCP_POLICIES.has(own))) return fail(`${label}: “${name}” must be set to “always allow” (or “always ask”), not ${own || 'unreadable'}.`);
         readTools.push(`${server}:${name}`);
       }
       continue;

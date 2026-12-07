@@ -4,7 +4,7 @@
 // denied; the session is pinned to the version that passed; logs carry no words; the routes gate first.
 // Run: npx tsx scripts/support-agent-test.ts
 import { readFileSync } from 'node:fs';
-import { checkReadOnly, isReadToolName, unsettled, toClientEvent, READ_TOOL_VERBS } from '../src/lib/support-agent-guard';
+import { checkReadOnly, isReadToolName, unsettled, toClientEvent, READ_TOOL_VERBS, APPROVED_READ_TOOLS, DENIED_TOOLS } from '../src/lib/support-agent-guard';
 import { status, start, remove, poll, send, supportAgentConfig, isLiveOwner, SESSION_TAG, OWNER_TAG, CONVERSATIONS_PER_DAY, BUDGET_WORDS, DENY_MESSAGE, SYSTEM_NOTE, type Deps, type SupportAgentApi } from '../src/lib/support-agent';
 import { linkParts, safeHttps } from '../src/app/admin/support-agent/logic';
 
@@ -63,6 +63,56 @@ ok('a tool switched OFF may be a write tool', checkReadOnly(withTool(mcp('stripe
 ok('the verb list is the documented read-only set', READ_TOOL_VERBS.join() === 'get,list,search,retrieve,read,fetch,query,find,describe');
 for (const n of ['list_customers', 'retrieve_balance', 'notion-search', 'slack_read_channel', 'getBookings', 'search_stripe_resources', 'twilio_api_v2010_fetch_message', 'describe_table', 'find_user']) ok(`read name: ${n}`, isReadToolName(n, n.startsWith('notion') ? 'notion' : ''));
 for (const n of ['create_refund', 'refund_charge', 'send-email', 'slack_post_message', 'notion-update-page', 'push_files', 'cancelBooking', 'get_or_create', 'search_and_replace', 'fetch_then_delete', 'stripe_create_charge', 'run_query', 'x'.repeat(200)]) ok(`not a read name: ${n.slice(0, 30)}`, !isReadToolName(n));
+
+// ── Cam's Console agent, version 4 (2026-12-07) ──
+// No built-in toolset; every MCP toolset off by default with always_ask; the turned-on tools always_allow.
+const v4set = (server: string, on: string[], off: string[] = []) => ({
+  type: 'mcp_toolset', mcp_server_name: server, default_config: { enabled: false, permission_policy: { type: 'always_ask' } },
+  configs: [...on.map(name => ({ name, enabled: true, permission_policy: { type: 'always_allow' } })), ...off.map(name => ({ name, enabled: false, permission_policy: { type: 'always_ask' } }))] as { name: string; enabled: boolean; permission_policy: { type: string } }[],
+});
+const V4_ON: Record<string, string[]> = {
+  github: ['get_me', 'get_file_contents', 'list_commits', 'get_commit', 'list_branches', 'list_pull_requests', 'search_pull_requests', 'list_issues', 'search_issues', 'search_code', 'search_repositories', 'list_releases', 'get_latest_release', 'get_code_scanning_alert', 'list_code_scanning_alerts', 'get_dependabot_alert', 'list_notifications', 'get_team_members',
+    'issue_read', 'pull_request_read', 'actions_get', 'actions_list', 'projects_get', 'projects_list', 'github_support_docs_search'],
+  stripe: ['search_stripe_documentation', 'get_balance_summary', 'list_available_accounts_or_orgs', 'stripe_api_read', 'stripe_api_search', 'stripe_api_details', 'stripe_analytics'],
+  resend: ['list-emails', 'get-email', 'list-domains', 'get-domain', 'list-audiences', 'get-audience', 'list-contacts', 'get-contact', 'list-broadcasts', 'get-broadcast'],
+  notion: ['notion-search', 'notion-fetch', 'notion-query-data-sources', 'notion-query-multiple-data-sources', 'notion-query-meeting-notes', 'notion-query-sessions', 'notion-search-agents', 'notion-search-sessions', 'notion-read-session-event', 'notion-list-favorite-pages', 'notion-list-private-pages', 'notion-list-recent-pages', 'notion-list-shared-pages', 'notion-list-page-backlinks', 'notion-list-session-events', 'notion-get-comments', 'notion-get-enabled-skills', 'notion-get-file-download-urls', 'notion-get-suggested-edit', 'notion-get-session-status', 'notion-get-tool-access', 'notion-get-async-task', 'notion-get-users', 'notion-get-teams', 'notion-get-groups', 'notion-get-self'],
+  twilio: ['twilio__search', 'twilio__retrieve'],
+  cal: [],
+};
+const V4_OFF: Record<string, string[]> = {
+  github: ['get_secret_scanning_alert', 'list_secret_scanning_alerts', 'get_job_logs', 'push_files', 'merge_pull_request'],
+  stripe: ['stripe_api_write'], resend: ['list-api-keys', 'list-oauth-grants', 'get-webhook', 'send-email'], notion: ['notion-update-page'], twilio: [], cal: ['cancelBooking'],
+};
+const V4 = { id: 'agent_v4', version: 4, archived_at: null, multiagent: null, tools: Object.keys(V4_ON).map(k => v4set(k, V4_ON[k], V4_OFF[k])) };
+const v4 = checkReadOnly(V4);
+ok('v4: Cam\'s configuration is accepted', v4.ok === true, v4);
+ok('v4: every turned-on tool is counted', v4.ok && v4.readTools.length === Object.values(V4_ON).flat().length, v4);
+const v4with = (server: string, name: string, policy = 'always_allow') => {
+  const a = clone(V4) as typeof V4;
+  const t = a.tools.find(x => x.mcp_server_name === server)!;
+  t.configs = [...t.configs.filter(c => c.name !== name), { name, enabled: true, permission_policy: { type: policy } }];
+  return checkReadOnly(a);
+};
+for (const n of DENIED_TOOLS) { const r = v4with('github', n); ok(`v4: denied tool ${n} turned on = refused, and named`, !r.ok && r.problem.includes(n), r); }
+for (const n of ['get_secret_value', 'list_access_tokens', 'getApiKey', 'list_api_key_ids', 'get-oauth-app', 'list_credentials', 'list-webhooks', 'search_tokens']) ok(`v4: a read-looking name with a secret word is refused: ${n}`, !v4with('github', n).ok);
+for (const n of ['stripe_api_read_all', 'stripe_api_read_v2', 'actions_list_runs', 'issue_read_write', 'notion-get-suggested-edit-and-apply', 'stripe_analytics_export']) { const r = v4with('stripe', n); ok(`v4: an approved name with a suffix is refused: ${n}`, !r.ok, r); }
+ok('v4: stripe_api_write turned on = refused', !v4with('stripe', 'stripe_api_write').ok);
+ok('v4: approved names match exactly (case and prefix matter)', !v4with('stripe', 'Stripe_Api_Read').ok && !v4with('stripe', 'x_stripe_api_read').ok && !v4with('github', 'actions_run').ok);
+ok('v4: a turned-on read tool set to always_ask is accepted (our server denies the ask)', v4with('stripe', 'get_balance_summary', 'always_ask').ok);
+ok('v4: a turned-on tool set to auto is refused', !v4with('stripe', 'get_balance_summary', 'auto').ok);
+ok('v4: a turned-on tool with an unknown policy is refused', !v4with('stripe', 'get_balance_summary', 'sometimes').ok);
+{
+  const a = clone(V4); (a.tools[0].default_config as { permission_policy: unknown }).permission_policy = { type: 'auto' };
+  ok('v4: a toolset defaulting to auto is refused', !checkReadOnly(a).ok);
+  const b = clone(V4); (b.tools[0].default_config as { permission_policy: unknown }).permission_policy = 'always_ask';
+  ok('v4: an unreadable default policy is refused', !checkReadOnly(b).ok);
+  const c = clone(V4); delete (c.tools[0].default_config as { permission_policy?: unknown }).permission_policy;
+  ok('v4: no default policy (the API\'s MCP default, always_ask) is accepted', checkReadOnly(c).ok);
+  const d = clone(V4); (d.tools[0].default_config as { enabled: boolean }).enabled = true;
+  ok('v4: a toolset defaulting on is still refused', !checkReadOnly(d).ok);
+}
+ok('v4: the approved list is exactly the one Cam approved', [...APPROVED_READ_TOOLS].sort().join() === ['issue_read', 'pull_request_read', 'actions_get', 'actions_list', 'projects_get', 'projects_list', 'github_support_docs_search', 'stripe_api_read', 'stripe_api_search', 'stripe_api_details', 'stripe_analytics', 'list_available_accounts_or_orgs', 'notion-get-suggested-edit'].sort().join());
+ok('v4: twilio__ (double underscore) prefixes read like any connector', isReadToolName('twilio__search', 'twilio') && isReadToolName('twilio__retrieve', 'twilio') && !isReadToolName('twilio__send_message', 'twilio') && !isReadToolName('twilio__create', 'twilio'));
 
 // ── Config ──
 const KEYED = { ANTHROPIC_API_KEY: 'k' };
