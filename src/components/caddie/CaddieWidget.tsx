@@ -28,6 +28,7 @@ type Turn = { role: 'user'; text: string } | { role: 'assistant'; answer: Answer
 
 const OPEN_KEY = 'birdie:open';
 const TUCK_KEY = 'birdie:tucked';
+const HELLO_KEY = 'caddie:hello'; // sessionStorage: the wave plays once per browser session, not on every page
 const MAX_CHARS = 1500; // MAX_MESSAGE_CHARS in lib/caddie
 const emptyAnswer = (): Answer => ({ order: [], texts: {}, cards: [], errors: [], status: '' });
 
@@ -69,6 +70,11 @@ export default function CaddieWidget() {
   const askRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // CADDIE reactions (Cam 2026-12-08): whole-image transforms in CSS, each fired once per event (a key or class toggle).
+  const [hello, setHello] = useState(false);
+  const [react, setReact] = useState<{ kind: 'bounce' | 'jump'; n: number } | null>(null);
+  const reactN = useRef(0);
+  const fire = useCallback((kind: 'bounce' | 'jump') => { reactN.current += 1; setReact({ kind, n: reactN.current }); }, []);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,6 +101,34 @@ export default function CaddieWidget() {
     try { if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true); if (localStorage.getItem(TUCK_KEY) === '1') setTucked(true); } catch { /* storage unavailable */ }
     return () => { cancelled = true; };
   }, []);
+
+  // Hello: once per sign-in (browser session), the first time he is on screen. Storage that throws means no wave.
+  useEffect(() => {
+    if (!meta) return;
+    let first = false;
+    try { if (!sessionStorage.getItem(HELLO_KEY)) { sessionStorage.setItem(HELLO_KEY, '1'); first = true; } } catch { /* no storage: nothing special */ }
+    if (!first) return;
+    setHello(true);
+    const t = setTimeout(() => setHello(false), 1000);
+    return () => clearTimeout(t);
+  }, [meta]);
+  // A reaction is over after a moment; clearing it keeps a reopened panel from replaying it.
+  useEffect(() => {
+    if (!react) return;
+    const t = setTimeout(() => setReact(null), 1000);
+    return () => clearTimeout(t);
+  }, [react]);
+  // Confirmed: ConfirmCard (shared, untouched) shows "Done — saved." only after its change went through, so a rise in
+  // that count inside the chat list is the signal for the happy jump.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!open || !el) return;
+    const count = () => (el.textContent?.match(/Done — saved\./g) ?? []).length;
+    let last = count();
+    const mo = new MutationObserver(() => { const n = count(); if (n > last) fire('jump'); last = n; });
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, [open, fire]);
 
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [turns, open]);
 
@@ -231,8 +265,9 @@ export default function CaddieWidget() {
       answer.status = '';
       paint(false, note);
       setBusy(false);
+      if (answer.order.length && alive.current) fire('bounce');
     }
-  }, [busy]);
+  }, [busy, fire]);
 
   const accept = async () => {
     setAccepting(true); setAcceptErr('');
@@ -261,7 +296,7 @@ export default function CaddieWidget() {
         <div className={`${css.wrap} ${open && !leaving ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-3 z-40 flex items-end`}
           aria-hidden={open && !leaving ? true : undefined} inert={open && !leaving}>
           <button ref={askRef} type="button" onClick={show} aria-label="Ask Caddie" className={`${css.mascot} text-pine`}>
-            <span className={css.bob}><CaddieIcon crop="full" className="w-full h-full" /></span>
+            <span className={css.bob}><span className={`${css.hello} ${hello ? css.helloOn : ''}`}><CaddieIcon crop="full" className="w-full h-full" /></span></span>
           </button>
           <button type="button" onClick={tuck} aria-label="Tuck Caddie away" title="Tuck Caddie away" className={css.tuck}>
             <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" /></svg>
@@ -272,7 +307,7 @@ export default function CaddieWidget() {
         // UI-KIT-4: the panel floats, so it is glass (.op-glass) in both looks; 8px corners.
         <div role="dialog" aria-label="Caddie" className={`${css.panel} ${leaving ? css.panelLeaving : ''} op-glass fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-5 z-40 w-[min(400px,calc(100vw-1rem))] md:w-[min(400px,calc(100vw-2.5rem))] max-h-[min(640px,calc(100dvh-6.5rem-env(safe-area-inset-bottom)))] md:max-h-[min(640px,calc(100dvh-2.5rem))] bg-white rounded-lg flex flex-col overflow-hidden`}>
           <div className="flex items-center gap-3 px-4 py-3 border-b border-line">
-            <span className="shrink-0"><CaddieIcon className="w-10 h-10" /></span>
+            <span key={react?.n ?? 0} className={`${css.face} shrink-0 ${busy ? css.think : ''} ${react ? (react.kind === 'jump' ? css.jump : css.bounce) : ''}`}><CaddieIcon className="w-10 h-10" /></span>
             <div className="min-w-0">
               <div className="font-serif text-[22px] leading-none text-ink">Caddie</div>
               <div className="mt-1 text-[12px] text-ink-muted truncate">Ask in plain words.</div>
@@ -312,7 +347,7 @@ export default function CaddieWidget() {
               <div key={i} className="flex justify-end"><div className="max-w-[85%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-pine text-white">{t.text}</div></div>
             ) : (
               <div key={i} className="flex items-start gap-2">
-                <span className="shrink-0 mt-0.5"><CaddieIcon className="w-6 h-6" /></span>
+                <span className={`${css.face} shrink-0 mt-0.5 ${t.pending ? css.think : ''}`}><CaddieIcon className="w-6 h-6" /></span>
                 <div className="min-w-0 max-w-[85%] text-sm whitespace-pre-wrap leading-[1.55] rounded-lg px-3 py-2 bg-line-soft text-ink">
                   {t.answer.order.length === 0 && t.pending ? (
                     <span className="inline-flex items-center gap-2 text-ink-muted">
