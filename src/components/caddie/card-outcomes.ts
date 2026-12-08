@@ -6,7 +6,7 @@
 // "+" (a new conversation) clears them. Pure, no React, so scripts/caddie-test.ts can drive it.
 //
 // The agent never sees a click on a card, so the NEXT message the person sends carries a short note it can read
-// ("[Confirmed: <title>]" / "[Not applied: <title>]"), built only from the card's own title. Informational only: the
+// ('[Confirmed card: "<title>"]' / '[Not applied card: "<title>"]', the title treated as data), built only from the card's own title. Informational only: the
 // page's route re-checks permissions on every apply. The person's bubble shows what they typed, never the note.
 
 export type CardOutcome = { kind: 'applying' } | { kind: 'done' } | { kind: 'dismissed' } | { kind: 'error'; message: string };
@@ -15,17 +15,19 @@ export type FinalOutcome = 'done' | 'dismissed';
 /** Room kept for the notes inside lib/caddie MAX_MESSAGE_CHARS (1500): the person may type MAX_CHARS - NOTE_ROOM. */
 export const NOTE_ROOM = 200;
 /** A card title inside a note is at most this long. */
-export const NOTE_TITLE_MAX = 80;
+export const NOTE_TITLE_MAX = 70;
 const STORE_PREFIX = 'caddie:card:';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
 
-/** The note for one final outcome: plain text from the title only (brackets, control characters and runs of spaces removed, capped). */
+/** The note for one final outcome. A card title can hold golfer-typed text (a golfer's name), so it is treated as
+ *  data exactly as lib/assistant/brief courseText does: one line, no control characters, no angle brackets or
+ *  square brackets or quotes, capped, and quoted, so it can't read as the person's own instruction (review 2026-12-08). */
 export function noteFor(outcome: FinalOutcome, title: string): string {
-  let t = String(title ?? '').replace(/[\u0000-\u001f\u007f[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  let t = String(title ?? '').replace(/[\u0000-\u001f\u007f[\]"]/g, ' ').replace(/</g, '‹').replace(/>/g, '›').replace(/\s+/g, ' ').trim();
   if (t.length > NOTE_TITLE_MAX) t = t.slice(0, NOTE_TITLE_MAX - 1).trimEnd() + '…';
   if (!t) t = 'a drafted change';
-  return `[${outcome === 'done' ? 'Confirmed' : 'Not applied'}: ${t}]`;
+  return `[${outcome === 'done' ? 'Confirmed' : 'Not applied'} card: "${t}"]`;
 }
 
 /** The notes that fit in NOTE_ROOM (oldest first; the rest wait for the message after). */
