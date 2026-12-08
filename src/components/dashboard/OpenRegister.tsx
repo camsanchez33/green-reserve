@@ -6,10 +6,17 @@
 // DRAWER-1 (Cam 2026-11-09): opening counts the drawer against what the last close-out left (shown with who left it
 // and their note); a different count needs a reason. After a close-out the same day it's "Reopen the register".
 // Until it's open nothing is charged at the register (the server refuses). Data: /api/operator/register-open.
+// COUNTER-MODE part 4b (Cam 2026-12-08: "Count by bill and coin"; "One drawer per counter"): opening (and reopening)
+// counts the drawer bill by bill and coin by coin (the close-out's CashCount grid, everywhere this card shows: Build's
+// choice, not yet seen by Cam, for email logins too); the starting cash locked is what the count adds up to, and the
+// count is kept with the opening. Changing it after (shop.open_fix) is still a typed amount with a reason. At a counter
+// tablet the register is that counter's own (the server decides from the session).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
+import { countTotalCents, type CashCounts } from '@/lib/cash-count';
+import { CashCount } from '@/components/dashboard/register/CashCount';
 
 type Row = { startingCashCents: number; reason: string; openedBy: string; createdAt: string; kind?: string; leftCents?: number | null };
 type Handoff = { day: string; leaveInCents: number; depositCents: number | null; note: string; closedBy: string; at: string };
@@ -30,6 +37,9 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
   const [amount, setAmount] = useState('');
+  // Part 4b: the opening count by bill and coin (null total until something is counted; a tap to zero counts too).
+  const [counts, setCounts] = useState<CashCounts>({});
+  const [counted, setCounted] = useState(false);
   const [reason, setReason] = useState('');
   const [step, setStep] = useState<'type' | 'confirm' | 'fix'>('type');
   const [busy, setBusy] = useState(false);
@@ -41,8 +51,6 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   const statusCb = useRef(onStatus); statusCb.current = onStatus;
   const failedCb = useRef(onLoadFailed); failedCb.current = onLoadFailed;
   const cashCb = useRef(onTakesCash); cashCb.current = onTakesCash;
-  // Prefill the count with what was left, once.
-  const prefilled = useRef(false);
 
   const load = useCallback(async () => {
     const r = await dfetch<Data>('/api/operator/register-open');
@@ -52,7 +60,6 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
       // open register on the server either, lib/register-open requireRegisterOpen).
       statusCb.current?.(r.data.takesCash === false ? 'open' : r.data.status);
       if (r.data.current && r.data.status !== 'not_open') opened.current?.(r.data.current.startingCashCents);
-      if (!prefilled.current && r.data.status !== 'open' && r.data.handoff) { prefilled.current = true; setAmount((r.data.handoff.leaveInCents / 100).toFixed(2)); }
     } else { setLoadError(r.error); failedCb.current?.(r.error); }
   }, []);
   const canSell = access.can('shop.sell');
@@ -66,14 +73,16 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   // Cam 2026-12-07: cash off means no register to open, anywhere it shows.
   if (!data || data.takesCash === false || (where === 'home' && !data.hasShop)) return null;
 
-  const cents = toCents(amount);
+  const typedCents = toCents(amount);
+  const countCents = counted ? countTotalCents(counts) : null;
   async function send(action: 'open' | 'fix') {
-    if (cents === null) { setError('Enter the starting cash as an amount (0 if the register is empty).'); return; }
+    const c = action === 'fix' ? typedCents : countCents;
+    if (c === null) { setError(action === 'fix' ? 'Enter the starting cash as an amount (0 if the register is empty).' : 'Count the bills and coins in the register (tap 0 if it is empty).'); return; }
     setBusy(true); setError('');
-    const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify({ action, startingCashCents: cents, reason }) });
+    const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify(action === 'fix' ? { action, startingCashCents: c, reason } : { action, counts, reason }) });
     setBusy(false);
     if (!r.ok) { setError(r.error); if (r.status === 409) load(); return; }
-    setData(d => d && { ...d, ...r.data }); setAmount(''); setReason(''); setStep('type'); setJustOpened(true);
+    setData(d => d && { ...d, ...r.data }); setAmount(''); setCounts({}); setCounted(false); setReason(''); setStep('type'); setJustOpened(true);
     statusCb.current?.(r.data.status);
     if (r.data.current) opened.current?.(r.data.current.startingCashCents);
   }
@@ -98,7 +107,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
             <div className="relative w-28"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
               <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="New starting cash" className={INPUT + ' w-full pl-6'} autoFocus /></div>
             <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder="Why" aria-label="Why it's changing" className={INPUT + ' flex-1 min-w-[10rem]'} />
-            <button type="submit" disabled={busy || cents === null || !reason.trim()} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">{busy ? 'Saving…' : 'Change'}</button>
+            <button type="submit" disabled={busy || typedCents === null || !reason.trim()} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">{busy ? 'Saving…' : 'Change'}</button>
             <button type="button" onClick={() => { setStep('type'); setError(''); }} className="text-[13px] text-ink-soft hover:text-ink px-1">Cancel</button>
           </form>
         ) : <button type="button" onClick={() => { setStep('fix'); setError(''); }} className="mt-1 text-[13px] font-medium text-pine hover:underline underline-offset-4">Change the starting cash</button>)}
@@ -112,7 +121,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   const reopen = data.status === 'closed';
   const title = reopen ? 'Reopen the register' : 'Open the register';
   const h = data.handoff;
-  const differs = !!h && cents !== null && cents !== h.leaveInCents;
+  const differs = !!h && countCents !== null && countCents !== h.leaveInCents;
   if (!data.canOpen) return <div className={box}><p className="text-[13.5px] text-ink">{reopen ? 'The register is closed out.' : 'The register isn’t open yet today.'} Nothing can be charged until someone opens it.</p></div>;
   if (where === 'home' && !expanded) return (
     <button type="button" onClick={() => setExpanded(true)} aria-expanded={false}
@@ -134,22 +143,21 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
       <form className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2" onSubmit={e => {
         e.preventDefault();
         if (step === 'type') {
-          if (cents === null) { setError('Enter the cash in the register (0 if it is empty).'); return; }
+          if (countCents === null) { setError('Count the bills and coins in the register (tap 0 if it is empty).'); return; }
           if (differs && !reason.trim()) { setError('The count isn’t what was left — say why.'); return; }
           setError(''); setStep('confirm');
         } else send('open');
       }}>
         {step === 'type' ? (
           <>
-            <label className="text-[13px] text-ink">Cash in the register</label>
-            <div className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
-              <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Cash in the register" className={INPUT + ' w-full pl-6'} /></div>
+            <div className="basis-full"><CashCount counts={counts} onChange={n => { setCounted(true); setCounts(n); setError(''); }} label="Cash in the register, by bill and coin" /></div>
+            <p className="text-[13.5px] text-ink">Counted <b className="tabular-nums">{countCents === null ? '—' : usd(countCents)}</b></p>
             {differs && <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder={`Why it isn’t ${usd(h!.leaveInCents)}`} aria-label="Why the count is different" aria-invalid={!reason.trim()} className={INPUT + ' flex-1 min-w-[12rem]' + (!reason.trim() ? ' border-bad' : '')} />}
-            <button type="submit" disabled={cents === null || (differs && !reason.trim())} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">Next</button>
+            <button type="submit" disabled={countCents === null || (differs && !reason.trim())} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">Next</button>
           </>
         ) : (
           <>
-            <span className="text-[13.5px] text-ink">Lock <b className="tabular-nums">{usd(cents ?? 0)}</b> as the starting cash?</span>
+            <span className="text-[13.5px] text-ink">Lock <b className="tabular-nums">{usd(countCents ?? 0)}</b> as the starting cash?</span>
             <button type="submit" disabled={busy} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">{busy ? 'Opening…' : reopen ? 'Reopen' : 'Confirm and lock'}</button>
             <button type="button" onClick={() => setStep('type')} className="text-[13px] text-ink-soft hover:text-ink px-1">Back</button>
           </>
