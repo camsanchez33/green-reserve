@@ -40,6 +40,7 @@ import { POST as approvePost } from '../src/app/api/counter/approve/route';
 import { PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
 import { POST as registerOpenPost } from '../src/app/api/operator/register-open/route';
 import { POST as registerClosePost } from '../src/app/api/operator/register-close/route';
+import { POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
 
 const TAG = 'ctrapprovetest';
 let failed = 0;
@@ -304,11 +305,14 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   ok('an email login is never asked for (or given) an approval (403)', noCounter.status === 403);
 
   // Email logins work exactly as before.
-  // Part 4b: an email login works the course's own register (drawer ''), which it opens itself, by bill and coin.
-  const deskOpen = await call(registerOpenPost(as(A.deskCookie, '/api/operator/register-open', 'POST', { counts: { d20: 5 } })));
-  ok('email login: opens the course\'s own register, counted by bill and coin ($100)', deskOpen.status === 200 && (await prisma.registerOpen.findFirst({ where: { courseId: A.course.id, drawer: '' } }))?.startingCashCents === 10000, deskOpen.body);
+  // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): at a course with counters an email login picks the counter's
+  // register it is at (here the Pro shop's, already open) before taking or giving back cash.
+  const pickRes = await call(drawerPost(as(A.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: pro })));
+  const drawerCk = setCookie(pickRes.res, 'gr_drawer');
+  ok('email login: picks the Pro shop register', pickRes.status === 200 && !!drawerCk, pickRes.body);
+  const deskAt = { ...A.deskCookie, gr_drawer: drawerCk ?? '' };
   const S6 = await sale(2, '');
-  const deskRet = await refund(A.deskCookie, { id: S6.id, lines: [{ lineId: S6.lines[0].id, quantity: 1 }] });
+  const deskRet = await refund(deskAt, { id: S6.id, lines: [{ lineId: S6.lines[0].id, quantity: 1 }] });
   ok('email login: a front desk return needs no approval (200)', deskRet.status === 200, deskRet.body);
   const S7 = await sale(1, '');
   const deskVoid = await call(shopSalesPatch(as(A.deskCookie, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));

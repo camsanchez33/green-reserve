@@ -36,7 +36,7 @@ import { registerAt } from '../src/lib/register-drawer';
 import { requireRegisterOpen } from '../src/lib/register-open';
 import { daySummary, lastDayClose } from '../src/lib/register-close';
 import { groupCloses } from '../src/lib/register-close-group';
-import { cashRefused, COUNTER_CARD_ONLY } from '../src/lib/takes-cash';
+import { cashRefused, COUNTER_CARD_ONLY, DRAWER_NOT_PICKED } from '../src/lib/takes-cash';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { POST as countersPost } from '../src/app/api/operator/counters/route';
 import { POST as pairPost } from '../src/app/api/counter/pair/route';
@@ -45,6 +45,7 @@ import { POST as pinPost } from '../src/app/api/counter/pin/route';
 import { POST as approvePost } from '../src/app/api/counter/approve/route';
 import { POST as shopSalesPost, PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
 import { PATCH as bookingsPatch } from '../src/app/api/operator/bookings/route';
+import { POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
 import { GET as registerOpenGet, POST as registerOpenPost } from '../src/app/api/operator/register-open/route';
 import { GET as registerCloseGet, POST as registerClosePost } from '../src/app/api/operator/register-close/route';
 
@@ -256,16 +257,42 @@ async function seed(n: string) {
   const proSales2 = await call(shopSalesPost(as((await pin(devPro, proShared.pin)).cookies, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
   ok('…and a closed-out drawer takes no more cash until it is reopened (409 registerClosed)', proSales2.status === 409 && proSales2.body.registerClosed === true, proSales2.body);
 
-  // ── email logins: the course's own register, as before ──
+  // ── email logins at a course with counters: pick a counter's drawer (Cam 2026-12-08, "Pick a counter's drawer") ──
   const deskCash = await call(shopSalesPost(as(A.deskCookie, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
-  ok('email login: the course\'s own register isn\'t open, so its cash sale is refused (409), whatever the counters did', deskCash.status === 409 && deskCash.body.registerClosed === true, deskCash.body);
+  ok('email login: no drawer picked, so its cash sale is refused (409), nothing sold', deskCash.status === 409 && deskCash.body.error === DRAWER_NOT_PICKED, deskCash.body);
   as(A.deskCookie, '/api/operator/register-open');
   const deskGet = (await call(registerOpenGet())).body;
-  ok('email login: its register card reads the course\'s register, not open', deskGet.status === 'not_open' && deskGet.takesCash === true && deskGet.counter === false, deskGet);
-  const deskOpen = await call(registerOpenPost(as(A.deskCookie, '/api/operator/register-open', 'POST', { startingCashCents: 5000 })));
-  ok('email login: a typed starting cash still opens it (an older screen), with no count kept', deskOpen.status === 200 && (await prisma.registerOpen.findFirst({ where: { courseId: A.course.id, drawer: '' } }))?.counts === null, deskOpen.body);
-  const deskCash2 = await call(shopSalesPost(as(A.deskCookie, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
-  ok('email login: its cash sale is the course register\'s', deskCash2.status === 200 && (await prisma.shopSale.findUnique({ where: { id: (deskCash2.body.sale as { id: string }).id } }))?.drawer === '', deskCash2.body);
+  const pickList = deskGet.drawerPick as { counters: { id: string }[]; current: unknown } | null;
+  ok('email login: the register card asks which counter (cash counters only, the card-only one left out)', deskGet.takesCash === false && !!pickList && pickList.current === null && pickList.counters.some(c => c.id === pro) && !pickList.counters.some(c => c.id === cafe), deskGet);
+  const deskOpenNoPick = await call(registerOpenPost(as(A.deskCookie, '/api/operator/register-open', 'POST', { counts: { d20: 1 } })));
+  ok('email login: no separate course register to open while counters exist (409)', deskOpenNoPick.status === 409 && (await prisma.registerOpen.count({ where: { courseId: A.course.id, drawer: '' } })) === 0, deskOpenNoPick.body);
+  const pickB = await call(drawerPost(as(A.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: bPro })));
+  const pickCafe = await call(drawerPost(as(A.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: cafe })));
+  ok('email login: another course\'s counter or a card-only counter can\'t be picked (404)', pickB.status === 404 && pickCafe.status === 404 && !setCookie(pickB.res, 'gr_drawer'));
+  const forged = { ...A.deskCookie, gr_drawer: `${today}.${bPro}` };
+  const forgedCash = await call(shopSalesPost(as(forged, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
+  ok('…and a cookie naming another course\'s counter counts as no pick (409)', forgedCash.status === 409 && forgedCash.body.error === DRAWER_NOT_PICKED, forgedCash.body);
+  const stale = { ...A.deskCookie, gr_drawer: `${addDaysStr(today, -1)}.${pro}` };
+  const staleCash = await call(shopSalesPost(as(stale, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
+  ok('…nor does yesterday\'s pick (picked per day)', staleCash.status === 409 && staleCash.body.error === DRAWER_NOT_PICKED);
+  const pickPro = await call(drawerPost(as(A.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: pro })));
+  const DK = { ...A.deskCookie, gr_drawer: setCookie(pickPro.res, 'gr_drawer') ?? '' };
+  ok('email login: picks the Pro shop register (remembered in this browser)', pickPro.status === 200 && DK.gr_drawer.endsWith(`.${pro}`), pickPro.body);
+  const deskClosed = await call(shopSalesPost(as(DK, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
+  ok('…the Pro shop drawer is closed out, so cash waits (409 registerClosed)', deskClosed.status === 409 && deskClosed.body.registerClosed === true, deskClosed.body);
+  const deskReopen = await call(registerOpenPost(as(DK, '/api/operator/register-open', 'POST', { counts: { d100: 1 } })));
+  ok('…it reopens the Pro shop drawer, counted by bill and coin', deskReopen.status === 200 && (await prisma.registerOpen.findFirst({ where: { courseId: A.course.id, drawer: pro, kind: 'reopen' } }))?.startingCashCents === 10000, deskReopen.body);
+  const deskCash2 = await call(shopSalesPost(as(DK, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
+  ok('…and its cash sale lands in the Pro shop drawer', deskCash2.status === 200 && (await prisma.shopSale.findUnique({ where: { id: (deskCash2.body.sale as { id: string }).id } }))?.drawer === pro, deskCash2.body);
+
+  // A course without counters keeps the course register, as before.
+  const C = await seed('c');
+  const cOpen = await call(registerOpenPost(as(C.deskCookie, '/api/operator/register-open', 'POST', { counts: { d10: 2 } })));
+  const cSale = await call(shopSalesPost(as(C.deskCookie, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: C.hat.id, quantity: 1 }] })));
+  ok('a course without counters: the email login opens the course register and sells into it (drawer \'\')', cOpen.status === 200 && cSale.status === 200
+    && (await prisma.registerOpen.findFirst({ where: { courseId: C.course.id } }))?.drawer === '' && (await prisma.shopSale.findFirst({ where: { courseId: C.course.id } }))?.drawer === '', [cOpen.body, cSale.body]);
+  as(C.deskCookie, '/api/operator/register-open');
+  ok('…and is never asked to pick', ((await call(registerOpenGet())).body).drawerPick === null);
 
   // ── other courses ──
   const BS = (await pin(devB, bShared.pin)).cookies;
