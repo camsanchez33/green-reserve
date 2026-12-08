@@ -2018,6 +2018,12 @@ model ShopSale {
   voidedAt          DateTime?
   /// PRICE-4: why the sale was voided, for the customer's pay page ("" = the pro shop voided it).
   voidNote          String           @default("")
+  /// COUNTER-MODE part 4b: who voided a paid sale (their actor label, lib/actor) and why, as typed ('' before 4b).
+  voidedBy          String           @default("")
+  voidReason        String           @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) a sale was rung up or settled at (its cash is that drawer's): '' = the
+  /// course's own register (email logins, courses without counters), else the Counter id (lib/register-drawer).
+  drawer            String           @default("")
   /// PRICE-4: the round-pack terms the customer agreed to on the pay page, and when ("" = none).
   termsAgreed       String           @default("")
   termsAgreedAt     DateTime?
@@ -2372,6 +2378,9 @@ model ShopSaleRefund {
   returnedLines  Json?
   error          String   @default("")
   createdBy      String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) the refund was handed back at (a cash refund comes out of that drawer): '' = the
+  /// course's own register (email logins, courses without counters), else the Counter id (lib/register-drawer).
+  drawer         String   @default("")
   createdAt      DateTime @default(now())
 
   @@index([saleId])
@@ -2419,7 +2428,14 @@ model RegisterClose {
   closeSeq           Int?
   createdAt          DateTime @default(now())
 
-  @@unique([courseId, day, openSeq, closeSeq])
+  /// COUNTER-MODE part 4b: the drawer counted ('' = the course's register, else the Counter id). Each drawer has its
+  /// own sessions and close-outs.
+  drawer             String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "Count by bill and coin"): the count by bill and coin (lib/cash-count keys);
+  /// countedCashCents is its total. Null when only a total was sent.
+  counts             Json?
+
+  @@unique([courseId, drawer, day, openSeq, closeSeq])
   @@index([courseId, day])
 }
 
@@ -2446,7 +2462,14 @@ model RegisterOpen {
   leftCents         Int?
   createdAt         DateTime @default(now())
 
-  @@unique([courseId, day, seq])
+  /// COUNTER-MODE part 4b: the drawer opened ('' = the course's register, else the Counter id). Each drawer opens on
+  /// its own: seq is per course, drawer and day.
+  drawer            String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "Count by bill and coin"): the opening count by bill and coin
+  /// (lib/cash-count keys); startingCashCents is its total. Null on a typed amount or a correction.
+  counts            Json?
+
+  @@unique([courseId, drawer, day, seq])
 }
 
 /// GOLFER-LOGIN-1 (Cam 2026-11-18): the 6-digit code a golfer types to log in to one course (gr_member).
@@ -2576,6 +2599,9 @@ model MoneyMove {
   /// 'golfer' | 'staff' | 'admin' | 'cron' | 'stripe' | 'system'
   actor            String   @default("system")
   note             String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) cash moved in or out of:
+  /// '' = the course's own register, else the Counter id. Only cash is counted by drawer; course reports sum them all.
+  drawer           String   @default("")
   createdAt        DateTime @default(now())
 
   @@index([courseId, at])
