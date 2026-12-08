@@ -91,7 +91,11 @@ ok('pairing reads no permission key (no manager rule left)', !/\.permissions\b|p
 const fd = keysOf('front_desk');
 const proKeys = counterStaffPermissions(['teesheet', 'shop', 'members']);
 const snackKeys = counterStaffPermissions(['shop']);
-ok('counter staff get only Front desk keys', proKeys.every(k => fd.includes(k)));
+ok('counter staff get only Front desk keys, plus the members keys for a Members tab (Cam 2026-12-08)', proKeys.every(k => fd.includes(k) || k === 'members.view' || k === 'members.edit'));
+ok('a Members tab: see and manage members', proKeys.includes('members.view') && proKeys.includes('members.edit'));
+ok('an Events tab: run events; without it, none', counterStaffPermissions(['events']).join() === 'events.manage' && !proKeys.includes('events.manage'));
+ok('no Members tab, no members keys', !snackKeys.some(k => k.startsWith('members.')));
+ok('members and events never bring money keys', counterStaffPermissions(['members', 'events']).every(k => !k.startsWith('money.')));
 ok('no refunds, no returns (a manager PIN approves those), no discounts, no Revenue or Support keys', ['money.refund', 'money.refund_rounds', 'shop.return', 'shop.discount', 'money.cancellations', 'messages.use'].every(k => !proKeys.includes(k as never)));
 ok('no cancelling (cancelling a paid round refunds it) and no no-shows (still coming refunds)', !proKeys.includes('sheet.cancel') && !proKeys.includes('sheet.no_show') && !proKeys.includes('sheet.waive_fee') && !proKeys.includes('sheet.weather_cancel'));
 ok('a pro shop with the tee sheet: tee sheet and register keys', proKeys.includes('sheet.checkin') && proKeys.includes('shop.sell') && proKeys.includes('shop.close'));

@@ -172,9 +172,15 @@ export function countersFromSetup(a: CountersAnswers | null, extras: { hasMember
 // Build 2026-12-07 under Cam's "no refunds": no cancelling (cancelling a paid round refunds it) and no no-shows
 // (Undo no-show / "still coming" shares sheet.no_show and refunds); both wait for a manager's PIN in part 3.
 export const COUNTER_STAFF_NEVER: PermissionKey[] = ['shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'sheet.cancel', 'sheet.no_show', 'shop.discount', 'money.cancellations', 'messages.use'];
+// Cam 2026-12-08: "they should be able to manage and add members and stuff of that nature if they have members":
+// a counter showing Members gives its staff PINs See + Manage members; one showing Events gives Run events. Neither
+// moves money (credits and refunds stay money.refund, which a counter never has).
+const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.edit'], events: ['events.manage'] };
 export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
   const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
-  return frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
+  const base = frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
+  const extra = COUNTER_TABS.filter(t => tabs.includes(t)).flatMap(t => COUNTER_TAB_EXTRA[t] ?? []);
+  return [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
 }
 
 // ── Owner actions ─────────────────────────────────────────────────────────────
