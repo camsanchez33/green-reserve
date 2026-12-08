@@ -122,8 +122,6 @@
 .iconBtn:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .iconBtn:disabled { opacity: 0.4; cursor: default; }
 
-.caret { display: inline-block; transition: transform 150ms ease-out; }
-.caretOpen { transform: rotate(180deg); }
 
 .suggest {
   width: 100%;
@@ -164,7 +162,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dots i { animation: none; opacity: 0.6; }
-  .caret, .tuck, .iconBtn, .suggest, .composer { transition: none; }
+  .tuck, .iconBtn, .suggest, .composer { transition: none; }
   .bob { animation: none; }
   .mascot, .wrap, .wrapAway { transition: none; }
   .mascot:hover, .mascot:focus-visible { transform: none; }

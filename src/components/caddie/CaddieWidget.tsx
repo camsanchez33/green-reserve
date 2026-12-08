@@ -72,7 +72,6 @@ export default function CaddieWidget() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showKnows, setShowKnows] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [acceptErr, setAcceptErr] = useState('');
   const sessionRef = useRef<string | null>(null);
@@ -286,19 +285,6 @@ export default function CaddieWidget() {
                 <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
               </button>
             </div>
-          </div>
-          <div className="px-4 py-1.5 text-[12px] text-ink-muted">
-            <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1 pt-0.5">{meta.readsLine}</span>
-              <button type="button" onClick={() => setShowKnows(v => !v)} aria-expanded={showKnows} className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-ink-soft hover:text-pine hover:bg-paper transition-colors">What it reads <span aria-hidden="true" className={css.caret + (showKnows ? ' ' + css.caretOpen : '')}>▾</span></button>
-            </div>
-            {showKnows && (
-              <dl className="mt-1.5 mb-1 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-ink-soft">
-                {meta.reads.map(r => (
-                  <div key={r.key} className="contents"><dt className="text-ink">{r.label}</dt><dd className={'text-right ' + (r.on ? '' : 'text-ink-muted')}>{r.on ? 'read when asked' : r.key === 'other' ? 'never' : 'not your access'}</dd></div>
-                ))}
-              </dl>
-            )}
           </div>
           <div ref={listRef} aria-live="polite" aria-atomic="false" className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-[200px]">
             {!meta.accepted && (
