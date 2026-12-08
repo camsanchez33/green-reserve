@@ -55,7 +55,7 @@ export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalC
           failedStatus = r.status;
           const d = await r.json().catch(() => ({}));
           const why = typeof d.error === 'string' ? d.error : `The change was refused (${r.status}).`;
-          repeat = calls.length === 1 && r.status === 409 && typeof d.code === 'string' && d.code in REPEAT_AFTER;
+          repeat = calls.length === 1 && r.status === 409 && typeof d.code === 'string' && Object.hasOwn(REPEAT_AFTER, d.code);
           message = repeat ? `${why} ${REPEAT_AFTER[d.code]}`
             : calls.length > 1 ? `${why} Stopped after ${done} of ${calls.length} — the rest were not changed.` : `${why}${typeof d.error === 'string' ? '' : ' Nothing was changed.'}`;
           break;

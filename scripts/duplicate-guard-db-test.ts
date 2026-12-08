@@ -19,15 +19,16 @@ nextHeaders.cookies = async () => ({ get: (n: string) => (jar[n] ? { name: n, va
 nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
 const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
-// Email and texts: no provider is reached. A send "goes" unless `refuse` is set; each attempt is counted.
-let refuse = false;
+// Email and texts: no provider is reached. A send "goes" unless `refuse` says how it fails: 'definite' (the provider
+// answered 4xx) or 'ambiguous' (no answer: a timeout, a dropped connection). Each attempt is counted.
+let refuse: false | 'definite' | 'ambiguous' = false;
 const sends: { via: 'email' | 'sms'; to: string }[] = [];
 const resendPath = require.resolve('resend');
 require.cache[resendPath] = { id: resendPath, filename: resendPath, loaded: true, exports: {
-  Resend: class { emails = { send: async (o: { to: string }) => { sends.push({ via: 'email', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); return refuse ? { data: null, error: { message: 'refused (test)' } } : { data: { id: 'em_test' }, error: null }; } }; },
+  Resend: class { emails = { send: async (o: { to: string }) => { sends.push({ via: 'email', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); return refuse === 'definite' ? { data: null, error: { name: 'validation_error', message: 'refused (test)', statusCode: 422 } } : refuse === 'ambiguous' ? { data: null, error: { name: 'application_error', message: 'Unable to fetch data (test)', statusCode: null } } : { data: { id: 'em_test' }, error: null }; } }; },
 } } as any;
 const twilioPath = require.resolve('twilio');
-const fakeTwilio = () => ({ messages: { create: async (o: { to: string }) => { sends.push({ via: 'sms', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); if (refuse) throw new Error('refused (test)'); return { sid: 'SM_test', status: 'queued' }; } } });
+const fakeTwilio = () => ({ messages: { create: async (o: { to: string }) => { sends.push({ via: 'sms', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); if (refuse === 'definite') throw Object.assign(new Error('refused (test)'), { status: 400 }); if (refuse === 'ambiguous') throw new Error('socket hang up (test)'); return { sid: 'SM_test', status: 'queued' }; } } });
 require.cache[twilioPath] = { id: twilioPath, filename: twilioPath, loaded: true, exports: Object.assign(fakeTwilio, { default: fakeTwilio, __esModule: true }) } as any;
 const { NextRequest } = nextServer;
 
@@ -35,8 +36,8 @@ const { NextRequest } = nextServer;
 import type * as Route from '../src/app/api/operator/bookings/route';
 const { prisma } = require('../src/lib/prisma') as typeof import('../src/lib/prisma');
 const { signToken } = require('../src/lib/auth') as typeof import('../src/lib/auth');
-const { COUNTER_REPEAT_MS } = require('../src/lib/claim-tee-time') as typeof import('../src/lib/claim-tee-time');
-const { PAY_LINK_REPEAT_SECONDS, payLinkOnceKey, SENDS_PER_BOOKING_HOUR } = require('../src/lib/send-caps') as typeof import('../src/lib/send-caps');
+const { COUNTER_REPEAT_MS, repeatName } = require('../src/lib/claim-tee-time') as typeof import('../src/lib/claim-tee-time');
+const { PAY_LINK_REPEAT_SECONDS, payLinkOnceKey, SENDS_PER_BOOKING_HOUR, claimPayLinkSend, releasePayLinkSend, sendDefinitelyRefused } = require('../src/lib/send-caps') as typeof import('../src/lib/send-caps');
 const { isProposalCard } = require('../src/lib/birdie/proposal-types') as typeof import('../src/lib/birdie/proposal-types');
 const { runProposeTool } = require('../src/lib/birdie/proposals') as typeof import('../src/lib/birdie/proposals');
 const { todayIn } = require('../src/lib/course-time') as typeof import('../src/lib/course-time');
@@ -111,6 +112,20 @@ async function cleanup() {
     ok('allowDuplicate: true ("Add it anyway") books the second group', c.status === 200 && (await count(t.id)) === 2, c);
     const d = await add(t.id, { allowDuplicate: 'true' });
     ok('allowDuplicate must be exactly true (a string is still refused)', d.status === 409 && d.json?.code === 'duplicate_booking', d);
+  }
+  {
+    // Final review 2026-12-08: a no-break space (and other Unicode spaces) is a space on both sides.
+    const t = await slot();
+    const a = await add(t.id, { golferName: 'Jane Doe' });
+    const b = await add(t.id, { golferName: 'Jane\u00a0Doe' });
+    const c = await add(t.id, { golferName: '\u00a0jane\u2009\u00a0doe\u3000' });
+    ok('a no-break space in the repeat is the same name (409)', a.status === 200 && b.status === 409 && b.json?.code === 'duplicate_booking', { a, b });
+    ok('…other Unicode spaces, leading and trailing, too (409)', c.status === 409 && c.json?.code === 'duplicate_booking', c);
+    const t2 = await slot();
+    const d = await add(t2.id, { golferName: 'Ann\u00a0\u00a0Lee' });
+    const e = await add(t2.id, { golferName: 'ann lee' });
+    ok('a stored name with no-break spaces matches a plain-space repeat (409)', d.status === 200 && e.status === 409, { d, e });
+    ok('repeatName folds Unicode spaces as the SQL does', repeatName('\u00a0Jane\u2009\u00a0DOE\u3000') === 'jane doe' && repeatName('  ') === '');
   }
   for (let round = 1; round <= 6; round++) {
     const t = await slot();
@@ -228,13 +243,24 @@ async function cleanup() {
       ok(`${via}: a different booking is allowed`, r1.status === 200 && r2.status === 200, { r1, r2 });
     }
     {
-      // A send that didn't go gives the claim back: the retry is a real send, not "just sent".
+      // A send the provider definitely refused (4xx) gives the claim back: the retry is a real send.
       const b = await due();
-      refuse = true;
+      refuse = 'definite';
       const bad = await link(b.id, via);
       refuse = false;
       const retry = await link(b.id, via);
-      ok(`${via}: a send the provider refused doesn't block the retry`, bad.status === 502 && retry.status === 200 && (await sent(b.id)) === 1, { bad, retry });
+      ok(`${via}: a send the provider refused (4xx) doesn't block the retry`, bad.status === 502 && retry.status === 200 && (await sent(b.id)) === 1, { bad, retry });
+    }
+    {
+      // A send whose fate is unknown (no answer) keeps the claim: a fast retry can't send twice.
+      const b = await due();
+      const before = sends.length;
+      refuse = 'ambiguous';
+      const bad = await link(b.id, via);
+      refuse = false;
+      const retry = await link(b.id, via);
+      ok(`${via}: after an unanswered send the claim is kept — the fast retry is 409 just_sent, one attempt in all`,
+        bad.status === 502 && /Wait two minutes/.test(bad.json?.error ?? '') && retry.status === 409 && retry.json?.code === 'just_sent' && sends.length - before === 1, { bad, retry, attempts: sends.length - before });
     }
   }
   {
@@ -251,6 +277,21 @@ async function cleanup() {
     const capped = await link(b.id, 'email');
     const after = await prisma.rateLimit.findUnique({ where: { key: payLinkOnceKey(b.id, 'email') } });
     ok('the per-hour cap still refuses (429), and that refusal gives the claim back', capped.status === 429 && after === null, { capped, after });
+  }
+  {
+    // Release only takes back this request's own claim, never one another request has since taken over.
+    const b = await due();
+    const first = await claimPayLinkSend(b.id, 'email');
+    await prisma.rateLimit.update({ where: { key: payLinkOnceKey(b.id, 'email') }, data: { windowStart: new Date(Date.now() - (PAY_LINK_REPEAT_SECONDS + 5) * 1000) } });
+    const second = await claimPayLinkSend(b.id, 'email');
+    await releasePayLinkSend(first!);
+    const still = await prisma.rateLimit.findUnique({ where: { key: payLinkOnceKey(b.id, 'email') } });
+    ok('an expired claim taken over by another request is not released by the first holder', !!first && !!second && still?.windowStart.getTime() === second!.windowStart.getTime(), { first, second, still });
+    await releasePayLinkSend(second!);
+    ok('…and its new holder can release it', (await prisma.rateLimit.findUnique({ where: { key: payLinkOnceKey(b.id, 'email') } })) === null);
+    ok('sendDefinitelyRefused: notSent, 4xx status or statusCode are definite; no status, null, 5xx and non-errors are not',
+      sendDefinitelyRefused({ notSent: true }) && sendDefinitelyRefused(new (require('../src/lib/twilio').SmsNoConsentError)()) && sendDefinitelyRefused({ status: 400 }) && sendDefinitelyRefused({ statusCode: 429 })
+      && !sendDefinitelyRefused(new Error('timeout')) && !sendDefinitelyRefused({ statusCode: null }) && !sendDefinitelyRefused({ status: 503 }) && !sendDefinitelyRefused(null) && !sendDefinitelyRefused('x'));
   }
   {
     // Tenant isolation: course B can't send course A's link (404, no claim taken), and its own goes.

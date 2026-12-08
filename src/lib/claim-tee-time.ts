@@ -117,8 +117,16 @@ export async function findDoubleTap(
 /** DUPLICATE-GUARD: how recent an identical counter booking must be for a new one to be refused as the same one. */
 export const COUNTER_REPEAT_MS = 120_000;
 
-/** A golfer name as the duplicate guard compares it: trimmed, inner spaces collapsed, case-folded. */
-export const repeatName = (name: unknown) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+/**
+ * Every character the duplicate guard reads as a space: ASCII whitespace plus the Unicode spaces (no-break space,
+ * the U+2000 block, narrow and ideographic spaces, zero-width space and BOM). Postgres's [[:space:]] in a C.UTF-8
+ * database misses U+00A0, so the same class is spelled out and used on BOTH sides (final review 2026-12-08).
+ */
+const SPACE_CLASS = '[[:space:]\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+';
+const SPACE_RE = new RegExp('[\\s\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+', 'g');
+
+/** A golfer name as the duplicate guard compares it: every kind of space collapsed to one, trimmed, case-folded. */
+export const repeatName = (name: unknown) => String(name ?? '').replace(SPACE_RE, ' ').trim().toLowerCase();
 
 /**
  * DUPLICATE-GUARD (Build 2026-12-08, backing the Caddie confirm-once fix): the live booking an identical COUNTER
@@ -144,7 +152,7 @@ export async function findCounterRepeat(
     WHERE "courseId" = ${String(d.courseId)} AND "teeTimeId" = ${String(d.teeTimeId)} AND "status" <> 'cancelled'
       AND "source" = ${source} AND "players" = ${players}
       AND "createdAt" >= (${since}::timestamptz AT TIME ZONE 'UTC')
-      AND lower(regexp_replace(btrim("golferName"), '[[:space:]]+', ' ', 'g')) = lower(${name})
+      AND lower(btrim(regexp_replace("golferName", ${SPACE_CLASS}, ' ', 'g'))) = lower(btrim(regexp_replace(${String(d.golferName ?? '')}, ${SPACE_CLASS}, ' ', 'g')))
     ORDER BY "createdAt" ASC LIMIT 1`;
   return rows[0] ?? null;
 }

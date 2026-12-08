@@ -26,29 +26,51 @@ export async function golferSendAllowed(a: { courseId: string; bookingId: string
 // DUPLICATE-GUARD (Build 2026-12-08, backing the Caddie confirm-once fix): the hourly caps above let an identical
 // pay link go again seconds later (a double click, a retry, two desks, a confirm card applied twice), so the golfer
 // got a second text or email. One send per booking and channel in PAY_LINK_REPEAT_SECONDS is now claimed atomically
-// before anything goes out; a send that didn't go (a cap, no consent, Twilio or Resend refused it) gives its claim
-// back, so a real retry isn't refused.
+// before anything goes out. A send that DEFINITELY didn't go gives its claim back so a real retry isn't refused; one
+// whose fate is unknown keeps it (sendDefinitelyRefused), so a fast retry can't send twice.
 export const PAY_LINK_REPEAT_SECONDS = 120;
 export const JUST_SENT_MESSAGE = 'A pay link was just sent to this golfer.';
 export const payLinkOnceKey = (bookingId: string, via: 'sms' | 'email') => `send:once:pay_link:${via}:${bookingId}`;
 
+/** A claim this request holds: only its holder can give it back. */
+export type PayLinkClaim = { key: string; windowStart: Date };
+
 /**
- * Claims this booking's pay-link send on this channel: true when no claim younger than PAY_LINK_REPEAT_SECONDS
- * exists (it is taken, or an old one renewed, in one statement, so two at the same instant can't both win).
+ * Claims this booking's pay-link send on this channel, or null when a claim younger than PAY_LINK_REPEAT_SECONDS
+ * exists. It is taken (or an expired one renewed) in one statement, so two at the same instant can't both win.
  * Throws when the database can't be reached, so a send is never made unclaimed.
  */
-export async function claimPayLinkSend(bookingId: string, via: 'sms' | 'email'): Promise<boolean> {
-  const rows = await prisma.$queryRaw<{ key: string }[]>`
+export async function claimPayLinkSend(bookingId: string, via: 'sms' | 'email'): Promise<PayLinkClaim | null> {
+  const rows = await prisma.$queryRaw<{ key: string; windowStart: Date }[]>`
     INSERT INTO "RateLimit" ("key", "count", "windowStart")
     VALUES (${payLinkOnceKey(bookingId, via)}, 1, now())
     ON CONFLICT ("key") DO UPDATE SET "count" = 1, "windowStart" = now()
       WHERE "RateLimit"."windowStart" < now() - make_interval(secs => ${PAY_LINK_REPEAT_SECONDS})
-    RETURNING "key"
+    RETURNING "key", "windowStart"
   `;
-  return rows.length === 1;
+  return rows.length === 1 ? { key: rows[0].key, windowStart: rows[0].windowStart } : null;
 }
 
-/** Gives the claim back: the pay link did not go. */
-export async function releasePayLinkSend(bookingId: string, via: 'sms' | 'email'): Promise<void> {
-  await prisma.rateLimit.deleteMany({ where: { key: payLinkOnceKey(bookingId, via) } });
+/** Gives the claim back (the pay link did not go) — only if it is still this request's own (same windowStart):
+ *  a claim another request has since taken over is never deleted. */
+export async function releasePayLinkSend(claim: PayLinkClaim): Promise<void> {
+  await prisma.rateLimit.deleteMany({ where: { key: claim.key, windowStart: claim.windowStart } });
+}
+
+/**
+ * Whether a failed send definitely did not reach the golfer, so its claim can be given back. Definite:
+ *  - refused before the provider was asked: no text consent (SmsNoConsentError), texts not set up, a number outside
+ *    the US and Canada or in the 555-01xx block, a number that replied STOP (lib/twilio marks these `notSent`);
+ *  - the provider answered with a 4xx-style rejection: Twilio's RestException `status`, Resend's `statusCode`
+ *    (lib/email getResend), 400–499 (bad request, unauthorised, refused address, rate limited).
+ * Anything else is ambiguous — a timeout, a dropped connection, Resend "Unable to fetch" (statusCode null), a 5xx,
+ * an error with no status — and the message may have gone, so the claim is kept until it expires.
+ * The caps, the consent ask and a database error before the send are handled by the caller (nothing was sent).
+ */
+export function sendDefinitelyRefused(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { notSent?: unknown; status?: unknown; statusCode?: unknown };
+  if (e.notSent === true) return true;
+  const s = typeof e.status === 'number' ? e.status : typeof e.statusCode === 'number' ? e.statusCode : NaN;
+  return s >= 400 && s < 500;
 }
