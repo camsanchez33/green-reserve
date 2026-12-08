@@ -17,10 +17,11 @@ import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { countTotalCents, type CashCounts } from '@/lib/cash-count';
 import { CashCount } from '@/components/dashboard/register/CashCount';
+import { DrawerPick, type DrawerPickData } from '@/components/dashboard/register/DrawerPick';
 
 type Row = { startingCashCents: number; reason: string; openedBy: string; createdAt: string; kind?: string; leftCents?: number | null };
 type Handoff = { day: string; leaveInCents: number; depositCents: number | null; note: string; closedBy: string; at: string };
-type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; takesCash?: boolean; canOpen: boolean; canFix: boolean };
+type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; takesCash?: boolean; canOpen: boolean; canFix: boolean; drawerPick?: DrawerPickData | null };
 const dayWord = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
 const COUNT_IT = 'Count the bills and coins (tap 0 if it is empty).';
@@ -63,7 +64,8 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
       if (r.data.current && r.data.status !== 'not_open') opened.current?.(r.data.current.startingCashCents);
     } else { setLoadError(r.error); failedCb.current?.(r.error); }
   }, []);
-  const canSell = access.can('shop.sell');
+  // Part 4b: a cash counter's PIN that opens its drawer without the Register (shop.open) sees it too.
+  const canSell = access.can('shop.sell') || access.can('shop.open');
   useEffect(() => { if (access.loaded && canSell) load(); }, [access.loaded, canSell, load]);
 
   if (!access.loaded || !canSell) return null;
@@ -72,6 +74,10 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
     <p role="alert" className={'text-[13px] ' + (where === 'home' ? 'text-warn' : 'text-bad')}>Couldn&apos;t check the register — {loadError} <button type="button" onClick={load} className="underline font-medium">Retry</button></p>
   );
   // Cam 2026-12-07: cash off means no register to open, anywhere it shows.
+  // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): an email login at a course with counters picks its register first.
+  if (data?.drawerPick && !data.drawerPick.current && where !== 'close' && !(where === 'home' && !data.hasShop)) return (
+    <div className={where === 'counter' ? '' : 'bg-white rounded-[10px] shadow-card border-l-[3px] border-warn px-4 py-3'}><DrawerPick data={data.drawerPick} onPicked={load} /></div>
+  );
   if (!data || data.takesCash === false || (where === 'home' && !data.hasShop)) return null;
 
   const typedCents = toCents(amount);

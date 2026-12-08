@@ -180,11 +180,20 @@ export const COUNTER_STAFF_NEVER: PermissionKey[] = ['members.edit', 'shop.retur
 // residents list need a manager's PIN. One showing Events gives Run events. Credits and refunds stay money.refund,
 // which a counter never has.
 const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.counter'], events: ['events.manage'] };
-export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
+// COUNTER-MODE part 4b (final review 2026-12-08): at a counter that TAKES CASH, a staff PIN holding any key that takes
+// cash there (Mark paid at the counter on the tee sheet, Add members and take dues, Sell on the Register) also opens and
+// closes out that counter's drawer (shop.open, shop.close), whatever its tabs: a tee-sheet-only or members-only cash
+// counter otherwise had cash it could never put in an open drawer. Never the other way round: the Register tab never
+// brings sheet.counter_payment (round payments stay with the tee sheet tab; the shop route lets a Register cash counter
+// take cash for its own items, lib/register-drawer mayTakeShopCash).
+const CASH_KEYS: PermissionKey[] = ['sheet.counter_payment', 'members.counter', 'shop.sell'];
+export function counterStaffPermissions(tabs: readonly string[], takesCash = false): PermissionKey[] {
   const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
   const base = frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
   const extra = COUNTER_TABS.filter(t => tabs.includes(t)).flatMap(t => COUNTER_TAB_EXTRA[t] ?? []);
-  return [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
+  const keys = [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
+  const drawer: PermissionKey[] = takesCash && keys.some(k => CASH_KEYS.includes(k)) ? ['shop.open', 'shop.close'] : [];
+  return [...new Set([...keys, ...drawer])];
 }
 
 // ── Owner actions ─────────────────────────────────────────────────────────────

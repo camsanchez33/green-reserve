@@ -297,7 +297,7 @@ export async function counterSessionOf(device: LiveDevice, personId: string, sta
     pin = 'owner';
     actorName = person.course.operator?.name?.trim() || person.name;
   } else {
-    permissions = counterStaffPermissions(device.counter.tabs);
+    permissions = counterStaffPermissions(device.counter.tabs, device.counter.takesCash);
     pin = 'staff';
   }
 
