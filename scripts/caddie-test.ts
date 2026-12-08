@@ -17,6 +17,7 @@ import { CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_DAY, CADDIE_CONVE
 import { cleanupOldSessions } from '../src/lib/caddie';
 import { start, send, poll, remove, caddieConfig, caddieSwitchedOn, caddieMeta, toCaddieEvent, type CaddieDeps, type CaddieLogin, type CaddieApi } from '../src/lib/caddie';
 import { caddieLinkParts, isDashboardPath } from '../src/lib/caddie-links';
+import { parseReply, parseInline, pageName } from '../src/components/caddie/reply-format';
 import { isProposalCard } from '../src/lib/birdie/proposal-types';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { ALL_KEYS, type PermissionKey } from '../src/lib/staff-permissions';
@@ -529,6 +530,43 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     ok('reactions: transform-only keyframes', ['caddieHello', 'caddieThink', 'caddieBounce', 'caddieJump'].every(k => { const m = new RegExp('@keyframes ' + k + ' \\{([\\s\\S]*?)\\n\\}').exec(c); return !!m && !/\b(top|left|width|height|margin|padding)\s*:/.test(m[1]); }));
     ok('reactions: each runs once or while busy, and all are off under reduced motion', /\.helloOn,\s*\.think,\s*\.bounce,\s*\.jump\s*\{\s*animation:\s*none/.test(c.slice(c.indexOf('prefers-reduced-motion'))) && c.includes('.bounce { animation: caddieBounce 520ms ease-out 1 both; }'));
     ok('reactions: idle bob unchanged', c.includes('animation: caddieBob 2.6s ease-in-out infinite;'));
+  }
+
+  // ── Reply formatting (Cam 2026-12-08: "replies shouldnt look like this") ──
+  {
+    const FIX = "You don't add tee times one by one. They're created from your **Schedule** at /dashboard/schedules:\n\n1. **More times on days you already run:** edit the schedule.\n2. **A new day:** add it under Days.\n\nTimes that are already booked don't change. To add one booking, tap that time on the **Tee Sheet** at /dashboard.";
+    const b = parseReply(FIX);
+    const flat = (rs: { text: string }[]) => rs.map(r => r.text).join('');
+    const all = JSON.stringify(b);
+    ok('format: paragraphs, one ordered list, paragraph', b.map(x => x.kind).join() === 'p,ol,p', b.map(x => x.kind));
+    ok('format: no raw asterisks or paths survive', !all.includes('**') && !all.includes('/dashboard/schedules:') && !flat(b[0].kind === 'p' ? b[0].lines[0] : []).includes('/dashboard'));
+    const p0 = b[0].kind === 'p' ? b[0].lines[0] : [];
+    ok('format: " at <path>" collapses into the bold page name as the link', flat(p0) === "You don't add tee times one by one. They're created from your Schedule:" && p0.some(r => r.text === 'Schedule' && r.bold && r.href === '/dashboard/schedules'), p0);
+    const p2 = b[2].kind === 'p' ? b[2].lines[0] : [];
+    ok('format: Tee Sheet collapse, sentence period kept', p2.some(r => r.text === 'Tee Sheet' && r.href === '/dashboard') && flat(p2).endsWith('Tee Sheet.') && !flat(p2).includes(' at '), p2);
+    const ol = b[1].kind === 'ol' ? b[1].items : [];
+    ok('format: numbered list items keep bold', ol.length === 2 && ol[0][0].some(r => r.bold && r.text.startsWith('More times')), ol);
+    const ul = parseReply('Pick one:\n- first\n* second **x**\n• third');
+    ok('format: bullet list (-, *, •)', ul[1].kind === 'ul' && ul[1].kind === 'ul' && ul[1].items.length === 3 && ul[1].items[1][0].some(r => r.bold), ul);
+    ok('format: "2)" numbering and a list split by blank lines is one list', (() => { const x = parseReply('1) a\n\n2) b'); return x.length === 1 && x[0].kind === 'ol'; })());
+    ok('format: single newline is a line break, blank line a paragraph', (() => { const x = parseReply('a\nb\n\nc'); return x.length === 2 && x[0].kind === 'p' && x[0].lines.length === 2; })());
+    ok('format: heading is bold text', (() => { const x = parseReply('## Today\nhello'); return x[0].kind === 'p' && x[0].lines[0][0].bold === true && x[0].lines[0][0].text === 'Today'; })());
+    const ml = parseInline('Open [Revenue](/dashboard/money) now');
+    ok('format: markdown link reads its text', ml.some(r => r.text === 'Revenue' && r.href === '/dashboard/money') && !flat(ml).includes('/dashboard'), ml);
+    const bare = parseInline('Go to /dashboard/members?tab=tiers, then /dashboard/money-things.');
+    ok('format: bare path becomes the page name; unknown path a readable name', bare.some(r => r.text === 'Members' && r.href === '/dashboard/members?tab=tiers') && bare.some(r => r.text === 'Money things' && r.href === '/dashboard/money-things') && flat(bare).endsWith('.'), bare);
+    ok('format: pageName from DASHBOARD_PAGES', pageName('/dashboard/schedules') === 'Schedule' && pageName('/dashboard') === 'Tee Sheet');
+    const mismatch = parseInline('your **Hours** at /dashboard/schedules');
+    ok('format: " at <path>" with a different bold name keeps the name and links the page', mismatch.some(r => r.text === 'Hours' && r.bold && !r.href) && mismatch.some(r => r.text === 'Schedule' && r.href === '/dashboard/schedules'), mismatch);
+    const ext = parseInline('See https://example.com/dashboard/x and [Bad](https://evil.example) and [x](javascript:alert(1)) and //dashboard');
+    ok('format: external https, javascript: and // stay plain text, never a link', ext.every(r => !r.href) && flat(ext).includes('https://example.com/dashboard/x'), ext);
+    const stray = parseInline('**oops and ** done `code` and *it*');
+    ok('format: stray ** removed, code plain, italic', !flat(stray).includes('*') && flat(stray).includes('code') && stray.some(r => r.italic && r.text === 'it'), stray);
+    ok('format: only links caddieLinkParts would make', (() => { const h = (s: string) => parseInline(s).filter(r => r.href).length; return h('[a](/dashboard/x) /dashboard/y') === 2 && h('[a](/dashboards)') === 0; })());
+    const srcB = parseReply('Collected $40.\nFrom [Revenue](/dashboard/money)');
+    ok('format: "From [Revenue]" source line kept as its own block', srcB[srcB.length - 1].kind === 'src');
+    const w = src('src/components/caddie/CaddieWidget.tsx');
+    ok('format: widget renders elements, no innerHTML, no chip arrow', !w.includes('dangerouslySetInnerHTML') && !w.includes('→') && w.includes('parseReply('));
   }
 
   await cleanup(); await prisma.$disconnect();
