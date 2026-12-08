@@ -271,10 +271,10 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   await prisma.courseStaff.update({ where: { id: A.mgr.id }, data: { permissions: keysOf('manager') } });
   // Part 4b (4a review): an approver whose PIN is reset after approving can no longer approve.
   const resetOk = await approve(SS3, { action: 'shop.refund', saleId: S4.id, amountCents: 400, pin: mgrPin.pin });
-  await prisma.counterPerson.update({ where: { id: mgrPin.personId }, data: { pinSetAt: new Date(Date.now() + 1000) } });
+  await prisma.counterPerson.update({ where: { id: mgrPin.personId as string }, data: { pinSetAt: new Date(Date.now() + 1000) } });
   const resetUse = await refund(SS3, { id: S4.id, amountCents: 400, approval: resetOk.body.approval });
   ok('use: an approver whose PIN was reset after the approval can no longer approve (403), nothing refunded', resetOk.status === 200 && resetUse.status === 403 && (await prisma.shopSaleRefund.count({ where: { saleId: S4.id } })) === 0, resetUse.body);
-  await prisma.counterPerson.update({ where: { id: mgrPin.personId }, data: { pinSetAt: new Date(Date.now() - 60_000) } });
+  await prisma.counterPerson.update({ where: { id: mgrPin.personId as string }, data: { pinSetAt: new Date(Date.now() - 60_000) } });
 
   // Part 4b (Cam 2026-12-08, "Front desk can void"): a counter-staff PIN voids a paid sale itself, saying why.
   const askV = { action: 'shop.void_cash', saleId: S4.id };
