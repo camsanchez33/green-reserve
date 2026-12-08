@@ -139,31 +139,60 @@
 .suggest:hover { background: rgb(128 128 128 / 0.2); border-color: rgb(128 128 128 / 0.35); }
 .suggest:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 
-/* Composer (Cam 2026-12-08: "make the text box white on the bottom to match the color of the icon"): white like his
-   ball, dark text and caret in both looks, and his white/blue-teal glow as the focus ring (not the green one). */
+/* Composer (Cam 2026-12-08, after a solid white box: "no i meant like a glowing white rim still looks the same with lke a
+   white button not just a full white thig"; then on Send: "like a light white if that makese sense not just a filled in
+   white button like a white glass"): the dark glass box it always was, with a soft glowing white rim at rest (thin
+   near-white border, gentle white glow with a hint of his blue-teal and lavender) and a brighter one on focus. Send is
+   the same frosted white glass: a translucent white fill, a brighter white rim, white text. The charcoal look is the
+   design; the Light look swaps white for a dark ink edge and text so both stay readable. */
 .composer {
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 44px;
   border-radius: 8px;
-  border: 1px solid rgb(144 208 240 / 0.55);
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  border: 1px solid rgb(43 127 174 / 0.6);
+  background: rgb(128 128 128 / 0.14);
+  box-shadow: 0 0 10px rgb(144 208 240 / 0.3), 0 0 22px rgb(184 176 224 / 0.18);
   transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
-.composer input { color: #1c2421; caret-color: #1c2421; }
-/* Send stays pine. On the white box the charcoal look's pine token (near white) would vanish, so the box keeps the
-   Light look's pine in both looks (the same #173B2A / #0F2C1F tokens, white text). */
-.composer .send { background-color: #173B2A; color: #ffffff; }
-.composer .send:hover:not(:disabled) { background-color: #0F2C1F; }
-.composer input::placeholder { color: #6b7570; }
-.composer input:disabled { color: #4a5450; }
+.composer input { color: var(--color-ink); caret-color: var(--color-ink); }
+.composer .send {
+  background-color: rgb(20 32 27 / 0.08);
+  color: #14201B;
+  border: 1px solid rgb(20 32 27 / 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.composer .send:hover:not(:disabled) { background-color: rgb(20 32 27 / 0.14); }
+.composer .send:disabled { opacity: 0.38; }
 .composer:focus-within {
-  /* A 2px ring in his deeper blue (#2B7FAE: about 4.4:1 on the white box, 3.9:1 on charcoal, 4:1 on the Light page)
-     inside his soft light-blue and lavender glow. */
-  border-color: #2B7FAE;
-  box-shadow: 0 0 0 1px #2B7FAE, 0 0 0 4px rgb(144 208 240 / 0.4), 0 0 16px rgb(184 176 224 / 0.45);
+  border-color: #1F6A96;
+  box-shadow: 0 0 0 1px #1F6A96, 0 0 14px rgb(144 208 240 / 0.5), 0 0 26px rgb(184 176 224 / 0.3);
+}
+:global(.op-look[data-theme="dark"]) .composer {
+  border-color: rgb(245 250 255 / 0.78);
+  box-shadow:
+    0 0 6px rgb(255 255 255 / 0.28),
+    0 0 16px rgb(144 208 240 / 0.22),
+    0 0 26px rgb(184 176 224 / 0.16);
+}
+:global(.op-look[data-theme="dark"]) .composer .send {
+  background-color: rgb(255 255 255 / 0.17);
+  color: #FFFFFF;
+  border-color: rgb(255 255 255 / 0.55);
+  box-shadow: 0 0 8px rgb(255 255 255 / 0.2);
+}
+:global(.op-look[data-theme="dark"]) .composer .send:hover:not(:disabled) { background-color: rgb(255 255 255 / 0.26); }
+:global(.op-look[data-theme="dark"]) .composer .send:disabled { opacity: 0.4; box-shadow: none; }
+:global(.op-look[data-theme="dark"]) .composer:focus-within {
+  /* A white border and 1px white ring (well over 3:1 on the charcoal panel) with a stronger glow. */
+  border-color: #FFFFFF;
+  box-shadow:
+    0 0 0 1px #FFFFFF,
+    0 0 10px rgb(255 255 255 / 0.55),
+    0 0 22px rgb(144 208 240 / 0.45),
+    0 0 34px rgb(184 176 224 / 0.35);
 }
 
 /* Tucked (Cam 2026-12-08): the mascot peeking around the right edge, where the "Caddie" tab was. A real button with a
