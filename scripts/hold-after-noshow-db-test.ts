@@ -337,6 +337,34 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
       && refunds.filter(x => x.pi === booker.cancellationFeeChargeId).reduce((t, x) => t + x.amount, 0) === 2000, { ci, rb2, rl2 });
   }
 
+  // ── 8. A hold kept at less than the fee agreed is never split: after Undo no-show the group checks in whole ──
+  for (const shape of ['trimmed', 'net'] as const) {
+    const b = await book(4000, 2000);
+    if (shape === 'trimmed') {
+      await markNoShow(b.id, staff);
+      onPi.course = async () => { await chargeCutoffHold(b.id); };
+      await chargeNoShow(b.id);
+    } else {
+      holdDeclines = true; await chargeCutoffHold(b.id); holdDeclines = false;
+      await markNoShow(b.id, staff);
+      await chargeNoShow(b.id);
+      await chargeCutoffHold(b.id);
+    }
+    // Staff "Undo no-show" (as the route does it).
+    await prisma.booking.update({ where: { id: b.id }, data: { noShowAt: null } });
+    await refundNoShowFee(b.id, 'test');
+    const before = await get(b.id);
+    const sp = await splitOffLateArrivals(course.id, b.id, 1, staff);
+    ok(`8. ${shape}: the hold keeps $20 of $40, and a late-arrival split is refused with a plain reason`, before.holdKeptCents === 2000 && !sp.ok && /hold was already refunded/.test(sp.ok ? '' : sp.error), { before: before.holdKeptCents, sp });
+    const holdId = before.cancellationFeeChargeId;
+    const ci = shape === 'trimmed' ? await performCheckIn(b.id, staff, { checkedInPlayers: 1 }) : await performCheckIn(b.id, staff);
+    const after = await get(b.id);
+    const parts = await prisma.booking.count({ where: { splitFromId: b.id } });
+    const back = refunds.filter(r => r.pi === holdId).reduce((t, r) => t + r.amount, 0);
+    ok(`8. ${shape}: check-in ${shape === 'trimmed' ? 'of fewer players falls back to' : 'takes'} the whole group — no part split off, the $20 still held comes back once`,
+      'success' in ci && after.status === 'completed' && parts === 0 && back === (shape === 'trimmed' ? 4000 : 2000), { ci, status: after.status, parts, back });
+  }
+
   await cleanup();
   await prisma.$disconnect();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');

@@ -66,7 +66,7 @@ export async function splitBooking(courseId: string, bookingId: string, leave: n
           roundPaymentIntentId: true, shopLockedAt: true, readerStartedAt: true, feePaidCents: true, appliedRate: true,
           greenFeeTotal: true, cartFeeTotal: true, cartSelected: true, cartUnitCents: true, cartRiders: true, rangeBallsTotal: true, accessFeeTotal: true, totalAmount: true,
           residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true,
-          cancellationFeeTotal: true, noShowFeeTotal: true, cancellationHoursAtBooking: true, cancellationFeeChargeId: true,
+          cancellationFeeTotal: true, holdKeptCents: true, noShowFeeTotal: true, cancellationHoursAtBooking: true, cancellationFeeChargeId: true,
           golferEmail: true, golferPhone: true, golferAccountId: true, source: true, stripeCustomerId: true, stripePaymentMethodId: true,
           cancellationFeeChargedAt: true, cancellationFeeApplies: true, lateFeeTimingAtBooking: true, autoNoShowMinutesAtBooking: true,
           termsAcceptedAt: true, termsVersion: true,

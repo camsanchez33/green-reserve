@@ -54,6 +54,8 @@ export function splitShares(b: SplitSource, leave: number, publicRate: { greenFe
 export function splitRefusal(b: {
   status: string; paymentStatus: string; players: number; noShowAt: Date | string | null; roundPaymentIntentId: string;
   shopLockedAt: Date | string | null; readerStartedAt: Date | string | null; feePaidCents: number; appliedRate: string;
+  /** HOLD-AFTER-NOSHOW: set when the hold kept is less than the fee agreed (lib/hold-noshow). */
+  holdKeptCents?: number | null;
 }): string | null {
   if (b.status !== 'confirmed') return 'This group has already checked in or was cancelled.';
   if (b.players < 2) return 'One player — nothing to split.';
@@ -63,5 +65,8 @@ export function splitRefusal(b: {
   if (b.shopLockedAt) return 'A payment for this group has been started — refresh and look again.';
   if (b.feePaidCents > 0) return 'Part of this booking was paid when it was made — take payment for the whole group.';
   if (b.appliedRate === 'pack') return 'This group is on a round pack — take payment for the whole group.';
+  // HOLD-AFTER-NOSHOW: part of this group's hold was already given back against a no-show charge, so it can't be
+  // shared out between two bookings — the whole group checks in or pays together.
+  if (b.holdKeptCents != null) return 'Part of this group’s hold was already refunded — take payment for the whole group.';
   return null;
 }
