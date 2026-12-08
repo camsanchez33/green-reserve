@@ -195,7 +195,7 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
     screen.includes('const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined && sessionList.length > 0;')
     && screen.includes("const show = (c: number) => (revealed ? usd(c) : '—');")
     && screen.includes('{revealed && diff !== null ?') && !/can\('money\.payments'\)/.test(screen));
-  ok('3. the route lets only shop.open_fix close out a day nobody opened', route.includes("{ mayCloseUnopened: can(g.session, 'shop.open_fix'), drawer: registerAt(g.session).drawer }") && route.includes("requirePermission(session, 'shop.close')"));
+  ok('3. the route lets only shop.open_fix close out a day nobody opened', route.includes("{ mayCloseUnopened: can(g.session, 'shop.open_fix'), drawer: (await registerFor(g.session)).drawer }") && route.includes("requirePermission(session, 'shop.close')"));
   ok('2. Revenue\'s drawer is the day, not the newest row', readFileSync('src/app/api/operator/money/sales/route.ts', 'utf8').includes('lastDayClose(session.courseId)'));
   ok('6. the sales list hides Void on a cash sale unless the register is open (and cash is on, CASH-OFF-REGISTER)', readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes("(s.status === 'paid_cash' && regStatus === 'open' && takesCash !== false)"));
 

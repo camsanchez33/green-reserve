@@ -66,7 +66,7 @@ async function cleanup() {
   ok('the Close out tab is not offered with cash off (a counter tablet gets only Close for the day, no count)', shopPage.includes("access.can('shop.close') && (takesCash !== false || !!access.counter) ? [['close', 'Close out']")
     && shopPage.includes("{view === 'close' && access.can('shop.close') && takesCash !== false && !counterNoCash && <RegisterClose page />}")
     && shopPage.includes("const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);"));
-  ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = canCash && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
+  ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = (canCash || shopCashHere) && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
   ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
   ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
 
