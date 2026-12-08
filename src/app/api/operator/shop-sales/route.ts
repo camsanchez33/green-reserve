@@ -12,6 +12,7 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { eventActor, recorderOf } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
+import { approvalTerms, needsApproval, useApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { ringUpCash } from '@/lib/register';
@@ -33,6 +34,10 @@ import { sendShopSalePayLinkEmail, sendShopReceiptEmail, isPlaceholderEmail } fr
 // reader_status until it is paid, declined or cancelled.
 // MEM-ACCT 1b (Cam 2026-10-31): pay 'account' puts the items on a member's account (their
 // monthly statement) — sheet.counter_payment like cash, and like cash never waits on Stripe.
+// COUNTER-MODE part 4a: at a counter tablet, a session without the key for a return or refund (counter staff's PIN)
+// may do it with a manager's PIN: `approval` is the token POST /api/counter/approve gave for exactly this sale and
+// these terms, used once (lib/counter-approval). Without one it is 403 { approvalNeeded: true }. A void of a paid
+// sale at a counter needs the same (Return items or Issue refunds, or a manager's PIN). Email logins are unchanged.
 
 async function gate() {
   const session = await resolveDashboardSession();
@@ -253,21 +258,48 @@ export async function PATCH(req: NextRequest) {
     // MEM-ACCT 1b: taking a sale off a member's account needs the power that put it on.
     const acct = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId, status: 'paid_account' }, select: { id: true } });
     if (acct) { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; }
+    // Part 4a: at a counter, a session without Return items or Issue refunds voids a paid sale with a manager's PIN.
+    let approvalId: string | null = null;
+    if (needsApproval(g.session, 'shop.void_cash', false)) {
+      if (typeof body.approval !== 'string') return NextResponse.json({ error: APPROVAL_NEEDED, approvalNeeded: true }, { status: 403 });
+      const sale = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { totalCents: true } });
+      if (!sale) return NextResponse.json({ error: 'Sale not found.' }, { status: 404 });
+      const t = approvalTerms('shop.void_cash', { saleTotalCents: sale.totalCents });
+      if (!t.ok) return NextResponse.json({ error: t.error }, { status: 400 });
+      const a = await useApproval(g.session, body.approval, 'shop.void_cash', id, t.terms);
+      if (!a.ok) return NextResponse.json({ error: a.error, approvalNeeded: true }, { status: a.status });
+      approvalId = a.approvalId;
+    }
     const r = await voidCashSale(g.session.courseId, id);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    if (approvalId) await recordApprovalResult(approvalId, id);
     return NextResponse.json({ sale: r.value });
   }
   if (body.action === 'refund') {
     // Launch walk (Cam 2026-10-31): a return by item needs Return items or Issue refunds; a typed amount, Issue refunds.
     const byItem = Array.isArray(body.lines) && body.lines.length > 0;
     const denied = byItem && can(g.session, 'shop.return') ? null : requirePermission(g.session, 'money.refund');
-    if (denied) return denied;
+    // Part 4a: at a counter, a manager's PIN for exactly this refund (checked below, used last before the refund).
+    const approve = denied && needsApproval(g.session, 'shop.refund', byItem) ? approvalTerms('shop.refund', { amountCents: body.amountCents, lines: body.lines, restock: body.restock }) : null;
+    if (denied && !approve) return denied;
+    if (approve && (!approve.ok || typeof body.approval !== 'string')) return NextResponse.json({ error: APPROVAL_NEEDED, approvalNeeded: true }, { status: 403 });
     // DRAWER-1 (security audit 2026-11-09): cash handed back comes out of the drawer, so not while it's closed — the
     // next opener's count would be off. Card and account refunds don't touch the drawer and are never refused.
     const paidCash = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId, status: 'paid_cash' }, select: { id: true } });
     if (paidCash) { const closed = await requireRegisterOpen(g.session.courseId, 'refunds'); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    let approvalId: string | null = null;
+    if (approve?.ok) {
+      const a = await useApproval(g.session, body.approval, 'shop.refund', id, approve.terms);
+      if (!a.ok) return NextResponse.json({ error: a.error, approvalNeeded: true }, { status: a.status });
+      approvalId = a.approvalId;
+    }
+    const startedAt = new Date(Date.now() - 5_000);
     const r = await refundSale(g.session.courseId, id, { amountCents: body.amountCents, reason: body.reason, restock: body.restock, lines: body.lines }, g.session.actorLabel);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    if (approvalId) {
+      const made = await prisma.shopSaleRefund.findFirst({ where: { saleId: id, courseId: g.session.courseId, createdBy: g.session.actorLabel, createdAt: { gte: startedAt } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      await recordApprovalResult(approvalId, made?.id ?? '');
+    }
     return NextResponse.json(r.value);
   }
   if (body.action === 'refund_retry') {

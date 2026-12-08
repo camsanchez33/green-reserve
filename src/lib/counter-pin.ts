@@ -392,11 +392,19 @@ async function personFor(db: Prisma.TransactionClient | typeof prisma, device: V
 }
 
 /**
+ * COUNTER-MODE part 4a: a PIN typed to APPROVE something (lib/counter-approval) instead of to open the pad. Counted and
+ * locked exactly like a pad PIN (the same rows, the same lock, the same removal). `accept` decides whether the person
+ * behind a right PIN may approve: a PIN it refuses is answered and COUNTED as a wrong PIN (its miss stays), so the
+ * approval box says no more than the pad does. A right one writes `counter_approved` (with `detail`), not signin_ok.
+ */
+export type PinPurpose = { approve: { accept: (actor: CounterActor) => Promise<boolean>; detail: string } };
+
+/**
  * One PIN typed on a counter device. The course is the DEVICE's, never the request's. Returns who it opened for, or
  * the pad's answer: wrong (with tries left before the next lock), locked (until when), or a device that no longer
  * works (removed, expired, or just removed for too many wrong PINs).
  */
-export async function enterCounterPin(req: Request | null, deviceToken: string | null | undefined, pinRaw: unknown, now = new Date()): Promise<PinEntry> {
+export async function enterCounterPin(req: Request | null, deviceToken: string | null | undefined, pinRaw: unknown, now = new Date(), purpose?: PinPurpose): Promise<PinEntry> {
   const device = await validateCounterDevice(deviceToken, now);
   if (!device) {
     await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: 'counter PIN on a device that is not paired, removed or expired' });
@@ -438,12 +446,16 @@ export async function enterCounterPin(req: Request | null, deviceToken: string |
   if (claim.k === 'removed') return removedAnswer(claim.wrote, claim.count, claim.total);
 
   // 2. Compare, outside any transaction. If this request dies from here on, the try stays counted as wrong.
-  const actor = await personFor(prisma, device, pin);
+  const found = await personFor(prisma, device, pin);
+  // Part 4a: an approval PIN must also be one that may approve this (else it is a wrong PIN, counted as one).
+  const actor = found && (!purpose?.approve || await purpose.approve.accept(found)) ? found : null;
   if (actor) {
     // 3. A right PIN takes its own try back (only that row), and nothing else: earlier wrong PINs still count.
     const gone = await prisma.counterPinMiss.deleteMany({ where: { id: claim.missId } });
     if (gone.count === 1) await prisma.counterDevice.updateMany({ where: { id: device.id, pinWrongTotal: { gt: 0 } }, data: { pinWrongTotal: { decrement: 1 } } });
-    await securityEvent(req, { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
+    await securityEvent(req, purpose?.approve
+      ? { kind: 'counter_approved', surface: 'course', accountId: actor.personId, detail: `counter approval: ${purpose.approve.detail}, device ${device.id}` }
+      : { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
     return { ok: true, actor };
   }
 
@@ -459,6 +471,6 @@ export async function enterCounterPin(req: Request | null, deviceToken: string |
     await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter PIN pad locked ${after.lockMinutes} min at ${after.count} wrong PINs in 24 hours, device ${device.id}` });
     return { ok: false, reason: 'locked', error: PIN_LOCKED, until: after.lockedUntil };
   }
-  await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: `counter PIN wrong, device ${device.id}` });
+  await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: purpose?.approve ? `counter approval PIN wrong or not allowed to approve, device ${device.id}` : `counter PIN wrong, device ${device.id}` });
   return { ok: false, reason: 'wrong', error: PIN_WRONG, triesLeft: after.triesLeft };
 }
