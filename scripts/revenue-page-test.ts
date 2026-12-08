@@ -2,7 +2,7 @@
 // page — the chart's headline, What was sold, How it was paid and the Ledger's Revenue. With Build's sales.all (one basis:
 // the ledger by payment day, the course's part) the page must show grossCents in all four, and the Ledger's Revenue,
 // Refunds and Net must agree with it. Pure; run: npx tsx scripts/revenue-page-test.ts
-import { soldRows, soldTotal, paidRows, ledgerTotals } from '../src/components/dashboard/money/revenue/totals';
+import { soldRows, soldTotal, paidRows, ledgerTotals, heldLine, HELD_DEF } from '../src/components/dashboard/money/revenue/totals';
 import type { Sales, RevenueLedgerDay } from '../src/components/dashboard/money/revenue/data';
 
 let failed = 0;
@@ -41,6 +41,23 @@ ok('memberships show as a row only when there are some', !sold.some(r => r.key =
 // Before Build's fee split arrives, the Ledger falls back to platformCents (right whenever no fee was given back).
 const old = ledgerTotals([day({ day: '2026-11-01', cardInCents: 10_300, cashInCents: 5_000, netCents: 15_300, platformCents: 300 })]);
 ok('without the fee split, Revenue takes out platformCents', old.revenue === 15_000, `${old.revenue}`);
+
+// HOLDS-NOT-REVENUE (Cam 2026-12-08): Build's case — a $140 round and a $10 hold charged today for tomorrow. Revenue is
+// $140 everywhere on the page; the Ledger (money that moved) has $150, and the held line says where the $10 is.
+{
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  const held = { takenCents: 1000, heldCents: 1000, givenBackCents: 0, keptCents: 0 };
+  const h: Sales = { ...base, all: { bucket: 'day', grossCents: 14_000, refundsCents: 0, netCents: 14_000, beforeGrossCents: 0,
+    segments: { teeCents: 14_000, cartCents: 0, shopCents: 0, fnbCents: 0, eventCents: 0, duesCents: 0, otherCents: 0 },
+    paid: { onlineCents: 14_000, readerCents: 0, cashCents: 0, otherCents: 0 }, series: [{ key: '2026-11-02', cents: 14_000 }], byDow: [], byHour: [], held } };
+  const HL = ledgerTotals([day({ day: '2026-11-02', cardInCents: 15_000, netCents: 15_000, platformCents: 0, feesInCents: 0, feesBackCents: 0 })]);
+  ok('holds: the headline, What was sold and How it was paid are $140', soldTotal(h) === 14_000 && paidRows(h).total === 14_000);
+  ok('…the Ledger still has the $150 that moved; the gap is exactly what was held', HL.revenue - soldTotal(h) === held.takenCents);
+  ok('…the held line', heldLine(held, money) === '$10.00 held, given back at check-in', String(heldLine(held, money)));
+  ok('…given back and kept parts, and nothing when there were none', heldLine({ takenCents: 2000, heldCents: 0, givenBackCents: 1000, keptCents: 1000 }, money) === '$10.00 held and given back · $10.00 in holds kept'
+    && heldLine(undefined, money) === null && heldLine({ takenCents: 0, heldCents: 0, givenBackCents: 0, keptCents: 0 }, money) === null);
+  ok('…its definition says not revenue until kept', /not revenue until you keep it/.test(HELD_DEF));
+}
 
 if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');

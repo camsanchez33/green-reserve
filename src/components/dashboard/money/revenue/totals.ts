@@ -1,8 +1,9 @@
 // REVENUE-1: the Revenue page's totals as pure functions, so one test can hold the four places that show a total for
 // the same dates to ONE number (scripts/revenue-page-test.ts). With Build's sales.all — the ledger by payment day, the
 // course's part, GreenReserve's fee out, dues in — the chart's headline, What was sold, How it was paid and the Ledger's
-// Revenue are all grossCents. Before it is sent, the older fields stand in.
-import type { Sales, RevenueLedgerDay } from './data';
+// Revenue are all grossCents. Before it is sent, the older fields stand in. HOLDS-NOT-REVENUE (Cam 2026-12-08): on a
+// day with a cancellation hold the Ledger (money that moved) differs from grossCents by it; heldLine says where it went.
+import type { Sales, RevenueLedgerDay, Held } from './data';
 
 export type Row = { key: string; label: string; note?: string; cents: number };
 
@@ -51,4 +52,19 @@ export function ledgerTotals(days: RevenueLedgerDay[]) {
   const sum = (f: (d: RevenueLedgerDay) => number) => days.reduce((n, d) => n + f(d), 0);
   const t = { card: sum(dayCard), cash: sum(d => d.cashInCents), refunds: sum(dayRefunds), net: sum(dayNet), gr: sum(d => d.platformCents) };
   return { ...t, revenue: t.card + t.cash };
+}
+
+/**
+ * HOLDS-NOT-REVENUE (Cam 2026-12-08, "Not revenue until kept"): the one muted line under a Revenue figure that says
+ * what holds were charged in its dates and where they went, so the money left out of Revenue never silently
+ * disappears. Null when there were none. `money` formats cents (the page's usd2).
+ */
+export const HELD_DEF = 'A cancellation hold is not revenue until you keep it on a late cancel or a no-show. It then counts on the day it was kept.';
+export function heldLine(h: Held | undefined | null, money: (c: number) => string): string | null {
+  if (!h || h.takenCents <= 0) return null;
+  const parts: string[] = [];
+  if (h.heldCents > 0) parts.push(`${money(h.heldCents)} held, given back at check-in`);
+  if (h.givenBackCents > 0) parts.push(`${money(h.givenBackCents)} held and given back`);
+  if (h.keptCents > 0) parts.push(`${money(h.keptCents)} in holds kept`);
+  return parts.join(' · ') || null;
 }

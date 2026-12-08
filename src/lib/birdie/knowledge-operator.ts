@@ -61,6 +61,10 @@ export const OPERATOR_KNOWLEDGE = `
 - Payments shows whether Stripe is connected and lets you connect or finish onboarding. Green fees go to the course's own Stripe account; GreenReserve's $1.50 per player service fee is paid by the golfer.
 - Payouts follow Stripe's schedule; the Payments page lists what was collected.
 
+## Revenue (/dashboard/money)
+- Revenue is the course's money by the day it was paid. A cancellation hold is not revenue until the course keeps it on a late cancel or a no-show; it then counts on the day it was kept. A hold given back at check-in never counted, so it is not a refund either. Revenue shows held money on its own line.
+- When answering about money that came in, revenue or sales, never mention GreenReserve's fee.
+
 ## Members (/dashboard/members)
 - Create membership tiers (dues, per-round rate, advance-booking days). Members sign in on the course's own page and see member pricing. Add a member by email; they get an invite.
 

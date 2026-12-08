@@ -1,7 +1,7 @@
 // Revenue page (Cam 2026-11-15): the pure parts of lib/revenue-extras — today against the
 // 30-day average by time of day, Food & beverage, how it was paid, and the per-payment
 // Stripe difference. Pure. Run: npx tsx scripts/revenue-extras-test.ts
-import { allOf, splitOf, splitBy, lineOf, isFnb, fnbPart, howPaidOf, diffItems, segmentsOf, localDayMinute, type Side } from '../src/lib/revenue-extras';
+import { allOf, splitOf, splitBy, lineOf, isFnb, fnbPart, howPaidOf, diffItems, segmentsOf, localDayMinute, holdsOf, holdKept, keptAt, type Side, type HoldBooking } from '../src/lib/revenue-extras';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
@@ -149,6 +149,42 @@ const adjItems = diffItems(day, [], [s('txn_1', day, -700, 'adjustment')], new S
 ok('a Stripe adjustment is its own kind', adjItems.length === 1 && adjItems[0].kind === 'stripe_adjustment');
 const split = diffItems(day, [s('pi_x', day, 3000)], [s('pi_x', day, 1000), s('pi_x', day, 2000)], new Set());
 ok('two Stripe movements on one payment add up before comparing', split.length === 0, split);
+
+// ── HOLDS-NOT-REVENUE (Cam 2026-12-08, "Not revenue until kept") ──
+{
+  const T = (iso: string) => new Date(iso);
+  const B = (id: string, o: Partial<HoldBooking> = {}): HoldBooking => ({ id, status: 'confirmed', paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: `pi_${id}`, noShowAt: null, cancelledAt: null, ...o });
+  const hm = (bookingId: string | null, direction: string, at: string, amountCents = 1000) => ({ at: T(at), direction, method: 'card', amountCents, platformFeeCents: 0, bookingId });
+  const dec8 = (at: Date) => at >= T('2026-12-08T05:00:00Z') && at < T('2026-12-09T05:00:00Z');
+  ok('kept: still charged on a late cancel or a no-show; not on a live, checked-in or refunded booking',
+    holdKept(B('a', { status: 'cancelled', cancelledAt: T('2026-12-08T12:00:00Z') })) && holdKept(B('b', { noShowAt: T('2026-12-08T12:00:00Z') }))
+    && !holdKept(B('c')) && !holdKept(B('d', { status: 'completed', paymentStatus: 'paid' })) && !holdKept(B('e', { status: 'cancelled', paymentStatus: 'refunded' })));
+  ok('kept when: the no-show mark or the cancel, whichever came first', keptAt(B('x', { status: 'cancelled', cancelledAt: T('2026-12-09T01:00:00Z'), noShowAt: T('2026-12-08T20:00:00Z') }))?.toISOString() === '2026-12-08T20:00:00.000Z');
+  // Build's case: $10 charged today (Dec 8) for tomorrow's booking, still live.
+  const live = holdsOf([hm('h', 'in', '2026-12-08T14:00:00Z')], new Map([['h', B('h')]]), dec8);
+  ok('a hold charged today and still held: no revenue row; held $10', live.kept.length === 0 && JSON.stringify(live.held) === '{"takenCents":1000,"heldCents":1000,"givenBackCents":0,"keptCents":0}', live);
+  // Tomorrow it is given back at check-in.
+  const back = holdsOf([hm('h', 'in', '2026-12-08T14:00:00Z'), hm('h', 'out', '2026-12-09T15:00:00Z')], new Map([['h', B('h', { status: 'completed', paymentStatus: 'paid' })]]), dec8);
+  ok('…given back at check-in: still no revenue; Dec 8 shows it held and given back', back.kept.length === 0 && back.held.givenBackCents === 1000 && back.held.heldCents === 0, back);
+  // Kept on a no-show the next day.
+  const ns = B('n', { noShowAt: T('2026-12-09T14:00:00Z') });
+  const dec9 = (at: Date) => at >= T('2026-12-09T05:00:00Z') && at < T('2026-12-10T05:00:00Z');
+  const keptDec9 = holdsOf([hm('n', 'in', '2026-12-08T14:00:00Z')], new Map([['n', ns]]), dec9);
+  ok('…kept on a no-show the next day: a revenue row that day, at the mark', keptDec9.kept.length === 1 && keptDec9.kept[0].amountCents === 1000 && keptDec9.kept[0].at.toISOString() === '2026-12-09T14:00:00.000Z' && keptDec9.held.takenCents === 0, keptDec9);
+  const keptDec8 = holdsOf([hm('n', 'in', '2026-12-08T14:00:00Z')], new Map([['n', ns]]), dec8);
+  ok('…and the day it was charged says it was kept, not held, with no revenue row', keptDec8.kept.length === 0 && keptDec8.held.keptCents === 1000 && keptDec8.held.heldCents === 0, keptDec8);
+  const half = holdsOf([hm('s', 'in', '2026-12-08T14:00:00Z', 2000), hm('s', 'out', '2026-12-09T09:00:00Z', 1000)], new Map([['s', B('s', { noShowAt: T('2026-12-09T14:00:00Z') })]]), dec9);
+  ok('…a group whose half was given back (split) keeps only the rest', half.kept.length === 1 && half.kept[0].amountCents === 1000, half);
+  const loose = holdsOf([hm(null, 'in', '2026-12-08T14:00:00Z')], new Map(), dec8);
+  ok('a hold row with no booking is only ever held', loose.kept.length === 0 && loose.held.heldCents === 1000);
+  // allOf: the $140 round + the $10 hold, and a hold given back — neither is revenue or a refund.
+  const r = (what: string, direction: string, amountCents: number, split: Record<string, number> = {}) => ({ day: '2026-12-08', minute: 600, method: 'card', direction, amountCents, platformFeeCents: 0, split, what });
+  const H = allOf([r('round', 'in', 14000, { teeCents: 14000 }), r('hold', 'in', 1000, { teeCents: 1000 }), r('hold', 'out', 1000)], { from: '2026-12-08', to: '2026-12-08' }, '2026-12-08', 0, live.held);
+  ok('allOf: Revenue $140, no refund, held $10 passed through', H.grossCents === 14000 && H.refundsCents === 0 && H.segments.teeCents === 14000 && H.paid.onlineCents === 14000 && H.held.heldCents === 1000, H);
+  ok('splitOf: a hold not kept is nothing; a kept hold is tee', Object.keys(splitOf({ what: 'hold', direction: 'in', amountCents: 1000, platformFeeCents: 0, bookingId: 'h', saleId: null }, undefined, undefined)).length === 0
+    && splitOf({ what: 'hold_kept', direction: 'in', amountCents: 1000, platformFeeCents: 0, bookingId: 'h', saleId: null }, undefined, undefined).teeCents === 1000);
+  ok('howPaidOf leaves hold rows out', howPaidOf([{ what: 'round', method: 'card', direction: 'in', amountCents: 14000, platformFeeCents: 0 }, { what: 'hold', method: 'card', direction: 'in', amountCents: 1000, platformFeeCents: 0 }, { what: 'hold', method: 'card', direction: 'out', amountCents: 1000, platformFeeCents: 0 }]).totalCents === 14000);
+}
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

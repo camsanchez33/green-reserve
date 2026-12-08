@@ -5,6 +5,9 @@ import type { DayCloseView } from '@/lib/register-close';
 import type { DeclinedCard } from '@/lib/operator-home';
 import type { LedgerDay, LedgerRow, Earned, PaidOut } from '@/lib/ledger-view';
 
+/** Cutoff holds charged in the dates (lib/revenue-extras Held): takenCents = heldCents + givenBackCents + keptCents. */
+export type Held = { takenCents: number; heldCents: number; givenBackCents: number; keptCents: number };
+
 export type Range = { from: string; to: string };
 export type RangeKey = '7' | '30' | 'month' | 'custom';
 
@@ -32,9 +35,13 @@ export type Sales = {
       /** Build (Revenue by source, Cam 2026-11-16): season passes, in grossCents like every segment. */
       passesCents?: number };
     paid: { onlineCents: number; readerCents: number; cashCents: number; otherCents: number };
-    series: { key: string; cents: number }[]; byDow: { dow: number; cents: number; days: number }[]; byHour: { hour: number; cents: number }[] };
+    series: { key: string; cents: number }[]; byDow: { dow: number; cents: number; days: number }[]; byHour: { hour: number; cents: number }[];
+    /** Build (HOLDS-NOT-REVENUE, Cam 2026-12-08): cutoff holds charged in these dates — not in grossCents until kept. */
+    held?: Held };
   /** Build: money taken so far today against the average of the last `days` days (≤ 30), by payment time. */
-  todayVsAverage?: { days: number; nowMinute: number; todayNowCents: number; avgNowCents: number; points: { minute: number; todayCents: number | null; avgCents: number }[] };
+  todayVsAverage?: { days: number; nowMinute: number; todayNowCents: number; avgNowCents: number; points: { minute: number; todayCents: number | null; avgCents: number }[];
+    /** Build (HOLDS-NOT-REVENUE): holds charged today, not in todayNowCents until kept. */
+    held?: Held };
 };
 
 export type Overview = { week: { from: string; to: string }; today: string; clock: string; /** Money in on these days (the ledger, as Analytics' Revenue tile); refunds given back on them apart. */ paidCents: number; refundsCents?: number; notPaidCents: number; notPaidGroups: number; noShowToChargeCents?: number; noShowToChargeGroups?: number; declined: DeclinedCard[]; declinedTotal: number; stripeConnected: boolean };
