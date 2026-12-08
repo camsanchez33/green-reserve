@@ -100,7 +100,7 @@ Waiting on Cam from this stretch: re-apply the Front desk preset to existing sta
 
 ### Noted 2026-12-08 (Cam: "take note, dont start them")
 - [ ] DECK — the slide show (open: incentives slide wording, founder slide; see Notion "Questions waiting on you").
-- [ ] ONBOARD-WALK — go through course onboarding again end to end, as a new course would.
+- [ ] ONBOARD-WALK — go through course onboarding again end to end, as a new course would. Not until all of counter mode is built (Cam 2026-12-08: "we wont do the onboarding again until the whole counter stuff is built").
 - [ ] COURSE-OFFBOARD — how taking a course off works, with Stripe. The current test course is Cam's own and a live payment went through it, so the "fake" course's Stripe account received real money and paid Cam out. Decide and build: what happens to its connected account, payouts, pending holds/refunds, bookings, members and data when a course is removed; how test courses stay out of real money (REAL_COURSE); and what to do with that live payment.
 - [ ] DEMO-COURSE — a full demo course to walk a prospect through every step: how a course onboards, its dashboard, and its golfer-facing booking page, clickable end to end (test mode, never real money, never in platform numbers).
 - [ ] Still open from 2026-12-08 (Build's list): counter mode part 4b (turn countersBuilt on, re-derive setup stamps; card and reader dues buttons on Members); charcoal-only dashboard (removes the Light look, changes LIGHT-PARITY); Rates and tee times and Logo pages in the new setup layout; homepage booking film confirmation screen (needs a capture); held-line dispute gap (HOLDS-NOT-REVENUE known gap); duplicate guard for register walk-ins / admin bookings / receipts if Cam wants it.
