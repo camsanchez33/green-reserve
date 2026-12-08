@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveCounterSession } from '@/lib/session';
+import { counterMustOpen, counterClosedToday } from '@/lib/counter-register';
 import { readCounterDevice } from '@/lib/counter-device';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLanding } from '@/lib/counter-session';
 
@@ -8,7 +9,10 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 // says which counter this tablet is, and nothing here is more than the course's and counter's names.
 //   { paired: false, gone }            no working counter device here (gone: it had one, now removed or expired;
 //                                      its dead cookies are cleared)
-//   { paired: true, course, counter, unlocked, landing }   unlocked = this device has a live PIN session in this browser
+//   { paired: true, course, counter, unlocked, landing, openRegister, closedToday }   unlocked = this device has a live
+//                                      PIN session in this browser; part 4a: openRegister = that session must open
+//                                      today's register first (lib/counter-register), closedToday = this cash
+//                                      counter's register was closed out today (the pad says "Closed for today")
 // The page polls it while unlocked to notice a session ended elsewhere (device removed, a new PIN on the pad). It
 // never renews the session (only /api/counter/activity does).
 export const dynamic = 'force-dynamic';
@@ -26,7 +30,12 @@ export async function GET(req: NextRequest) {
     resolveCounterSession(),
   ]);
   const unlocked = !!live?.counter && live.counter.deviceId === device.id;
+  const [openRegister, closedToday] = await Promise.all([
+    unlocked && live ? counterMustOpen(live) : false,
+    unlocked ? false : counterClosedToday(device.courseId, device.counter.takesCash),
+  ]);
   return NextResponse.json({
     paired: true, course: course?.name ?? '', counter: device.name || device.counter.name, unlocked, landing: counterLanding(device.counter.tabs),
+    openRegister, closedToday,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { readCounterDevice } from '@/lib/counter-device';
+import { counterSessionOf } from '@/lib/session';
+import { counterMustOpen } from '@/lib/counter-register';
 import { enterCounterPin } from '@/lib/counter-pin';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
@@ -9,7 +11,8 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 // request's; lib/counter-pin counts the try before comparing it, locks the pad, removes a device that is being guessed
 // at, and writes the security event for every outcome. A right PIN starts this device's one session (lib/counter-session)
 // and sets its cookie. Answers, never saying which PINs exist:
-//   200 { ok, landing }                    opened
+//   200 { ok, landing, openRegister }      opened (openRegister, part 4a: a cash counter whose register nobody has
+//                                          opened today, and this PIN may open it: the page asks for the count first)
 //   401 { error: "That PIN isn’t right." }  any PIN that doesn't open
 //   429 { error, retry }                    locked (retry: true when it was only a moment's clash with another try:
 //                                           "Try again."), or too many tries from this address
@@ -50,8 +53,9 @@ export async function POST(req: NextRequest) {
     res.cookies.set(COUNTER_DEVICE_COOKIE, '', CLEAR_COOKIE);
     return res;
   }
-  const counter = await prisma.counter.findUnique({ where: { id: r.actor.counterId }, select: { tabs: true } });
-  const res = NextResponse.json({ ok: true, landing: counterLanding(counter?.tabs ?? []) });
+  const device = await readCounterDevice(token, now);
+  const live = device ? await counterSessionOf(device, r.actor.personId, now.getTime(), now) : null;
+  const res = NextResponse.json({ ok: true, landing: counterLanding(device?.counter.tabs ?? []), openRegister: live ? await counterMustOpen(live) : false });
   res.cookies.set(COUNTER_SESSION_COOKIE, session, counterSessionCookieOptions());
   return res;
 }
