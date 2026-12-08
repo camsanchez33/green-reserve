@@ -518,6 +518,19 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     ok('CaddieIcon: Cam\'s own image, a face crop for small sizes and the full character for large', icon.includes("/brand/caddie-face.png") && icon.includes("/brand/caddie-full.png") && icon.includes("crop = 'face'") && existsSync('public/brand/caddie-face.png') && existsSync('public/brand/caddie-full.png'));
   }
 
+  {
+    // Reactions (Cam 2026-12-08): the corner mascot and header face react with CSS transforms, once per event, off under reduced motion.
+    const w = src('src/components/caddie/CaddieWidget.tsx');
+    const c = src('src/components/caddie/CaddieWidget.module.css');
+    ok('reactions: hello once per browser session, guarded storage', w.includes("sessionStorage.getItem(HELLO_KEY)") && w.includes("sessionStorage.setItem(HELLO_KEY, '1')") && /try \{ if \(!sessionStorage[^\n]*catch/.test(w));
+    ok('reactions: thinking wobble while busy and on the pending reply face', w.includes('busy ? css.think') && w.includes('t.pending ? css.think'));
+    ok('reactions: a finished answer with text bounces the header face once', w.includes("if (answer.order.length && alive.current) fire('bounce')"));
+    ok('reactions: the confirmed jump watches ConfirmCard\'s success line and ConfirmCard still says it', w.includes('MutationObserver') && w.includes('Done — saved') && src('src/components/birdie/ConfirmCard.tsx').includes('Done — saved.'));
+    ok('reactions: transform-only keyframes', ['caddieHello', 'caddieThink', 'caddieBounce', 'caddieJump'].every(k => { const m = new RegExp('@keyframes ' + k + ' \\{([\\s\\S]*?)\\n\\}').exec(c); return !!m && !/\b(top|left|width|height|margin|padding)\s*:/.test(m[1]); }));
+    ok('reactions: each runs once or while busy, and all are off under reduced motion', /\.helloOn,\s*\.think,\s*\.bounce,\s*\.jump\s*\{\s*animation:\s*none/.test(c.slice(c.indexOf('prefers-reduced-motion'))) && c.includes('.bounce { animation: caddieBounce 520ms ease-out 1 both; }'));
+    ok('reactions: idle bob unchanged', c.includes('animation: caddieBob 2.6s ease-in-out infinite;'));
+  }
+
   await cleanup(); await prisma.$disconnect();
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);
