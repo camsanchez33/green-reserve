@@ -46,6 +46,11 @@ import { POST as approvePost } from '../src/app/api/counter/approve/route';
 import { POST as shopSalesPost, PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
 import { PATCH as bookingsPatch } from '../src/app/api/operator/bookings/route';
 import { POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
+import { POST as bookingsPost } from '../src/app/api/operator/bookings/route';
+import { POST as membersPost, PATCH as membersPatch } from '../src/app/api/operator/members/route';
+import { POST as memberAccountsPost } from '../src/app/api/operator/member-accounts/route';
+import { POST as eventPaymentsPost } from '../src/app/api/operator/events/[id]/payments/route';
+import { createSale } from '../src/lib/shop-sales';
 import { GET as registerOpenGet, POST as registerOpenPost } from '../src/app/api/operator/register-open/route';
 import { GET as registerCloseGet, POST as registerClosePost } from '../src/app/api/operator/register-close/route';
 
@@ -81,6 +86,12 @@ async function cleanup() {
   await prisma.counterApproval.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.moneyMove.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.bookingEvent.deleteMany({ where: { bookingId: { in: bookings } } });
+  await prisma.courseEventRefund.deleteMany({ where: { payment: { courseId: { in: courses } } } });
+  await prisma.courseEventPayment.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.courseEvent.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.memberStatement.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.courseMembership.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.membershipTier.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.paymentEvent.deleteMany({ where: { bookingId: { in: bookings } } });
   await prisma.shopSale.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.booking.deleteMany({ where: { courseId: { in: courses } } });
@@ -383,6 +394,102 @@ async function seed(n: string) {
   ok('…and an approval token does nothing for it (403)', deskApproval.status === 403 && (await prisma.booking.findUniqueOrThrow({ where: { id: Z.id } })).status === 'confirmed');
   const deskYes = await patch(A.deskCookie, { id: Z.id, action: 'cancel' });
   ok('email login with Cancel bookings: cancels as before (200)', deskYes.status === 200, deskYes.body);
+
+  // ── cash counters by their tabs (final review 2026-12-08) and every cash path naming its drawer ──
+  const teeDesk = (await add(A.ownerCookie, { action: 'add_counter', name: 'Tee desk', tabs: ['teesheet'], takesCash: true })).counterId as string;
+  const memDesk = (await add(A.ownerCookie, { action: 'add_counter', name: 'Members desk', tabs: ['members'], takesCash: true })).counterId as string;
+  const teePin = await add(A.ownerCookie, { action: 'add_pin', kind: 'shared', counterId: teeDesk });
+  const memPin = await add(A.ownerCookie, { action: 'add_pin', kind: 'shared', counterId: memDesk });
+  secrets.push(String(teePin.pin), String(memPin.pin));
+  const devTee = await pair(A.ownerCookie, teeDesk), devMem = await pair(A.ownerCookie, memDesk);
+  secrets.push(devTee, devMem);
+  const moveOf = (where: Record<string, unknown>) => prisma.moneyMove.findFirst({ where: { courseId: A.course.id, method: 'cash', ...where }, orderBy: { at: 'desc' } });
+  const saleOf = async (body: Record<string, unknown>) => prisma.shopSale.findUnique({ where: { id: String((body.sale as { id?: string } | undefined)?.id ?? body.saleId ?? '') } });
+
+  // A tee-sheet-only cash counter: opens, takes cash for rounds, closes out.
+  const tee0 = await pin(devTee, teePin.pin);
+  const TS = tee0.cookies;
+  const teeSession = await sessionFor(TS);
+  ok('tee-sheet-only cash counter: its PIN opens and closes out the drawer (no Register, no Sell)', !!teeSession && teeSession.permissions.includes('shop.open') && teeSession.permissions.includes('shop.close') && !teeSession.permissions.includes('shop.sell'), teeSession?.permissions);
+  ok('…and the first PIN of the day is asked to open it', tee0.body.openRegister === true, tee0.body);
+  const teeOpen = await call(registerOpenPost(as(TS, '/api/operator/register-open', 'POST', { counts: { d20: 2 } })));
+  ok('…it opens its own drawer ($40)', teeOpen.status === 200 && (await prisma.registerOpen.findFirst({ where: { courseId: A.course.id, drawer: teeDesk } }))?.startingCashCents === 4000, teeOpen.body);
+  const tb1 = await mk(ttToday.id, 'Tee Cash');
+  const tc = await patch(TS, { id: tb1.id, action: 'take_cash' });
+  ok('…Take cash: the round\'s sale and its ledger line are the tee desk\'s', tc.status === 200 && (await saleOf(tc.body))?.drawer === teeDesk && (await moveOf({ bookingId: tb1.id }))?.drawer === teeDesk, tc.body);
+  const tb2 = await mk(ttToday.id, 'Split Pair');
+  const sp = await patch(TS, { id: tb2.id, action: 'split', splitPlayers: 1, splitName: 'Other Half', thenCash: true });
+  ok('…Pay separately + cash: the split-off player\'s sale is the tee desk\'s', sp.status === 200 && !!sp.body.saleId && (await saleOf(sp.body))?.drawer === teeDesk, sp.body);
+  const wk = await call(bookingsPost(as(TS, '/api/operator/bookings', 'POST', { teeTimeId: ttToday.id, golferName: 'Walk Now', players: 1, checkInNow: true })));
+  ok('…a walk-in paying cash now: its sale is the tee desk\'s', wk.status === 200 && (await saleOf(wk.body))?.drawer === teeDesk, wk.body);
+  const teeSum = await daySummary(A.course.id, today, teeDesk);
+  const teeClose = await call(registerClosePost(as(TS, '/api/operator/register-close', 'POST', { countedCashCents: 4000 + (teeSum.ok ? teeSum.value.cashTakenCents : 0), leaveInCents: 4000 })));
+  ok('…and closes out even on its own', teeClose.status === 200 && (teeClose.body.close as Record<string, unknown>).differenceCents === 0 && (teeClose.body.close as Record<string, unknown>).drawer === teeDesk, teeClose.body);
+
+  // A members-only cash counter: takes dues cash into its own drawer.
+  const MD = (await pin(devMem, memPin.pin)).cookies;
+  const memOpen = await call(registerOpenPost(as(MD, '/api/operator/register-open', 'POST', { counts: { d50: 1 } })));
+  const tier = await prisma.membershipTier.create({ data: { courseId: A.course.id, name: 'Full', annualFeeCents: 30_000, initiationFeeCents: 0, termMonths: 12 } });
+  const addedM = await call(membersPost(as(MD, '/api/operator/members', 'POST', { name: 'Dee Dues', email: `${TAG}-dee@t.local`, phone: '', tierId: tier.id, notes: '' })));
+  const dues = await call(membersPatch(as(MD, '/api/operator/members', 'PATCH', { id: String(addedM.body.id), action: 'mark_paid', method: 'cash' })));
+  ok('members-only cash counter: opens its drawer and takes dues cash into it', memOpen.status === 200 && addedM.status === 201 && dues.status === 200 && (await moveOf({ what: 'dues', membershipId: String(addedM.body.id) }))?.drawer === memDesk, [memOpen.body, addedM.body, dues.body]);
+  // Statement cash: a manager's PIN at the members desk (Manage members), into that drawer.
+  const MM = (await pin(devMem, mgrPin.pin)).cookies;
+  const stmt = await prisma.memberStatement.create({ data: { courseId: A.course.id, membershipId: String(addedM.body.id), period: '2026-11', closedAt: new Date(), dueAt: new Date(Date.now() + 86_400_000), totalCents: 1800, payToken: `${TAG}-st` } });
+  const stPaid = await call(memberAccountsPost(as(MM, '/api/operator/member-accounts', 'POST', { action: 'mark_paid', statementId: stmt.id, method: 'cash' })));
+  ok('statement paid in cash at the members desk: the ledger line is that drawer\'s', stPaid.status === 200 && (await moveOf({ what: 'account', membershipId: String(addedM.body.id) }))?.drawer === memDesk, stPaid.body);
+
+  // Event cash at the Pro shop (a manager's PIN: counter payments, events, refunds), into the Pro shop drawer.
+  const ev = await prisma.courseEvent.create({ data: { courseId: A.course.id, name: 'Club night', date: '2031-05-14', startTime: '08:00', holdFrom: '07:00', holdTo: '12:30' } });
+  const PM = (await pin(devPro, mgrPin.pin)).cookies;
+  const evCall = (body: Record<string, unknown>) => call(eventPaymentsPost(as(PM, `/api/operator/events/${ev.id}/payments`, 'POST', body), { params: Promise.resolve({ id: ev.id }) }));
+  const evRec = await evCall({ action: 'record', amount: '40', method: 'cash', kind: 'deposit' });
+  const evPay = await prisma.courseEventPayment.findFirst({ where: { eventId: ev.id, method: 'cash' } });
+  ok('event cash recorded at the Pro shop: its ledger line is the Pro shop drawer\'s', evRec.status === 200 && (await moveOf({ what: 'event', eventPaymentId: evPay?.id, direction: 'in' }))?.drawer === pro, evRec.body);
+  const openPay = await prisma.courseEventPayment.create({ data: { eventId: ev.id, courseId: A.course.id, kind: 'balance', label: 'Balance', amountCents: 2000, method: 'link', status: 'open', payToken: `${TAG}-ev` } });
+  const evOther = await evCall({ action: 'paid_other', paymentId: openPay.id, method: 'cash' });
+  ok('an open event link taken in cash at the Pro shop: the Pro shop drawer\'s', evOther.status === 200 && (await moveOf({ what: 'event', eventPaymentId: openPay.id }))?.drawer === pro, evOther.body);
+  const evRef = await evCall({ action: 'refund', paymentId: evPay?.id, amount: '10', reason: 'one dropped out' });
+  ok('an event cash refund at the Pro shop comes out of the Pro shop drawer', evRef.status === 200 && (await moveOf({ what: 'event', eventPaymentId: evPay?.id, direction: 'out' }))?.drawer === pro, evRef.body);
+  const evClosed = await call(eventPaymentsPost(as((await pin(devTee, mgrPin.pin)).cookies, `/api/operator/events/${ev.id}/payments`, 'POST', { action: 'record', amount: '5', method: 'cash', kind: 'other' }), { params: Promise.resolve({ id: ev.id }) }));
+  ok('event cash at a counter whose drawer is closed out is refused (409 registerClosed)', evClosed.status === 409 && evClosed.body.registerClosed === true, evClosed.body);
+
+  // A Register-only cash counter (the Bar): cash for its own items, never for a round.
+  const BR = (await pin(devBar, barShared.pin)).cookies;
+  const barOpen = await call(registerOpenPost(as(BR, '/api/operator/register-open', 'POST', { counts: { d20: 1 } })));
+  const barSale = await call(shopSalesPost(as(BR, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 1 }] })));
+  ok('Register-only cash counter: opens its drawer and rings up a cash sale into it (Cam: "Yes, cash for its own sales")', barOpen.status === 200 && barSale.status === 200 && (await saleOf(barSale.body))?.drawer === bar, [barOpen.body, barSale.body]);
+  const tb3 = await mk(ttToday.id, 'Bar Round');
+  const barRound = await call(shopSalesPost(as(BR, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [], bookingIds: [tb3.id] })));
+  const barTake = await patch(BR, { id: tb3.id, action: 'take_cash' });
+  ok('…but it can\'t take payment for a round (403 at the register and on the tee sheet), the round still owes', barRound.status === 403 && barTake.status === 403 && (await prisma.booking.findUniqueOrThrow({ where: { id: tb3.id } })).paymentStatus === 'manual', [barRound.body, barTake.body]);
+  // "Took cash instead" on an open link sale, at the Bar: the Bar drawer's.
+  const link = await createSale({ courseId: A.course.id, lines: [{ shopItemId: A.hat.id, quantity: 1 }], pay: 'link', soldBy: 'test', customerPhone: '5555550100' });
+  const took = link.ok ? await call(shopSalesPatch(as(BR, '/api/operator/shop-sales', 'PATCH', { action: 'paid_cash', id: link.value.id }))) : null;
+  ok('"Took cash instead" at the Bar: the sale and its ledger line are the Bar drawer\'s', !!took && took.status === 200 && (await prisma.shopSale.findUnique({ where: { id: link.ok ? link.value.id : '' } }))?.drawer === bar && (await moveOf({ saleId: link.ok ? link.value.id : '' }))?.drawer === bar, took?.body);
+
+  // A Bar sale returned at the Pro shop: the cash comes out of the Pro shop drawer, the Bar's stays whole.
+  const barSaleId = String((barSale.body.sale as { id: string }).id);
+  const barLine = (await prisma.shopSaleLine.findFirstOrThrow({ where: { saleId: barSaleId } })).id;
+  const proBefore = await daySummary(A.course.id, today, pro);
+  const back = await call(shopSalesPatch(as((await pin(devPro, mgrPin.pin)).cookies, '/api/operator/shop-sales', 'PATCH', { action: 'refund', id: barSaleId, lines: [{ lineId: barLine, quantity: 1 }], reason: 'wrong size' })));
+  const proAfter = await daySummary(A.course.id, today, pro), barNow = await daySummary(A.course.id, today, bar);
+  ok('a Bar sale returned at the Pro shop: the refund is the Pro shop drawer\'s', back.status === 200 && (await prisma.shopSaleRefund.findFirst({ where: { saleId: barSaleId } }))?.drawer === pro
+    && proBefore.ok && proAfter.ok && proAfter.value.cashRefunds.cents === proBefore.value.cashRefunds.cents + 2500, back.body);
+  const BR2 = (await pin(devBar, barShared.pin)).cookies;
+  const barExpected = 2000 + (barNow.ok ? barNow.value.cashTakenCents : 0);
+  const barClose = await call(registerClosePost(as(BR2, '/api/operator/register-close', 'POST', { countedCashCents: barExpected, leaveInCents: 2000 })));
+  ok('…the Bar closes out even with its sales in full (the refund isn\'t its), the Pro shop counts one hat less', barNow.ok && barNow.value.cashRefunds.cents === 0 && barClose.status === 200 && (barClose.body.close as Record<string, unknown>).differenceCents === 0, barClose.body);
+
+  // The card-only counter refuses cash on every path.
+  const CS2 = (await pin(devCafe, cafeShared.pin)).cookies;
+  const tb4 = await mk(ttToday.id, 'Cafe Round');
+  const cafeTake = await patch(CS2, { id: tb4.id, action: 'take_cash' });
+  const cafeWalk = await call(bookingsPost(as(CS2, '/api/operator/bookings', 'POST', { teeTimeId: ttToday.id, golferName: 'Cafe Walk', players: 1, checkInNow: true })));
+  const link2 = await createSale({ courseId: A.course.id, lines: [{ shopItemId: A.hat.id, quantity: 1 }], pay: 'link', soldBy: 'test', customerPhone: '5555550100' });
+  const cafeTook = link2.ok ? await call(shopSalesPatch(as(CS2, '/api/operator/shop-sales', 'PATCH', { action: 'paid_cash', id: link2.value.id }))) : null;
+  ok('card-only: Take cash, a walk-in paying cash and "Took cash instead" are all refused with the card-only answer', cafeTake.status === 409 && cafeTake.body.error === COUNTER_CARD_ONLY
+    && cafeWalk.status === 409 && cafeWalk.body.error === COUNTER_CARD_ONLY && cafeTook?.status === 409 && cafeTook.body.error === COUNTER_CARD_ONLY && (await prisma.booking.findUniqueOrThrow({ where: { id: tb4.id } })).paymentStatus === 'manual', [cafeTake.body, cafeWalk.body, cafeTook?.body]);
 
   // ── no secret anywhere ──
   const evs = await prisma.securityEvent.findMany({ where: { OR: [{ ip: { startsWith: `198.18.${RUN}.` } }, { detail: { contains: 'counter approval' } }] } });
