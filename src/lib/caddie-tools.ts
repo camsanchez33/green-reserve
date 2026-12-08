@@ -158,19 +158,29 @@ export function capResult(o: CaddieToolOutcome): CaddieToolOutcome {
 }
 const ok = (data: unknown): CaddieToolOutcome => ({ content: JSON.stringify(data), isError: false });
 
+/** CADDIE-CLEAN (Cam 2026-12-08): a date may also be "today", "tomorrow" or "yesterday", read in the course's own
+ *  timezone; anything else is returned as typed (trimmed) for the YYYY-MM-DD check. The input keys are unchanged. */
+export function courseDay(value: unknown, ctx: Pick<CaddieToolContext, 'timezone'>, now: Date = new Date()): string {
+  const v = typeof value === 'string' ? value.trim() : '';
+  const w = v.toLowerCase();
+  if (w !== 'today' && w !== 'tomorrow' && w !== 'yesterday') return v;
+  const today = todayIn(ctx.timezone, now);
+  return w === 'today' ? today : addDaysStr(today, w === 'tomorrow' ? 1 : -1);
+}
+
 // ── The tools ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 async function getTeeSheet(args: Record<string, unknown>, ctx: CaddieToolContext): Promise<CaddieToolOutcome> {
   if (!ctx.can('sheet.view')) return noAccess();
-  const date = typeof args.date === 'string' ? args.date.trim() : '';
-  if (date && !DATE.test(date)) return err('The date must be YYYY-MM-DD.');
+  const date = courseDay(args.date, ctx);
+  if (date && !DATE.test(date)) return err('The date must be YYYY-MM-DD, today or tomorrow.');
   return runReadTool('get_tee_sheet', date ? { date } : {}, ctx);
 }
 
 async function getRevenueSummary(args: Record<string, unknown>, ctx: CaddieToolContext): Promise<CaddieToolOutcome> {
   if (!ctx.can('money.payments')) return noAccess();
-  const from = String(args.from ?? '').trim(), to = String(args.to ?? '').trim();
-  if (!DATE.test(from) || !DATE.test(to)) return err('Dates must be YYYY-MM-DD.');
+  const from = courseDay(args.from, ctx), to = courseDay(args.to, ctx);
+  if (!DATE.test(from) || !DATE.test(to)) return err('Dates must be YYYY-MM-DD, today or yesterday.');
   // Revenue's own reader (get_money: the ledger by payment day, who still owes, declined cards), at most 92 days.
   return runReadTool('get_money', { from, to }, ctx);
 }
@@ -280,8 +290,8 @@ async function getCourseSettings(ctx: CaddieToolContext): Promise<CaddieToolOutc
 async function getWeather(args: Record<string, unknown>, ctx: CaddieToolContext): Promise<CaddieToolOutcome> {
   if (!ctx.can('sheet.view')) return noAccess();
   const today = todayIn(ctx.timezone);
-  const date = typeof args.date === 'string' && args.date.trim() ? args.date.trim() : today;
-  if (!DATE.test(date)) return err('The date must be YYYY-MM-DD.');
+  const date = courseDay(args.date, ctx) || today;
+  if (!DATE.test(date)) return err('The date must be YYYY-MM-DD, today or tomorrow.');
   if (date < today || date > addDaysStr(today, WEATHER_DAYS)) return err(`The forecast covers today through ${addDaysStr(today, WEATHER_DAYS)}.`);
   const c = await prisma.course.findUnique({ where: { id: ctx.courseId }, select: { address: true, city: true, state: true, zipCode: true } });
   if (!c) return err('Course not found.');

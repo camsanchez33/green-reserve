@@ -2,7 +2,8 @@
 // small tree the widget renders as React elements (never HTML). Supported: paragraphs, **bold**, *italic*, numbered
 // and bullet lists, headings (as bold), `code` (plain text), [Text](/dashboard/x) links and bare dashboard paths.
 // Every link decision goes through caddieLinkParts (lib/caddie-links): this file never creates a link it didn't
-// return. Anything else, an https address included, stays plain text.
+// return. Anything else, an https address included, stays plain text (our own https://greenreserve.app/dashboard…
+// addresses are made relative first: sameSitePaths).
 import { caddieLinkParts, isDashboardPath } from '@/lib/caddie-links';
 import { DASHBOARD_PAGES } from '@/lib/birdie/knowledge-operator';
 
@@ -61,9 +62,19 @@ function emphasis(text: string, href?: string): Run[] {
   return out;
 }
 
+// CADDIE-CLEAN (Cam 2026-12-08): "[Tee Sheet](https://greenreserve.app/dashboard)" showed as plain text. Our own site's
+// https address of a dashboard page (exactly greenreserve.app or www.greenreserve.app, https only, nothing between the
+// host and /dashboard) becomes the relative path first, so caddieLinkParts makes it a page link. Every other address
+// (another host, http, a look-alike host) is left exactly as written and stays plain text.
+const SAME_SITE_RE = /(?<![\w.+\-/:@])https:\/\/(?:www\.)?greenreserve\.app(\/dashboard[^\s)\]]*)/gi;
+export const sameSitePaths = (s: string) => s.replace(SAME_SITE_RE, (all, raw: string) => {
+  const [path, tail] = trimPath(raw);
+  return isDashboardPath(path) ? path + tail : all;
+});
+
 export function parseInline(s: string): Run[] {
   const out: Run[] = [];
-  for (const p of caddieLinkParts(linkBarePaths(s))) out.push(...emphasis(p.text, p.kind === 'page' ? p.href : undefined));
+  for (const p of caddieLinkParts(linkBarePaths(sameSitePaths(s)))) out.push(...emphasis(p.text, p.kind === 'page' ? p.href : undefined));
   return out;
 }
 

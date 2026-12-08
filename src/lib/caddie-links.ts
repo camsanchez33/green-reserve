@@ -4,8 +4,10 @@
 
 export type LinkPart = { kind: 'text'; text: string } | { kind: 'page'; text: string; href: string };
 
-/** A dashboard path: /dashboard alone or followed by / ? or #, no backslash, no second slash at the start. */
-export const isDashboardPath = (p: string) => /^\/dashboard(?:[/?#][^\s\\]*)?$/.test(p) && !p.startsWith('//');
+/** A dashboard path: /dashboard alone or followed by / ? or #. Strict: no backslash, no "//" anywhere, no "." or ".."
+ *  segment and no percent-encoded dot, slash or backslash (so /dashboard/../admin can never become a link). */
+export const isDashboardPath = (p: string) => /^\/dashboard(?:[/?#][^\s\\]*)?$/.test(p) && !p.includes('//')
+  && !/%(?:2e|2f|5c)/i.test(p) && !p.split(/[/?#&=]/).some(seg => seg === '.' || seg === '..');
 
 const LINK_RE = /\[([^\]\n]{1,200})\]\((\/dashboard[^\s)]*)\)/g;
 
