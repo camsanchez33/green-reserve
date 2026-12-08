@@ -17,7 +17,7 @@ import css from './CaddieWidget.module.css';
 import { confirmLeave } from '@/lib/unsaved-guard';
 import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
-import { caddieLinkParts } from '@/lib/caddie-links';
+import { parseReply, type Run } from './reply-format';
 
 type Reads = { key: string; label: string; on: boolean };
 // CADDIE-ACCEPT: until the course owner accepts the notice once, the owner sees it with Accept and staff a plain line.
@@ -44,20 +44,24 @@ function guardLink(e: React.MouseEvent) {
   if (!confirmLeave()) e.preventDefault();
 }
 
-function renderLinks(text: string, key: string, plain = false) {
-  return caddieLinkParts(text).map((p, i) => {
-    if (p.kind === 'text') return <span key={`${key}${i}`}>{p.text}</span>;
-    return plain
-      ? <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="font-medium text-pine hover:underline">{p.text}</Link>
-      : <Link key={`${key}${i}`} href={p.href} onClick={guardLink} className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-pine border border-pine/30 hover:bg-pine/5 rounded-lg px-2.5 py-1 transition-colors">{p.text} <span aria-hidden="true">→</span></Link>;
+const LINK_CLS = 'font-medium text-pine hover:underline';
+function renderRuns(runs: Run[], key: string) {
+  return runs.map((r, i) => {
+    let n: React.ReactNode = r.text; // a plain text node: React escapes it
+    if (r.italic) n = <em>{n}</em>;
+    if (r.bold) n = <strong>{n}</strong>;
+    if (r.href) n = <Link href={r.href} onClick={guardLink} className={LINK_CLS}>{n}</Link>;
+    return <span key={`${key}${i}`}>{n}</span>;
   });
 }
-// A money answer ends "From [Revenue](/dashboard/money)": its source, a small muted line.
-const SOURCE_RE = /(^|\n)(From \[[^\n]*)$/;
+const renderLines = (lines: Run[][], key: string) => lines.map((l, i) => <span key={`${key}${i}`}>{i > 0 ? <br /> : null}{renderRuns(l, `${key}${i}r`)}</span>);
 function renderReply(text: string) {
-  const src = SOURCE_RE.exec(text);
-  if (!src) return renderLinks(text, 'b');
-  return [...renderLinks(text.slice(0, src.index), 'b'), <span key="src" className="block mt-1.5 text-[12px] text-ink-muted">{renderLinks(src[2], 's', true)}</span>];
+  return parseReply(text).map((b, i) => {
+    if (b.kind === 'p') return <p key={i}>{renderLines(b.lines, `p${i}`)}</p>;
+    if (b.kind === 'src') return <p key={i} className="text-[12px] text-ink-muted">{renderRuns(b.runs, `s${i}`)}</p>;
+    const items = b.items.map((it, j) => <li key={j}>{renderLines(it, `l${i}${j}`)}</li>);
+    return b.kind === 'ol' ? <ol key={i} start={b.start && b.start > 1 ? b.start : undefined}>{items}</ol> : <ul key={i}>{items}</ul>;
+  });
 }
 
 export default function CaddieWidget() {
@@ -348,7 +352,7 @@ export default function CaddieWidget() {
             ) : (
               <div key={i} className="flex items-start gap-2">
                 <span className={`${css.face} shrink-0 mt-0.5 ${t.pending ? css.think : ''}`}><CaddieIcon className="w-6 h-6" /></span>
-                <div className="min-w-0 max-w-[85%] text-sm whitespace-pre-wrap leading-[1.55] rounded-lg px-3 py-2 bg-line-soft text-ink">
+                <div className={`${css.reply} min-w-0 max-w-[85%] text-sm leading-[1.55] rounded-lg px-3 py-2 bg-line-soft text-ink`}>
                   {t.answer.order.length === 0 && t.pending ? (
                     <span className="inline-flex items-center gap-2 text-ink-muted">
                       <span className={css.dots} aria-hidden="true"><i /><i /><i /></span>
