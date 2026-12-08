@@ -20,7 +20,7 @@ import { cookies } from 'next/headers';
 import { prisma } from './prisma';
 import { todayIn } from './course-time';
 import { PICK_DRAWER } from './takes-cash';
-import { requireRegisterOpen } from './register-open';
+import { requireRegisterOpen, registerOpenFor } from './register-open';
 import { can, requirePermission, type ResolvedSession } from './session';
 
 export { PICK_DRAWER };
@@ -59,6 +59,18 @@ export function requireShopCash(session: ResolvedSession) {
 }
 
 export type DrawerChoice = { counters: { id: string; name: string }[]; current: { id: string; name: string } | null };
+/** Second review (2026-12-08): the course's own register, offered while it still has a session to count. */
+export const COURSE_REGISTER_NAME = 'Course register';
+
+/**
+ * The keys that take cash somewhere (or open and close a drawer): a login holding any of them may pick its drawer and
+ * read the register card that shows the pick (second review 2026-12-08: a login with only Mark paid at the counter, or
+ * only Add members and take dues, takes cash too).
+ */
+export const DRAWER_KEYS = ['sheet.counter_payment', 'members.counter', 'shop.sell', 'shop.open', 'shop.close'] as const;
+export function mayPickDrawer(session: Pick<ResolvedSession, 'isStaff' | 'permissions'>): boolean {
+  return DRAWER_KEYS.some(k => can(session, k));
+}
 
 /** Part 4b: an email login's drawer choice at a course with counters (null = a counter session, or no counters: no choice). */
 export async function drawerChoice(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<DrawerChoice | null> {
@@ -73,8 +85,12 @@ export async function drawerChoice(session: Pick<ResolvedSession, 'courseId' | '
   const dot = raw.indexOf('.');
   const day = dot > 0 ? raw.slice(0, dot) : '', id = dot > 0 ? raw.slice(dot + 1) : '';
   const cash = counters.filter(c => c.takesCash).map(c => ({ id: c.id, name: c.name }));
-  const current = day === todayIn(course.timezone) ? cash.find(c => c.id === id) ?? null : null;
-  return { counters: cash, current };
+  // Second review (2026-12-08): a course register opened before the counters came (or any of its days never closed
+  // out) stays offered until it is closed out, so it is never stranded; after that it isn't.
+  const reg = await registerOpenFor(session.courseId, undefined, '');
+  const choices = reg.ok && (reg.value.status === 'open' || reg.value.notClosed) ? [{ id: '', name: COURSE_REGISTER_NAME }, ...cash] : cash;
+  const current = dot > 0 && day === todayIn(course.timezone) ? choices.find(c => c.id === id) ?? null : null;
+  return { counters: choices, current };
 }
 
 /**
@@ -85,7 +101,7 @@ export async function registerFor(session: Pick<ResolvedSession, 'courseId' | 'c
   if (session.counter) return registerAt(session);
   const choice = await drawerChoice(session);
   if (!choice) return COURSE_REGISTER;
-  return choice.current ? { drawer: choice.current.id, takesCash: true } : { drawer: PICK_DRAWER, takesCash: false };
+  return choice.current ? { drawer: choice.current.id, takesCash: true } : { drawer: PICK_DRAWER, takesCash: false }; // id '' = the course register
 }
 
 /**

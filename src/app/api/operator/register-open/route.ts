@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { registerOpenFor, openRegister } from '@/lib/register-open';
 import { prisma } from '@/lib/prisma';
-import { registerFor, drawerChoice } from '@/lib/register-drawer';
+import { registerFor, drawerChoice, mayPickDrawer } from '@/lib/register-drawer';
 
 // POS-7: opening the register — today's starting cash, locked once confirmed. Reading needs shop.sell (the register
 // and Home show whether it's open); opening needs shop.open; changing it after needs shop.open_fix, with a reason.
@@ -14,7 +14,8 @@ export async function GET() {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // Part 4b: a cash counter's PIN that opens its drawer without selling on the Register (shop.open) reads it too.
-  { const denied = can(session, 'shop.open') ? null : requirePermission(session, 'shop.sell'); if (denied) return denied; }
+  // Second review: any login that takes cash reads it (it shows where to pick the drawer), not only Sell.
+  { const denied = can(session, 'shop.open') || mayPickDrawer(session) ? null : requirePermission(session, 'shop.sell'); if (denied) return denied; }
   const at = (await registerFor(session));
   const r = await registerOpenFor(session.courseId, undefined, at.drawer);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
@@ -37,6 +38,10 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({})) as { action?: unknown; startingCashCents?: unknown; reason?: unknown; counts?: unknown };
   const mode = body.action === 'fix' ? 'fix' : 'open';
   { const denied = requirePermission(session, mode === 'fix' ? 'shop.open_fix' : 'shop.open'); if (denied) return denied; }
+  // Second review: once a course has counters its own register is only finished (closed out), never opened again.
+  if (mode === 'open' && (await registerFor(session)).drawer === '' && (await drawerChoice(session)) !== null) {
+    return NextResponse.json({ error: 'Close out the course register, then open a counter’s.' }, { status: 409 });
+  }
   const r = await openRegister(session.courseId, { startingCashCents: body.startingCashCents, reason: body.reason, counts: body.counts }, session.actorLabel, mode, (await registerFor(session)).drawer);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json(r.value);
