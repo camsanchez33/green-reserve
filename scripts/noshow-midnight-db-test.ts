@@ -50,6 +50,26 @@ import { describePolicy, policyFrom } from '../src/lib/cancel-policy';
 import { CURRENT_TERMS_VERSION, NO_SHOW_DAY_END_TERMS_VERSION, SHOP_FEE_TERMS_VERSION, agreedToDayEndNoShow } from '../src/lib/terms';
 import { PATCH } from '../src/app/api/operator/bookings/route';
 
+// Wall-clock guard: this test needs "today" to already have tee times that have gone off (00:00-00:04) and ones still to come
+// (15:00+), and a day that does not roll over mid-run. Within 30 minutes of UTC midnight that fails (seen 2026-12-07 at
+// 23:58 and 00:00 UTC), so near midnight the whole process runs on a clock moved 12 hours (set once, ticking normally).
+// TEST_FAKE_NOW (an ISO time) forces the starting clock, to prove the guard.
+{
+  const RealDate = Date;
+  const start = process.env.TEST_FAKE_NOW ? new RealDate(process.env.TEST_FAKE_NOW).getTime() : RealDate.now();
+  const real0 = RealDate.now();
+  const minuteOfDay = Math.floor((start % 86_400_000) / 60_000);
+  const nearMidnight = minuteOfDay >= 23 * 60 + 30 || minuteOfDay < 30;
+  const offset = process.env.TEST_FAKE_NOW ? start - real0 + (nearMidnight ? 12 * 3600_000 : 0) : (nearMidnight ? 12 * 3600_000 : 0);
+  if (offset !== 0) {
+    class ShiftedDate extends RealDate {
+      constructor(...a: unknown[]) { if (a.length === 0) super(RealDate.now() + offset); else super(...(a as [number])); }
+      static now() { return RealDate.now() + offset; }
+    }
+    globalThis.Date = ShiftedDate as unknown as DateConstructor;
+  }
+}
+
 // Stripe stub: every charge succeeds; each is recorded per booking as 'course' (no-show fee), 'gr' (booking fee) or 'round'.
 let n = 0;
 let duringRoundCharge: (() => Promise<void>) | null = null;
