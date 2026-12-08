@@ -19,6 +19,7 @@ import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
 import { parseReply, type Run } from './reply-format';
 import { CardOutcomes, NOTE_ROOM, withNotes } from './card-outcomes';
+import { WENT_WRONG } from '@/lib/caddie-words';
 
 type Reads = { key: string; label: string; on: boolean };
 // CADDIE-ACCEPT: until the course owner accepts the notice once, the owner sees it with Accept and staff a plain line.
@@ -41,7 +42,7 @@ const emptyAnswer = (): Answer => ({ order: [], texts: {}, cards: [], errors: []
 
 const ENDED: Record<string, string> = {
   budget: 'This conversation reached its limit. Start a new one with +.',
-  failed: 'Caddie couldn’t finish that one. Try again.',
+  failed: WENT_WRONG,
   ended: 'This conversation has ended. Start a new one with +.',
 };
 
@@ -215,13 +216,13 @@ export default function CaddieWidget() {
     });
     setTurns(t => [...t, { role: 'user', text: q }, { role: 'assistant', answer: emptyAnswer(), pending: true }]);
     setBusy(true);
-    const finals = new Set<string>();
     const apply = (e: Ev) => {
       const id = typeof e.id === 'string' ? e.id : '';
       if (!id || shown.current.has(id)) return;
-      if (e.t === 'delta' && typeof e.text === 'string' && !finals.has(id)) { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = (answer.texts[id] ?? '') + e.text; ids.add(id); }
-      else if (e.t === 'text' && typeof e.text === 'string') { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = e.text; finals.add(id); ids.add(id); answer.status = ''; }
-      else if (e.t === 'status' && typeof e.text === 'string') answer.status = e.text;
+      // CADDIE-CLEAN: only the turn's final text is shown. The server sends no preview ('delta' is ignored) and no text
+      // written before a tool call; if any text is here when a lookup starts, it was thinking aloud and is dropped.
+      if (e.t === 'text' && typeof e.text === 'string') { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = e.text; ids.add(id); answer.status = ''; }
+      else if (e.t === 'status' && typeof e.text === 'string') { for (const x of answer.order) ids.delete(x); answer.order = []; answer.texts = {}; answer.status = e.text; }
       else if (e.t === 'card' && isProposalCard(e.card)) {
         const card = e.card;
         if (!answer.cards.some(c => c.id === id || cardSig(c.card) === cardSig(card))) answer.cards.push({ id, sid: sessionRef.current, card });
@@ -282,12 +283,15 @@ export default function CaddieWidget() {
           if (d.state !== 'working') { finished = true; ended(d.state); }
         } catch { /* a dropped check: try again on the next tick */ }
       }
-      if (!finished) note = 'Still working after a long time. Ask again in a moment.';
+      if (!finished) note = WENT_WRONG;
     } catch {
       note = 'Network error. Check your connection and try again.';
     } finally {
       for (const x of ids) shown.current.add(x);
-      if (!note && !answer.order.length && !answer.cards.length && !answer.errors.length) note = 'No answer came back. Ask again?';
+      // A turn that failed or timed out shows WENT_WRONG, never words the model wrote on the way.
+      if (note === WENT_WRONG || answer.errors.some(x => x.text === WENT_WRONG)) { answer.order = []; answer.texts = {}; }
+      if (!note && !answer.order.length && !answer.cards.length && !answer.errors.length) note = WENT_WRONG;
+      if (note === WENT_WRONG && answer.errors.some(x => x.text === WENT_WRONG)) note = undefined; // said once
       answer.status = '';
       paint(false, note);
       setBusy(false);

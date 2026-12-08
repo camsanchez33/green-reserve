@@ -21,7 +21,7 @@
 // SDK calls used, all documented (claude-api skill: managed-agents-core/events/tools/client-patterns, typescript
 // README): beta.agents.retrieve; beta.sessions.create/retrieve/delete/list (list filters agent_id and created_at[lt],
 // documented in the SDK's SessionListParams; there is NO documented filter by metadata, so the sweep reads each
-// listed session's metadata and keeps only ours); beta.sessions.events.stream (event_deltas: agent.message) /list/send.
+// listed session's metadata and keeps only ours); beta.sessions.events.stream /list/send.
 import type Anthropic from '@anthropic-ai/sdk';
 import { checkCaddieAgent, checkCaddieSession, isOurSession, isCaddieTool, CADDIE_TAG, COURSE_KEY, ACTOR_KEY, VERSION_KEY, type CaddieWho, type CaddieGuard } from './caddie-guard';
 import { unsettled } from './support-agent-guard';
@@ -29,6 +29,8 @@ import type { CaddieToolContext, CaddieToolOutcome } from './caddie-tools';
 import type { ProposalCard } from './birdie/proposal-types';
 import type { PermissionKey } from './staff-permissions';
 import { NOT_ACCEPTED_WORDS } from './caddie-accept';
+import { WENT_WRONG } from './caddie-words';
+import { todayIn, isValidTimezone, DEFAULT_TZ } from './course-time';
 import {
   CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY, CADDIE_CONVERSATIONS_PER_DAY, PLATFORM_PER_DAY,
   caddieCourseDayKey, caddiePlatformDayKey, platformDayKey,
@@ -49,6 +51,27 @@ const MAX_HISTORY_EVENTS = 3000;
 
 export const DENY_MESSAGE = 'Denied: Caddie only uses its own GreenReserve tools.';
 export const BUDGET_WORDS = 'This conversation reached its limit. Start a new one with +.';
+/** What a tool that threw on our side tells the model (runOne). A turn whose last lookup ended this way shows WENT_WRONG. */
+export const TOOL_FAILED = 'That lookup failed on our side. Try again in a moment.';
+
+/**
+ * CADDIE-CLEAN (Cam 2026-12-08): every question carries the course-local date and time, computed here from the
+ * course's own timezone (never the browser), as one line before the question. The person never sees it: the widget
+ * draws its own copy of the question and a stored user.message is never sent back (toCaddieEvent).
+ * e.g. "[Course time: Tue, Dec 8 2026 (2026-12-08), 7:42 PM America/New_York]".
+ */
+export function courseTimeLine(tz: string | null | undefined, now: Date): string {
+  const zone = tz && isValidTimezone(tz) ? tz : DEFAULT_TZ;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(now);
+  const p = (t: Intl.DateTimeFormatPartTypes) => parts.find(x => x.type === t)?.value ?? '';
+  return `[Course time: ${p('weekday')}, ${p('month')} ${p('day')} ${p('year')} (${todayIn(zone, now)}), ${p('hour')}:${p('minute')} ${p('dayPeriod')} ${zone}]`;
+}
+const COURSE_TIME_RE = /^[ \t]*\[Course time:[^\]\n]*\][ \t]*$/gim;
+/** The message the agent is sent: our course-time line, then the person's text with any line posing as one removed. */
+export function withCourseTime(text: string, tz: string | null | undefined, now: Date): string {
+  return `${courseTimeLine(tz, now)}\n\n${text.replace(COURSE_TIME_RE, '').trim()}`;
+}
+
 export const UNAVAILABLE = 'Caddie isn’t available right now. Everything it helps with is a page away in the menu, or write to us on Help.';
 
 export type CaddieConfig = { agentId: string; environmentId: string };
@@ -101,8 +124,8 @@ export type CaddieDeps = {
   now?: () => Date;
 };
 
-/** What the widget is sent: answers (a live preview, then the whole text), a lookup note, cards and problems. Never a
- *  tool's input or result. */
+/** What the widget is sent: a turn's final answer (CADDIE-CLEAN: no live preview, no text written before a tool call),
+ *  a lookup note, cards and problems. Never a tool's input or result. ('delta' is kept for old clients; never sent.) */
 export type CaddieEvent =
   | { t: 'delta'; id: string; text: string }
   | { t: 'text'; id: string; text: string }
@@ -112,6 +135,7 @@ export type CaddieEvent =
 
 type Ev = { id?: unknown; type?: unknown; [k: string]: unknown };
 type Turn = { calls: number; cards: number; tools: string[]; denied: number };
+const TOOL_USE = new Set(['agent.custom_tool_use', 'agent.tool_use', 'agent.mcp_tool_use']);
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const defaultLog = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry));
@@ -132,7 +156,7 @@ export function isBudgetRefusal(err: unknown): boolean {
 /** Plain words for a session.error. Never the error's own message (it can carry anything). */
 function errorWords(error: unknown): string {
   const t = (error && typeof error === 'object' ? (error as { type?: unknown }).type : null);
-  return t === 'model_overloaded_error' || t === 'model_rate_limited_error' ? 'Caddie is busy. It will retry.' : 'Caddie hit a problem. Try again in a moment.';
+  return t === 'model_overloaded_error' || t === 'model_rate_limited_error' ? 'Caddie is busy. It will retry.' : WENT_WRONG;
 }
 
 /** One stored or streamed event as the widget sees it, or null. */
@@ -240,13 +264,15 @@ async function runOne(deps: CaddieDeps, login: CaddieLogin, e: Ev, turn: Turn) {
   const name = isCaddieTool(e.name) ? e.name : 'unknown';
   turn.calls++;
   let out: CaddieToolOutcome;
+  let failed = false;
   if (turn.calls > MAX_TOOL_CALLS_PER_TURN) out = { content: 'That needed more lookups than Caddie does in one go. Answer with what you have, or ask the person to narrow the question.', isError: true };
   else if (name === 'draft_change' && turn.cards >= MAX_CARDS_PER_TURN) out = { content: `Only ${MAX_CARDS_PER_TURN} changes can be drafted at once. Ask the person to confirm these first.`, isError: true };
   else {
     try { out = await runToolOf(deps)(e.name, e.input, toolCtx(login)); }
     catch (err) {
       (deps.log ?? defaultLog)({ ev: 'caddie.tool_failed', tool: name, kind: err instanceof Error ? err.name : 'error' });
-      out = { content: 'That lookup failed on our side. Try again in a moment.', isError: true };
+      out = { content: TOOL_FAILED, isError: true };
+      failed = true;
     }
   }
   if (out.card) turn.cards++;
@@ -254,6 +280,7 @@ async function runOne(deps: CaddieDeps, login: CaddieLogin, e: Ev, turn: Turn) {
   return {
     event: { type: 'user.custom_tool_result' as const, custom_tool_use_id: id, is_error: out.isError, content: [{ type: 'text' as const, text: out.content }] },
     card: out.card ? ({ t: 'card', id: `card-${id}`, card: out.card } as CaddieEvent) : null,
+    failed,
   };
 }
 
@@ -427,6 +454,31 @@ export async function remove(deps: CaddieDeps, login: unknown, sessionId: unknow
   }
 }
 
+/**
+ * CADDIE-CLEAN: what the widget may show of the current turn (the events after the last user.message). Only the
+ * turn's FINAL text: agent messages after its last tool call, and only once the turn ended normally (`finished`).
+ * Text written before a tool call (the model thinking aloud) is never sent. If the last lookup failed on our side the
+ * answer is WENT_WRONG instead of the model's words. Problems (session.error) are always included. Earlier turns are
+ * left out: the widget already drew them. Pure.
+ */
+export function turnAnswer(events: Ev[], finished: boolean): CaddieEvent[] {
+  const turn = events.slice(events.map(e => e.type).lastIndexOf('user.message') + 1);
+  let lastTool = -1;
+  turn.forEach((e, i) => { if (TOOL_USE.has(String(e.type))) lastTool = i; });
+  const toolId = lastTool >= 0 ? String(turn[lastTool].id) : '';
+  const failed = !!toolId && turn.some(e => e.type === 'user.custom_tool_result' && String(e.custom_tool_use_id) === toolId && e.is_error === true
+    && Array.isArray(e.content) && (e.content as { text?: unknown }[]).some(b => b?.text === TOOL_FAILED));
+  const out: CaddieEvent[] = [];
+  turn.forEach((e, i) => {
+    const ce = toCaddieEvent(e);
+    if (!ce || ce.t === 'status' || ce.t === 'delta') return;
+    if (ce.t === 'text' && (!finished || failed || i < lastTool)) return;
+    out.push(ce);
+  });
+  if (finished && failed) out.push({ t: 'error', id: `fail-${toolId}`, text: WENT_WRONG });
+  return out;
+}
+
 /** GET (poll): the conversation so far, after answering anything waiting on us. The widget's fallback when a stream ends early. */
 export async function poll(deps: CaddieDeps, login: unknown, sessionId: unknown): Promise<Response> {
   const g = gate(deps, login); if ('res' in g) return g.res;
@@ -452,11 +504,11 @@ export async function poll(deps: CaddieDeps, login: unknown, sessionId: unknown)
       } catch { /* a card that can't be drawn again is left out; the answer says what it was */ }
     }
     if (turn.calls) (deps.log ?? defaultLog)({ ev: 'caddie.poll', courseId: g.login.courseId, tools: turn.tools, denied: turn.denied });
-    const out = [...events.map(toCaddieEvent).filter((e): e is CaddieEvent => !!e && e.t !== 'status'), ...cards];
     const lastIdle = [...events].reverse().find(e => e.type === 'session.status_idle');
     const st = own.session.status;
     const pending = turn.calls > 0 || turn.denied > 0;
     const state = st === 'terminated' ? 'ended' : st === 'idle' && !pending && lastIdle && stopOf(lastIdle) !== 'requires_action' ? stateOf(stopOf(lastIdle)) : 'working';
+    const out = [...turnAnswer(events, state === 'idle'), ...cards];
     return json({ events: out, state });
   } catch (err) {
     (deps.log ?? defaultLog)({ ev: 'caddie.poll', outcome: 'error', kind: apiErrorKind(err) });
@@ -500,9 +552,10 @@ export async function send(deps: CaddieDeps, login: unknown, body: unknown): Pro
   let sentId: string | null = null;
   let early: CaddieEvent[] = [];
   try {
-    stream = await api.beta.sessions.events.stream(sessionId, { event_deltas: ['agent.message'] }, { signal: abort.signal }) as unknown as AsyncIterable<unknown>;
+    stream = await api.beta.sessions.events.stream(sessionId, {}, { signal: abort.signal }) as unknown as AsyncIterable<unknown>;
     early = await settle(deps, g, sessionId, await history(api, sessionId), turn, answered);
-    const sent = await api.beta.sessions.events.send(sessionId, { events: [{ type: 'user.message', content: [{ type: 'text', text }] }] });
+    // The person's text was checked against MAX_MESSAGE_CHARS above; the course-time line (~70 characters) is ours.
+    const sent = await api.beta.sessions.events.send(sessionId, { events: [{ type: 'user.message', content: [{ type: 'text', text: withCourseTime(text, g.login.timezone, now) }] }] });
     sentId = sent.data?.find(e => e.type === 'user.message')?.id ?? null;
   } catch (err) {
     abort.abort();
@@ -522,20 +575,27 @@ export async function send(deps: CaddieDeps, login: unknown, body: unknown): Pro
       let stop = 'timeout';
       let state = 'working';
       let ours = false; // our message has been processed: only an idle after that ends this turn
+      // CADDIE-CLEAN: the turn's text is held until the turn ends normally; a tool call after it means it was the
+      // model thinking aloud, so it is dropped (never sent). No live preview: the widget shows its typing dots.
+      let held: CaddieEvent[] = [];
+      let lastFail: string | null = null; // the last lookup threw on our side: the answer is WENT_WRONG
       try {
         for (const c of early) line(c);
         for await (const raw of stream) {
           const e = raw as Ev;
-          if (e.type === 'user.message' && e.processed_at && (sentId === null || e.id === sentId)) ours = true;
+          if (e.type === 'user.message' && e.processed_at && (sentId === null || e.id === sentId)) { ours = true; held = []; lastFail = null; }
+          if (TOOL_USE.has(String(e.type))) { held = []; lastFail = null; }
           if (e.type === 'agent.custom_tool_use' && typeof e.id === 'string' && !answered.has(e.id)) {
             answered.add(e.id);
             line({ t: 'status', id: e.id, text: 'Looking that up…' });
             const r = await runOne(deps, g.login, e, turn);
+            if (r.failed) lastFail = e.id;
             await api.beta.sessions.events.send(sessionId, { events: [r.event] });
             if (r.card) line(r.card);
             continue;
           }
           if ((e.type === 'agent.tool_use' || e.type === 'agent.mcp_tool_use') && typeof e.id === 'string') {
+            line({ t: 'status', id: e.id, text: 'Looking that up…' });
             if (e.evaluated_permission === 'ask' && !answered.has(e.id)) {
               answered.add(e.id); turn.denied++;
               await api.beta.sessions.events.send(sessionId, { events: [{ type: 'user.tool_confirmation', tool_use_id: e.id, result: 'deny', deny_message: DENY_MESSAGE }] });
@@ -553,9 +613,17 @@ export async function send(deps: CaddieDeps, login: unknown, body: unknown): Pro
             usage.cacheRead += Number(u.cache_read_input_tokens) || 0; usage.cacheWrite += Number(u.cache_creation_input_tokens) || 0;
           }
           const ce = toCaddieEvent(e);
-          if (ce) line(ce);
+          if (ce?.t === 'text') held.push(ce);
+          else if (ce && ce.t !== 'delta') line(ce);
           if (e.type === 'session.status_terminated') { stop = 'terminated'; state = 'ended'; break; }
-          if (e.type === 'session.status_idle' && ours && stopOf(e) !== 'requires_action') { stop = stopOf(e); state = stateOf(stop); break; }
+          if (e.type === 'session.status_idle' && ours && stopOf(e) !== 'requires_action') {
+            stop = stopOf(e); state = stateOf(stop);
+            if (state === 'idle') {
+              if (lastFail) line({ t: 'error', id: `fail-${lastFail}`, text: WENT_WRONG });
+              else for (const h of held) line(h);
+            }
+            break;
+          }
         }
       } catch (err) {
         if (!abort.signal.aborted) { stop = 'stream_error'; log({ ev: 'caddie.stream', outcome: 'error', kind: apiErrorKind(err) }); }
