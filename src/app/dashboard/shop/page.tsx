@@ -498,8 +498,11 @@ export default function ShopPage() {
   const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);
   // Recording cash is the counter-payment power, as on the tee sheet.
   const canCash = access.can('sheet.counter_payment');
+  // Part 4b (Cam 2026-12-08, "Yes, cash for its own sales"): a cash counter showing the Register takes cash for its own
+  // items too (the server decides; rounds stay the counter-payment power).
+  const shopCashHere = !!access.counter && access.counter.takesCash && access.counter.tabs.includes('shop') && access.can('shop.sell');
   // Cash itself (not On account, which is the same power) also needs the course to take cash.
-  const cashOn = canCash && takesCash !== false;
+  const cashOn = (canCash || shopCashHere) && takesCash !== false;
   const payChoices = (['reader', 'cash', 'account', 'sms', 'email'] as const)
     .filter(k => (k !== 'cash' || cashOn) && (k !== 'reader' || readers.length > 0) && (k !== 'account' || (canCash && accountsOn)));
   // MEM-ACCT 1b: "On account" shows only when some tier has member accounts on.
