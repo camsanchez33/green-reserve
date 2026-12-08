@@ -122,7 +122,7 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
   const five = await Promise.all(Array.from({ length: 5 }, (_, i) => closeDay(r.id, { countedCashCents: 12000, leaveInCents: 10000, closes: 1 }, `r${i}`, STAFF)));
   ok('4. five recounts at once: exactly one lands', five.filter(x => x.ok).length === 1 && (await prisma.registerClose.count({ where: { courseId: r.id } })) === 2, five.map(x => x.ok ? 'ok' : x.error));
   const src = readFileSync('src/lib/register-close.ts', 'utf8');
-  ok('4. the session and its count number are written on the row (the unique index holds it)', src.includes('openSeq: base.openSeq, closeSeq: base.sessionCloses') && readFileSync('prisma/schema.prisma', 'utf8').includes('@@unique([courseId, day, openSeq, closeSeq])'));
+  ok('4. the session and its count number are written on the row (the unique index holds it)', src.includes('openSeq: base.openSeq, closeSeq: base.sessionCloses') && readFileSync('prisma/schema.prisma', 'utf8').includes('@@unique([courseId, drawer, day, openSeq, closeSeq])'));
 
   // ── 5. How it was paid, and card for reference ────────────────────────────────────────────────────────────────
   const v = await mk('v');
@@ -195,7 +195,7 @@ const cashSale = (courseId: string, cents: number) => prisma.shopSale.create({ d
     screen.includes('const revealed = !!summary && revealedServer && summary.cashTakenCents !== undefined && sessionList.length > 0;')
     && screen.includes("const show = (c: number) => (revealed ? usd(c) : '—');")
     && screen.includes('{revealed && diff !== null ?') && !/can\('money\.payments'\)/.test(screen));
-  ok('3. the route lets only shop.open_fix close out a day nobody opened', route.includes("{ mayCloseUnopened: can(g.session, 'shop.open_fix') }") && route.includes("requirePermission(session, 'shop.close')"));
+  ok('3. the route lets only shop.open_fix close out a day nobody opened', route.includes("{ mayCloseUnopened: can(g.session, 'shop.open_fix'), drawer: registerAt(g.session).drawer }") && route.includes("requirePermission(session, 'shop.close')"));
   ok('2. Revenue\'s drawer is the day, not the newest row', readFileSync('src/app/api/operator/money/sales/route.ts', 'utf8').includes('lastDayClose(session.courseId)'));
   ok('6. the sales list hides Void on a cash sale unless the register is open (and cash is on, CASH-OFF-REGISTER)', readFileSync('src/app/dashboard/shop/page.tsx', 'utf8').includes("(s.status === 'paid_cash' && regStatus === 'open' && takesCash !== false)"));
 

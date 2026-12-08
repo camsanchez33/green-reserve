@@ -444,7 +444,8 @@ async function seed(n: string) {
   // Cash at the listed price, through the register.
   const closedCash = await call('Members counter: cash with the register not open is refused', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash' })), 409);
   ok('…as "register closed"', closedCash.registerClosed === true);
-  await prisma.registerOpen.create({ data: { courseId: A.course.id, day: todayIn('UTC'), seq: 0, startingCashCents: 10_000, openedBy: 'test' } });
+  // Part 4b ("One drawer per counter"): the Members desk's own drawer is the one that must be open.
+  await prisma.registerOpen.create({ data: { courseId: A.course.id, drawer: memDesk.body.counterId, day: todayIn('UTC'), seq: 0, startingCashCents: 10_000, openedBy: 'test' } });
   await call('Members counter: cash at the listed price with the register open', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash' })), 200);
   const patPaid = await prisma.courseMembership.findUniqueOrThrow({ where: { id: pat.id } });
   const patMoves = await moneyOf(pat.id);

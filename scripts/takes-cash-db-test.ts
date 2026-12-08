@@ -43,10 +43,10 @@ async function cleanup() {
   // Routes that change state before reaching the lib refuse cash FIRST (review 2026-11-17).
   const bk = readFileSync('src/app/api/operator/bookings/route.ts', 'utf8'), sales = readFileSync('src/app/api/operator/shop-sales/route.ts', 'utf8');
   const split = bk.slice(bk.indexOf("if (action === 'split')"));
-  ok('Pay separately + cash is refused before the group is split', split.indexOf('cashRefused(session.courseId)') > -1 && split.indexOf('cashRefused(session.courseId)') < split.indexOf('splitBooking('));
+  ok('Pay separately + cash is refused before the group is split', split.indexOf('cashRefused(session.courseId') > -1 && split.indexOf('cashRefused(session.courseId') < split.indexOf('splitBooking('));
   ok('a walk-in paying cash now is refused before the booking is made', bk.indexOf('if (checkInNow) { const off = await cashRefused(') > -1 && bk.indexOf('if (checkInNow) { const off = await cashRefused(') < bk.indexOf('createCounterBooking('));
   const pc = sales.slice(sales.indexOf("if (body.action === 'paid_cash') {"));
-  ok('Take cash on an open sale is refused before its card payment is stopped', pc.indexOf('cashRefused(g.session.courseId)') > -1 && pc.indexOf('cashRefused(g.session.courseId)') < pc.indexOf('cancelSaleIntent(') && pc.indexOf('cashRefused(g.session.courseId)') < pc.indexOf('reconcileStuckSale('));
+  ok('Take cash on an open sale is refused before its card payment is stopped', pc.indexOf('cashRefused(g.session.courseId') > -1 && pc.indexOf('cashRefused(g.session.courseId') < pc.indexOf('cancelSaleIntent(') && pc.indexOf('cashRefused(g.session.courseId') < pc.indexOf('reconcileStuckSale('));
   const sw = readFileSync('src/components/dashboard/settings/PaymentsArea.tsx', 'utf8');
   ok('the Settings switch says what Off does and only the owner can flip it', sw.includes('Off: cash is refused everywhere') && sw.includes('disabled={!ctx.owner || cashBusy}') && !sw.includes('except Takes cash'));
   ok('staff cannot change Takes cash', /session\.isStaff && 'takesCash' in body\) return NextResponse\.json\([^)]*\{ status: 403 \}/.test(settings));
@@ -68,7 +68,7 @@ async function cleanup() {
     && shopPage.includes("const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);"));
   ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = canCash && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
   ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
-  ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("This course doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
+  ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("This course doesn’t take cash, so there’s nothing to count.") && regClose.includes('{summary && takesCash && ('));
 
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
