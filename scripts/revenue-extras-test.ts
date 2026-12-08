@@ -232,6 +232,17 @@ ok('two Stripe movements on one payment add up before comparing', split.length =
     new Map([['p2', B('p2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, status: 'completed', paymentStatus: 'paid' })],
       ['a2', B('a2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, noShowAt: day9('20:00') })], ['b2', B('b2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, noShowAt: day9('20:00') })]]), wide);
   ok('probe 2: the Stripe refund took the rest before the no-shows: nothing kept, $60 given back', pr2.kept.length === 0 && JSON.stringify(pr2.held) === '{"takenCents":6000,"heldCents":0,"givenBackCents":6000,"keptCents":0}', pr2);
+  // Fourth final review: marked a no-show at 11:05, the cutoff cron charges the hold at 12:00 (it doesn't check noShowAt).
+  const lateCharge = holdsOf([hm('lc', 'in', '2026-12-09T12:00:00Z')], new Map([['lc', B('lc', { noShowAt: day9('11:05') })]]), wide);
+  ok('no-show marked, hold charged after: $10 kept at the charge, nothing held', lateCharge.kept.length === 1 && lateCharge.kept[0].direction === 'in' && lateCharge.kept[0].amountCents === 1000
+    && lateCharge.kept[0].at.toISOString() === '2026-12-09T12:00:00.000Z' && JSON.stringify(lateCharge.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', lateCharge);
+  // Kept on a late cancel, a dispute lost (out), then won (Stripe reinstates it: in).
+  const disp = holdsOf([hm('dp', 'in', '2026-12-08T14:00:00Z'), hm('dp', 'out', '2026-12-09T15:00:00Z'), hm('dp', 'in', '2026-12-10T15:00:00Z')],
+    new Map([['dp', B('dp', { status: 'cancelled', cancelledAt: T('2026-12-08T20:00:00Z') })]]), wide);
+  const dIn = disp.kept.filter(r => r.direction === 'in').reduce((n, r) => n + r.amountCents, 0), dOut = disp.kept.filter(r => r.direction === 'out').reduce((n, r) => n + r.amountCents, 0);
+  ok('kept, dispute lost, then won: +$10, −$10 at the loss, +$10 at the reinstatement — net $10 kept, nothing held', disp.kept.length === 3 && dIn - dOut === 1000
+    && disp.kept[1].direction === 'out' && disp.kept[2].direction === 'in' && disp.kept[2].at.toISOString() === '2026-12-10T15:00:00.000Z'
+    && JSON.stringify(disp.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', disp);
   // allOf: the $140 round + the $10 hold, and a hold given back — neither is revenue or a refund.
   const r = (what: string, direction: string, amountCents: number, split: Record<string, number> = {}) => ({ day: '2026-12-08', minute: 600, method: 'card', direction, amountCents, platformFeeCents: 0, split, what });
   const H = allOf([r('round', 'in', 14000, { teeCents: 14000 }), r('hold', 'in', 1000, { teeCents: 1000 }), r('hold', 'out', 1000)], { from: '2026-12-08', to: '2026-12-08' }, '2026-12-08', 0, live.held);
