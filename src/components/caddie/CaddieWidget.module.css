@@ -55,6 +55,18 @@
   transform-origin: 100% 100%;
   animation: caddieGrow 220ms ease-out both;
 }
+/* Cam 2026-12-08: the panel looks like him, glass with a soft white, blue-teal and lavender glow around the edge
+   (colours sampled from caddie-full.png: about #90D0F0 and #B8B0E0). Border and shadow only, never a fill. */
+.panel[role="dialog"] {
+  border: 1px solid rgb(200 224 245 / 0.34);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 0 18px rgb(144 208 240 / 0.26),
+    0 0 44px rgb(184 176 224 / 0.2),
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    var(--op-glass-shadow) !important;
+}
+
 .panelLeaving {
   animation: caddieShrink 220ms ease-out both;
   pointer-events: none;
@@ -73,7 +85,86 @@
   to { opacity: 0; transform: scale(0.2); }
 }
 
+/* The small chevron to his right: plain, no circle or border; 28px hit area, 14px glyph. */
+.tuck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+.tuck:hover { color: var(--color-ink); background: rgb(128 128 128 / 0.16); }
+.tuck:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* Header buttons: equal 32px squares. */
+.iconBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+.iconBtn:hover:not(:disabled) { color: var(--color-ink); background: rgb(128 128 128 / 0.16); }
+.iconBtn:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.iconBtn:disabled { opacity: 0.4; cursor: default; }
+
+.caret { display: inline-block; transition: transform 150ms ease-out; }
+.caretOpen { transform: rotate(180deg); }
+
+.suggest {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgb(128 128 128 / 0.12);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.suggest:hover { background: rgb(128 128 128 / 0.2); border-color: rgb(128 128 128 / 0.35); }
+.suggest:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgb(128 128 128 / 0.14);
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+.composer:focus-within { border-color: var(--color-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 25%, transparent); }
+
+.dots { display: inline-flex; align-items: center; gap: 4px; height: 20px; }
+.dots i { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; opacity: 0.35; animation: caddieDot 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: 0.18s; }
+.dots i:nth-child(3) { animation-delay: 0.36s; }
+@keyframes caddieDot {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .dots i { animation: none; opacity: 0.6; }
+  .caret, .tuck, .iconBtn, .suggest, .composer { transition: none; }
   .bob { animation: none; }
   .mascot, .wrap, .wrapAway { transition: none; }
   .mascot:hover, .mascot:focus-visible { transform: none; }
