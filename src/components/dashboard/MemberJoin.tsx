@@ -37,10 +37,12 @@ export function AutoRenewStop({ id, onChanged }: { id: string; onChanged: () => 
   );
 }
 
-type Row = { id: string; name: string; email: string; tierName: string; status: string; createdAt: string };
+type Row = { id: string; name: string; email: string; tierName: string; status: string; createdAt: string; annualFee?: number; initiationFee?: number; initiationWaived?: boolean };
 
-/** Members of this membership who haven't paid yet (added at the counter, then walked away): Remove drops them. */
-export function UnpaidMembers({ members, canEdit, onChanged }: { members: Row[]; canEdit: boolean; onChanged: () => void }) {
+/** Members of this membership who haven't paid yet (added at the counter, then walked away): Remove drops them.
+ *  COUNTER-STAFF-PERMS (Cam 2026-12-08): "Paid in cash" takes their first dues at the listed price (the server works
+ *  out the amount; the register must be open) — for "Add members and take dues" as well as "Manage members". */
+export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged }: { members: Row[]; canEdit: boolean; canTakeDues?: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const rows = members.filter(m => m.status === 'requested' || m.status === 'awaiting_payment');
@@ -48,6 +50,16 @@ export function UnpaidMembers({ members, canEdit, onChanged }: { members: Row[];
   async function remove(id: string) {
     setBusy(id); setError('');
     const r = await dfetch('/api/operator/members', { method: 'PATCH', body: JSON.stringify({ id, action: 'remove_unpaid' }) });
+    setBusy('');
+    if (!r.ok) { setError(r.error); return; }
+    onChanged();
+  }
+  const owed = (m: Row) => (m.annualFee ?? 0) + (m.initiationWaived ? 0 : (m.initiationFee ?? 0));
+  const cashOk = (m: Row) => canTakeDues && m.status === 'awaiting_payment' && owed(m) > 0;
+  async function paidCash(m: Row) {
+    if (!confirm(`Took $${owed(m).toFixed(2)} in cash from ${m.name || m.email}?`)) return;
+    setBusy(m.id); setError('');
+    const r = await dfetch('/api/operator/members', { method: 'PATCH', body: JSON.stringify({ id: m.id, action: 'mark_paid', method: 'cash' }) });
     setBusy('');
     if (!r.ok) { setError(r.error); return; }
     onChanged();
@@ -61,9 +73,10 @@ export function UnpaidMembers({ members, canEdit, onChanged }: { members: Row[];
             <span className="text-ink font-medium">{m.name || m.email}</span>
             <span className="text-ink-muted">{m.tierName}</span>
             <StatusDot status="neutral" label="Not paid yet" />
-            {canEdit && (
+            {(canEdit || cashOk(m)) && (
               <span className="ml-auto flex gap-3">
-                <button onClick={() => remove(m.id)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{busy === m.id ? 'Removing…' : 'Remove'}</button>
+                {cashOk(m) && <button onClick={() => paidCash(m)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{`Paid in cash · $${owed(m).toFixed(2)}`}</button>}
+                {canEdit && <button onClick={() => remove(m.id)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{busy === m.id ? 'Removing…' : 'Remove'}</button>}
               </span>
             )}
           </li>

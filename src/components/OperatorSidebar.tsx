@@ -525,7 +525,10 @@ function useCounterIdle(counter: CounterAccess | null) {
       fetch('/api/counter/activity', { method: 'POST' }).then(r => { if (r.status === 401) toPad(); }).catch(() => {});
     };
     const used = () => { last = Date.now(); if (last - lastPing >= everyMs) ping(); };
-    ping(); // a page opening is someone using it
+    // Only real input renews the session: a page opening is NOT use (final review 2026-12-08: an automatic reload,
+    // which a page or the browser can do on its own, renewed it and kept an untouched tablet unlocked up to 12 hours).
+    // A reload after the server's idle limit leaves this page on a dead session; the 30-second check below, or the
+    // first touch (its ping gets 401), takes it to the PIN pad. Programmatic scrolling fires no wheel or touch event.
     const kinds = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
     for (const k of kinds) window.addEventListener(k, used, { passive: true, capture: true });
     const idle = setInterval(() => { if (!gone && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);

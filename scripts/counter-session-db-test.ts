@@ -5,6 +5,8 @@
 // limit and Lock, and isolation between courses. Email logins are checked to work exactly as before.
 // Run: npx tsx scripts/counter-session-db-test.ts
 import { NextRequest } from 'next/server';
+import Stripe from 'stripe';
+import { SignJWT } from 'jose';
 
 let jar: Record<string, string> = {};
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -42,6 +44,37 @@ import { GET as moneyOverview } from '../src/app/api/operator/money/overview/rou
 import { PATCH as settingsPatch } from '../src/app/api/operator/settings/route';
 import { GET as teamGet } from '../src/app/api/operator/team/route';
 import { GET as devicesCurrentGet, POST as devicesCurrentPost } from '../src/app/api/operator/devices/current/route';
+import { GET as membersGet, POST as membersPost, PATCH as membersPatch, DELETE as membersDelete } from '../src/app/api/operator/members/route';
+import { GET as payGet, POST as payPost, PATCH as payPatch } from '../src/app/api/operator/members/pay/route';
+import { POST as tiersPost, PATCH as tiersPatch } from '../src/app/api/operator/tiers/route';
+import { POST as residentsPost, PATCH as residentsPatch } from '../src/app/api/operator/residents/route';
+import { stripe } from '../src/lib/stripe';
+import { todayIn } from '../src/lib/course-time';
+
+// Stripe stubbed as scripts/dues-payment-db-test.ts does: a typed card and the card reader, on the course's account.
+process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || 'sk_test_fake';
+type PI = { id: string; amount: number; status: string; account: string; payment_method_types: string[]; application_fee_amount?: number; key: string; metadata: Record<string, string> };
+const intents = new Map<string, PI>();
+const readers = new Map<string, { id: string; location: string; account: string; status: string; device_type: string; action: { type: string; status: string; process_payment_intent: { payment_intent: string } } | null }>();
+const st = stripe as unknown as Record<string, Record<string, unknown>>;
+st.paymentIntents.create = async (p: { amount: number; payment_method_types: string[]; application_fee_amount?: number; metadata: Record<string, string> }, o: { stripeAccount: string; idempotencyKey: string }) => {
+  const found = [...intents.values()].find(x => x.key === o.idempotencyKey); if (found) return { ...found };
+  const pi: PI = { id: `pi_ctr_${intents.size + 1}`, amount: p.amount, status: 'requires_payment_method', account: o.stripeAccount, payment_method_types: p.payment_method_types, application_fee_amount: p.application_fee_amount, key: o.idempotencyKey, metadata: p.metadata ?? {} };
+  intents.set(pi.id, pi); return { ...pi };
+};
+st.paymentIntents.retrieve = async (id: string) => ({ ...intents.get(id)! });
+st.paymentIntents.cancel = async (id: string) => { const pi = intents.get(id)!; pi.status = 'canceled'; return { ...pi }; };
+st.paymentIntents.confirm = async (id: string) => { const pi = intents.get(id)!; pi.status = 'succeeded'; return { ...pi }; };
+st.customers.create = async () => ({ id: `cus_${Math.random().toString(36).slice(2, 8)}` });
+st.paymentMethods.attach = async () => ({});
+st.paymentMethods.create = async () => ({ id: `pm_clone_${Math.random().toString(36).slice(2, 8)}` });
+const terminalStub = stripe.terminal as unknown as Record<string, Record<string, unknown>>;
+terminalStub.readers.retrieve = async (id: string, _p: unknown, o: { stripeAccount: string }) => {
+  const r = readers.get(id); if (!r || r.account !== o.stripeAccount) throw new Stripe.errors.StripeInvalidRequestError({ message: 'No such reader', type: 'invalid_request_error' } as never);
+  return { ...r };
+};
+terminalStub.readers.processPaymentIntent = async (id: string, p: { payment_intent: string }) => { const r = readers.get(id)!; r.action = { type: 'process_payment_intent', status: 'in_progress', process_payment_intent: { payment_intent: p.payment_intent } }; return { ...r }; };
+terminalStub.readers.cancelAction = async (id: string) => { const r = readers.get(id)!; r.action = null; return { ...r }; };
 
 const TAG = 'ctrsesstest';
 let failed = 0;
@@ -73,6 +106,11 @@ async function cleanup() {
   const ops = (await prisma.courseOperator.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(o => o.id);
   await prisma.securityEvent.deleteMany({ where: { OR: [{ ip: { startsWith: `198.18.${RUN}.` } }, { accountId: { in: [...people, ...staff, ...ops] } }] } });
   await prisma.rateLimit.deleteMany({ where: { key: { contains: `198.18.${RUN}.` } } });
+  await prisma.moneyMove.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.courseMembership.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.membershipTier.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.courseResident.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.registerOpen.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.counterDevice.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.counterPerson.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.counter.deleteMany({ where: { courseId: { in: courses } } });
@@ -339,8 +377,13 @@ async function seed(n: string) {
   const deskHere = await sessionFor(A.deskCookie);
   ok('a staff email login resolves as before (its email as actor, its own permissions)', !!deskHere && !deskHere.counter && deskHere.staffId === A.desk.id && deskHere.actorLabel === A.desk.email && deskHere.permissions.includes('sheet.cancel'));
   await prisma.courseOperator.update({ where: { id: A.op.id }, data: { sessionVersion: 1 } });
-  ok('a dead email login in the browser is never passed over for a counter session', (await sessionFor({ ...bLive, ...A.ownerCookie })) === null);
+  ok('a validly signed but revoked email login is never passed over for a counter session', (await sessionFor({ ...bLive, ...A.ownerCookie })) === null);
   await prisma.courseOperator.update({ where: { id: A.op.id }, data: { sessionVersion: 0 } });
+  const jwtKey = new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-change-me');
+  const expiredOp = await new SignJWT({ type: 'operator', operatorId: A.op.id, email: A.op.email, sv: 0 }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(Math.floor(Date.now() / 1000) - 7200).setExpirationTime(Math.floor(Date.now() / 1000) - 60).sign(jwtKey);
+  const badSigOp = await new SignJWT({ type: 'operator', operatorId: A.op.id, email: A.op.email, sv: 0 }).setProtectedHeader({ alg: 'HS256' }).setExpirationTime('1h').sign(new TextEncoder().encode('not-our-secret'));
+  ok('an expired gr_operator is ignored: the counter session is used', (await sessionFor({ ...bLive, gr_operator: expiredOp }))?.counter?.counterId === bProId);
+  ok('a gr_operator with a bad signature (or junk) is ignored: the counter session is used', (await sessionFor({ ...bLive, gr_operator: badSigOp }))?.counter?.counterId === bProId && (await sessionFor({ ...bLive, gr_operator: 'junk' }))?.counter?.counterId === bProId);
 
   // ── middleware ──
   const mw = async (cookies: Record<string, string>) => { as(cookies, '/dashboard'); const r = await middleware(new NextRequest('http://localhost/dashboard', { headers: { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ') } })); return r; };
@@ -352,6 +395,101 @@ async function seed(n: string) {
   ok('middleware: no session at all still goes to sign-in', mwNone.status === 307 && (mwNone.headers.get('location') ?? '').endsWith('/dashboard/login'));
   const mwPadPage = await middleware(new NextRequest('http://localhost/dashboard/counter'));
   ok('middleware: the PIN pad page itself is public', mwPadPage.status === 200);
+
+  // ── Members at a counter (COUNTER-STAFF-PERMS, Cam 2026-12-08: "Add + take dues" at the listed price) ──
+  await prisma.course.update({ where: { id: A.course.id }, data: { stripeAccountId: 'acct_ctr', stripeAccountActive: true, terminalLocationId: 'tml_ctr' } });
+  readers.set('tmr_ctr', { id: 'tmr_ctr', location: 'tml_ctr', account: 'acct_ctr', status: 'online', device_type: 'simulated_wisepos_e', action: null });
+  const full = await prisma.membershipTier.create({ data: { courseId: A.course.id, name: 'Full', annualFeeCents: 100_000, initiationFeeCents: 20_000, termMonths: 12 } });
+  const resident = await prisma.membershipTier.create({ data: { courseId: A.course.id, name: 'Resident', annualFeeCents: 50_000, initiationFeeCents: 0, termMonths: 12 } });
+  const memDesk = await add(A.ownerCookie, { action: 'add_counter', name: 'Members desk', tabs: ['shop', 'members'], takesCash: true });
+  const memShared = await add(A.ownerCookie, { action: 'add_pin', kind: 'shared', counterId: memDesk.body.counterId });
+  secrets.push(memShared.body.pin);
+  const memDev = setCookie(await pairPost(as(A.ownerCookie, '/api/counter/pair', 'POST', { counterId: memDesk.body.counterId })), COUNTER_DEVICE_COOKIE)!.value;
+  secrets.push(memDev);
+  const memIn = await pin({ [COUNTER_DEVICE_COOKIE]: memDev }, memShared.body.pin);
+  const MS = { [COUNTER_DEVICE_COOKIE]: memDev, [COUNTER_SESSION_COOKIE]: memIn.session };
+  const msess = await sessionFor(MS);
+  ok('Members counter: its shared PIN has See members and Add members and take dues, never Manage members', !!msess && msess.permissions.includes('members.view') && msess.permissions.includes('members.counter') && !msess.permissions.includes('members.edit'), msess?.permissions);
+  const call = async (label: string, r: Promise<Response | undefined>, want: number) => { const res = await r; const body = res ? await res.json().catch(() => ({})) : {}; ok(`${label} (${want})`, res?.status === want, { status: res?.status, body }); return body as Record<string, unknown>; };
+  const moneyOf = (id: string) => prisma.moneyMove.findMany({ where: { membershipId: id } });
+
+  await call('Members counter: sees the member list', membersGet(as(MS, '/api/operator/members')), 200);
+  const added = await call('Members counter: adds a member on a membership', membersPost(as(MS, '/api/operator/members', 'POST', { name: 'Pat Walker', email: `${TAG}-pat@t.local`, phone: '', tierId: full.id, notes: '' })), 201);
+  const pat = await prisma.courseMembership.findUniqueOrThrow({ where: { id: String(added.id) } });
+  ok('…it waits as awaiting_payment with no end date, added at the counter', pat.status === 'awaiting_payment' && pat.expiresAt === null && pat.addedBy === 'counter' && added.awaitingPayment === true, pat);
+  await call('Members counter: an end date in the add is refused', membersPost(as(MS, '/api/operator/members', 'POST', { name: 'Lee', email: `${TAG}-lee@t.local`, tierId: full.id, expiresAt: '2030-01-01' })), 403);
+  ok('…and nothing was added', (await prisma.courseMembership.count({ where: { courseId: A.course.id, inviteEmail: `${TAG}-lee@t.local` } })) === 0);
+  const addedRes = await call('Members counter: adds a resident membership the same way ("residents is just a type of membership")', membersPost(as(MS, '/api/operator/members', 'POST', { name: 'Rae Hill', email: `${TAG}-rae@t.local`, tierId: resident.id })), 201);
+  const addedRdr = await call('Members counter: adds a third member', membersPost(as(MS, '/api/operator/members', 'POST', { name: 'Kit Moss', email: `${TAG}-kit@t.local`, tierId: full.id })), 201);
+
+  // Refused: everything that needs Manage members.
+  await call('Members counter refused: a tier added', tiersPost(as(MS, '/api/operator/tiers', 'POST', { name: 'Cheap', annualFeeCents: 1 })), 403);
+  await call('Members counter refused: a tier\'s price or discount changed', tiersPatch(as(MS, '/api/operator/tiers', 'PATCH', { id: full.id, annualFeeCents: 1, discountPct: 100 })), 403);
+  ok('…the tier is unchanged', (await prisma.membershipTier.findUniqueOrThrow({ where: { id: full.id } })).annualFeeCents === 100_000);
+  await call('Members counter refused: status set from the request', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, status: 'active' })), 403);
+  await call('Members counter refused: "Runs until" moved', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, expiresAt: '2030-01-01', expiresAtWas: '' })), 403);
+  await call('Members counter refused: membership changed', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, tierId: resident.id })), 403);
+  await call('Members counter refused: details edited', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, name: 'Someone else' })), 403);
+  await call('Members counter refused: mark_paid with a typed amount', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash', amountCents: 100 })), 403);
+  await call('Members counter refused: mark_paid by check (skips the register)', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'check' })), 403);
+  await call('Members counter refused: Remove (not paid yet)', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'remove_unpaid' })), 403);
+  await call('Members counter refused: email the dues link', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'send_pay_link' })), 403);
+  await call('Members counter refused: remove a member', membersDelete(as(MS, `/api/operator/members?id=${pat.id}`, 'DELETE')), 403);
+  await call('Members counter refused: add a resident card', residentsPost(as(MS, '/api/operator/residents', 'POST', { name: 'Res', email: `${TAG}-res@t.local` })), 403);
+  await call('Members counter refused: change a resident card', residentsPatch(as(MS, '/api/operator/residents', 'PATCH', { id: 'none', name: 'x' })), 403);
+  await call('Members counter refused: a payment with a client-supplied amount', payPost(as(MS, '/api/operator/members/pay', 'POST', { id: pat.id, how: 'card', paymentMethodId: 'pm_x', expectedTotalCents: 100, amountCents: 100 })), 403);
+  const patNow = await prisma.courseMembership.findUniqueOrThrow({ where: { id: pat.id } });
+  ok('…after all of that the member is unchanged and no money moved', patNow.status === 'awaiting_payment' && patNow.expiresAt === null && patNow.tierId === full.id && patNow.inviteName === 'Pat Walker' && (await moneyOf(pat.id)).length === 0 && (await prisma.courseResident.count({ where: { courseId: A.course.id } })) === 0);
+
+  // Cash at the listed price, through the register.
+  const closedCash = await call('Members counter: cash with the register not open is refused', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash' })), 409);
+  ok('…as "register closed"', closedCash.registerClosed === true);
+  await prisma.registerOpen.create({ data: { courseId: A.course.id, day: todayIn('UTC'), seq: 0, startingCashCents: 10_000, openedBy: 'test' } });
+  await call('Members counter: cash at the listed price with the register open', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash' })), 200);
+  const patPaid = await prisma.courseMembership.findUniqueOrThrow({ where: { id: pat.id } });
+  const patMoves = await moneyOf(pat.id);
+  ok('…the member is active for one term and the ledger has the listed price (dues + initiation) in cash, once', patPaid.status === 'active' && !!patPaid.expiresAt && patPaid.expiresAt.getTime() > Date.now() + 300 * 86_400_000 && patMoves.length === 1 && patMoves[0].amountCents === 120_000 && patMoves[0].method === 'cash' && patMoves[0].what === 'dues', patMoves);
+  await call('Members counter: the same dues again in cash are refused (already paid)', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: pat.id, action: 'mark_paid', method: 'cash' })), 409);
+  ok('…still one ledger line', (await moneyOf(pat.id)).length === 1);
+  await prisma.courseMembership.update({ where: { id: String(addedRdr.id) }, data: { status: 'inactive' } });
+  await call('Members counter: cash on an ended membership is refused (would make it active)', membersPatch(as(MS, '/api/operator/members', 'PATCH', { id: String(addedRdr.id), action: 'mark_paid', method: 'cash' })), 409);
+  await prisma.courseMembership.update({ where: { id: String(addedRdr.id) }, data: { status: 'awaiting_payment' } });
+
+  // A typed card: the server's listed price + 1%; a total that doesn't match is refused, nothing charged.
+  const rae = String(addedRes.id);
+  const due = await call('Members counter: what is due', payGet(as(MS, `/api/operator/members/pay?id=${rae}`)), 200);
+  ok('…is the resident membership\'s listed price plus 1% by card', due.duesCents === 50_000 && due.cardTotalCents === 50_500, due);
+  await call('Members counter: a card total other than the listed price is refused', payPost(as(MS, '/api/operator/members/pay', 'POST', { id: rae, how: 'card', paymentMethodId: 'pm_x', expectedTotalCents: 100 })), 409);
+  ok('…and nothing was charged', (await moneyOf(rae)).length === 0 && ![...intents.values()].some(pi => pi.metadata.membershipId === rae));
+  const paidCard = await call('Members counter: dues by typed card at the listed price', payPost(as(MS, '/api/operator/members/pay', 'POST', { id: rae, how: 'card', paymentMethodId: 'pm_x', expectedTotalCents: 50_500 })), 200);
+  const raeMoves = await moneyOf(rae);
+  ok('…charged 50,500 on the course\'s account, on the ledger once, member active', paidCard.amountPaidCents === 50_500 && raeMoves.length === 1 && raeMoves[0].method === 'card' && raeMoves[0].amountCents === 50_500 && (await prisma.courseMembership.findUniqueOrThrow({ where: { id: rae } })).status === 'active', { paidCard, raeMoves });
+
+  // The card reader.
+  const kit = String(addedRdr.id);
+  await call('Members counter: dues put on the card reader', payPost(as(MS, '/api/operator/members/pay', 'POST', { id: kit, how: 'reader', readerId: 'tmr_ctr' })), 200);
+  const rdr = readers.get('tmr_ctr')!; const rpi = intents.get(rdr.action!.process_payment_intent.payment_intent)!;
+  ok('…for the listed price plus 1%', rpi.amount === 121_200 && rpi.account === 'acct_ctr', rpi);
+  rpi.status = 'succeeded'; rdr.action!.status = 'succeeded';
+  await call('Members counter: the reader payment is looked up', payPatch(as(MS, '/api/operator/members/pay', 'PATCH', { id: kit, action: 'status' })), 200);
+  const kitMoves = await moneyOf(kit);
+  ok('…recorded once on the ledger as card present, member active', kitMoves.length === 1 && kitMoves[0].method === 'card_present' && kitMoves[0].amountCents === 121_200 && (await prisma.courseMembership.findUniqueOrThrow({ where: { id: kit } })).status === 'active', kitMoves);
+
+  // A counter with no Members tab gets none of it.
+  const noMem = await add(A.ownerCookie, { action: 'add_pin', kind: 'shared', counterId: pro2.body.counterId });
+  secrets.push(noMem.body.pin);
+  const NM = { [COUNTER_DEVICE_COOKIE]: again, [COUNTER_SESSION_COOKIE]: (await pin({ [COUNTER_DEVICE_COOKIE]: again }, noMem.body.pin)).session };
+  const nms = await sessionFor(NM);
+  ok('a counter with no Members tab: no members keys at all', !!nms && !nms.permissions.some(k => k.startsWith('members.')), nms?.permissions);
+  await call('no Members tab refused: the member list', membersGet(as(NM, '/api/operator/members')), 403);
+  await call('no Members tab refused: add a member', membersPost(as(NM, '/api/operator/members', 'POST', { name: 'X', email: `${TAG}-x@t.local`, tierId: full.id })), 403);
+  await call('no Members tab refused: cash dues', membersPatch(as(NM, '/api/operator/members', 'PATCH', { id: kit, action: 'mark_paid', method: 'cash' })), 403);
+  await call('no Members tab refused: what is due', payGet(as(NM, `/api/operator/members/pay?id=${kit}`)), 403);
+  await call('no Members tab refused: a card payment', payPost(as(NM, '/api/operator/members/pay', 'POST', { id: kit, how: 'card', paymentMethodId: 'pm_x', expectedTotalCents: 121_200 })), 403);
+
+  // A manager's PIN at the same counter carries that login's own Manage members.
+  const mgrHere = { [COUNTER_DEVICE_COOKIE]: memDev, [COUNTER_SESSION_COOKIE]: (await pin({ [COUNTER_DEVICE_COOKIE]: memDev }, mgrPin.body.pin)).session };
+  await call('Members counter: a manager\'s PIN edits a member\'s note', membersPatch(as(mgrHere, '/api/operator/members', 'PATCH', { id: pat.id, notes: 'Prefers mornings' })), 200);
 
   // ── no secret in any event ──
   const evs = await prisma.securityEvent.findMany({ where: { OR: [{ ip: { startsWith: `198.18.${RUN}.` } }, { detail: { contains: 'counter' } }], createdAt: { gte: new Date(now - 3600_000) } } });

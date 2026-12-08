@@ -81,6 +81,9 @@ function MembershipsPageInner() {
   const [search, setSearch] = useState('');
   useEffect(() => { const q = searchParams.get('q'); if (q) setSearch(q.slice(0, 80)); }, [searchParams]);
   const canEdit = access.can('members.edit');
+  // COUNTER-STAFF-PERMS (Cam 2026-12-08): "Add members and take dues" (a counter-staff PIN) adds members and takes
+  // dues at the listed price; every other control here stays with Manage members. The server is the gate.
+  const canTakeDues = canEdit || access.can('members.counter');
 
   const loadAll = useCallback(async () => {
     const [tr, mb] = await Promise.all([dfetch<Tier[]>('/api/operator/tiers'), dfetch<{ members: Member[]; duesThisYear?: DuesThisYear }>('/api/operator/members')]);
@@ -149,7 +152,7 @@ function MembershipsPageInner() {
     {setup && <MembershipSetup tier={setup.tier} colors={COLORS} onClose={() => setSetup(null)} onDelete={setup.tier ? () => deleteTier(setup.tier!) : undefined}
       onSaved={async (t, created) => { setSetup(null); await loadAll(); if (created) toast(`${t.name} added.`, 'ok'); /* SAVE-1: an edit's check was in its Save button */ if (created) go(t.id); }} />}
     {cardMember && <MemberCard m={cardMember} tier={tiers.find(t => t.id === cardMember.tierId)} tiers={tiers} dues={duesOf(cardMember, now)} owed={owedOf(cardMember)}
-      can={{ edit: canEdit, credit: access.can('money.refund'), move: access.can('sheet.counter_payment') }} onChanged={loadAll} onClose={() => setCard(null)} />}
+      can={{ edit: canEdit, credit: access.can('money.refund'), move: access.can('sheet.counter_payment'), takeDues: canTakeDues }} onChanged={loadAll} onClose={() => setCard(null)} />}
   </>;
 
   /* ── A membership's own page ── */
@@ -181,11 +184,11 @@ function MembershipsPageInner() {
         </div>
         {importOpen && <ImportMembers tiers={[open, ...tiers.filter(t => t.id !== open.id)]} onClose={() => setImportOpen(false)} onImported={loadAll} />}
         {/* Added at the counter but not paid yet (Memberships item 1): Remove drops them. */}
-        <UnpaidMembers members={members.filter(m => m.tierId === open.id)} canEdit={canEdit} onChanged={loadAll} />
+        <UnpaidMembers members={members.filter(m => m.tierId === open.id)} canEdit={canEdit} canTakeDues={canTakeDues} onChanged={loadAll} />
         <div className="grid gap-4 lg:grid-cols-3 items-start">
           <Card className="lg:col-span-2 px-1.5 pt-1.5 pb-2 min-w-0">
-            <CardHead title="Members" plus={canEdit && open.active ? { label: 'Add a member', onClick: () => setAdding(true) } : undefined} />
-            {ppl.length === 0 ? <p className="px-3 py-8 text-center text-[13.5px] text-ink-soft">No members yet.{canEdit ? ' Add the first with the plus.' : ''}</p> : <>
+            <CardHead title="Members" plus={canTakeDues && open.active ? { label: 'Add a member', onClick: () => setAdding(true) } : undefined} />
+            {ppl.length === 0 ? <p className="px-3 py-8 text-center text-[13.5px] text-ink-soft">No members yet.{canTakeDues && open.active ? ' Add the first with the plus.' : ''}</p> : <>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_120px_70px] gap-3 px-3 py-[9px] text-[12.5px] text-ink-muted">
                 <span>Member</span><span>Dues</span><span className="hidden sm:block text-right">Rounds this year</span><span className="hidden sm:block text-right">Since</span>
               </div>
@@ -217,7 +220,7 @@ function MembershipsPageInner() {
             {rates}
           </Card>
         </div>
-        {adding && <AddMember tier={open} onClose={() => setAdding(false)} onAdded={loadAll} />}
+        {adding && <AddMember tier={open} listedOnly={!canEdit} onClose={() => setAdding(false)} onAdded={loadAll} />}
         {pops}
       </Shell>
     );

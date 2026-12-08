@@ -4,7 +4,8 @@ import { readFileSync } from 'fs';
 import { isWeakPin, newPin, hashPin, pinMatches, lockMinutes, LOCK_MINUTES, PIN_TRIES_PER_LOCK, MAX_WRONG_24H, MAX_WRONG_LIFE, padState, counterLabel, countersFromSetup, counterStaffPermissions } from '../src/lib/counter-pin';
 import { deviceDeadReason, canPairDevices, newDeviceToken, DEVICE_TTL_DAYS, DEVICE_IDLE_DAYS } from '../src/lib/counter-device';
 import { hashToken } from '../src/lib/token-hash';
-import { ALL_KEYS, PRESETS } from '../src/lib/staff-permissions';
+import { ALL_KEYS, PRESETS, normalizePermissions, withoutPermission, presetFor } from '../src/lib/staff-permissions';
+import { applyAreaLevel, areaLevels } from '../src/lib/team-access';
 import type { CountersAnswers } from '../src/lib/setup-counters';
 
 let failed = 0;
@@ -91,16 +92,31 @@ ok('pairing reads no permission key (no manager rule left)', !/\.permissions\b|p
 const fd = keysOf('front_desk');
 const proKeys = counterStaffPermissions(['teesheet', 'shop', 'members']);
 const snackKeys = counterStaffPermissions(['shop']);
-ok('counter staff get only Front desk keys, plus the members keys for a Members tab (Cam 2026-12-08)', proKeys.every(k => fd.includes(k) || k === 'members.view' || k === 'members.edit'));
-ok('a Members tab: see and manage members', proKeys.includes('members.view') && proKeys.includes('members.edit'));
+ok('counter staff get only Front desk keys, plus the members keys for a Members tab (Cam 2026-12-08)', proKeys.every(k => fd.includes(k) || k === 'members.view' || k === 'members.counter'));
+ok('a Members tab: see members, add them and take dues at the listed price (members.counter)', proKeys.includes('members.view') && proKeys.includes('members.counter'));
+ok('…never Manage members (prices, status, end dates, any amount, a check, residents) (Cam 2026-12-08: "Add + take dues")', !proKeys.includes('members.edit') && !counterStaffPermissions(['teesheet', 'shop', 'members', 'events']).includes('members.edit'));
 ok('an Events tab: run events; without it, none', counterStaffPermissions(['events']).join() === 'events.manage' && !proKeys.includes('events.manage'));
 ok('no Members tab, no members keys', !snackKeys.some(k => k.startsWith('members.')));
-ok('members and events never bring money keys', counterStaffPermissions(['members', 'events']).every(k => !k.startsWith('money.')));
+ok('members and events bring no refund, credit or other Money key (dues at the listed price are members.counter)', counterStaffPermissions(['members', 'events']).every(k => !k.startsWith('money.')));
 ok('no refunds, no returns (a manager PIN approves those), no discounts, no Revenue or Support keys', ['money.refund', 'money.refund_rounds', 'shop.return', 'shop.discount', 'money.cancellations', 'messages.use'].every(k => !proKeys.includes(k as never)));
 ok('no cancelling (cancelling a paid round refunds it) and no no-shows (still coming refunds)', !proKeys.includes('sheet.cancel') && !proKeys.includes('sheet.no_show') && !proKeys.includes('sheet.waive_fee') && !proKeys.includes('sheet.weather_cancel'));
 ok('a pro shop with the tee sheet: tee sheet and register keys', proKeys.includes('sheet.checkin') && proKeys.includes('shop.sell') && proKeys.includes('shop.close'));
 ok('a snack bar (Register only): no tee sheet keys at all', snackKeys.length > 0 && snackKeys.every(k => k.startsWith('shop.')));
 ok('no tabs, no keys', counterStaffPermissions([]).length === 0);
+
+// ── members.counter in the catalog (COUNTER-STAFF-PERMS, Cam 2026-12-08) ──
+ok('members.counter is a real key that needs See members; Manage members brings it, so no login that had Manage members loses anything', normalizePermissions(['members.counter']).join() === 'sheet.view,members.view,members.counter' && normalizePermissions(['members.edit']).includes('members.counter'));
+ok('…turning it off turns off Manage members too', !withoutPermission(normalizePermissions(['members.edit']), 'members.counter').includes('members.edit'));
+ok('…the Manager preset still matches a stored manager row, and Front desk does not gain it', presetFor(keysOf('manager').filter(k => k !== 'members.counter')) === 'manager' && !keysOf('front_desk').includes('members.counter'));
+ok('…Members & events: Full includes it, View drops it again', applyAreaLevel(['members.view', 'members.counter', 'members.edit'], 'members', 'view')!.every(k => k !== 'members.counter' && k !== 'members.edit') && areaLevels(normalizePermissions(['members.view', 'members.edit', 'events.manage'])).members === 'full');
+
+// ── the counter's idle renewal (final review 2026-12-08) ──
+{
+  const side = readFileSync('src/components/OperatorSidebar.tsx', 'utf8');
+  const fn = side.slice(side.indexOf('function useCounterIdle'));
+  const body = fn.slice(0, fn.indexOf('\n}\n'));
+  ok('idle: only real input (touch, key, wheel, pointer) renews the session — a page opening or reloading does not', body.length > 200 && (body.match(/\bping\(\)/g) ?? []).length === 1 && /const used = \(\) => \{[^}]*ping\(\)/.test(body) && /'pointerdown', 'keydown', 'wheel', 'touchstart'/.test(body) && !/['"](load|focus|visibilitychange|pageshow)['"]/.test(body));
+}
 
 // ── setup answers → counters ──
 const base: CountersAnswers = { runs: 'both', proShopRegisters: 2, snackBarRegisters: 1, payments: 'cash_card', floatCents: 20000, closeOut: 'safe', closeOutOther: '' };

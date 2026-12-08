@@ -166,16 +166,20 @@ export function countersFromSetup(a: CountersAnswers | null, extras: { hasMember
  * refunds, and a return under it needs a manager's PIN. So: the Front desk preset, minus every money power
  * (shop.return included: the return is approved by a manager's PIN, which carries that manager's own login), minus
  * what belongs to a tab a counter never shows (Revenue's money.cancellations, Support's messages.use), and minus a
- * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Memberships and Events add
- * nothing: Front desk has no keys there. Part 3's counter session (lib/session resolveCounterSession) uses it.
+ * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Members and Events add their
+ * own keys (COUNTER_TAB_EXTRA below; Cam 2026-12-08). Part 3's counter session (lib/session resolveCounterSession) uses it.
  */
 // Build 2026-12-07 under Cam's "no refunds": no cancelling (cancelling a paid round refunds it) and no no-shows
 // (Undo no-show / "still coming" shares sheet.no_show and refunds); both wait for a manager's PIN in part 3.
-export const COUNTER_STAFF_NEVER: PermissionKey[] = ['shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'sheet.cancel', 'sheet.no_show', 'shop.discount', 'money.cancellations', 'messages.use'];
-// Cam 2026-12-08: "they should be able to manage and add members and stuff of that nature if they have members":
-// a counter showing Members gives its staff PINs See + Manage members; one showing Events gives Run events. Neither
-// moves money (credits and refunds stay money.refund, which a counter never has).
-const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.edit'], events: ['events.manage'] };
+export const COUNTER_STAFF_NEVER: PermissionKey[] = ['members.edit', 'shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'sheet.cancel', 'sheet.no_show', 'shop.discount', 'money.cancellations', 'messages.use'];
+// COUNTER-STAFF-PERMS (Cam 2026-12-08): "they should be able to manage and add members and stuff of that nature if
+// they have members"; on the risk of a shared PIN he chose "Add + take dues". A counter showing Members gives its
+// staff PINs See members plus members.counter (add a member at a tier, take dues at the tier's listed price by card,
+// card reader, or cash in the open register — the routes check this, see api/operator/members and members/pay). Never
+// members.edit: tier prices, status, "Runs until", a typed amount or a check, editing and removing members, and the
+// residents list need a manager's PIN. One showing Events gives Run events. Credits and refunds stay money.refund,
+// which a counter never has.
+const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.counter'], events: ['events.manage'] };
 export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
   const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
   const base = frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
