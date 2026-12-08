@@ -111,10 +111,10 @@ export const NO_HOLDS: Held = { takenCents: 0, heldCents: 0, givenBackCents: 0, 
  *
  * One hold is one CHARGE: a late-arrival split (PARTIAL-1, lib/split-booking-db) leaves the charge's in row on the
  * booker's booking while each part carries its own share (cancellationFeeTotal) under the same
- * cancellationFeeChargeId, and gives that share back under its own id when it checks in. So rows are grouped by the
- * charge, and each part that was cancelled or marked a no-show kept its own share less what it gave back by then
- * (a hold a booking had alone: the whole charge less what went back by then). A kept part's own rows out after it
- * was kept are refunds on their own day; what it kept stays on the day it was kept.
+ * cancellationFeeChargeId, and gives that share back under its own id when it checks in (a refund in Stripe is mirrored
+ * under the booker's). So rows are grouped by the charge and walked at the charge level (below): what was kept is
+ * never more than the kept parts' shares nor more than was still on the charge; money out after that is a refund on
+ * its own day; what was kept stays on the day it was kept.
  */
 export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, inRange: (at: Date) => boolean): { kept: KeptRow[]; held: Held } {
   // Union-find over bookings and charges: a booking joins its charge, a row its booking (or, an in row, its charge).
@@ -142,50 +142,49 @@ export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, i
     const inSum = sum(ins);
     const method = ins[0]?.method ?? 'card';
     const alone = members.length <= 1;
-    const byTime = (x: { at: Date }, y: { at: Date }) => x.at.getTime() - y.at.getTime();
-    const keptWhen = new Map(members.filter(holdKept).map(b => [b.id, keptAt(b)] as const).filter((e): e is [string, Date] => !!e[1]));
-    // A split group: what a part that kept nothing gave back beyond its own share is not its money — a refund made in
-    // Stripe is mirrored under the charge's booking (the booker's), whoever's share it was. That excess (and any row
-    // out under no part of the group) goes against the parts that kept theirs: before a part's keptAt it was never
-    // kept, after it a refund that day.
-    const pool: { at: Date; method: string; cents: number }[] = [];
-    if (!alone) {
-      const ids = new Set(members.map(b => b.id));
-      for (const m of members) {
-        if (keptWhen.has(m.id)) continue;
-        let room = Math.max(0, Math.round(m.cancellationFeeTotal));
-        for (const o of outs.filter(x => x.bookingId === m.id).sort(byTime)) {
-          const take = Math.min(room, Math.max(0, v(o)));
-          room -= take;
-          if (v(o) - take > 0) pool.push({ at: o.at, method: o.method, cents: v(o) - take });
-        }
-      }
-      for (const o of outs) if (!o.bookingId || !ids.has(o.bookingId)) pool.push({ at: o.at, method: o.method, cents: v(o) });
-      pool.sort(byTime);
-    }
     let keptAll = 0, refundedAfter = 0;
-    for (const b of [...members].sort((x, y) => x.id.localeCompare(y.id))) {
-      const when = keptWhen.get(b.id);
-      if (!when) continue;
-      const own = (alone ? outs : outs.filter(m => m.bookingId === b.id)).slice().sort(byTime);
-      let backBefore = sum(own.filter(m => m.at <= when));
-      for (const p of pool) if (p.at <= when && p.cents > 0) { backBefore += p.cents; p.cents = 0; }
-      const share = alone ? inSum : Math.max(0, Math.round(b.cancellationFeeTotal));
-      const amount = Math.min(Math.max(0, share - backBefore), Math.max(0, inSum - keptAll));
-      if (amount <= 0) continue;
-      keptAll += amount;
-      if (inRange(when)) kept.push({ at: when, what: 'hold_kept', direction: 'in', method, amountCents: amount, platformFeeCents: 0, bookingId: b.id, saleId: null });
-      // Given back after it was kept: a refund on that day, never a change to the day it was kept.
-      let left = amount;
-      const after = [...own.filter(m => m.at > when).map(o => ({ at: o.at, method: o.method, cents: v(o), from: null as null | { cents: number } })),
-        ...pool.filter(p => p.at > when && p.cents > 0).map(p => ({ at: p.at, method: p.method, cents: p.cents, from: p }))].sort(byTime);
-      for (const o of after) {
-        const r = Math.min(left, o.cents);
-        if (r <= 0) continue;
-        left -= r; refundedAfter += r;
-        if (o.from) o.from.cents -= r;
-        if (inRange(o.at)) kept.push({ at: o.at, what: 'hold_kept', direction: 'out', method: o.method, amountCents: r, platformFeeCents: 0, bookingId: b.id, saleId: null });
-        if (left <= 0) break;
+    // Charge-level walk (third final review 2026-12-08): the charge's rows and its parts' kept moments in time order.
+    //   remaining = money in on the charge less money out so far (whoever's booking a row is under);
+    //   cap       = the shares of the parts kept so far, less what of it went back after;
+    //   keptNow   = what the course holds as kept = min(cap, remaining), recomputed at each kept moment.
+    // A kept moment adds the rise in keptNow, on that day. A row out first comes off what was never kept; only once
+    // remaining drops below keptNow is it a refund that day (capped by what was kept). A part that kept nothing only
+    // lowers remaining. A part's share is its CURRENT cancellationFeeTotal: a later pay-separately split may have
+    // shrunk it after a give-back, but the cap on remaining keeps what is counted to money actually still on the
+    // charge, so that can only matter when more than the parts' shares is left (then the shares win). A hold one
+    // booking had alone has the whole charge as its share. Rows at a kept moment count before it.
+    type Ev = { at: Date; order: number; row?: HoldMove; part?: HoldBooking };
+    const evs: Ev[] = ms.map(m => ({ at: m.at, order: 0, row: m }));
+    for (const b of members) {
+      if (!holdKept(b)) continue;
+      const when = keptAt(b);
+      if (when) evs.push({ at: when, order: 1, part: b });
+    }
+    // Nothing kept on this charge: every row out was given back, and there is nothing to walk.
+    if (evs.some(e => e.part)) {
+      evs.sort((x, y) => x.at.getTime() - y.at.getTime() || x.order - y.order || (x.part?.id ?? '').localeCompare(y.part?.id ?? ''));
+      let remaining = 0, cap = 0, keptNow = 0, last: HoldBooking | null = null;
+      const keptParts = new Set<string>();
+      for (const e of evs) {
+        if (e.row) {
+          if (e.row.direction === 'in') { remaining += v(e.row); continue; }
+          remaining -= v(e.row);
+          if (remaining < keptNow) {
+            const r = keptNow - Math.max(0, remaining);
+            keptNow -= r; cap -= r; refundedAfter += r;
+            const who = keptParts.has(e.row.bookingId ?? '') ? e.row.bookingId : last?.id ?? e.row.bookingId;
+            if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'out', method: e.row.method, amountCents: r, platformFeeCents: 0, bookingId: who, saleId: null });
+          }
+          continue;
+        }
+        const b = e.part!;
+        keptParts.add(b.id);
+        cap += alone ? inSum : Math.max(0, Math.round(b.cancellationFeeTotal));
+        const target = Math.max(0, Math.min(cap, remaining));
+        const rise = target - keptNow;
+        if (rise <= 0) continue;
+        keptNow = target; keptAll += rise; last = b;
+        if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'in', method, amountCents: rise, platformFeeCents: 0, bookingId: b.id, saleId: null });
       }
     }
     const taken = sum(ins.filter(m => inRange(m.at)));

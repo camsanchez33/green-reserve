@@ -180,6 +180,34 @@ async function cleanup() {
   ok('…a $20 refund on the refund day', smD2.grossCents === 0 && smD2.refundsCents === 2000, smD2);
   ok('…and the day charged: $20 kept, $20 given back, nothing held', JSON.stringify(smD.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":2000,"keptCents":2000}', smD.held);
 
+  // ── Third final review, probe 1: $40 hold; pay-separately split gives $10 back on the booker (share now $30), then a
+  // late-arrival split (booker $20 / child $10, same charge); the booker checks in ($20 back); the child no-shows. ──
+  const p1c = await mk('p1');
+  const g1 = `pi_${TAG}_p1_g`;
+  const p1 = await bk(p1c.id, D1, { status: 'completed', paymentStatus: 'paid', checkedInAt: at(D1, 11.5), cancellationFeeChargeId: g1, cancellationFeeChargedAt: at(D, 9), cancellationFeeTotal: 2000 });
+  await bk(p1c.id, D1, { status: 'confirmed', splitFromId: p1.id, paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: g1, cancellationFeeChargedAt: at(D, 9), cancellationFeeTotal: 1000, noShowAt: at(D1, 20) });
+  await recordMove({ courseId: p1c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 4000, stripeId: g1, bookingId: p1.id, actor: 'cron', at: at(D, 9) });
+  await recordMove({ courseId: p1c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_p1_split`, bookingId: p1.id, actor: 'staff', note: 'hold share given back — players split off to pay on their own', at: at(D1, 10) });
+  await recordMove({ courseId: p1c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 2000, stripeId: `re_${TAG}_p1_ci`, bookingId: p1.id, actor: 'staff', note: 'hold given back at check-in', at: at(D1, 11.5) });
+  const p1D1 = await allSegments(p1c.id, tz, one(D1), one(D), at(D1, 23));
+  const p1D = await allSegments(p1c.id, tz, one(D), one(D0), at(D1, 23));
+  ok('probe 1: the child\'s no-show keeps the $10 left on the charge', p1D1.grossCents === 1000 && p1D1.refundsCents === 0, p1D1);
+  ok('…and the day charged: $10 kept, $30 given back, nothing held', JSON.stringify(p1D.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":3000,"keptCents":1000}', p1D.held);
+
+  // ── Probe 2: $60 hold, booker $20 back at check-in, late-arrival parts a and b $20 each, $40 refunded in Stripe on the
+  // booker at 15:00, both no-show at 20:00: nothing left on the charge, nothing kept. ──
+  const p2c = await mk('p2');
+  const g2 = `pi_${TAG}_p2_g`;
+  const p2 = await bk(p2c.id, D1, { status: 'completed', paymentStatus: 'paid', checkedInAt: at(D1, 10), cancellationFeeChargeId: g2, cancellationFeeChargedAt: at(D, 9), cancellationFeeTotal: 2000 });
+  for (const k of ['a', 'b']) await bk(p2c.id, D1, { status: 'confirmed', splitFromId: p2.id, golferName: `G ${k}`, paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: g2, cancellationFeeChargedAt: at(D, 9), cancellationFeeTotal: 2000, noShowAt: at(D1, 20) });
+  await recordMove({ courseId: p2c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 6000, stripeId: g2, bookingId: p2.id, actor: 'cron', at: at(D, 9) });
+  await recordMove({ courseId: p2c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 2000, stripeId: `re_${TAG}_p2_ci`, bookingId: p2.id, actor: 'staff', note: 'hold given back at check-in', at: at(D1, 10) });
+  await recordMove({ courseId: p2c.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 4000, stripeId: `re_${TAG}_p2_stripe`, bookingId: p2.id, actor: 'stripe', note: 'refunded in Stripe', at: at(D1, 15) });
+  const p2D1 = await allSegments(p2c.id, tz, one(D1), one(D), at(D1, 23));
+  const p2D = await allSegments(p2c.id, tz, one(D), one(D0), at(D1, 23));
+  ok('probe 2: nothing left on the charge when they no-showed: no revenue, no refund', p2D1.grossCents === 0 && p2D1.refundsCents === 0, p2D1);
+  ok('…and the day charged: $60 given back, nothing kept or held', JSON.stringify(p2D.held) === '{"takenCents":6000,"heldCents":0,"givenBackCents":6000,"keptCents":0}', p2D.held);
+
   // ── Second final review: marked a no-show on D+1, then cancelled with the fee waived (hold given back at the cancel) ──
   const nw = await mk('nw');
   const nwB = await bk(nw.id, D1, { status: 'cancelled', ...holdOn('nw'), paymentStatus: 'refunded', noShowAt: at(D1, 20), cancelledAt: at(D1, 21) });
@@ -211,7 +239,7 @@ async function cleanup() {
   // split hold; the change is only the kept money. A test course's kept hold never counts.
   // The courses above already carry kept holds: course b ($10 no-show, $10 late cancel), sn ($20), r ($10 then −$10).
   const bizAll = await biz();
-  ok('admin Business (the route): kept holds only — b $20, the split no-show $20, r $10 − $10; held, given back and split check-ins $0', bizAll - biz0 === 4000, { biz0, bizAll });
+  ok('admin Business (the route): kept holds only — b $20, the split no-show $20, probe 1 $10, r $10 − $10, the Stripe-refunded split $20 − $20; held, given back, split check-ins and probe 2 $0', bizAll - biz0 === 5000, { biz0, bizAll });
   const z = await mk('z');
   const zHeld = await bk(z.id, D1, { status: 'confirmed', ...holdOn('zh') });
   await recordMove({ courseId: z.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: `pi_${TAG}_zh`, bookingId: zHeld.id, actor: 'cron', at: at(D, 9) });

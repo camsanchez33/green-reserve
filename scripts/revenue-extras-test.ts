@@ -217,6 +217,21 @@ ok('two Stripe movements on one payment add up before comparing', split.length =
     mirror.kept.length === 2 && mirror.kept.some(r => r.direction === 'in' && r.amountCents === 2000 && r.at.toISOString() === '2026-12-09T18:00:00.000Z')
     && mirror.kept.some(r => r.direction === 'out' && r.amountCents === 2000 && r.at.toISOString() === '2026-12-10T16:00:00.000Z')
     && JSON.stringify(mirror.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":2000,"keptCents":2000}', mirror);
+  // Third final review, probe 1: $40 hold; 10:00 pay-separately split, $10 back on the booker (share now $30); 11:00
+  // late-arrival split, booker $20 / child $10 on the same charge; 11:30 the booker checks in, $20 back; 20:00 the
+  // child no-shows. Stripe has $10 left and the course kept it.
+  const day9 = (h: string) => T(`2026-12-09T${h}:00Z`);
+  const wide = (at: Date) => at >= T('2026-12-08T05:00:00Z') && at < T('2026-12-11T05:00:00Z');
+  const pr1 = holdsOf([hm('p1', 'in', '2026-12-08T14:00:00Z', 4000, 'pi_g1'), hm('p1', 'out', '2026-12-09T10:00:00Z', 1000), hm('p1', 'out', '2026-12-09T11:30:00Z', 2000)],
+    new Map([['p1', B('p1', { cancellationFeeChargeId: 'pi_g1', cancellationFeeTotal: 2000, status: 'completed', paymentStatus: 'paid' })], ['k1', B('k1', { cancellationFeeChargeId: 'pi_g1', cancellationFeeTotal: 1000, noShowAt: day9('20:00') })]]), wide);
+  ok('probe 1: pay-separately then late-arrival split, the child no-shows: $10 kept, nothing held', pr1.kept.length === 1 && pr1.kept[0].amountCents === 1000 && pr1.kept[0].direction === 'in'
+    && JSON.stringify(pr1.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":3000,"keptCents":1000}', pr1);
+  // Probe 2: $60 hold, booker $20 back at check-in, late-arrival parts a and b $20 each; $40 refunded in Stripe on the
+  // booker at 15:00; both no-show at 20:00: nothing was left on the charge, so nothing was kept.
+  const pr2 = holdsOf([hm('p2', 'in', '2026-12-08T14:00:00Z', 6000, 'pi_g2'), hm('p2', 'out', '2026-12-09T10:00:00Z', 2000), hm('p2', 'out', '2026-12-09T15:00:00Z', 4000)],
+    new Map([['p2', B('p2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, status: 'completed', paymentStatus: 'paid' })],
+      ['a2', B('a2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, noShowAt: day9('20:00') })], ['b2', B('b2', { cancellationFeeChargeId: 'pi_g2', cancellationFeeTotal: 2000, noShowAt: day9('20:00') })]]), wide);
+  ok('probe 2: the Stripe refund took the rest before the no-shows: nothing kept, $60 given back', pr2.kept.length === 0 && JSON.stringify(pr2.held) === '{"takenCents":6000,"heldCents":0,"givenBackCents":6000,"keptCents":0}', pr2);
   // allOf: the $140 round + the $10 hold, and a hold given back — neither is revenue or a refund.
   const r = (what: string, direction: string, amountCents: number, split: Record<string, number> = {}) => ({ day: '2026-12-08', minute: 600, method: 'card', direction, amountCents, platformFeeCents: 0, split, what });
   const H = allOf([r('round', 'in', 14000, { teeCents: 14000 }), r('hold', 'in', 1000, { teeCents: 1000 }), r('hold', 'out', 1000)], { from: '2026-12-08', to: '2026-12-08' }, '2026-12-08', 0, live.held);
