@@ -65,7 +65,8 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
     } else { setLoadError(r.error); failedCb.current?.(r.error); }
   }, []);
   // Part 4b: a cash counter's PIN that opens its drawer without the Register (shop.open) sees it too.
-  const canSell = access.can('shop.sell') || access.can('shop.open');
+  // Second review: any login that takes cash sees it (it is where an email login picks its drawer).
+  const canSell = ['shop.sell', 'shop.open', 'shop.close', 'sheet.counter_payment', 'members.counter'].some(k => access.can(k as never));
   useEffect(() => { if (access.loaded && canSell) load(); }, [access.loaded, canSell, load]);
 
   if (!access.loaded || !canSell) return null;
@@ -75,7 +76,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   );
   // Cam 2026-12-07: cash off means no register to open, anywhere it shows.
   // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): an email login at a course with counters picks its register first.
-  if (data?.drawerPick && !data.drawerPick.current && where !== 'close' && !(where === 'home' && !data.hasShop)) return (
+  if (data?.drawerPick && !data.drawerPick.current && where !== 'close') return (
     <div className={where === 'counter' ? '' : 'bg-white rounded-[10px] shadow-card border-l-[3px] border-warn px-4 py-3'}><DrawerPick data={data.drawerPick} onPicked={load} /></div>
   );
   if (!data || data.takesCash === false || (where === 'home' && !data.hasShop)) return null;

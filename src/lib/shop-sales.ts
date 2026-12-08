@@ -37,7 +37,7 @@ import { todayIn, addDaysStr } from './course-time';
 import { teeTimeInstant } from './booking-events';
 import { recordMove, feeBackCents } from './money-ledger';
 import { addCharge } from './member-account';
-import { cashRefused } from './takes-cash';
+import { cashRefused, PICK_DRAWER } from './takes-cash';
 import { ciContains, likeExact } from '@/lib/like-exact';
 
 export const MAX_SALE_CENTS = 1_000_000; // $10,000 — a typo guard
@@ -330,7 +330,9 @@ export async function createSale(opts: {
       data: {
         courseId: opts.courseId, totalCents, taxCents: tax.taxCents, taxCalculationId: tax.calculationId, taxUnavailable, soldBy: opts.soldBy, customerName: name, customerPhone: phone, customerEmail: email, payToken,
         status: opts.pay === 'cash' ? 'paid_cash' : opts.pay === 'account' ? 'paid_account' : 'open', paidAt: settledNow ? new Date() : null,
-        discountCents: d.value.discountCents, discountNote: d.value.note, cashTenderedCents, roundsCents, serviceFeeCents, drawer,
+        // Second review: a card or account sale belongs to no cash drawer before an email login picks one ('' not '?pick');
+        // cash never gets here without a pick (cashRefused above).
+        discountCents: d.value.discountCents, discountNote: d.value.note, cashTenderedCents, roundsCents, serviceFeeCents, drawer: drawer === PICK_DRAWER ? '' : drawer,
         lines: { create: lines },
       },
       include: SALE_INCLUDE,
@@ -672,7 +674,7 @@ export async function refundSale(courseId: string, saleId: string, input: { amou
   const refund = await prisma.$transaction(async tx => {
     const reserved = await tx.shopSale.updateMany({ where: { id: saleId, courseId, status: s.status, refundedCents: { lte: items - amountCents } }, data: { refundedCents: { increment: amountCents } } });
     if (!reserved.count) return null;
-    const r = await tx.shopSaleRefund.create({ data: { saleId, courseId, amountCents, method, status: method === 'card' ? 'pending' : 'done', reason, restocked: restock, createdBy: actor, drawer, ...(returned ? { returnedLines: returned } : {}) } });
+    const r = await tx.shopSaleRefund.create({ data: { saleId, courseId, amountCents, method, status: method === 'card' ? 'pending' : 'done', reason, restocked: restock, createdBy: actor, drawer: drawer === PICK_DRAWER ? '' : drawer, ...(returned ? { returnedLines: returned } : {}) } });
     if (onAccount) {
       const c = await addCharge(tx, { courseId, membershipId: onAccount.membershipId, kind: 'credit', amountCents: -amountCents, note: `Pro shop return${reason ? `: ${reason}` : ''}`, createdBy: actor });
       if (!c.ok) throw new AccountRefused(c.status, c.error);

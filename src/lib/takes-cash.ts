@@ -19,7 +19,8 @@ export const CASH_OFF = 'This course doesn’t take cash — take a card or send
 // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): at a course with counters an email login has no drawer until it
 // picks the counter it is at (lib/register-drawer registerFor); until then its drawer is this marker, and cash refuses.
 export const PICK_DRAWER = '?pick';
-export const DRAWER_NOT_PICKED = 'Pick the counter whose register you’re at before taking cash.';
+export { DRAWER_NOT_PICKED } from './drawer-words';
+import { DRAWER_NOT_PICKED } from './drawer-words';
 export const COUNTER_CARD_ONLY = 'This counter takes card only — take a card or send a pay link, or take the cash at a counter that takes cash.';
 
 /**
