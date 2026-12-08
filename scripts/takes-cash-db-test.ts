@@ -62,7 +62,10 @@ async function cleanup() {
   ok('OpenRegister renders nothing with cash off', openReg.includes('if (!data || data.takesCash === false ||'));
   ok("OpenRegister reports 'open' with cash off (card sales ring up) and tells the page", openReg.includes("statusCb.current?.(r.data.takesCash === false ? 'open' : r.data.status)") && openReg.includes('cashCb.current?.(r.data.takesCash !== false)'));
   ok('the Pro shop learns takesCash from OpenRegister and the Sales read', shopPage.includes('onTakesCash={setTakesCash}') && shopPage.includes('setTakesCash(!off)'));
-  ok('the Close out tab is not offered with cash off', shopPage.includes("access.can('shop.close') && takesCash !== false ? [['close', 'Close out']") && shopPage.includes("{view === 'close' && access.can('shop.close') && takesCash !== false && <RegisterClose page />}"));
+  // COUNTER-MODE part 4a: at a counter tablet the tab stays, but with cash off it holds only Close for the day (a lock), never a count.
+  ok('the Close out tab is not offered with cash off (a counter tablet gets only Close for the day, no count)', shopPage.includes("access.can('shop.close') && (takesCash !== false || !!access.counter) ? [['close', 'Close out']")
+    && shopPage.includes("{view === 'close' && access.can('shop.close') && takesCash !== false && !counterNoCash && <RegisterClose page />}")
+    && shopPage.includes("const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);"));
   ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = canCash && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
   ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
   ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("This course doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
