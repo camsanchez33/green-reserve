@@ -22,7 +22,7 @@ const sales = read('src/components/dashboard/money/SalesPanel.tsx');
 // MONEY-1 (Cam 2026-11-09: "rethink what is really needed"): the drawer lives on Pro shop → Close out; Money shows one line.
 check('Money points at the last close-out, the drawer itself lives on the Pro shop', sales.includes('Last close-out {fmtDay(d.day)}') && sales.includes('href="/dashboard/shop"'));
 const close = read('src/lib/register-close.ts');
-check('the close-out lists each cash movement from the money ledger', close.includes("prisma.moneyMove.findMany({ where: { courseId, method: 'cash', at: inDay }") && read('src/components/dashboard/RegisterClose.tsx').includes('summary.cashMoves!.map('));
+check('the close-out lists each cash movement from the money ledger', close.includes("prisma.moneyMove.findMany({ where: { courseId, drawer, method: 'cash', at: inDay }") && read('src/components/dashboard/RegisterClose.tsx').includes('summary.cashMoves!.map('));
 
 // 3. Emails to courses in the pipeline never fail out of sight.
 // RETIRE-OLD-INQUIRY: the inquiry's mark_live and the setup sheet sends are retired; Set live (course-detail) is the one

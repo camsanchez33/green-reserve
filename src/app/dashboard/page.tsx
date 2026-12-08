@@ -1418,6 +1418,12 @@ function DashboardPageInner() {
                 </select>
               </label>
             )}
+            {canRefundHere && (
+              <div className="py-2.5 text-[14px] text-ink">
+                <RefundForm bookingId={b.id} kind="round" onDone={m => { toast(m, 'ok'); loadTimes(selectedDate, true); }}
+                  askPin={needsManagerPinFor(access, 'booking.refund_round') ? (cents, go) => setPinAsk({ ask: { action: 'booking.refund_round', bookingId: b.id, name: b.golferName, amountCents: cents }, go }) : undefined} />
+              </div>
+            )}
             {/* Cam 2026-10-27: after the tee time a group checks in or is a no-show — no cancel. A booking
                 made by mistake can still come off, with no fee, for logins that can waive (cancel-booking.ts). */}
             {canRemove && (
@@ -1425,12 +1431,6 @@ function DashboardPageInner() {
             )}
             {canCancel && canWaive && (
               <button type="button" className={editRow} onClick={() => cancelGroup(b, true)} disabled={rowBusy === b.id}><span>Cancel, waive the fee</span><span className="text-ink-muted">›</span></button>
-            )}
-            {canRefundHere && (
-              <div className="py-2.5 text-[14px] text-ink">
-                <RefundForm bookingId={b.id} kind="round" onDone={m => { toast(m, 'ok'); loadTimes(selectedDate, true); }}
-                  askPin={needsManagerPinFor(access, 'booking.refund_round') ? (cents, go) => setPinAsk({ ask: { action: 'booking.refund_round', bookingId: b.id, name: b.golferName, amountCents: cents }, go }) : undefined} />
-              </div>
             )}
             {canCancel && (
               <button type="button" className={editRow.replace('text-ink hover:text-ink-soft', 'text-bad hover:text-bad/80')} onClick={() => cancelGroup(b, false)} disabled={rowBusy === b.id}><span>{canWaive ? 'Cancel, keep the fee' : 'Cancel booking'}</span><span>›</span></button>

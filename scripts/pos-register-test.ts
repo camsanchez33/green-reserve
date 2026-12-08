@@ -58,7 +58,7 @@ ok('review: "Card reader" on an unpaid reader sale in Sales opens it on the regi
 const close = readFileSync('src/components/dashboard/RegisterClose.tsx', 'utf8');
 ok('POS-5: the close-out opens straight to the count, still BLIND until saved', close.includes('useEffect(() => { if (page) load(); }, [page, load]);') && close.includes("const show = (c: number) => (revealed ? usd(c) : '—');") && close.includes('{!revealed && <p className="mt-1 text-[12.5px] text-ink-muted">Shows once the count is saved.</p>}') && close.includes("{revealed && diff !== null ?"));
 // Cam 2026-11-12 (approved Close out): tap-only — the steppers' sum is the counted total that is saved; no tap, no count.
-ok('POS-5: bills & coins add up to the same counted total that is saved', close.includes('const notesCents = NOTES.reduce((s, [v]) => s + (notes[v] ?? 0) * v, 0);') && close.includes('const countedCents = touched ? notesCents : null;') && close.includes('countedCashCents: countedCents') && !close.includes("'Bills & coins'"));
+ok('POS-5: bills & coins add up to the same counted total that is saved', close.includes('const notesCents = countTotalCents(notes);') && close.includes('const countedCents = touched ? notesCents : null;') && close.includes('countedCashCents: countedCents, counts: notes') && !close.includes("'Bills & coins'"));
 
 const stock = readFileSync('src/components/dashboard/StockTab.tsx', 'utf8');
 const form = readFileSync('src/components/dashboard/ItemForm.tsx', 'utf8'), many = readFileSync('src/components/dashboard/UploadMany.tsx', 'utf8');
