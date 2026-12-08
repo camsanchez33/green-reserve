@@ -38,8 +38,10 @@ export async function splitOffLateArrivals(courseId: string, bookingId: string, 
  * Stripe's full refund, as before); a hold shared with a booking split off it (PARTIAL-1) comes back only
  * as this booking's share, so the other's share stays charged until it checks in.
  */
-export async function holdRefundCents(booking: { id: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): Promise<number | undefined> {
+export async function holdRefundCents(booking: { id: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }): Promise<number | undefined> {
   if (!booking.cancellationFeeChargeId) return undefined;
+  // HOLD-AFTER-NOSHOW: a hold trimmed to what a no-show charge left gives back only what it still keeps.
+  if (booking.holdKeptCents != null) return Math.max(0, booking.holdKeptCents);
   const others = await prisma.booking.count({ where: { cancellationFeeChargeId: booking.cancellationFeeChargeId, id: { not: booking.id } } });
   return others > 0 ? Math.max(0, booking.cancellationFeeTotal) : undefined;
 }

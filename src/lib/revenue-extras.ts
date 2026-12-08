@@ -23,6 +23,7 @@ import { prisma } from './prisma';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
 import { ON_REAL_COURSE } from './real-courses';
+import { holdOfNetNote } from './cancel-policy';
 import { dayStart, dayOf, sumDay, describeMoves, withoutVoids, voidedSaleIds, type LedgerRow } from './ledger-view';
 
 // ─── Today against the 30-day average ───────────────────────────────────────
@@ -91,7 +92,7 @@ export function keptAt(b: HoldBooking): Date | null {
 }
 
 /** A hold row of the ledger. `stripeId` (an in row's PaymentIntent) ties it to the bookings that share the charge. */
-export type HoldMove = { at: Date; direction: string; method: string; amountCents: number; platformFeeCents: number; bookingId: string | null; stripeId?: string | null };
+export type HoldMove = { at: Date; direction: string; method: string; amountCents: number; platformFeeCents: number; bookingId: string | null; stripeId?: string | null; note?: string | null };
 /**
  * A kept hold as a revenue row, what 'hold_kept': in, on the day it was kept, the course's part kept then; out, a
  * kept hold given back later (Refund fee, a refund in Stripe), on the day it went back — a refund, like any fee's.
@@ -116,7 +117,15 @@ export const NO_HOLDS: Held = { takenCents: 0, heldCents: 0, givenBackCents: 0, 
  * never more than the kept parts' shares nor more than was still on the charge; money out after that is a refund on
  * its own day; what was kept stays on the day it was kept.
  */
-export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, inRange: (at: Date) => boolean): { kept: KeptRow[]; held: Held } {
+export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>, inRange: (at: Date) => boolean): { kept: KeptRow[]; held: Held } {
+  // HOLD-AFTER-NOSHOW (Cam 2026-12-08): the part of a hold refunded because a no-show charge already covered it
+  // (its ledger note names the hold, holdNetNote) was never the course's to keep. It makes the hold smaller — it comes
+  // off the hold's own charge row — and is neither a give-back nor a refund after the hold was kept.
+  const netBack = new Map<string, number>();
+  for (const m of allMoves) { const h = m.direction !== 'in' ? holdOfNetNote(m.note) : null; if (h) netBack.set(h, (netBack.get(h) ?? 0) + m.amountCents); }
+  const moves = !netBack.size ? allMoves : allMoves
+    .filter(m => !(m.direction !== 'in' && holdOfNetNote(m.note)))
+    .map(m => (m.direction === 'in' && m.stripeId && netBack.has(m.stripeId) ? { ...m, amountCents: Math.max(0, m.amountCents - netBack.get(m.stripeId)!) } : m));
   // Union-find over bookings and charges: a booking joins its charge, a row its booking (or, an in row, its charge).
   const up = new Map<string, string>();
   const find = (x: string): string => { if (!up.has(x)) up.set(x, x); let r = x; while (up.get(r) !== r) r = up.get(r)!; up.set(x, r); return r; };
@@ -233,7 +242,7 @@ const scopeWhere = (s: HoldScope) => (typeof s === 'string' ? { courseId: s } : 
 export async function holdsIn(scope: HoldScope, from: Date, to: Date): Promise<{ kept: KeptRow[]; held: Held }> {
   const W = scopeWhere(scope);
   const win = { gte: from, lt: to };
-  const moveSelect = { at: true, direction: true, method: true, amountCents: true, platformFeeCents: true, bookingId: true, stripeId: true } as const;
+  const moveSelect = { at: true, direction: true, method: true, amountCents: true, platformFeeCents: true, bookingId: true, stripeId: true, note: true } as const;
   const [charged, keptHere, backHere] = await Promise.all([
     prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', direction: 'in', at: win }, select: moveSelect }),
     prisma.booking.findMany({

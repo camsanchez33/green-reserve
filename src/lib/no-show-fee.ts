@@ -178,7 +178,7 @@ export async function dayEndMarks(bookingIds: string[]): Promise<Set<string>> {
 export { noShowPlan };
 
 /** Why chargeNoShow takes nothing for an end-of-day mark, or null when it charges (noShowPlan). */
-function dayEndRefusal(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): string | null {
+function dayEndRefusal(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }): string | null {
   if (Math.round(b.noShowFeeTotal) <= 0) return 'no no-show fee on this booking';
   // Final review (4): a fee is only ever charged under the terms the golfer agreed to.
   if (!agreedToDayEndNoShow(b.termsVersion)) return 'booked before the end-of-day rule — not charged for it';
@@ -192,7 +192,7 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
     select: {
       id: true, courseId: true, players: true, noShowFeeTotal: true, stripeCustomerId: true, stripePaymentMethodId: true,
       status: true, noShowAt: true, checkedInAt: true, paidAt: true, paidOffline: true, paymentStatus: true, roundPaymentIntentId: true, readerStartedAt: true, shopLockedAt: true,
-      cancellationFeeChargeId: true, cancellationFeeTotal: true, termsVersion: true,
+      cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true, termsVersion: true,
       teeTime: { select: { date: true, time: true } },
       course: { select: { name: true, timezone: true, stripeAccountId: true, stripeAccountActive: true } },
     },
@@ -245,8 +245,8 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
         // same the other way): the hold keeps only what this charge doesn't cover, so the golfer never pays the hold
         // on top of the full no-show fee. Older terms (hold plus the full fee) are left alone inside.
         if (agreedToDayEndNoShow(booking.termsVersion)) {
-          const { trimHoldAfterNoShow } = await import('./hold-noshow');
-          await trimHoldAfterNoShow(bookingId, 'cron');
+          const { trimHoldAfterNoShow, correctHoldEmail } = await import('./hold-noshow');
+          if ((await trimHoldAfterNoShow(bookingId, 'cron')) === 'trimmed') await correctHoldEmail(bookingId);
         }
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
@@ -330,7 +330,7 @@ export async function dueNoShowCharges(now: Date): Promise<string[]> {
   const scanFrom = noShowScanFrom(now);
   const candidates = await prisma.booking.findMany({
     where: { ...OPEN_ROUND, noShowAt: { not: null }, teeTime: { date: { gte: scanFrom } } },
-    select: { id: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
+    select: { id: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true, teeTime: { select: { date: true } }, course: { select: { timezone: true } } },
   });
   // FEE-AT-BOOKING: a fee paid when they booked leaves nothing of GreenReserve's to charge.
   const overnight = candidates.filter(b => todayIn(b.course.timezone, now) > b.teeTime.date && (noShowPlan(b).courseCents > 0 || b.accessFeeTotal - b.feePaidCents > 0));
@@ -465,7 +465,7 @@ export async function dayEndChargeList(courseId: string, date: string, opts: { f
       teeTime: { date, eventId: null },
       AND: [{ OR: [{ noShowAt: { not: null } }, { noShowAt: null, OR: DAY_END_COVERED }] }, noLiveRoundCharge()],
     },
-    select: { id: true, golferName: true, players: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, createdAt: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { time: true } } },
+    select: { id: true, golferName: true, players: true, noShowAt: true, noShowFeeTotal: true, accessFeeTotal: true, feePaidCents: true, createdAt: true, termsVersion: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true, teeTime: { select: { time: true } } },
   });
   const dayEndOn = date >= (opts.from ?? NO_SHOW_DAY_END_FROM);
   const flagged = rows.filter(r => r.noShowAt);

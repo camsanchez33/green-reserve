@@ -124,7 +124,7 @@ async function load(courseId: string, range: Range) {
           // STRESS-1110 #15: a no-show is owed only when there's a card and a no-show fee to charge.
           noShowFeeTotal: true, stripePaymentMethodId: true, stripeCustomerId: true,
           // NS-MIDNIGHT: what the midnight charge takes for the course (the no-show fee less a hold kept, by the booking's terms).
-          termsVersion: true, cancellationFeeChargeId: true,
+          termsVersion: true, cancellationFeeChargeId: true, holdKeptCents: true,
         },
       },
     },

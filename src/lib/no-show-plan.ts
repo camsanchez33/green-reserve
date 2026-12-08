@@ -9,6 +9,6 @@ import { noShowCourseCents } from './cancel-policy';
  * made under older terms is charged as those terms said (the full no-show fee). GreenReserve's booking fee is
  * charged with it either way (chargeAccessFeeSeparately).
  */
-export function noShowPlan(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): { courseCents: number } {
+export function noShowPlan(b: { noShowFeeTotal: number; termsVersion: string | null; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }): { courseCents: number } {
   return { courseCents: agreedToDayEndNoShow(b.termsVersion) ? noShowCourseCents(b) : Math.max(0, Math.round(b.noShowFeeTotal)) };
 }

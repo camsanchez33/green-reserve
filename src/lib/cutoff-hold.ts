@@ -19,12 +19,11 @@ import { holdChargeKey } from './hold-key';
 import { recordBookingEventSafe } from './booking-events';
 import { recordPaymentEvent } from './refund-booking';
 import { recordMove } from './money-ledger';
-import { sendCancellationFeeChargedEmail } from './email';
 import { teeToUtcMs } from './tee-time-utils';
-import { holdsAtCutoff, bookingWindowHours, keptHoldCents } from './cancel-policy';
+import { holdsAtCutoff, bookingWindowHours, holdDueAfterNoShow } from './cancel-policy';
 import { agreedToDayEndNoShow } from './terms';
 import { liveNoShowCharge } from './no-show-fee';
-import { holdLeftAfterNoShow, holdNetNote, trimHoldAfterNoShow } from './hold-noshow';
+import { trimHoldAfterNoShow, sendHoldEmail } from './hold-noshow';
 
 /** A cutoff missed by more than this after the tee time (a cron outage, a course connecting Stripe late) is not charged as a hold. */
 export const HOLD_STALE_MS = 24 * 3600_000;
@@ -64,7 +63,7 @@ export async function chargeCutoffHold(bookingId: string, now: Date = new Date()
   // hold. The hold then takes only what is still missing, never the hold on top of the full no-show fee. Older terms
   // keep the hold plus the full fee, as they said.
   const net = agreedToDayEndNoShow(booking.termsVersion) ? await liveNoShowCharge(bookingId) : null;
-  const amountCents = net ? holdLeftAfterNoShow(booking.cancellationFeeTotal, net.amountCents) : Math.round(booking.cancellationFeeTotal);
+  const amountCents = net ? holdDueAfterNoShow(booking, net.amountCents) : Math.round(booking.cancellationFeeTotal);
   if (amountCents <= 0) return 'not_due'; // the no-show charge already covers the hold (no longer due once HOLD_STALE_MS passes)
   const account = booking.course.stripeAccountId;
   console.log(JSON.stringify({ ev: 'cron.cancelfee.attempt', bookingId, amountCents }));
@@ -99,15 +98,16 @@ export async function chargeCutoffHold(bookingId: string, now: Date = new Date()
   }
 
   // LEDGER-1: the hold moved money the moment Stripe took it, whatever the booking did meanwhile.
-  await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, stripeId: pi.id, bookingId, actor: 'cron', ...(net ? { note: holdNetNote(net.stripeId) } : {}) });
+  await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, stripeId: pi.id, bookingId, actor: 'cron', ...(net ? { note: `the difference after no-show charge ${net.stripeId}` } : {}) });
 
   // EV-1: the money has moved, so this is ONE plain conditional update (no
   // transaction that could time out after the charge); the event is best-effort.
   const recorded = await prisma.booking.updateMany({
     // AUDIT-1: …and no round charge claimed the booking while the hold was charged (it's refunded below).
     where: { id: bookingId, status: 'confirmed', paymentStatus: 'card_on_file', ...notBeingCharged(now.getTime()) },
-    // HOLD-AFTER-NOSHOW: a hold charged as the difference keeps that amount as this booking's hold (keptHoldCents).
-    data: { paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: pi.id, cancellationFeeChargedAt: new Date(), ...(net ? { cancellationFeeTotal: amountCents } : {}) },
+    // HOLD-AFTER-NOSHOW: a hold charged as the difference keeps that amount (holdKeptCents; the fee agreed stays in
+    // cancellationFeeTotal); a whole hold keeps all of it (null).
+    data: { paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: pi.id, cancellationFeeChargedAt: new Date(), holdKeptCents: net ? amountCents : null },
   });
   if (!recorded.count) {
     const after = await prisma.booking.findUnique({ where: { id: bookingId }, select: { cancellationFeeChargeId: true, status: true, paymentStatus: true } });
@@ -129,24 +129,17 @@ export async function chargeCutoffHold(bookingId: string, now: Date = new Date()
   console.log(JSON.stringify({ ev: 'cron.cancelfee.ok', bookingId, paymentIntentId: pi.id, amountCents }));
   // HOLD-AFTER-NOSHOW: the no-show charge may have been taken while this hold was at Stripe, without counting it.
   // Recorded first, read second (chargeNoShow does the same the other way), so one of the two always sees both.
-  let keptCents = amountCents;
-  if (agreedToDayEndNoShow(booking.termsVersion) && (await trimHoldAfterNoShow(bookingId, 'cron')) !== 'none') {
-    const now2 = await prisma.booking.findUnique({ where: { id: bookingId }, select: { paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true } });
-    keptCents = now2 ? keptHoldCents(now2) : 0;
+  // A hold charged as the difference after that same no-show charge has nothing to trim.
+  if (agreedToDayEndNoShow(booking.termsVersion)) {
+    const liveNow = net ? await liveNoShowCharge(bookingId) : null;
+    if (!net || liveNow?.stripeId !== net.stripeId) await trimHoldAfterNoShow(bookingId, 'cron');
   }
   await recordBookingEventSafe({
     bookingId, courseId: booking.courseId, type: 'fee_charged', actor: { type: 'cron' },
     amountCents, playerCount: booking.players, teeTimeAt: new Date(teeMs), stripeId: pi.id, metadata: { reason: 'cutoff_hold', ...(net ? { netOfNoShow: net.stripeId } : {}) },
   });
-  if (keptCents > 0) await sendCancellationFeeChargedEmail({
-    golferName: booking.golferName,
-    golferEmail: booking.golferEmail,
-    courseName: booking.course.name,
-    date: booking.teeTime.date,
-    time: booking.teeTime.time,
-    feeAmount: keptCents,
-    bookingId: booking.id,
-    checkInToken: booking.checkInToken,
-  }).catch(console.error);
+  // After any trim: the email states what the booking keeps of the hold (none at $0), and a trim landing after it is
+  // told as a refund (lib/hold-noshow correctHoldEmail).
+  await sendHoldEmail(bookingId).catch(err => console.error(JSON.stringify({ ev: 'cron.cancelfee.email_fail', bookingId, error: err instanceof Error ? err.message : String(err) })));
   return 'charged';
 }

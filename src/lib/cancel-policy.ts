@@ -137,14 +137,44 @@ export const chargesOnLateCancel = (b: { lateFeeTimingAtBooking?: string | null 
  * course's part is max(0, no-show fee − hold kept). Applies to every no-show charge on a booking whose golfer agreed to
  * the terms that say so (/terms v2026-12-01, the Dec 1 version, lib/terms agreedToDayEndNoShow); older bookings keep the terms they had.
  */
-/** A cutoff hold already charged and kept on this booking (its own share), in cents; 0 when none was taken. */
-export const keptHoldCents = (b: { paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }) =>
-  b.paymentStatus === 'cancellation_fee_charged' && !!b.cancellationFeeChargeId ? Math.max(0, Math.round(b.cancellationFeeTotal)) : 0;
+/**
+ * A cutoff hold already charged and kept on this booking (its own share), in cents; 0 when none was taken.
+ * HOLD-AFTER-NOSHOW: holdKeptCents when the hold kept is less than the fee agreed (charged or trimmed to the difference
+ * a no-show charge left); null means all of cancellationFeeTotal.
+ */
+export const keptHoldCents = (b: { paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }) =>
+  b.paymentStatus === 'cancellation_fee_charged' && !!b.cancellationFeeChargeId ? Math.max(0, Math.round(b.holdKeptCents ?? b.cancellationFeeTotal)) : 0;
 
-/** NS-MIDNIGHT: the course's part of a no-show charge under the current terms — the no-show fee less a hold already kept. */
-export function noShowCourseCents(b: { noShowFeeTotal: number; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): number {
-  return Math.max(0, Math.max(0, Math.round(b.noShowFeeTotal)) - keptHoldCents(b));
+/**
+ * NS-MIDNIGHT: the course's part of a no-show charge under the current terms — the no-show fee less a hold already kept.
+ * HOLD-AFTER-NOSHOW (Cam 2026-12-08): the course takes at most the larger of the no-show fee and the hold agreed, and
+ * the no-show charge is never more than the no-show fee: min(N, max(N, L) − kept). With the whole hold kept that is
+ * N − L as before; with a hold trimmed to what an earlier (since refunded) no-show charge left, a new mark still
+ * brings the course to max(N, L).
+ */
+export function noShowCourseCents(b: { noShowFeeTotal: number; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }): number {
+  const n = Math.max(0, Math.round(b.noShowFeeTotal));
+  const l = Math.max(0, Math.round(b.cancellationFeeTotal));
+  return Math.max(0, Math.min(n, Math.max(n, l) - keptHoldCents(b)));
 }
+
+/**
+ * HOLD-AFTER-NOSHOW: what of a kept hold goes back because a no-show charge of `noShowCents` didn't count it — the
+ * course keeps no more than max(N, L) across the two. 0 when the no-show charge counted the hold.
+ */
+export const holdExcessCents = (b: { noShowFeeTotal: number; cancellationFeeTotal: number }, keptCents: number, noShowCents: number) =>
+  Math.max(0, Math.min(keptCents, keptCents + Math.max(0, Math.round(noShowCents)) - Math.max(Math.max(0, Math.round(b.noShowFeeTotal)), Math.max(0, Math.round(b.cancellationFeeTotal)))));
+
+/** HOLD-AFTER-NOSHOW: the hold still owed on a booking with no hold kept, after a no-show charge of `noShowCents`. */
+export const holdDueAfterNoShow = (b: { noShowFeeTotal: number; cancellationFeeTotal: number }, noShowCents: number) => {
+  const n = Math.max(0, Math.round(b.noShowFeeTotal)), l = Math.max(0, Math.round(b.cancellationFeeTotal));
+  return Math.max(0, Math.min(l, Math.max(n, l) - Math.max(0, Math.round(noShowCents))));
+};
+
+/** HOLD-AFTER-NOSHOW: the ledger note on a hold refunded because a no-show charge covered it (read by lib/revenue-extras). */
+export const holdNetNote = (noShowStripeId: string, holdStripeId: string) => `net of no-show charge ${noShowStripeId} (hold ${holdStripeId})`;
+/** The hold charge a holdNetNote names, or null for any other note. */
+export const holdOfNetNote = (note: string | null | undefined): string | null => /^net of no-show charge \S+ \(hold (\S+)\)$/.exec(note ?? '')?.[1] ?? null;
 
 /** describePolicy's no-show sentence for a policy that charges a no-show: what, how much, when. */
 export function dayEndLine(p: CancelPolicy, feeAtBooking: boolean = FEE_AT_BOOKING_ON): string {
