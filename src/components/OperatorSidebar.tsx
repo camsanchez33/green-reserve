@@ -22,6 +22,7 @@ import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-cont
 import { shellPathKey } from '@/components/dashboard/shell-paths';
 import { Scrim } from '@/components/ui/Scrim';
 import { DeviceNameStep } from '@/components/dashboard/DeviceNameStep';
+import { CounterOpenGate } from '@/components/dashboard/counter/CounterOpenGate';
 
 /** COUNTER-MODE part 3: the Lock button's padlock (the mockup's), the rail icons' size and stroke. */
 const LockIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
@@ -297,6 +298,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     <AgreementNotice />
     <Toaster />
     {device?.needsName && <DeviceNameStep suggestion={device.suggestion} onDone={deviceDone} />}
+    {/* COUNTER-MODE part 4a: a cash counter's first PIN of the day opens the register before anything else. */}
+    {counter && <CounterOpenGate counter={counter} canOpen={access.can('shop.open')} onLock={lock} />}
     {renamingDevice && device?.name && <DeviceNameStep suggestion={device.suggestion} current={device.name} onDone={deviceDone} />}
     {/* UI-STYLE (Cam 2026-11-26): no search in the sidebar. On a computer the golfer search sits in a header band at the top
         of EVERY dashboard page, in the sidebar's own colour (globals.css .op-band). It is in the page's flow above <main>, so
@@ -498,11 +501,12 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
  * clears its cookie; whatever the answer, this tablet goes back to its PIN pad, which locks again on arrival if this
  * request never got through. Nothing read for the person who just locked is kept.
  */
-async function lockCounter(reason: 'button' | 'idle') {
+// Part 4a: 'closed' is "Lock this counter" after Close for the day; the pad then says "Closed for today".
+export async function lockCounter(reason: 'button' | 'idle' | 'closed') {
   try { await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }); } catch { /* the PIN pad locks again */ }
   saveIdentity(null);
   clearSharedReads();
-  window.location.assign('/dashboard/counter');
+  window.location.assign(reason === 'closed' ? '/dashboard/counter?closed=1' : '/dashboard/counter');
 }
 
 /**
