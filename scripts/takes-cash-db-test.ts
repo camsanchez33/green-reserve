@@ -68,7 +68,7 @@ async function cleanup() {
     && shopPage.includes("const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);"));
   ok('the ring-up offers no Cash with cash off (On account stays)', shopPage.includes('const cashOn = canCash && takesCash !== false;') && shopPage.includes(".filter(k => (k !== 'cash' || cashOn) &&") && shopPage.includes("(k !== 'account' || (canCash && accountsOn))"));
   ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
-  ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("This course doesn’t take cash, so there’s nothing to count.") && regClose.includes('{summary && takesCash && ('));
+  ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
 
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });

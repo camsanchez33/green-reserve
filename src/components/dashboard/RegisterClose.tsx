@@ -171,7 +171,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     <div className="mt-5">
       {loadError && <p className="mb-3 text-sm text-bad" role="alert">{loadError} <button type="button" onClick={() => load(day)} className="underline font-medium">Try again</button></p>}
       {!summary && !loadError && <Card className="p-5"><p className="text-sm text-ink-muted">Adding up the day…</p></Card>}
-      {summary && !takesCash && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course doesn’t take cash, so there’s nothing to count.' : 'This counter takes card only, so there’s nothing to count.'}</p></Card>}
+      {summary && !takesCash && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
       {summary && takesCash && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">
@@ -197,7 +197,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
                 <button type="button" onClick={() => { setRecounting(true); setSaved(null); setError(''); }} className="mt-1.5 text-[13px] font-medium text-pine hover:underline underline-offset-4">Recount</button>
               </div>
             )}
-            {showCount && <CashCount counts={notes} onChange={n => { setTouched(true); setNotes(n); }} label="Count the register by bill and coin" />}
+            {showCount && <CashCount counts={notes} onChange={n => { setTouched(true); setNotes(n); }} />}
             {showCount && <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>}
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the register</h3>
             {row('Starting cash', show(floatCents))}

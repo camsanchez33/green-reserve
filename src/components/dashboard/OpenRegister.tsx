@@ -23,6 +23,7 @@ type Handoff = { day: string; leaveInCents: number; depositCents: number | null;
 type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; takesCash?: boolean; canOpen: boolean; canFix: boolean };
 const dayWord = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
+const COUNT_IT = 'Count the bills and coins (tap 0 if it is empty).';
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 const toCents = (s: string) => { const t = s.trim(); if (!t) return null; const n = Math.round(Number(t) * 100); return Number.isFinite(n) && n >= 0 ? n : null; };
 const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -77,7 +78,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   const countCents = counted ? countTotalCents(counts) : null;
   async function send(action: 'open' | 'fix') {
     const c = action === 'fix' ? typedCents : countCents;
-    if (c === null) { setError(action === 'fix' ? 'Enter the starting cash as an amount (0 if the register is empty).' : 'Count the bills and coins in the register (tap 0 if it is empty).'); return; }
+    if (c === null) { setError(action === 'fix' ? 'Enter the starting cash as an amount (0 if the register is empty).' : COUNT_IT); return; }
     setBusy(true); setError('');
     const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify(action === 'fix' ? { action, startingCashCents: c, reason } : { action, counts, reason }) });
     setBusy(false);
@@ -143,14 +144,14 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
       <form className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2" onSubmit={e => {
         e.preventDefault();
         if (step === 'type') {
-          if (countCents === null) { setError('Count the bills and coins in the register (tap 0 if it is empty).'); return; }
+          if (countCents === null) { setError(COUNT_IT); return; }
           if (differs && !reason.trim()) { setError('The count isn’t what was left — say why.'); return; }
           setError(''); setStep('confirm');
         } else send('open');
       }}>
         {step === 'type' ? (
           <>
-            <div className="basis-full"><CashCount counts={counts} onChange={n => { setCounted(true); setCounts(n); setError(''); }} label="Cash in the register, by bill and coin" /></div>
+            <div className="basis-full"><CashCount counts={counts} onChange={n => { setCounted(true); setCounts(n); setError(''); }} /></div>
             <p className="text-[13.5px] text-ink">Counted <b className="tabular-nums">{countCents === null ? '—' : usd(countCents)}</b></p>
             {differs && <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder={`Why it isn’t ${usd(h!.leaveInCents)}`} aria-label="Why the count is different" aria-invalid={!reason.trim()} className={INPUT + ' flex-1 min-w-[12rem]' + (!reason.trim() ? ' border-bad' : '')} />}
             <button type="submit" disabled={countCents === null || (differs && !reason.trim())} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">Next</button>
