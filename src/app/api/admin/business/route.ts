@@ -9,6 +9,7 @@ import { parseFinancePeriod, resolveFinancePeriod } from '@/lib/finance-period';
 import { milestones, joiningFunnel, averageFill, fillPct } from '@/lib/business-analytics';
 import { ACTIVE_STATUSES, queueSignal } from '@/lib/inquiry-status';
 import { withNewSetup } from '@/lib/new-setup';
+import { holdsIn, valueOf } from '@/lib/revenue-extras';
 
 // ADMIN-REDO Business analytics (Cam 2026-11-12, ADMIN_REDO_SPEC "Business analytics: APPROVED"; decisions relayed
 // by Build 2026-11-12). Course-focused, nothing about who is golfing. Manager+ in Courses. Read-only; every figure is
@@ -32,7 +33,10 @@ import { withNewSetup } from '@/lib/new-setup';
 //                           (GreenReserve's fee riding along taken out, as for the fees below)
 //     noShowLateFeesCents   the course's own no-show, late-cancel and kept-hold money (course account, given back
 //                           subtracted). A hold counts only once kept (HOLDS-NOT-REVENUE, Cam 2026-12-08): one still
-//                           held or given back at check-in is not in it. GreenReserve's booking fee excluded.
+//                           held or given back at check-in is not in it; a kept hold counts on the day it was kept,
+//                           and one given back after that is subtracted on that day. Holds are read by the Revenue
+//                           page's own rule (lib/revenue-extras holdsIn over the real courses: one charge, split parts
+//                           together), never a second copy in SQL. GreenReserve's booking fee excluded.
 //   joining            the courses-joining funnel (lib/business-analytics), cohort = first contact in the period;
 //                      inProgress / waitingOnUs are now (active inquiries; waiting on us = the Pipeline queue's rule).
 //   courses            per real course live now or with online bookings in the period (or, with Money, revenue).
@@ -69,7 +73,7 @@ export async function GET(req: NextRequest) {
   const dayFrom = new Date(earliest.getTime() - 86_400_000).toISOString().slice(0, 10);
   const dayTo = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
 
-  const [byCourse, byMonth, afterRows, paidRows, feeRows, fillRows, revRows, liveCourses, courses] = await Promise.all([
+  const [byCourse, byMonth, afterRows, paidRows, feeRows, fillRows, revRows, liveCourses, courses, keptHolds] = await Promise.all([
     prisma.$queryRaw<CourseRow[]>`
       SELECT b."courseId",
         COUNT(*) FILTER (WHERE b."splitFromId" IS NULL AND b."source" = 'online' AND b."createdAt" >= (${cur.start}::timestamptz AT TIME ZONE 'UTC'))::bigint AS online,
@@ -117,11 +121,8 @@ export async function GET(req: NextRequest) {
     prisma.$queryRaw<{ cents: bigint | null }[]>`
       SELECT SUM(CASE WHEN m."direction" = 'out' THEN -(m."amountCents" - m."platformFeeCents") ELSE m."amountCents" - m."platformFeeCents" END)::bigint AS cents
       FROM "MoneyMove" m JOIN "Course" c ON c."id" = m."courseId"
-      WHERE c."isTest" = false AND m."account" = 'course' AND m."what" IN ('no_show_fee', 'late_fee', 'hold')
-        -- HOLDS-NOT-REVENUE (Cam 2026-12-08): a hold counts only once the course kept it (lib/revenue-extras holdKept);
-        -- one still held, or given back, is left out in both directions.
-        AND (m."what" <> 'hold' OR EXISTS (SELECT 1 FROM "Booking" kb WHERE kb."id" = m."bookingId" AND kb."paymentStatus" = 'cancellation_fee_charged'
-          AND kb."cancellationFeeChargeId" <> '' AND (kb."status" = 'cancelled' OR kb."noShowAt" IS NOT NULL)))
+      WHERE c."isTest" = false AND m."account" = 'course' AND m."what" IN ('no_show_fee', 'late_fee')
+        -- HOLDS-NOT-REVENUE (Cam 2026-12-08): holds are not read here; keptHolds below (lib/revenue-extras holdsIn).
         AND m."at" >= (${cur.start}::timestamptz AT TIME ZONE 'UTC') AND m."at" < (${now}::timestamptz AT TIME ZONE 'UTC')`,
     // lib/day-fill's rule: players = the time's non-cancelled bookings; a blocked time with nobody on it is not
     // offered; spots = the players on a blocked time, otherwise at least playersAvailable.
@@ -152,6 +153,8 @@ export async function GET(req: NextRequest) {
       GROUP BY 1`,
     prisma.course.count({ where: { active: true, liveStatus: 'live', archivedAt: null, ...REAL_COURSE } }),
     prisma.course.findMany({ where: REAL_COURSE, select: { id: true, name: true, number: true, active: true, liveStatus: true, archivedAt: true } }),
+    // HOLDS-NOT-REVENUE: the kept holds of the real courses in the period (in on the day kept, out if given back later).
+    holdsIn({ realCourses: true }, cur.start, now),
   ]);
 
   // ── Cards ──
@@ -234,7 +237,7 @@ export async function GET(req: NextRequest) {
       onlineGreenFeesCents: byCourse.reduce((s, r) => s + num(r.greenFees), 0),
       afterHours: { count: num(after.after), pctOfOnline: afterTotal > 0 ? Math.round((num(after.after) / afterTotal) * 100) : null },
       paidBeforeArrival: { count: num(paidRows[0]?.n), cents: num(paidRows[0]?.cents) },
-      noShowLateFeesCents: num(feeRows[0]?.cents),
+      noShowLateFeesCents: num(feeRows[0]?.cents) + keptHolds.kept.reduce((n, r) => n + valueOf(r), 0),
     },
     joining: { ...funnel, inProgress: active.length, waitingOnUs },
     courses: courseRows,

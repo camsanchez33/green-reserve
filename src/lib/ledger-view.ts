@@ -32,6 +32,10 @@ export type LedgerDay = {
   platformCents: number;
   /** Revenue page's one total: GreenReserve's fees on money in, and the fees given back with refunds. */
   feesInCents: number; feesBackCents: number;
+  /** HOLDS-NOT-REVENUE (Cam 2026-12-08): cancellation holds taken and given back (the course's part), already inside
+   *  the in and out figures above. The Revenue page's Ledger shows them on their own line, so its Refunds never count
+   *  a hold given back. */
+  holdInCents: number; holdOutCents: number;
   /** Card money on the course's Stripe account, by the ledger — compared with Stripe's. */
   courseCardNetCents: number;
   stripeNetCents: number | null;
@@ -88,10 +92,11 @@ export function withoutVoids<T extends { saleId: string | null }>(rows: T[], voi
 }
 
 /** Pure: a day's totals from its rows. */
-export function sumDay(day: string, rows: Pick<Row, 'direction' | 'method' | 'account' | 'amountCents' | 'platformFeeCents'>[]): Omit<LedgerDay, 'stripeNetCents' | 'stripeFeeCents' | 'match'> {
-  let cardIn = 0, cashIn = 0, otherIn = 0, out = 0, platform = 0, courseCard = 0, feesIn = 0, feesBack = 0;
+export function sumDay(day: string, rows: (Pick<Row, 'direction' | 'method' | 'account' | 'amountCents' | 'platformFeeCents'> & { what?: string })[]): Omit<LedgerDay, 'stripeNetCents' | 'stripeFeeCents' | 'match'> {
+  let cardIn = 0, cashIn = 0, otherIn = 0, out = 0, platform = 0, courseCard = 0, feesIn = 0, feesBack = 0, holdIn = 0, holdOut = 0;
   for (const r of rows) {
     const sign = r.direction === 'out' ? -1 : 1;
+    if (r.what === 'hold') { if (r.direction === 'out') holdOut += r.amountCents - r.platformFeeCents; else holdIn += r.amountCents - r.platformFeeCents; }
     if (r.direction === 'out') out += r.amountCents;
     else if (r.method === 'cash') cashIn += r.amountCents;
     else if (r.method === 'other') otherIn += r.amountCents;
@@ -100,7 +105,7 @@ export function sumDay(day: string, rows: Pick<Row, 'direction' | 'method' | 'ac
     if (r.direction === 'out') feesBack += r.platformFeeCents; else feesIn += r.platformFeeCents;
     if (r.account === 'course' && (r.method === 'card' || r.method === 'card_present')) courseCard += sign * r.amountCents;
   }
-  return { day, cardInCents: cardIn, cashInCents: cashIn, otherInCents: otherIn, outCents: out, netCents: cardIn + cashIn + otherIn - out, platformCents: platform, feesInCents: feesIn, feesBackCents: feesBack, courseCardNetCents: courseCard, moves: rows.length };
+  return { day, cardInCents: cardIn, cashInCents: cashIn, otherInCents: otherIn, outCents: out, netCents: cardIn + cashIn + otherIn - out, platformCents: platform, feesInCents: feesIn, feesBackCents: feesBack, holdInCents: holdIn, holdOutCents: holdOut, courseCardNetCents: courseCard, moves: rows.length };
 }
 
 /** Pure: whether the ledger's card money for a day agrees with Stripe's. */

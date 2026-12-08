@@ -314,7 +314,7 @@ async function getMoney(input: Record<string, unknown>, ctx: ToolContext): Promi
     // "Don't mention it" (Cam 2026-12-08): a money answer never mentions GreenReserve's fee, so the output carries no
     // fee figure and no word about it. HOLDS-NOT-REVENUE (same day, "Not revenue until kept"): moneyIn leaves out
     // cancellation holds until kept; what was held is its own figure, so the answer can say where it went.
-    note: "Dollars. Money in is the course's money by the day it was paid, as Revenue shows it. A cancellation hold is not money in until the course keeps it (late cancel or no-show); holds charged in these dates are under held, and one given back at check-in is not in givenBack.",
+    note: "Dollars. Money in is the course's money by the day it was paid, as Revenue shows it. A cancellation hold is not money in until the course keeps it (late cancel or no-show); holds charged in these dates are under held, and one given back at check-in is not in givenBack (a hold kept and refunded later is, on the day it went back).",
     moneyIn: dollars(all.grossCents), givenBack: dollars(all.refundsCents), net: dollars(all.netCents),
     held: { holdsCharged: dollars(all.held.takenCents), stillHeld: dollars(all.held.heldCents), givenBackAtCheckIn: dollars(all.held.givenBackCents), kept: dollars(all.held.keptCents), note: 'stillHeld is given back when the group checks in, and kept on a late cancel or no-show.' },
     beforeMoneyIn: dollars(all.beforeGrossCents), beforeRange: previousRange(range),

@@ -3,8 +3,19 @@
 // tomorrow's booking: Revenue, Today so far, How it was paid, Analytics' tile and Caddie's get_money all say $140, with
 // the $10 on its own held line; the Ledger (money that moved) still has $150. Tomorrow the hold is given back at
 // check-in: still not revenue, and no refund. A hold kept on a no-show or a late cancel counts the day it was kept.
-// get_money never carries GreenReserve's fee. Needs a database. Run: npx tsx scripts/holds-revenue-db-test.ts
+// get_money never carries GreenReserve's fee.
+// Final review 2026-12-08: a late-arrival split hold is read as one charge (both outcomes); a hold kept and refunded
+// later stays revenue the day kept and is a refund the day it went back; admin Business "No-show & late fees" is run
+// as a route with held, given-back, kept, split and test-course holds.
+// Needs a database. Run: npx tsx scripts/holds-revenue-db-test.ts
+/* eslint-disable @typescript-eslint/no-require-imports */
 import { readFileSync } from 'fs';
+import { NextRequest } from 'next/server';
+// next/headers only works inside a real request: the admin route reads this jar instead.
+const jar = new Map<string, string>();
+const nextHeaders = require('next/headers');
+nextHeaders.cookies = async () => ({ get: (n: string) => (jar.has(n) ? { name: n, value: jar.get(n) } : undefined), getAll: () => [...jar].map(([name, value]) => ({ name, value })), has: (n: string) => jar.has(n), set: () => {}, delete: () => {} });
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
 import { prisma } from '../src/lib/prisma';
 import { recordMove } from '../src/lib/money-ledger';
 import { allSegments, todayVsAverage, howPaid } from '../src/lib/revenue-extras';
@@ -12,6 +23,8 @@ import { ledgerHeadline } from '../src/lib/analytics-page';
 import { ledgerDays, dayStart } from '../src/lib/ledger-view';
 import { runReadTool } from '../src/lib/birdie/tools';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
+import { signAdminToken } from '../src/lib/admin-session';
+import { GET as businessGET } from '../src/app/api/admin/business/route';
 
 const TAG = 'holdsrevdbtest';
 let failed = 0;
@@ -25,6 +38,7 @@ async function cleanup() {
   await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
 }
 
 (async () => {
@@ -33,8 +47,19 @@ async function cleanup() {
   const D = addDaysStr(todayIn(tz), -10), D1 = addDaysStr(D, 1), D0 = addDaysStr(D, -1);
   const at = (d: string, hour: number) => new Date(dayStart(tz, d).getTime() + hour * 3_600_000);
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
+  // Admin Business's figure covers every real course: read it before anything here moved, and compare the change.
+  const admin = await prisma.adminUser.create({ data: { email: `${TAG}-admin@test.local`, name: 'Holds Admin', passwordHash: 'x', role: 'manager' } });
+  jar.set('admin_session', await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 } as never));
+  const biz = async () => {
+    const res = await businessGET(new NextRequest('http://localhost/api/admin/business?period=m3'));
+    const body = await res.json();
+    if (res.status !== 200) throw new Error(`business ${res.status} ${JSON.stringify(body)}`);
+    return body.value.noShowLateFeesCents as number;
+  };
+  const biz0 = await biz();
   const mk = (n: string) => prisma.course.create({ data: { name: `Holds ${n}`, slug: `${TAG}-${n}`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '9', holes: 18, timezone: tz, cancellationHours: 24 } });
-  const tt = (courseId: string, date: string) => prisma.teeTime.create({ data: { courseId, date, time: '10:00', holes: 18, greenFeeCents: 7000, cartFeeCents: 0, playersAvailable: 4 } });
+  let ttN = 0;
+  const tt = (courseId: string, date: string) => prisma.teeTime.create({ data: { courseId, date, time: `${String(6 + (ttN % 12)).padStart(2, '0')}:${String(ttN++ % 60).padStart(2, '0')}`, holes: 18, greenFeeCents: 7000, cartFeeCents: 0, playersAvailable: 4 } });
   const bk = async (courseId: string, date: string, o: Record<string, unknown>) => prisma.booking.create({ data: {
     teeTimeId: (await tt(courseId, date)).id, courseId, golferName: 'G', golferEmail: `${TAG}+${Math.random()}@noemail.greenreserve.app`, players: 2,
     greenFeeTotal: 14000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 14300, lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 1000, ...o,
@@ -115,12 +140,80 @@ async function cleanup() {
   // Another course's rows are never read.
   ok('another course sees none of it', (await allSegments(c.id, tz, one(D1), one(D), at(D1, 18))).held.keptCents === 0);
 
+  // ── Final review 2026-12-08, finding 1: a late-arrival split (PARTIAL-1) ──
+  // $40 hold on a 4-ball charged on D (one in row, on the booker's booking, under the charge pi_g). On D+1 two check in
+  // ($20 back on the booker's id); the two late arrivals were split off with the same charge and a $20 share.
+  const splitCase = async (n: string, arrivalsShow: boolean) => {
+    const s = await mk(n);
+    const charge = `pi_${TAG}_${n}_g`;
+    const hold = { paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: charge, cancellationFeeChargedAt: at(D, 9) };
+    const p = await bk(s.id, D1, { status: 'completed', paymentStatus: 'paid', checkedInAt: at(D1, 10), cancellationFeeChargeId: charge, cancellationFeeChargedAt: at(D, 9), cancellationFeeTotal: 2000, players: 2 });
+    const kid = await prisma.booking.create({ data: { teeTimeId: p.teeTimeId, courseId: s.id, splitFromId: p.id, golferName: 'G · late', golferEmail: `${TAG}+${n}k@noemail.greenreserve.app`, players: 2,
+      greenFeeTotal: 14000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 14300, lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 2000,
+      ...hold, ...(arrivalsShow ? { status: 'completed', paymentStatus: 'paid', checkedInAt: at(D1, 11) } : { status: 'confirmed', noShowAt: at(D1, 20) }) } });
+    await recordMove({ courseId: s.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 4000, stripeId: charge, bookingId: p.id, actor: 'cron', at: at(D, 9) });
+    await recordMove({ courseId: s.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 2000, stripeId: `re_${TAG}_${n}_p`, bookingId: p.id, actor: 'staff', note: 'hold given back at check-in', at: at(D1, 10) });
+    if (arrivalsShow) await recordMove({ courseId: s.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 2000, stripeId: `re_${TAG}_${n}_k`, bookingId: kid.id, actor: 'staff', note: 'hold given back at check-in', at: at(D1, 11) });
+    return s;
+  };
+  const sNo = await splitCase('sn', false);
+  const snD = await allSegments(sNo.id, tz, one(D), one(D0), at(D1, 22));
+  ok('split hold, late arrivals no-show: the day charged says $20 kept, $20 given back, nothing still held', JSON.stringify(snD.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":2000,"keptCents":2000}' && snD.grossCents === 0, snD.held);
+  const snD1 = await allSegments(sNo.id, tz, one(D1), one(D), at(D1, 22));
+  ok('…their $20 share is revenue on the day they were marked, no refund', snD1.grossCents === 2000 && snD1.segments.teeCents === 2000 && snD1.refundsCents === 0, snD1);
+  const gmSn = JSON.parse((await runReadTool('get_money', { from: D, to: D1 }, { courseId: sNo.id, timezone: tz, can: () => true })).content);
+  ok('…get_money: $20 in, nothing still held', gmSn.moneyIn === 20 && gmSn.held.stillHeld === 0 && gmSn.held.kept === 20 && gmSn.held.givenBackAtCheckIn === 20, gmSn);
+  const sIn = await splitCase('si', true);
+  const siD = await allSegments(sIn.id, tz, { from: D, to: D1 }, { from: addDaysStr(D, -2), to: D0 }, at(D1, 22));
+  ok('split hold, everyone checks in: nothing kept, $40 given back, nothing still held, no revenue and no refund', JSON.stringify(siD.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":4000,"keptCents":0}' && siD.grossCents === 0 && siD.refundsCents === 0, siD.held);
+  const gmSi = JSON.parse((await runReadTool('get_money', { from: D, to: D1 }, { courseId: sIn.id, timezone: tz, can: () => true })).content);
+  ok('…get_money: nothing still held', gmSi.held.stillHeld === 0 && gmSi.moneyIn === 0, gmSi);
+
+  // ── Finding 2: a hold kept on a late cancel on D+1, then refunded on D+3 (staff "Refund fee": the booking now says
+  // 'refunded', a hold row out). D+1 keeps its $10 of revenue; D+3 has a $10 refund. ──
+  const D3 = addDaysStr(D, 3);
+  const r = await mk('r');
+  const lc = await bk(r.id, addDaysStr(D1, 1), { status: 'cancelled', ...holdOn('rlc'), cancellationFeeChargedAt: at(D1, 9), cancelledAt: at(D1, 15) });
+  await recordMove({ courseId: r.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: `pi_${TAG}_rlc`, bookingId: lc.id, actor: 'cron', at: at(D1, 9) });
+  const beforeRefund = await allSegments(r.id, tz, one(D1), one(D), at(D1, 18));
+  ok('late cancel on D+1: $10 revenue', beforeRefund.grossCents === 1000, beforeRefund);
+  await prisma.booking.update({ where: { id: lc.id }, data: { paymentStatus: 'refunded', cancellationFeeApplies: false } });
+  await recordMove({ courseId: r.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_rlc`, bookingId: lc.id, actor: 'staff', note: 'changed my mind', at: at(D3, 11) });
+  const rD1 = await allSegments(r.id, tz, one(D1), one(D), at(D3, 18));
+  ok('refunded on D+3: D+1 still has its $10 revenue (kept before it went back)', rD1.grossCents === 1000 && rD1.refundsCents === 0 && rD1.held.keptCents === 1000, rD1);
+  const rD3 = await allSegments(r.id, tz, one(D3), one(addDaysStr(D3, -1)), at(D3, 18));
+  ok('…and D+3 shows a $10 refund', rD3.grossCents === 0 && rD3.refundsCents === 1000 && rD3.netCents === -1000, rD3);
+  ok('…How it was paid on D+3 is −$10 (the refund, by card)', (await howPaid(r.id, tz, one(D3))).onlineCents === -1000);
+  const gmR = JSON.parse((await runReadTool('get_money', { from: D1, to: D3 }, { courseId: r.id, timezone: tz, can: () => true })).content);
+  ok('…get_money over D+1..D+3: $10 in, $10 given back', gmR.moneyIn === 10 && gmR.givenBack === 10 && gmR.net === 0, gmR);
+
+  // ── Finding 4: admin Business "No-show & late fees for courses", the route itself ──
+  // Its figure over the last 3 months, read before and after a course with a held, a given-back, a kept and a
+  // split hold; the change is only the kept money. A test course's kept hold never counts.
+  // The courses above already carry kept holds: course b ($10 no-show, $10 late cancel), sn ($20), r ($10 then −$10).
+  const bizAll = await biz();
+  ok('admin Business (the route): kept holds only — b $20, the split no-show $20, r $10 − $10; held, given back and split check-ins $0', bizAll - biz0 === 4000, { biz0, bizAll });
+  const z = await mk('z');
+  const zHeld = await bk(z.id, D1, { status: 'confirmed', ...holdOn('zh') });
+  await recordMove({ courseId: z.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: `pi_${TAG}_zh`, bookingId: zHeld.id, actor: 'cron', at: at(D, 9) });
+  const zBack = await bk(z.id, D1, { status: 'completed', paymentStatus: 'paid', checkedInAt: at(D1, 10), cancellationFeeChargeId: `pi_${TAG}_zb` });
+  await recordMove({ courseId: z.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: `pi_${TAG}_zb`, bookingId: zBack.id, actor: 'cron', at: at(D, 9) });
+  await recordMove({ courseId: z.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_zb`, bookingId: zBack.id, actor: 'staff', at: at(D1, 10) });
+  ok('…a held hold and one given back add nothing', (await biz()) === bizAll);
+  const zKept = await bk(z.id, D1, { status: 'confirmed', ...holdOn('zk'), noShowAt: at(D1, 20) });
+  await recordMove({ courseId: z.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1500, stripeId: `pi_${TAG}_zk`, bookingId: zKept.id, actor: 'cron', at: at(D, 9) });
+  ok('…a kept hold adds its $15', (await biz()) === bizAll + 1500);
+  const zt = await prisma.course.create({ data: { name: 'Holds test course', slug: `${TAG}-zt`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '9', holes: 18, timezone: tz, cancellationHours: 24, isTest: true } });
+  const ztKept = await bk(zt.id, D1, { status: 'confirmed', ...holdOn('ztk'), noShowAt: at(D1, 20) });
+  await recordMove({ courseId: zt.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 5000, stripeId: `pi_${TAG}_ztk`, bookingId: ztKept.id, actor: 'cron', at: at(D, 9) });
+  ok('…a test course\'s kept hold never counts', (await biz()) === bizAll + 1500);
+
   // ── Wiring ──
   const tools = readFileSync('src/lib/birdie/tools.ts', 'utf8');
   const code = tools.slice(tools.indexOf('async function getAnalytics'), tools.indexOf('async function getPayouts')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   ok('get_money and get_analytics say nothing about GreenReserve\'s fee (code, comments aside)', !/greenReserveFees|GreenReserve fees|GreenReserve's fee/.test(code));
-  const biz = readFileSync('src/app/api/admin/business/route.ts', 'utf8');
-  ok('admin "No-show & late fees" counts a hold only once kept', biz.includes(`kb."paymentStatus" = 'cancellation_fee_charged'`) && biz.includes(`kb."status" = 'cancelled' OR kb."noShowAt" IS NOT NULL`));
+  const bizSrc = readFileSync('src/app/api/admin/business/route.ts', 'utf8');
+  ok('admin "No-show & late fees" reads holds by the Revenue rule only (holdsIn), never in SQL', bizSrc.includes('holdsIn({ realCourses: true }, cur.start, now)') && !/m\."what" IN \([^)]*'hold'/.test(bizSrc));
 
   await cleanup();
   await prisma.$disconnect();

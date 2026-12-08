@@ -52,7 +52,7 @@ export type PayoutsData = { connected: boolean; payouts: Payout[]; next?: Payout
 /** Build (?day=&mismatch=1, asked only on a day whose match is 'off'): what Stripe disagrees with that day, payment by payment. diffCents = stripeCents − ourCents. */
 export type Mismatch = { ourCents: number; stripeCents: number; diffCents: number; payments: { stripeId: string; paymentStripeId: string | null; kind: 'refund_in_stripe' | 'not_in_stripe' | 'not_here' | 'amount_differs' | 'other_day' | 'stripe_adjustment'; at: string; who: string; href: string | null; ourCents: number | null; stripeCents: number | null; note: string }[] };
 /** Build: GreenReserve's fees on money in, and fees given back with refunds (platformCents = in − back). */
-export type RevenueLedgerDay = LedgerDay & { feesInCents?: number; feesBackCents?: number };
+export type RevenueLedgerDay = Omit<LedgerDay, 'feesInCents' | 'feesBackCents' | 'holdInCents' | 'holdOutCents'> & { feesInCents?: number; feesBackCents?: number; holdInCents?: number; holdOutCents?: number };
 export type LedgerDays = { range: Range; today: string; days: RevenueLedgerDay[]; stripeRead: boolean; stripeConnected: boolean; tz: string; earned: Earned | null; paidOut: PaidOut | null };
 export type RevenueLedgerRow = LedgerRow;
 
