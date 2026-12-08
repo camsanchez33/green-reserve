@@ -71,7 +71,7 @@ const ITEM_RE = /^(\s*)(?:(\d{1,3})[.)]|([-*•]))\s+(.*)$/;
 const SOURCE_RE = /(^|\n)(From \[[^\n]*)$/;
 
 export function parseReply(text: string): Block[] {
-  let body = text.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  let body = text.replace(/\r\n?/g, '\n').trimEnd();
   const blocks: Block[] = [];
   let src: Block | null = null;
   const sm = SOURCE_RE.exec(body);
@@ -84,7 +84,7 @@ export function parseReply(text: string): Block[] {
     list = null;
   };
   for (const raw of body.split('\n')) {
-    const line = raw.replace(/\s+$/, '');
+    const line = raw.trimEnd();
     if (!line.trim()) { flushPara(); continue; } // a list survives a blank line: "1.\n\n2." is one list
     const h = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
     if (h) { flushPara(); flushList(); blocks.push({ kind: 'p', lines: [[{ text: clean(h[1].replace(/#+\s*$/, '')), bold: true }]] }); continue; }
