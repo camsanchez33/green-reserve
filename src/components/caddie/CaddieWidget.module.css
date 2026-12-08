@@ -139,17 +139,67 @@
 .suggest:hover { background: rgb(128 128 128 / 0.2); border-color: rgb(128 128 128 / 0.35); }
 .suggest:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 
+/* Composer (Cam 2026-12-08: "make the text box white on the bottom to match the color of the icon"): white like his
+   ball, dark text and caret in both looks, and his white/blue-teal glow as the focus ring (not the green one). */
 .composer {
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 44px;
   border-radius: 8px;
-  border: 1px solid transparent;
-  background: rgb(128 128 128 / 0.14);
+  border: 1px solid rgb(144 208 240 / 0.55);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
-.composer:focus-within { border-color: var(--color-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 25%, transparent); }
+.composer input { color: #1c2421; caret-color: #1c2421; }
+/* Send stays pine. On the white box the charcoal look's pine token (near white) would vanish, so the box keeps the
+   Light look's pine in both looks (the same #173B2A / #0F2C1F tokens, white text). */
+.composer .send { background-color: #173B2A; color: #ffffff; }
+.composer .send:hover:not(:disabled) { background-color: #0F2C1F; }
+.composer input::placeholder { color: #6b7570; }
+.composer input:disabled { color: #4a5450; }
+.composer:focus-within {
+  border-color: rgb(144 208 240 / 0.95);
+  box-shadow: 0 0 0 3px rgb(144 208 240 / 0.38), 0 0 16px rgb(184 176 224 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.9);
+}
+
+/* Tucked (Cam 2026-12-08): the mascot peeking around the right edge, where the "Caddie" tab was. A real button with a
+   44px by 64px hit area; about 44px of him shows (the rest is past the edge), tilted as if leaning out to look. */
+.peek {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  z-index: 40;
+  width: 44px;
+  height: 64px;
+  margin-top: -32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px 0 0 8px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+.peek:focus-visible { outline: 2px solid rgb(144 208 240); outline-offset: -2px; }
+.peekIn {
+  display: block;
+  width: 64px;
+  height: 64px;
+  transform: translateX(16px) rotate(-16deg);
+  transform-origin: 100% 100%;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  animation: caddiePeek 7s ease-in-out infinite;
+  transition: transform 160ms ease-out;
+}
+.peek:hover .peekIn,
+.peek:focus-visible .peekIn { animation-play-state: paused; transform: translateX(8px) rotate(-10deg); }
+@keyframes caddiePeek {
+  0%, 70%, 100% { transform: translateX(16px) rotate(-16deg); }
+  78% { transform: translateX(8px) rotate(-9deg); }
+  86% { transform: translateX(8px) rotate(-13deg); }
+  92% { transform: translateX(14px) rotate(-15deg); }
+}
 
 .dots { display: inline-flex; align-items: center; gap: 4px; height: 20px; }
 .dots i { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; opacity: 0.35; animation: caddieDot 1.2s ease-in-out infinite; }
@@ -168,6 +218,15 @@
 .think { animation: caddieThink 1.4s ease-in-out infinite; }
 .bounce { animation: caddieBounce 520ms ease-out 1 both; }
 .jump { animation: caddieJump 640ms ease-out 1 both; }
+/* Opening: one small hop and tilt of the header face, after the panel has mostly grown (220ms). */
+.hop { animation: caddieHop 620ms ease-out 160ms 1 both; }
+@keyframes caddieHop {
+  0% { transform: translateY(0) rotate(0) scale(1, 1); }
+  20% { transform: translateY(0) rotate(0) scale(1.06, 0.92); }
+  45% { transform: translateY(-7px) rotate(-9deg) scale(0.97, 1.05); }
+  70% { transform: translateY(-2px) rotate(6deg); }
+  100% { transform: translateY(0) rotate(0) scale(1, 1); }
+}
 @keyframes caddieHello {
   0% { transform: translateY(0) rotate(0) scale(1, 1); }
   15% { transform: translateY(0) rotate(0) scale(1.06, 0.92); }
@@ -196,7 +255,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .helloOn, .think, .bounce, .jump { animation: none; }
+  .helloOn, .think, .bounce, .jump, .hop { animation: none; }
+  .peekIn { animation: none; transition: none; }
   .dots i { animation: none; opacity: 0.6; }
   .tuck, .iconBtn, .suggest, .composer { transition: none; }
   .bob { animation: none; }

@@ -84,9 +84,9 @@ export default function CaddieWidget() {
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // CADDIE reactions (Cam 2026-12-08): whole-image transforms in CSS, each fired once per event (a key or class toggle).
   const [hello, setHello] = useState(false);
-  const [react, setReact] = useState<{ kind: 'bounce' | 'jump'; n: number } | null>(null);
+  const [react, setReact] = useState<{ kind: 'bounce' | 'jump' | 'hop'; n: number } | null>(null);
   const reactN = useRef(0);
-  const fire = useCallback((kind: 'bounce' | 'jump') => { reactN.current += 1; setReact({ kind, n: reactN.current }); }, []);
+  const fire = useCallback((kind: 'bounce' | 'jump' | 'hop') => { reactN.current += 1; setReact({ kind, n: reactN.current }); }, []);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -164,7 +164,8 @@ export default function CaddieWidget() {
     if (wasOpen.current && !open) askRef.current?.focus();
     wasOpen.current = open;
   }, [open]);
-  const show = () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); setLeaving(false); setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ } };
+  // Opening (Cam 2026-12-08: "make the icon move a little bit when the tab opens"): one small hop of the header face per open.
+  const show = () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); setLeaving(false); setOpen(true); setTucked(false); fire('hop'); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ } };
   const tuck = () => { setTucked(true); try { localStorage.setItem(TUCK_KEY, '1'); } catch { /* ignore */ } };
 
   // AN-3: "Ask the assistant" links on other pages open the panel with the question typed in (not sent).
@@ -175,13 +176,13 @@ export default function CaddieWidget() {
       const q = (e as CustomEvent<{ question?: string }>).detail?.question;
       if (typeof q !== 'string') return;
       if (leaveTimer.current) clearTimeout(leaveTimer.current);
-      setLeaving(false); setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
+      setLeaving(false); setOpen(true); setTucked(false); fire('hop'); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
       if (q.trim()) setInput(q.slice(0, MAX_INPUT));
       setTimeout(() => inputRef.current?.focus(), 0);
     };
     window.addEventListener(ASK_EVENT, onAsk);
     return () => window.removeEventListener(ASK_EVENT, onAsk);
-  }, [meta]);
+  }, [meta, fire]);
 
   useEffect(() => {
     if (!open) return;
@@ -317,9 +318,10 @@ export default function CaddieWidget() {
   return (
     <>
       {!open && tucked && (
-        <button type="button" onClick={show} aria-label="Open Caddie"
-          className="fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-white border border-r-0 border-line rounded-l-md px-1.5 py-3 text-[12px] font-semibold text-pine hover:bg-paper [writing-mode:vertical-rl]">
-          Caddie
+        // Tucked (Cam 2026-12-08: "have it be the little icon like peaking around the corner"): he peeks in from the
+        // right edge where the tab was, about 44px of him showing, now and then leaning out a little further.
+        <button type="button" onClick={show} aria-label="Open Caddie" title="Open Caddie" className={css.peek}>
+          <span className={css.peekIn}><CaddieIcon crop="full" className="w-full h-full" /></span>
         </button>
       )}
       {!tucked && (
@@ -338,7 +340,7 @@ export default function CaddieWidget() {
         // UI-KIT-4: the panel floats, so it is glass (.op-glass) in both looks; 8px corners.
         <div role="dialog" aria-label="Caddie" className={`${css.panel} ${leaving ? css.panelLeaving : ''} op-glass fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-5 z-40 w-[min(400px,calc(100vw-1rem))] md:w-[min(400px,calc(100vw-2.5rem))] max-h-[min(640px,calc(100dvh-6.5rem-env(safe-area-inset-bottom)))] md:max-h-[min(640px,calc(100dvh-2.5rem))] bg-white rounded-lg flex flex-col overflow-hidden`}>
           <div className="flex items-center gap-3 px-4 py-3 border-b border-line">
-            <span key={react?.n ?? 0} className={`${css.face} shrink-0 ${busy ? css.think : ''} ${react ? (react.kind === 'jump' ? css.jump : css.bounce) : ''}`}><CaddieIcon className="w-10 h-10" /></span>
+            <span key={react?.n ?? 0} className={`${css.face} shrink-0 ${busy ? css.think : ''} ${react ? (react.kind === 'jump' ? css.jump : react.kind === 'hop' ? css.hop : css.bounce) : ''}`}><CaddieIcon className="w-10 h-10" /></span>
             <div className="min-w-0">
               <div className="font-serif text-[22px] leading-none text-ink">Caddie</div>
               <div className="mt-1 text-[12px] text-ink-muted truncate">Ask in plain words.</div>
@@ -400,7 +402,7 @@ export default function CaddieWidget() {
           {meta.accepted && <form className="px-3 pt-2 pb-3" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <div className={css.composer}>
               <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_INPUT} disabled={busy} aria-label="Message Caddie" />
-              <button type="submit" disabled={busy || !input.trim()} className="h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
+              <button type="submit" disabled={busy || !input.trim()} className={`${css.send} h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors`}>Send</button>
             </div>
           </form>}
         </div>
