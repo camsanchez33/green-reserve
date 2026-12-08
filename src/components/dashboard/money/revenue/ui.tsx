@@ -113,11 +113,11 @@ export function FilterMenu({ items, onPick, active, align = 'right' }: { items: 
 }
 
 /** A label and an amount on one ruled line (the mockup's .ykv). */
-export function Kv({ label, note, value, pct, total, indent, tone, first }: { label: ReactNode; note?: string; value: string; pct?: string; total?: boolean; indent?: boolean; tone?: 'bad'; first?: boolean }) {
+export function Kv({ label, note, value, pct, total, indent, tone, first, muted, title }: { label: ReactNode; note?: string; value: string; pct?: string; total?: boolean; indent?: boolean; tone?: 'bad'; first?: boolean; muted?: boolean; title?: string }) {
   return (
-    <div className={'flex justify-between items-baseline gap-3 py-2 text-[13.5px] tabular-nums ' + (first ? '' : total ? 'border-t border-ink-soft ' : 'border-t border-line ') + (total ? 'font-semibold' : '')}>
-      <span className={tone === 'bad' ? 'text-bad' : total ? 'text-ink' : indent ? 'pl-3.5 text-ink-muted' : 'text-ink-soft'}>{label}{note && <small className="text-ink-muted text-[12px] ml-1.5 font-normal">{note}</small>}</span>
-      <b className={(tone === 'bad' ? 'text-bad ' : '') + (indent ? 'font-medium text-ink-soft' : total ? 'font-semibold text-ink' : 'font-semibold text-ink')}>
+    <div title={title} className={'flex justify-between items-baseline gap-3 py-2 text-[13.5px] tabular-nums ' + (first ? '' : total ? 'border-t border-ink-soft ' : 'border-t border-line ') + (total ? 'font-semibold' : '')}>
+      <span className={tone === 'bad' ? 'text-bad' : total ? 'text-ink' : indent ? 'pl-3.5 text-ink-muted' : muted ? 'text-ink-muted' : 'text-ink-soft'}>{label}{note && <small className="text-ink-muted text-[12px] ml-1.5 font-normal">{note}</small>}</span>
+      <b className={(tone === 'bad' ? 'text-bad ' : '') + (indent ? 'font-medium text-ink-soft' : muted ? 'font-medium text-ink-muted' : total ? 'font-semibold text-ink' : 'font-semibold text-ink')}>
         {pct && <span className="text-ink-muted font-normal mr-3 text-[12.5px]">{pct}</span>}{value}
       </b>
     </div>

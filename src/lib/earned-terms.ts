@@ -1,14 +1,19 @@
 // EARNED-1 (Cam 2026-11-04, "earned vs paid out"): the labels on Money → Ledger's Earned and Paid out
 // cards, each with its definition behind the label (DENSE: label · value, the definition on hover).
 // Client-safe. Figures come from lib/ledger-view (earnedOf, the Stripe payouts read).
+//
+// HOLDS-NOT-REVENUE (Cam 2026-12-08, "Not revenue until kept"): this card is money that MOVED, so a cancellation hold
+// is in "Taken in" the day it was charged and in "Given back" the day it was returned, to match Stripe and payouts.
+// That supersedes EARNED-1's basis for Revenue only: Revenue (lib/revenue-extras) and Caddie count a hold only once the
+// course keeps it (late cancel or no-show) and show the rest as held. The definitions below say so.
 
 export type EarnedKey = 'collectedCents' | 'givenBackCents' | 'greenReserveCents' | 'stripeFeeCents' | 'keptCents';
 export type PaidOutKey = 'payoutsCents' | 'cashCents' | 'inStripeCents';
 export type Term<K> = { key: K; label: string; def: string; minus?: boolean; total?: boolean };
 
 export const EARNED_TERMS: Term<EarnedKey>[] = [
-  { key: 'collectedCents', label: 'Taken in', def: 'Card, cash and other money that came in on these days — the day the money moved, not the day of the round' },
-  { key: 'givenBackCents', label: 'Given back', def: 'Refunds and holds returned', minus: true },
+  { key: 'collectedCents', label: 'Taken in', def: 'Card, cash and other money that came in on these days — the day the money moved, not the day of the round. Cancellation holds are in it the day they were charged; Revenue counts a hold only once you keep it' },
+  { key: 'givenBackCents', label: 'Given back', def: 'Refunds, and holds given back at check-in', minus: true },
   { key: 'greenReserveCents', label: 'GreenReserve fees', def: 'Booking fees taken, less any given back', minus: true },
   { key: 'stripeFeeCents', label: 'Stripe fees', def: 'Stripe’s card processing fees, as Stripe recorded them', minus: true },
   { key: 'keptCents', label: 'You keep', def: 'Collected, less what was given back and both fees', total: true },

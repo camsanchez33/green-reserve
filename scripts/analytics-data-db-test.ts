@@ -76,9 +76,12 @@ async function cleanup() {
   const ns1 = await bk(c.id, t15.id, { stripePaymentMethodId: 'pm_x', stripeCustomerId: 'cus_x', noShowFeeTotal: 2500, noShowAt: at('2031-05-15', '10:00') });
   await recordMove({ courseId: c.id, what: 'no_show_fee', direction: 'in', method: 'card', account: 'course', amountCents: 2500, stripeId: `pi_${TAG}_ns`, bookingId: ns1.id, at: at('2031-05-16', '00:05') });
   // A hold-policy booking as bookings/route.ts and cutoff-hold.ts leave it: late fee stamped, no no-show fee, the hold
-  // charged at the cutoff and kept (cancellationFeeApplies stays false on a live booking).
+  // charged at the cutoff and kept (cancellationFeeApplies stays false on a live booking). HOLDS-NOT-REVENUE (Cam
+  // 2026-12-08): cutoff-hold.ts also sets paymentStatus 'cancellation_fee_charged' and the charge id, which is what
+  // says the hold was kept; the fixture now carries them (it left them at the defaults before, which no real hold does).
+  // Kept on the no-show at 10:00 on May 14, it is Revenue that day: handGross below is unchanged.
   const t14 = await tt(c.id, '2031-05-14');
-  const hold = await bk(c.id, t14.id, { stripePaymentMethodId: 'pm_h', stripeCustomerId: 'cus_h', lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 2000, noShowFeeTotal: 0, noShowAt: at('2031-05-14', '10:00') });
+  const hold = await bk(c.id, t14.id, { stripePaymentMethodId: 'pm_h', stripeCustomerId: 'cus_h', lateFeeTimingAtBooking: 'hold_at_cutoff', cancellationFeeTotal: 2000, noShowFeeTotal: 0, noShowAt: at('2031-05-14', '10:00'), paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: `pi_${TAG}_hold`, cancellationFeeChargedAt: at('2031-05-13', '08:00') });
   await recordMove({ courseId: c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 2000, stripeId: `pi_${TAG}_hold`, bookingId: hold.id, at: at('2031-05-13', '08:00') });
   // A twilight time, a Gold member's round on it (2 of 4 spots sold), played May 21.
   const tw = await prisma.teeTime.create({ data: { courseId: c.id, date: '2031-05-21', time: '17:00', holes: 18, greenFeeCents: 3000, cartFeeCents: 0, playersAvailable: 4, tierName: 'Twilight' } });

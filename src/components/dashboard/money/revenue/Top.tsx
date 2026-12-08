@@ -8,7 +8,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Kv, Seg, IconButton, Icon, BTN, LINK, useOutside, usd, usd2, usdk, dayLong, dayShort, clock12, dowOf, addDays, spanDays } from './ui';
 import type { Sales, PayoutsData, Range, RangeKey } from './data';
-import { soldRows, soldTotal, paidRows } from './totals';
+import { soldRows, soldTotal, paidRows, heldLine, HELD_DEF } from './totals';
 export { soldTotal };
 
 const Y_AXIS = 'absolute -left-11 w-[38px] text-right text-[11px] text-ink-muted tabular-nums -translate-y-1/2';
@@ -21,6 +21,12 @@ const pctChange = (now: number, before: number) => before > 0 ? Math.round(((now
 function Change({ pct, tail }: { pct: number | null; tail: ReactNode }) {
   if (pct === null) return null;
   return <div className="text-[13px] font-semibold tabular-nums"><b className={pct >= 0 ? 'text-ok' : 'text-bad'}>{pct >= 0 ? 'Up ' : 'Down '}{Math.abs(pct)}%</b> <span className="font-normal text-ink-muted">{tail}</span></div>;
+}
+
+/** HOLDS-NOT-REVENUE: one muted line — what holds were charged and where they went; the definition on hover (DENSE). */
+function HeldNote({ line }: { line: string | null }) {
+  if (!line) return null;
+  return <p className="mt-1 text-[12.5px] text-ink-muted tabular-nums" title={HELD_DEF}>{line}</p>;
 }
 
 /** Today so far, running through the day; the dashed 30-day average once the route sends it. */
@@ -91,6 +97,7 @@ export function TodayCard({ s }: { s: Sales }) {
         <span><i className="inline-block w-4 border-t-2 border-ink mr-1.5 align-middle" />Today</span>
         {avg && <span><i className="inline-block w-4 border-t-2 border-dashed border-ink-muted mr-1.5 align-middle" />{avgLabel}</span>}
       </div>
+      <HeldNote line={heldLine(tva?.held, usd2)} />
     </section>
   );
 }
@@ -186,6 +193,7 @@ export function RevenueChart({ s, range, total }: { s: Sales; range: Range; tota
           <div className="text-[13px] text-ink-muted">Revenue</div>
           <div className="text-[28px] font-semibold tabular-nums leading-tight text-ink">{usd(A ? A.grossCents : total)}</div>
           <div className="mt-0.5"><Change pct={pct} tail={`${A ? '' : 'rounds '}vs the period before (${dayShort(addDays(range.from, -len))} – ${dayShort(addDays(range.from, -1))})`} /></div>
+          <HeldNote line={heldLine(A?.held, usd2)} />
         </div>
         <span className="flex-1" />
         <Seg small label="Chart" value={mode} onChange={k => { setMode(k); setSel(null); }} options={[['day', 'By day'], ['dow', 'Day of week'], ['hour', 'Time of day']] as const} />

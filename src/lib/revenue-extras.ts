@@ -6,6 +6,13 @@
 //    part (amount less GreenReserve's fee), less what was given back (a hold returned at
 //    check-in nets out), membership dues left out (not one of the page's segments).
 //    Tee-date "collected" can't say "by 10 AM", so this is its own figure: money taken.
+//  • HOLDS-NOT-REVENUE (Cam 2026-12-08, "Not revenue until kept"): a cutoff hold is not revenue until the course
+//    keeps it (a late cancel or a no-show); it then counts on the day it was kept, as Tee times. A hold given back
+//    at check-in never counted, so it is no refund either; a hold kept and given back later is a refund on the day
+//    it went back, like any fee's. One hold is one charge (a late-arrival split's parts are read together). Held money
+//    is its own figure (`held`), never silently gone. Every revenue reader here (allSegments, todayVsAverage, howPaid)
+//    uses holdsIn; the Ledger ("Money in", holds on their own line), payouts, statements and GreenReserve's fees
+//    still count holds as the money that moved.
 //  • segments / howPaid — Food & beverage split out of the pro shop by the item's tax
 //    category (food, snacks, candy, soft drinks, water) or its shop category's name; and
 //    the ledger's money in by how it was paid.
@@ -15,6 +22,7 @@
 import { prisma } from './prisma';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
+import { ON_REAL_COURSE } from './real-courses';
 import { dayStart, dayOf, sumDay, describeMoves, withoutVoids, voidedSaleIds, type LedgerRow } from './ledger-view';
 
 // ─── Today against the 30-day average ───────────────────────────────────────
@@ -23,7 +31,9 @@ export const AVG_DAYS = 30;
 export const LINE_FROM = 360, LINE_TO = 1200, LINE_STEP = 30;
 
 export type LinePoint = { minute: number; todayCents: number | null; avgCents: number };
-export type TodayVsAverage = { days: number; nowMinute: number; todayNowCents: number; avgNowCents: number; points: LinePoint[] };
+export type TodayVsAverage = { days: number; nowMinute: number; todayNowCents: number; avgNowCents: number; points: LinePoint[];
+  /** HOLDS-NOT-REVENUE: holds charged today, not in todayNowCents until kept (todayVsAverage only; lineOf leaves it out). */
+  held?: Held };
 
 // One formatter per time zone (building two per ledger row cost ~1 s per 9,000 rows).
 const fmts = new Map<string, Intl.DateTimeFormat>();
@@ -60,20 +70,219 @@ const counted = (courseId: string) => ({ courseId, account: 'course', what: { no
 /** Pure: a row's signed value, the course's part. */
 export const valueOf = (r: { direction: string; amountCents: number; platformFeeCents: number }) => (r.direction === 'out' ? -1 : 1) * (r.amountCents - r.platformFeeCents);
 
+// ─── Holds: not revenue until kept ──────────────────────────────────────────
+
+/** The booking fields that say whether a cutoff hold was kept, and this booking's share of it. */
+export const HOLD_BOOKING_SELECT = { id: true, status: true, paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, noShowAt: true, cancelledAt: true } as const;
+export type HoldBooking = { id: string; status: string; paymentStatus: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; noShowAt: Date | null; cancelledAt: Date | null };
+/**
+ * Pure: the course can have kept this booking's hold — it carries the hold's charge and was cancelled or marked a
+ * no-show. Whether it kept any of it is the hold rows' to say (holdsOf: what was not given back by then), never the
+ * booking's current paymentStatus: a hold kept and refunded later (Refund fee, a Stripe refund) was still kept.
+ */
+export const holdKept = (b: HoldBooking) => !!b.cancellationFeeChargeId && (b.status === 'cancelled' || !!b.noShowAt);
+/**
+ * Pure: when it was kept — the cancel on a cancelled booking, else the no-show mark. NS-DEF (Cam 2026-11-30): a marked
+ * booking that was then cancelled is a cancellation, not a no-show, so the cancel decides (after its tee time a cancel
+ * is only a waived or called-off one, which gives the hold back at the cancel: never kept).
+ */
+export function keptAt(b: HoldBooking): Date | null {
+  return b.status === 'cancelled' ? b.cancelledAt : b.noShowAt;
+}
+
+/** A hold row of the ledger. `stripeId` (an in row's PaymentIntent) ties it to the bookings that share the charge. */
+export type HoldMove = { at: Date; direction: string; method: string; amountCents: number; platformFeeCents: number; bookingId: string | null; stripeId?: string | null };
+/**
+ * A kept hold as a revenue row, what 'hold_kept': in, on the day it was kept, the course's part kept then; out, a
+ * kept hold given back later (Refund fee, a refund in Stripe), on the day it went back — a refund, like any fee's.
+ */
+export type KeptRow = { at: Date; what: 'hold_kept'; direction: 'in' | 'out'; method: string; amountCents: number; platformFeeCents: 0; bookingId: string | null; saleId: null };
+/**
+ * Hold money charged in these dates (the course's part): takenCents = heldCents + givenBackCents + keptCents.
+ * heldCents is still held (given back at check-in, kept on a late cancel or no-show); keptCents counts as revenue
+ * on the day it was kept, which may be later.
+ */
+export type Held = { takenCents: number; heldCents: number; givenBackCents: number; keptCents: number };
+export const NO_HOLDS: Held = { takenCents: 0, heldCents: 0, givenBackCents: 0, keptCents: 0 };
+
+/**
+ * Pure: holds on the Revenue basis. `moves` are every hold row of the bookings concerned (any date), `bookings`
+ * those bookings and every booking sharing their charge; `inRange` says whether an instant falls in the dates.
+ *
+ * One hold is one CHARGE: a late-arrival split (PARTIAL-1, lib/split-booking-db) leaves the charge's in row on the
+ * booker's booking while each part carries its own share (cancellationFeeTotal) under the same
+ * cancellationFeeChargeId, and gives that share back under its own id when it checks in (a refund in Stripe is mirrored
+ * under the booker's). So rows are grouped by the charge and walked at the charge level (below): what was kept is
+ * never more than the kept parts' shares nor more than was still on the charge; money out after that is a refund on
+ * its own day; what was kept stays on the day it was kept.
+ */
+export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, inRange: (at: Date) => boolean): { kept: KeptRow[]; held: Held } {
+  // Union-find over bookings and charges: a booking joins its charge, a row its booking (or, an in row, its charge).
+  const up = new Map<string, string>();
+  const find = (x: string): string => { if (!up.has(x)) up.set(x, x); let r = x; while (up.get(r) !== r) r = up.get(r)!; up.set(x, r); return r; };
+  const join = (a: string, b: string) => { const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); };
+  for (const b of bookings.values()) { find(`b:${b.id}`); if (b.cancellationFeeChargeId) join(`b:${b.id}`, `c:${b.cancellationFeeChargeId}`); }
+  const keyOf = moves.map((m, i) => {
+    const k = m.bookingId ? `b:${m.bookingId}` : `#${i}`;
+    find(k);
+    if (m.direction === 'in' && m.stripeId) join(k, `c:${m.stripeId}`);
+    return k;
+  });
+  const groups = new Map<string, { moves: HoldMove[]; members: HoldBooking[] }>();
+  const groupOf = (root: string) => groups.get(root) ?? groups.set(root, { moves: [], members: [] }).get(root)!;
+  moves.forEach((m, i) => groupOf(find(keyOf[i])).moves.push(m));
+  for (const b of bookings.values()) { const root = find(`b:${b.id}`); if (groups.has(root)) groups.get(root)!.members.push(b); }
+
+  const v = (m: HoldMove) => m.amountCents - m.platformFeeCents;
+  const sum = (ms: HoldMove[]) => ms.reduce((s, m) => s + v(m), 0);
+  const kept: KeptRow[] = [];
+  const held = { ...NO_HOLDS };
+  for (const { moves: ms, members } of groups.values()) {
+    const ins = ms.filter(m => m.direction === 'in'), outs = ms.filter(m => m.direction !== 'in');
+    const method = ins[0]?.method ?? 'card';
+    const alone = members.length <= 1;
+    let keptAll = 0, refundedAfter = 0, reinstated = 0;
+    // Charge-level walk (third final review 2026-12-08): the charge's rows and its parts' kept moments in time order.
+    //   remaining = money in on the charge less money out so far (whoever's booking a row is under);
+    //   cap       = the shares of the parts kept so far, less what of it went back after;
+    //   keptNow   = what the course holds as kept = min(cap, remaining), recomputed at each kept moment.
+    // A kept moment adds the rise in keptNow, on that day. A row out first comes off what was never kept; only once
+    // remaining drops below keptNow is it a refund that day (capped by what was kept). A part that kept nothing only
+    // lowers remaining. A part's share is its CURRENT cancellationFeeTotal: a later pay-separately split may have
+    // shrunk it after a give-back, but the cap on remaining keeps what is counted to money actually still on the
+    // charge, so that can only matter when more than the parts' shares is left (then the shares win). A hold one
+    // booking had alone is capped only by what is on the charge. Rows at a kept moment count before it. Money in
+    // after a kept moment is kept too (capped the same way), and money back after a refund restores what was kept.
+    type Ev = { at: Date; order: number; row?: HoldMove; part?: HoldBooking };
+    const evs: Ev[] = ms.map(m => ({ at: m.at, order: 0, row: m }));
+    for (const b of members) {
+      if (!holdKept(b)) continue;
+      const when = keptAt(b);
+      if (when) evs.push({ at: when, order: 1, part: b });
+    }
+    // Nothing kept on this charge: every row out was given back, and there is nothing to walk.
+    if (evs.some(e => e.part)) {
+      evs.sort((x, y) => x.at.getTime() - y.at.getTime() || x.order - y.order || (x.part?.id ?? '').localeCompare(y.part?.id ?? ''));
+      let remaining = 0, cap = 0, keptNow = 0, last: HoldBooking | null = null, refundedOut = 0;
+      const keptParts = new Set<string>();
+      for (const e of evs) {
+        if (e.row) {
+          if (e.row.direction === 'in') {
+            remaining += v(e.row);
+            if (!keptParts.size) continue;
+            // Money in on a charge that already has a kept part (fourth final review 2026-12-08): the hold charged
+            // after the no-show mark (the cutoff crons don't check noShowAt), or a lost dispute won back (Stripe's
+            // reinstatement, mirrored as a hold row in). Money that comes back after a refund restores what was
+            // kept (and the cap the refund lowered) — it is no new hold taken; any more is kept now, on this row's day.
+            const restore = Math.min(Math.max(0, v(e.row)), refundedOut);
+            refundedOut -= restore; cap += restore;
+            if (restore > 0 && inRange(e.at)) reinstated += restore;
+            const target = Math.max(0, Math.min(cap, remaining));
+            const rise = target - keptNow;
+            if (rise <= 0) continue;
+            const back = Math.min(rise, restore);
+            keptNow = target; keptAll += rise - back; refundedAfter -= back;
+            if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'in', method: e.row.method, amountCents: rise, platformFeeCents: 0, bookingId: last?.id ?? e.row.bookingId, saleId: null });
+            continue;
+          }
+          remaining -= v(e.row);
+          if (remaining < keptNow) {
+            const r = keptNow - Math.max(0, remaining);
+            keptNow -= r; cap -= r; refundedAfter += r; refundedOut += r;
+            const who = keptParts.has(e.row.bookingId ?? '') ? e.row.bookingId : last?.id ?? e.row.bookingId;
+            if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'out', method: e.row.method, amountCents: r, platformFeeCents: 0, bookingId: who, saleId: null });
+          }
+          continue;
+        }
+        const b = e.part!;
+        keptParts.add(b.id);
+        // Alone: no share to cap by — what is still on the charge is the limit.
+        cap += alone ? Number.MAX_SAFE_INTEGER / 4 : Math.max(0, Math.round(b.cancellationFeeTotal));
+        const target = Math.max(0, Math.min(cap, remaining));
+        const rise = target - keptNow;
+        if (rise <= 0) continue;
+        keptNow = target; keptAll += rise; last = b;
+        if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'in', method, amountCents: rise, platformFeeCents: 0, bookingId: b.id, saleId: null });
+      }
+    }
+    const taken = sum(ins.filter(m => inRange(m.at))) - reinstated;
+    if (taken <= 0) continue;
+    held.takenCents += taken;
+    const keptPart = Math.min(taken, keptAll);
+    const back = Math.min(taken - keptPart, Math.max(0, sum(outs) - refundedAfter));
+    held.keptCents += keptPart;
+    held.givenBackCents += back;
+    held.heldCents += taken - keptPart - back;
+  }
+  return { kept, held };
+}
+
+const ID_PIECE = 10_000;
+const idPieces = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / ID_PIECE) }, (_, i) => xs.slice(i * ID_PIECE, i * ID_PIECE + ID_PIECE));
+
+/** Whose holds: one course, or every real course (admin Business; a test course never counts in platform numbers). */
+export type HoldScope = string | { realCourses: true };
+const scopeWhere = (s: HoldScope) => (typeof s === 'string' ? { courseId: s } : ON_REAL_COURSE);
+
+/**
+ * The holds for [from, to): kept ones as revenue rows (by when kept, and a kept hold given back later on that day)
+ * and what was held. Reads holds charged in the window, bookings kept in it and kept bookings with a hold given back
+ * in it, then every booking sharing those charges and every hold row of them, so a hold charged one day and kept the
+ * next counts on the next, and a split hold is read whole. Read-only.
+ */
+export async function holdsIn(scope: HoldScope, from: Date, to: Date): Promise<{ kept: KeptRow[]; held: Held }> {
+  const W = scopeWhere(scope);
+  const win = { gte: from, lt: to };
+  const moveSelect = { at: true, direction: true, method: true, amountCents: true, platformFeeCents: true, bookingId: true, stripeId: true } as const;
+  const [charged, keptHere, backHere] = await Promise.all([
+    prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', direction: 'in', at: win }, select: moveSelect }),
+    prisma.booking.findMany({
+      where: { ...W, cancellationFeeChargeId: { not: '' }, OR: [{ status: 'cancelled', cancelledAt: win }, { status: { not: 'cancelled' }, noShowAt: win }] },
+      select: HOLD_BOOKING_SELECT,
+    }),
+    prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', direction: 'out', at: win, bookingId: { not: null } }, select: { bookingId: true } }),
+  ]);
+  if (!charged.length && !keptHere.length && !backHere.length) return { kept: [], held: { ...NO_HOLDS } };
+  const B = new Map<string, HoldBooking>(keptHere.map(b => [b.id, b]));
+  const firstIds = [...new Set([...charged.map(m => m.bookingId), ...backHere.map(m => m.bookingId)].filter((x): x is string => !!x && !B.has(x)))];
+  // A hold given back in the window matters when its booking, or another part of its charge (a Stripe refund is mirrored
+  // under the booker's booking), kept it before: a refund after it was kept. The charge's parts are read below.
+  const backIds = new Set(backHere.map(m => m.bookingId));
+  const first = (await Promise.all(idPieces(firstIds).map(p => prisma.booking.findMany({ where: { ...W, id: { in: p } }, select: HOLD_BOOKING_SELECT })))).flat();
+  const chargedIds = new Set(charged.map(m => m.bookingId));
+  for (const b of first) if (chargedIds.has(b.id) || (backIds.has(b.id) && !!b.cancellationFeeChargeId)) B.set(b.id, b);
+  // Every part of a split hold: the bookings sharing these charges.
+  const charges = [...new Set([...B.values()].map(b => b.cancellationFeeChargeId).concat(charged.map(m => m.stripeId ?? '')).filter(Boolean))];
+  const siblings = (await Promise.all(idPieces(charges).map(p => prisma.booking.findMany({ where: { ...W, cancellationFeeChargeId: { in: p } }, select: HOLD_BOOKING_SELECT })))).flat();
+  for (const b of siblings) B.set(b.id, b);
+  const ids = [...B.keys()];
+  const moves = (await Promise.all(idPieces(ids).map(p => prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', bookingId: { in: p } }, select: moveSelect })))).flat();
+  // A hold row with no booking can only be held: it is read from the charged rows alone.
+  const loose = charged.filter(m => !m.bookingId);
+  return holdsOf([...moves, ...loose], B, at => at >= from && at < to);
+}
+
 export async function todayVsAverage(courseId: string, tz: string, now: Date = new Date()): Promise<TodayVsAverage> {
   const today = todayIn(tz, now);
   const where = counted(courseId);
-  const firstMove = await prisma.moneyMove.findFirst({ where: { ...where, direction: 'in' }, orderBy: { at: 'asc' }, select: { at: true } });
+  const firstMove = await prisma.moneyMove.findFirst({ where: { ...where, direction: 'in', what: { notIn: ['dues', 'hold'] } }, orderBy: { at: 'asc' }, select: { at: true } });
   // A course live for less than 30 days averages only the days it was taking money.
   const days = firstMove ? Math.max(0, Math.min(AVG_DAYS, daysBetween(dayOf(tz, firstMove.at), today))) : 0;
-  const rows = await prisma.moneyMove.findMany({
-    where: { ...where, at: { gte: dayStart(tz, addDaysStr(today, -days)), lt: dayStart(tz, addDaysStr(today, 1)) } },
-    select: { at: true, direction: true, amountCents: true, platformFeeCents: true },
-  });
-  return lineOf(
-    rows.map(r => ({ ...localDayMinute(tz, r.at), cents: valueOf(r) })),
+  const from = dayStart(tz, addDaysStr(today, -days)), to = dayStart(tz, addDaysStr(today, 1));
+  // HOLDS-NOT-REVENUE: hold rows out; a kept hold in at the time it was kept.
+  const [rows, holds, todays] = await Promise.all([
+    prisma.moneyMove.findMany({
+      where: { ...where, what: { notIn: ['dues', 'hold'] }, at: { gte: from, lt: to } },
+      select: { at: true, direction: true, amountCents: true, platformFeeCents: true },
+    }),
+    holdsIn(courseId, from, to),
+    holdsIn(courseId, dayStart(tz, today), to),
+  ]);
+  const line = lineOf(
+    [...rows, ...holds.kept].map(r => ({ ...localDayMinute(tz, r.at), cents: valueOf(r) })),
     today, days, localDayMinute(tz, now).minute,
   );
+  return { ...line, held: todays.held };
 }
 
 // ─── Food & beverage, and how it was paid ───────────────────────────────────
@@ -142,9 +351,11 @@ export function segmentsOf(r: { collectedCents: number; cartCents: number; lateF
 export type HowPaid = { onlineCents: number; readerCents: number; cashCents: number; otherCents: number; totalCents: number };
 
 /** Pure: money taken by how it was paid (the course's part, less what went back the same way). Card not at a reader counts as online. */
-export function howPaidOf(rows: { method: string; direction: string; amountCents: number; platformFeeCents: number }[]): HowPaid {
+export function howPaidOf(rows: { method: string; direction: string; amountCents: number; platformFeeCents: number; what?: string }[]): HowPaid {
   const h = { onlineCents: 0, readerCents: 0, cashCents: 0, otherCents: 0, totalCents: 0 };
   for (const r of rows) {
+    // HOLDS-NOT-REVENUE: a hold is not money taken until kept (then it comes in as 'hold_kept').
+    if (r.what === 'hold') continue;
     const c = valueOf(r);
     if (r.method === 'card') h.onlineCents += c;
     else if (r.method === 'card_present') h.readerCents += c;
@@ -156,12 +367,16 @@ export function howPaidOf(rows: { method: string; direction: string; amountCents
 }
 
 export async function howPaid(courseId: string, tz: string, range: { from: string; to: string }): Promise<HowPaid> {
-  const rows = await prisma.moneyMove.findMany({
-    where: { ...counted(courseId), at: { gte: dayStart(tz, range.from), lt: dayStart(tz, addDaysStr(range.to, 1)) } },
-    select: { method: true, direction: true, amountCents: true, platformFeeCents: true, saleId: true },
-  });
+  const from = dayStart(tz, range.from), to = dayStart(tz, addDaysStr(range.to, 1));
+  const [rows, holds] = await Promise.all([
+    prisma.moneyMove.findMany({
+      where: { ...counted(courseId), at: { gte: from, lt: to } },
+      select: { what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, saleId: true },
+    }),
+    holdsIn(courseId, from, to),
+  ]);
   // REGISTER-FIX: a voided cash sale is in no figure (lib/ledger-view voidedSaleIds), as in allSegments.
-  return howPaidOf(withoutVoids(rows, await voidedSaleIds(courseId, rows)));
+  return howPaidOf([...withoutVoids(rows, await voidedSaleIds(courseId, rows)), ...holds.kept]);
 }
 
 // ─── Every segment, by payment day (the chart, "vs the period before", how it was paid) ───
@@ -173,7 +388,7 @@ export type AllSegments = {
   bucket: 'day' | 'week';
   /** Money in (the course's part: amount less GreenReserve's fee). The page's one Revenue figure for these dates. */
   grossCents: number;
-  /** Money given back (the course's part). */
+  /** Money given back (the course's part). A hold given back is not here: it never counted (HOLDS-NOT-REVENUE). */
   refundsCents: number;
   /** grossCents − refundsCents. */
   netCents: number;
@@ -192,6 +407,8 @@ export type AllSegments = {
   byDow: { dow: number; cents: number; days: number }[];
   /** Money in by course-local hour of payment. */
   byHour: { hour: number; cents: number }[];
+  /** HOLDS-NOT-REVENUE (Cam 2026-12-08): cutoff holds charged in these dates, not in grossCents until kept. */
+  held: Held;
 };
 
 const dowOf = (d: string) => new Date(d + 'T12:00:00Z').getUTCDay();
@@ -215,8 +432,9 @@ export type AllRow = { day: string; minute: number; method: string; direction: s
 /**
  * Pure: every figure on one basis — the ledger by payment day, the course's part (GreenReserve's fee
  * out), sales tax in as the ledger has it, dues in. Money in is the Revenue; money out is Refunds.
+ * HOLDS-NOT-REVENUE: a 'hold' row (in or out) is neither; a kept hold comes in as 'hold_kept' (holdsOf).
  */
-export function allOf(rows: AllRow[], range: { from: string; to: string }, today: string, beforeGrossCents: number): AllSegments {
+export function allOf(rows: AllRow[], range: { from: string; to: string }, today: string, beforeGrossCents: number, held: Held = NO_HOLDS): AllSegments {
   const bucket: AllSegments['bucket'] = daysBetween(range.from, range.to) > 45 ? 'week' : 'day';
   const keyOf = (d: string) => (bucket === 'week' ? weekOf(d) : d);
   const series = new Map<string, number>();
@@ -228,7 +446,7 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
   const paid = { onlineCents: 0, readerCents: 0, cashCents: 0, otherCents: 0 };
   let gross = 0, refunds = 0, rangeOnRounds = 0;
   for (const r of rows) {
-    if (r.day < range.from || r.day > range.to) continue;
+    if (r.day < range.from || r.day > range.to || r.what === 'hold') continue;
     const v = r.amountCents - r.platformFeeCents;
     if (r.direction === 'out') { refunds += v; continue; }
     gross += v;
@@ -241,7 +459,7 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
     hour.set(h, (hour.get(h) ?? 0) + v);
   }
   return {
-    bucket, grossCents: gross, refundsCents: refunds, netCents: gross - refunds, segments: seg, rangeOnRoundsCents: rangeOnRounds, paid, beforeGrossCents,
+    bucket, grossCents: gross, refundsCents: refunds, netCents: gross - refunds, segments: seg, rangeOnRoundsCents: rangeOnRounds, paid, beforeGrossCents, held: { ...held },
     series: [...series.entries()].map(([key, cents]) => ({ key, cents })),
     byDow: dow,
     byHour: [...hour.entries()].sort((a, b) => a[0] - b[0]).map(([h, cents]) => ({ hour: h, cents })),
@@ -255,12 +473,12 @@ type SaleParts = { taxCents: number; lines: { unitPriceCents: number; quantity: 
 /**
  * Pure: what one ledger row's money in was for. A round is split by its booking's green fee, range balls
  * (RANGE-1), cart and items on it (F&B and buckets apart, tax with the items); a register sale by its lines
- * (buckets are Range, a round paid at the register is tee); late-cancel, no-show and hold money is tee; events
- * and dues their own; else other.
+ * (buckets are Range, a round paid at the register is tee); late-cancel, no-show and kept-hold money is tee; events
+ * and dues their own; else other. A hold not (yet) kept is nothing (HOLDS-NOT-REVENUE).
  */
 export function splitOf(m: Move, booking: BookingParts | undefined, sale: SaleParts | undefined): Partial<SegmentSplit> {
   const v = m.amountCents - m.platformFeeCents;
-  if (m.direction !== 'in') return {};
+  if (m.direction !== 'in' || m.what === 'hold') return {};
   if (m.what === 'round' && booking) {
     // Three kinds of item: food and drink, range buckets, the rest. Tax goes with each by its share.
     const isRange = (i: { shopItem: { rangeBalls?: number | null } | null }) => i.shopItem?.rangeBalls != null;
@@ -292,7 +510,7 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
     const p = splitBy(v, w);
     return p.fnbCents + p.rangeCents + p.shopCents === v ? p : { shopCents: v };
   }
-  if (m.what === 'round' || m.what === 'late_fee' || m.what === 'no_show_fee' || m.what === 'hold') return { teeCents: v };
+  if (m.what === 'round' || m.what === 'late_fee' || m.what === 'no_show_fee' || m.what === 'hold_kept') return { teeCents: v };
   if (m.what === 'shop') return { shopCents: v };
   if (m.what === 'event') return { eventCents: v };
   if (m.what === 'dues') return { duesCents: v };
@@ -305,13 +523,17 @@ export async function allSegments(courseId: string, tz: string, range: { from: s
   // REGISTER-FIX (2026-12-01): a voided cash sale never happened — its money in and the cash handed back are both
   // left out (withoutVoids), so it is in neither What was sold nor How it was paid and every card keeps one total.
   // A void is decided from the sale (status 'void'), never from a row's note.
-  const [allRows, prevAll] = await Promise.all([
-    prisma.moneyMove.findMany({ where: where(range), select: { at: true, what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, bookingId: true, saleId: true } }),
-    prisma.moneyMove.findMany({ where: where(before), select: { direction: true, amountCents: true, platformFeeCents: true, saleId: true } }),
+  // HOLDS-NOT-REVENUE (Cam 2026-12-08): hold rows are left out; a hold the course kept comes in on the day it was kept.
+  const win = (r: { from: string; to: string }) => [dayStart(tz, r.from), dayStart(tz, addDaysStr(r.to, 1))] as const;
+  const [allRows, prevAll, holds, prevHolds] = await Promise.all([
+    prisma.moneyMove.findMany({ where: { ...where(range), what: { not: 'hold' } }, select: { at: true, what: true, method: true, direction: true, amountCents: true, platformFeeCents: true, bookingId: true, saleId: true } }),
+    prisma.moneyMove.findMany({ where: { ...where(before), what: { not: 'hold' } }, select: { direction: true, amountCents: true, platformFeeCents: true, saleId: true } }),
+    holdsIn(courseId, ...win(range)),
+    holdsIn(courseId, ...win(before)),
   ]);
   const voided = await voidedSaleIds(courseId, [...allRows, ...prevAll]);
-  const rows = withoutVoids(allRows, voided);
-  const prevIn = withoutVoids(prevAll, voided).filter(x => x.direction === 'in');
+  const rows = [...withoutVoids(allRows, voided), ...holds.kept];
+  const prevIn = [...withoutVoids(prevAll, voided), ...prevHolds.kept].filter(x => x.direction === 'in');
   const bookingIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'round' && r.bookingId).map(r => r.bookingId!))];
   const saleIds = [...new Set(rows.filter(r => r.direction === 'in' && r.what === 'shop' && r.saleId).map(r => r.saleId!))];
   // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).
@@ -323,7 +545,7 @@ export async function allSegments(courseId: string, tz: string, range: { from: s
   const B = new Map(bookings.map(b => [b.id, b])), S = new Map(sales.map(x => [x.id, x]));
   return allOf(
     rows.map(r => ({ ...r, ...localDayMinute(tz, r.at), split: splitOf(r, r.bookingId ? B.get(r.bookingId) : undefined, r.saleId ? S.get(r.saleId) : undefined) })),
-    range, todayIn(tz, now), prevIn.reduce((s, r) => s + r.amountCents - r.platformFeeCents, 0),
+    range, todayIn(tz, now), prevIn.reduce((s, r) => s + r.amountCents - r.platformFeeCents, 0), holds.held,
   );
 }
 

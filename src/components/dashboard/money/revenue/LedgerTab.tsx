@@ -2,7 +2,10 @@
 import { CARD } from '@/components/ui/Card';
 // REVENUE-1 (approved mockup): Ledger — Totals beside Paid out for the page's dates, whether every day matches Stripe,
 // then one line a day; a day opens its movements with a Filter and a side card. From /api/operator/money/ledger
-// (LEDGER-2, EARNED-1), read-only. "Net revenue", never "profit". The GreenReserve booking fee is golfers' money, never
+// (LEDGER-2, EARNED-1), read-only. "Money in" and "Net money in", never "Revenue" or "profit" here (Cam 2026-12-08,
+// "Rename to Money in": the Ledger is money that actually moved and still matches Stripe; Revenue leaves a cancellation
+// hold out until kept, HOLDS-NOT-REVENUE). Holds taken and given back are one muted line, so Refunds never count a hold
+// given back and Card and Cash still add up to Money in. The GreenReserve booking fee is golfers' money, never
 // course revenue: it is taken out of Card and shown once, muted, under Totals (lane decision, Cam 2026-11-15).
 // Which payments a Stripe difference comes from is Build's (?day= mismatch); until it is sent the day shows the two totals.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -13,7 +16,7 @@ import { methodLabel } from '@/lib/ledger-labels';
 import { FilterMenu, SideCard, Dl, Dot, Kv, IconButton, Icon, ROW, ROW_SEL, usd2, dayLong } from './ui';
 import type { LedgerDays, RevenueLedgerDay, RevenueLedgerRow, Range, Mismatch } from './data';
 
-import { ledgerTotals, dayCard as card, dayRefunds as refundsOf, dayNet as net } from './totals';
+import { ledgerTotals, dayCard as card, dayRefunds as refundsOf, dayNet as net, dayHoldsBack as holdsBackOf, HOLDS_LINE_DEF } from './totals';
 import { MoneyTabSkeleton } from '@/components/dashboard/PageSkeletons';
 const diffOf = (d: RevenueLedgerDay) => d.stripeNetCents === null ? 0 : d.courseCardNetCents - d.stripeNetCents;
 const tz = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
@@ -51,7 +54,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
 
   const days = data.days;
   const T = ledgerTotals(days);
-  const revenue = T.revenue;
+  const holds = T.holdsIn !== 0 || T.holdsBack !== 0;
   const fees = days.some(d => d.stripeFeeCents === null) ? null : days.reduce((n, d) => n + (d.stripeFeeCents ?? 0), 0);
   const after = fees === null ? null : T.net - fees;
   const p = data.paidOut;
@@ -73,13 +76,14 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
       <section className={`${CARD} !rounded-[16px] px-5 py-4 grid lg:grid-cols-2 gap-x-10`} aria-label="Totals">
         <div className="min-w-0">
           <h3 className="text-[15px] font-semibold text-ink mb-1">Totals</h3>
-          <Kv first label="Revenue" value={usd2(revenue)} />
+          <Kv first label="Money in" value={usd2(T.moneyIn)} />
           <Kv indent label="Card" value={usd2(T.card)} />
           <Kv indent label="Cash" value={usd2(T.cash)} />
           <Kv label="Refunds" value={T.refunds ? `−${usd2(T.refunds)}` : '—'} />
-          <Kv total label="Net revenue" value={usd2(T.net)} />
+          {holds && <Kv muted title={HOLDS_LINE_DEF} label="Holds" note={`${usd2(T.holdsIn)} taken`} value={T.holdsBack ? `−${usd2(T.holdsBack)}` : '—'} />}
+          <Kv total label="Net money in" value={usd2(T.net)} />
           <Kv label="Stripe fees" value={fees === null ? 'Not read' : `−${usd2(fees)}`} />
-          <Kv total label="Net revenue after fees" value={after === null ? '—' : usd2(after)} />
+          <Kv total label="Net after fees" value={after === null ? '—' : usd2(after)} />
         </div>
         {p && (
           <div className="min-w-0 max-lg:mt-4">
@@ -89,8 +93,8 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
             <Kv label="Cash from the register" value={usd2(p.cashCents)} />
             <Kv total label="Paid out" value={paidOut === null ? '—' : usd2(paidOut)} />
             {gap !== null && (gap === 0
-              ? <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-medium text-ok"><span className="w-4 h-4 inline-grid [&>svg]:w-4 [&>svg]:h-4">{Icon.check}</span>Matches net revenue after fees</div>
-              : <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-semibold text-bad"><Dot tone="bad" />{usd2(Math.abs(gap))} {gap < 0 ? 'less' : 'more'} than net revenue after fees</div>)}
+              ? <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-medium text-ok"><span className="w-4 h-4 inline-grid [&>svg]:w-4 [&>svg]:h-4">{Icon.check}</span>Matches net after fees</div>
+              : <div className="flex items-center justify-end gap-2 pt-2 text-[13px] font-semibold text-bad"><Dot tone="bad" />{usd2(Math.abs(gap))} {gap < 0 ? 'less' : 'more'} than net after fees</div>)}
           </div>
         )}
         <p className="lg:col-span-2 border-t border-line mt-3 pt-2.5 text-[12.5px] text-ink-muted tabular-nums">GreenReserve processing fee (paid by golfers, not from your revenue): {usd2(T.gr)}</p>
@@ -103,7 +107,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
       <section className={`${CARD} !rounded-[16px] overflow-x-auto px-1.5 py-1`} aria-label="Days">
         <table className="w-full text-[13.5px] tabular-nums text-ink">
           <thead><tr className="text-[12.5px] text-ink-muted">
-            {['Day', 'Card', 'Cash', 'Refunds', 'Net revenue', 'Stripe fees', 'Stripe match'].map((h, i) => <th key={h} className={'font-medium px-2.5 py-2.5 border-b border-line whitespace-nowrap ' + (i === 0 ? 'text-left pl-3.5' : i === 6 ? 'text-left' : 'text-right')}>{h}</th>)}
+            {['Day', 'Card', 'Cash', 'Refunds', ...(holds ? ['Holds'] : []), 'Net money in', 'Stripe fees', 'Stripe match'].map((h, i, all) => <th key={h} className={'font-medium px-2.5 py-2.5 border-b border-line whitespace-nowrap ' + (i === 0 ? 'text-left pl-3.5' : i === all.length - 1 ? 'text-left' : 'text-right')}>{h}</th>)}
           </tr></thead>
           <tbody>
             {days.map(d => (
@@ -112,6 +116,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
                 <td className="text-right px-2.5 py-[9px] border-b border-line">{usd2(card(d))}</td>
                 <td className="text-right px-2.5 py-[9px] border-b border-line">{usd2(d.cashInCents)}</td>
                 <td className="text-right px-2.5 py-[9px] border-b border-line">{refundsOf(d) ? `−${usd2(refundsOf(d))}` : '—'}</td>
+                {holds && <td className="text-right px-2.5 py-[9px] border-b border-line text-ink-muted">{holdsBackOf(d) ? `−${usd2(holdsBackOf(d))}` : '—'}</td>}
                 <td className="text-right px-2.5 py-[9px] border-b border-line font-semibold">{usd2(net(d))}</td>
                 <td className="text-right px-2.5 py-[9px] border-b border-line text-ink-muted">{d.stripeFeeCents === null ? '—' : usd2(d.stripeFeeCents)}</td>
                 <td className="text-left px-2.5 py-[9px] border-b border-line whitespace-nowrap"><MatchCell d={d} onOpen={() => setDay(d.day)} /></td>
@@ -123,6 +128,7 @@ export function LedgerTab({ range, rangeLabel }: { range: Range; rangeLabel: str
             <td className="text-right px-2.5 py-[9px] border-t border-ink-soft">{usd2(T.card)}</td>
             <td className="text-right px-2.5 py-[9px] border-t border-ink-soft">{usd2(T.cash)}</td>
             <td className="text-right px-2.5 py-[9px] border-t border-ink-soft">{T.refunds ? `−${usd2(T.refunds)}` : '—'}</td>
+            {holds && <td className="text-right px-2.5 py-[9px] border-t border-ink-soft text-ink-muted">{T.holdsBack ? `−${usd2(T.holdsBack)}` : '—'}</td>}
             <td className="text-right px-2.5 py-[9px] border-t border-ink-soft">{usd2(T.net)}</td>
             <td className="text-right px-2.5 py-[9px] border-t border-ink-soft text-ink-muted">{fees === null ? '—' : usd2(fees)}</td>
             <td className="border-t border-ink-soft" />
@@ -175,7 +181,7 @@ function LedgerDay({ d, zone, onBack }: { d: RevenueLedgerDay; zone: string; onB
       <button type="button" onClick={onBack} className="self-start text-[13.5px] font-semibold text-ink-muted hover:text-ink">‹ Ledger</button>
       <div className="flex flex-wrap items-center gap-2.5">
         <h3 className="text-[17px] font-semibold text-ink">{dayLong(d.day)}</h3>
-        <span className="text-[12.5px] text-ink-muted tabular-nums">Card {usd2(card(d))} · Cash {usd2(d.cashInCents)} · Refunds {refundsOf(d) ? `−${usd2(refundsOf(d))}` : '—'} · Net revenue {usd2(net(d))}</span>
+        <span className="text-[12.5px] text-ink-muted tabular-nums">Card {usd2(card(d))} · Cash {usd2(d.cashInCents)} · Refunds {refundsOf(d) ? `−${usd2(refundsOf(d))}` : '—'}{holdsBackOf(d) ? ` · Holds −${usd2(holdsBackOf(d))}` : ''} · Net money in {usd2(net(d))}</span>
         <span className="flex-1" />
         <FilterMenu active={!!how || !!what} onPick={k => { const [gk, v] = k.split(':'); if (gk === 'h') setHow(v); else setWhat(v); setSel(null); }} items={[
           { heading: 'How paid' }, { key: 'h:', label: 'Any way', on: !how }, ...HOWS.map(m => ({ key: `h:${m}`, label: methodLabel(m), on: how === m })),

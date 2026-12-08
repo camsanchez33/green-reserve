@@ -206,7 +206,7 @@ async function getAnalytics(input: Record<string, unknown>, ctx: ToolContext): P
   return ok({
     range, today, page: MONEY_PAGES.analytics,
     note: money
-      ? 'Money is in dollars. Revenue is the course share (green, cart, range) — GreenReserve fees are not included.'
+      ? 'Money is in dollars. Revenue is the course share (green, cart, range).'
       : "Money figures are left out: money isn't part of this login's access.",
     headline: inDollars(headline(a)),
     compare,
@@ -311,14 +311,17 @@ async function getMoney(input: Record<string, unknown>, ctx: ToolContext): Promi
   const seg = all.segments;
   return ok({
     range, today, page: MONEY_PAGES.revenue,
-    note: "Dollars. Money in is the course's part (GreenReserve's fee taken out), by the day it was paid, as Revenue shows it.",
+    // "Don't mention it" (Cam 2026-12-08): a money answer never mentions GreenReserve's fee, so the output carries no
+    // fee figure and no word about it. HOLDS-NOT-REVENUE (same day, "Not revenue until kept"): moneyIn leaves out
+    // cancellation holds until kept; what was held is its own figure, so the answer can say where it went.
+    note: "Dollars. Money in is the course's money by the day it was paid, as Revenue shows it. A cancellation hold is not money in until the course keeps it (late cancel or no-show); holds charged in these dates are under held, and one given back at check-in is not in givenBack (a hold kept and refunded later is, on the day it went back).",
     moneyIn: dollars(all.grossCents), givenBack: dollars(all.refundsCents), net: dollars(all.netCents),
+    held: { holdsCharged: dollars(all.held.takenCents), stillHeld: dollars(all.held.heldCents), givenBackAtCheckIn: dollars(all.held.givenBackCents), kept: dollars(all.held.keptCents), note: 'stillHeld is given back when the group checks in, and kept on a late cancel or no-show.' },
     beforeMoneyIn: dollars(all.beforeGrossCents), beforeRange: previousRange(range),
     forWhat: { teeTimes: dollars(seg.teeCents), carts: dollars(seg.cartCents), proShop: dollars(seg.shopCents), foodAndDrink: dollars(seg.fnbCents), range: dollars(seg.rangeCents), events: dollars(seg.eventCents), dues: dollars(seg.duesCents), other: dollars(seg.otherCents) },
     howPaid: { online: dollars(all.paid.onlineCents), cardReader: dollars(all.paid.readerCents), cash: dollars(all.paid.cashCents), other: dollars(all.paid.otherCents) },
     byDay: all.bucket === 'day' ? all.series.map(x => ({ day: x.key, moneyIn: dollars(x.cents) })) : [],
     byWeek: all.bucket === 'week' ? all.series.map(x => ({ weekOf: x.key, moneyIn: dollars(x.cents) })) : [],
-    greenReserveFees: dollars(a.revenue.greenReserveFeesCents),
     notPaidYet: { groups: a.revenue.notPaidBookings, amount: dollars(a.revenue.notPaidCents), note: 'Groups that played or are playing today or earlier in the range and still owe; get_tee_sheet names them.' },
     noShowFeesToCharge: { groups: a.revenue.noShowToChargeBookings, amount: dollars(a.revenue.noShowToChargeCents) },
     declinedCards: { total: declined.total, latest: declined.rows.map(d => ({ name: name(d.name), date: d.date, time: d.time, players: d.players ?? null, owes: d.amountCents == null ? null : dollars(d.amountCents) })) },
