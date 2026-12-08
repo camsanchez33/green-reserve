@@ -3,6 +3,7 @@ import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
+import { deniedMessage } from '@/lib/staff-permissions';
 import { settingActor } from '@/lib/actor';
 import { todayIn } from '@/lib/course-time';
 import { memberRoundStats } from '@/lib/member-stats';
@@ -94,18 +95,36 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ members: normalized, roundsThisYear: stats.roundsThisYear, duesThisYear: dues });
 }
 
+/**
+ * COUNTER-STAFF-PERMS (Cam 2026-12-08): a login with "Add members and take dues" (members.counter) but not "Manage
+ * members" (members.edit) — a counter-staff PIN at a counter showing Members. It may add a member on a membership
+ * (POST: the term, price and end date come from the membership, and it waits as awaiting_payment until paid) and take
+ * dues in cash at the listed price (PATCH action mark_paid, method cash, no amount). Everything else here needs
+ * members.edit. Returns whether the request is that narrow kind, or the 403 when it has neither key.
+ */
+function membersGate(session: Parameters<typeof can>[0]): { listedOnly: boolean } | { res: NextResponse } {
+  if (can(session, 'members.edit')) return { listedOnly: false };
+  const denied = requirePermission(session, 'members.counter');
+  return denied ? { res: denied } : { listedOnly: true };
+}
+const needsManager = () => NextResponse.json({ error: deniedMessage('members.edit'), permission: 'members.edit' }, { status: 403 });
+
 export async function POST(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  { const denied = requirePermission(session, 'members.edit'); if (denied) return denied; } // SP-A
+  const g = membersGate(session); if ('res' in g) return g.res; // SP-A
   const agreementBlock = await requireAgreementCurrent(session.courseId); if (agreementBlock) return agreementBlock; // AG-3 §3
 
   const body = await req.json();
-  const { email, name, phone, tierId, notes, expiresAt } = body;
+  const { email, name, phone, tierId, notes } = body;
+  // A counter-staff PIN never sets "Runs until": the term starts when the dues are paid (lib/membership-dues).
+  if (g.listedOnly && body.expiresAt) return needsManager();
+  const expiresAt = g.listedOnly ? null : body.expiresAt;
   // Memberships item 1 (Cam 2026-11-16, "they are a member only once paid"): the add-a-member flow takes the payment
   // first. The membership waits as 'awaiting_payment' (no member rates, lib/member-rates) and no email goes out until
-  // the dues are paid on /api/operator/members/pay — or at once when the tier has nothing to pay.
-  const payFirst = body.payFirst === true;
+  // the dues are paid on /api/operator/members/pay — or at once when the tier has nothing to pay. A counter-staff PIN
+  // always adds this way, so nobody it adds is a member before paying.
+  const payFirst = g.listedOnly || body.payFirst === true;
 
   if (!email?.trim()) return NextResponse.json({ error: 'Email is required' }, { status: 400 });
   if (!tierId)        return NextResponse.json({ error: 'Tier is required' }, { status: 400 });
@@ -218,11 +237,14 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  { const denied = requirePermission(session, 'members.edit'); if (denied) return denied; } // SP-A
+  const g = membersGate(session); if ('res' in g) return g.res; // SP-A
   const agreementBlock = await requireAgreementCurrent(session.courseId); if (agreementBlock) return agreementBlock; // AG-3 §3
 
   const body = await req.json();
   const { id, tierId, status, notes, expiresAt, action } = body;
+  // A counter-staff PIN only takes dues in cash at the listed price: no typed amount, no check, nothing else here.
+  if (g.listedOnly && (action !== 'mark_paid' || (body.method !== undefined && body.method !== 'cash') || (body.amountCents !== undefined && body.amountCents !== null && body.amountCents !== '')
+    || tierId !== undefined || status !== undefined || expiresAt !== undefined || notes !== undefined || body.name !== undefined || body.email !== undefined || body.phone !== undefined)) return needsManager();
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
   if (expiresAt && (typeof expiresAt !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(expiresAt) || Number.isNaN(Date.parse(expiresAt)))) return NextResponse.json({ error: 'Pick the date it runs until, or leave it blank.' }, { status: 400 });
 
@@ -238,7 +260,7 @@ export async function PATCH(req: NextRequest) {
     // it is counted in the close-out's expected cash (lib/register-close, other cash). A check is not drawer cash.
     if (body.method !== 'check') { const closed = await requireRegisterOpen(session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     await settleStaleDuesReader(membership);
-    const r = await markDuesPaidAtCourse(session.courseId, id, { amountCents: body.amountCents, method: body.method });
+    const r = await markDuesPaidAtCourse(session.courseId, id, { amountCents: body.amountCents, method: body.method }, undefined, { listedPriceOnly: g.listedOnly });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (!membership.lastPaidAt && membership.addedBy === COUNTER_ADDED) after(sendWelcome(id).catch(err => console.error('Member welcome email error:', err)));
     const updated = await prisma.courseMembership.findUniqueOrThrow({

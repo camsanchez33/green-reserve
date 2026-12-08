@@ -1,6 +1,6 @@
 // COUNTER-MODE part 2 (Cam 2026-12-07): a counter device is a tablet or computer paired to one counter by the signed-in
-// course owner; a counter PIN works only on a paired device (lib/counter-pin). Library only: no route calls this
-// yet (part 3 adds the pairing and PIN pad routes).
+// course owner; a counter PIN works only on a paired device (lib/counter-pin). Part 3 pairs it from Team → Counters
+// (POST /api/counter/pair, which sets the device's cookie, lib/counter-session) and reads it on every counter request.
 //
 // The rules, in one place:
 //   - Pairing and removing take the resolved session and are the OWNER's only (canPairDevices; Cam 2026-12-07,
@@ -66,6 +66,9 @@ export async function pairCounterDevice(req: Request | null, session: Who, input
 }
 
 export type ValidDevice = { id: string; courseId: string; counterId: string };
+/** A working device with what the counter session needs (part 3): its name, its counter's name and tabs, and the hash
+ *  of its one live session (lib/counter-session). Never the token or its hash. */
+export type LiveDevice = ValidDevice & { name: string; sessionHash: string | null; counter: { name: string; tabs: string[] } };
 
 /**
  * The device this token belongs to, while it still works; else null. With `courseId`, a device of any other course
@@ -73,8 +76,14 @@ export type ValidDevice = { id: string; courseId: string; counterId: string };
  * request). Moves lastUsedAt.
  */
 export async function validateCounterDevice(token: string | null | undefined, now = new Date(), opts: { courseId?: string } = {}): Promise<ValidDevice | null> {
+  const d = await readCounterDevice(token, now, opts);
+  return d ? { id: d.id, courseId: d.courseId, counterId: d.counterId } : null;
+}
+
+/** validateCounterDevice's one read, with the counter session's fields (COUNTER-MODE part 3). Same checks, same write. */
+export async function readCounterDevice(token: string | null | undefined, now = new Date(), opts: { courseId?: string } = {}): Promise<LiveDevice | null> {
   if (!token || typeof token !== 'string' || token.length > 200) return null;
-  const d = await prisma.counterDevice.findUnique({ where: { tokenHash: hashToken(token) }, include: { counter: { select: { archivedAt: true } } } });
+  const d = await prisma.counterDevice.findUnique({ where: { tokenHash: hashToken(token) }, include: { counter: { select: { archivedAt: true, name: true, tabs: true } } } });
   if (!d) return null;
   if (opts.courseId !== undefined && d.courseId !== opts.courseId) return null;
   if (deviceDeadReason({ ...d, counterArchivedAt: d.counter.archivedAt }, now)) return null;
@@ -82,7 +91,7 @@ export async function validateCounterDevice(token: string | null | undefined, no
     // Conditional: never revives a device removed in between, never moves lastUsedAt backwards.
     await prisma.counterDevice.updateMany({ where: { id: d.id, revokedAt: null, lastUsedAt: { lt: now } }, data: { lastUsedAt: now } });
   }
-  return { id: d.id, courseId: d.courseId, counterId: d.counterId };
+  return { id: d.id, courseId: d.courseId, counterId: d.counterId, name: d.name, sessionHash: d.sessionHash, counter: { name: d.counter.name, tabs: d.counter.tabs } };
 }
 
 /** Remove one of this course's devices; it stops working on its next request. Owner only. */

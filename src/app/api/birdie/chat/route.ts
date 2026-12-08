@@ -23,6 +23,7 @@
 // tool, and each tool refuses again when it runs; the facts line says what this login reads. Only the session's
 // course is ever read. The ASSISTANT_OFF kill switch ("operator") turns it off without touching the key.
 import { NextRequest, NextResponse } from 'next/server';
+import { senderTagOf } from '@/lib/actor';
 // Perf (cold start): GET reads status only and is called by every dashboard page, so the SDK, the read tools and
 // the drafts (and everything they import) load inside POST, on the first question — never for GET or PUT.
 import type Anthropic from '@anthropic-ai/sdk';
@@ -241,7 +242,7 @@ export async function PUT(req: NextRequest) {
   const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
   console.log(JSON.stringify({
     // No card title: it can name a golfer. The route, the method and whether it worked are enough.
-    ev: 'birdie.applied', courseId: session.courseId, actor: session.isStaff ? `staff:${session.staffId ?? ''}` : `op:${session.operatorId ?? ''}`,
+    ev: 'birdie.applied', courseId: session.courseId, actor: senderTagOf(session),
     // No error text either: a route's error can echo an upstream body (an address); the status is enough.
     method: str(a.method, 10), path: /^\/api\/operator\/[a-z0-9/_-]{1,60}$/.test(str(a.path, 100)) ? str(a.path, 100) : 'other', ok: a.ok === true,
     status: typeof a.status === 'number' && a.status >= 100 && a.status <= 599 ? Math.trunc(a.status) : null,

@@ -5,6 +5,9 @@ import { prisma } from './prisma';
 import { ALL_KEYS, deniedMessage, type PermissionKey } from './staff-permissions';
 import { resolveMemberPermissions } from './team-access';
 import { loginActor } from './actor';
+import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, readCounterSessionToken, sessionMatches } from './counter-session';
+import { readCounterDevice } from './counter-device';
+import { counterStaffPermissions, counterLabel } from './counter-pin';
 
 export const ACTIVE_COURSE_COOKIE = 'gr_active_course';
 
@@ -29,6 +32,29 @@ export interface ResolvedSession {
   actorName: string;
   /** What the text columns store (soldBy, closedBy …): the sign-in email for an owner or staff login. */
   actorLabel: string;
+  /** COUNTER-MODE part 3: set only for a counter session (a PIN on a paired counter tablet); absent for an email login. */
+  counter?: CounterInfo;
+}
+
+/**
+ * A counter session (COUNTER-MODE part 3). Its ResolvedSession is always isStaff: true with operatorId and staffId
+ * null and email '' — even for a manager's or the owner's PIN — so every owner-only door (Team, pairing, PINs,
+ * agreements, Stripe, password) stays shut at a counter; what it may do is `permissions`, checked by requirePermission
+ * like any staff login. The actor is the CounterPerson (`counter:<id>`, lib/actor).
+ */
+export interface CounterInfo {
+  deviceId: string;
+  counterId: string;
+  counterName: string;
+  /** The device's own name from pairing ('' when none: show the counter's). */
+  deviceName: string;
+  personId: string;
+  /** 'staff' = a counter-staff PIN (shared or their own, no login): Front desk limited to the counter's tabs
+   *  (counterStaffPermissions); 'login' = a staff login's PIN (a manager): that login's permissions; 'owner' = the
+   *  owner's PIN: every permission key. */
+  pin: 'staff' | 'login' | 'owner';
+  /** The counter's tabs (lib/counter-pin COUNTER_TABS). The rail shows only these for a 'staff' PIN. */
+  tabs: string[];
 }
 
 /** SP-A: true when the login holds the permission (owners always do). */
@@ -161,7 +187,9 @@ export async function operatorAuthRow(operatorId: string) {
  */
 export async function resolveDashboardSession(): Promise<ResolvedSession | null> {
   const session = await getOperatorSession();
-  if (!session) return null;
+  // COUNTER-MODE part 3: no email login in this browser — a counter tablet's PIN session, if it has a live one.
+  // An email login always wins (one signed in on a paired tablet is that login, exactly as before).
+  if (!session) return resolveCounterSession();
 
   if (session.kind === 'staff') {
     // HOTFIX after the SD review: the staff JWT was trusted for its whole
@@ -213,5 +241,68 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
     isStaff: false,
     permissions: [...ALL_KEYS],
     ...loginActor(session.operatorId, session.email, operator.name),
+  };
+}
+
+/**
+ * COUNTER-MODE part 3: the counter session in this browser, checked in full on EVERY request (no cache), else null.
+ * The cookie only says which device, person and session; everything else is read now:
+ *   - the device cookie is a working device (lib/counter-device: not removed, not past 90 days, used in the last 14,
+ *     counter not archived) and the same device the session names, of whatever course THAT device belongs to;
+ *   - the session is the device's one live session (Lock, the idle lock and a newer PIN end it on the server);
+ *   - the person is this course's, still active, with the PIN they typed (a reset or a removal ends the session), and
+ *     their PIN still opens this counter (a shared PIN its own counter only; a person tied to a counter that one only);
+ *   - a manager's PIN: that staff login is still on (not disabled or removed) at this course, and its permissions are
+ *     read now (a role change applies at once); the owner's PIN: they still own this course.
+ * The idle limit is the session token's own expiry (lib/counter-session), renewed only while someone touches the screen.
+ */
+export async function resolveCounterSession(now = new Date()): Promise<ResolvedSession | null> {
+  const jar = await cookies();
+  const claims = await readCounterSessionToken(jar.get(COUNTER_SESSION_COOKIE)?.value, now);
+  if (!claims) return null;
+  const device = await readCounterDevice(jar.get(COUNTER_DEVICE_COOKIE)?.value, now);
+  if (!device || device.id !== claims.deviceId || !sessionMatches(claims.nonce, device.sessionHash)) return null;
+  const person = await prisma.counterPerson.findFirst({
+    where: { id: claims.personId, courseId: device.courseId, active: true },
+    select: { id: true, kind: true, name: true, counterId: true, staffId: true, operatorId: true, pinHash: true, pinSetAt: true, course: { select: { operatorId: true, staffLastSeenAt: true, operator: { select: { name: true } } } } },
+  });
+  if (!person || !person.pinHash || !person.pinSetAt || person.pinSetAt.getTime() > claims.startedAt) return null;
+  if (person.kind === 'shared' ? person.counterId !== device.counterId : person.counterId != null && person.counterId !== device.counterId) return null;
+  if (person.staffId && person.operatorId) return null;
+
+  let permissions: PermissionKey[];
+  let pin: CounterInfo['pin'];
+  let actorName = person.name;
+  if (person.staffId) {
+    const row = await staffAuthRow(person.staffId);
+    if (!row || !row.active || row.removedAt || row.courseId !== device.courseId) return null;
+    permissions = resolveMemberPermissions(row);
+    pin = 'login';
+    actorName = row.name.trim() || person.name;
+  } else if (person.operatorId) {
+    if (person.course.operatorId !== person.operatorId) return null;
+    permissions = [...ALL_KEYS];
+    pin = 'owner';
+    actorName = person.course.operator?.name?.trim() || person.name;
+  } else {
+    permissions = counterStaffPermissions(device.counter.tabs);
+    pin = 'staff';
+  }
+
+  await touchStaffSeen(device.courseId, now, person.course.staffLastSeenAt);
+  return {
+    courseId: device.courseId,
+    email: '',
+    operatorId: null,
+    staffId: null,
+    isStaff: true,
+    permissions,
+    actorId: person.id,
+    actorName,
+    actorLabel: counterLabel(person.id),
+    counter: {
+      deviceId: device.id, counterId: device.counterId, counterName: device.counter.name, deviceName: device.name,
+      personId: person.id, pin, tabs: [...device.counter.tabs],
+    },
   };
 }

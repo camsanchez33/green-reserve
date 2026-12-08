@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { resolveDashboardSession, requirePermission } from '@/lib/session';
+import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
+import { deniedMessage } from '@/lib/staff-permissions';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { requireRegisterOpen } from '@/lib/register-open';
 import { amountsDue } from '@/lib/membership-dues';
@@ -16,14 +17,17 @@ import { afterDuesPaid } from '@/lib/member-welcome';
 //   POST {id, how: 'card', paymentMethodId, expectedTotalCents}   a typed card (lib/dues-payment, the pay link's path)
 //   POST {id, how: 'reader', readerId}                            on the card reader (lib/dues-reader; register open)
 //   PATCH {id, action: 'status' | 'cancel' | 'simulate'}          the reader payment
-// Taking dues is members.edit, as cash (mark_paid) is; a card payment needs a current agreement. Course = the session's.
+// Taking dues is members.edit, as cash (mark_paid) is, or "Add members and take dues" (members.counter, a counter-staff
+// PIN at a counter showing Members; COUNTER-STAFF-PERMS, Cam 2026-12-08): every path here charges what the server
+// works out from the membership's listed price (amountsDue), never an amount from the request, so both may use it.
+// A card payment needs a current agreement. Course = the session's.
 
 async function gate() {
   const session = await resolveDashboardSession();
   if (!session) return { res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  const denied = requirePermission(session, 'members.edit');
+  const denied = can(session, 'members.edit') ? null : requirePermission(session, 'members.counter');
   if (denied) return { res: denied };
-  return { session, actor: session.actorLabel };
+  return { session, actor: session.actorLabel, listedOnly: !can(session, 'members.edit') };
 }
 
 export async function GET(req: NextRequest) {
@@ -51,6 +55,8 @@ export async function POST(req: NextRequest) {
   const agreementBlock = await requireAgreementCurrent(g.session.courseId); // AG-3 §3: card payments
   if (agreementBlock) return agreementBlock;
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  // Nothing here takes an amount; a counter-staff PIN that sends one is refused outright rather than ignored.
+  if (g.listedOnly && body.amountCents !== undefined) return NextResponse.json({ error: deniedMessage('members.edit'), permission: 'members.edit' }, { status: 403 });
   const id = typeof body.id === 'string' ? body.id : '';
   if (!id) return NextResponse.json({ error: 'Pick a member.' }, { status: 400 });
   const before = await prisma.courseMembership.findFirst({ where: { id, courseId: g.session.courseId }, select: { id: true } });

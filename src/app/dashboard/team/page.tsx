@@ -22,6 +22,7 @@ import { PersonPopup, OwnerPopup } from '@/components/dashboard/team/PersonPopup
 import { RolePopup } from '@/components/dashboard/team/RolePopup';
 import { InvitePopup } from '@/components/dashboard/team/InvitePopup';
 import { DevicesCard } from '@/components/dashboard/team/DevicesCard';
+import { CountersCard } from '@/components/dashboard/team/CountersCard';
 import { DashboardRouteSkeleton, TeamBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Tab = 'team' | 'roles';
@@ -182,6 +183,8 @@ function TeamInner() {
               )}
             </section>
           )}
+          {/* COUNTER-MODE part 3: counters, counter PINs and counter tablets. */}
+          <CountersCard />
           {/* DEVICE-NAMES (Cam 2026-12-07): the course's named computers and tablets, with Rename and Remove. */}
           <DevicesCard />
         </>

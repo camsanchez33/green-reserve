@@ -16,7 +16,7 @@ import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveBut
 
 export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose }: {
   m: Member; tier: Tier | undefined; tiers: Tier[]; dues: Dues; owed: number;
-  can: { edit: boolean; credit: boolean; move: boolean }; onChanged: () => Promise<void> | void; onClose: () => void;
+  can: { edit: boolean; credit: boolean; move: boolean; takeDues?: boolean }; onChanged: () => Promise<void> | void; onClose: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const fb = useSaveFeedback();
@@ -42,6 +42,12 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
     if (await patch('paid', { action: 'mark_paid', amountCents: cents, method: duesForm.method })) {
       setDuesForm(null); await onChanged(); toast(`${m.name || m.email}: dues recorded as paid.`, 'ok');
     }
+  };
+  // COUNTER-STAFF-PERMS (Cam 2026-12-08): "Add members and take dues" without "Manage members" takes cash at the
+  // listed price only — no amount, no check; the server works out what is due.
+  const paidCash = async () => {
+    if (!confirm(`Took ${dollars(owed)} in cash from ${m.name || m.email}?`)) return;
+    if (await patch('paid', { action: 'mark_paid', method: 'cash' })) { await onChanged(); toast(`${m.name || m.email}: dues recorded as paid.`, 'ok'); }
   };
   const sendLink = async () => { if (await patch('link', { action: 'send_pay_link' })) toast(`Dues link emailed to ${m.email}.`, 'ok'); };
   // SAVE-1: Save shows the check in its button (it was a "Membership changed." toast), then the form closes.
@@ -101,6 +107,11 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
         </div>
       </div>
 
+      {!can.edit && can.takeDues && owes && m.status === 'active' && owed > 0 && (
+        <div className="flex flex-wrap items-center gap-4">
+          <button type="button" className={PRIMARY} disabled={!!busy} onClick={paidCash}>{busy === 'paid' ? 'Saving…' : `Paid in cash · ${dollars(owed)}`}</button>
+        </div>
+      )}
       {can.edit && <>
         {owes && !duesForm && (
           <div className="flex flex-wrap items-center gap-4">

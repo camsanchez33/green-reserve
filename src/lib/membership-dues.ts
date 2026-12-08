@@ -6,6 +6,7 @@ import { prisma } from './prisma';
 import { stripe, membershipFeeCents } from './stripe';
 import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
+import { paidUntilRenewal } from './membership-renewal';
 
 /** Initiation is only owed on the first payment ever — never by a member who
  *  joined before the course came to GreenReserve (imported, initiationWaived). */
@@ -59,6 +60,8 @@ export async function recordPaidTerm(
 }
 
 const STALE_MS = 10 * 60_000;
+/** The memberships whose dues a counter-staff PIN may take (the card and the card reader take the same ones). */
+const LISTED_PRICE_STATUSES = ['active', 'awaiting_payment'];
 type Fail = { ok: false; status: number; error: string };
 const fail = (status: number, error: string): Fail => ({ ok: false, status, error });
 
@@ -70,9 +73,19 @@ const fail = (status: number, error: string): Fail => ({ ok: false, status, erro
  * so it can never go through after; then the term is recorded under the claim in one write, and the cash
  * goes on the ledger.
  */
-export async function markDuesPaidAtCourse(courseId: string, membershipId: string, input: { amountCents?: unknown; method?: unknown }, now = new Date()): Promise<{ ok: true } | Fail> {
+export async function markDuesPaidAtCourse(courseId: string, membershipId: string, input: { amountCents?: unknown; method?: unknown }, now = new Date(), opts: { listedPriceOnly?: boolean } = {}): Promise<{ ok: true } | Fail> {
   const membership = await prisma.courseMembership.findFirst({ where: { id: membershipId, courseId }, include: { tier: true, course: { select: { stripeAccountId: true } } } });
   if (!membership) return fail(404, 'Not found');
+  // COUNTER-STAFF-PERMS (Cam 2026-12-08): a counter-staff PIN (members.counter, no members.edit) takes dues only at
+  // the membership's listed price, in cash through the register, for a membership that is active or waiting for its
+  // first payment and owes now — never a typed amount, a check, or a payment that would wake an ended membership.
+  const listedOnly = opts.listedPriceOnly === true;
+  if (listedOnly) {
+    if ((input.amountCents !== undefined && input.amountCents !== null && input.amountCents !== '') || (input.method !== undefined && input.method !== 'cash')) return fail(403, 'Only cash at the listed price here — a manager’s PIN can take another amount or a check.');
+    if (!LISTED_PRICE_STATUSES.includes(membership.status)) return fail(409, 'This membership isn’t active — a manager’s PIN can make it active.');
+    if (paidUntilRenewal(membership, membership.tier?.termMonths ?? 12, now.getTime())) return fail(409, 'These dues are already paid — nothing due until renewal.');
+    if (amountsDue(membership).duesCents <= 0) return fail(409, 'Nothing is due on this membership.');
+  }
   const termMonths = membership.tier?.termMonths ?? 12;
   // A first payment starts today; only a renewal extends from the end date (Cam 2026-10-29).
   const base = membership.lastPaidAt && membership.expiresAt && membership.expiresAt.getTime() > now.getTime() ? new Date(membership.expiresAt) : new Date(now);
@@ -85,7 +98,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   if (!method) return fail(400, 'Say whether it was cash or a check.');
   if (method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
 
-  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });
+  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}), OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });
   if (!claimed.count) return fail(409, membership.duesReaderId ? 'These dues are on the card reader — finish or cancel it first.' : 'A card payment for these dues is going through — wait a few minutes.');
   const release = () => prisma.courseMembership.updateMany({ where: { id: membershipId, duesChargeStartedAt: now }, data: { duesChargeStartedAt: null } });
   const fresh = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { duesIntentId: true } });

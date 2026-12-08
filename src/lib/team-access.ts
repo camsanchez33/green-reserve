@@ -69,7 +69,7 @@ export const AREAS: AreaDef[] = [
     levels: {
       none: [],
       view: ['members.view'],
-      full: ['members.view', 'members.edit', 'events.manage'],
+      full: ['members.view', 'members.counter', 'members.edit', 'events.manage'],
     },
   },
   {

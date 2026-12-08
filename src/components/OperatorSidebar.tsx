@@ -6,7 +6,7 @@ import {
   Calendar, BarChart2, Clock, Users, Settings, LogOut, XCircle,
   Flag, DollarSign, MessageSquare, ShoppingBag, Home, UserCheck, AlertTriangle, ExternalLink,
 } from 'lucide-react';
-import { useDashboardAccess } from '@/lib/use-dashboard-access';
+import { useDashboardAccess, type CounterAccess } from '@/lib/use-dashboard-access';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
 // CADDIE (Cam 2026-12-07): the corner assistant. It renders the current assistant (BirdieWidget) unchanged until CADDIE_AGENT_ID is set.
 import CaddieWidget from '@/components/caddie/CaddieWidget';
@@ -22,6 +22,9 @@ import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-cont
 import { shellPathKey } from '@/components/dashboard/shell-paths';
 import { Scrim } from '@/components/ui/Scrim';
 import { DeviceNameStep } from '@/components/dashboard/DeviceNameStep';
+
+/** COUNTER-MODE part 3: the Lock button's padlock (the mockup's), the rail icons' size and stroke. */
+const LockIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
 
 export type OperatorNavKey =
   | 'home' | 'teesheet' | 'analytics' | 'money' | 'events'
@@ -84,6 +87,10 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   // SP-A: what this login may open — per person, set by the course owner.
   const access = useDashboardAccess();
   const isStaff = access.isStaff;
+  // COUNTER-MODE part 3: a counter tablet's PIN session. Its rail shows only what that PIN opens (a counter-staff PIN:
+  // the counter's own tabs), its foot has Course alert and Lock (never Sign out), and the ribbon names the counter.
+  const counter = access.counter;
+  useCounterIdle(counter);
 
   // Every dashboard page renders this sidebar with its tab as `active` — the
   // one place we can credit a tab visit for the Getting Started checklist's
@@ -149,7 +156,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   const deviceDone = (n: string) => { setRenamingDevice(false); setDevice(d => (d ? { ...d, name: n || d.name, needsName: false } : d)); };
   // A counter tablet's name is its counter's (set where it was paired), so it is not renamed from here.
   // It fills the ribbon's device slot, span.op-band-device (#677; globals.css styles it, small and muted, and hides it empty).
-  const deviceLabel = device?.name ? (
+  const deviceLabel = counter ? counter.name : device?.name ? (
     device.counter ? device.name : (
       <button type="button" onClick={() => setRenamingDevice(true)} title="Rename this device" className="max-w-full truncate hover:underline underline-offset-[3px]">{device.name}</button>
     )
@@ -172,6 +179,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
       toast('Network error — could not switch course.'); setSwitchingCourse(false);
     }
   }
+
+  async function lock() { await lockCounter('button'); }
 
   async function logout() {
     try {
@@ -214,7 +223,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
 
   // SP-A: each item shows when the login may open it (owners: always). The
   // routes refuse the rest; this keeps doors that would 403 off the rail.
-  const visible = (k: OperatorNavKey) => !isStaff || ({
+  // A counter-staff PIN also sees only its counter's tabs (a manager's or the owner's PIN: everything it may open).
+  const visible = (k: OperatorNavKey) => (counter?.pin === 'staff' && !counter.tabs.includes(k) ? false : !isStaff || ({
     home: access.can('sheet.view'),
     teesheet: true,
     analytics: access.can('analytics.view'),
@@ -226,7 +236,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     shop: access.can('shop.sell'),
     settings: access.can('settings.edit'),
     team: false, // who works here is never a staff decision
-  } as Record<string, boolean>)[k] !== false;
+  } as Record<string, boolean>)[k] !== false);
 
   // SD-2: what fits in a thumb row. Revamp 3 dead end 26 (Cam 2026-10-29): everything
   // else — Home, Members, Events, Analytics, Settings — is one tap away under More,
@@ -311,7 +321,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
       <div className="flex-1 min-w-0">
         <div className="font-serif text-[14px] text-ink leading-snug truncate">{name || 'GreenReserve'}</div>
         {name && <div className="text-[11.5px] text-ink-muted truncate">{meta}</div>}
-        {device?.name && !device.counter && (
+        {counter ? <div className="max-w-full truncate text-[11.5px] text-ink-muted">{counter.name}</div> : device?.name && !device.counter && (
           <button type="button" onClick={() => setRenamingDevice(true)} className="block max-w-full truncate text-[11.5px] text-ink-muted">{device.name}</button>
         )}
         <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted mt-1 whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></div>
@@ -329,9 +339,15 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           ))}
         </select>
       )}
-      <button onClick={logout} aria-label="Sign out" className="shrink-0 w-11 h-11 -mr-2 flex items-center justify-center rounded-md text-ink-soft hover:text-bad transition-colors">
-        <LogOut className="w-4 h-4"/>
-      </button>
+      {counter ? (
+        <button onClick={lock} aria-label="Lock" className="shrink-0 w-11 h-11 -mr-2 flex items-center justify-center rounded-md text-ink-soft hover:text-ink transition-colors">
+          <LockIcon />
+        </button>
+      ) : (
+        <button onClick={logout} aria-label="Sign out" className="shrink-0 w-11 h-11 -mr-2 flex items-center justify-center rounded-md text-ink-soft hover:text-bad transition-colors">
+          <LogOut className="w-4 h-4"/>
+        </button>
+      )}
     </header>
 
     <nav aria-label="Dashboard" className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line flex pb-[env(safe-area-inset-bottom)]">
@@ -454,13 +470,19 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           </nav>
         )}
         {/* SD-8b: Settings passes no onAlertClick, so this navigates (guarded). */}
-        {access.can('sheet.course_alert') && <button onClick={() => { const inPlace = onAlertClick ?? shell?.alert.current; if (inPlace) { inPlace(); return; } go('teesheet', '/dashboard'); }}
+        {visible('teesheet') && access.can('sheet.course_alert') && <button onClick={() => { const inPlace = onAlertClick ?? shell?.alert.current; if (inPlace) { inPlace(); return; } go('teesheet', '/dashboard'); }}
           className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><AlertTriangle className="w-4 h-4"/></span>Course alert</button>}
-        {slug && (
+        {slug && !counter && (
           <a href={'/courses/' + slug} target="_blank" rel="noopener" className="op-tab flex items-center gap-2.5 px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><ExternalLink className="w-4 h-4"/></span>Your booking page<span className="sr-only"> (opens in a new tab)</span></a>
         )}
-        <button onClick={logout} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><LogOut className="w-4 h-4"/></span>Sign out</button>
-        <InstallApp buttonClassName="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium" textClassName="px-2.5 py-2 text-[12px] leading-snug text-ink-muted" />
+        {counter ? (
+          <button onClick={lock} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><LockIcon /></span>Lock</button>
+        ) : (
+          <>
+            <button onClick={logout} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><LogOut className="w-4 h-4"/></span>Sign out</button>
+            <InstallApp buttonClassName="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium" textClassName="px-2.5 py-2 text-[12px] leading-snug text-ink-muted" />
+          </>
+        )}
         <div className="px-1 pt-2"><ThemeSwitch /></div>
         {/* LOGO-2 (Cam 2026-10-20): "Powered by" and the GreenReserve lockup stay with the course's name. */}
         {/* CHARCOAL-1 (Cam 2026-11-12, the approved Home): "Powered by GreenReserve", GreenReserve in our green. */}
@@ -469,4 +491,51 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     </aside>
     </>
   );
+}
+
+/**
+ * COUNTER-MODE part 3: Lock (the button, or the idle timer). The server ends the session (lib/counter-session) and
+ * clears its cookie; whatever the answer, this tablet goes back to its PIN pad, which locks again on arrival if this
+ * request never got through. Nothing read for the person who just locked is kept.
+ */
+async function lockCounter(reason: 'button' | 'idle') {
+  try { await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }); } catch { /* the PIN pad locks again */ }
+  saveIdentity(null);
+  clearSharedReads();
+  window.location.assign('/dashboard/counter');
+}
+
+/**
+ * COUNTER-MODE part 3 (Cam: "the tablet locks after 7 minutes idle"): while a counter session is open, a touch, a key
+ * or a scroll counts as use; the page tells the server at most every `activityEveryMs` (the only thing that moves the
+ * server's own idle limit), and locks itself after `idleMs` without use. Every 30 seconds it also asks whether the
+ * session still stands (removed device, PIN reset, a newer PIN on this tablet) and goes to the PIN pad if not.
+ */
+function useCounterIdle(counter: CounterAccess | null) {
+  const idleMs = counter?.idleMs ?? 0;
+  const everyMs = counter?.activityEveryMs ?? 0;
+  useEffect(() => {
+    if (!idleMs) return;
+    let last = Date.now();
+    let lastPing = 0;
+    let gone = false;
+    const toPad = () => { if (gone) return; gone = true; saveIdentity(null); clearSharedReads(); window.location.assign('/dashboard/counter'); };
+    const ping = () => {
+      lastPing = Date.now();
+      fetch('/api/counter/activity', { method: 'POST' }).then(r => { if (r.status === 401) toPad(); }).catch(() => {});
+    };
+    const used = () => { last = Date.now(); if (last - lastPing >= everyMs) ping(); };
+    // Only real input renews the session: a page opening is NOT use (final review 2026-12-08: an automatic reload,
+    // which a page or the browser can do on its own, renewed it and kept an untouched tablet unlocked up to 12 hours).
+    // A reload after the server's idle limit leaves this page on a dead session; the 30-second check below, or the
+    // first touch (its ping gets 401), takes it to the PIN pad. Programmatic scrolling fires no wheel or touch event.
+    const kinds = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    for (const k of kinds) window.addEventListener(k, used, { passive: true, capture: true });
+    const idle = setInterval(() => { if (!gone && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);
+    const check = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      fetch('/api/counter/pad', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d.unlocked !== true) toPad(); }).catch(() => {});
+    }, 30_000);
+    return () => { for (const k of kinds) window.removeEventListener(k, used, { capture: true }); clearInterval(idle); clearInterval(check); };
+  }, [idleMs, everyMs]);
 }

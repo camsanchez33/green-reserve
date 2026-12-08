@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
-import { eventActor } from '@/lib/actor';
+import { eventActor, recorderOf } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ sale, reader: 'waiting' });
   }
   // SMS-1: staff read the script and the customer said yes — record it (verbal) before the link goes.
-  if (via === 'sms' && body.smsConsent === 'verbal' && sale.customerPhone) await optInAndConfirm(sale.customerPhone, { method: 'verbal', courseId: g.session.courseId, recordedBy: g.session.staffId ?? `operator:${g.session.operatorId}` });
+  if (via === 'sms' && body.smsConsent === 'verbal' && sale.customerPhone) await optInAndConfirm(sale.customerPhone, { method: 'verbal', courseId: g.session.courseId, recordedBy: recorderOf(g.session) });
   const sendError = await sendLink(g.session.courseId, sale, payToken, via, course.name);
   // The sale exists either way; staff can resend or take cash for it from the list.
   return NextResponse.json({ sale, sent: !sendError, ...(sendError ? { sendError } : {}) }, { status: sendError ? 207 : 200 });

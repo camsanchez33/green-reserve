@@ -13,7 +13,7 @@ export type PermissionKey =
   | 'sheet.cancel' | 'sheet.waive_fee' | 'sheet.block' | 'sheet.edit_times' | 'sheet.delay_start'
   | 'sheet.weather_cancel' | 'sheet.golfer_contact' | 'sheet.message_golfers' | 'sheet.course_alert'
   | 'money.cancellations' | 'money.payments' | 'money.refund' | 'money.refund_rounds' | 'money.payouts'
-  | 'members.view' | 'members.edit'
+  | 'members.view' | 'members.counter' | 'members.edit'
   | 'schedule.view' | 'schedule.edit'
   | 'analytics.view' | 'messages.use' | 'settings.edit'
   | 'shop.sell' | 'shop.discount' | 'shop.catalog' | 'shop.open' | 'shop.open_fix' | 'shop.close' | 'shop.return'
@@ -60,7 +60,12 @@ export const PERMISSIONS: PermissionDef[] = [
   // switch did nothing. A stored key is dropped by normalizePermissions. It comes back only with that feature.
   { key: 'money.payouts', group: 'Money', label: 'See payouts', help: 'What Stripe has paid out to the course.' },
   { key: 'members.view', group: 'Members', label: 'See members', help: 'The member list and who is paid up.' },
-  { key: 'members.edit', group: 'Members', label: 'Manage members', help: 'Add and edit members and send dues reminders.', requires: ['members.view'] },
+  // COUNTER-STAFF-PERMS (Cam 2026-12-08): the narrow members power a counter-staff PIN gets at a counter showing
+  // Members — add a member on a membership and take their dues at its listed price (card, card reader, or cash in the
+  // open register). Never prices, status, "Runs until", a typed amount or a check: those stay Manage members.
+  // Manage members includes it (requires), so every login that could already do this still can.
+  { key: 'members.counter', group: 'Members', label: 'Add members and take dues', help: 'Add a member to a membership and take their dues at its listed price — card, card reader, or cash in the open register.', requires: ['members.view'] },
+  { key: 'members.edit', group: 'Members', label: 'Manage members', help: 'Add and edit members and send dues reminders.', requires: ['members.view', 'members.counter'] },
   { key: 'schedule.view', group: 'Schedule', label: 'See the schedule', help: 'Schedules, intervals, rates and blocked days.' },
   { key: 'schedule.edit', group: 'Schedule', label: 'Edit the schedule', help: 'Change schedules and rates, block whole days, rebuild the sheet.', requires: ['schedule.view'] },
   // POS-1a (Cam 2026-10-08): pro-shop items charged with the round.

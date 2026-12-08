@@ -9,14 +9,17 @@ import { toast } from '@/components/dashboard/Toast';
 import { INPUT } from '@/components/ui/field';
 import { type Tier, Popup, Label, Hint, LINK, PRIMARY, addMonthsISO, dollars } from './shared';
 
-export function AddMember({ tier, onClose, onAdded }: { tier: Tier; onClose: () => void; onAdded: () => Promise<void> | void }) {
+// COUNTER-STAFF-PERMS (Cam 2026-12-08): a counter-staff PIN (listedOnly: "Add members and take dues", not "Manage
+// members") adds at the membership's own price and term — no end date is sent, and the member waits under Not paid
+// yet until their dues are taken (the server decides all of this; the form only leaves the date out).
+export function AddMember({ tier, listedOnly = false, onClose, onAdded }: { tier: Tier; listedOnly?: boolean; onClose: () => void; onAdded: () => Promise<void> | void }) {
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const total = tier.annualFee + tier.initiationFee;
   const add = async () => {
     setSaving(true); setError('');
-    const r = await dfetch('/api/operator/members', { method: 'POST', body: JSON.stringify({ ...form, tierId: tier.id, notes: '', expiresAt: addMonthsISO(tier.termMonths || 12) }) });
+    const r = await dfetch('/api/operator/members', { method: 'POST', body: JSON.stringify(listedOnly ? { ...form, tierId: tier.id, notes: '', payFirst: true } : { ...form, tierId: tier.id, notes: '', expiresAt: addMonthsISO(tier.termMonths || 12) }) });
     setSaving(false);
     if (!r.ok) { setError(r.error); return; }
     toast(`${form.name || form.email} added to ${tier.name}.`, 'ok');
@@ -38,7 +41,7 @@ export function AddMember({ tier, onClose, onAdded }: { tier: Tier; onClose: () 
         <button type="button" className={LINK} onClick={onClose}>Cancel</button><span className="flex-1" />
         <button type="button" className={PRIMARY} disabled={saving || !form.email.trim()} onClick={add}>{saving ? 'Adding…' : 'Add member'}</button>
       </div>
-      <Hint>We email them an invite so they get member rates online.{total > 0 ? ' Take their dues from their card once they’re added.' : ''}</Hint>
+      <Hint>{listedOnly && total > 0 ? 'They’re a member once their dues are paid. Take the dues under Not paid yet.' : <>We email them an invite so they get member rates online.{total > 0 ? ' Take their dues from their card once they’re added.' : ''}</>}</Hint>
     </Popup>
   );
 }

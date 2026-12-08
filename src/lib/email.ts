@@ -934,7 +934,7 @@ export async function sendEventPairingsEmail(data: {
   eventName: string; dateLabel: string; startLabel: string; groupNo: number; startHole: string | null; groupmates: string[]; courseId?: string;
 }) {
   const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
-  await getResend().emails.send({ meta: { kind: 'event_pairings_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, replyTo: data.replyTo, ...mail(eventPairingsEmail(data, ctx.course)) });
+  await getResend().emails.send({ meta: { kind: 'event_pairings_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventPairingsEmail(data, ctx.course)) });
 }
 
 /** W2-9b: a pay link for an event (deposit, balance or any payment the course asks for). Replies go to the staff who sent it. */
@@ -943,7 +943,7 @@ export async function sendEventPayLinkEmail(data: {
   eventName: string; dateLabel: string; label: string; amountCents: number; feeCents: number; payUrl: string; terms: string; courseId?: string;
 }) {
   const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
-  await getResend().emails.send({ meta: { kind: 'event_pay_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, replyTo: data.replyTo, ...mail(eventPayLinkEmail(data, ctx.course)) });
+  await getResend().emails.send({ meta: { kind: 'event_pay_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventPayLinkEmail(data, ctx.course)) });
 }
 
 /** W2-9d: an event sign-up, emailed to whoever signed the group up. */

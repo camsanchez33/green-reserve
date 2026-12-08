@@ -13,9 +13,10 @@ export async function GET(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = requirePermission(session, 'sheet.view'); if (denied) return denied;
-  // A paired counter tablet takes its counter device's name (COUNTER-MODE hook; null until counter mode part 3 sets the counter device's cookie).
+  // A paired counter tablet takes its counter device's name (COUNTER-MODE part 3: the counter device cookie, this course only).
   const counter = await counterDeviceName(req, session.courseId);
   if (counter) return NextResponse.json({ name: counter, needsName: false, suggestion: '', counter: true });
+  if (session.counter) return NextResponse.json({ name: '', needsName: false, suggestion: '' }); // never starts a dashboard device
   const d = await currentDevice(session, req.cookies.get(DEVICE_COOKIE)?.value);
   if (d) return NextResponse.json({ name: d.name, needsName: !d.name, suggestion: d.browser || DEFAULT_DEVICE_NAME });
   // Signed in before device names shipped (no device cookie at all): start its device now, once (lib/operator-device).
@@ -30,6 +31,8 @@ export async function POST(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = requirePermission(session, 'sheet.view'); if (denied) return denied;
+  // A counter tablet's name is set where it was paired (Team → Counters), never from the ribbon at the counter.
+  if (session.counter) return NextResponse.json({ error: 'A counter tablet is named by the owner in Team → Counters.' }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { name?: unknown; skip?: unknown } | null;
   const r = await nameCurrentDevice(req, session, req.cookies.get(DEVICE_COOKIE)?.value, { name: body?.name, skip: body?.skip });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });

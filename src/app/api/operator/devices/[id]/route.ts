@@ -12,6 +12,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = requirePermission(session, 'sheet.view'); if (denied) return denied;
+  // COUNTER-MODE part 3: a counter session renames nothing (a counter tablet is named in Team → Counters).
+  if (session.counter) return NextResponse.json({ error: 'A counter tablet is named by the owner in Team → Counters.' }, { status: 403 });
   const { id } = await params;
   const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
   const r = await renameDevice(req, session, req.cookies.get(DEVICE_COOKIE)?.value, id, body?.name);

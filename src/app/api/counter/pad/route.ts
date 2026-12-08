@@ -1,0 +1,32 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { resolveCounterSession } from '@/lib/session';
+import { readCounterDevice } from '@/lib/counter-device';
+import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLanding } from '@/lib/counter-session';
+
+// COUNTER-MODE part 3: what the PIN pad page (/dashboard/counter) shows. No session needed: the device cookie alone
+// says which counter this tablet is, and nothing here is more than the course's and counter's names.
+//   { paired: false, gone }            no working counter device here (gone: it had one, now removed or expired;
+//                                      its dead cookies are cleared)
+//   { paired: true, course, counter, unlocked, landing }   unlocked = this device has a live PIN session in this browser
+// The page polls it while unlocked to notice a session ended elsewhere (device removed, a new PIN on the pad). It
+// never renews the session (only /api/counter/activity does).
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: NextRequest) {
+  const token = req.cookies.get(COUNTER_DEVICE_COOKIE)?.value;
+  const device = await readCounterDevice(token);
+  if (!device) {
+    const res = NextResponse.json({ paired: false, gone: !!token }, { headers: { 'Cache-Control': 'no-store' } });
+    if (token) { res.cookies.set(COUNTER_DEVICE_COOKIE, '', CLEAR_COOKIE); res.cookies.set(COUNTER_SESSION_COOKIE, '', CLEAR_COOKIE); }
+    return res;
+  }
+  const [course, live] = await Promise.all([
+    prisma.course.findUnique({ where: { id: device.courseId }, select: { name: true } }),
+    resolveCounterSession(),
+  ]);
+  const unlocked = !!live?.counter && live.counter.deviceId === device.id;
+  return NextResponse.json({
+    paired: true, course: course?.name ?? '', counter: device.name || device.counter.name, unlocked, landing: counterLanding(device.counter.tabs),
+  }, { headers: { 'Cache-Control': 'no-store' } });
+}

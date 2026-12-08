@@ -38,6 +38,8 @@ const DASHBOARD_PUBLIC = [
   '/dashboard/reset-password',
   '/dashboard/verify',
   '/dashboard/onboarding',
+  // COUNTER-MODE part 3: the counter tablet's PIN pad (its own route checks the device cookie).
+  '/dashboard/counter',
 ];
 
 function isPublic(pathname: string, publicPaths: string[]): boolean {
@@ -65,9 +67,11 @@ export async function middleware(req: NextRequest) {
   }
 
   if (pathname.startsWith('/dashboard') && !isPublic(pathname, DASHBOARD_PUBLIC)) {
-    const valid = await hasValidToken(req, 'gr_operator', ['operator', 'staff']);
+    // COUNTER-MODE part 3: a counter tablet's PIN session (gr_counter, type 'counter') also opens the dashboard's pages;
+    // every route still checks the whole session (lib/session). A paired tablet with no live session goes to its PIN pad.
+    const valid = await hasValidToken(req, 'gr_operator', ['operator', 'staff']) || await hasValidToken(req, 'gr_counter', ['counter']);
     if (!valid) {
-      return NextResponse.redirect(new URL('/dashboard/login', req.url));
+      return NextResponse.redirect(new URL(req.cookies.has('gr_counter_device') ? '/dashboard/counter' : '/dashboard/login', req.url));
     }
   }
 

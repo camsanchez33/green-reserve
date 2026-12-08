@@ -1,5 +1,5 @@
-// COUNTER-MODE part 2 (Cam 2026-12-07): counters, counter PINs and the PIN pad's checks. Library only: no route or
-// page calls this yet (part 3 adds the PIN pad and the counter session), and nothing existing reads these tables.
+// COUNTER-MODE part 2 (Cam 2026-12-07): counters, counter PINs and the PIN pad's checks. Part 3 calls them from Team →
+// Counters (/api/operator/counters), the PIN pad (/api/counter/pin) and the counter session (lib/session).
 //
 // Cam's decisions this follows: the course chooses one PIN per person or one shared PIN per counter (both kinds are
 // CounterPerson rows; a course may use either or both); a manager's PIN opens what that manager's login can (a person
@@ -145,8 +145,8 @@ export type CounterDraft = { name: string; kind: CounterKind; takesCash: boolean
  * How setup's answers (CourseSetup.countersAnswers, lib/setup-counters) become counters when counter mode turns on:
  * one counter per register ("Pro shop", or "Pro shop 1", "Pro shop 2" …), cash and the overnight amount from the
  * answers, tabs from counterTabs' rule (pro shop: Tee sheet and Register, plus Memberships and Events when the course
- * said yes; snack bar: Register). Nothing calls this yet: the PR that turns counter mode on creates the rows from it,
- * once per course, and the owner confirms or edits them.
+ * said yes; snack bar: Register). Part 3 makes the rows from it on the owner's first visit to Team → Counters
+ * (lib/counter-admin countersFromSetupOnce), once per course.
  */
 export function countersFromSetup(a: CountersAnswers | null, extras: { hasMemberships: boolean | null; runsEvents: boolean | null }): CounterDraft[] {
   if (!a || a.runs === 'neither') return [];
@@ -166,15 +166,25 @@ export function countersFromSetup(a: CountersAnswers | null, extras: { hasMember
  * refunds, and a return under it needs a manager's PIN. So: the Front desk preset, minus every money power
  * (shop.return included: the return is approved by a manager's PIN, which carries that manager's own login), minus
  * what belongs to a tab a counter never shows (Revenue's money.cancellations, Support's messages.use), and minus a
- * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Memberships and Events add
- * nothing: Front desk has no keys there. Nothing calls this yet; part 3's counter session will.
+ * tab's keys when this counter doesn't show that tab (teesheet: sheet.*; shop: shop.*). Members and Events add their
+ * own keys (COUNTER_TAB_EXTRA below; Cam 2026-12-08). Part 3's counter session (lib/session resolveCounterSession) uses it.
  */
 // Build 2026-12-07 under Cam's "no refunds": no cancelling (cancelling a paid round refunds it) and no no-shows
 // (Undo no-show / "still coming" shares sheet.no_show and refunds); both wait for a manager's PIN in part 3.
-export const COUNTER_STAFF_NEVER: PermissionKey[] = ['shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'sheet.cancel', 'sheet.no_show', 'shop.discount', 'money.cancellations', 'messages.use'];
+export const COUNTER_STAFF_NEVER: PermissionKey[] = ['members.edit', 'shop.return', 'money.refund', 'money.refund_rounds', 'sheet.waive_fee', 'sheet.weather_cancel', 'sheet.cancel', 'sheet.no_show', 'shop.discount', 'money.cancellations', 'messages.use'];
+// COUNTER-STAFF-PERMS (Cam 2026-12-08): "they should be able to manage and add members and stuff of that nature if
+// they have members"; on the risk of a shared PIN he chose "Add + take dues". A counter showing Members gives its
+// staff PINs See members plus members.counter (add a member at a tier, take dues at the tier's listed price by card,
+// card reader, or cash in the open register — the routes check this, see api/operator/members and members/pay). Never
+// members.edit: tier prices, status, "Runs until", a typed amount or a check, editing and removing members, and the
+// residents list need a manager's PIN. One showing Events gives Run events. Credits and refunds stay money.refund,
+// which a counter never has.
+const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.counter'], events: ['events.manage'] };
 export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
   const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
-  return frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
+  const base = frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
+  const extra = COUNTER_TABS.filter(t => tabs.includes(t)).flatMap(t => COUNTER_TAB_EXTRA[t] ?? []);
+  return [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
 }
 
 // ── Owner actions ─────────────────────────────────────────────────────────────

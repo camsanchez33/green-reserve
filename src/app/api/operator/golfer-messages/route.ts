@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { senderTagOf } from '@/lib/actor';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { rateLimit } from '@/lib/rate-limit';
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
   if (!(await rateLimit(`golfer-msg:${session.courseId}`, 6, 3600))) {
     return NextResponse.json({ error: 'That’s six messages in the last hour — wait a bit before sending another.' }, { status: 429 });
   }
-  const sentBy = session.isStaff ? `staff:${session.staffId ?? ''}` : `op:${session.operatorId ?? ''}`;
+  const sentBy = senderTagOf(session);
   const r = await sendCourseMessage({ courseId: session.courseId, window: w, body, sms, email: via !== 'text', sentBy });
   return NextResponse.json({ ok: r.failed.length === 0, ...r });
 }
