@@ -240,6 +240,14 @@ export async function chargeNoShow(bookingId: string): Promise<NoShowResult> {
           const back = await refundNoShowFee(bookingId, 'system');
           return { fee: { ok: true, charged: false, reason: 'no longer a no-show' }, courseFee: back.refunded ? { charged: false, reason: 'no longer a no-show — refunded' } : courseFee };
         }
+        // HOLD-AFTER-NOSHOW (Cam 2026-12-08): a cutoff hold that landed while this charge was at Stripe was not
+        // counted in it (the 09:00 daily cron racing this run). Recorded first, read second (lib/cutoff-hold does the
+        // same the other way): the hold keeps only what this charge doesn't cover, so the golfer never pays the hold
+        // on top of the full no-show fee. Older terms (hold plus the full fee) are left alone inside.
+        if (agreedToDayEndNoShow(booking.termsVersion)) {
+          const { trimHoldAfterNoShow } = await import('./hold-noshow');
+          await trimHoldAfterNoShow(bookingId, 'cron');
+        }
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         await recordPaymentEvent({ bookingId, kind: 'charge_failed', amountCents, actor: 'cron', detail: `No-show fee: ${reason}` }).catch(() => {});
