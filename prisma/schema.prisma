@@ -333,6 +333,7 @@ model Course {
   counters                   Counter[]
   counterPeople              CounterPerson[]
   counterDevices             CounterDevice[]
+  counterApprovals           CounterApproval[]
   /// DEVICE-NAMES: the computers and tablets signed in to this course's dashboard, each with its name.
   operatorDevices            OperatorDevice[]
 
@@ -3121,9 +3122,51 @@ model CounterDevice {
   /// null when it is locked. Cleared by Lock and the idle lock, replaced by the next right PIN.
   sessionHash     String?
   pinMisses       CounterPinMiss[]
+  approvals       CounterApproval[]
 
   @@index([courseId])
   @@index([counterId])
+}
+
+/// COUNTER-MODE part 4a: a manager's PIN approving ONE action a counter session can't do itself (a shop return or a
+/// refund, a void of a paid sale), typed on the same tablet without opening a session for the manager
+/// (lib/counter-approval). It is bound to the device, the person whose session asked, the action, the sale and the
+/// exact terms (amount, items, restock), lasts 2 minutes and is used once (usedAt set atomically). Only the SHA-256 of
+/// its random token is stored. The row is also the record of who rang it (requestedBy) and who approved it
+/// (approvedBy), as `counter:<id>` actor labels (lib/actor).
+model CounterApproval {
+  id            String        @id @default(cuid())
+  courseId      String
+  course        Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  deviceId      String
+  device        CounterDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  counterId     String
+  /// The CounterPerson whose session asked (who rings it up), and its actor label.
+  requestedById String
+  requestedBy   String
+  /// The CounterPerson whose PIN approved it, its actor label, and the login that PIN carries ('staff:<id>' | 'owner:<id>').
+  approvedById  String
+  approvedBy    String
+  approverLogin String
+  /// 'shop.refund' | 'shop.void_cash'.
+  action        String
+  /// The ShopSale it is for.
+  targetId      String
+  /// Exactly what was approved (canonical JSON: the amount, or the items and their counts, and restock).
+  terms         String
+  amountCents   Int?
+  /// Why, as typed at the counter (a void's "Why is it being voided?").
+  reason        String        @default("")
+  tokenHash     String        @unique
+  createdAt     DateTime      @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  /// What it was used for: the ShopSaleRefund id of a refund, the sale id of a void ('' until used, or when it failed).
+  resultId      String        @default("")
+
+  @@index([courseId, createdAt])
+  @@index([targetId])
+  @@index([deviceId])
 }
 
 /// COUNTER-MODE part 2: one wrong PIN typed on a counter device. The pad's lock and the device's removal are worked

@@ -22,7 +22,7 @@ export interface DashboardAccess {
 }
 
 /** What the rail needs at a counter (from /api/operator/my-courses). `pin`: 'staff' shows only the counter's tabs. */
-export type CounterAccess = { name: string; counterName: string; person: string; pin: 'staff' | 'login' | 'owner'; tabs: string[]; idleMs: number; activityEveryMs: number };
+export type CounterAccess = { name: string; counterName: string; person: string; pin: 'staff' | 'login' | 'owner'; tabs: string[]; takesCash: boolean; idleMs: number; activityEveryMs: number };
 
 type Raw = { isStaff: boolean; permissions: PermissionKey[]; counter: CounterAccess | null };
 let pending: Promise<Raw | null> | null = null;

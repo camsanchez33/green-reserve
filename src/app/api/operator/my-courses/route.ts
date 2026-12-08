@@ -17,7 +17,7 @@ export async function GET() {
     if (!c?.counter) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return NextResponse.json({
       courses: [], activeCourseId: null, isStaff: true, permissions: c.permissions,
-      counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
+      counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
     });
   }
   // SD-1: the sidebar hides the configuration tabs for staff — no point

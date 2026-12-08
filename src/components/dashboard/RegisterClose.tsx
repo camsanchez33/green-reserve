@@ -18,6 +18,7 @@
 import { LEDGER_WHAT } from '@/lib/ledger-words';
 import { groupCloses } from '@/lib/register-close-group';
 import { OpenRegister } from '@/components/dashboard/OpenRegister';
+import { CounterCloseLock } from '@/components/dashboard/counter/CounterCloseLock';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
@@ -281,6 +282,11 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
             )}
             {!saved && standing && !recounting && (
               <p className="text-[13px] text-ink-muted">{standing.leaveInCents != null ? `${usd(standing.leaveInCents)} left` : ''}{status === 'closed' && summary.day === summary.today ? ' · reopen on the Register' : ''}</p>
+            )}
+            {/* COUNTER-MODE part 4a (the counter mockup's Close for the day): once today's register is closed out at a
+                counter tablet, lock it; the PIN pad then says "Closed for today". */}
+            {access.counter && summary.day === summary.today && status === 'closed' && !recounting && (
+              <CounterCloseLock />
             )}
 
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Card, for reference</h3>

@@ -24,7 +24,8 @@ const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'n
 // onLoadFailed (SHELL-SPEED review fix): told when the register's state couldn't be read ('' once it reads), so a page
 // waiting on onStatus (the Pro shop's outline) can stop waiting.
 // onTakesCash (CASH-OFF-REGISTER, Cam 2026-12-07): told whether the course takes cash, so the Pro shop drops Cash and Close out.
-export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesCash }: { where: 'home' | 'register' | 'close'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void; onTakesCash?: (takesCash: boolean) => void }) {
+// 'counter' (COUNTER-MODE part 4a): the first-PIN pop-up at a counter tablet (CounterOpenGate), which carries the title.
+export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesCash }: { where: 'home' | 'register' | 'close' | 'counter'; onOpened?: (cents: number) => void; onStatus?: (status: Data['status']) => void; onLoadFailed?: (error: string) => void; onTakesCash?: (takesCash: boolean) => void }) {
   const access = useDashboardAccess();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -107,7 +108,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   }
 
   // Not open yet today, or closed out — open (or reopen) it: count the drawer against what was left.
-  const box = where === 'close' ? '' : 'bg-white rounded-[10px] shadow-card border-l-[3px] border-warn px-4 py-3';
+  const box = where === 'close' || where === 'counter' ? '' : 'bg-white rounded-[10px] shadow-card border-l-[3px] border-warn px-4 py-3';
   const reopen = data.status === 'closed';
   const title = reopen ? 'Reopen the register' : 'Open the register';
   const h = data.handoff;
@@ -121,7 +122,7 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   );
   return (
     <div className={box}>
-      <p className="text-[14px] font-semibold text-ink">{title}</p>
+      {where !== 'counter' && <p className="text-[14px] font-semibold text-ink">{title}</p>}
       {h ? (
         <div className="mt-1 text-[13px] text-ink">
           <p><b className="tabular-nums">{usd(h.leaveInCents)}</b> left in the register <span className="text-ink-muted">· {h.closedBy || 'staff'}, {h.day === data.day ? `today ${at(h.at)}` : dayWord(h.day)}</span></p>

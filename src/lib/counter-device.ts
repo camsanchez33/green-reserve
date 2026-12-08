@@ -68,7 +68,7 @@ export async function pairCounterDevice(req: Request | null, session: Who, input
 export type ValidDevice = { id: string; courseId: string; counterId: string };
 /** A working device with what the counter session needs (part 3): its name, its counter's name and tabs, and the hash
  *  of its one live session (lib/counter-session). Never the token or its hash. */
-export type LiveDevice = ValidDevice & { name: string; sessionHash: string | null; counter: { name: string; tabs: string[] } };
+export type LiveDevice = ValidDevice & { name: string; sessionHash: string | null; counter: { name: string; tabs: string[]; takesCash: boolean } };
 
 /**
  * The device this token belongs to, while it still works; else null. With `courseId`, a device of any other course
@@ -83,7 +83,7 @@ export async function validateCounterDevice(token: string | null | undefined, no
 /** validateCounterDevice's one read, with the counter session's fields (COUNTER-MODE part 3). Same checks, same write. */
 export async function readCounterDevice(token: string | null | undefined, now = new Date(), opts: { courseId?: string } = {}): Promise<LiveDevice | null> {
   if (!token || typeof token !== 'string' || token.length > 200) return null;
-  const d = await prisma.counterDevice.findUnique({ where: { tokenHash: hashToken(token) }, include: { counter: { select: { archivedAt: true, name: true, tabs: true } } } });
+  const d = await prisma.counterDevice.findUnique({ where: { tokenHash: hashToken(token) }, include: { counter: { select: { archivedAt: true, name: true, tabs: true, takesCash: true } } } });
   if (!d) return null;
   if (opts.courseId !== undefined && d.courseId !== opts.courseId) return null;
   if (deviceDeadReason({ ...d, counterArchivedAt: d.counter.archivedAt }, now)) return null;
@@ -91,7 +91,7 @@ export async function readCounterDevice(token: string | null | undefined, now = 
     // Conditional: never revives a device removed in between, never moves lastUsedAt backwards.
     await prisma.counterDevice.updateMany({ where: { id: d.id, revokedAt: null, lastUsedAt: { lt: now } }, data: { lastUsedAt: now } });
   }
-  return { id: d.id, courseId: d.courseId, counterId: d.counterId, name: d.name, sessionHash: d.sessionHash, counter: { name: d.counter.name, tabs: d.counter.tabs } };
+  return { id: d.id, courseId: d.courseId, counterId: d.counterId, name: d.name, sessionHash: d.sessionHash, counter: { name: d.counter.name, tabs: d.counter.tabs, takesCash: d.counter.takesCash } };
 }
 
 /** Remove one of this course's devices; it stops working on its next request. Owner only. */
