@@ -23,6 +23,7 @@ import { holdChargeKey } from '../src/lib/hold-key';
 import { holdOfNetNote, holdNetNote, noShowCourseCents } from '../src/lib/cancel-policy';
 import { holdsIn } from '../src/lib/revenue-extras';
 import { CURRENT_TERMS_VERSION } from '../src/lib/terms';
+import { receiptCharges, chargedNowCents } from '../src/lib/receipt-charges';
 import { stubChargeFacts } from './stripe-charge-stub';
 
 type Kind = 'hold' | 'course' | 'gr' | 'round';
@@ -182,6 +183,8 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
     const mail = mailTo(b.golferEmail);
     ok('2. the golfer is told the $20 that was charged, not the $40 hold, and nothing else', mail.length === 1 && mail[0].text.includes('$20') && !mail[0].text.includes('$40'), mail.map(m => m.text.slice(0, 300)));
     ok('2. the course kept $40 = max(no-show fee, hold)', courseNet(b.id) === 4000 && (await ledgerNet(b.id)) === 4000, { s: courseNet(b.id), l: await ledgerNet(b.id) });
+    const rc = await receiptCharges(b.id);
+    ok('2. the receipt totals what the card was really charged ($40: the $20 hold charge and the $20 no-show fee)', chargedNowCents(rc) === courseNet(b.id) && courseNet(b.id) === 4000 && rc.some(c => /hold|Late-cancellation/.test(c.label) && c.amountCents === 2000), rc);
     ok('2. trimming again does nothing', (await trimHoldAfterNoShow(b.id)) === 'none' && !refunds.some(r => r.pi === hold.id));
     ok('2. the crons don\'t charge it again', (await chargeCutoffHold(b.id)) === 'changed' && holdsOfB(b.id).length === 1);
     const re = await undoAndRemark(b.id);
@@ -219,6 +222,8 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
       && after.paymentStatus === 'cancellation_fee_charged' && after.cancellationFeeChargeId === h.id && after.holdKeptCents === keep && after.cancellationFeeTotal === hold, { back, after });
     ok(`${tag}: the course kept max(no-show fee, hold), on Stripe and on the ledger`, courseNet(b.id) === Math.max(hold, noShow) && (await ledgerNet(b.id)) === Math.max(hold, noShow), { s: courseNet(b.id), l: await ledgerNet(b.id) });
     const ev = await prisma.paymentEvent.findMany({ where: { bookingId: b.id, kind: { in: ['hold_refunded', 'refund_failed'] } } });
+    const rc = await receiptCharges(b.id);
+    ok(`${tag}: the receipt totals ${usd(Math.max(hold, noShow))} (the hold charge, the no-show fee, the part refunded)`, chargedNowCents(rc) === Math.max(hold, noShow), rc);
     ok(`${tag}: one hold_refunded row, no refund_failed`, ev.length === 1 && ev[0].kind === 'hold_refunded' && ev[0].amountCents === hold - keep, ev);
     const mail = mailTo(b.golferEmail);
     ok(`${tag}: the hold email said ${usd(hold)} (sent before the trim) and one refund email says ${usd(hold - keep)} came back`,

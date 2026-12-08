@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       id: true, golferName: true, golferEmail: true, golferPhone: true, players: true,
       appliedRate: true, greenFeeTotal: true, cartFeeTotal: true, cartSelected: true,
       rangeBallsTotal: true, accessFeeTotal: true, totalAmount: true,
-      cancellationFeeTotal: true, cancellationFeeChargedAt: true, cancelledAt: true,
+      cancellationFeeTotal: true, holdKeptCents: true, cancellationFeeChargedAt: true, cancelledAt: true,
       checkedInAt: true, noShowAt: true, paymentStatus: true, status: true, createdAt: true,
       // Server-side only, for noFeeReason — stripped before the response.
       cancellationHoursAtBooking: true, source: true,

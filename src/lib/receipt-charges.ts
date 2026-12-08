@@ -16,7 +16,7 @@ export async function receiptCharges(bookingId: string): Promise<ReceiptCharge[]
     where: { id: bookingId },
     select: {
       totalAmount: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, roundChargedCents: true, paymentStatus: true, roundPaymentIntentId: true, paidOffline: true,
-      cancellationFeeTotal: true, cancellationFeeChargeId: true, lateFeeTimingAtBooking: true,
+      cancellationFeeTotal: true, cancellationFeeChargeId: true, holdKeptCents: true, lateFeeTimingAtBooking: true,
       status: true, noShowAt: true, accessFeeTotal: true, feePaidCents: true, feePaymentIntentId: true,
     },
   });
@@ -49,14 +49,24 @@ export async function receiptCharges(bookingId: string): Promise<ReceiptCharge[]
   }
 
   // The late-cancellation hold or fee.
+  // HOLD-AFTER-NOSHOW: a part of the hold given back because a no-show charge covered it (lib/hold-noshow).
+  const trimRefunds = await prisma.paymentEvent.findMany({ where: { bookingId, kind: 'hold_refunded', detail: { startsWith: 'Cutoff hold refunded in part' } }, select: { stripeId: true, amountCents: true } });
+  let holdRefunded = false;
   if (b.cancellationFeeChargeId && b.cancellationFeeTotal > 0) {
     // "Hold" only while it can still come back; once the booking is cancelled or
     // a no-show it is the fee kept.
     const hold = holdsAtCutoff(b) && b.status !== 'cancelled' && !b.noShowAt;
+    // HOLD-AFTER-NOSHOW: what the hold charge really took (its ledger row) — a hold charged as the difference after a
+    // no-show charge is less than the fee agreed. Without the row: what the booking keeps, else the fee agreed.
+    const row = await prisma.moneyMove.findUnique({ where: { stripeId: b.cancellationFeeChargeId }, select: { amountCents: true, direction: true, what: true } });
+    const charged = row && row.direction === 'in' && row.what === 'hold' ? row.amountCents : (b.holdKeptCents ?? b.cancellationFeeTotal);
+    holdRefunded = !!refundedFor(['hold_refunded_at_checkin', 'late_fee_waived']);
+    // A hold given back whole is shown at what came back (the charge less any part a no-show charge already returned).
+    const trimmed = trimRefunds.reduce((t, r) => t + r.amountCents, 0);
     out.push({
       label: hold ? 'Late-cancellation hold' : 'Late-cancellation fee',
-      amountCents: b.cancellationFeeTotal,
-      refunded: !!refundedFor(['hold_refunded_at_checkin', 'late_fee_waived']),
+      amountCents: holdRefunded ? Math.max(0, charged - trimmed) : charged,
+      refunded: holdRefunded,
     });
   }
 
@@ -91,6 +101,8 @@ export async function receiptCharges(bookingId: string): Promise<ReceiptCharge[]
   // waived fee, round refunded on cancel) — those are already shown as refunded
   // rows above, so a 'refund' / 'hold_refunded' with the same Stripe refund id is skipped.
   const shown = new Set(refundEvents.map(e => e.stripeId).filter(Boolean));
+  // A hold shown as given back already nets its trimmed part out (above).
+  if (holdRefunded) for (const r of trimRefunds) if (r.stripeId) shown.add(r.stripeId);
   const refunds = await prisma.paymentEvent.findMany({ where: { bookingId, kind: { in: ['refund', 'hold_refunded'] } }, select: { amountCents: true, stripeId: true } });
   const refundedCents = refunds.filter(r => !shown.has(r.stripeId)).reduce((t, r) => t + r.amountCents, 0);
   if (refundedCents > 0) out.push({ label: 'Refunded to your card', amountCents: -refundedCents, refunded: false });

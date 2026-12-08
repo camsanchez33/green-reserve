@@ -65,7 +65,7 @@ import { teeToUtcMs } from './tee-time-utils';
 import { PLACEHOLDER_EMAIL_DOMAIN } from './email';
 import { golferKey } from './golfer-key';
 import { golferSegments } from './golfer-segments';
-import { feeOnNoShow } from './cancel-policy';
+import { feeOnNoShow, keptHoldCents } from './cancel-policy';
 import { isNoShow } from './no-show-def';
 import { noShowPlan } from './no-show-plan';
 
@@ -300,7 +300,8 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   const onCard = upcomingB.filter(b => b.paymentStatus === 'card_on_file' || b.paymentStatus === 'no_payment_method');
   const awaiting = upcomingB.filter(b => !onCard.includes(b));
   const lateFeesKept = cancelled.filter(b => b.paymentStatus === 'cancellation_fee_charged').reduce((s, b) => s + b.cancellationFeeTotal, 0);
-  const holdsHeld = live.filter(b => b.paymentStatus === 'cancellation_fee_charged').reduce((s, b) => s + b.cancellationFeeTotal, 0);
+  // HOLD-AFTER-NOSHOW: what each hold keeps (keptHoldCents: holdKeptCents when less than the fee agreed).
+  const holdsHeld = live.reduce((s, b) => s + keptHoldCents(b), 0);
   const grFees = collectedB.filter(b => b.paymentStatus === 'paid').reduce((s, b) => s + b.accessFeeTotal, 0);
   const greenCollected = collectedB.reduce((s, b) => s + b.greenFeeTotal, 0);
   const cartCollected = collectedB.reduce((s, b) => s + b.cartFeeTotal, 0);
