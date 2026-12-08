@@ -1,0 +1,81 @@
+/* CADDIE button (Cam 2026-12-07): the corner button is the mascot himself. He bobs, hops on hover/focus, and the
+   chat grows out of him (origin: bottom right, where he stands) and shrinks back into him on close. */
+.mascot {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 8px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.5));
+  transition: transform 160ms ease-out;
+  transform-origin: 50% 100%;
+}
+.mascot:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.bob {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: caddieBob 2.6s ease-in-out infinite;
+}
+.mascot:hover,
+.mascot:focus-visible {
+  transform: translateY(-4px) scale(1.08);
+}
+.mascot:hover .bob,
+.mascot:focus-visible .bob {
+  animation-play-state: paused;
+}
+.mascot:active {
+  transform: scale(0.96);
+}
+
+/* While the chat is open (or opening) he is folded into its header: shrunk toward the corner and faded. */
+.wrap {
+  transform-origin: 100% 100%;
+  transition: transform 220ms ease-out, opacity 220ms ease-out, visibility 0s linear 0s;
+}
+.wrapAway {
+  transform: scale(0.4);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 220ms ease-out, opacity 220ms ease-out, visibility 0s linear 220ms;
+}
+
+.panel {
+  transform-origin: 100% 100%;
+  animation: caddieGrow 220ms ease-out both;
+}
+.panelLeaving {
+  animation: caddieShrink 220ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes caddieBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes caddieGrow {
+  from { opacity: 0; transform: scale(0.2); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes caddieShrink {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bob { animation: none; }
+  .mascot, .wrap, .wrapAway { transition: none; }
+  .mascot:hover, .mascot:focus-visible { transform: none; }
+  .panel, .panelLeaving { animation: none; }
+}

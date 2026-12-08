@@ -7,16 +7,21 @@
 //   - no MCP servers and no `mcp_toolset` (a connector would reach outside GreenReserve);
 //   - no `agent_toolset_20260401` at all, not even with every tool off (bash, files and the web have no job here);
 //   - no skills and no multiagent block (a roster agent, an advisor or a workflow brings its own tools);
-//   - custom tools named EXACTLY the seven below: none missing, none extra, no duplicates. Every custom tool runs on
-//     our server (lib/caddie-tools), for the signed-in login's own course only.
+//   - custom tools named EXACTLY the seven below, or the seven plus exactly `get_help` (the optional eighth: how-to
+//     answers from the dashboard guide, no course data; optional so the live agent keeps working before it is added
+//     in the Console): none of the seven missing, nothing else, no duplicates. Every custom tool runs on our server
+//     (lib/caddie-tools), for the signed-in login's own course only.
 // Adding a tool here widens what Caddie can do: Cam only.
 
 /** The seven custom tools, in the order the Console lists them. */
 export const CADDIE_TOOLS = [
   'get_tee_sheet', 'get_booking', 'get_revenue_summary', 'get_members', 'get_course_settings', 'get_weather', 'draft_change',
 ] as const;
-export type CaddieToolName = typeof CADDIE_TOOLS[number];
-export const isCaddieTool = (n: unknown): n is CaddieToolName => typeof n === 'string' && (CADDIE_TOOLS as readonly string[]).includes(n);
+/** Tools the agent MAY also have (CADDIE help answers, Cam 2026-12-07). Only these, and only once each. */
+export const CADDIE_OPTIONAL_TOOLS = ['get_help'] as const;
+export type CaddieToolName = typeof CADDIE_TOOLS[number] | typeof CADDIE_OPTIONAL_TOOLS[number];
+export const isCaddieTool = (n: unknown): n is CaddieToolName => typeof n === 'string'
+  && ((CADDIE_TOOLS as readonly string[]).includes(n) || (CADDIE_OPTIONAL_TOOLS as readonly string[]).includes(n));
 
 export type CaddieGuard = { ok: true } | { ok: false; problem: string };
 const fail = (problem: string): CaddieGuard => ({ ok: false, problem });
@@ -41,7 +46,7 @@ export function checkCaddieAgent(agent: CaddieAgentLike | null | undefined): Cad
     if (typeof t.type === 'string' && t.type.startsWith('agent_toolset')) return fail('The agent has the built-in toolset (bash, files, web). Remove it in the Console.');
     if (t.type !== 'custom') return fail(`Tool type “${typeof t.type === 'string' ? t.type.slice(0, 60) : 'unknown'}” isn’t allowed.`);
     const name = typeof t.name === 'string' ? t.name : '';
-    if (!isCaddieTool(name)) return fail(`Custom tool “${name.slice(0, 60) || 'unnamed'}” isn’t one of Caddie’s seven. Remove it in the Console.`);
+    if (!isCaddieTool(name)) return fail(`Custom tool “${name.slice(0, 60) || 'unnamed'}” isn’t one of Caddie’s tools. Remove it in the Console.`);
     if (seen.has(name)) return fail(`Custom tool “${name}” is listed twice.`);
     seen.add(name);
   }

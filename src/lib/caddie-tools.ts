@@ -1,5 +1,6 @@
-// CADDIE (Cam 2026-12-07): the seven custom tools of the Console agent "Caddie", run on OUR server when the agent asks
-// (an `agent.custom_tool_use` event; lib/caddie.ts answers with `user.custom_tool_result`). Server only.
+// CADDIE (Cam 2026-12-07): the seven custom tools (and the optional eighth, get_help: how-to text from the dashboard
+// guide, lib/caddie-help, no course data) of the Console agent "Caddie", run on OUR server when the agent asks (an
+// `agent.custom_tool_use` event; lib/caddie.ts answers with `user.custom_tool_result`). Server only.
 //
 // One rule per line, the same rules the dashboard assistant (lib/birdie) has always kept:
 //   - the course is ALWAYS the signed-in login's (`ctx.courseId`, from the session in the route). No tool takes a
@@ -30,6 +31,7 @@ import { todayIn, addDaysStr } from './course-time';
 import { isNoShow } from './no-show-def';
 import { isPlaceholderEmail } from './email';
 import { isCaddieTool, type CaddieToolName } from './caddie-guard';
+import { caddieHelp } from './caddie-help';
 import type { PermissionKey } from './staff-permissions';
 
 export type CaddieToolContext = ToolContext & {
@@ -89,6 +91,7 @@ export const CADDIE_TOOL_SPECS: Record<CaddieToolName, Spec> = {
   get_course_settings: { props: {}, required: [] },
   get_weather: { props: { date: { type: 'string', max: 10 } }, required: [] },
   draft_change: { props: { kind: { type: 'string', enum: DRAFT_KIND_LIST }, details: { type: 'object' } }, required: ['kind', 'details'] },
+  get_help: { props: { topic: { type: 'string', max: 200 } }, required: ['topic'] },
 };
 
 function checkField(key: string, f: Field, v: unknown): string | null {
@@ -117,7 +120,7 @@ function checkField(key: string, f: Field, v: unknown): string | null {
 export function checkInput(spec: Spec, input: unknown): { ok: true; args: Record<string, unknown> } | { ok: false; error: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'The input must be an object.' };
   const args = input as Record<string, unknown>;
-  const unknown = Object.keys(args).filter(k => !(k in spec.props));
+  const unknown = Object.keys(args).filter(k => !Object.prototype.hasOwnProperty.call(spec.props, k));
   if (unknown.length) return { ok: false, error: `Unknown field${unknown.length > 1 ? 's' : ''}: ${unknown.map(k => k.slice(0, 40)).join(', ')}.` };
   for (const k of spec.required) if (args[k] === undefined) return { ok: false, error: `${k} is required.` };
   for (const [k, f] of Object.entries(spec.props)) {
@@ -305,6 +308,14 @@ async function draftChange(args: Record<string, unknown>, ctx: CaddieToolContext
   return { content: out.content, isError: false, card: out.card };
 }
 
+/** How-to help from the dashboard guide (lib/caddie-help). Reads no course data, so it needs no permission beyond the
+ *  login that reached here; the text is the same for every course. */
+function getHelp(args: Record<string, unknown>): CaddieToolOutcome {
+  const topic = String(args.topic ?? '').trim();
+  if (!topic) return err('topic is required: say what the person wants to do, in a few words.');
+  return { content: caddieHelp(topic), isError: false };
+}
+
 /** Runs one tool call for the signed-in login. Unknown names and bad inputs come back as errors; never throws on model input. */
 export async function runCaddieTool(name: unknown, input: unknown, ctx: CaddieToolContext): Promise<CaddieToolOutcome> {
   if (!isCaddieTool(name)) return err(`There is no tool called ${typeof name === 'string' ? courseText(name, 60) : 'that'}.`);
@@ -320,6 +331,7 @@ export async function runCaddieTool(name: unknown, input: unknown, ctx: CaddieTo
     case 'get_course_settings': out = await getCourseSettings(ctx); break;
     case 'get_weather': out = await getWeather(a, ctx); break;
     case 'draft_change': out = await draftChange(a, ctx); break;
+    case 'get_help': out = getHelp(a); break;
   }
   return capResult(out);
 }

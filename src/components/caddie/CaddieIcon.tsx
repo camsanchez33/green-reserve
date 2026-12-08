@@ -1,23 +1,13 @@
-// CADDIE (Cam 2026-12-07: "a cute cartoon icon"; reverses the 2026-09-30 no-cartoon rule for Caddie only): the ONE
-// place Caddie's picture lives. This is a PLACEHOLDER (a round face under a golf cap) while the real icon is designed:
-// to swap it, replace the <svg> below and keep the props. It draws in currentColor, so the parent sets its colour.
-export default function CaddieIcon({ className = 'w-6 h-6', title }: { className?: string; title?: string }) {
+// CADDIE (Cam 2026-12-07: "a cute cartoon icon", then "literally use that guy that i sent"): the ONE place Caddie's
+// picture lives. It is Cam's own mascot image, a golf-ball character, used as-is with its transparent background.
+// Two files in public/brand: caddie-face.png (192px, the round ball face cut from the image) for the 24–28px sizes the
+// widget uses, where the arms and shoes turn to mush, and caddie-full.png (512px, the whole character) for 48px and up.
+// Full colour, so it reads the same on both looks.
+export default function CaddieIcon({ className = 'w-6 h-6', title, crop = 'face' }: { className?: string; title?: string; crop?: 'face' | 'full' }) {
+  const src = crop === 'full' ? '/brand/caddie-full.png' : '/brand/caddie-face.png';
   return (
-    <svg viewBox="0 0 32 32" className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"
-      role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-label={title}>
-      {title ? <title>{title}</title> : null}
-      {/* face */}
-      <circle cx="16" cy="18" r="9" />
-      {/* cap and brim */}
-      <path d="M7.5 15.5c.6-5 4.2-8 8.5-8s7.9 3 8.5 8" fill="currentColor" fillOpacity={0.18} />
-      <path d="M7 15.5h13.5c2.2 0 3.8.5 5 1.3" />
-      <circle cx="16" cy="7" r="1.1" fill="currentColor" stroke="none" />
-      {/* eyes, cheeks and smile */}
-      <circle cx="12.6" cy="19" r="1.05" fill="currentColor" stroke="none" />
-      <circle cx="19.4" cy="19" r="1.05" fill="currentColor" stroke="none" />
-      <circle cx="10.6" cy="22" r="1.2" fill="currentColor" fillOpacity={0.25} stroke="none" />
-      <circle cx="21.4" cy="22" r="1.2" fill="currentColor" fillOpacity={0.25} stroke="none" />
-      <path d="M13.6 22.6c1.3 1.2 3.5 1.2 4.8 0" />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element -- a tiny fixed asset; next/image adds nothing here
+    <img src={src} alt={title ?? ''} aria-hidden={title ? undefined : true} draggable={false}
+      className={className + ' object-contain select-none'} />
   );
 }

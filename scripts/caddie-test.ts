@@ -1,3 +1,4 @@
+import { existsSync } from 'fs';
 // CADDIE (Cam 2026-12-07): the course dashboard's Managed Agent, with a fake SDK (no network) and real tools on the
 // test database. Pins: the guard refuses any agent that isn't exactly the seven custom tools (an extra tool, MCP, a
 // toolset, a skill, multiagent); each session is pinned, vault-free, tagged with the course and the login, and every
@@ -9,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { prisma } from '../src/lib/prisma';
 import { checkCaddieAgent, checkCaddieSession, CADDIE_TOOLS, CADDIE_TAG, COURSE_KEY, ACTOR_KEY, VERSION_KEY } from '../src/lib/caddie-guard';
+import { caddieHelp, HELP_MAX_CHARS, helpSections } from '../src/lib/caddie-help';
 import { runCaddieTool, NO_ACCESS, MAX_RESULT_CHARS, DRAFT_KIND_LIST, capResult, type CaddieToolContext } from '../src/lib/caddie-tools';
 import { acceptCaddie, NOT_ACCEPTED_WORDS, CADDIE_NOTICE } from '../src/lib/caddie-accept';
 import { CADDIE_SESSION_BUDGET_CENTS, CADDIE_CONVERSATIONS_PER_DAY, CADDIE_CONVERSATIONS_PER_COURSE_PER_DAY } from '../src/lib/assistant/caps';
@@ -29,6 +31,32 @@ const custom = (name: string) => ({ type: 'custom', name, description: name, inp
 const GOOD = { id: 'agent_caddie1', version: 4, archived_at: null, multiagent: null, mcp_servers: [], skills: [], tools: CADDIE_TOOLS.map(custom) };
 const withTools = (tools: unknown[]) => ({ ...clone(GOOD), tools: [...clone(GOOD).tools, ...tools] });
 ok('guard: accepts exactly the seven custom tools', checkCaddieAgent(GOOD).ok, checkCaddieAgent(GOOD));
+// Help answers (Cam 2026-12-07): the seven, or the seven plus exactly get_help; any other eighth is refused.
+const WITH_HELP = { ...clone(GOOD), tools: [...clone(GOOD).tools, custom('get_help')] };
+ok('guard: accepts the seven plus get_help', checkCaddieAgent(WITH_HELP).ok, checkCaddieAgent(WITH_HELP));
+ok('guard: get_help in any position', checkCaddieAgent({ ...clone(GOOD), tools: [custom('get_help'), ...clone(GOOD).tools] }).ok);
+for (const [label, agent] of [
+  ['get_help listed twice', { ...clone(WITH_HELP), tools: [...clone(WITH_HELP).tools, custom('get_help')] }],
+  ['get_help in place of one of the seven', { ...clone(GOOD), tools: [...clone(GOOD).tools.slice(1), custom('get_help')] }],
+  ['another eighth tool (get_help_v2)', withTools([custom('get_help_v2')])],
+  ['another eighth tool (search_web)', withTools([custom('search_web')])],
+  ['get_help plus a ninth', { ...clone(WITH_HELP), tools: [...clone(WITH_HELP).tools, custom('send_email')] }],
+  ['get_help as a non-custom tool', withTools([{ type: 'agent_toolset_20260401', name: 'get_help' }])],
+] as const) ok(`guard: refuses ${label}`, !checkCaddieAgent(agent as never).ok, checkCaddieAgent(agent as never));
+ok('session check: a snapshot with get_help passes', checkCaddieSession({ agent: { ...clone(WITH_HELP) }, environment_id: 'env_caddie1', archived_at: null, resources: [], vault_ids: [], metadata: { [CADDIE_TAG.key]: CADDIE_TAG.value, [COURSE_KEY]: 'cA', [ACTOR_KEY]: 'o:owner-a', [VERSION_KEY]: '4' } } as never, { agentId: 'agent_caddie1', environmentId: 'env_caddie1' }, { courseId: 'cA', actor: 'o:owner-a' }).ok);
+
+// get_help: the dashboard guide, no course data, capped.
+{
+  const h = caddieHelp('how do I add a bunch of my pro shop items to the stock');
+  ok('help: pro shop stock steps for "add pro shop items to stock"', h.includes('Pro shop') && h.includes('Many at once') && h.includes('CSV') && h.includes('Add N items'), h.slice(0, 400));
+  const h2 = caddieHelp('add pro shop items to stock');
+  ok('help: …the short wording too, with the Pro shop section first', h2.includes('Many at once') && h2.indexOf('Pro shop (/dashboard/shop)') < 300, h2.slice(0, 300));
+  ok('help: weekend rates find Schedule', caddieHelp('change weekend green fee').includes('Green Fee — Weekend'));
+  ok('help: a topic the guide lacks says so', /nothing on that topic/.test(caddieHelp('zzqx flibber')));
+  const all = helpSections().map(x => x.title).join(' ');
+  const every = caddieHelp(all + ' ' + helpSections().map(x => x.body).join(' '));
+  ok('help: never longer than the cap', every.length <= HELP_MAX_CHARS && caddieHelp('a'.repeat(200)).length <= HELP_MAX_CHARS, every.length);
+}
 for (const [label, agent] of [
   ['an extra custom tool', withTools([custom('refund_booking')])],
   ['a duplicate tool', withTools([custom('get_members')])],
@@ -187,6 +215,19 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   const namedSheet = await runCaddieTool('get_tee_sheet', { date: day, course: 'Birch Hollow' }, owner);
   ok('…on every tool', namedSheet.isError && !namedSheet.content.includes('Bob'), namedSheet.content);
   ok('an unknown tool is an error', (await runCaddieTool('refund_booking', {}, owner)).isError);
+  {
+    const help = await runCaddieTool('get_help', { topic: 'add pro shop items to stock' }, frontDesk);
+    ok('get_help: runs for any login, pro shop steps, no course data', !help.isError && help.content.includes('Many at once') && !help.content.includes('Alder Creek') && !help.content.includes('Alice'), help.content.slice(0, 200));
+    const noPerm = await runCaddieTool('get_help', { topic: 'stock' }, ctx(A.id, []));
+    ok('get_help: needs no permission beyond the login', !noPerm.isError && noPerm.content.includes('Stock'));
+    ok('get_help: input checked strictly (topic required, text, short, no other keys)',
+      (await runCaddieTool('get_help', {}, owner)).isError && (await runCaddieTool('get_help', { topic: 5 }, owner)).isError
+      && (await runCaddieTool('get_help', { topic: '   ' }, owner)).isError && (await runCaddieTool('get_help', { topic: 'x'.repeat(201) }, owner)).isError
+      && /Unknown field/.test((await runCaddieTool('get_help', { topic: 'stock', courseId: B.id }, owner)).content)
+      && (await runCaddieTool('get_help', { topic: 'stock', constructor: 1 }, owner)).isError
+      && (await runCaddieTool('get_help', 'stock', owner)).isError);
+    ok('get_help: the result is capped', help.content.length <= HELP_MAX_CHARS);
+  }
   ok('a bad input is an error', (await runCaddieTool('get_tee_sheet', { date: 'tomorrow' }, owner)).isError && (await runCaddieTool('get_booking', {}, owner)).isError && (await runCaddieTool('get_members', 'Bob', owner)).isError);
   const settings = await runCaddieTool('get_course_settings', {}, owner);
   ok("course settings: this course's brief, not the other's", !settings.isError && settings.content.includes('Alder Creek') && !settings.content.includes('Birch Hollow'), settings.content.slice(0, 200));
@@ -465,8 +506,17 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   const m = caddieMeta(frontDesk.can, 'Alder Creek');
   ok('meta: the header follows access (no revenue question for a login without it)', !m.chips.some(c => /came in/.test(c)) && m.reads.find(r => r.key === 'revenue')?.on === false && m.reads.find(r => r.key === 'other')?.on === false);
   ok('the widget is called Caddie and uses CaddieIcon', widget.includes('aria-label="Ask Caddie"') && widget.includes('<CaddieIcon') && widget.includes('>Caddie</div>'));
+  ok('the button is the mascot himself: crop="full", no Ask label, real button, hit area and reduced-motion rule', widget.includes('<CaddieIcon crop="full"') && !widget.includes('>Ask</span>') && widget.includes('type="button" onClick={show} aria-label="Ask Caddie"') && /prefers-reduced-motion:\s*reduce/.test(src('src/components/caddie/CaddieWidget.module.css')) && /min-width:\s*44px/.test(src('src/components/caddie/CaddieWidget.module.css')) && widget.includes("prefers-reduced-motion: reduce"));
   ok('the widget: the owner sees the notice with Accept, staff the plain line, and no input before acceptance', widget.includes('{meta.owner && <button') && widget.includes("'/api/operator/caddie/accept'") && widget.includes('{meta.accepted && <form'));
+    { const { caddieHelp } = await import('../src/lib/caddie-help');
+    const h = caddieHelp('record a delivery of polos with sizes');
+    ok('get_help: a sized item\'s delivery steps are the real ones', h.includes('+ Log a delivery') && h.includes('Came in') && h.includes('Reorder at'));
+    ok('get_help: the upload check link uses its real label', caddieHelp('add many items at once').includes('to check') && !caddieHelp('add many items at once').includes('"Rows to check"')); }
   ok('CaddieIcon is the one swappable component', src('src/components/caddie/CaddieIcon.tsx').includes('export default function CaddieIcon'));
+  {
+    const icon = src('src/components/caddie/CaddieIcon.tsx');
+    ok('CaddieIcon: Cam\'s own image, a face crop for small sizes and the full character for large', icon.includes("/brand/caddie-face.png") && icon.includes("/brand/caddie-full.png") && icon.includes("crop = 'face'") && existsSync('public/brand/caddie-face.png') && existsSync('public/brand/caddie-full.png'));
+  }
 
   await cleanup(); await prisma.$disconnect();
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
