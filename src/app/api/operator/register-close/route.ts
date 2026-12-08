@@ -3,7 +3,7 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { daySummary, closeDay, recentCloses, drawerBase, blindSummary, sessionCloses } from '@/lib/register-close';
 import { registerOpenFor } from '@/lib/register-open';
 import { prisma } from '@/lib/prisma';
-import { registerAt } from '@/lib/register-drawer';
+import { registerFor, drawerChoice } from '@/lib/register-drawer';
 
 // POS-3 R4: the end-of-day close-out. Seeing the day's money and counting the
 // drawer is "Close out the register" (shop.close). The course is always the session's.
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   const g = await gate();
   if ('res' in g) return g.res;
   const day = new URL(req.url).searchParams.get('day') ?? undefined;
-  const at = registerAt(g.session);
+  const at = (await registerFor(g.session));
   const s = await daySummary(g.session.courseId, day || undefined, at.drawer);
   if (!s.ok) return NextResponse.json({ error: s.error }, { status: s.status });
   // POS-7: the day's locked starting cash, when the register was opened.
@@ -52,6 +52,8 @@ export async function GET(req: NextRequest) {
     // CASH-OFF-REGISTER (Cam 2026-12-07): with cash off there is no drawer to count, so the page says so instead.
     // Part 4b: a card-only counter has no drawer either; cashOff says which reason it is.
     takesCash: !!course?.takesCash && at.takesCash, cashOff: !course?.takesCash,
+    // Cam 2026-12-08 ("Pick a counter's drawer"): the counter an email login picked, or the list to pick from.
+    drawerPick: course?.takesCash ? await drawerChoice(g.session) : null,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
     g.session.courseId,
     { day: body.day, openingFloatCents: body.openingFloatCents, countedCashCents: body.countedCashCents, leaveInCents: body.leaveInCents, note: body.note, closes: body.closes, counts: body.counts },
     g.session.actorLabel,
-    { mayCloseUnopened: can(g.session, 'shop.open_fix'), drawer: registerAt(g.session).drawer },
+    { mayCloseUnopened: can(g.session, 'shop.open_fix'), drawer: (await registerFor(g.session)).drawer },
   );
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json({ close: r.value });

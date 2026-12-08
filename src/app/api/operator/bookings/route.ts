@@ -33,7 +33,7 @@ import { formatTeeTime } from '@/lib/format';
 import { createCounterBooking, settleAtCounter } from '@/lib/counter-pay';
 import { ringUpCash } from '@/lib/register';
 import { noFeeReason, type CancelRecord } from '@/lib/cancel-fee-reason';
-import { registerAt } from '@/lib/register-drawer';
+import { registerFor } from '@/lib/register-drawer';
 import { BOOKING_ROUTE_ACTION, needsBookingApproval, useBookingApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
 
 /** Why sendSms() would refuse this number (AUDIT-1: US and Canada only; never the 555-01xx sample block), or null. */
@@ -201,12 +201,12 @@ export async function PATCH(req: NextRequest) {
   if (action === 'split') {
     // DRAWER-1: split + cash needs the register open — refuse before splitting anything.
     // Takes cash off: refused before splitting — a split can refund a hold share by card, so it must not run for cash that will be refused.
-    if (thenCash === true) { const off = await cashRefused(session.courseId, registerAt(session).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
-    if (thenCash === true) { const closed = await requireRegisterOpen(session.courseId, 'payments', registerAt(session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    if (thenCash === true) { const off = await cashRefused(session.courseId, (await registerFor(session)).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
+    if (thenCash === true) { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     const r = await splitBooking(session.courseId, id, Number(splitPlayers), { name: typeof splitName === 'string' ? splitName : '', phone: typeof splitPhone === 'string' ? splitPhone : '', actor: staff });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (thenCash !== true) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, fee: r.note });
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: registerAt(session).drawer });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: (await registerFor(session)).drawer });
     // The split stands either way; a refused cash sale leaves the new group on the sheet, owing.
     if (!cash.ok) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.error, fee: r.note });
     if (cash.value.skipped.length) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.value.skipped.join(' '), fee: r.note });
@@ -464,13 +464,13 @@ export async function PATCH(req: NextRequest) {
   if (action === 'take_cash' || action === 'paid_offline') {
     // DRAWER-1 (Cam 2026-11-09): no cash goes in a drawer that isn't open.
     // Part 4b: the session's own register (a counter's drawer, or the course's).
-    { const closed = await requireRegisterOpen(session.courseId, 'payments', registerAt(session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     // CASH-1 (Cam 2026-10-25: "can't just be paid at counter — it's either paid online
     // or rung up in store"): cash for a group is a register cash sale of its round —
     // checked in, paid, one receipt, and the close-out counts it exactly.
     const r = await ringUpCash(session.courseId, {
       lines: [], bookingIds: [id], walkIns: [], headcounts: cip !== undefined ? { [id]: cip } : undefined,
-      cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: registerAt(session).drawer,
+      cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: (await registerFor(session)).drawer,
     });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.value.skipped.length) return NextResponse.json({ error: r.value.skipped.join(' ') }, { status: 409 });
@@ -506,8 +506,8 @@ export async function POST(req: NextRequest) {
   const players = Number(body.players);
   // DRAWER-1: "paying cash now" needs the register open — refuse before the booking is made.
   // Takes cash off: likewise refused before the booking is made.
-  if (checkInNow) { const off = await cashRefused(session.courseId, registerAt(session).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
-  if (checkInNow) { const closed = await requireRegisterOpen(session.courseId, 'payments', registerAt(session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+  if (checkInNow) { const off = await cashRefused(session.courseId, (await registerFor(session)).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
+  if (checkInNow) { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
   // One place for a counter booking (lib/counter-pay) — the register calls it too.
   const made = await createCounterBooking(session.courseId, {
     teeTimeId: String(body.teeTimeId ?? ''), golferName, golferEmail, golferPhone: String(body.golferPhone ?? ''),
@@ -524,7 +524,7 @@ export async function POST(req: NextRequest) {
   if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: recorderOf(session) });
   // CASH-1: "paying cash now" — the booking is made, then its round is rung up in cash.
   if (checkInNow) {
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session), drawer: registerAt(session).drawer });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session), drawer: (await registerFor(session)).drawer });
     if (!cash.ok || cash.value.skipped.length) {
       const failed = !cash.ok ? cash.error : cash.value.skipped.join(' ');
       return NextResponse.json({ success: true, bookingId: made.id, emailSent: null, cashError: `The group is booked, but the cash wasn’t recorded: ${failed} Take cash from their card on the tee sheet.` }, { status: 207 });

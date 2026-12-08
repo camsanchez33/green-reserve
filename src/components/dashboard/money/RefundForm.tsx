@@ -47,7 +47,7 @@ export function RefundForm({ bookingId, kind, onDone, askPin }: {
   }
   return (
     <div className="flex flex-wrap items-center gap-2 mt-1.5">
-      {kind === 'round' && <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder={askPin ? '0.00' : 'All'} aria-label="Amount to refund (blank for all)" className={INPUT + ' w-24'} />}
+      {kind === 'round' && <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder={askPin ? undefined : 'All'} aria-label="Amount to refund (blank for all)" className={INPUT + ' w-24'} />}
       <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder="Reason (the golfer sees it)" aria-label="Reason" className={INPUT + ' flex-1 min-w-[10rem]'} />
       <button type="button" onClick={() => submit()} disabled={busy || !reason.trim()} className="px-3 py-1.5 rounded-md bg-pine hover:bg-pine-hover text-white text-[12.5px] font-medium disabled:opacity-50">{busy ? 'Refunding…' : 'Refund'}</button>
       <button type="button" onClick={() => { setOpen(false); setError(''); }} className="text-[12.5px] text-ink-soft hover:text-ink">Cancel</button>

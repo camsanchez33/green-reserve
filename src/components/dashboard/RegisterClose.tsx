@@ -29,6 +29,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { addDaysStr } from '@/lib/course-time';
 import { countTotalCents, type CashCounts } from '@/lib/cash-count';
 import { CashCount } from '@/components/dashboard/register/CashCount';
+import { DrawerPick, type DrawerPickData } from '@/components/dashboard/register/DrawerPick';
 
 // The cash figures are sent only once this session has a count (blind until then).
 type Summary = {
@@ -93,12 +94,14 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const [takesCash, setTakesCash] = useState(true);
   // Part 4b: why there is no drawer — the course's cash is off, or this counter takes card only.
   const [cashOff, setCashOff] = useState(false);
+  // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): an email login at a course with counters counts the register it picked.
+  const [drawerPick, setDrawerPick] = useState<DrawerPickData | null>(null);
 
   const load = useCallback(async (d?: string) => {
     setLoadError('');
-    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean; takesCash?: boolean; cashOff?: boolean }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
+    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean; takesCash?: boolean; cashOff?: boolean; drawerPick?: DrawerPickData | null }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
     if (!r.ok) { setLoadError(r.error); return; }
-    setTakesCash(r.data.takesCash !== false); setCashOff(r.data.cashOff !== false);
+    setTakesCash(r.data.takesCash !== false); setCashOff(r.data.cashOff !== false); setDrawerPick(r.data.drawerPick ?? null);
     setSummary(r.data.summary); setRecent(r.data.recent); setDay(r.data.summary.day);
     setOpened(r.data.opened ? r.data.opened.startingCashCents : null);
     setStatus(r.data.status ?? null); setTakenBase(r.data.base?.takenBaseCents ?? 0);
@@ -171,7 +174,8 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     <div className="mt-5">
       {loadError && <p className="mb-3 text-sm text-bad" role="alert">{loadError} <button type="button" onClick={() => load(day)} className="underline font-medium">Try again</button></p>}
       {!summary && !loadError && <Card className="p-5"><p className="text-sm text-ink-muted">Adding up the day…</p></Card>}
-      {summary && !takesCash && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
+      {summary && drawerPick && !drawerPick.current && <Card className="p-5"><DrawerPick data={drawerPick} onPicked={() => load()} /></Card>}
+      {summary && !takesCash && !(drawerPick && !drawerPick.current) && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
       {summary && takesCash && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">
@@ -180,9 +184,10 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
               <input type="date" aria-label="Day" value={day ?? summary.day} min={addDaysStr(summary.today, -13)} max={summary.today}
                 onChange={e => { if (e.target.value) { setSaved(null); setNotes({}); setTouched(false); load(e.target.value); } }} className={INPUT} />
             </div>
+            {drawerPick?.current && <div className="mb-3"><DrawerPick data={drawerPick} onPicked={() => { setNotes({}); setTouched(false); load(); }} /></div>}
             {/* POS-7: opened today → the locked amount (Change for shop.open_fix); a past day opened → its amount; else type it. */}
             {summary.day === summary.today && (opened !== null || access.can('shop.open'))
-              ? <div className="mb-3"><OpenRegister key={saved?.id ?? 'open'} where="close" onOpened={c => setOpened(c)} /></div>
+              ? <div className="mb-3"><OpenRegister key={(saved?.id ?? 'open') + (drawerPick?.current?.id ?? '')} where="close" onOpened={c => setOpened(c)} /></div>
               : opened === null && canCloseUnopened && (
                 <label className="mb-3 flex items-center justify-between gap-3 text-[13.5px] text-ink">Starting cash
                   <span className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>

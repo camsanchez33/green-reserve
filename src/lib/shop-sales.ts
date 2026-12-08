@@ -846,7 +846,8 @@ export async function voidCashSale(courseId: string, saleId: string, who: { by?:
   const account = s.status === 'paid_account';
   if ((s.status !== 'paid_cash' && !account) || !s.paidAt) return fail(409, s.status === 'paid_card' ? 'A card sale is refunded, not voided.' : 'Only a paid cash sale can be voided.');
   // Takes cash off: voiding a cash sale hands cash back from the drawer (on account moves no money).
-  if (!account) { const off = await cashRefused(courseId); if (off) return fail(409, off); }
+  // Part 4b: the drawer the cash goes back out of must still take cash (its counter on and taking cash).
+  if (!account) { const off = await cashRefused(courseId, s.drawer); if (off) return fail(409, off); }
   if (s.roundsCents > 0) return fail(409, 'This sale paid green fees — undo those on the tee sheet, and refund the items.');
   if (s.refundedCents > 0) return fail(409, 'Part of this sale was refunded — refund the rest instead.');
   if (await prisma.shopSaleLine.findFirst({ where: { saleId, packRoundsUsed: { gt: 0 } }, select: { id: true } })) return fail(409, 'Rounds from the round pack on this sale have been used — it can’t be voided.');

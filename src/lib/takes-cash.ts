@@ -16,6 +16,10 @@ export const CASH_OFF = 'This course doesn’t take cash — take a card or send
 
 // COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): cash taken at a counter goes in that counter's
 // drawer, so a counter that takes card only (Counter.takesCash off) has no drawer and refuses cash the same way.
+// Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): at a course with counters an email login has no drawer until it
+// picks the counter it is at (lib/register-drawer registerFor); until then its drawer is this marker, and cash refuses.
+export const PICK_DRAWER = '?pick';
+export const DRAWER_NOT_PICKED = 'Pick the counter whose register you’re at before taking cash.';
 export const COUNTER_CARD_ONLY = 'This counter takes card only — take a card or send a pay link, or take the cash at a counter that takes cash.';
 
 /**
@@ -27,6 +31,7 @@ export async function cashRefused(courseId: string, drawer = ''): Promise<string
   if (!c) return 'Course not found.';
   if (!c.takesCash) return CASH_OFF;
   if (!drawer) return null;
+  if (drawer === PICK_DRAWER) return DRAWER_NOT_PICKED;
   const counter = await prisma.counter.findFirst({ where: { id: drawer, courseId, archivedAt: null }, select: { takesCash: true } });
   if (!counter) return 'This counter isn’t set up any more — ask the owner.';
   return counter.takesCash ? null : COUNTER_CARD_ONLY;

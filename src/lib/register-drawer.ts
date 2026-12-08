@@ -9,9 +9,22 @@
 // from a request. A card-only counter (Counter.takesCash off) has no drawer: it never needs one open to take a card on
 // the reader or a pay link, and every cash path refuses at it (lib/takes-cash cashRefused with its drawer).
 // Course reports (Revenue, the ledger, statements, payouts) never filter by drawer: they sum every drawer.
-// Build's choice, not yet seen by Cam: an email login at a course with counters keeps using the course's own register
-// (it opens, sells into and closes out '' as before), so nothing changes for a login on a laptop or phone.
-import type { ResolvedSession } from './session';
+// Cam 2026-12-08 ("Pick a counter's drawer"): at a course with counters there is no separate course register for an
+// email login (owner, manager, staff): to take cash it picks which counter's drawer it is at. The pick is remembered in
+// this browser for the course's day (the httpOnly cookie DRAWER_COOKIE: "<day>.<counterId>", set only by
+// POST /api/operator/register-drawer) and checked on every request (registerFor): a live counter of THIS course that
+// takes cash, picked today; anything else is no pick. Without a pick the drawer is PICK_DRAWER: cash, opening and
+// closing out refuse ("Pick the counter…"); a card on the reader or a pay link needs no drawer. A course without counters
+// keeps the course register ('') exactly as before; '' rows from before stay in every course figure.
+import { cookies } from 'next/headers';
+import { prisma } from './prisma';
+import { todayIn } from './course-time';
+import { PICK_DRAWER } from './takes-cash';
+import { requireRegisterOpen } from './register-open';
+import { can, requirePermission, type ResolvedSession } from './session';
+
+export { PICK_DRAWER };
+export const DRAWER_COOKIE = 'gr_drawer';
 
 export type RegisterAt = {
   /** '' = the course's own register; else the Counter id. */
@@ -22,8 +35,66 @@ export type RegisterAt = {
 
 export const COURSE_REGISTER: RegisterAt = { drawer: '', takesCash: true };
 
-/** The register a session works at: its counter's at a counter tablet, else the course's own. */
+/** The register a COUNTER session works at (its counter's); for an email login use registerFor. */
 export function registerAt(session: Pick<ResolvedSession, 'counter'>): RegisterAt {
   const c = session.counter;
   return c ? { drawer: c.counterId, takesCash: c.takesCash } : COURSE_REGISTER;
+}
+
+/**
+ * COUNTER-MODE part 4b (Cam 2026-12-08, "Yes, cash for its own sales"): may this session take cash for a shop sale
+ * (items only, never a round)? The counter-payment power (Mark paid at the counter) as before, or a staff PIN at a
+ * counter that takes cash and shows the Register (shop) with Sell: its own shop or snack sales into its own drawer.
+ * Payment for rounds stays sheet.counter_payment, which a counter-staff PIN has only where the counter shows the tee sheet.
+ */
+export function mayTakeShopCash(session: Pick<ResolvedSession, 'isStaff' | 'permissions' | 'counter'>): boolean {
+  if (can(session, 'sheet.counter_payment')) return true;
+  const c = session.counter;
+  return !!c && c.takesCash && c.tabs.includes('shop') && can(session, 'shop.sell');
+}
+
+/** The route's refusal when it may not (the counter-payment power's own 403), else null. */
+export function requireShopCash(session: ResolvedSession) {
+  return mayTakeShopCash(session) ? null : requirePermission(session, 'sheet.counter_payment');
+}
+
+export type DrawerChoice = { counters: { id: string; name: string }[]; current: { id: string; name: string } | null };
+
+/** Part 4b: an email login's drawer choice at a course with counters (null = a counter session, or no counters: no choice). */
+export async function drawerChoice(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<DrawerChoice | null> {
+  if (session.counter) return null;
+  const [course, counters] = await Promise.all([
+    prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } }),
+    prisma.counter.findMany({ where: { courseId: session.courseId, archivedAt: null }, select: { id: true, name: true, takesCash: true }, orderBy: { createdAt: 'asc' } }),
+  ]);
+  if (!course || !counters.length) return null;
+  let raw = '';
+  try { raw = (await cookies()).get(DRAWER_COOKIE)?.value ?? ''; } catch { raw = ''; }
+  const dot = raw.indexOf('.');
+  const day = dot > 0 ? raw.slice(0, dot) : '', id = dot > 0 ? raw.slice(dot + 1) : '';
+  const cash = counters.filter(c => c.takesCash).map(c => ({ id: c.id, name: c.name }));
+  const current = day === todayIn(course.timezone) ? cash.find(c => c.id === id) ?? null : null;
+  return { counters: cash, current };
+}
+
+/**
+ * The register this session works at, checked now: a counter session's own counter; an email login at a course with
+ * counters, the counter it picked today (else PICK_DRAWER: no cash until it picks); else the course's own ('').
+ */
+export async function registerFor(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<RegisterAt> {
+  if (session.counter) return registerAt(session);
+  const choice = await drawerChoice(session);
+  if (!choice) return COURSE_REGISTER;
+  return choice.current ? { drawer: choice.current.id, takesCash: true } : { drawer: PICK_DRAWER, takesCash: false };
+}
+
+/**
+ * Part 4b (final review 2026-12-08): event and statement cash taken at a counter's drawer needs that drawer open, as
+ * every other cash path does. The course's own register ('') keeps DRAWER-1's "event cash is not gated yet (Cam to
+ * decide)"; no pick is refused by the lib that records the cash. Null = go ahead, else why not.
+ */
+export async function counterDrawerClosed(session: Pick<ResolvedSession, 'courseId' | 'counter'>, what: 'payments' | 'refunds' = 'payments'): Promise<string | null> {
+  const at = await registerFor(session);
+  if (!at.drawer || at.drawer === PICK_DRAWER) return null;
+  return requireRegisterOpen(session.courseId, what, at);
 }

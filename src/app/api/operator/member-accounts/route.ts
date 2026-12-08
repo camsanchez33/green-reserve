@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { accountMembers, accountView, creditAccount, moveCharge } from '@/lib/member-account';
 import { markStatementPaidOffline, emailStatement } from '@/lib/member-statements';
-import { registerAt } from '@/lib/register-drawer';
+import { registerFor, counterDrawerClosed } from '@/lib/register-drawer';
 
 // MEM-ACCT (Cam 2026-10-30): member accounts. GET ?q= is the counter's picker (who can charge to an
 // account, with balance and limit) — for anyone who takes counter payments or sees members.
@@ -52,7 +52,9 @@ export async function POST(req: NextRequest) {
     const own = await prisma.memberStatement.findFirst({ where: { id: b.statementId, courseId: session.courseId }, select: { id: true } });
     if (!own) return NextResponse.json({ error: 'That statement isn’t on this course.' }, { status: 404 });
     if (b.action === 'mark_paid') {
-      const r = await markStatementPaidOffline(session.courseId, own.id, b.method, undefined, registerAt(session).drawer);
+      // Part 4b: cash into a counter's drawer only while that drawer is open.
+      if (b.method === 'cash') { const closed = await counterDrawerClosed(session); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+      const r = await markStatementPaidOffline(session.courseId, own.id, b.method, undefined, (await registerFor(session)).drawer);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
       return NextResponse.json({ ok: true });
     }
