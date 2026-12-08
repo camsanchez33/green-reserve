@@ -153,10 +153,12 @@ export function isBudgetRefusal(err: unknown): boolean {
   return e?.status === 400 && typeof e.message === 'string' && /budget/i.test(e.message);
 }
 
-/** Plain words for a session.error. Never the error's own message (it can carry anything). */
-function errorWords(error: unknown): string {
-  const t = (error && typeof error === 'object' ? (error as { type?: unknown }).type : null);
-  return t === 'model_overloaded_error' || t === 'model_rate_limited_error' ? 'Caddie is busy. It will retry.' : WENT_WRONG;
+/** A session.error the platform is retrying by itself (retry_status "retrying"): the person sees nothing, the turn
+ *  carries on. Only an exhausted or terminal error (or one without a retry status) reads as WENT_WRONG; never the
+ *  error's own message (it can carry anything). */
+function isRetrying(error: unknown): boolean {
+  const r = error && typeof error === 'object' ? (error as { retry_status?: unknown }).retry_status : null;
+  return !!r && typeof r === 'object' && (r as { type?: unknown }).type === 'retrying';
 }
 
 /** One stored or streamed event as the widget sees it, or null. */
@@ -175,7 +177,7 @@ export function toCaddieEvent(e: Ev): CaddieEvent | null {
       return text ? { t: 'text', id, text } : null;
     }
     case 'agent.custom_tool_use': return { t: 'status', id, text: 'Looking that up…' };
-    case 'session.error': return { t: 'error', id, text: errorWords(e.error) };
+    case 'session.error': return isRetrying(e.error) ? null : { t: 'error', id, text: WENT_WRONG };
     default: return null;
   }
 }

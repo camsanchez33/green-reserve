@@ -504,7 +504,30 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     h3.sessions['sesn_a1'] = sess(A.id);
     const l3 = await drain(await send(h3.deps, loginA, { sessionId: 'sesn_a1', text: 'hi' }));
     ok('clean (stream): a turn cut short (timeout) sends no text before it ends', !l3.some(l => l.t === 'text') && l3[l3.length - 1].state === 'working', l3);
-    ok('clean: a session error reads as the one short line', toCaddieEvent({ type: 'session.error', id: 'e', error: { type: 'unknown_error' } })?.t === 'error' && (toCaddieEvent({ type: 'session.error', id: 'e', error: {} }) as { text: string }).text === WENT_WRONG);
+    ok('clean: an exhausted or terminal session error reads as the one short line; one being retried shows nothing',
+      (toCaddieEvent({ type: 'session.error', id: 'e', error: { type: 'model_request_failed_error', retry_status: { type: 'exhausted' } } }) as { text: string }).text === WENT_WRONG
+      && (toCaddieEvent({ type: 'session.error', id: 'e', error: { type: 'unknown_error', retry_status: { type: 'terminal' } } }) as { text: string }).text === WENT_WRONG
+      && toCaddieEvent({ type: 'session.error', id: 'e', error: { type: 'model_request_failed_error', retry_status: { type: 'retrying' } } }) === null);
+    const retrying = [
+      { type: 'user.message', id: 'sevt_sent', processed_at: 'now' },
+      { type: 'session.error', id: 'sevt_e1', error: { type: 'model_request_failed_error', retry_status: { type: 'retrying' } } },
+      { type: 'agent.custom_tool_use', id: 'sevt_c1', name: 'get_tee_sheet', input: {} },
+      { type: 'user.custom_tool_result', id: 'sevt_r1', custom_tool_use_id: 'sevt_c1', is_error: false, processed_at: 'now', content: [{ type: 'text', text: '{}' }] },
+      { type: 'agent.message', id: 'sevt_f1', content: [{ type: 'text', text: 'Final answer' }] },
+      { type: 'session.status_idle', id: 'sevt_i', stop_reason: { type: 'end_turn' } },
+    ];
+    const h4 = harness({ runTool: async () => ({ content: '{}', isError: false }), stream: retrying.filter(e => e.type !== 'user.custom_tool_result') });
+    h4.sessions['sesn_a1'] = sess(A.id);
+    const l4 = await drain(await send(h4.deps, loginA, { sessionId: 'sesn_a1', text: 'hi' }));
+    ok('clean (stream): an error the platform retried, then the final answer: the answer shows, no error line', l4.some(l => l.t === 'text' && l.text === 'Final answer') && !l4.some(l => l.t === 'error'), l4);
+    const h5 = harness({ historyEvents: retrying });
+    h5.sessions['sesn_a1'] = sess(A.id);
+    const d5 = await (await poll(h5.deps, loginA, 'sesn_a1')).json() as { events: { t: string; text?: string }[] };
+    ok('clean (poll): an error the platform retried, then the final answer: the answer shows, no error line', d5.events.length === 1 && d5.events[0].text === 'Final answer', d5);
+    const h6 = harness({ stream: [{ type: 'user.message', id: 'sevt_sent', processed_at: 'now' }, { type: 'session.error', id: 'sevt_e2', error: { type: 'model_request_failed_error', retry_status: { type: 'exhausted' } } }, { type: 'session.status_idle', id: 'sevt_i', stop_reason: { type: 'retries_exhausted' } }] });
+    h6.sessions['sesn_a1'] = sess(A.id);
+    const l6 = await drain(await send(h6.deps, loginA, { sessionId: 'sesn_a1', text: 'hi' }));
+    ok('clean (stream): an exhausted error with no text ends in the one short line', !l6.some(l => l.t === 'text') && l6.some(l => l.t === 'error' && l.text === WENT_WRONG) && l6[l6.length - 1].state === 'failed', l6);
   }
   {
     const hist = [
@@ -531,7 +554,7 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
   {
     const w = src('src/components/caddie/CaddieWidget.tsx');
     ok('clean (widget): no live preview; a lookup starting drops any text shown so far', !/e\.t === 'delta'/.test(w) && /e\.t === 'status'[^\n]*answer\.order = \[\]; answer\.texts = \{\}/.test(w));
-    ok('clean (widget): a failed, timed-out or empty turn shows the one short line and drops the model\'s text', w.includes('failed: WENT_WRONG') && w.includes('if (!finished) note = WENT_WRONG;') && /note === WENT_WRONG \|\| answer\.errors\.some\(x => x\.text === WENT_WRONG\)\) \{ answer\.order = \[\]; answer\.texts = \{\}; \}/.test(w) && w.includes('!answer.errors.length) note = WENT_WRONG;') && !w.includes('No answer came back') && !w.includes('Still working after'));
+    ok('clean (widget): a failed, timed-out or empty turn shows the one short line and drops the model\'s text', w.includes('failed: WENT_WRONG') && w.includes('if (!finished) note = WENT_WRONG;') && w.includes("if (answer.order.length) { answer.errors = answer.errors.filter(x => x.text !== WENT_WRONG); if (note === WENT_WRONG) note = undefined; }") && !/answer\.order = \[\]; answer\.texts = \{\}; \}/.test(w.slice(w.indexOf('} finally {'))) && w.includes('!answer.errors.length) note = WENT_WRONG;') && !w.includes('No answer came back') && !w.includes('Still working after'));
   }
 
   // ── The hourly cleanup: every course, ours only, paging, a time budget ──
@@ -620,9 +643,9 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     ok('reactions: transform-only keyframes', ['caddieHello', 'caddieThink', 'caddieBounce', 'caddieJump', 'caddieHop', 'caddiePeek'].every(k => { const m = new RegExp('@keyframes ' + k + ' \\{([\\s\\S]*?)\\n\\}').exec(c); return !!m && !/\b(top|left|width|height|margin|padding)\s*:/.test(m[1]); }));
     ok('reactions: each runs once or while busy, and all are off under reduced motion', /\.helloOn,\s*\.think,\s*\.bounce,\s*\.jump,\s*\.hop\s*\{\s*animation:\s*none/.test(c.slice(c.indexOf('prefers-reduced-motion'))) && c.includes('.bounce { animation: caddieBounce 520ms ease-out 1 both; }'));
     // Look (Cam 2026-12-08: white text box, a hop on opening, and the tucked tab is him peeking around the corner).
-    ok('look: the composer is white with dark text and caret and his glow as the focus ring (not green)', /\.composer \{[^}]*background: #ffffff;/.test(c) && c.includes('.composer input { color: #1c2421; caret-color: #1c2421; }') && /\.composer:focus-within \{[^}]*rgb\(144 208 240/.test(c) && !/\.composer:focus-within[^}]*--color-ok/.test(c) && w.includes('${css.send} h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50') && c.includes('.composer .send { background-color: #173B2A; color: #ffffff; }'));
+    ok('look: the composer is white with dark text and caret and his glow as the focus ring (not green)', /\.composer \{[^}]*background: #ffffff;/.test(c) && c.includes('.composer input { color: #1c2421; caret-color: #1c2421; }') && /\.composer:focus-within \{[^}]*border-color: #2B7FAE;[^}]*0 0 0 1px #2B7FAE/.test(c) && !/\.composer:focus-within[^}]*--color-ok/.test(c) && w.includes('${css.send} h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50') && c.includes('.composer .send { background-color: #173B2A; color: #ffffff; }'));
     ok('look: the header face hops once per open (show and "Ask the assistant"), off under reduced motion', (w.match(/setTucked\(false\); fire\('hop'\);/g) ?? []).length === 2 && w.includes("react.kind === 'hop' ? css.hop") && c.includes('.hop { animation: caddieHop'));
-    ok('look: tucked, he peeks from the right edge: a real "Open Caddie" button calling show(), 44px wide, focus ring, no vertical text tab', w.includes('<button type="button" onClick={show} aria-label="Open Caddie" title="Open Caddie" className={css.peek}>') && w.includes('<span className={css.peekIn}><CaddieIcon crop="full"') && !w.includes('writing-mode') && /\.peek \{[^}]*width: 44px;[^}]*height: 64px;/.test(c) && c.includes('.peek:focus-visible { outline: 2px solid') && /\.peekIn \{ animation: none/.test(c.slice(c.indexOf('prefers-reduced-motion'))) && w.includes("localStorage.setItem(TUCK_KEY, '1')"));
+    ok('look: tucked, he peeks from the right edge: a real "Open Caddie" button calling show(), 56px by 64px (about 44px of him showing), focus ring, no vertical text tab', w.includes('<button type="button" onClick={show} aria-label="Open Caddie" title="Open Caddie" className={css.peek}>') && w.includes('<span className={css.peekIn}><CaddieIcon crop="full"') && !w.includes('writing-mode') && /\.peek \{[^}]*width: 56px;[^}]*height: 64px;/.test(c) && c.includes('.peek:focus-visible { outline: 2px solid #2B7FAE;') && /\.peekIn \{ animation: none/.test(c.slice(c.indexOf('prefers-reduced-motion'))) && w.includes("localStorage.setItem(TUCK_KEY, '1')"));
     ok('reactions: idle bob unchanged', c.includes('animation: caddieBob 2.6s ease-in-out infinite;'));
   }
 
@@ -714,6 +737,11 @@ async function drain(r: Response) { return (await r.text()).split('\n').filter(B
     ok('format: our own https://greenreserve.app/dashboard… address becomes a page link', same.some(r => r.text === 'Tee Sheet' && r.href === '/dashboard') && same.some(r => r.text === 'Schedule' && r.href === '/dashboard/schedules') && !flat(same).includes('greenreserve.app') && flat(same).endsWith('.'), same);
     for (const bad of ['[Tee Sheet](https://evil.com/dashboard)', 'https://evil.com/dashboard', 'http://greenreserve.app/dashboard', '[x](http://greenreserve.app/dashboard)', 'https://greenreserve.app.evil.com/dashboard', 'https://evilgreenreserve.app/dashboard', 'https://user@greenreserve.app/dashboard', 'https://greenreserve.app/admin', 'https://greenreserve.app/dashboardx'])
       ok(`format: "${bad}" stays plain text`, parseInline(bad).every(r => !r.href) && flat(parseInline(bad)).includes(bad.includes('](') ? bad.slice(bad.indexOf('(') + 1, -1) : bad), parseInline(bad));
+    for (const bad of ['/dashboard/../admin', '/dashboard/./x', '/dashboard/%2e%2e/admin', '/dashboard/%2E./admin', '/dashboard/.%2e/admin', '/dashboard/x/..', '/dashboard//evil.com', '/dashboard/a//b', '/dashboard\\..\\admin', '/dashboard/%2fadmin', '/dashboard/%5cadmin', '/dashboard?x=/../admin'])
+      ok(`links: "${bad}" is not a dashboard path`, !isDashboardPath(bad));
+    ok('links: ordinary dashboard paths still pass', ['/dashboard', '/dashboard/schedules', '/dashboard/members?tab=tiers', '/dashboard/money#owed', '/dashboard/x.y'].every(isDashboardPath));
+    for (const bad of ['[Admin](/dashboard/../admin)', '/dashboard/../admin', 'https://greenreserve.app/dashboard/../admin', '[a](https://greenreserve.app/dashboard/%2e%2e/admin)'])
+      ok(`format: "${bad}" never becomes a link`, parseInline(bad).every(r => !r.href) && caddieLinkParts(bad).every(p => p.kind === 'text'), parseInline(bad));
     const srcB = parseReply('Collected $40.\nFrom [Revenue](/dashboard/money)');
     ok('format: "From [Revenue]" source line kept as its own block', srcB[srcB.length - 1].kind === 'src');
     const w = src('src/components/caddie/CaddieWidget.tsx');

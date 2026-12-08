@@ -289,8 +289,9 @@ export default function CaddieWidget() {
       note = 'Network error. Check your connection and try again.';
     } finally {
       for (const x of ids) shown.current.add(x);
-      // A turn that failed or timed out shows WENT_WRONG, never words the model wrote on the way.
-      if (note === WENT_WRONG || answer.errors.some(x => x.text === WENT_WRONG)) { answer.order = []; answer.texts = {}; }
+      // The server sends only a turn's final text, so text here is the answer: it stands, and WENT_WRONG is shown only
+      // when there is none (a failed or timed-out turn, or one that brought nothing back).
+      if (answer.order.length) { answer.errors = answer.errors.filter(x => x.text !== WENT_WRONG); if (note === WENT_WRONG) note = undefined; }
       if (!note && !answer.order.length && !answer.cards.length && !answer.errors.length) note = WENT_WRONG;
       if (note === WENT_WRONG && answer.errors.some(x => x.text === WENT_WRONG)) note = undefined; // said once
       answer.status = '';

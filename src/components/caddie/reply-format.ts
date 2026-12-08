@@ -66,8 +66,11 @@ function emphasis(text: string, href?: string): Run[] {
 // https address of a dashboard page (exactly greenreserve.app or www.greenreserve.app, https only, nothing between the
 // host and /dashboard) becomes the relative path first, so caddieLinkParts makes it a page link. Every other address
 // (another host, http, a look-alike host) is left exactly as written and stays plain text.
-const SAME_SITE_RE = /(?<![\w.+\-/:@])https:\/\/(?:www\.)?greenreserve\.app(?=\/dashboard(?:[/?#\s)\]]|[.,;:!?]*(?:\s|$)))/gi;
-export const sameSitePaths = (s: string) => s.replace(SAME_SITE_RE, '');
+const SAME_SITE_RE = /(?<![\w.+\-/:@])https:\/\/(?:www\.)?greenreserve\.app(\/dashboard[^\s)\]]*)/gi;
+export const sameSitePaths = (s: string) => s.replace(SAME_SITE_RE, (all, raw: string) => {
+  const [path, tail] = trimPath(raw);
+  return isDashboardPath(path) ? path + tail : all;
+});
 
 export function parseInline(s: string): Run[] {
   const out: Run[] = [];

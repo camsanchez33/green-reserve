@@ -160,18 +160,20 @@
 .composer input::placeholder { color: #6b7570; }
 .composer input:disabled { color: #4a5450; }
 .composer:focus-within {
-  border-color: rgb(144 208 240 / 0.95);
-  box-shadow: 0 0 0 3px rgb(144 208 240 / 0.38), 0 0 16px rgb(184 176 224 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.9);
+  /* A 2px ring in his deeper blue (#2B7FAE: about 4.4:1 on the white box, 3.9:1 on charcoal, 4:1 on the Light page)
+     inside his soft light-blue and lavender glow. */
+  border-color: #2B7FAE;
+  box-shadow: 0 0 0 1px #2B7FAE, 0 0 0 4px rgb(144 208 240 / 0.4), 0 0 16px rgb(184 176 224 / 0.45);
 }
 
 /* Tucked (Cam 2026-12-08): the mascot peeking around the right edge, where the "Caddie" tab was. A real button with a
-   44px by 64px hit area; about 44px of him shows (the rest is past the edge), tilted as if leaning out to look. */
+   56px by 64px hit area; about 44px of him shows (the rest is past the edge), tilted as if leaning out to look. */
 .peek {
   position: fixed;
   right: 0;
   top: 50%;
   z-index: 40;
-  width: 44px;
+  width: 56px;
   height: 64px;
   margin-top: -32px;
   padding: 0;
@@ -181,24 +183,24 @@
   overflow: hidden;
   cursor: pointer;
 }
-.peek:focus-visible { outline: 2px solid rgb(144 208 240); outline-offset: -2px; }
+.peek:focus-visible { outline: 2px solid #2B7FAE; outline-offset: -2px; } /* 3.9:1 on charcoal, about 4:1 on Light */
 .peekIn {
   display: block;
   width: 64px;
   height: 64px;
-  transform: translateX(16px) rotate(-16deg);
+  transform: translateX(10px) rotate(-12deg);
   transform-origin: 100% 100%;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
   animation: caddiePeek 7s ease-in-out infinite;
   transition: transform 160ms ease-out;
 }
 .peek:hover .peekIn,
-.peek:focus-visible .peekIn { animation-play-state: paused; transform: translateX(8px) rotate(-10deg); }
+.peek:focus-visible .peekIn { animation-play-state: paused; transform: translateX(4px) rotate(-7deg); }
 @keyframes caddiePeek {
-  0%, 70%, 100% { transform: translateX(16px) rotate(-16deg); }
-  78% { transform: translateX(8px) rotate(-9deg); }
-  86% { transform: translateX(8px) rotate(-13deg); }
-  92% { transform: translateX(14px) rotate(-15deg); }
+  0%, 70%, 100% { transform: translateX(10px) rotate(-12deg); }
+  78% { transform: translateX(4px) rotate(-6deg); }
+  86% { transform: translateX(4px) rotate(-10deg); }
+  92% { transform: translateX(8px) rotate(-11deg); }
 }
 
 .dots { display: inline-flex; align-items: center; gap: 4px; height: 20px; }
