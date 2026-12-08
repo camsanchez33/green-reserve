@@ -62,7 +62,7 @@ export function ledgerTotals(days: RevenueLedgerDay[]) {
   return { ...t, moneyIn: t.card + t.cash };
 }
 /** The Ledger's muted Holds line: definition behind it. */
-export const HOLDS_LINE_DEF = 'Cancellation holds are in Money in the day they are taken and come off here the day they are given back at check-in. They are not revenue until you keep one on a late cancel or a no-show.';
+export const HOLDS_LINE_DEF = 'Cancellation holds are in Money in the day they are taken and come off here the day they are given back. They are not revenue until you keep one on a late cancel or a no-show.';
 
 /**
  * HOLDS-NOT-REVENUE (Cam 2026-12-08, "Not revenue until kept"): the one muted line under a Revenue figure that says

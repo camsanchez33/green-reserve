@@ -169,6 +169,25 @@ async function cleanup() {
   const gmSi = JSON.parse((await runReadTool('get_money', { from: D, to: D1 }, { courseId: sIn.id, timezone: tz, can: () => true })).content);
   ok('…get_money: nothing still held', gmSi.held.stillHeld === 0 && gmSi.moneyIn === 0, gmSi);
 
+  // ── Second final review: the late arrivals' kept $20 refunded in Stripe on D+2, mirrored under the booker's id ──
+  const sMir = await splitCase('sm', false);
+  const smP = await prisma.booking.findFirst({ where: { courseId: sMir.id, splitFromId: null }, select: { id: true } });
+  await recordMove({ courseId: sMir.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 2000, stripeId: `re_${TAG}_sm_stripe`, bookingId: smP!.id, actor: 'stripe', note: 'refunded in Stripe', at: at(addDaysStr(D1, 1), 11) });
+  const smD1 = await allSegments(sMir.id, tz, one(D1), one(D), at(addDaysStr(D1, 1), 18));
+  const smD2 = await allSegments(sMir.id, tz, one(addDaysStr(D1, 1)), one(D1), at(addDaysStr(D1, 1), 18));
+  const smD = await allSegments(sMir.id, tz, one(D), one(D0), at(addDaysStr(D1, 1), 18));
+  ok('split hold kept by the late arrivals, then refunded in Stripe: $20 revenue the day kept', smD1.grossCents === 2000 && smD1.refundsCents === 0, smD1);
+  ok('…a $20 refund on the refund day', smD2.grossCents === 0 && smD2.refundsCents === 2000, smD2);
+  ok('…and the day charged: $20 kept, $20 given back, nothing held', JSON.stringify(smD.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":2000,"keptCents":2000}', smD.held);
+
+  // ── Second final review: marked a no-show on D+1, then cancelled with the fee waived (hold given back at the cancel) ──
+  const nw = await mk('nw');
+  const nwB = await bk(nw.id, D1, { status: 'cancelled', ...holdOn('nw'), paymentStatus: 'refunded', noShowAt: at(D1, 20), cancelledAt: at(D1, 21) });
+  await recordMove({ courseId: nw.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 1000, stripeId: `pi_${TAG}_nw`, bookingId: nwB.id, actor: 'cron', at: at(D, 9) });
+  await recordMove({ courseId: nw.id, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: 1000, stripeId: `re_${TAG}_nw`, bookingId: nwB.id, actor: 'staff', note: 'fee waived on cancel', at: new Date(at(D1, 21).getTime() - 1000) });
+  const nwD1 = await allSegments(nw.id, tz, one(D1), one(D), at(D1, 23));
+  ok('marked a no-show then cancelled with the fee waived: no revenue, no refund (a cancellation, NS-DEF)', nwD1.grossCents === 0 && nwD1.refundsCents === 0, nwD1);
+
   // ── Finding 2: a hold kept on a late cancel on D+1, then refunded on D+3 (staff "Refund fee": the booking now says
   // 'refunded', a hold row out). D+1 keeps its $10 of revenue; D+3 has a $10 refund. ──
   const D3 = addDaysStr(D, 3);

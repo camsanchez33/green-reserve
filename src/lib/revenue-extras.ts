@@ -81,10 +81,13 @@ export type HoldBooking = { id: string; status: string; paymentStatus: string; c
  * booking's current paymentStatus: a hold kept and refunded later (Refund fee, a Stripe refund) was still kept.
  */
 export const holdKept = (b: HoldBooking) => !!b.cancellationFeeChargeId && (b.status === 'cancelled' || !!b.noShowAt);
-/** Pure: when it was kept — the no-show mark or the cancel, whichever came first. */
+/**
+ * Pure: when it was kept — the cancel on a cancelled booking, else the no-show mark. NS-DEF (Cam 2026-11-30): a marked
+ * booking that was then cancelled is a cancellation, not a no-show, so the cancel decides (after its tee time a cancel
+ * is only a waived or called-off one, which gives the hold back at the cancel: never kept).
+ */
 export function keptAt(b: HoldBooking): Date | null {
-  const t = [b.noShowAt, b.status === 'cancelled' ? b.cancelledAt : null].filter((d): d is Date => !!d).map(d => d.getTime());
-  return t.length ? new Date(Math.min(...t)) : null;
+  return b.status === 'cancelled' ? b.cancelledAt : b.noShowAt;
 }
 
 /** A hold row of the ledger. `stripeId` (an in row's PaymentIntent) ties it to the bookings that share the charge. */
@@ -139,13 +142,34 @@ export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, i
     const inSum = sum(ins);
     const method = ins[0]?.method ?? 'card';
     const alone = members.length <= 1;
+    const byTime = (x: { at: Date }, y: { at: Date }) => x.at.getTime() - y.at.getTime();
+    const keptWhen = new Map(members.filter(holdKept).map(b => [b.id, keptAt(b)] as const).filter((e): e is [string, Date] => !!e[1]));
+    // A split group: what a part that kept nothing gave back beyond its own share is not its money — a refund made in
+    // Stripe is mirrored under the charge's booking (the booker's), whoever's share it was. That excess (and any row
+    // out under no part of the group) goes against the parts that kept theirs: before a part's keptAt it was never
+    // kept, after it a refund that day.
+    const pool: { at: Date; method: string; cents: number }[] = [];
+    if (!alone) {
+      const ids = new Set(members.map(b => b.id));
+      for (const m of members) {
+        if (keptWhen.has(m.id)) continue;
+        let room = Math.max(0, Math.round(m.cancellationFeeTotal));
+        for (const o of outs.filter(x => x.bookingId === m.id).sort(byTime)) {
+          const take = Math.min(room, Math.max(0, v(o)));
+          room -= take;
+          if (v(o) - take > 0) pool.push({ at: o.at, method: o.method, cents: v(o) - take });
+        }
+      }
+      for (const o of outs) if (!o.bookingId || !ids.has(o.bookingId)) pool.push({ at: o.at, method: o.method, cents: v(o) });
+      pool.sort(byTime);
+    }
     let keptAll = 0, refundedAfter = 0;
     for (const b of [...members].sort((x, y) => x.id.localeCompare(y.id))) {
-      if (!holdKept(b)) continue;
-      const when = keptAt(b);
+      const when = keptWhen.get(b.id);
       if (!when) continue;
-      const own = (alone ? outs : outs.filter(m => m.bookingId === b.id)).slice().sort((x, y) => x.at.getTime() - y.at.getTime());
-      const backBefore = sum(own.filter(m => m.at <= when));
+      const own = (alone ? outs : outs.filter(m => m.bookingId === b.id)).slice().sort(byTime);
+      let backBefore = sum(own.filter(m => m.at <= when));
+      for (const p of pool) if (p.at <= when && p.cents > 0) { backBefore += p.cents; p.cents = 0; }
       const share = alone ? inSum : Math.max(0, Math.round(b.cancellationFeeTotal));
       const amount = Math.min(Math.max(0, share - backBefore), Math.max(0, inSum - keptAll));
       if (amount <= 0) continue;
@@ -153,11 +177,15 @@ export function holdsOf(moves: HoldMove[], bookings: Map<string, HoldBooking>, i
       if (inRange(when)) kept.push({ at: when, what: 'hold_kept', direction: 'in', method, amountCents: amount, platformFeeCents: 0, bookingId: b.id, saleId: null });
       // Given back after it was kept: a refund on that day, never a change to the day it was kept.
       let left = amount;
-      for (const o of own.filter(m => m.at > when)) {
-        const r = Math.min(left, v(o));
-        if (r <= 0) break;
+      const after = [...own.filter(m => m.at > when).map(o => ({ at: o.at, method: o.method, cents: v(o), from: null as null | { cents: number } })),
+        ...pool.filter(p => p.at > when && p.cents > 0).map(p => ({ at: p.at, method: p.method, cents: p.cents, from: p }))].sort(byTime);
+      for (const o of after) {
+        const r = Math.min(left, o.cents);
+        if (r <= 0) continue;
         left -= r; refundedAfter += r;
+        if (o.from) o.from.cents -= r;
         if (inRange(o.at)) kept.push({ at: o.at, what: 'hold_kept', direction: 'out', method: o.method, amountCents: r, platformFeeCents: 0, bookingId: b.id, saleId: null });
+        if (left <= 0) break;
       }
     }
     const taken = sum(ins.filter(m => inRange(m.at)));
@@ -192,7 +220,7 @@ export async function holdsIn(scope: HoldScope, from: Date, to: Date): Promise<{
   const [charged, keptHere, backHere] = await Promise.all([
     prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', direction: 'in', at: win }, select: moveSelect }),
     prisma.booking.findMany({
-      where: { ...W, cancellationFeeChargeId: { not: '' }, OR: [{ status: 'cancelled', cancelledAt: win }, { noShowAt: win }] },
+      where: { ...W, cancellationFeeChargeId: { not: '' }, OR: [{ status: 'cancelled', cancelledAt: win }, { status: { not: 'cancelled' }, noShowAt: win }] },
       select: HOLD_BOOKING_SELECT,
     }),
     prisma.moneyMove.findMany({ where: { ...W, account: 'course', what: 'hold', direction: 'out', at: win, bookingId: { not: null } }, select: { bookingId: true } }),
@@ -200,11 +228,12 @@ export async function holdsIn(scope: HoldScope, from: Date, to: Date): Promise<{
   if (!charged.length && !keptHere.length && !backHere.length) return { kept: [], held: { ...NO_HOLDS } };
   const B = new Map<string, HoldBooking>(keptHere.map(b => [b.id, b]));
   const firstIds = [...new Set([...charged.map(m => m.bookingId), ...backHere.map(m => m.bookingId)].filter((x): x is string => !!x && !B.has(x)))];
-  // A hold given back in the window matters only on a booking that kept it before (a refund after it was kept).
+  // A hold given back in the window matters when its booking, or another part of its charge (a Stripe refund is mirrored
+  // under the booker's booking), kept it before: a refund after it was kept. The charge's parts are read below.
   const backIds = new Set(backHere.map(m => m.bookingId));
   const first = (await Promise.all(idPieces(firstIds).map(p => prisma.booking.findMany({ where: { ...W, id: { in: p } }, select: HOLD_BOOKING_SELECT })))).flat();
   const chargedIds = new Set(charged.map(m => m.bookingId));
-  for (const b of first) if (chargedIds.has(b.id) || (backIds.has(b.id) && holdKept(b))) B.set(b.id, b);
+  for (const b of first) if (chargedIds.has(b.id) || (backIds.has(b.id) && !!b.cancellationFeeChargeId)) B.set(b.id, b);
   // Every part of a split hold: the bookings sharing these charges.
   const charges = [...new Set([...B.values()].map(b => b.cancellationFeeChargeId).concat(charged.map(m => m.stripeId ?? '')).filter(Boolean))];
   const siblings = (await Promise.all(idPieces(charges).map(p => prisma.booking.findMany({ where: { ...W, cancellationFeeChargeId: { in: p } }, select: HOLD_BOOKING_SELECT })))).flat();

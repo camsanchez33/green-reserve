@@ -159,7 +159,13 @@ ok('two Stripe movements on one payment add up before comparing', split.length =
   ok('can be kept: a late cancel or a no-show with the hold\'s charge; not a live or checked-in booking, nor one without the charge',
     holdKept(B('a', { status: 'cancelled', cancelledAt: T('2026-12-08T12:00:00Z') })) && holdKept(B('b', { noShowAt: T('2026-12-08T12:00:00Z') }))
     && !holdKept(B('c')) && !holdKept(B('d', { status: 'completed', paymentStatus: 'paid' })) && !holdKept(B('e', { status: 'cancelled', cancellationFeeChargeId: '' })));
-  ok('kept when: the no-show mark or the cancel, whichever came first', keptAt(B('x', { status: 'cancelled', cancelledAt: T('2026-12-09T01:00:00Z'), noShowAt: T('2026-12-08T20:00:00Z') }))?.toISOString() === '2026-12-08T20:00:00.000Z');
+  ok('kept when: the cancel on a cancelled booking (NS-DEF: a marked booking then cancelled is a cancellation), else the no-show mark',
+    keptAt(B('x', { status: 'cancelled', cancelledAt: T('2026-12-09T01:00:00Z'), noShowAt: T('2026-12-08T20:00:00Z') }))?.toISOString() === '2026-12-09T01:00:00.000Z'
+    && keptAt(B('y', { noShowAt: T('2026-12-08T20:00:00Z') }))?.toISOString() === '2026-12-08T20:00:00.000Z');
+  // Second final review: marked a no-show, then cancelled with the fee waived (the hold given back at the cancel).
+  const nsWaived = holdsOf([hm('nw', 'in', '2026-12-08T14:00:00Z'), hm('nw', 'out', '2026-12-09T01:00:00Z')],
+    new Map([['nw', B('nw', { status: 'cancelled', paymentStatus: 'refunded', noShowAt: T('2026-12-08T20:00:00Z'), cancelledAt: T('2026-12-09T01:00:01Z') })]]), at => at >= T('2026-12-08T05:00:00Z') && at < T('2026-12-10T05:00:00Z'));
+  ok('marked a no-show, then cancelled with the fee waived: never kept, no revenue and no refund rows', nsWaived.kept.length === 0 && nsWaived.held.keptCents === 0 && nsWaived.held.givenBackCents === 1000, nsWaived);
   // Build's case: $10 charged today (Dec 8) for tomorrow's booking, still live.
   const live = holdsOf([hm('h', 'in', '2026-12-08T14:00:00Z')], new Map([['h', B('h')]]), dec8);
   ok('a hold charged today and still held: no revenue row; held $10', live.kept.length === 0 && JSON.stringify(live.held) === '{"takenCents":1000,"heldCents":1000,"givenBackCents":0,"keptCents":0}', live);
@@ -204,6 +210,13 @@ ok('two Stripe movements on one payment add up before comparing', split.length =
   // The booker's part no-shows, the late arrivals check in: the booker's $20 kept.
   const pNo = holdsOf([gIn, hm('c', 'out', '2026-12-09T16:00:00Z', 2000)], new Map([['p', P({ noShowAt: T('2026-12-09T18:00:00Z') })], ['c', C({ status: 'completed', paymentStatus: 'paid' })]]), dec9);
   ok('split hold, the booker\'s part no-shows: its own $20 kept on the day marked', pNo.kept.length === 1 && pNo.kept[0].amountCents === 2000 && pNo.kept[0].bookingId === 'p', pNo);
+  // Second final review: the late arrivals' kept $20 refunded later in Stripe, mirrored under the booker's booking.
+  const mirror = holdsOf([gIn, hm('p', 'out', '2026-12-09T15:00:00Z', 2000), hm('p', 'out', '2026-12-10T16:00:00Z', 2000)],
+    new Map([['p', P({ status: 'completed', paymentStatus: 'paid' })], ['c', C({ noShowAt: T('2026-12-09T18:00:00Z') })]]), at => at >= T('2026-12-08T05:00:00Z') && at < T('2026-12-11T05:00:00Z'));
+  ok('split hold, the kept $20 refunded in Stripe under the booker: $20 in on the kept day, $20 out on the refund day, nothing held',
+    mirror.kept.length === 2 && mirror.kept.some(r => r.direction === 'in' && r.amountCents === 2000 && r.at.toISOString() === '2026-12-09T18:00:00.000Z')
+    && mirror.kept.some(r => r.direction === 'out' && r.amountCents === 2000 && r.at.toISOString() === '2026-12-10T16:00:00.000Z')
+    && JSON.stringify(mirror.held) === '{"takenCents":4000,"heldCents":0,"givenBackCents":2000,"keptCents":2000}', mirror);
   // allOf: the $140 round + the $10 hold, and a hold given back — neither is revenue or a refund.
   const r = (what: string, direction: string, amountCents: number, split: Record<string, number> = {}) => ({ day: '2026-12-08', minute: 600, method: 'card', direction, amountCents, platformFeeCents: 0, split, what });
   const H = allOf([r('round', 'in', 14000, { teeCents: 14000 }), r('hold', 'in', 1000, { teeCents: 1000 }), r('hold', 'out', 1000)], { from: '2026-12-08', to: '2026-12-08' }, '2026-12-08', 0, live.held);
