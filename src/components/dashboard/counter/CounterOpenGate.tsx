@@ -15,7 +15,7 @@ export function CounterOpenGate({ counter, canOpen, onLock }: { counter: Counter
   useEffect(() => {
     if (!ask) return;
     let live = true;
-    fetch('/api/counter/pad', { cache: 'no-store' })
+    fetch('/api/counter/pad?open=1', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(d => { if (live && d?.unlocked === true && d.openRegister === true) setShow(true); })
       .catch(() => {});
