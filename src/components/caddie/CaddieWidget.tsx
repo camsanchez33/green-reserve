@@ -14,7 +14,6 @@ import BirdieWidget from '@/components/birdie/BirdieWidget';
 import { ConfirmCard } from '@/components/birdie/ConfirmCard';
 import CaddieIcon from './CaddieIcon';
 import css from './CaddieWidget.module.css';
-import { INPUT_COMPACT } from '@/components/ui/field';
 import { confirmLeave } from '@/lib/unsaved-guard';
 import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
@@ -260,34 +259,41 @@ export default function CaddieWidget() {
       )}
       {!tucked && (
         // The wrapper stays mounted (no layout shift, focus can return to him); while the chat is open he is folded away.
-        <div className={`${css.wrap} ${open && !leaving ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-5 md:right-5 z-40 flex items-end gap-1.5`}
+        <div className={`${css.wrap} ${open && !leaving ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-3 z-40 flex items-end`}
           aria-hidden={open && !leaving ? true : undefined} inert={open && !leaving}>
-          <button type="button" onClick={tuck} aria-label="Tuck Caddie away" title="Tuck Caddie away"
-            className="mb-1 w-9 h-9 rounded-full bg-white border border-line text-ink-muted hover:text-ink text-[13px] leading-none flex items-center justify-center">›</button>
           <button ref={askRef} type="button" onClick={show} aria-label="Ask Caddie" className={`${css.mascot} text-pine`}>
             <span className={css.bob}><CaddieIcon crop="full" className="w-full h-full" /></span>
+          </button>
+          <button type="button" onClick={tuck} aria-label="Tuck Caddie away" title="Tuck Caddie away" className={css.tuck}>
+            <svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" /></svg>
           </button>
         </div>
       )}
       {open && (
         // UI-KIT-4: the panel floats, so it is glass (.op-glass) in both looks; 8px corners.
-        <div role="dialog" aria-label="Caddie" className={`${css.panel} ${leaving ? css.panelLeaving : ''} op-glass fixed bottom-5 right-5 z-40 w-[min(380px,calc(100vw-2rem))] max-h-[min(600px,calc(100vh-2.5rem))] bg-white rounded-lg flex flex-col`}>
-          <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
-            <span className="text-pine shrink-0"><CaddieIcon className="w-7 h-7" /></span>
+        <div role="dialog" aria-label="Caddie" className={`${css.panel} ${leaving ? css.panelLeaving : ''} op-glass fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-5 z-40 w-[min(400px,calc(100vw-1rem))] md:w-[min(400px,calc(100vw-2.5rem))] max-h-[min(640px,calc(100dvh-6.5rem-env(safe-area-inset-bottom)))] md:max-h-[min(640px,calc(100dvh-2.5rem))] bg-white rounded-lg flex flex-col overflow-hidden`}>
+          <div className="flex items-center gap-3 px-4 py-3 border-b border-line">
+            <span className="shrink-0"><CaddieIcon className="w-10 h-10" /></span>
             <div className="min-w-0">
-              <div className="text-[15px] font-semibold text-ink leading-tight">Caddie</div>
-              <div className="text-[12px] text-ink-soft truncate">Your course&apos;s assistant. Ask in plain words.</div>
+              <div className="font-serif text-[22px] leading-none text-ink">Caddie</div>
+              <div className="mt-1 text-[12px] text-ink-muted truncate">Ask in plain words.</div>
             </div>
-            <button type="button" onClick={fresh} disabled={busy} aria-label="New conversation" title="New conversation" className="ml-auto text-ink-muted hover:text-ink disabled:opacity-40 transition-colors text-[18px] leading-none w-5">+</button>
-            <button type="button" onClick={close} aria-label="Close" className="text-ink-muted hover:text-ink transition-colors text-[18px] leading-none w-5">×</button>
+            <div className="ml-auto flex items-center gap-1">
+              <button type="button" onClick={fresh} disabled={busy} aria-label="New conversation" title="New conversation" className={css.iconBtn}>
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+              </button>
+              <button type="button" onClick={close} aria-label="Close" title="Close" className={css.iconBtn}>
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+              </button>
+            </div>
           </div>
-          <div className="px-4 py-2 border-b border-line text-[12px] text-ink-soft">
+          <div className="px-4 py-1.5 text-[12px] text-ink-muted">
             <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1">{meta.readsLine}</span>
-              <button type="button" onClick={() => setShowKnows(v => !v)} aria-expanded={showKnows} className="shrink-0 font-medium text-pine hover:underline">What it reads</button>
+              <span className="min-w-0 flex-1 pt-0.5">{meta.readsLine}</span>
+              <button type="button" onClick={() => setShowKnows(v => !v)} aria-expanded={showKnows} className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-ink-soft hover:text-pine hover:bg-paper transition-colors">What it reads <span aria-hidden="true" className={css.caret + (showKnows ? ' ' + css.caretOpen : '')}>▾</span></button>
             </div>
             {showKnows && (
-              <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+              <dl className="mt-1.5 mb-1 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-ink-soft">
                 {meta.reads.map(r => (
                   <div key={r.key} className="contents"><dt className="text-ink">{r.label}</dt><dd className={'text-right ' + (r.on ? '' : 'text-ink-muted')}>{r.on ? 'read when asked' : r.key === 'other' ? 'never' : 'not your access'}</dd></div>
                 ))}
@@ -302,21 +308,32 @@ export default function CaddieWidget() {
                 {acceptErr && <p className="mt-2 text-bad">{acceptErr}</p>}
               </div>
             )}
-            {meta.accepted && <div className="text-sm text-ink">{meta.greeting}</div>}
-            {meta.accepted && turns.length === 0 && <div className="text-[12.5px] text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>}
             {meta.accepted && turns.length === 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-col items-center text-center pt-1">
+                <CaddieIcon crop="full" className="w-[72px] h-[72px]" />
+                <div className="mt-2 text-[15px] leading-snug text-ink">{meta.greeting}</div>
+                <div className="mt-1.5 max-w-[300px] text-[12.5px] leading-relaxed text-ink-soft">It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>
+              </div>
+            )}
+            {meta.accepted && turns.length === 0 && (
+              <div className="flex flex-col gap-1.5">
                 {meta.chips.map(c => (
-                  <button key={c} type="button" onClick={() => ask(c)} className="text-xs text-ink border border-line hover:border-pine/40 hover:bg-paper rounded-md px-2.5 py-1.5 transition-colors text-left">{c}</button>
+                  <button key={c} type="button" onClick={() => ask(c)} className={css.suggest}>{c}</button>
                 ))}
               </div>
             )}
             {turns.map((t, i) => t.role === 'user' ? (
-              <div key={i} className="flex justify-end"><div className="max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-pine text-white">{t.text}</div></div>
+              <div key={i} className="flex justify-end"><div className="max-w-[85%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-pine text-white">{t.text}</div></div>
             ) : (
-              <div key={i} className="flex justify-start">
-                <div className="max-w-[88%] text-sm whitespace-pre-wrap leading-relaxed rounded-lg px-3 py-2 bg-paper border border-line text-ink">
-                  {t.answer.order.length === 0 && t.pending ? <span className="text-ink-muted">{t.answer.status || 'Thinking…'}</span> : renderReply(t.answer.order.map(id => t.answer.texts[id]).join('\n\n'))}
+              <div key={i} className="flex items-start gap-2">
+                <span className="shrink-0 mt-0.5"><CaddieIcon className="w-6 h-6" /></span>
+                <div className="min-w-0 max-w-[85%] text-sm whitespace-pre-wrap leading-[1.55] rounded-lg px-3 py-2 bg-line-soft text-ink">
+                  {t.answer.order.length === 0 && t.pending ? (
+                    <span className="inline-flex items-center gap-2 text-ink-muted">
+                      <span className={css.dots} aria-hidden="true"><i /><i /><i /></span>
+                      {t.answer.status ? t.answer.status : <span className="sr-only">Thinking…</span>}
+                    </span>
+                  ) : renderReply(t.answer.order.map(id => t.answer.texts[id]).join('\n\n'))}
                   {t.pending && t.answer.order.length > 0 && t.answer.status ? <span className="block mt-1 text-ink-muted">{t.answer.status}</span> : null}
                   {t.answer.cards.map(c => <ConfirmCard key={c.id} card={c.card} />)}
                   {t.answer.errors.map(x => <span key={x.id} className="block mt-1 text-bad">{x.text}</span>)}
@@ -325,9 +342,11 @@ export default function CaddieWidget() {
               </div>
             ))}
           </div>
-          {meta.accepted && <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={e => { e.preventDefault(); ask(input); }}>
-            <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className={`${INPUT_COMPACT} flex-1 min-w-0`} maxLength={MAX_CHARS} disabled={busy} aria-label="Message Caddie" />
-            <button type="submit" disabled={busy || !input.trim()} className="h-9 px-3 rounded-lg bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
+          {meta.accepted && <form className="px-3 pt-2 pb-3" onSubmit={e => { e.preventDefault(); ask(input); }}>
+            <div className={css.composer}>
+              <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_CHARS} disabled={busy} aria-label="Message Caddie" />
+              <button type="submit" disabled={busy || !input.trim()} className="h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
+            </div>
           </form>}
         </div>
       )}
