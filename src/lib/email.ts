@@ -79,7 +79,9 @@ function getResend(): Sender {
       if (r.error) {
         console.error(`[email] rejected after ${Date.now() - started}ms to @${domain}: ${r.error.message || r.error.name}`);
         await logSent({ ...meta, channel: 'email', to, status: 'failed', error: r.error.message || r.error.name });
-        throw new Error(`Resend rejected the email: ${r.error.message || r.error.name || 'unknown error'}`);
+        // DUPLICATE-GUARD: Resend's HTTP status rides on the error (null when Resend was never reached or never
+        // answered — the email may or may not have gone), so a caller can tell a definite refusal (lib/send-caps).
+        throw Object.assign(new Error(`Resend rejected the email: ${r.error.message || r.error.name || 'unknown error'}`), { statusCode: (r.error as { statusCode?: number | null }).statusCode ?? null });
       }
       console.log(`[email] accepted by Resend in ${Date.now() - started}ms, id ${r.data?.id ?? '?'}, to @${domain}`);
       await logSent({ ...meta, channel: 'email', to, status: 'sent', providerId: r.data?.id });

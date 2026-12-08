@@ -14,7 +14,10 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { isProposalCard, cardCalls, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { APPLIED_EVENT } from '@/lib/birdie/ask';
 
-type State = { kind: 'idle' } | { kind: 'applying' } | { kind: 'done' } | { kind: 'error'; message: string } | { kind: 'dismissed' };
+// DUPLICATE-GUARD (Build 2026-12-08): `settled` = the route refused it as a repeat of what was just done (the same
+// booking a moment ago, a pay link just sent). Its words are shown with nothing to retry: trying again can't help.
+type State = { kind: 'idle' } | { kind: 'applying' } | { kind: 'done' } | { kind: 'error'; message: string; settled?: true } | { kind: 'dismissed' };
+const REPEAT_AFTER: Record<string, string> = { duplicate_booking: 'No second booking was made.', just_sent: 'It wasn’t sent again.' };
 export type ConfirmCardOutcome = Exclude<State, { kind: 'idle' }>;
 
 export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalCard; initialState?: ConfirmCardOutcome; onOutcome?: (o: ConfirmCardOutcome) => void }) {
@@ -36,6 +39,7 @@ export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalC
     let ok = false;
     let message = '';
     let failedStatus: number | null = null;
+    let repeat = false;
     // ACT-2: a card may make several calls (one per tee time). They run in
     // order and stop at the first refusal, which is reported with how far it got.
     const calls = cardCalls(card);
@@ -51,7 +55,9 @@ export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalC
           failedStatus = r.status;
           const d = await r.json().catch(() => ({}));
           const why = typeof d.error === 'string' ? d.error : `The change was refused (${r.status}).`;
-          message = calls.length > 1 ? `${why} Stopped after ${done} of ${calls.length} — the rest were not changed.` : `${why}${typeof d.error === 'string' ? '' : ' Nothing was changed.'}`;
+          repeat = calls.length === 1 && r.status === 409 && typeof d.code === 'string' && Object.hasOwn(REPEAT_AFTER, d.code);
+          message = repeat ? `${why} ${REPEAT_AFTER[d.code]}`
+            : calls.length > 1 ? `${why} Stopped after ${done} of ${calls.length} — the rest were not changed.` : `${why}${typeof d.error === 'string' ? '' : ' Nothing was changed.'}`;
           break;
         }
         done++;
@@ -70,7 +76,7 @@ export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalC
     }).catch(() => undefined);
     // A page showing what just changed (Settings' description) re-reads it.
     if (ok) window.dispatchEvent(new CustomEvent(APPLIED_EVENT, { detail: { paths: calls.map(c => c.path) } }));
-    setState(ok ? { kind: 'done' } : { kind: 'error', message });
+    setState(ok ? { kind: 'done' } : repeat ? { kind: 'error', message, settled: true } : { kind: 'error', message });
   }
 
   if (state.kind === 'dismissed') {
@@ -92,6 +98,8 @@ export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalC
 
       {state.kind === 'done' ? (
         <div className="mt-2"><StatusDot status="ok" label="Done — saved." /></div>
+      ) : state.kind === 'error' && state.settled ? (
+        <p role="status" className="mt-2 text-[12px] text-ink leading-snug">{state.message}</p>
       ) : (
         <>
           {state.kind === 'error' && (
