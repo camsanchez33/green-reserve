@@ -11,25 +11,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import BirdieWidget from '@/components/birdie/BirdieWidget';
-import { ConfirmCard } from '@/components/birdie/ConfirmCard';
+import { ConfirmCard, type ConfirmCardOutcome } from '@/components/birdie/ConfirmCard';
 import CaddieIcon from './CaddieIcon';
 import css from './CaddieWidget.module.css';
 import { confirmLeave } from '@/lib/unsaved-guard';
 import { isProposalCard, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { ASK_EVENT, markBirdieReady } from '@/lib/birdie/ask';
 import { parseReply, type Run } from './reply-format';
+import { CardOutcomes, NOTE_ROOM, withNotes } from './card-outcomes';
 
 type Reads = { key: string; label: string; on: boolean };
 // CADDIE-ACCEPT: until the course owner accepts the notice once, the owner sees it with Accept and staff a plain line.
 type Meta = { caddie: true; enabled: boolean; greeting: string; chips: string[]; readsLine: string; reads: Reads[]; accepted: boolean; owner: boolean; notice: string | null };
 type Ev = { t?: string; id?: string; text?: string; card?: unknown; state?: string };
-type Answer = { order: string[]; texts: Record<string, string>; cards: { id: string; card: ProposalCard }[]; errors: { id: string; text: string }[]; status: string };
+// A card remembers the conversation it was drafted in (`sid`), so its outcome is stored under that conversation.
+type Answer = { order: string[]; texts: Record<string, string>; cards: { id: string; sid: string | null; card: ProposalCard }[]; errors: { id: string; text: string }[]; status: string };
 type Turn = { role: 'user'; text: string } | { role: 'assistant'; answer: Answer; pending: boolean; note?: string };
 
 const OPEN_KEY = 'birdie:open';
 const TUCK_KEY = 'birdie:tucked';
 const HELLO_KEY = 'caddie:hello'; // sessionStorage: the wave plays once per browser session, not on every page
 const MAX_CHARS = 1500; // MAX_MESSAGE_CHARS in lib/caddie
+/** What the person may type: the rest is kept for the confirmed / not applied notes (card-outcomes), so the whole
+ *  message stays within MAX_MESSAGE_CHARS. */
+const MAX_INPUT = MAX_CHARS - NOTE_ROOM;
+/** The same change twice in one answer (two identical draft_change calls) is one card. */
+const cardSig = (c: ProposalCard) => JSON.stringify([c.title, c.call, (c as { calls?: unknown }).calls ?? null]);
 const emptyAnswer = (): Answer => ({ order: [], texts: {}, cards: [], errors: [], status: '' });
 
 const ENDED: Record<string, string> = {
@@ -85,6 +92,12 @@ export default function CaddieWidget() {
   const [accepting, setAccepting] = useState(false);
   const [acceptErr, setAcceptErr] = useState('');
   const sessionRef = useRef<string | null>(null);
+  /** CADDIE confirm-once: each card's outcome for the life of the conversation (survives the panel closing), and the
+   *  notes the next message carries. Final outcomes are mirrored to sessionStorage; "+" clears them. */
+  const outcomes = useRef<CardOutcomes | null>(null);
+  if (!outcomes.current) outcomes.current = new CardOutcomes(() => (typeof window === 'undefined' ? null : window.sessionStorage));
+  const [, setOutcomeTick] = useState(0);
+  const busyRef = useRef(false); // a second submit before the re-render is ignored
   /** Event ids already shown in earlier turns: a poll returns the whole conversation, and those stay where they are. */
   const shown = useRef(new Set<string>());
   const listRef = useRef<HTMLDivElement>(null);
@@ -122,8 +135,8 @@ export default function CaddieWidget() {
     const t = setTimeout(() => setReact(null), 1000);
     return () => clearTimeout(t);
   }, [react]);
-  // Confirmed: ConfirmCard (shared, untouched) shows "Done — saved." only after its change went through, so a rise in
-  // that count inside the chat list is the signal for the happy jump.
+  // Confirmed: ConfirmCard (shared) shows "Done — saved." only after its change went through, so a rise in that count
+  // inside the chat list is the signal for the happy jump. A card remounted already done is counted at mount: no jump.
   useEffect(() => {
     const el = listRef.current;
     if (!open || !el) return;
@@ -162,7 +175,7 @@ export default function CaddieWidget() {
       if (typeof q !== 'string') return;
       if (leaveTimer.current) clearTimeout(leaveTimer.current);
       setLeaving(false); setOpen(true); setTucked(false); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
-      if (q.trim()) setInput(q.slice(0, MAX_CHARS));
+      if (q.trim()) setInput(q.slice(0, MAX_INPUT));
       setTimeout(() => inputRef.current?.focus(), 0);
     };
     window.addEventListener(ASK_EVENT, onAsk);
@@ -182,14 +195,16 @@ export default function CaddieWidget() {
     if (busy) return;
     const old = sessionRef.current;
     sessionRef.current = null; shown.current = new Set(); setTurns([]);
+    outcomes.current?.clear(old); setOutcomeTick(n => n + 1);
     if (!old) return;
     try { await fetch('/api/operator/caddie', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: old }) }); }
     catch { /* a conversation that couldn't be deleted now is deleted after a day, when the course next starts one */ }
   }, [busy]);
 
   const ask = useCallback(async (raw: string) => {
-    const q = raw.trim();
-    if (!q || busy) return;
+    const q = raw.trim().slice(0, MAX_INPUT);
+    if (!q || busy || busyRef.current) return;
+    busyRef.current = true;
     setInput('');
     const answer = emptyAnswer();
     const ids = new Set<string>();
@@ -207,13 +222,17 @@ export default function CaddieWidget() {
       if (e.t === 'delta' && typeof e.text === 'string' && !finals.has(id)) { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = (answer.texts[id] ?? '') + e.text; ids.add(id); }
       else if (e.t === 'text' && typeof e.text === 'string') { if (!answer.order.includes(id)) answer.order.push(id); answer.texts[id] = e.text; finals.add(id); ids.add(id); answer.status = ''; }
       else if (e.t === 'status' && typeof e.text === 'string') answer.status = e.text;
-      else if (e.t === 'card' && isProposalCard(e.card) && !answer.cards.some(c => c.id === id)) { answer.cards.push({ id, card: e.card }); ids.add(id); }
+      else if (e.t === 'card' && isProposalCard(e.card)) {
+        const card = e.card;
+        if (!answer.cards.some(c => c.id === id || cardSig(c.card) === cardSig(card))) answer.cards.push({ id, sid: sessionRef.current, card });
+        ids.add(id);
+      }
       else if (e.t === 'error' && typeof e.text === 'string' && !answer.errors.some(x => x.id === id)) { answer.errors.push({ id, text: e.text }); ids.add(id); }
     };
     let finished = false;
     let note: string | undefined;
     const ended = (state: string) => {
-      if (ENDED[state]) { note = ENDED[state]; sessionRef.current = null; shown.current = new Set(); }
+      if (ENDED[state]) { note = ENDED[state]; sessionRef.current = null; shown.current = new Set(); outcomes.current?.dropNotes(); }
     };
     try {
       let id = sessionRef.current;
@@ -223,14 +242,17 @@ export default function CaddieWidget() {
         if (!r.ok || typeof d?.sessionId !== 'string') { note = d?.error || 'Caddie couldn’t start. Try again.'; finished = true; return; }
         id = sessionRef.current = d.sessionId as string;
       }
-      const r = await fetch('/api/operator/caddie/turn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: id, text: q }) });
+      // The cards confirmed or dismissed since the last message ride on this one, so Caddie knows (never shown in the bubble).
+      const notes = outcomes.current?.notes() ?? [];
+      const r = await fetch('/api/operator/caddie/turn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: id, text: withNotes(notes, q) }) });
       if (!r.ok || !r.body) {
         const d = await r.json().catch(() => null);
         note = d?.error || `Caddie couldn’t answer (${r.status}).`;
-        if (d?.code === 'gone') { sessionRef.current = null; shown.current = new Set(); }
+        if (d?.code === 'gone') { sessionRef.current = null; shown.current = new Set(); outcomes.current?.dropNotes(); }
         finished = true;
         return;
       }
+      outcomes.current?.sent(notes); // accepted: each note is sent once
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
@@ -269,6 +291,7 @@ export default function CaddieWidget() {
       answer.status = '';
       paint(false, note);
       setBusy(false);
+      busyRef.current = false;
       if (answer.order.length && alive.current) fire('bounce');
     }
   }, [busy, fire]);
@@ -360,7 +383,10 @@ export default function CaddieWidget() {
                     </span>
                   ) : renderReply(t.answer.order.map(id => t.answer.texts[id]).join('\n\n'))}
                   {t.pending && t.answer.order.length > 0 && t.answer.status ? <span className="block mt-1 text-ink-muted">{t.answer.status}</span> : null}
-                  {t.answer.cards.map(c => <ConfirmCard key={c.id} card={c.card} />)}
+                  {t.answer.cards.map(c => (
+                    <ConfirmCard key={c.id} card={c.card} initialState={outcomes.current?.get(c.id, c.sid) as ConfirmCardOutcome | undefined}
+                      onOutcome={o => { outcomes.current?.set(c.id, c.sid, c.card.title, o); if (alive.current) setOutcomeTick(n => n + 1); }} />
+                  ))}
                   {t.answer.errors.map(x => <span key={x.id} className="block mt-1 text-bad">{x.text}</span>)}
                   {t.note ? <span className={'block ' + (t.answer.order.length ? 'mt-1 ' : '') + 'text-bad'}>{t.note}</span> : null}
                 </div>
@@ -369,7 +395,7 @@ export default function CaddieWidget() {
           </div>
           {meta.accepted && <form className="px-3 pt-2 pb-3" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <div className={css.composer}>
-              <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_CHARS} disabled={busy} aria-label="Message Caddie" />
+              <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_INPUT} disabled={busy} aria-label="Message Caddie" />
               <button type="submit" disabled={busy || !input.trim()} className="h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors">Send</button>
             </div>
           </form>}

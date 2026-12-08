@@ -5,20 +5,33 @@
 // validation decide), then reports the outcome to /api/birdie/chat (PUT) so
 // every Birdie-drafted change is logged. No-silent-failures: pending → done,
 // or the route's own error with a retry.
-import { useState } from 'react';
+//
+// CADDIE confirm-once (Cam 2026-12-08): the optional `initialState` / `onOutcome` let a parent keep the outcome for
+// the life of the conversation, so a remounted card that was confirmed shows "Done — saved.", never Confirm again
+// (CaddieWidget, components/caddie/card-outcomes). Without them (BirdieWidget) the card behaves exactly as before.
+import { useEffect, useRef, useState } from 'react';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { isProposalCard, cardCalls, type ProposalCard } from '@/lib/birdie/proposal-types';
 import { APPLIED_EVENT } from '@/lib/birdie/ask';
 
 type State = { kind: 'idle' } | { kind: 'applying' } | { kind: 'done' } | { kind: 'error'; message: string } | { kind: 'dismissed' };
+export type ConfirmCardOutcome = Exclude<State, { kind: 'idle' }>;
 
-export function ConfirmCard({ card }: { card: ProposalCard }) {
-  const [state, setState] = useState<State>({ kind: 'idle' });
+export function ConfirmCard({ card, initialState, onOutcome }: { card: ProposalCard; initialState?: ConfirmCardOutcome; onOutcome?: (o: ConfirmCardOutcome) => void }) {
+  const [state, setLocal] = useState<State>(initialState ?? { kind: 'idle' });
+  // The parent's latest callback, so an apply that finishes after this card unmounted still reports its outcome.
+  const report = useRef(onOutcome);
+  report.current = onOutcome;
+  const setState = (s: State) => { setLocal(s); if (s.kind !== 'idle') report.current?.(s); };
+  // A remounted card picks up an outcome reached while it was away (an apply that finished after the panel closed).
+  const initialKey = initialState ? `${initialState.kind}:${initialState.kind === 'error' ? initialState.message : ''}` : '';
+  useEffect(() => { if (initialState) setLocal(initialState); }, [initialKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function confirm() {
     // Belt and braces: the server only builds allow-listed calls, and the
     // widget re-checks before it sends anything.
     if (!isProposalCard(card)) { setState({ kind: 'error', message: 'This draft is not one the assistant is allowed to apply.' }); return; }
+    if (state.kind === 'applying' || state.kind === 'done' || state.kind === 'dismissed') return; // never applied twice
     setState({ kind: 'applying' });
     let ok = false;
     let message = '';
