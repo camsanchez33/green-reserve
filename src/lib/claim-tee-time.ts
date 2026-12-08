@@ -10,7 +10,7 @@ export { LATE_ADD_MINUTES, LATE_ADD_MESSAGE } from './late-add';
 
 export class TeeTimeClaimError extends Error {
   constructor(
-    public readonly code: 'NOT_FOUND' | 'BLOCKED' | 'FULL' | 'SPOTS' | 'CONFLICT' | 'PAST' | 'PROMO_USED',
+    public readonly code: 'NOT_FOUND' | 'BLOCKED' | 'FULL' | 'SPOTS' | 'CONFLICT' | 'PAST' | 'PROMO_USED' | 'DUPLICATE',
     public readonly spotsLeft?: number
   ) {
     super(code);
@@ -36,7 +36,9 @@ export async function claimTeeTime(
   // Staff recording a walk-in who already played (Cam 2026-10-27: "let staff add forgotten
   // walk-ins after") — only the tee sheet's own "already played" button sets it.
   // ADDTIME-1: online bookings (the golfer booking route) can't take a time kept for staff.
-  opts: { allowLate?: boolean; online?: boolean } = {},
+  // DUPLICATE-GUARD (Build 2026-12-08): a counter booking (walk-in or phone) refuses an identical one made in the
+  // last COUNTER_REPEAT_MS (findCounterRepeat) — only the tee sheet's add-booking route asks, and staff can override it.
+  opts: { allowLate?: boolean; online?: boolean; refuseRepeat?: boolean } = {},
 ): Promise<ClaimResult> {
   const teeTimeId = String(data.teeTimeId);
   const players = Number(data.players);
@@ -74,7 +76,8 @@ export const CLAIM_ATTEMPTS = 8;
 /**
  * `duplicate`: an ONLINE claim was an identical repeat of one just made (findDoubleTap) and returns
  * that booking instead of making a second (Cam via Build 2026-11-12: a double-tapped Book button).
- * Counter, staff and admin bookings never dedupe.
+ * Counter, staff and admin bookings never dedupe this way; an identical counter booking from the tee sheet is
+ * refused instead (DUPLICATE-GUARD, findCounterRepeat).
  */
 export type ClaimResult = { id: string; checkInToken: string | null; duplicate?: true };
 
@@ -111,10 +114,45 @@ export async function findDoubleTap(
   return rows[0] ?? null;
 }
 
+/** DUPLICATE-GUARD: how recent an identical counter booking must be for a new one to be refused as the same one. */
+export const COUNTER_REPEAT_MS = 120_000;
+
+/** A golfer name as the duplicate guard compares it: trimmed, inner spaces collapsed, case-folded. */
+export const repeatName = (name: unknown) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * DUPLICATE-GUARD (Build 2026-12-08, backing the Caddie confirm-once fix): the live booking an identical COUNTER
+ * request already made — same course, same tee time, same golfer name (trimmed, spaces collapsed, any case), same
+ * party size and same source (walk_in / phone), not cancelled, made in the last COUNTER_REPEAT_MS — or null.
+ * A double click, a retry, two desks or a confirm card applied twice would otherwise book the group twice.
+ * Called inside claimOnce's Serializable transaction, so two identical requests at the same instant can't both
+ * pass: both write the same tee time row, one fails to serialize, is retried, and finds the other's booking here.
+ */
+export async function findCounterRepeat(
+  db: Pick<typeof prisma, '$queryRaw'>,
+  d: { courseId: unknown; teeTimeId: unknown; golferName?: unknown; players?: unknown; source?: unknown },
+  now: Date = new Date(),
+): Promise<{ id: string } | null> {
+  const name = repeatName(d.golferName);
+  const players = Number(d.players);
+  const source = String(d.source ?? '');
+  if (!name || !Number.isInteger(players) || (source !== 'walk_in' && source !== 'phone')) return null;
+  const since = new Date(now.getTime() - COUNTER_REPEAT_MS);
+  // As findDoubleTap: "createdAt" is a zone-less UTC timestamp, so the window is compared in UTC explicitly.
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Booking"
+    WHERE "courseId" = ${String(d.courseId)} AND "teeTimeId" = ${String(d.teeTimeId)} AND "status" <> 'cancelled'
+      AND "source" = ${source} AND "players" = ${players}
+      AND "createdAt" >= (${since}::timestamptz AT TIME ZONE 'UTC')
+      AND lower(regexp_replace(btrim("golferName"), '[[:space:]]+', ' ', 'g')) = lower(${name})
+    ORDER BY "createdAt" ASC LIMIT 1`;
+  return rows[0] ?? null;
+}
+
 async function claimOnce(
   data: Prisma.BookingUncheckedCreateInput,
   actor: EventActor,
-  opts: { allowLate?: boolean; online?: boolean },
+  opts: { allowLate?: boolean; online?: boolean; refuseRepeat?: boolean },
   teeTimeId: string,
   players: number,
 ): Promise<ClaimResult> {
@@ -138,6 +176,9 @@ async function claimOnce(
           const mine = await findDoubleTap(tx, data);
           if (mine) return { ...mine, duplicate: true as const };
         }
+        // DUPLICATE-GUARD: an identical counter booking made a moment ago is refused, before capacity (a repeat of
+        // a group that filled the time is "the same booking", not "full").
+        if (opts.refuseRepeat && (await findCounterRepeat(tx, data))) throw new TeeTimeClaimError('DUPLICATE');
 
         const spotsLeft = teeTime.playersAvailable - teeTime.playersBooked;
         // Belt and braces (security review): a non-positive count must never

@@ -12,7 +12,8 @@ export const REGISTER_CLOSED_EVENT = 'gr:register-closed';
 
 export type DFetchResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; data: null; error: string };
+  // `code`: the server's machine-readable reason when it sent one (DUPLICATE-GUARD: 'duplicate_booking', 'just_sent').
+  | { ok: false; status: number; data: null; error: string; code?: string };
 
 export async function dfetch<T = unknown>(input: string, init?: RequestInit): Promise<DFetchResult<T>> {
   try {
@@ -39,7 +40,7 @@ export async function dfetch<T = unknown>(input: string, init?: RequestInit): Pr
           : res.status === 403 ? 'You do not have access to do that.'
           : res.status === 404 ? 'That no longer exists — refresh the page.'
           : `Something went wrong (${res.status}). Nothing was changed — try again.`);
-      return { ok: false, status: res.status, data: null, error };
+      return { ok: false, status: res.status, data: null, error, ...(typeof body?.code === 'string' ? { code: body.code } : {}) };
     }
     // A 2xx with no JSON body is fine for mutations; callers that need data check for null.
     const data = await res.json().catch(() => null);

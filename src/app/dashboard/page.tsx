@@ -566,6 +566,8 @@ function DashboardPageInner() {
     setRowBusy(null);
     // SMS-1: the number never agreed to texts — ask them (the script), then send.
     if (!r.ok && r.status === 409 && r.error === SMS_NO_CONSENT_STAFF) { setTextAsk(b); setTextAskYes(false); return; }
+    // DUPLICATE-GUARD: the same link went seconds ago (a double click, another desk) — said, not an error.
+    if (!r.ok && r.code === 'just_sent') { setTextAsk(null); toast(r.error, 'warn'); return; }
     if (!r.ok) { toast(r.error); return; }
     setTextAsk(null);
     toast(via === 'sms'
@@ -2305,13 +2307,16 @@ function WalkInForm({ slot, late, courseName, onSave, onCancel }: { slot: TeeTim
   const green = rate in perCents && perCents[rate] != null ? (perCents[rate] as number) / 100 : slot.greenFee;
   const total = rate.startsWith('tier:') || rate === 'member' || rate === 'pack' ? null : (green + (cart ? slot.cartFee : 0)) * players;
 
-  async function save() {
-    setSaving(true); setErr('');
+  // DUPLICATE-GUARD (Build 2026-12-08): the server refuses the same booking made a moment ago; staff see why and can
+  // add it anyway (two real groups can share a name), which resends with allowDuplicate.
+  const [dup, setDup] = useState(false);
+  async function save(anyway = false) {
+    setSaving(true); setErr(''); setDup(false);
     const r = await dfetch<{ emailSent: boolean | null; cashError?: string }>('/api/operator/bookings', {
-      method: 'POST', body: JSON.stringify({ teeTimeId: slot.id, golferName: name, golferPhone: phone, golferEmail: email, ...(smsYes && phone.replace(/\D/g, '').length >= 10 ? { smsConsent: 'verbal' } : {}), players, cartSelected: cart, source, rate: sentRate, ...(promo.trim() ? { promoCode: promo.trim() } : {}), checkInNow: source === 'walk_in' && checkInNow && canCash, ...(late ? { late: true } : {}) }),
+      method: 'POST', body: JSON.stringify({ teeTimeId: slot.id, golferName: name, golferPhone: phone, golferEmail: email, ...(smsYes && phone.replace(/\D/g, '').length >= 10 ? { smsConsent: 'verbal' } : {}), players, cartSelected: cart, source, rate: sentRate, ...(promo.trim() ? { promoCode: promo.trim() } : {}), checkInNow: source === 'walk_in' && checkInNow && canCash, ...(late ? { late: true } : {}), ...(anyway ? { allowDuplicate: true } : {}) }),
     });
     setSaving(false);
-    if (!r.ok) { setErr(r.error); return; }
+    if (!r.ok) { setErr(r.error); setDup(r.code === 'duplicate_booking'); return; }
     if (r.data?.cashError) { onSave(r.data.cashError, 'warn'); return; }
     const sent = r.data?.emailSent;
     onSave(`${name} added${source === 'walk_in' && checkInNow && canCash ? ' — cash taken, checked in' : ''}${sent === true ? ' — confirmation emailed' : sent === false ? ' — the confirmation email did not send' : ''}.`);
@@ -2372,10 +2377,12 @@ function WalkInForm({ slot, late, courseName, onSave, onCancel }: { slot: TeeTim
         </label>
       )}
       <div className="text-[12.5px] text-ink-muted">Due: <b className="text-ink">{total === null ? (rate === 'pack' ? PACK_RATE[1] : 'member rate') : `$${total.toFixed(2)}`}</b> — cash, card reader or pay link. No booking fee.</div>
-      {err && <p className="text-sm text-bad">{err}</p>}
+      {err && (dup ? (
+        <p className="text-sm text-ink">{err} <button type="button" onClick={() => save(true)} disabled={saving} className="text-pine font-medium hover:underline disabled:opacity-50">Add it anyway</button></p>
+      ) : <p className="text-sm text-bad">{err}</p>)}
       <div className="flex gap-2 pt-1">
         <button onClick={onCancel} disabled={saving} className="flex-1 px-4 py-2.5 border border-line text-ink-soft hover:text-ink rounded-md text-[12.5px] font-medium transition-colors">Cancel</button>
-        <button onClick={save} disabled={saving || name.trim().length < 2 || spots === 0 || (rate === 'member' && !member) || (rate === 'pack' && !pack)}
+        <button onClick={() => save()} disabled={saving || name.trim().length < 2 || spots === 0 || (rate === 'member' && !member) || (rate === 'pack' && !pack)}
           className="flex-1 px-4 py-2.5 bg-pine hover:bg-pine-hover disabled:opacity-50 text-white rounded-md text-[12.5px] font-medium transition-colors">
           {saving ? 'Adding…' : source === 'walk_in' && checkInNow && canCash ? (total === null ? 'Add + take cash' : `Add + take $${total.toFixed(2)} cash`) : 'Add booking'}
         </button>

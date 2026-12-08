@@ -1,5 +1,5 @@
 import { payLinkText, roundReceiptText } from '@/lib/sms-copy';
-import { golferSendAllowed, SEND_CAP_MESSAGE } from '@/lib/send-caps';
+import { golferSendAllowed, SEND_CAP_MESSAGE, claimPayLinkSend, releasePayLinkSend, JUST_SENT_MESSAGE } from '@/lib/send-caps';
 import { hasSmsConsent } from '@/lib/sms-consent';
 import { isNorthAmericanNumber, isFictionalNumber, smsConfigured } from '@/lib/twilio';
 import { shortLink } from '@/lib/short-links';
@@ -295,27 +295,44 @@ export async function PATCH(req: NextRequest) {
       // No consent yet and none given now: the "ask them" answer, before a send is counted (so the retry with
       // consent isn't counted twice).
       if (smsConsent !== 'verbal' && !(await hasSmsConsent(to))) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-      // Audit 2026-11-24 M11: capped per booking, per number and per course (lib/send-caps).
-      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
-      const url = `${process.env.NEXT_PUBLIC_URL}/checkin/${id}?token=${token}`;
-      // SMS-1: staff read the script and the golfer said yes — record it (verbal) before the link goes.
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+      // DUPLICATE-GUARD (Build 2026-12-08): the same pay link texted seconds ago is refused before anything is
+      // counted, recorded or sent; a text that doesn't go gives the claim back (finally, below).
+      if (!(await claimPayLinkSend(id, 'sms'))) return NextResponse.json({ error: JUST_SENT_MESSAGE, code: 'just_sent' }, { status: 409 });
+      let texted = false;
       try {
-        // Every non-code text carries the opt-out line (legal rewrite 2026-10-19).
-        await sendSms(to, payLinkText(b.course.name, formatTeeTime(b.teeTime.time), await shortLink('p', url, { courseId: session.courseId }), roundChargeCents(b)), { kind: 'pay_link_text', bookingId: id });
-      } catch (err) {
-        if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-        return NextResponse.json({ error: `The text didn’t send (${err instanceof Error ? err.message : 'SMS error'}) — try email, or take payment at the counter.` }, { status: 502 });
+        // Audit 2026-11-24 M11: capped per booking, per number and per course (lib/send-caps).
+        if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+        const url = `${process.env.NEXT_PUBLIC_URL}/checkin/${id}?token=${token}`;
+        // SMS-1: staff read the script and the golfer said yes — record it (verbal) before the link goes.
+        if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+        try {
+          // Every non-code text carries the opt-out line (legal rewrite 2026-10-19).
+          await sendSms(to, payLinkText(b.course.name, formatTeeTime(b.teeTime.time), await shortLink('p', url, { courseId: session.courseId }), roundChargeCents(b)), { kind: 'pay_link_text', bookingId: id });
+        } catch (err) {
+          if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
+          return NextResponse.json({ error: `The text didn’t send (${err instanceof Error ? err.message : 'SMS error'}) — try email, or take payment at the counter.` }, { status: 502 });
+        }
+        texted = true;
+      } finally {
+        if (!texted) await releasePayLinkSend(id, 'sms');
       }
       return NextResponse.json({ success: true, sentTo: `${to.slice(0, -4).replace(/\d/g, '•')}${to.slice(-4)}` });
     }
     if (!b.checkInToken) return NextResponse.json({ error: 'This booking has no pay link — check them in at the counter.' }, { status: 409 });
     if (!b.golferEmail || isPlaceholderEmail(b.golferEmail)) return NextResponse.json({ error: 'There’s no email on this booking to send the link to — check them in at the counter.' }, { status: 409 });
-    if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'email', to: b.golferEmail }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+    // DUPLICATE-GUARD: as the text above — the same pay link emailed seconds ago is refused before anything goes.
+    if (!(await claimPayLinkSend(id, 'email'))) return NextResponse.json({ error: JUST_SENT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let emailed = false;
     try {
-      await sendCheckInAvailableEmail({ golferName: b.golferName, golferEmail: b.golferEmail, courseName: b.course.name, date: b.teeTime.date, time: b.teeTime.time, bookingId: id, checkInToken: b.checkInToken });
-    } catch (err) {
-      return NextResponse.json({ error: `The pay link didn’t send (${err instanceof Error ? err.message : 'email error'}) — try again or check them in at the counter.` }, { status: 502 });
+      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'email', to: b.golferEmail }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+      try {
+        await sendCheckInAvailableEmail({ golferName: b.golferName, golferEmail: b.golferEmail, courseName: b.course.name, date: b.teeTime.date, time: b.teeTime.time, bookingId: id, checkInToken: b.checkInToken });
+      } catch (err) {
+        return NextResponse.json({ error: `The pay link didn’t send (${err instanceof Error ? err.message : 'email error'}) — try again or check them in at the counter.` }, { status: 502 });
+      }
+      emailed = true;
+    } finally {
+      if (!emailed) await releasePayLinkSend(id, 'email');
     }
     return NextResponse.json({ success: true, sentTo: b.golferEmail });
   }
@@ -456,8 +473,12 @@ export async function POST(req: NextRequest) {
     players, cartSelected: body.cartSelected === true, source: body.source === 'phone' ? 'phone' : 'walk_in', late: body.late === true,
     rate: typeof body.rate === 'string' ? body.rate : undefined,
     promoCode: typeof body.promoCode === 'string' ? body.promoCode : undefined,
+    // DUPLICATE-GUARD (Build 2026-12-08): the same booking made in the last two minutes is refused (409
+    // duplicate_booking) unless staff chose "Add it anyway" (allowDuplicate: two real groups can share a name).
+    // An assistant confirm card can never carry allowDuplicate (lib/birdie/proposal-types BODY_RULES).
+    refuseRepeat: body.allowDuplicate !== true,
   }, eventActor(session));
-  if (!made.ok) return NextResponse.json({ error: made.error }, { status: made.status });
+  if (!made.ok) return NextResponse.json({ error: made.error, ...(made.code ? { code: made.code } : {}) }, { status: made.status });
   // SMS-1: the golfer said yes to texts when staff read them the script.
   if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: recorderOf(session) });
   // CASH-1: "paying cash now" — the booking is made, then its round is rung up in cash.

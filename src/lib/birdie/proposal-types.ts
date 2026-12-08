@@ -31,8 +31,10 @@ const sameKeys = (body: Record<string, unknown>, keys: string[]) => Object.keys(
 /** What a card's body may ask of a route that does more than one thing. */
 const BODY_RULES: Partial<Record<ProposalCall['path'], (method: string, body: Record<string, unknown>) => boolean>> = {
   // Move a group or send a pay link; never cancel, check in, mark paid or no-show.
+  // DUPLICATE-GUARD (Build 2026-12-08): never "Add it anyway" either — a card can't pass allowDuplicate (in any form),
+  // so the route's two-minute duplicate check always applies to an add the assistant drafted.
   '/api/operator/bookings': (method, body) => method === 'POST'
-    ? body.checkInNow !== true && (body.source === 'phone' || body.source === 'walk_in')
+    ? body.checkInNow !== true && !('allowDuplicate' in body) && (body.source === 'phone' || body.source === 'walk_in')
     : (body.action === 'move' && sameKeys(body, ['id', 'action', 'newTeeTimeId'])) || (body.action === 'send_pay_link' && sameKeys(body, ['id', 'action', 'via'])),
   // Block or open a time; nothing else.
   '/api/operator/tee-times': (_m, body) => body.status === 'blocked' || body.status === 'available',
