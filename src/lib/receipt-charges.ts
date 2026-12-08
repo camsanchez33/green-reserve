@@ -58,7 +58,9 @@ export async function receiptCharges(bookingId: string): Promise<ReceiptCharge[]
     const hold = holdsAtCutoff(b) && b.status !== 'cancelled' && !b.noShowAt;
     // HOLD-AFTER-NOSHOW: what the hold charge really took (its ledger row) — a hold charged as the difference after a
     // no-show charge is less than the fee agreed. Without the row: what the booking keeps, else the fee agreed.
-    const row = await prisma.moneyMove.findUnique({ where: { stripeId: b.cancellationFeeChargeId }, select: { amountCents: true, direction: true, what: true } });
+    // PARTIAL-1: a hold shared with a part split off the group is this booking's share, never the whole charge.
+    const shared = await prisma.booking.count({ where: { cancellationFeeChargeId: b.cancellationFeeChargeId, id: { not: bookingId } } });
+    const row = shared ? null : await prisma.moneyMove.findUnique({ where: { stripeId: b.cancellationFeeChargeId }, select: { amountCents: true, direction: true, what: true } });
     const charged = row && row.direction === 'in' && row.what === 'hold' ? row.amountCents : (b.holdKeptCents ?? b.cancellationFeeTotal);
     holdRefunded = !!refundedFor(['hold_refunded_at_checkin', 'late_fee_waived']);
     // A hold given back whole is shown at what came back (the charge less any part a no-show charge already returned).

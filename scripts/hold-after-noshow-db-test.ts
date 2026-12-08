@@ -24,6 +24,8 @@ import { holdOfNetNote, holdNetNote, noShowCourseCents } from '../src/lib/cancel
 import { holdsIn } from '../src/lib/revenue-extras';
 import { CURRENT_TERMS_VERSION } from '../src/lib/terms';
 import { receiptCharges, chargedNowCents } from '../src/lib/receipt-charges';
+import { splitOffLateArrivals } from '../src/lib/split-booking-db';
+import { performCheckIn } from '../src/lib/checkin-booking';
 import { stubChargeFacts } from './stripe-charge-stub';
 
 type Kind = 'hold' | 'course' | 'gr' | 'round';
@@ -314,6 +316,25 @@ const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
     await chargeNoShow(full.id);
     const r2 = await holdsIn(rep.id, from, to);
     ok('6. reporting: a hold trimmed to nothing adds nothing taken, kept or refunded', r2.held.takenCents === 2000 && r2.held.keptCents === 2000 && r2.held.givenBackCents === 0 && r2.kept.every(k => k.direction === 'in') && r2.kept.reduce((s, k) => s + k.amountCents, 0) === 2000, r2);
+  }
+
+  // ── 7. PARTIAL-1 receipts: a cron-charged per-player $40 hold shared by a late-arrival split shows each part's share ──
+  {
+    const sp = await mkCourse('split');
+    await prisma.course.update({ where: { id: sp.id }, data: { lateFeeBasis: 'player', noShowFeeBasis: 'player' } });
+    const b = await book(4000, 0, {}, sp.id);
+    const r = await chargeCutoffHold(b.id);
+    const split = await splitOffLateArrivals(sp.id, b.id, 1, staff);
+    const lateId = split.ok ? split.newBookingId : '';
+    const [booker, latePart] = await Promise.all([get(b.id), lateId ? get(lateId) : null]);
+    ok('7. split: the $40 hold is charged once and shared $20 / $20', r === 'charged' && split.ok && booker.cancellationFeeTotal === 2000 && latePart?.cancellationFeeTotal === 2000 && latePart?.cancellationFeeChargeId === booker.cancellationFeeChargeId, { r, split, booker: booker.cancellationFeeTotal, late: latePart?.cancellationFeeTotal });
+    const [rb, rl] = await Promise.all([receiptCharges(b.id), receiptCharges(lateId)]);
+    ok('7. split: each part\'s receipt shows its $20 share, not the whole $40 charge', chargedNowCents(rb) === 2000 && chargedNowCents(rl) === 2000, { rb, rl });
+    const ci = await performCheckIn(b.id, staff);
+    const rb2 = await receiptCharges(b.id), rl2 = await receiptCharges(lateId);
+    const holdLine = rb2.find(c => /Late-cancellation/.test(c.label));
+    ok('7. split: after the booker checks in, its hold line is $20 given back and the late part still shows $20', 'success' in ci && !!holdLine && holdLine.amountCents === 2000 && holdLine.refunded && chargedNowCents(rl2) === 2000
+      && refunds.filter(x => x.pi === booker.cancellationFeeChargeId).reduce((t, x) => t + x.amount, 0) === 2000, { ci, rb2, rl2 });
   }
 
   await cleanup();
