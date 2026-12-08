@@ -36,7 +36,7 @@ import { registerAt } from '../src/lib/register-drawer';
 import { requireRegisterOpen } from '../src/lib/register-open';
 import { daySummary, lastDayClose } from '../src/lib/register-close';
 import { groupCloses } from '../src/lib/register-close-group';
-import { cashRefused, COUNTER_CARD_ONLY, DRAWER_NOT_PICKED } from '../src/lib/takes-cash';
+import { cashRefused, COUNTER_CARD_ONLY, DRAWER_NOT_PICKED, PICK_DRAWER } from '../src/lib/takes-cash';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { POST as countersPost } from '../src/app/api/operator/counters/route';
 import { POST as pairPost } from '../src/app/api/counter/pair/route';
@@ -45,7 +45,7 @@ import { POST as pinPost } from '../src/app/api/counter/pin/route';
 import { POST as approvePost } from '../src/app/api/counter/approve/route';
 import { POST as shopSalesPost, PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
 import { PATCH as bookingsPatch } from '../src/app/api/operator/bookings/route';
-import { POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
+import { GET as drawerGet, POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
 import { POST as bookingsPost } from '../src/app/api/operator/bookings/route';
 import { POST as membersPost, PATCH as membersPatch } from '../src/app/api/operator/members/route';
 import { POST as memberAccountsPost } from '../src/app/api/operator/member-accounts/route';
@@ -490,6 +490,61 @@ async function seed(n: string) {
   const cafeTook = link2.ok ? await call(shopSalesPatch(as(CS2, '/api/operator/shop-sales', 'PATCH', { action: 'paid_cash', id: link2.value.id }))) : null;
   ok('card-only: Take cash, a walk-in paying cash and "Took cash instead" are all refused with the card-only answer', cafeTake.status === 409 && cafeTake.body.error === COUNTER_CARD_ONLY
     && cafeWalk.status === 409 && cafeWalk.body.error === COUNTER_CARD_ONLY && cafeTook?.status === 409 && cafeTook.body.error === COUNTER_CARD_ONLY && (await prisma.booking.findUniqueOrThrow({ where: { id: tb4.id } })).paymentStatus === 'manual', [cafeTake.body, cafeWalk.body, cafeTook?.body]);
+
+  // ── second review (2026-12-08): the course register is never stranded, and any login that takes cash picks ──
+  const D = await seed('d');
+  const dOpen = await call(registerOpenPost(as(D.deskCookie, '/api/operator/register-open', 'POST', { counts: { d20: 5 } })));
+  const dSale = await call(shopSalesPost(as(D.deskCookie, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: D.hat.id, quantity: 2 }] })));
+  ok('no counters yet: the course register opens with $100 and takes a $50 cash sale', dOpen.status === 200 && dSale.status === 200, [dOpen.body, dSale.body]);
+  const dCounter = (await add(D.ownerCookie, { action: 'add_counter', name: 'Pro shop', tabs: ['teesheet', 'shop'], takesCash: true })).counterId as string;
+  as(D.deskCookie, '/api/operator/register-open');
+  const dPick = ((await call(registerOpenGet())).body.drawerPick) as { counters: { id: string; name: string }[]; current: unknown } | null;
+  ok('a counter is added mid-day: the still-open course register is offered first, beside the counter', !!dPick && dPick.current === null && dPick.counters[0]?.id === '' && dPick.counters[0]?.name === 'Course register' && dPick.counters.some(c => c.id === dCounter), dPick);
+  const dPickRes = await call(drawerPost(as(D.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: '' })));
+  const DD = { ...D.deskCookie, gr_drawer: setCookie(dPickRes.res, 'gr_drawer') ?? '' };
+  ok('…the email login picks the course register', dPickRes.status === 200 && (dPickRes.body.current as { id: string } | null)?.id === '', dPickRes.body);
+  const dReopen = await call(registerOpenPost(as(DD, '/api/operator/register-open', 'POST', { counts: { d1: 1 } })));
+  ok('…it can\'t open the course register again (only finish it)', dReopen.status === 409, dReopen.body);
+  const dClose = await call(registerClosePost(as(DD, '/api/operator/register-close', 'POST', { counts: { d100: 1, d50: 1 }, leaveInCents: 0 })));
+  const dc = dClose.body.close as Record<string, unknown>;
+  ok('…and closes it out: expected $150, counted $150, even, the course register\'s', dClose.status === 200 && dc.expectedCashCents === 15000 && dc.differenceCents === 0 && dc.drawer === '', dClose.body);
+  const dLast = await lastDayClose(D.course.id);
+  ok('…Revenue\'s last close-out has it', !!dLast && dLast.differenceCents === 0 && dLast.sessions === 1, dLast);
+  as(DD, '/api/operator/register-open');
+  const dAfter = ((await call(registerOpenGet())).body.drawerPick) as { counters: { id: string }[]; current: unknown } | null;
+  const dAgain = await call(drawerPost(as(D.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: '' })));
+  ok('once closed out the course register is no longer offered (and can\'t be picked, 404)', !!dAfter && !dAfter.counters.some(c => c.id === '') && dAfter.current === null && dAgain.status === 404, [dAfter, dAgain.body]);
+
+  // Logins that take cash without Sell: Mark paid at the counter only, or Add members and take dues only.
+  const payOnly = await prisma.courseStaff.create({ data: { courseId: A.course.id, email: `${TAG}-a-payonly@t.local`, password: 'x', name: 'Pay only', permissions: ['sheet.view', 'sheet.checkin', 'sheet.counter_payment'], permissionsSetAt: new Date() } });
+  const memOnly = await prisma.courseStaff.create({ data: { courseId: A.course.id, email: `${TAG}-a-memonly@t.local`, password: 'x', name: 'Members only', permissions: ['sheet.view', 'members.view', 'members.counter'], permissionsSetAt: new Date() } });
+  const PO = { gr_operator: await signStaffToken({ staffId: payOnly.id, courseId: A.course.id, email: payOnly.email, sv: 0 }) };
+  const MO = { gr_operator: await signStaffToken({ staffId: memOnly.id, courseId: A.course.id, email: memOnly.email, sv: 0 }) };
+  const poB = await mk(ttToday.id, 'Pay Only');
+  const poNo = await patch(PO, { id: poB.id, action: 'take_cash' });
+  ok('a Mark-paid-only login: Take cash before picking says to pick (409)', poNo.status === 409 && poNo.body.error === DRAWER_NOT_PICKED, poNo.body);
+  as(PO, '/api/operator/register-drawer');
+  const poList = await call(drawerGet());
+  const poPick = await call(drawerPost(as(PO, '/api/operator/register-drawer', 'POST', { counterId: teeDesk })));
+  ok('…it can read the choice and pick (no Sell needed)', poList.status === 200 && poPick.status === 200, [poList.body, poPick.body]);
+  const POK = { ...PO, gr_drawer: setCookie(poPick.res, 'gr_drawer') ?? '' };
+  // The tee desk was closed out earlier; the Members desk is still open, so pick it for the cash.
+  const poPick2 = await call(drawerPost(as(PO, '/api/operator/register-drawer', 'POST', { counterId: memDesk })));
+  const POK2 = { ...PO, gr_drawer: setCookie(poPick2.res, 'gr_drawer') ?? POK.gr_drawer };
+  const poYes = await patch(POK2, { id: poB.id, action: 'take_cash' });
+  ok('…then Take cash lands in the drawer it picked', poYes.status === 200 && (await saleOf(poYes.body))?.drawer === memDesk, poYes.body);
+  as(MO, '/api/operator/register-open');
+  ok('a dues-only login reads the register card (it shows the pick)', (await call(registerOpenGet())).status === 200);
+  const moPick = await call(drawerPost(as(MO, '/api/operator/register-drawer', 'POST', { counterId: memDesk })));
+  const MOK = { ...MO, gr_drawer: setCookie(moPick.res, 'gr_drawer') ?? '' };
+  const moAdd = await call(membersPost(as(MOK, '/api/operator/members', 'POST', { name: 'Mo Dues', email: `${TAG}-mo@t.local`, phone: '', tierId: tier.id, notes: '' })));
+  const moPaid = await call(membersPatch(as(MOK, '/api/operator/members', 'PATCH', { id: String(moAdd.body.id), action: 'mark_paid', method: 'cash' })));
+  ok('…picks the Members desk and its dues cash lands there', moPick.status === 200 && moPaid.status === 200 && (await moveOf({ what: 'dues', membershipId: String(moAdd.body.id) }))?.drawer === memDesk, [moPick.body, moPaid.body]);
+
+  // A card or account sale made before a pick belongs to no drawer ('' never '?pick').
+  const preLink = await createSale({ courseId: A.course.id, lines: [{ shopItemId: A.hat.id, quantity: 1 }], pay: 'link', soldBy: 'test', customerPhone: '5555550100', drawer: PICK_DRAWER });
+  ok('a pay-link sale rung up before a pick is stored with no drawer', preLink.ok && (await prisma.shopSale.findUniqueOrThrow({ where: { id: preLink.value.id } })).drawer === '');
+  ok('no row anywhere is left in the "?pick" marker', (await prisma.shopSale.count({ where: { drawer: PICK_DRAWER } })) === 0 && (await prisma.moneyMove.count({ where: { drawer: PICK_DRAWER } })) === 0 && (await prisma.shopSaleRefund.count({ where: { drawer: PICK_DRAWER } })) === 0);
 
   // ── no secret anywhere ──
   const evs = await prisma.securityEvent.findMany({ where: { OR: [{ ip: { startsWith: `198.18.${RUN}.` } }, { detail: { contains: 'counter approval' } }] } });
