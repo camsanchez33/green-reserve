@@ -72,7 +72,7 @@ export async function retryHoldRefund(bookingId: string): Promise<HoldBackResult
   const b = await prisma.booking.findUnique({
     where: { id: bookingId },
     select: {
-      id: true, courseId: true, status: true, paymentStatus: true, players: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, paidAt: true, cancellationFeeChargedAt: true,
+      id: true, courseId: true, status: true, paymentStatus: true, players: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true, paidAt: true, cancellationFeeChargedAt: true,
       course: { select: { stripeAccountId: true, timezone: true } }, teeTime: { select: { date: true, time: true } },
     },
   });

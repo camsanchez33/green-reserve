@@ -36,8 +36,10 @@ export function paymentStatus(b: MoneyBooking, today: string, clock = '99:99'): 
   if (b.teeTime.date > today) return { label: 'Not played yet', tone: 'neutral', group: 'upcoming' };
   if (b.teeTime.date === today && b.teeTime.time.slice(0, 5) > clock) return { label: 'Not played yet', tone: 'neutral', group: 'unpaid' };
   // A marked no-show is its own list, never mixed in with what's owed (lib/analytics outstanding).
-  if (b.noShowAt) return { label: b.paymentStatus === 'cancellation_fee_charged' ? `No-show · ${usd(b.cancellationFeeTotal)} hold kept` : 'No-show', tone: 'bad', group: 'noshow' };
-  if (b.paymentStatus === 'cancellation_fee_charged') return { label: `Not paid yet · ${usd(b.cancellationFeeTotal)} hold taken`, tone: 'warn', group: 'unpaid' };
+  // HOLD-AFTER-NOSHOW: the hold kept, which can be less than the fee agreed (holdKeptCents); nothing at $0.
+  const holdKept = b.paymentStatus === 'cancellation_fee_charged' ? Math.max(0, b.holdKeptCents ?? b.cancellationFeeTotal) : 0;
+  if (b.noShowAt) return { label: holdKept > 0 ? `No-show · ${usd(holdKept)} hold kept` : 'No-show', tone: 'bad', group: 'noshow' };
+  if (b.paymentStatus === 'cancellation_fee_charged') return { label: `Not paid yet · ${usd(holdKept)} hold taken`, tone: 'warn', group: 'unpaid' };
   return { label: 'Not paid yet', tone: 'warn', group: 'unpaid' };
 }
 

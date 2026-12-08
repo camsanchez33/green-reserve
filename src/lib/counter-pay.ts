@@ -80,7 +80,7 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
     where: { id: bookingId, courseId },
     select: { readerStartedAt: true, shopLockedAt: true, noShowAt: true, noShowFeeTotal: true, stripePaymentMethodId: true, courseId: true, golferName: true, status: true, paymentStatus: true, players: true, totalAmount: true, accessFeeTotal: true, shopTotalCents: true, shopTaxCents: true,
       greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true,
-      cancellationFeeChargeId: true, cancellationFeeTotal: true, teeTime: { select: { date: true, time: true } }, course: { select: { timezone: true, stripeAccountId: true } } },
+      cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true, teeTime: { select: { date: true, time: true } }, course: { select: { timezone: true, stripeAccountId: true } } },
   });
   if (!booking) return { ok: false, status: 404, error: 'Not found' };
   // Takes cash off: only the on-account path settles here (cash comes through ringUpCash, refused there too).
@@ -156,16 +156,16 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
   let holdNote: string | null = null;
   // AUDIT-1: the cron may have taken the hold between the read above and the settle (ensureShopTax
   // is a Stripe call). Now the booking is completed no cron can record one, so read where it stands.
-  const settledHold = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true } });
+  const settledHold = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { paymentStatus: true, cancellationFeeChargeId: true, cancellationFeeTotal: true, holdKeptCents: true } });
   // Only that race counts: no hold at the read, one now, and not already given back. A hold that was on the
   // booking at the read but not as a pending hold (a round refunded in full and paid again here) is not given
   // back at the counter: its give-back was due at the first payment (HOLD-RETRY-CUTOFF).
   const raced = !hadHoldFee && !booking.cancellationFeeChargeId && !!settledHold.cancellationFeeChargeId && !(await alreadyBack([bookingId])).has(bookingId);
-  if (raced) { booking.cancellationFeeChargeId = settledHold.cancellationFeeChargeId; booking.cancellationFeeTotal = settledHold.cancellationFeeTotal; }
+  if (raced) { booking.cancellationFeeChargeId = settledHold.cancellationFeeChargeId; booking.cancellationFeeTotal = settledHold.cancellationFeeTotal; booking.holdKeptCents = settledHold.holdKeptCents; }
   if ((hadHoldFee || raced) && booking.cancellationFeeChargeId && booking.course.stripeAccountId) {
     try {
       // PARTIAL-1: a hold shared with a part split off this group gives back only this booking's share.
-      const share = await holdRefundCents({ id: bookingId, cancellationFeeChargeId: booking.cancellationFeeChargeId as string, cancellationFeeTotal: booking.cancellationFeeTotal });
+      const share = await holdRefundCents({ id: bookingId, cancellationFeeChargeId: booking.cancellationFeeChargeId as string, cancellationFeeTotal: booking.cancellationFeeTotal, holdKeptCents: booking.holdKeptCents });
       if (hasShareToRefund(share)) {
       const refund = await refundOnConnectedAccount({ paymentIntentId: booking.cancellationFeeChargeId as string, connectedAccountId: booking.course.stripeAccountId, amountCents: share, metadata: holdBackMetadata(bookingId), idempotencyKey: holdBackKey(bookingId, booking.cancellationFeeChargeId as string) });
       await recordMove({ courseId, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: opts.actor.type, note: 'hold given back — paid at the counter' });

@@ -254,6 +254,8 @@ async function chargeBooking(
   // attempt below can fail, and when it did the dashboard toast, the golfer's
   // receipt and the self-check-in page all said "refunded". Track the outcome.
   let feeRefundOk = false;
+  /** HOLD-AFTER-NOSHOW: what of the hold comes (or was to come) back — the golfer's email and the screen state this, not the fee agreed. */
+  let feeRefundCents = 0;
   let feeRefundError = '';
   let paymentIntentId = booking.roundPaymentIntentId;
   /** What this attempt's PaymentIntent took (null when no new charge was made). */
@@ -448,7 +450,8 @@ async function chargeBooking(
       try {
         // PARTIAL-1: a hold shared with a part split off this group gives back only this booking's share.
         const share = await holdRefundCents(booking);
-        if (!hasShareToRefund(share)) { feeRefundOk = true; } else {
+        feeRefundCents = share ?? Math.max(0, Math.round(booking.holdKeptCents ?? booking.cancellationFeeTotal));
+        if (!hasShareToRefund(share)) { feeRefundOk = true; feeRefundCents = 0; } else {
         const refund = await refundOnConnectedAccount({
           paymentIntentId: booking.cancellationFeeChargeId,
           connectedAccountId: booking.course.stripeAccountId as string,
@@ -457,6 +460,7 @@ async function chargeBooking(
           idempotencyKey: holdBackKey(booking.id, booking.cancellationFeeChargeId),
         });
         feeRefundOk = true;
+        feeRefundCents = refund.amount;
         await recordMove({ courseId: booking.courseId, what: 'hold', direction: 'out', method: 'card', account: 'course', amountCents: refund.amount, platformFeeCents: refund.platformFeeBackCents, stripeId: refund.id, bookingId, actor: actor.type, note: 'hold given back at check-in' });
         // EV-1: the cutoff HOLD comes back at check-in — reporting nets this
         // against the cron's fee_charged (reason cutoff_hold).
@@ -550,9 +554,9 @@ async function chargeBooking(
       shopLines: booking.shopTotalCents > 0 ? await shopLinesFor(bookingId) : [],
       shopFeeCents: booking.shopFeeCents,
       shopTaxCents: booking.shopTaxCents,
-      feeRefunded: feeRefundOk,
+      feeRefunded: feeRefundOk && feeRefundCents > 0,
       feeRefundFailed: refundPendingFee && !feeRefundOk,
-      feeRefundAmount: booking.cancellationFeeTotal,
+      feeRefundAmount: feeRefundCents,
       bookingId: booking.id,
       checkInToken: booking.checkInToken,
     }).catch(console.error);
@@ -566,7 +570,7 @@ async function chargeBooking(
     /** A fee was owed back and the refund FAILED — someone must issue it in Stripe. */
     feeRefundFailed: refundPendingFee && !feeRefundOk,
     feeRefundError: refundPendingFee && !feeRefundOk ? feeRefundError : '',
-    feeRefundAmount: refundPendingFee ? booking.cancellationFeeTotal : 0,
+    feeRefundAmount: refundPendingFee ? feeRefundCents : 0,
     alreadyPaid,
     /** B-5: cents added for a cart at check-in (0 when none). */
     cartAddedCents,

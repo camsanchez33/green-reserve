@@ -185,8 +185,8 @@ const fresh = (id: string) => prisma.booking.findUniqueOrThrow({ where: { id }, 
   await midnightRun(new Date());
   await midnightRun(new Date(Date.now() + 3600_000));
   ok('…and never again: later runs charge nothing more', chargedFor(plain.id).length === 2 && chargedFor(held.id).length === 2 && chargedFor(covered.id).length === 1 && (await ledgerFor(plain.id)).length === 2 && (await prisma.bookingEvent.count({ where: { bookingId: plain.id, type: 'no_show_marked' } })) === 1);
-  ok('older terms keep their own charge (the full fee; no hold credit they never agreed to)', noShowPlan({ noShowFeeTotal: 2500, termsVersion: '2026-11-29', paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: 'pi_x', cancellationFeeTotal: 2000 }).courseCents === 2500
-    && noShowPlan({ noShowFeeTotal: 2500, termsVersion: CURRENT_TERMS_VERSION, paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: 'pi_x', cancellationFeeTotal: 2000 }).courseCents === 500);
+  ok('older terms keep their own charge (the full fee; no hold credit they never agreed to)', noShowPlan({ noShowFeeTotal: 2500, termsVersion: '2026-11-29', paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: 'pi_x', cancellationFeeTotal: 2000, holdKeptCents: null }).courseCents === 2500
+    && noShowPlan({ noShowFeeTotal: 2500, termsVersion: CURRENT_TERMS_VERSION, paymentStatus: 'cancellation_fee_charged', cancellationFeeChargeId: 'pi_x', cancellationFeeTotal: 2000, holdKeptCents: null }).courseCents === 500);
 
   // ── 2. Bookings made before the rule shipped keep their old terms ──
   const old = await book(yesterday, { termsVersion: '2026-11-29' });

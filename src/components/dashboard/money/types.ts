@@ -4,6 +4,8 @@ export type MoneyBooking = {
   id: string; golferName: string; golferEmail: string; players: number;
   greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; accessFeeTotal: number; totalAmount: number;
   cancellationFeeTotal: number; cancelledAt?: string | null; cancellationFeeChargedAt?: string | null;
+  /** HOLD-AFTER-NOSHOW: the part of the hold kept when less than cancellationFeeTotal; null = all of it. */
+  holdKeptCents?: number | null;
   paymentStatus: string; status: string; appliedRate?: string; createdAt: string; noShowAt?: string | null;
   /** A cancellation that kept no fee: why (lib/cancel-fee-reason). */
   noFeeReason?: import('@/lib/no-fee-labels').NoFeeReason;

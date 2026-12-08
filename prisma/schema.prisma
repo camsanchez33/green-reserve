@@ -891,6 +891,10 @@ model Booking {
   cancellationFeeTotal       Int               @default(0)
   cancellationFeeChargeId    String            @default("")
   cancellationFeeChargedAt   DateTime?
+  /// HOLD-AFTER-NOSHOW (Cam 2026-12-08): the part of the cutoff hold this booking keeps when it is less than
+  /// cancellationFeeTotal (a hold charged or trimmed to what a no-show charge didn't cover). null = all of it.
+  /// cancellationFeeTotal stays the fee agreed at booking.
+  holdKeptCents              Int?
   cancelledAt                DateTime?
   // Check-in / round-charge flow (Phase 2) — direct charge on the course's
   // connected Stripe account, refunding the cancellation fee above if one was

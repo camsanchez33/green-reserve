@@ -38,8 +38,10 @@ export async function splitOffLateArrivals(courseId: string, bookingId: string, 
  * Stripe's full refund, as before); a hold shared with a booking split off it (PARTIAL-1) comes back only
  * as this booking's share, so the other's share stays charged until it checks in.
  */
-export async function holdRefundCents(booking: { id: string; cancellationFeeChargeId: string; cancellationFeeTotal: number }): Promise<number | undefined> {
+export async function holdRefundCents(booking: { id: string; cancellationFeeChargeId: string; cancellationFeeTotal: number; holdKeptCents: number | null }): Promise<number | undefined> {
   if (!booking.cancellationFeeChargeId) return undefined;
+  // HOLD-AFTER-NOSHOW: a hold trimmed to what a no-show charge left gives back only what it still keeps.
+  if (booking.holdKeptCents != null) return Math.max(0, booking.holdKeptCents);
   const others = await prisma.booking.count({ where: { cancellationFeeChargeId: booking.cancellationFeeChargeId, id: { not: booking.id } } });
   return others > 0 ? Math.max(0, booking.cancellationFeeTotal) : undefined;
 }
@@ -64,7 +66,7 @@ export async function splitBooking(courseId: string, bookingId: string, leave: n
           roundPaymentIntentId: true, shopLockedAt: true, readerStartedAt: true, feePaidCents: true, appliedRate: true,
           greenFeeTotal: true, cartFeeTotal: true, cartSelected: true, cartUnitCents: true, cartRiders: true, rangeBallsTotal: true, accessFeeTotal: true, totalAmount: true,
           residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true,
-          cancellationFeeTotal: true, noShowFeeTotal: true, cancellationHoursAtBooking: true, cancellationFeeChargeId: true,
+          cancellationFeeTotal: true, holdKeptCents: true, noShowFeeTotal: true, cancellationHoursAtBooking: true, cancellationFeeChargeId: true,
           golferEmail: true, golferPhone: true, golferAccountId: true, source: true, stripeCustomerId: true, stripePaymentMethodId: true,
           cancellationFeeChargedAt: true, cancellationFeeApplies: true, lateFeeTimingAtBooking: true, autoNoShowMinutesAtBooking: true,
           termsAcceptedAt: true, termsVersion: true,
