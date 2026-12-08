@@ -7,7 +7,7 @@ import { FEATURE_PAGES, featurePage } from '@/components/home/feature-pages';
 import '@/components/home/film-base.css';
 import s from '@/app/home.module.css';
 
-// Homepage redo (Cam 2026-11-18): the seven feature pages from one template. Feature films (Cam 2026-11-29, the approved
+// Homepage redo (Cam 2026-11-18): the eight feature pages from one template. Feature films (Cam 2026-11-29, the approved
 // mockups): each page opens as a film, one full screen (FeatureFilm, or TeeSheetFilm for the tee sheet's live sheet) with one
 // scroll gesture per scene, ending in Book a call; after the last scene the page scrolls on to the shared Book a call block
 // (HomeCloser). A page's strip (Pro shop: ways to take payment) sits under the film, before Book a call. The plain version of the same copy (FilmStatic) is in the HTML for search engines and shows instead of the

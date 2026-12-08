@@ -9,7 +9,7 @@ let failed = 0;
 const check = (label: string, ok: boolean, info: unknown = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${ok || info === '' ? '' : ' — ' + JSON.stringify(info)}`); if (!ok) failed++; };
 const read = (f: string) => readFileSync(f, 'utf8');
 
-// One film per feature, all seven.
+// One film per feature, all eight.
 check('every feature in the menu has a film page, and no others', FEATURE_MENU.map(f => f.slug).sort().join() === FEATURE_PAGES.map(p => p.slug).sort().join());
 
 // Pixel size of a PNG without a library: width and height are the two big-endian ints after the IHDR tag.

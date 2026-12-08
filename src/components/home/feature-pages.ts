@@ -1,4 +1,4 @@
-// Homepage redo (Cam 2026-11-18): the seven feature pages, one template (src/app/features/[slug]/page.tsx).
+// Homepage redo (Cam 2026-11-18): the feature pages, one template (src/app/features/[slug]/page.tsx).
 // Feature films (Cam 2026-11-29, the approved mockups): every page opens as a film, one full screen that moves a real
 // screenshot (or, for the tee sheet, a live tee sheet) through a few scenes, one per scroll gesture, ending in Book a call.
 // This file is the film's data and its copy, word for word as approved: a title and line, then scenes of a heading, a
@@ -80,6 +80,7 @@ export const SHOTS: Record<string, ShotInfo> = {
   'payments-1-crop': { ...P("A golfer’s phone showing the check-in page with the total and a card field"), h: 1080, from: { shot: 'payments-1', rect: [0, 1250, 1170, 2330] } },
   'payments-2-card': { ...P("The booking page’s card box: a card to hold the spot, and the card field"), h: 585, from: { shot: 'payments-2', rect: [0, 660, 1170, 1245] } },
   'payments-2-agree': { ...P("The booking page’s agree box, ticked before a golfer books"), h: 330, from: { shot: 'payments-2', rect: [0, 1700, 1170, 2030] } },
+  'pro-shop-4-total': { ...P("The booking page’s total, what is paid now and at the course, and the Book button"), h: 772, from: { shot: 'pro-shop-4', rect: [0, 1760, 1170, 2532] } },
   'pro-shop-4-crop': { ...P("The booking page with the cart choice and range buckets"), h: 560, from: { shot: 'pro-shop-4', rect: [0, 920, 1170, 1480] } },
 };
 
@@ -103,6 +104,19 @@ export const FEATURE_PAGES: FeaturePage[] = [
       { h: "An easy booking experience for your golfers.", p: "Golfers pick a day, their players, holes and walking or riding, and see only the times that fit.", steps: [st('tee-sheet-2', [])] },
       { h: "Check groups in from the tee sheet.", p: "Open a group and check them in, right from the sheet.", steps: [st('payments-3', [])] },
       { h: "Know who has paid.", p: "Paid, owes and unpaid show on every group, and the numbers at the top add up as you go.", steps: [st('tee-sheet-1', [])] },
+    ],
+  },
+  {
+    slug: 'booking-page', title: "Golfer booking page.", line: "Golfers pick a time, choose players and a cart, and book on your course’s own page, with no app to download.",
+    intro: 'tee-sheet-2',
+    scenes: [
+      { h: "Your course’s own page.", p: "Golfers see your course’s name and colour, pick a day within the window you set, and see the times that fit their group with the price for each player.", steps: [
+        { ...st('tee-sheet-2', [[0, 0, 1170, 400]]), m: { regions: [[0, 0, 1170, 400]] } },
+        { ...st('tee-sheet-2', [[40, 520, 1130, 1790]]), m: { regions: [[40, 640, 1130, 1500]] } },
+        { ...st('tee-sheet-2', [[40, 1870, 1130, 2532]]), m: { regions: [[40, 1870, 1130, 2532]] } },
+      ] },
+      { h: "Players, walking or riding, and range balls.", p: "They add their details, choose to walk or ride, and add a range bucket if you offer them.", steps: [{ ...st('pro-shop-4', [[50, 800, 1125, 1455]]), clip: [0, 780, 1170, 1480] }], still: ['pro-shop-4-crop'] },
+      { h: "See the total, then book.", p: "The total is on the screen before they book, with what is paid now and what is paid at the course. Apple Pay and Google Pay show on phones that have one set up.", steps: [{ ...st('pro-shop-4', [[40, 1770, 1130, 2510]]), clip: [0, 1760, 1170, 2532] }], still: ['pro-shop-4-total'] },
     ],
   },
   {

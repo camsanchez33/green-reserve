@@ -2,11 +2,13 @@
 // restates a fact already on that feature's own page (feature-pages.ts); no new claims and no fee wording here.
 import type { FeatureSlug } from './features';
 
-export type OverviewItem = { slug: FeatureSlug; tab: string; title: string; shot: string; alt: string; bullets: string[] };
+export type OverviewItem = { slug: FeatureSlug; tab: string; title: string; shot: string; alt: string; bullets: string[]; /** Where a thumbnail is cropped to (CSS object-position), for a tall phone screenshot. */ pos?: string };
 
 export const OVERVIEW: OverviewItem[] = [
   { slug: 'tee-sheet', tab: 'Tee sheet', title: 'Tee sheet and online booking', shot: 'tee-sheet-1', alt: 'The tee sheet with the day’s numbers along the top and groups by tee time',
     bullets: ['Every booking on one sheet', 'Golfers see only the times that fit', 'Check groups in from the sheet'] },
+  { slug: 'booking-page', tab: 'Booking page', title: 'Golfer booking page', shot: 'tee-sheet-2', alt: 'The golfer booking page listing morning tee times with prices', pos: 'left bottom',
+    bullets: ['Your course’s own page', 'Walk or ride, and range balls', 'The total before they book'] },
   { slug: 'payments', tab: 'Payments', title: 'Payments', shot: 'payments-3', alt: 'A group opened on the tee sheet with its players, price and Check in button',
     bullets: ['Golfers pay on their phone or at the counter', 'Your cancellation policy agreed up front', 'Card payments go into your own Stripe account'] },
   { slug: 'pro-shop', tab: 'Pro shop', title: 'Pro shop and range', shot: 'pro-shop-1', alt: 'The pro shop register with item tiles and a sale',
