@@ -32,11 +32,11 @@ import { cashRefused } from '@/lib/takes-cash';
 const ledgerMethod = (m: string) => (m === 'cash' ? 'cash' : 'other') as 'cash' | 'other';
 
 /** LEDGER-1: a paid event payment, on the ledger once (a card payment by its PaymentIntent). */
-async function ledgerPaid(paymentId: string, actor: string) {
+async function ledgerPaid(paymentId: string, actor: string, drawer = '') {
   const p = await prisma.courseEventPayment.findUnique({ where: { id: paymentId }, select: { courseId: true, amountCents: true, feeCents: true, method: true, paymentIntentId: true, status: true } });
   if (!p || p.status !== 'paid') return;
   const card = p.method === 'link';
-  await recordMove({ courseId: p.courseId, what: 'event', direction: 'in', method: card ? 'card' : ledgerMethod(p.method), account: 'course', amountCents: card ? p.amountCents + p.feeCents : p.amountCents, platformFeeCents: card ? p.feeCents : 0, stripeId: card ? p.paymentIntentId || null : null, eventPaymentId: paymentId, actor });
+  await recordMove({ courseId: p.courseId, what: 'event', direction: 'in', method: card ? 'card' : ledgerMethod(p.method), account: 'course', amountCents: card ? p.amountCents + p.feeCents : p.amountCents, platformFeeCents: card ? p.feeCents : 0, stripeId: card ? p.paymentIntentId || null : null, eventPaymentId: paymentId, actor, drawer: p.method === 'cash' ? drawer : '' });
 }
 
 export const MAX_EVENT_PAYMENT_CENTS = 10_000_000; // $100,000 — a typo guard
@@ -134,14 +134,15 @@ export function playerPayState(payments: { status: string; amountCents: number; 
 }
 
 /** A payment taken at the course: recorded as paid, nothing charged here. */
-export async function recordCoursePayment(courseId: string, eventId: string, input: Record<string, unknown>, actor: string): Promise<Result<{ id: string }>> {
+/** Part 4b: `drawer` is the register taking cash (lib/register-drawer; '' = the course's). */
+export async function recordCoursePayment(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, drawer = ''): Promise<Result<{ id: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount taken (up to $100,000).');
   const method = (COURSE_METHODS as readonly string[]).includes(String(input.method)) ? String(input.method) : null;
   if (!method) return fail(400, 'Say how it was paid.');
-  if (method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const who = await playerOf(eventId, input.playerId);
   if (who.error) return who.error;
   const player = who.player;
@@ -158,7 +159,7 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   };
   if (!player) {
     const p = await prisma.courseEventPayment.create({ data });
-    await ledgerPaid(p.id, 'staff');
+    await ledgerPaid(p.id, 'staff', drawer);
     return { ok: true, value: { id: p.id } };
   }
   // A player's own payment: under the same lock as sending them a link, and
@@ -181,7 +182,7 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
     if (r.stop === 'paid') return fail(409, `${r.name} has already paid.`);
     return fail(409, `${r.name} has a pay link — mark that link paid instead, so they can\u2019t pay twice.`);
   }
-  await ledgerPaid(r.made.id, 'staff');
+  await ledgerPaid(r.made.id, 'staff', drawer);
   return { ok: true, value: { id: r.made.id } };
 }
 
@@ -250,9 +251,9 @@ async function stopIntent(courseId: string, paymentId: string): Promise<string |
 }
 
 /** Cancel an open pay link, or record that it was paid another way at the course. */
-export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }): Promise<Result<null>> {
+export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }, drawer = ''): Promise<Result<null>> {
   if (to !== 'void' && !(COURSE_METHODS as readonly string[]).includes(to.method)) return fail(400, 'Say how it was paid.');
-  if (to !== 'void' && to.method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (to !== 'void' && to.method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const stop = await stopIntent(courseId, paymentId);
   if (stop) return fail(409, stop);
   const done = await prisma.courseEventPayment.updateMany({
@@ -263,7 +264,7 @@ export async function settleOpenPayment(courseId: string, paymentId: string, to:
     const p = await prisma.courseEventPayment.findFirst({ where: { id: paymentId, courseId }, select: { status: true } });
     return fail(p ? 409 : 404, p ? whyNotOpen(p.status) : 'Payment not found.');
   }
-  if (to !== 'void') { await ledgerPaid(paymentId, 'staff'); await confirmGroupOf(paymentId); }
+  if (to !== 'void') { await ledgerPaid(paymentId, 'staff', drawer); await confirmGroupOf(paymentId); }
   return { ok: true, value: null };
 }
 
@@ -413,11 +414,11 @@ export async function reconcileStuckPayments(courseId: string, eventId: string):
  * one taken at the course is recorded as refunded (the course hands the money
  * back itself). GreenReserve's fee, when there is one, is not refunded here.
  */
-export async function refundPayment(courseId: string, paymentId: string, input: { amount?: unknown; reason?: unknown }, actor: string): Promise<Result<{ status: 'done' | 'pending' }>> {
+export async function refundPayment(courseId: string, paymentId: string, input: { amount?: unknown; reason?: unknown }, actor: string, drawer = ''): Promise<Result<{ status: 'done' | 'pending' }>> {
   const p = await prisma.courseEventPayment.findFirst({ where: { id: paymentId, courseId } });
   if (!p) return fail(404, 'Payment not found.');
   if (p.status !== 'paid') return fail(409, 'Only a paid payment can be refunded.');
-  if (p.method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off: a cash refund is cash out of the drawer
+  if (p.method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off: a cash refund is cash out of the drawer
   const left = p.amountCents - p.refundedCents;
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount to refund.');
@@ -431,7 +432,7 @@ export async function refundPayment(courseId: string, paymentId: string, input: 
   if (!refund) return fail(409, 'Someone else just refunded part of this — refresh and try again.');
   if (p.method !== 'link') {
     await prisma.courseEventRefund.update({ where: { id: refund.id }, data: { status: 'done' } });
-    await recordMove({ courseId, what: 'event', direction: 'out', method: ledgerMethod(p.method), account: 'course', amountCents, eventPaymentId: paymentId, actor: 'staff', note: str(input.reason, 300) });
+    await recordMove({ courseId, what: 'event', direction: 'out', method: ledgerMethod(p.method), account: 'course', amountCents, eventPaymentId: paymentId, actor: 'staff', note: str(input.reason, 300), drawer: p.method === 'cash' ? drawer : '' });
     return { ok: true, value: { status: 'done' } };
   }
   return sendRefund(courseId, refund.id);

@@ -10,6 +10,7 @@ import { payDuesByCard } from '@/lib/dues-payment';
 import { startDuesOnReader, duesReaderStatus, cancelDuesOnReader } from '@/lib/dues-reader';
 import { simulateReaderTap } from '@/lib/card-reader';
 import { afterDuesPaid } from '@/lib/member-welcome';
+import { registerAt } from '@/lib/register-drawer';
 
 // Memberships item 1 (Cam 2026-11-16): staff take a membership's dues at the course — "Card reader, Cash or Type a
 // card (Stripe's own fields)". Cash stays the members route's mark_paid (register open, counted in the close-out).
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest) {
     const readerId = typeof body.readerId === 'string' ? body.readerId : '';
     if (!readerId) return NextResponse.json({ error: 'Pick a card reader.' }, { status: 400 });
     // DRAWER-1: the card reader is the register's — dues go on it only while the register is open.
-    { const closed = await requireRegisterOpen(g.session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    { const closed = await requireRegisterOpen(g.session.courseId, 'payments', registerAt(g.session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     const r = await startDuesOnReader(g.session.courseId, id, readerId, g.actor);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json(r.value);

@@ -5,6 +5,7 @@ import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { eventActor } from '@/lib/actor';
 import { startRoundOnReader, roundReaderStatus, cancelRoundOnReader } from '@/lib/reader-rounds';
 import { simulateReaderTap } from '@/lib/card-reader';
+import { registerAt } from '@/lib/register-drawer';
 
 // POS-3 R3b: a group's round paid on the course's card reader (lib/reader-rounds).
 // Taking a card for a round is "Check groups in" (sheet.checkin), as at the tee
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
   // Who's paying now (the check-in's "How many are here?"); absent = the whole group, as before.
   const here = body.here === undefined ? undefined : Number(body.here);
   // DRAWER-1: the card reader is the register's — a round goes on it only while the register is open.
-  { const closed = await requireRegisterOpen(g.session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+  { const closed = await requireRegisterOpen(g.session.courseId, 'payments', registerAt(g.session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
   const r = await startRoundOnReader(g.session.courseId, bookingId, readerId, g.actor, { here });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   return NextResponse.json(r.value);

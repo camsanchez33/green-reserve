@@ -13,6 +13,7 @@ import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
 import { sendEventPayLinkEmail, isPlaceholderEmail } from '@/lib/email';
 import { formatTeeDay } from '@/lib/format';
+import { registerAt } from '@/lib/register-drawer';
 
 // W2-9b: money toward an event. Taking payments and sending pay links needs
 // "Run events" (Cam 2026-10-22); refunding also needs "Issue refunds". Every
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'record': {
         // Events audit 23: saying money was taken (check, cash, card elsewhere) is a counter-payment power, not just "Run events".
         { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await recordCoursePayment(courseId, id, body, session.actorLabel);
+        const r = await recordCoursePayment(courseId, id, body, session.actorLabel, registerAt(session).drawer);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'void': case 'paid_other': {
         if (!own) return bad('Pick a payment.');
         if (body.action === 'paid_other') { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') });
+        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') }, registerAt(session).drawer);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { const denied = requirePermission(session, 'money.refund'); if (denied) return denied; }
         if (body.action === 'refund') {
           if (!own) return bad('Pick a payment.');
-          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel);
+          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel, registerAt(session).drawer);
           if (!r.ok) return bad(r.error, r.status);
           return NextResponse.json({ ok: true, refund: r.value.status });
         }

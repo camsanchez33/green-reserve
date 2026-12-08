@@ -20,6 +20,7 @@ import { sendAutoRenewOffEmail } from '@/lib/email';
 import { maybeSendPayLink, NOT_SENT } from '@/lib/membership-pay-link';
 import { stopAutoRenew, STOP_DATA, memberContact, setEndDateByStaff } from '@/lib/membership-autorenew';
 import { ciEquals } from '@/lib/like-exact';
+import { registerAt } from '@/lib/register-drawer';
 
 /** Memberships item 2: a whole membership row as a response — never where the photo is stored, only whether there is one. */
 function safeRow<T extends { photoUrl?: string }>(row: T): Omit<T, 'photoUrl'> & { hasPhoto: boolean } {
@@ -258,9 +259,9 @@ export async function PATCH(req: NextRequest) {
     // Cash/check at the pro shop — record it, no charge made (lib/membership-dues markDuesPaidAtCourse).
     // Memberships item 1 / DRAWER-1 (Cam 2026-11-16): dues cash goes in the drawer, so only while the register is open;
     // it is counted in the close-out's expected cash (lib/register-close, other cash). A check is not drawer cash.
-    if (body.method !== 'check') { const closed = await requireRegisterOpen(session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    if (body.method !== 'check') { const closed = await requireRegisterOpen(session.courseId, 'payments', registerAt(session)); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     await settleStaleDuesReader(membership);
-    const r = await markDuesPaidAtCourse(session.courseId, id, { amountCents: body.amountCents, method: body.method }, undefined, { listedPriceOnly: g.listedOnly });
+    const r = await markDuesPaidAtCourse(session.courseId, id, { amountCents: body.amountCents, method: body.method }, undefined, { listedPriceOnly: g.listedOnly, drawer: registerAt(session).drawer });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (!membership.lastPaidAt && membership.addedBy === COUNTER_ADDED) after(sendWelcome(id).catch(err => console.error('Member welcome email error:', err)));
     const updated = await prisma.courseMembership.findUniqueOrThrow({

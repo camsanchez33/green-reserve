@@ -263,10 +263,13 @@ export async function createSale(opts: {
   presetTax?: { taxCents: number; calculationId: string; unavailable: boolean };
   /** POS-3 R2: rounds already paid at the counter (settleAtCounter) — lines on the receipt, no tax, no discount, no stock. Cash only. */
   rounds?: { bookingId: string; name: string; amountCents: number }[];
+  /** COUNTER-MODE part 4b: the register it is rung up at (lib/register-drawer; '' = the course's). Its cash is that drawer's. */
+  drawer?: string;
 }): Promise<Result<SaleView & { payToken: string }>> {
-  // Takes cash off. A sale carrying rounds comes only from ringUpCash, which checked before settling them;
-  // checking again here could strand rounds already settled if the owner flipped it mid-sale.
-  if (opts.pay === 'cash' && !(opts.rounds ?? []).length) { const off = await cashRefused(opts.courseId); if (off) return fail(409, off); }
+  const drawer = opts.drawer ?? '';
+  // Takes cash off (and part 4b: a card-only counter). A sale carrying rounds comes only from ringUpCash, which checked
+  // before settling them; checking again here could strand rounds already settled if the owner flipped it mid-sale.
+  if (opts.pay === 'cash' && !(opts.rounds ?? []).length) { const off = await cashRefused(opts.courseId, drawer); if (off) return fail(409, off); }
   const rounds = opts.pay === 'cash' ? opts.rounds ?? [] : [];
   const roundsCents = rounds.reduce((n, r) => n + r.amountCents, 0);
   const noItems = rounds.length > 0 && Array.isArray(opts.lines) && opts.lines.length === 0;
@@ -327,7 +330,7 @@ export async function createSale(opts: {
       data: {
         courseId: opts.courseId, totalCents, taxCents: tax.taxCents, taxCalculationId: tax.calculationId, taxUnavailable, soldBy: opts.soldBy, customerName: name, customerPhone: phone, customerEmail: email, payToken,
         status: opts.pay === 'cash' ? 'paid_cash' : opts.pay === 'account' ? 'paid_account' : 'open', paidAt: settledNow ? new Date() : null,
-        discountCents: d.value.discountCents, discountNote: d.value.note, cashTenderedCents, roundsCents, serviceFeeCents,
+        discountCents: d.value.discountCents, discountNote: d.value.note, cashTenderedCents, roundsCents, serviceFeeCents, drawer,
         lines: { create: lines },
       },
       include: SALE_INCLUDE,
@@ -350,8 +353,8 @@ export async function createSale(opts: {
   }
   if (opts.pay === 'cash') {
     // LEDGER-1: the cash taken — each round on its own booking, the items as one shop line.
-    for (const rd of rounds) await recordMove({ courseId: opts.courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: rd.amountCents, bookingId: rd.bookingId, saleId: sale.id, actor: 'staff', note: opts.soldBy });
-    await recordMove({ courseId: opts.courseId, what: 'shop', direction: 'in', method: 'cash', account: 'course', amountCents: totalCents - roundsCents, saleId: sale.id, actor: 'staff', note: opts.soldBy });
+    for (const rd of rounds) await recordMove({ courseId: opts.courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: rd.amountCents, bookingId: rd.bookingId, saleId: sale.id, actor: 'staff', note: opts.soldBy, drawer });
+    await recordMove({ courseId: opts.courseId, what: 'shop', direction: 'in', method: 'cash', account: 'course', amountCents: totalCents - roundsCents, saleId: sale.id, actor: 'staff', note: opts.soldBy, drawer });
     await recordShopSaleTax(sale.id); // never throws; the hourly cron retries
   }
   // Low-stock email (Cam 2026-11-15): stock left the shelf; after the commit, never throws.
@@ -376,17 +379,18 @@ export async function packSaleOff(saleId: string, courseId?: string): Promise<st
   return (await prisma.shopSaleLine.findFirst({ where: { saleId, roundPackId: { not: null }, ...(courseId ? { sale: { courseId } } : {}) }, select: { id: true } })) ? `${PACKS_OFF} Void this sale.` : null;
 }
 
-export async function settleOpenSale(courseId: string, saleId: string, to: 'void' | 'paid_cash', voidNote = ''): Promise<Result<SaleView>> {
+/** Part 4b: `drawer` is the register taking the cash (lib/register-drawer; '' = the course's): the sale becomes that drawer's. */
+export async function settleOpenSale(courseId: string, saleId: string, to: 'void' | 'paid_cash', voidNote = '', drawer = ''): Promise<Result<SaleView>> {
   // PRICE-3: a golfer's own online purchase (a round pack) is paid on their link, never marked paid at the counter.
   const ONLINE_ONLY = 'The golfer bought this online — it’s paid on their own link. Void it if it’s not wanted.';
   if (to === 'paid_cash') { const off = await packSaleOff(saleId, courseId); if (off) return fail(410, off); }
-  if (to === 'paid_cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (to === 'paid_cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const r = await prisma.$transaction(async tx => {
     const done = await tx.shopSale.updateMany({
       where: { id: saleId, courseId, status: 'open', ...(to === 'paid_cash' ? { soldBy: { not: 'online' } } : {}) },
       // The token stays: the customer's page then says the sale was paid or cancelled.
       // SHOP-FEE-1: taken in cash, the card's service fee is not owed.
-      data: to === 'void' ? { status: 'void', voidedAt: new Date(), voidNote: voidNote.slice(0, 200) } : { status: 'paid_cash', paidAt: new Date(), serviceFeeCents: 0 },
+      data: to === 'void' ? { status: 'void', voidedAt: new Date(), voidNote: voidNote.slice(0, 200) } : { status: 'paid_cash', paidAt: new Date(), serviceFeeCents: 0, drawer },
     });
     const sale = await tx.shopSale.findFirst({ where: { id: saleId, courseId }, include: { ...SALE_INCLUDE, lines: { select: { id: true, name: true, unitPriceCents: true, quantity: true, returnedQty: true, bookingId: true, shopItemId: true }, orderBy: { id: 'asc' } } } });
     if (!sale) return fail(404, 'Sale not found.');
@@ -395,7 +399,7 @@ export async function settleOpenSale(courseId: string, saleId: string, to: 'void
     return { ok: true as const, value: saleView(sale) };
   });
   if (r.ok && to === 'paid_cash') {
-    await recordMove({ courseId, what: 'shop', direction: 'in', method: 'cash', account: 'course', amountCents: r.value.totalCents, saleId, actor: 'staff', note: 'pay link taken in cash' });
+    await recordMove({ courseId, what: 'shop', direction: 'in', method: 'cash', account: 'course', amountCents: r.value.totalCents, saleId, actor: 'staff', note: 'pay link taken in cash', drawer });
     await recordShopSaleTax(saleId);
     await notifyLowStock(courseId); // Low-stock email: never throws
   }
@@ -637,7 +641,8 @@ const unusedPacks = (l: { quantity: number; returnedQty: number; packRounds?: nu
 
 class ReturnRaceError extends Error {}
 
-export async function refundSale(courseId: string, saleId: string, input: { amountCents?: unknown; reason?: unknown; restock?: unknown; lines?: unknown }, actor: string): Promise<Result<{ status: 'done' | 'pending'; sale: SaleView }>> {
+/** Part 4b: `drawer` is the register handing it back (lib/register-drawer; '' = the course's): a cash refund comes out of that drawer. */
+export async function refundSale(courseId: string, saleId: string, input: { amountCents?: unknown; reason?: unknown; restock?: unknown; lines?: unknown }, actor: string, drawer = ''): Promise<Result<{ status: 'done' | 'pending'; sale: SaleView }>> {
   const s = await prisma.shopSale.findFirst({ where: { id: saleId, courseId }, include: { lines: { select: { id: true, unitPriceCents: true, quantity: true, returnedQty: true, bookingId: true, packRounds: true, packRoundsUsed: true } } } });
   if (!s) return fail(404, 'Sale not found.');
   if (!isPaid(s.status)) return fail(409, 'Only a paid sale can be refunded.');
@@ -657,7 +662,7 @@ export async function refundSale(courseId: string, saleId: string, input: { amou
   // MEM-ACCT 1b: an on-account sale is refunded as a credit on the same member's account.
   const method = s.status === 'paid_card' ? 'card' : s.status === 'paid_account' ? 'account' : 'cash';
   // Takes cash off: a cash sale's refund is cash out of the drawer.
-  if (method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); }
+  if (method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); }
   const onAccount = method === 'account' ? await prisma.memberCharge.findUnique({ where: { shopSaleId: saleId }, select: { membershipId: true } }) : null;
   if (method === 'account' && !onAccount) return fail(409, 'This sale’s account line is missing — credit the member on Members instead.');
   // By amount, the items go back only when the whole sale is refunded in one go; a return by item restocks its items.
@@ -667,7 +672,7 @@ export async function refundSale(courseId: string, saleId: string, input: { amou
   const refund = await prisma.$transaction(async tx => {
     const reserved = await tx.shopSale.updateMany({ where: { id: saleId, courseId, status: s.status, refundedCents: { lte: items - amountCents } }, data: { refundedCents: { increment: amountCents } } });
     if (!reserved.count) return null;
-    const r = await tx.shopSaleRefund.create({ data: { saleId, courseId, amountCents, method, status: method === 'card' ? 'pending' : 'done', reason, restocked: restock, createdBy: actor, ...(returned ? { returnedLines: returned } : {}) } });
+    const r = await tx.shopSaleRefund.create({ data: { saleId, courseId, amountCents, method, status: method === 'card' ? 'pending' : 'done', reason, restocked: restock, createdBy: actor, drawer, ...(returned ? { returnedLines: returned } : {}) } });
     if (onAccount) {
       const c = await addCharge(tx, { courseId, membershipId: onAccount.membershipId, kind: 'credit', amountCents: -amountCents, note: `Pro shop return${reason ? `: ${reason}` : ''}`, createdBy: actor });
       if (!c.ok) throw new AccountRefused(c.status, c.error);
@@ -690,7 +695,7 @@ export async function refundSale(courseId: string, saleId: string, input: { amou
   }).catch(err => { if (err instanceof ReturnRaceError) return null; if (err instanceof AccountRefused) return err; throw err; });
   if (refund instanceof AccountRefused) return fail(refund.status, refund.message);
   if (!refund) return fail(409, 'Someone else just refunded part of this — refresh and try again.');
-  if (method === 'cash') await recordMove({ courseId, what: 'shop', direction: 'out', method: 'cash', account: 'course', amountCents, saleId, actor: 'staff', note: reason || actor });
+  if (method === 'cash') await recordMove({ courseId, what: 'shop', direction: 'out', method: 'cash', account: 'course', amountCents, saleId, actor: 'staff', note: reason || actor, drawer });
   let status: 'done' | 'pending' = 'done';
   if (method === 'card') {
     const r = await sendShopRefund(courseId, refund.id);
@@ -830,7 +835,11 @@ export async function reversePendingShopRefundTax(limit = 50): Promise<number> {
  * on it, no green fees in it (those are undone on the tee sheet), and before the day's
  * drawer is counted. Its items go back on the shelf and its recorded tax is reversed.
  */
-export async function voidCashSale(courseId: string, saleId: string): Promise<Result<SaleView>> {
+/**
+ * COUNTER-MODE part 4b (Cam 2026-12-08, "Front desk can void"): `by` (the actor label) and `reason` are recorded on the
+ * sale. The cash comes back out of the drawer the sale went into (its own `drawer`), so the void is that drawer's.
+ */
+export async function voidCashSale(courseId: string, saleId: string, who: { by?: string; reason?: string } = {}): Promise<Result<SaleView>> {
   const s = await prisma.shopSale.findFirst({ where: { id: saleId, courseId }, include: { course: { select: { timezone: true, stripeAccountId: true } } } });
   if (!s) return fail(404, 'Sale not found.');
   // MEM-ACCT 1b: an on-account sale rung up by mistake is voided the same way — its line comes off the account, if not billed yet.
@@ -843,11 +852,11 @@ export async function voidCashSale(courseId: string, saleId: string): Promise<Re
   if (await prisma.shopSaleLine.findFirst({ where: { saleId, packRoundsUsed: { gt: 0 } }, select: { id: true } })) return fail(409, 'Rounds from the round pack on this sale have been used — it can’t be voided.');
   const today = todayIn(s.course.timezone);
   if (todayIn(s.course.timezone, s.paidAt) !== today) return fail(409, 'A sale from an earlier day is refunded, not voided.');
-  if (!account && await prisma.registerClose.findFirst({ where: { courseId, day: today, createdAt: { gt: s.paidAt } }, select: { id: true } })) {
+  if (!account && await prisma.registerClose.findFirst({ where: { courseId, drawer: s.drawer, day: today, createdAt: { gt: s.paidAt } }, select: { id: true } })) {
     return fail(409, 'Today’s drawer has been counted since this sale — refund it instead.');
   }
   const r = await prisma.$transaction(async tx => {
-    const done = await tx.shopSale.updateMany({ where: { id: saleId, courseId, status: s.status, refundedCents: 0 }, data: { status: 'void', voidedAt: new Date() } });
+    const done = await tx.shopSale.updateMany({ where: { id: saleId, courseId, status: s.status, refundedCents: 0 }, data: { status: 'void', voidedAt: new Date(), voidedBy: (who.by ?? '').slice(0, 200), voidReason: (who.reason ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200) } });
     if (!done.count) return null;
     if (account) {
       // The same lock addCharge and the statement close take, so a close can't bill the line as it comes off.
@@ -865,7 +874,7 @@ export async function voidCashSale(courseId: string, saleId: string): Promise<Re
   if (r instanceof AccountRefused) return fail(r.status, r.message);
   if (!r) return fail(409, 'This sale just changed — refresh and look again.');
   // The cash goes back in the drawer: the sale's whole total out (a void had nothing refunded on it). On account, no money moved.
-  if (!account) await recordMove({ courseId, what: 'shop', direction: 'out', method: 'cash', account: 'course', amountCents: s.totalCents, saleId, actor: 'staff', note: 'voided' });
+  if (!account) await recordMove({ courseId, what: 'shop', direction: 'out', method: 'cash', account: 'course', amountCents: s.totalCents, saleId, actor: 'staff', note: 'voided', drawer: s.drawer });
   await reverseVoidTax(saleId);
   const sale = await prisma.shopSale.findUniqueOrThrow({ where: { id: saleId }, include: SALE_INCLUDE });
   return { ok: true, value: saleView(sale) };
