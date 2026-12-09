@@ -2979,15 +2979,15 @@ model SetupLink {
   @@index([courseId])
 }
 
-/// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): a card reader a course
-/// bought from GreenReserve in setup (lib/reader-orders). GreenReserve is the seller: the course pays on
-/// GreenReserve's own Stripe account (a Checkout Session, never the course's connected account, no application fee),
-/// then admin orders the reader in Stripe's Dashboard shop, ships it to shipTo* and it is registered to the course's
-/// Terminal location. status: pending (Checkout open, nothing paid) | paid | ordered | shipped | registered |
-/// cancelled (a Checkout that was never paid) | refunded (paid, then refunded or called off; admin's mark, or
-/// Stripe's charge.refunded). openKey is the courseId while the order is open (pending to
-/// shipped) and null once it is registered, cancelled or refunded; it is unique, so a course has one open order at a time.
-/// amountCents is what the course paid in all, taxCents the sales tax inside it (0 while READER_TAX_ON is off).
+/// READER-1 (Cam 2026-12-07), then READER-LEND (Cam 2026-12-08): a card reader GreenReserve LENDS a course for free.
+/// The owner (or admin, for a course set up the old way) asks for one in setup; GreenReserve buys it from Stripe's
+/// Dashboard shop, ships it to shipTo* registered to the course's Terminal location, and owns it; if the course
+/// leaves GreenReserve it sends it back. No payment from the course. status: requested | ordered | shipped |
+/// registered (at the course, on loan) | cancelled (called off before it shipped) | returned (sent back). openKey is
+/// the courseId while the request is open (requested to shipped) and null once it is registered, cancelled or
+/// returned; it is unique, so a course has one open request at a time. READER-1's sale columns (priceCents,
+/// amountCents, taxCents, checkoutSessionId, paymentIntentId, paidAt) and statuses (pending, paid, refunded) are no
+/// longer written; priceCents is written 0.
 model ReaderOrder {
   id              String    @id @default(cuid())
   courseId        String
@@ -3007,7 +3007,7 @@ model ReaderOrder {
   shipZip         String
   checkoutSessionId String? @unique
   paymentIntentId String?   @unique
-  /// The owner (CourseOperator id) who started the purchase.
+  /// Who asked for the reader: the owner's CourseOperator id, or "admin:<AdminUser id>" when admin asked for it.
   orderedById     String    @default("")
   /// Stripe's hardware order number, typed by admin when the reader is ordered (optional).
   stripeOrderNumber String  @default("")
@@ -3022,6 +3022,8 @@ model ReaderOrder {
   shippedAt       DateTime?
   registeredAt    DateTime?
   cancelledAt     DateTime?
+  /// READER-LEND: the course left GreenReserve and sent the reader back (admin's audited Mark returned).
+  returnedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

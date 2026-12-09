@@ -77,7 +77,7 @@ export async function setupIndex(opts: { seesNames: boolean; now?: Date }): Prom
       // ever waits on GreenReserve (Cam 2026-12-07): a page still to do is the owner's.
       : c.setup!.readyAt && p.canGoLive && p.next.key === 'live' ? null
       : p.next.key === 'paid' && nextState === 'waiting' ? 'Stripe'
-      // READER-1: the owner has paid for the reader and it has not shipped yet.
+      // READER-LEND: the owner has asked for the reader and it has not shipped yet.
       : p.next.key === 'devices' && nextState === 'waiting' ? 'Card reader'
       : opts.seesNames && c.operator ? firstName(c.operator.name) : 'Owner';
     return {

@@ -539,8 +539,9 @@ export type DailyDigest = {
   money: { daysIn: number; volume: number; volumeLastMonth: number; fees: number; feesLastMonth: number; net: number | null; netLastMonth: number | null };
   /** How many courses sit at each pipeline stage. */
   pipeline: { stage: string; count: number }[];
-  /** READER-1: card readers a course has paid GreenReserve for that are not ordered yet, oldest first
-   *  (lib/reader-orders readersPaidNotOrdered). Left out (no section) while READER_SALES_ON is off and none is owed. */
+  /** READER-LEND: card readers a course has asked GreenReserve for (lent free) that are not ordered yet, oldest
+   *  first (lib/reader-orders readersRequestedNotOrdered). Left out (no section) while READER_LEND_ON is off and none
+   *  is waiting. */
   readers?: { course: string; model: string; days: number; href: string }[];
   /** OPENS-LATER: courses set live whose booking page opens today, soonest first ("Thursday, Dec 10 at 9:00 AM", the
    *  course's own zone). Left out (no section) when none opens today. */
@@ -612,7 +613,7 @@ export function adminDailyDigestEmail(d: DailyDigest): BuiltEmail {
         label: L(o.course), url: adminUrl(o.href), text: `Opens ${L(o.text, 60)} · golfers can book from then`,
       })), { label: 'Pipeline, live', href: DAILY_DIGEST_READERS_PAGE })] : []),
       ...(d.readers ? [section(`Card readers to order (${d.readers.length})`, d.readers.map(r => ({
-        label: r.course, url: adminUrl(r.href), text: `${r.model} · paid ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · not ordered yet`,
+        label: r.course, url: adminUrl(r.href), text: `${r.model} · requested ${r.days < 1 ? 'today' : `${plural(r.days, 'day')} ago`} · not ordered yet`,
       })), { label: 'Pipeline, readers to order', href: DAILY_DIGEST_READERS_PAGE })] : []),
       section(`Fees missed yesterday (${plural(f.rounds, 'round')}, ${usd(f.cents)})`, f.byCourse.map(c => ({
         label: L(c.course), url: adminUrl(c.href), text: `${plural(c.rounds, 'round')} paid at the counter · ${usd(c.cents)} in booking fees not collected`,

@@ -35,7 +35,7 @@ export function SetupTab() {
               {setupV2.mode === 'on' && <SetupV2Tracker v2={setupV2} />}
               {/* COURSE-IDENTITY (Cam 2026-12-07): name, full address, time zone and phone, edited here by admin. */}
               <CourseDetails courseId={c.id} onSaved={loadDetail} />
-              {/* READER-1: the card reader this course paid GreenReserve for (nothing while READER_SALES_ON is off). */}
+              {/* READER-LEND: the card reader GreenReserve lends this course (nothing while READER_LEND_ON is off). */}
               <ReadersToOrder courseId={c.id} className={CARD} />
               {/* AW-7: the four checks first, then what's left to go live. */}
               {setupV2.mode === 'off' && <>
