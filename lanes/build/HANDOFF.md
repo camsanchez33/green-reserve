@@ -29,9 +29,8 @@ and tell Cam when you do (Cam 2026-12-09, after the previous Build session ran d
 - Obsidian graph groups: order Admin before Golfer (path:Golfer also matches "Admin Golfers").
 
 ## In flight
-- #706 agent tree live (docs/scripts): was waiting on Test scripts; merge when green.
-- `claude/pilot-usage` (usage meter + ledger + lead rule): branched on #706's commit. After #706 merges, rebase onto
-  main (or cherry-pick its one commit onto a fresh branch), open the PR, merge when green. Docs/scripts: no reviewer.
+- #706 agent tree live: merged. `claude/pilot-usage` (usage meter + ledger + this note) rebased onto main and
+  opened as its own PR; merge when green (docs/scripts, no reviewer).
 - #695 Caddie glass composer: ready, HELD for Cam's "ship it".
 - Older open PRs (#620 #579 #578 #561 #560 #552 #436 #435 and dependabot) are stale or held; don't touch without asking.
 
