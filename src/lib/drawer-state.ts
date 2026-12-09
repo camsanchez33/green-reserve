@@ -16,6 +16,25 @@ export async function drawerNeedsCloseOut(courseId: string, drawer: string, db: 
   return !closed;
 }
 
+/**
+ * Fourth final review (2026-12-09): does a drawer's unclosed session hold anything? Its starting cash, or any cash or
+ * sale named to the drawer since that opening. With counter mode off nobody can reach a counter's drawer, so archiving
+ * is refused only when it still holds something (an empty one is nothing to strand).
+ */
+export async function drawerHoldsAnything(courseId: string, drawer: string, db: Pick<Prisma.TransactionClient, 'registerOpen' | 'shopSale' | 'shopSaleRefund' | 'moneyMove'> = prisma): Promise<boolean> {
+  const opening = await db.registerOpen.findFirst({ where: { courseId, drawer, OR: [{ seq: 0 }, { kind: 'reopen' }] }, orderBy: { createdAt: 'desc' }, select: { day: true, seq: true, createdAt: true } });
+  if (!opening) return false;
+  const standing = await db.registerOpen.findFirst({ where: { courseId, drawer, day: opening.day, seq: { gte: opening.seq } }, orderBy: { seq: 'desc' }, select: { startingCashCents: true } });
+  if ((standing?.startingCashCents ?? 0) > 0) return true;
+  const since = { gte: opening.createdAt };
+  const [sale, refund, move] = await Promise.all([
+    db.shopSale.findFirst({ where: { courseId, drawer, createdAt: since }, select: { id: true } }),
+    db.shopSaleRefund.findFirst({ where: { courseId, drawer, createdAt: since }, select: { id: true } }),
+    db.moneyMove.findFirst({ where: { courseId, drawer, at: since }, select: { id: true } }),
+  ]);
+  return !!(sale || refund || move);
+}
+
 /** This course's counter drawers (never the course register) still waiting to be closed out. */
 export async function counterDrawersNeedingCloseOut(courseId: string, db: Db = prisma): Promise<string[]> {
   const drawers = await db.registerOpen.findMany({ where: { courseId, drawer: { not: '' } }, distinct: ['drawer'], select: { drawer: true } });

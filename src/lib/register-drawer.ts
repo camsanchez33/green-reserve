@@ -42,10 +42,15 @@ export type RegisterAt = {
 
 export const COURSE_REGISTER: RegisterAt = { drawer: '', takesCash: true };
 
-/** The register a COUNTER session works at (its counter's); for an email login use registerFor. */
+/**
+ * The register a COUNTER session works at (its counter's); for an email login use registerFor.
+ * Fourth final review (2026-12-09): only while counter mode is on (lib/counter-mode). With it off, a tablet paired before
+ * the switch existed (parts 3 and 4a are live) works at the course's one register, exactly as part 4a did, so it and
+ * the owner's email login count the same drawer.
+ */
 export function registerAt(session: Pick<ResolvedSession, 'counter'>): RegisterAt {
   const c = session.counter;
-  return c ? { drawer: c.counterId, takesCash: c.takesCash } : COURSE_REGISTER;
+  return c && counterModeOn() ? { drawer: c.counterId, takesCash: c.takesCash } : COURSE_REGISTER;
 }
 
 /**
@@ -90,9 +95,13 @@ export async function courseInCounterMode(courseId: string): Promise<boolean> {
   return (await counterDrawersNeedingCloseOut(courseId)).length > 0;
 }
 
-/** A counter tablet always works at its own counter; an email login is in counter mode when its course is. */
+/**
+ * A counter tablet works at its own counter while counter mode is on; an email login is in counter mode when its course
+ * is. Fourth final review (2026-12-09): with the switch off a tablet paired before it works as in part 4a (not in it).
+ */
 export async function inCounterMode(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<boolean> {
-  return !!session.counter || courseInCounterMode(session.courseId);
+  if (session.counter) return counterModeOn();
+  return courseInCounterMode(session.courseId);
 }
 
 /**

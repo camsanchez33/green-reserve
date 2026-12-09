@@ -24,7 +24,7 @@ type Handoff = { day: string; leaveInCents: number; depositCents: number | null;
 type Data = { day: string; status: 'not_open' | 'open' | 'closed'; current: Row | null; history: Row[]; handoff: Handoff | null; notClosed: string | null; hasShop: boolean; takesCash?: boolean; canOpen: boolean; canFix: boolean; drawerPick?: DrawerPickData | null };
 const dayWord = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
-const COUNT_IT = 'Count the bills and coins (tap 0 if it is empty).';
+const COUNT_IT = 'Enter the cash in the register (0 if it is empty).';
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
 const toCents = (s: string) => { const t = s.trim(); if (!t) return null; const n = Math.round(Number(t) * 100); return Number.isFinite(n) && n >= 0 ? n : null; };
 const at = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -53,6 +53,10 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   const statusCb = useRef(onStatus); statusCb.current = onStatus;
   const failedCb = useRef(onLoadFailed); failedCb.current = onLoadFailed;
   const cashCb = useRef(onTakesCash); cashCb.current = onTakesCash;
+  // Fourth final review (2026-12-09): the count by bill and coin is counter mode's (a tablet, or a course in it); every
+  // other email login opens exactly as before 4b: a typed "Cash in the register", prefilled once with what was left.
+  const grid = access.counterMode;
+  const prefilled = useRef(false);
 
   const load = useCallback(async () => {
     const r = await dfetch<Data>('/api/operator/register-open');
@@ -69,6 +73,9 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   // Final review (2026-12-09): that wider gate only in counter mode (a tablet, or a course in it); else Sell, as before.
   const canSell = access.can('shop.sell') || (access.counterMode && ['shop.open', 'shop.close', 'sheet.counter_payment', 'members.counter'].some(k => access.can(k as never)));
   useEffect(() => { if (access.loaded && canSell) load(); }, [access.loaded, canSell, load]);
+  useEffect(() => {
+    if (!grid && !prefilled.current && data && data.status !== 'open' && data.handoff) { prefilled.current = true; setAmount((data.handoff.leaveInCents / 100).toFixed(2)); }
+  }, [grid, data]);
 
   if (!access.loaded || !canSell) return null;
   // Home too (no-silent-failures audit 2026-11-09): a closed register blocks cash, so not knowing is worth a line.
@@ -83,12 +90,13 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   if (!data || data.takesCash === false || (where === 'home' && !data.hasShop)) return null;
 
   const typedCents = toCents(amount);
-  const countCents = counted ? countTotalCents(counts) : null;
+  // The opening amount: the count's total in counter mode, else the typed amount (as before 4b).
+  const countCents = grid ? (counted ? countTotalCents(counts) : null) : typedCents;
   async function send(action: 'open' | 'fix') {
     const c = action === 'fix' ? typedCents : countCents;
-    if (c === null) { setError(action === 'fix' ? 'Enter the starting cash as an amount (0 if the register is empty).' : COUNT_IT); return; }
+    if (c === null) { setError(action === 'fix' || !grid ? 'Enter the starting cash as an amount (0 if the register is empty).' : COUNT_IT); return; }
     setBusy(true); setError('');
-    const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify(action === 'fix' ? { action, startingCashCents: c, reason } : { action, counts, reason }) });
+    const r = await dfetch<Omit<Data, 'hasShop' | 'canOpen' | 'canFix'>>('/api/operator/register-open', { method: 'POST', body: JSON.stringify(action === 'fix' || !grid ? { action, startingCashCents: c, reason } : { action, counts, reason }) });
     setBusy(false);
     if (!r.ok) { setError(r.error); if (r.status === 409) load(); return; }
     setData(d => d && { ...d, ...r.data }); setAmount(''); setCounts({}); setCounted(false); setReason(''); setStep('type'); setJustOpened(true);
@@ -159,8 +167,12 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
       }}>
         {step === 'type' ? (
           <>
-            <div className="basis-full"><CashCount counts={counts} onChange={n => { setCounted(true); setCounts(n); setError(''); }} /></div>
-            <p className="text-[13.5px] text-ink">Counted <b className="tabular-nums">{countCents === null ? '—' : usd(countCents)}</b></p>
+            {grid && <div className="basis-full"><CashCount counts={counts} onChange={n => { setCounted(true); setCounts(n); setError(''); }} /></div>}
+            <label className="text-[13px] text-ink">Cash in the register</label>
+            {grid ? <b className="text-[13.5px] text-ink tabular-nums">{countCents === null ? '—' : usd(countCents)}</b> : (
+              <div className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
+                <input value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" aria-label="Cash in the register" className={INPUT + ' w-full pl-6'} /></div>
+            )}
             {differs && <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder={`Why it isn’t ${usd(h!.leaveInCents)}`} aria-label="Why the count is different" aria-invalid={!reason.trim()} className={INPUT + ' flex-1 min-w-[12rem]' + (!reason.trim() ? ' border-bad' : '')} />}
             <button type="submit" disabled={countCents === null || (differs && !reason.trim())} className="bg-pine hover:bg-pine-hover text-white font-medium rounded-md text-[13px] px-3 py-2 disabled:opacity-50">Next</button>
           </>

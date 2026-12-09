@@ -123,7 +123,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     setBusy(true); setError(''); setSaved(null);
     const r = await dfetch<{ close: Close }>('/api/operator/register-close', {
       // closes: how many counts of this session this screen saw — if someone else counts first, nothing is saved.
-      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, counts: notes, leaveInCents: toCents(leave), note, closes: sessionList.length }),
+      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, ...(access.counterMode ? { counts: notes } : {}), leaveInCents: toCents(leave), note, closes: sessionList.length }),
     });
     setBusy(false);
     if (!r.ok) { setError(r.error); if (r.status === 409) load(summary.day); return; }
@@ -202,7 +202,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
                 <button type="button" onClick={() => { setRecounting(true); setSaved(null); setError(''); }} className="mt-1.5 text-[13px] font-medium text-pine hover:underline underline-offset-4">Recount</button>
               </div>
             )}
-            {showCount && <CashCount counts={notes} onChange={n => { setTouched(true); setNotes(n); }} />}
+            {showCount && <CashCount counts={notes} typeable={access.counterMode} onChange={n => { setTouched(true); setNotes(n); }} />}
             {showCount && <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>}
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the register</h3>
             {row('Starting cash', show(floatCents))}

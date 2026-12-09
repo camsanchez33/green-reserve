@@ -7,6 +7,7 @@
 //   3. A counter can't be archived while its drawer is open or has a day not closed out (409 "Close out its register
 //      first."); after its close-out it can, and the course's last close-out shows no false over or short. A counter
 //      drawer left open by a counter archived some other way never lets an email login fall back to the course register.
+//   4. A tablet paired while counter mode was on works at the course register once it is off (as in part 4a).
 // Run: npx tsx scripts/counter-mode-switch-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { NextRequest } from 'next/server';
 
@@ -29,13 +30,16 @@ import { setCounterModeForTests, counterModeOn, TABLETS_OFF } from '../src/lib/c
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
 import { PRESETS, type PermissionKey } from '../src/lib/staff-permissions';
-import { registerFor, PICK_DRAWER } from '../src/lib/register-drawer';
+import { registerFor, registerAt, PICK_DRAWER } from '../src/lib/register-drawer';
 import { CLOSE_OUT_FIRST } from '../src/lib/counter-pin';
 import { lastDayClose } from '../src/lib/register-close';
 import { runReadTool } from '../src/lib/birdie/tools';
 import { todayIn, addDaysStr } from '../src/lib/course-time';
 import { POST as countersPost } from '../src/app/api/operator/counters/route';
 import { POST as pairPost } from '../src/app/api/counter/pair/route';
+import { POST as pinPost } from '../src/app/api/counter/pin/route';
+import { GET as padGet } from '../src/app/api/counter/pad/route';
+import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE } from '../src/lib/counter-session';
 import { GET as myCoursesGet } from '../src/app/api/operator/my-courses/route';
 import { GET as drawerGet, POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
 import { POST as shopSalesPost, PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
@@ -71,6 +75,7 @@ async function cleanup() {
   await prisma.shopSaleLine.deleteMany({ where: { sale: { courseId: { in: courses } } } });
   await prisma.shopSale.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.shopItem.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.counterApproval.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.registerClose.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.registerOpen.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.counterDevice.deleteMany({ where: { courseId: { in: courses } } });
@@ -197,6 +202,50 @@ async function seed(n: string) {
   ok('…and cash is refused rather than landing in the course register', strandedCash.status === 409 && (await prisma.shopSale.count({ where: { courseId: A.course.id, drawer: '' } })) === cashBefore, strandedCash.body);
   const ownerClose = await call(registerClosePost(as(A.owner, '/api/operator/register-close', 'POST', { counts: { d50: 3 } })));
   ok('…and the owner\'s close-out never lands on the course register', ownerClose.status >= 400 && (await prisma.registerClose.count({ where: { courseId: A.course.id, drawer: '', day: today } })) === 2, ownerClose.body);
+
+
+  // ── 4. A tablet paired while counter mode was on, then the switch off (fourth final review 2026-12-09): it works at
+  //    the course's one register (''), as in part 4a, so the owner's count of the one drawer reconciles. ──
+  const desk = (await add({ action: 'add_counter', name: 'Tee desk', tabs: ['teesheet', 'shop'], takesCash: true })).counterId as string;
+  const deskPin = await add({ action: 'add_pin', kind: 'shared', counterId: desk });
+  const dev = setCookie((await pairPost(as(A.owner, '/api/counter/pair', 'POST', { counterId: desk })))!, COUNTER_DEVICE_COOKIE)!;
+  ok('on: a tablet is paired', !!dev && /^\d{6}$/.test(String(deskPin.pin)));
+  setCounterModeForTests(false);
+  const unlock = await call(pinPost(as({ [COUNTER_DEVICE_COOKIE]: dev }, '/api/counter/pin', 'POST', { pin: deskPin.pin })));
+  const TS = { [COUNTER_DEVICE_COOKIE]: dev, [COUNTER_SESSION_COOKIE]: setCookie(unlock.res, COUNTER_SESSION_COOKIE) ?? '' };
+  const tabSession = await sessionFor(TS);
+  ok('off: the tablet\'s PIN opens a session at the course register (\'\')', unlock.status === 200 && !!tabSession?.counter && registerAt(tabSession).drawer === '' && (await registerFor(tabSession)).drawer === '', unlock.body);
+  as(TS, '/'); const mcTab = await call(myCoursesGet());
+  ok('off: my-courses says counterMode false at the tablet too', mcTab.body.counterMode === false, mcTab.body);
+  const reopenOff = await call(registerOpenPost(as(A.owner, '/api/operator/register-open', 'POST', { startingCashCents: 10000 })));
+  ok('off: the owner reopens the course register with a typed $100', reopenOff.status === 200 && reopenOff.body.status === 'open', reopenOff.body);
+  const tabSale = await call(shopSalesPost(as(TS, '/api/operator/shop-sales', 'POST', { pay: 'cash', lines: [{ shopItemId: A.hat.id, quantity: 2 }] })));
+  const tabSaleId = (tabSale.body.sale as { id: string } | undefined)?.id ?? '';
+  ok('off: the tablet\'s cash sale goes in the course register (\'\'), not its counter\'s drawer', tabSale.status === 200 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: tabSaleId } })).drawer === '' && (await prisma.registerOpen.count({ where: { courseId: A.course.id, drawer: desk } })) === 0, tabSale.body);
+  as(TS, '/'); const tabReg = await call(registerOpenGet());
+  ok('off: the tablet reads the course register, open', tabReg.status === 200 && tabReg.body.status === 'open', tabReg.body);
+  const tabClose = await call(registerClosePost(as(TS, '/api/operator/register-close', 'POST', { countedCashCents: 15000, leaveInCents: 10000, closes: 0 })));
+  const tabCloseRow = await prisma.registerClose.findFirst({ where: { courseId: A.course.id, closedBy: { startsWith: 'counter:' } }, orderBy: { createdAt: 'desc' } });
+  ok('off: the tablet\'s close-out counts the course register (\'\'), $0 over or short', tabClose.status === 200 && tabCloseRow?.drawer === '' && tabCloseRow.differenceCents === 0, tabClose.body);
+  const padOff = await call(padGet(as({ [COUNTER_DEVICE_COOKIE]: dev }, '/api/counter/pad')));
+  ok('off: the pad says Closed for today from the course register', padOff.body.closedToday === true, padOff.body);
+  const ownerRecount = await call(registerClosePost(as(A.owner, '/api/operator/register-close', 'POST', { countedCashCents: 15000, leaveInCents: 10000, closes: 1 })));
+  const ownerRow = await prisma.registerClose.findFirst({ where: { courseId: A.course.id, drawer: '' }, orderBy: { createdAt: 'desc' } });
+  ok('off: the owner\'s count of the one drawer reconciles to $0', ownerRecount.status === 200 && ownerRow?.differenceCents === 0 && (await lastDayClose(A.course.id))?.differenceCents === 0, ownerRecount.body);
+  ok('off: the tablet\'s counter (its drawer never used) archives', (await add({ action: 'archive_counter', counterId: desk })).success === true);
+
+  // Archive with the switch off: an unclosed counter drawer that holds nothing never blocks; one holding cash does.
+  setCounterModeForTests(true);
+  const kiosk = (await add({ action: 'add_counter', name: 'Kiosk', tabs: ['shop'], takesCash: true })).counterId as string;
+  const snack = (await add({ action: 'add_counter', name: 'Snack', tabs: ['shop'], takesCash: true })).counterId as string;
+  const openAt = async (id: string, cents: number) => {
+    const pk = await call(drawerPost(as(A.owner, '/api/operator/register-drawer', 'POST', { counterId: id })));
+    return call(registerOpenPost(as({ ...A.owner, gr_drawer: setCookie(pk.res, 'gr_drawer') ?? '' }, '/api/operator/register-open', 'POST', { startingCashCents: cents })));
+  };
+  ok('on: the Kiosk opens empty and the Snack bar with $20', (await openAt(kiosk, 0)).status === 200 && (await openAt(snack, 2000)).status === 200);
+  setCounterModeForTests(false);
+  ok('off: an open but empty counter drawer doesn\'t block archiving', (await add({ action: 'archive_counter', counterId: kiosk })).success === true);
+  ok('off: one holding cash still does (409)', (await add({ action: 'archive_counter', counterId: snack })).error === CLOSE_OUT_FIRST);
 
   setCounterModeForTests(null);
   await cleanup();

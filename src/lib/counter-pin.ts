@@ -52,7 +52,8 @@ import { validateCounterDevice, systemRevokeDevices, type ValidDevice } from './
 import { hasProShop, hasSnackBar, type CountersAnswers } from './setup-counters';
 import type { ResolvedSession } from './session';
 import { PRESETS, type PermissionKey } from './staff-permissions';
-import { drawerNeedsCloseOut, drawerLockKey } from './drawer-state';
+import { drawerNeedsCloseOut, drawerHoldsAnything, drawerLockKey } from './drawer-state';
+import { counterModeOn } from './counter-mode';
 
 export const PIN_LENGTH = 6;
 export const PIN_TRIES_PER_LOCK = 5;
@@ -231,7 +232,9 @@ export async function archiveCounter(req: Request | null, session: Who, counterI
   const id = String(counterId ?? '');
   const r = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${drawerLockKey(session.courseId, id)}))`;
-    if (id && await drawerNeedsCloseOut(session.courseId, id, tx)) return 'open' as const;
+    // Fourth final review (2026-12-09): with counter mode off nobody can reach this drawer to close it out, so an empty
+    // one never blocks archiving (one still holding cash does: turn counter mode on to close it out).
+    if (id && await drawerNeedsCloseOut(session.courseId, id, tx) && (counterModeOn() || await drawerHoldsAnything(session.courseId, id, tx))) return 'open' as const;
     return (await tx.counter.updateMany({ where: { id, courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } })).count;
   });
   if (r === 'open') return { ok: false, status: 409, error: CLOSE_OUT_FIRST };

@@ -12,6 +12,11 @@
 import { can, type ResolvedSession } from './session';
 import { registerOpenFor } from './register-open';
 import { cashRefused, CASH_OFF } from './takes-cash';
+import { counterModeOn } from './counter-mode';
+
+// Fourth final review (2026-12-09): with counter mode off (lib/counter-mode) a tablet's register is the course's one
+// register (''), exactly as part 4a; the counter's own drawer only once counter mode is on.
+const drawerOf = (counterId: string) => (counterModeOn() ? counterId : '');
 
 async function cashCounter(courseId: string, counterTakesCash: boolean): Promise<boolean> {
   return counterTakesCash && (await cashRefused(courseId)) !== CASH_OFF;
@@ -20,13 +25,13 @@ async function cashCounter(courseId: string, counterTakesCash: boolean): Promise
 /** Must this counter session open its counter's register today before it sells? */
 export async function counterMustOpen(s: Pick<ResolvedSession, 'courseId' | 'isStaff' | 'permissions' | 'counter'>): Promise<boolean> {
   if (!s.counter || !can(s, 'shop.open') || !(await cashCounter(s.courseId, s.counter.takesCash))) return false;
-  const v = await registerOpenFor(s.courseId, undefined, s.counter.counterId);
+  const v = await registerOpenFor(s.courseId, undefined, drawerOf(s.counter.counterId));
   return v.ok && v.value.status === 'not_open';
 }
 
 /** Has this cash counter's register been closed out today (and not reopened)? For the pad's "Closed for today". */
 export async function counterClosedToday(courseId: string, counter: { id: string; takesCash: boolean }): Promise<boolean> {
   if (!(await cashCounter(courseId, counter.takesCash))) return false;
-  const v = await registerOpenFor(courseId, undefined, counter.id);
+  const v = await registerOpenFor(courseId, undefined, drawerOf(counter.id));
   return v.ok && v.value.status === 'closed';
 }

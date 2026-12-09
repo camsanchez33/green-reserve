@@ -19,7 +19,7 @@ export interface DashboardAccess {
   can: (key: PermissionKey) => boolean;
   /** COUNTER-MODE part 3: set when this is a counter tablet's PIN session (null for an email login). */
   counter: CounterAccess | null;
-  /** Part 4b final review: a counter tablet, or an email login at a course in counter mode (lib/counter-mode). */
+  /** Part 4b final review: counter mode is on and this is a counter tablet, or an email login at a course in it (lib/counter-mode). */
   counterMode: boolean;
 }
 
@@ -56,6 +56,6 @@ export function useDashboardAccess(): DashboardAccess {
     permissions,
     can: (key) => !!raw && (!raw.isStaff || permissions.includes(key)),
     counter: raw?.counter ?? null,
-    counterMode: !!raw && (!!raw.counter || raw.counterMode),
+    counterMode: !!raw && raw.counterMode,
   };
 }

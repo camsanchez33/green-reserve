@@ -4,6 +4,7 @@ import { resolveDashboardSession, liveOperatorSession } from '@/lib/session';
 import { ALL_KEYS } from '@/lib/staff-permissions';
 import { IDLE_MS, ACTIVITY_EVERY_MS } from '@/lib/counter-session';
 import { courseInCounterMode } from '@/lib/register-drawer';
+import { counterModeOn } from '@/lib/counter-mode';
 
 // Lists every course this operator owns, plus which one is currently active
 // (per resolveDashboardSession's cookie logic) — feeds the dashboard's course
@@ -18,7 +19,7 @@ export async function GET() {
     if (!c?.counter) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return NextResponse.json({
       courses: [], activeCourseId: null, isStaff: true, permissions: c.permissions,
-      counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
+      counterMode: counterModeOn(), counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
     });
   }
   // SD-1: the sidebar hides the configuration tabs for staff — no point
