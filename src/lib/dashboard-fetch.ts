@@ -1,5 +1,4 @@
 // SD-10 (from the SD review). The operator dashboard's fetches were, almost
-import { DRAWER_NOT_PICKED } from './drawer-words';
 // without exception, `fetch(...).then(r => r.json())` or `if (r.ok) set...`
 // with no else: a 403 became "no schedules yet", a 500 became a blank page
 // when `{error}.map` threw, a dropped connection left a button on "Saving…"
@@ -7,6 +6,7 @@ import { DRAWER_NOT_PICKED } from './drawer-words';
 //
 // Never throws. `error` is always a sentence a person at a counter can act on:
 // the server's own message when it sent one, otherwise a fixed line per status.
+import { DRAWER_NOT_PICKED } from './drawer-words';
 
 /** Fired on window when a route refuses a payment because the register isn't open (detail: the server's sentence). */
 export const REGISTER_CLOSED_EVENT = 'gr:register-closed';
