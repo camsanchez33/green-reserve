@@ -74,7 +74,9 @@ Every dollar that moves. Build only; never delegated to a cheaper model. Part of
 - `src/lib/refund-booking.ts`
 - `src/lib/register-close-group.ts`
 - `src/lib/register-close.ts`
+- `src/lib/register-drawer.ts`
 - `src/lib/register-open.ts`
+- `src/lib/register-submit.ts`
 - `src/lib/register.ts`
 - `src/lib/revenue-extras.ts`
 - `src/lib/revenue-period.ts`

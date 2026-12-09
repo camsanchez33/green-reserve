@@ -3,8 +3,10 @@
 Cam's goal: an AI development operation that is effective and cheap. One coordinator, a few lanes with hard file
 boundaries, cheap agents for cheap work, and a small number of PRs waiting on Cam at any time. The full history of
 how this was set up is in `docs/DECISIONS.md` (appendix "LANES.md as it stood on 2026-11-10").
-Map: `tree/` is an Obsidian vault of the legs, their pages, the shared trunk and the agents (proposed agent tree, Cam to
-confirm; start at `tree/GreenReserve.md`, rebuild with `node scripts/tree.mjs`).
+Map: `tree/` is an Obsidian vault of the legs, their pages, the shared trunk and the agents (AGENT-TREE, Cam 2026-12-09:
+a Fable root, an Opus lead per leg running as its own session, Dashboard piloted first; start at `tree/GreenReserve.md`,
+rebuild with `node scripts/tree.mjs`; Cam's requests arrive as `cam-wants/*` branches from `scripts/send-wants.mjs`).
+The `tree/` notes are committed (the one exception to "generated files are never committed").
 
 ## The lanes
 | Lane | Reads | Owns (writes) | Never touches |

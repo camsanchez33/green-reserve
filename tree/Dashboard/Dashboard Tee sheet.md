@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/home-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -40,13 +46,16 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/TeeSheetCalendar.tsx`
 - `src/components/dashboard/TeeSheetList.tsx`
 - `src/components/dashboard/TeeSheetRows.tsx`
+- `src/components/dashboard/counter/ManagerPin.tsx`
 - `src/components/dashboard/day-money-reads.ts`
+- `src/components/dashboard/money/RefundForm.tsx`
 - `src/components/dashboard/useJustCheckedIn.ts`
 
 ## API routes it calls
 
 | Route | Methods | Who | Source | Shared systems behind it |
 |---|---|---|---|---|
+| `/api/counter/approve` | POST | operator · file | `src/app/api/counter/approve/route.ts` | [[Sign-in]] |
 | `/api/operator/agreement` | GET, POST | operator · file | `src/app/api/operator/agreement/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/operator/approve-page` | POST | operator · file | `src/app/api/operator/approve-page/route.ts` | [[Build]] [[Email & SMS]] [[Schema]] [[Sign-in]] |
 | `/api/operator/bookings` | GET, PATCH, POST | operator · file | `src/app/api/operator/bookings/route.ts` | [[Booking engine]] [[Build]] [[Email & SMS]] [[Money]] [[Schema]] [[Sign-in]] |
@@ -65,6 +74,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 | `/api/operator/preview-link` | GET | operator · file | `src/app/api/operator/preview-link/route.ts` | [[Schema]] [[Sign-in]] |
 | `/api/operator/profile` | GET, PATCH | operator · file | `src/app/api/operator/profile/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/operator/reader-rounds` | PATCH, POST | operator · file | `src/app/api/operator/reader-rounds/route.ts` | [[Build]] [[Money]] [[Sign-in]] |
+| `/api/operator/register-drawer` | GET, POST | operator · file | `src/app/api/operator/register-drawer/route.ts` | [[Booking engine]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/request-changes` | POST | operator · file | `src/app/api/operator/request-changes/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/round-packs` | GET, PATCH, POST | operator · NONE FOUND for POST/PATCH | `src/app/api/operator/round-packs/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/operator/sheet-money` | GET | operator · file | `src/app/api/operator/sheet-money/route.ts` | [[Build]] [[Sign-in]] |
@@ -78,9 +88,9 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `analytics.ts`, `approval-state.ts`, `change-requests.ts`, `course-conditions.ts`, `course-events.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `format.ts`, `golfer-key.ts`, `like-exact.ts`, `member-account.ts`, `on-course.ts`, `settings-validation.ts`, `setup-landing.ts`, `setup-missing.ts`, `shop-catalog.ts`, `shop-lines.ts`, `shop.ts`, `short-links.ts`, `submit-change-request.ts`, `use-dashboard-access.ts`
-- [[Money]]: `access-fee.ts`, `booking-fees.ts`, `cancel-booking.ts`, `cancel-confirm.ts`, `cancel-fee-reason.ts`, `cancel-policy.ts`, `card-reader.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `event-payments.ts`, `member-statements.ts`, `money.ts`, `no-show-fee.ts`, `reader-rounds.ts`, `register-open.ts`, `register.ts`, `round-shop-tax.ts`, `setup-stripe-step.ts`, `split-booking-db.ts`, `split-booking.ts`, `staff-refund.ts`, `statement-name-sync.ts`, `stripe-return.ts`, `stripe.ts`, `takes-cash.ts`
-- [[Sign-in]]: `actor.ts`, `golfer-otp.ts`, `preview-token.ts`, `rate-limit.ts`, `session.ts`, `staff-permissions.ts`
+- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `analytics.ts`, `approval-state.ts`, `change-requests.ts`, `course-conditions.ts`, `course-events.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `drawer-words.ts`, `format.ts`, `golfer-key.ts`, `like-exact.ts`, `member-account.ts`, `on-course.ts`, `settings-validation.ts`, `setup-landing.ts`, `setup-missing.ts`, `shop-catalog.ts`, `shop-lines.ts`, `shop.ts`, `short-links.ts`, `submit-change-request.ts`, `use-dashboard-access.ts`
+- [[Money]]: `access-fee.ts`, `booking-fees.ts`, `cancel-booking.ts`, `cancel-confirm.ts`, `cancel-fee-reason.ts`, `cancel-policy.ts`, `card-reader.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `event-payments.ts`, `member-statements.ts`, `money.ts`, `no-show-fee.ts`, `reader-rounds.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `round-shop-tax.ts`, `setup-stripe-step.ts`, `split-booking-db.ts`, `split-booking.ts`, `staff-refund.ts`, `statement-name-sync.ts`, `stripe-return.ts`, `stripe.ts`, `takes-cash.ts`
+- [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `counter-session.ts`, `golfer-otp.ts`, `preview-token.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-events.ts`, `booking-look.ts`, `booking-residents.ts`, `booking-status.ts`, `calendar-days.ts`, `cart-pricing.ts`, `change-party.ts`, `course-time.ts`, `course-timeline.ts`, `day-fill.ts`, `frost-delay.ts`, `late-add.ts`, `member-rates.ts`, `move-booking.ts`, `pricing-switch.ts`, `range-buckets.ts`, `round-packs-switch.ts`, `round-packs.ts`, `schedule-service.ts`, `schedule-wire.ts`, `starter-sheet.ts`, `tee-rounds.ts`, `tee-time-alerts.ts`, `tee-time-close.ts`, `tee-time-fit.ts`, `tee-time-seats.ts`, `weather-cancel.ts`
 - [[Schema]]: `prisma.ts`
 - [[Email & SMS]]: `email.ts`, `golfer-messages.ts`, `notice-draft.ts`, `notice-templates.ts`, `send-caps.ts`, `sms-consent-copy.ts`, `sms-consent.ts`, `sms-copy.ts`, `twilio.ts`
@@ -101,6 +111,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `CART-3` — mentioned under "Payment flow"
 - `CASH-1` — defined under "Check-in"
 - `CHECKOUT-FS` — defined under "Full-screen checkout"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `DASH-C` — defined under "Staff-page type scale"
 - `DASH-D` — defined under "Design system — ONE look for every page"
 - `DENSE-4` — defined under "Design system — ONE look for every page"

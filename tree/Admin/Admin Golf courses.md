@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `lanes/admin/courses-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -91,9 +97,10 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 - `ADMIN-REDO` — defined under "Staff-page type scale"
 - `AW-11` — defined under "Admin areas"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `MONEY-VIEW-1` — defined under "Postgres on 5499"
 - `OPENS-LATER` — defined under "Operator onboarding pipeline"
-- `READER-1` — defined under "Operator onboarding pipeline"
+- `READER-LEND` — defined under "Operator onboarding pipeline"
 - `REMINDER-HISTORY` — defined under "Operator onboarding pipeline"
 - `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
 - `TEST-1` — defined under "Test data"

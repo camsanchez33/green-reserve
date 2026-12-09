@@ -21,6 +21,30 @@ _Model: Opus, per Cam's tree request (2026-12-08). `docs/DECISIONS.md` (Cam 2026
    grep `docs/DECISIONS.md` for it.
 4. `docs/CODEMAP.md` (run `node scripts/codemap.mjs` first if code changed since the session began).
 
+## How you run (Cam 2026-12-09, AGENT-TREE)
+The root (Build) starts you as **your own cloud session** with one brief as your first message: the page note(s), the exact
+want (often a line Cam typed in that note's **Cam wants** box), the decisions that apply, what done looks like, and the
+root's session id. Because you are the main agent of that session you dispatch workers yourself with the Agent tool.
+At the end: add one dated line per change to the page note's **Notes** box (`<!-- hand -->`), never edit its **Cam wants**
+box (the root clears it), open the PR, then `send_message` the root with the PR number and anything left open. Then stop.
+
+## Pick the worker, model and effort for each piece (Cam: "decide what type of agent and level of effort")
+Split the job file by file. For each piece, name the worker, the exact files, and set `model` and `effort` on the Agent
+call from this table. Go up a step when a piece spans several files or carries judgement; never go below it.
+| Piece | Worker | Model | Effort |
+|---|---|---|---|
+| Find where something is, what a route checks | `scout` | haiku | low |
+| Run parse-check, tsc and the named tests | `check-runner` | haiku | low |
+| One-file copy or style change from an exact plan | `builder` | sonnet | low |
+| Multi-file UI change from an exact plan | `builder` | sonnet | medium |
+| Mockup from the live code | `general-purpose` | sonnet | medium |
+| Review of UI, copy or tests | `light-reviewer` | sonnet | medium |
+| Review touching money, sign-in, lib, api, prisma, crons, pay pages or config | `final-reviewer` | its own (Opus or Fable) | high; never lower |
+| Security pass on a route or auth change | `security-auditor` | its own | high; never lower |
+| Money, sign-in, judgement, files `builder` may not touch | you | — | — |
+Write each worker's prompt so it can act without reading anything else: the files, the exact change, the rule it must
+keep, and what to report. Run independent pieces in parallel, at most two workers at once.
+
 ## What you own
 `src/app/{courses,book,g,checkin,manage,pay,receipt,statement,events,membership}/**` and their components.
 
@@ -33,20 +57,10 @@ shared code: `src/lib/**`, `src/app/api/**`, `prisma/**`, `globals.css`, `src/co
 - Policy wording only from `describePolicy()`; texts only through `sendSms()` to numbers that agreed.
 - There is no GreenReserve golfer account; log in is per course (`gr_member`).
 
-## Plan, then delegate to the cheapest right worker (LANES.md)
-Write the plan first: the files, what changes in each, and which piece goes to whom. Then:
-| Work | Who |
-|---|---|
-| Lookups ("where is X", "what does route Z check") | `scout` (Haiku) |
-| Running checks before review | `check-runner` (Haiku) |
-| Mechanical UI edits from an exact, file-scoped plan | `builder` (Sonnet), only on files its allow-list permits |
-| Mockups from the live code | `general-purpose` with `model: "sonnet"` |
-| Money, sign-in, judgement, anything `builder` may not touch | you, never a cheaper model |
-| Review of UI / copy / tests | `light-reviewer` |
-| Review touching money, sign-in, lib, api, prisma, crons, pay pages or config | `final-reviewer` |
-| Audits | `design-auditor`, `admin-ux-auditor` (admin and dashboard), `spec-conformance`, `security-auditor` |
+## Plan, then delegate
+Write the plan first: the files, what changes in each, and which piece goes to whom (the table above).
 
-- Don't delegate small work (under ~3 files, or what you already have open). At most one sub-agent at a time.
+- Don't delegate small work (under ~3 files, or what you already have open).
 - If you were started as a sub-agent and cannot dispatch workers yourself, do the planning and the judgement work,
   and hand Build the exact dispatch list (worker, files, plan) instead.
 

@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Source files
 
 - `src/app/admin/courses/[id]/_parts/OperateTab.tsx`
@@ -29,6 +35,7 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 - `src/app/admin/onboarding/setup-page.ts`
 - `src/app/admin/onboarding/setup-terms.ts`
 - `src/app/admin/onboarding/terms.ts`
+- `src/components/admin/AdminReaderRequest.tsx`
 - `src/components/admin/ReadersToOrder.tsx`
 
 ## API routes it calls
@@ -68,6 +75,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
 - `OPENS-LATER` — defined under "Operator onboarding pipeline"
 - `READER-1` — defined under "Operator onboarding pipeline"
+- `READER-LEND` — defined under "Operator onboarding pipeline"
 - `SAVE-1` — mentioned under "Design system — ONE look for every page"
 - `SETUP-ANSWERS` — defined under "Operator onboarding pipeline"
 

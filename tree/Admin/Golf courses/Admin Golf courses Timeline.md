@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Source files
 
 - `src/app/admin/courses/[id]/_parts/TimelineTab.tsx`

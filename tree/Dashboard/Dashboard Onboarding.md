@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/onboarding-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -134,6 +140,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `AMENITIES-2` — defined under "Operator onboarding pipeline"
 - `BOOKING-LOOK-1` — defined under "Postgres on 5499"
 - `CARD-1` — defined under "Payment flow"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `COUNTER-PINS` — defined under "Operator onboarding pipeline"
 - `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
 - `FOCUS-1` — mentioned under "Design system — ONE look for every page"
@@ -143,6 +150,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `PWA-INSTALL` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
 - `RANGE-1` — defined under "Payment flow"
 - `READER-1` — defined under "Operator onboarding pipeline"
+- `READER-LEND` — defined under "Operator onboarding pipeline"
 - `SAVE-1` — mentioned under "Design system — ONE look for every page"
 - `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
 - `SETUP-ORDER` — defined under "Operator onboarding pipeline"

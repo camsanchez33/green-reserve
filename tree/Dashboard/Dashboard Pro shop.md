@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/shop-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -27,12 +33,10 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/app/dashboard/shop/page.tsx`
 - `src/components/dashboard/AccountPicker.tsx`
 - `src/components/dashboard/CheckoutScreen.tsx`
-- `src/components/dashboard/RegisterClose.tsx`
 - `src/components/dashboard/RegisterClosedNotice.tsx`
 - `src/components/dashboard/SlidingTabs.tsx`
 - `src/components/dashboard/SmsConsentAsk.tsx`
 - `src/components/dashboard/StaffNotice.tsx`
-- `src/components/dashboard/counter/CounterCloseLock.tsx`
 - `src/components/dashboard/counter/ManagerPin.tsx`
 - `src/components/dashboard/shop/SaleReceiptPanel.tsx`
 - `src/components/dashboard/shop/ShopReceiptBody.tsx`
@@ -44,7 +48,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 | `/api/counter/approve` | POST | operator · file | `src/app/api/counter/approve/route.ts` | [[Sign-in]] |
 | `/api/operator/card-readers` | DELETE, GET, POST | operator · file | `src/app/api/operator/card-readers/route.ts` | [[Money]] [[Sign-in]] |
 | `/api/operator/member-accounts` | GET, POST | operator · file | `src/app/api/operator/member-accounts/route.ts` | [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
-| `/api/operator/register-close` | GET, POST | operator · file | `src/app/api/operator/register-close/route.ts` | [[Money]] [[Schema]] [[Sign-in]] |
+| `/api/operator/register-drawer` | GET, POST | operator · file | `src/app/api/operator/register-drawer/route.ts` | [[Booking engine]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/register-open` | GET, POST | operator · file | `src/app/api/operator/register-open/route.ts` | [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/shop-items` | DELETE, GET, PATCH, POST | operator · NONE FOUND for POST/PATCH/DELETE | `src/app/api/operator/shop-items/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/operator/shop-sales/quote` | POST | operator · file | `src/app/api/operator/shop-sales/quote/route.ts` | [[Money]] [[Sign-in]] |
@@ -54,8 +58,8 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-required.ts`, `dashboard-fetch.ts`, `member-account.ts`, `shop-catalog.ts`, `shop-receipt.ts`, `shop-tree.ts`, `short-links.ts`, `use-dashboard-access.ts`
-- [[Money]]: `booking-fees.ts`, `card-reader.ts`, `ledger-words.ts`, `member-statements.ts`, `register-close-group.ts`, `register-close.ts`, `register-open.ts`, `register.ts`, `shop-sales.ts`, `takes-cash.ts`
+- [[Build]]: `agreement-required.ts`, `dashboard-fetch.ts`, `drawer-words.ts`, `member-account.ts`, `shop-catalog.ts`, `shop-receipt.ts`, `shop-tree.ts`, `short-links.ts`, `use-dashboard-access.ts`
+- [[Money]]: `booking-fees.ts`, `card-reader.ts`, `member-statements.ts`, `register-drawer.ts`, `register-open.ts`, `register-submit.ts`, `register.ts`, `shop-sales.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `counter-session.ts`, `golfer-otp.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `course-time.ts`, `tee-time-utils.ts`
 - [[Schema]]: `prisma.ts`
@@ -75,10 +79,11 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `DASH-D` — defined under "Design system — ONE look for every page"
 - `DRAWER-1` — defined under "Payment flow"
+- `DUPLICATE-GUARD` — mentioned under "Check-in"
 - `FOCUS-1` — mentioned under "Design system — ONE look for every page"
 - `POS-2` — defined under "Payment flow"
 - `POS-3` — defined under "Operator onboarding pipeline"
-- `POS-4` — mentioned under "Check-in"
+- `POS-4` — defined under "Postgres on 5499"
 - `POS-7` — mentioned under "Design system — ONE look for every page"
 - `REGISTER-FIX` — mentioned under "Design system — ONE look for every page"
 - `SHOP-FEE-1` — defined under "Payment flow"

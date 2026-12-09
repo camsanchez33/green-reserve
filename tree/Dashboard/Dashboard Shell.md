@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -35,10 +41,14 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 - `src/components/dashboard/DeviceNameStep.tsx`
 - `src/components/dashboard/OpenRegister.tsx`
 - `src/components/dashboard/OperatorSearch.tsx`
+- `src/components/dashboard/RegisterClose.tsx`
 - `src/components/dashboard/SignAgreements.tsx`
 - `src/components/dashboard/ThemeSwitch.tsx`
 - `src/components/dashboard/Toast.tsx`
+- `src/components/dashboard/counter/CounterCloseLock.tsx`
 - `src/components/dashboard/counter/CounterOpenGate.tsx`
+- `src/components/dashboard/register/CashCount.tsx`
+- `src/components/dashboard/register/DrawerPick.tsx`
 - `src/components/dashboard/settings/ui.tsx`
 - `src/components/dashboard/shared-reads.ts`
 - `src/components/dashboard/shell-context.ts`
@@ -67,7 +77,9 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 | `/api/operator/courses` | GET, PATCH | operator · file | `src/app/api/operator/courses/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/operator/devices/current` | GET, POST | operator · file | `src/app/api/operator/devices/current/route.ts` | [[Sign-in]] |
 | `/api/operator/messages` | GET, PATCH, POST | operator · file | `src/app/api/operator/messages/route.ts` | [[Email & SMS]] [[Schema]] [[Sign-in]] |
-| `/api/operator/my-courses` | GET | operator · file | `src/app/api/operator/my-courses/route.ts` | [[Schema]] [[Sign-in]] |
+| `/api/operator/my-courses` | GET | operator · file | `src/app/api/operator/my-courses/route.ts` | [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
+| `/api/operator/register-close` | GET, POST | operator · file | `src/app/api/operator/register-close/route.ts` | [[Money]] [[Schema]] [[Sign-in]] |
+| `/api/operator/register-drawer` | GET, POST | operator · file | `src/app/api/operator/register-drawer/route.ts` | [[Booking engine]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/register-open` | GET, POST | operator · file | `src/app/api/operator/register-open/route.ts` | [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/search` | GET | operator · file | `src/app/api/operator/search/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/settings` | GET, PATCH | operator · file | `src/app/api/operator/settings/route.ts` | [[Booking engine]] [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
@@ -77,8 +89,8 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `change-requests.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `op-theme.ts`, `operator-search.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
-- [[Money]]: `counter-register.ts`, `register-open.ts`, `statement-name-sync.ts`
+- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `op-theme.ts`, `operator-search.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
+- [[Money]]: `counter-register.ts`, `ledger-words.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
 - [[Sign-in]]: `actor.ts`, `counter-device.ts`, `counter-session.ts`, `operator-device.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-look.ts`, `course-time.ts`, `window-generation.ts`
 - [[Schema]]: `prisma.ts`
@@ -97,6 +109,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `ADMIN-C` — defined under "Staff-page type scale"
 - `CADDIE-ACCEPT` — defined under "Security"
 - `CADDIE-CLEAN` — defined under "Security"
+- `CASH-1` — defined under "Check-in"
 - `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
 - `CHARCOAL-1` — mentioned under "Design system — ONE look for every page"
 - `CLUB-3` — mentioned under "Staff-page type scale"
@@ -115,6 +128,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `OPEN-SPLASH` — mentioned under "PWA-INSTALL — the dashboard and admin are installable web apps"
 - `OWNER-DOOR-IN-APP` — defined under "Session policy"
 - `POS-2` — defined under "Payment flow"
+- `POS-3` — defined under "Operator onboarding pipeline"
 - `POS-7` — mentioned under "Design system — ONE look for every page"
 - `PWA-SPLASH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
 - `REGISTER-FIX` — mentioned under "Design system — ONE look for every page"
