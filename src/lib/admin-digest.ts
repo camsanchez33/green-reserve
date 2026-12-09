@@ -19,8 +19,9 @@
 //   Fees missed yesterday  lib/access-fee counterFeesUncollected over yesterday's Eastern day
 //   This month so far      lib/admin-today todayMoney
 //   Pipeline               lib/admin-today todayOnboarding's count per stage
-//   Card readers to order  lib/reader-orders readersPaidNotOrdered (READER-1, Cam 2026-12-07): paid for, not ordered
-//                          yet. The section is there only while READER_SALES_ON is on, or while one is still owed.
+//   Card readers to order  lib/reader-orders readersRequestedNotOrdered (READER-1 / READER-LEND): a course asked for
+//                          its lent reader and it is not ordered yet. The section is there only while READER_LEND_ON
+//                          is on, or while one is still waiting.
 //
 // No golfer is named: Calls and contacts are business people by name and role only, and a problem whose detail names
 // a golfer (lib/admin-checks GOLFER_NAMED_PROBLEM_PREFIXES) goes without its detail, in the email and in the facts the
@@ -53,7 +54,7 @@ import { digestInputs, factsFrom, digestSummary, digestDetail, type Summarizer, 
 import { sendAdminDailyDigest, DAILY_DIGEST_KIND } from './email';
 import { readerSwitch } from './reader-switch';
 import { formatOpensAt } from './booking-open';
-import { readersPaidNotOrdered } from './reader-orders';
+import { readersRequestedNotOrdered } from './reader-orders';
 import type { DailyDigest } from './email-staff';
 
 /** A setup is stuck once its owner has finished no step for this many days: the day of the last of the first
@@ -131,7 +132,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
     counterFeesUncollected(yesterday),
     // DIGEST-FOLD: what the morning digest read (open problems, Needs you, the month's money, the pipeline).
     digestInputs(now),
-    readersPaidNotOrdered(now),
+    readersRequestedNotOrdered(now),
   ]);
   const testIds = new Set(testCourses.map(c => c.id));
 
@@ -215,7 +216,7 @@ export async function buildDailyDigest(now = new Date(), opts: { summarize?: Sum
     money: summaryFacts.money,
     pipeline: older.onboarding.stages.map(s => ({ stage: s.label, count: s.count })),
     ...(opening.length ? { opening } : {}),
-    ...(readerSwitch.salesOn() || readersOwed.length ? { readers: readersOwed } : {}),
+    ...(readerSwitch.lendOn() || readersOwed.length ? { readers: readersOwed } : {}),
   };
 }
 

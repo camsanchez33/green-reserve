@@ -157,7 +157,7 @@ function PipelineInner() {
             </section>
           )}
 
-          {/* READER-1: card readers courses have paid for and we still owe them (nothing while READER_SALES_ON is off). */}
+          {/* READER-LEND: card readers courses asked for and we still owe them (nothing while READER_LEND_ON is off). */}
           <ReadersToOrder className={`${g.glass} ${iq.sec}`} />
 
           {o && !o.ok && <LoadError error={o.error} status={o.status} retry={load} busy={busy} />}

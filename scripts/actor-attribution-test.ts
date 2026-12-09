@@ -26,7 +26,6 @@ const j = (v: unknown) => JSON.stringify(v);
 const EMAIL_ALLOWED: Record<string, number> = {
   'src/app/api/operator/sign/route.ts': 2,          // the agreement's signer email
   'src/app/api/operator/agreement/route.ts': 2,     // the agreement's signer email and its acceptance log
-  'src/app/api/operator/reader-order/route.ts': 1,  // the Stripe checkout's customer email
   'src/app/api/operator/profile/route.ts': 1,       // the login's own profile
   'src/app/api/operator/events/[id]/route.ts': 2,   // reply-to on an email the course sends (reminder, moved onto the list)
   'src/app/api/operator/events/[id]/payments/route.ts': 2, // reply-to on a pay link the course sends
@@ -46,7 +45,7 @@ function sourceRules() {
     if (/staffId\s*\?\?\s*(g\.)?session\s*\.\s*operatorId/.test(src) || /operatorId\s*\|\|\s*(g\.)?session\s*\.\s*staffId/.test(src)) handBuilt.push(f);
   }
   const over = Object.entries(emailUses).filter(([f, n]) => n > (EMAIL_ALLOWED[f] ?? 0));
-  ok('no operator route reads session.email outside the allowlist (agreement signer, reader order, profile, reply-to)', over.length === 0, over);
+  ok('no operator route reads session.email outside the allowlist (agreement signer, profile, reply-to)', over.length === 0, over);
   ok('…and the allowlist holds nothing stale', Object.keys(EMAIL_ALLOWED).every(f => emailUses[f] === EMAIL_ALLOWED[f]), emailUses);
   ok('no operator route builds the actor id by hand', handBuilt.length === 0, handBuilt);
   const replyTo = readFileSync('src/app/api/operator/events/[id]/route.ts', 'utf8');

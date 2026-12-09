@@ -1,15 +1,17 @@
 'use client';
-// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): "Your card reader", the
-// last page of Set up your devices and the last page before Go live. The owner picks the S700 or the S710 (only
-// these two: lib/reader-catalog), says where to ship it (the course's address unless changed) and pays GreenReserve
-// by card on Stripe's Checkout page (POST /api/operator/reader-order; the payment is confirmed by Stripe, never
-// here). Then the page says where the order is, and the reader is connected with Settings' own card
-// (CardReaderCard, never a copy). The drawings are our own line drawings, not Stripe's product photos.
-import { useEffect, useRef, useState } from 'react';
+// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"), then READER-LEND (Cam
+// 2026-12-08: GreenReserve lends every course its reader free): "Your card reader", the last page of Set up your
+// devices and the last page before Go live. The owner picks the S700 or the S710 (only these two: lib/reader-catalog),
+// says where to send it (the course's address unless changed) and presses "Request my reader" (POST
+// /api/operator/reader-order). Nothing is paid and no price is shown: the reader is GreenReserve's, lent free, and
+// goes back if the course leaves. Then the page says where the request is, and the reader is connected with
+// Settings' own card (CardReaderCard, never a copy), which is also how a course that already has its own Stripe
+// reader meets the requirement. The drawings are our own line drawings, not Stripe's product photos.
+import { useState } from 'react';
 import { CardReaderCard } from '@/components/dashboard/CardReaderCard';
 import { FIELD, LINK, PRIMARY } from '@/components/dashboard/settings/ui';
 import { dfetch } from '@/lib/dashboard-fetch';
-import { READERS, READER_MODELS, READER_SAY as SAY, readerPrice, shipToLine, type ReaderModel, type ReaderStepView, type ShipTo } from '@/lib/reader-catalog';
+import { READERS, READER_MODELS, READER_SAY as SAY, shipToLine, type ReaderModel, type ReaderStepView, type ShipTo } from '@/lib/reader-catalog';
 import { StateWord } from './OtherPages';
 import { LABEL, NOTE, ROW, Sheet } from './CounterParts';
 import type { FramePageId } from './setup-pages';
@@ -31,41 +33,29 @@ function ReaderDrawing({ model }: { model: ReaderModel }) {
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const FIELD_LABEL = 'flex flex-col gap-1.5 text-[12.5px] text-ink-muted';
+const WORD = { requested: 'Requested', ordered: 'Ordered', shipped: 'Shipped' } as const;
 
-export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onGo }: {
-  reader: ReaderStepView; owner: boolean; accessLoaded: boolean; paidParam: string | null;
+export function ReaderPage({ reader, owner, accessLoaded, reload, onGo }: {
+  reader: ReaderStepView; owner: boolean; accessLoaded: boolean;
   reload: () => Promise<unknown>; onGo: (id: FramePageId) => void;
 }) {
   const order = reader.order;
-  const owed = !!order && order.status !== 'pending' && order.status !== 'registered';
+  const open = !!order && (order.status === 'requested' || order.status === 'ordered' || order.status === 'shipped');
   const [model, setModel] = useState<ReaderModel>(order?.model ?? 's700');
-  const [ship, setShip] = useState<ShipTo>(order?.status === 'pending' ? order.shipTo : reader.defaultShipTo);
+  const [ship, setShip] = useState<ShipTo>(open ? order.shipTo : reader.defaultShipTo);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [checking, setChecking] = useState(!!paidParam?.startsWith('cs_'));
   const [haveOne, setHaveOne] = useState(false);
 
-  // Back from Stripe's page: ask the server what Stripe says of that payment (it records it; this page never does).
-  const asked = useRef(false);
-  useEffect(() => {
-    if (asked.current || !paidParam?.startsWith('cs_')) return;
-    asked.current = true;
-    (async () => {
-      const r = await dfetch('/api/operator/reader-order', { method: 'POST', body: JSON.stringify({ action: 'confirm', sessionId: paidParam }) });
-      if (!r.ok) setErr(r.error);
-      await reload();
-      setChecking(false);
-    })();
-  }, [paidParam, reload]);
-
-  async function pay() {
+  async function request() {
     if (busy) return;
     setBusy(true); setErr('');
-    const r = await dfetch<{ url?: string }>('/api/operator/reader-order', { method: 'POST', body: JSON.stringify({ action: 'checkout', model, shipTo: ship }) });
-    if (r.ok && r.data?.url) { window.location.href = r.data.url; return; }
+    const r = await dfetch('/api/operator/reader-order', { method: 'POST', body: JSON.stringify({ action: 'request', model, shipTo: ship }) });
+    if (!r.ok) setErr(r.error);
+    else setEditing(false);
+    await reload();
     setBusy(false);
-    setErr(r.ok ? 'Stripe didn’t answer. Nothing was charged. Try again.' : r.error);
-    reload();
   }
   const set = (k: keyof ShipTo) => (e: React.ChangeEvent<HTMLInputElement>) => { setShip(s => ({ ...s, [k]: e.target.value })); setErr(''); };
 
@@ -73,26 +63,25 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
     ? <div className="px-4 pt-1 pb-3"><CardReaderCard onChange={reload} /></div>
     : <p className={NOTE + ' px-4 pb-3'}>{reader.stripeReady ? SAY.ownerOnly : SAY.needStripe}</p>;
 
-  if (checking) return <Sheet title="Your card reader"><p className={NOTE + ' px-4 pb-3'} role="status">{SAY.checking}</p></Sheet>;
-
   // A reader is connected: say whether Stripe has seen it online, and show Settings' own card to manage it.
-  if (reader.hasReader && !owed) return (
+  if (reader.hasReader && !open) return (
     <Sheet title="Your card reader" status={<StateWord tone={reader.ready ? 'ok' : 'neutral'}>{reader.ready ? 'Online' : 'Not online yet'}</StateWord>} note={reader.ready ? SAY.ready : SAY.offline}>
       {connect}
       {!reader.ready && <div className="px-4 pb-3"><button type="button" className={LINK + ' min-h-[44px]'} onClick={() => reload()}>Check again</button></div>}
     </Sheet>
   );
 
-  // Paid for: where the order is, why they are waiting, and where the reader is connected when it arrives.
-  if (order && owed) {
-    const info = READERS[order.model];
+  // Asked for: where the request is, why they are waiting, and where the reader is connected when it arrives.
+  if (order && open && !editing) {
+    const st = order.status as keyof typeof WORD;
     return (
       <>
-        <Sheet title="Your order" status={<StateWord tone={order.status === 'shipped' ? 'ok' : 'neutral'}>{order.status === 'shipped' ? 'Shipped' : order.status === 'ordered' ? 'Ordered' : 'Paid'}</StateWord>} note={SAY[order.status as 'paid' | 'ordered' | 'shipped']}>
-          <div className={ROW}><span className={LABEL}>{info.name}</span><span className="tabular-nums text-ink">{readerPrice(order.amountCents)}{order.paidAt ? ` · paid ${dayOf(order.paidAt)}` : ''}</span></div>
+        <Sheet title="Your reader" status={<StateWord tone={st === 'shipped' ? 'ok' : 'neutral'}>{WORD[st]}</StateWord>} note={SAY[st]}>
+          <div className={ROW}><span className={LABEL}>{READERS[order.model].name}</span><span className="tabular-nums text-ink">Requested {dayOf(order.requestedAt)}</span></div>
           <div className={ROW}><span className={LABEL}>Ships to</span><span className="text-ink sm:text-right [overflow-wrap:anywhere]">{shipToLine(order.shipTo)}</span></div>
-          {reader.required && !reader.ready && <p className={NOTE + ' px-4 pt-3 pb-2 border-t border-line'}>{SAY.wait}</p>}
-          {err && <p role="alert" className="px-4 pb-3 text-[13px] text-bad">{err}</p>}
+          <p className={NOTE + ' px-4 pt-3 pb-2 border-t border-line'}>{SAY.lent}</p>
+          {reader.required && !reader.ready && <p className={NOTE + ' px-4 pb-2'}>{SAY.wait}</p>}
+          {owner && st === 'requested' && <div className="px-4 pb-3"><button type="button" className={LINK + ' min-h-[44px]'} onClick={() => { setModel(order.model); setShip(order.shipTo); setEditing(true); }}>Change</button></div>}
         </Sheet>
         <Sheet title="When it arrives" note={SAY.arrive}>
           {connect}
@@ -102,8 +91,7 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
     );
   }
 
-  // Nothing ordered yet (or a Checkout that was never paid): pick, address, pay.
-  const info = READERS[model];
+  // Nothing asked for yet (or changing a request): pick, address, request. No price: the reader is lent free.
   return (
     <>
       <Sheet title="Pick your reader" note={SAY.intro}>
@@ -120,7 +108,6 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
                     <i aria-hidden="true" className={'shrink-0 w-4 h-4 rounded-full ' + (on ? 'border-[5px] border-ink' : 'border-[1.5px] border-ink-muted')} />
                     <span className="text-[14.5px] font-semibold text-ink">{r.name}</span>
                   </span>
-                  <span className="text-[20px] font-semibold tabular-nums text-ink leading-tight">{readerPrice(r.priceCents)}</span>
                   <span className="text-[13px] text-ink">{r.connects}</span>
                   <span className={NOTE}><span className="font-medium text-ink">Better for:</span> {r.betterFor}</span>
                 </span>
@@ -128,7 +115,7 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
             );
           })}
         </div>
-        <p className={NOTE + ' px-4 pb-3'}>{SAY.yours}</p>
+        <p className={NOTE + ' px-4 pb-3'}>{SAY.lent}</p>
       </Sheet>
 
       <Sheet title={SAY.shipTitle} note={SAY.shipNote}>
@@ -141,22 +128,21 @@ export function ReaderPage({ reader, owner, accessLoaded, paidParam, reload, onG
           <label className={FIELD_LABEL + ' sm:col-span-2'}>ZIP<input value={ship.zip} onChange={set('zip')} maxLength={10} inputMode="numeric" autoComplete="postal-code" className={FIELD + ' tabular-nums'} /></label>
         </div>
         <div className="px-4 pt-3 pb-2.5 border-t border-line flex flex-col gap-2">
-          {!err && (paidParam === 'cancelled' || order?.status === 'pending') && <p className={NOTE} role="status">{order?.unsure ? SAY.unsure : paidParam === 'cancelled' ? SAY.cancelled : SAY.pending}</p>}
           {!accessLoaded ? null : !owner ? <p className="text-[13.5px] text-ink">{SAY.ownerOnly}</p>
             : !reader.stripeReady ? <p className="text-[13.5px] text-ink">{SAY.needStripe} <button type="button" className={LINK} onClick={() => onGo('paid')}>Get paid</button></p>
             : (
-              <>
-                <button type="button" onClick={pay} disabled={busy} className={PRIMARY + ' w-full min-h-[44px] !text-[14px]'}>
-                  {busy ? 'Opening Stripe…' : `Pay ${readerPrice(info.priceCents)} and order the ${info.name.replace('Stripe Reader ', '')}`}
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <button type="button" onClick={request} disabled={busy} className={PRIMARY + ' flex-1 min-h-[44px] !text-[14px]'}>
+                  {busy ? 'Sending…' : editing ? 'Save my request' : 'Request my reader'}
                 </button>
-                <p className={NOTE}>{SAY.paidTo}{reader.taxOn ? ` ${SAY.taxNote}` : ''}</p>
-              </>
+                {editing && <button type="button" className={LINK + ' min-h-[44px]'} onClick={() => { setEditing(false); setErr(''); }}>Keep as it was</button>}
+              </span>
             )}
           {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
         </div>
       </Sheet>
 
-      {owner && reader.stripeReady && (
+      {owner && reader.stripeReady && !editing && (
         <Sheet title={SAY.haveOne} status={<button type="button" className={LINK + ' min-h-[44px] -my-3 px-1'} aria-expanded={haveOne} onClick={() => setHaveOne(v => !v)}>{haveOne ? 'Close' : 'Connect it'}</button>}>
           {haveOne ? connect : null}
         </Sheet>

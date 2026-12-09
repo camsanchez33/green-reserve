@@ -21,7 +21,7 @@ export const FRAME_PAGES: readonly FramePage[] = SETUP_V2_STEPS.flatMap((s, i) =
 /**
  * READER-1 (Cam 2026-12-07): "Your card reader", the last page of Set up your devices and so the last page before
  * Go live. It is not one of the step list's pages: it exists only while the server says so (the setup API's
- * `reader` is not null, READER_SALES_ON), so the frame asks for its pages with framePages(). Why a page inside
+ * `reader` is not null, READER_LEND_ON), so the frame asks for its pages with framePages(). Why a page inside
  * step 6 and not an eighth step: the reader is a device, the approved seven steps and "x of 7" stay as they are
  * everywhere they are shown (the rail, admin's tracker, the reminder emails), and it still comes right before Go live.
  */
@@ -65,7 +65,7 @@ export type FrameView = {
   counters: CountersAnswers | null;
   pinsJustMe: boolean;
   devices: SetupDevice[];
-  /** READER-1: the "Your card reader" page; null or absent while READER_SALES_ON is off (then there is no such page). */
+  /** READER-1: the "Your card reader" page; null or absent while READER_LEND_ON is off (then there is no such page). */
   reader?: ReaderStepView | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
@@ -82,7 +82,7 @@ export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(
 export function pageDone(v: FrameView, id: FramePageId): boolean {
   const p = pageOf(id);
   if (p.id === 'agreements' || p.id === 'paid' || p.id === 'live') return stepState(v, p.step) === 'done';
-  // Paid for, or a reader is already connected.
+  // Asked for (READER-LEND: lent free, nothing paid), or a reader is already connected.
   if (p.id === 'reader') return !!v.reader?.passed;
   return !!v.pages[p.id as PageKey];
 }
@@ -96,7 +96,7 @@ export function pageDone(v: FrameView, id: FramePageId): boolean {
  * the last page. `passFor` lets a login move past a page it may not finish itself (a manager on Cancellations, or
  * on Rates without schedule.edit, or on Get paid, which is the owner's), as the frame already let them.
  *
- * READER-1: "Your card reader" is passed once the reader is paid for (or one is connected), and always while no reader
+ * READER-1: "Your card reader" is passed once the reader is asked for (or one is connected), and always while no reader
  * is required. So an owner whose reader is on its way goes on to Go live, where the row says why they wait: a
  * waiting step 6 never traps them. And while the reader is what keeps step 6 from being 'later', the devices page
  * itself stays as optional as it was (it still comes with counter mode).
@@ -127,7 +127,7 @@ export function lockReason(v: FrameView, id: FramePageId, passFor?: (id: FramePa
   if (pagePassed(v, id, passFor)) return null;
   if (id === 'agreements') return 'Sign the agreements first.';
   if (id === 'paid') return 'Connect with Stripe and send your details first.';
-  if (id === 'reader') return 'Order your card reader first, or connect one you already have.';
+  if (id === 'reader') return 'Ask for your card reader first, or connect one you already have.';
   return 'Finish this page first.';
 }
 

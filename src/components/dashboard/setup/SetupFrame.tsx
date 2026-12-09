@@ -64,7 +64,7 @@ export default function SetupFrame() {
   const gate = useRef(makeGate());
   const pageRef = useRef<FramePageId | null>(null);
   pageRef.current = page;
-  // READER-1: "Your card reader" is a page only while the setup API returns one (READER_SALES_ON).
+  // READER-1: "Your card reader" is a page only while the setup API returns one (READER_LEND_ON).
   const pages = framePages(!!view?.reader);
   // The newest view, for Continue's order check right after its own page_done answered.
   const viewRef = useRef<FrameView | null>(null);
@@ -231,7 +231,7 @@ export default function SetupFrame() {
   else if (page === 'paid') body = <PaidPage connected={stepState(view, 'paid') === 'done'} reviewing={stepState(view, 'paid') === 'waiting'} owner={owner} stripeParam={params.get('stripe')} />;
   else if (page === 'live') body = <GoLivePage view={view} slug={String(form.slug ?? '')} onFix={go} />;
   else if (page === 'reader') body = view.reader
-    ? <ReaderPage reader={view.reader} owner={owner} accessLoaded={access.loaded} paidParam={params.get('paid')} reload={load} onGo={go} />
+    ? <ReaderPage reader={view.reader} owner={owner} accessLoaded={access.loaded} reload={load} onGo={go} />
     : null;
   else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} />;
 
