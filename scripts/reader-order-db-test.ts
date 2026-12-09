@@ -2,7 +2,8 @@
 // the card reader step, through the real route handlers.
 //  1. Switches off (as shipped): the owner and admin routes answer 404 before any session; the setup API has no
 //     reader page; Go live has no reader row (a v2 course or an old-setup one); the digest has no reader section.
-//     READER-1's sale is gone: no Checkout code, no platform webhook secret, no reader Checkout branch.
+//     READER-1's sale is gone: no Checkout code, no reader Checkout branch in the webhook (its platform endpoint stays,
+//     for GreenReserve's own booking-fee refunds and disputes).
 //  2. Access to ask: signed out 401; a login without settings.edit 403; a manager 403 (the owner's alone); the course
 //     is the session's; a reader we don't lend, an address we can't ship to, no Stripe: refused, nothing made.
 //  3. The request: one 'requested' order, no price, no Stripe call, no ledger row; pressing again while requested
@@ -38,7 +39,7 @@ require('resend').Resend = class { emails = { send: async (o: { to: string; subj
 
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_reader_connect';
-process.env.STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_test_reader_platform'; // READER-1's second secret: must be ignored now
+process.env.STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_test_reader_platform'; // the "Your account" endpoint (booking-fee refunds, disputes)
 
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
@@ -175,10 +176,11 @@ async function cleanup() {
   const lib = readFileSync('src/lib/reader-orders.ts', 'utf8');
   const wh = readFileSync('src/app/api/stripe/webhook/route.ts', 'utf8');
   ok('the sale is gone: lib/reader-orders imports neither Stripe nor the ledger, and has no Checkout', !/from '\.\/stripe'|from 'stripe'|money-ledger|recordMove|checkout\.sessions/.test(lib));
-  ok('…the webhook has no reader branch and no second (platform) secret', !/reader-orders|STRIPE_PLATFORM_WEBHOOK_SECRET|checkout\.session\.completed/.test(wh));
+  ok('…the webhook has no reader branch (the platform endpoint’s secret stays, for booking-fee refunds and disputes)', !/reader-orders|checkout\.session\.completed|closeRefundedReaderOrder/.test(wh) && wh.includes('process.env.STRIPE_PLATFORM_WEBHOOK_SECRET'));
   const platformSigned = await hook({ id: 'evt_rl_1', object: 'event', type: 'checkout.session.completed', data: { object: { id: 'cs_x', metadata: { kind: 'reader_order' } } } }, process.env.STRIPE_PLATFORM_WEBHOOK_SECRET!);
   const connectSigned = await hook({ id: 'evt_rl_2', object: 'event', type: 'checkout.session.completed', data: { object: { id: 'cs_x', metadata: { kind: 'reader_order' } } } }, process.env.STRIPE_WEBHOOK_SECRET!);
-  ok('…a payload signed with READER-1’s platform secret is refused; a Checkout event on the Connect endpoint is acknowledged and does nothing', platformSigned.status === 400 && connectSigned.status === 200 && moneyCalls.length === 0 && (await allMoves()) === 0);
+  ok('…a payload signed with neither secret → 400', (await hook({ id: 'evt_rl_3', object: 'event', type: 'checkout.session.completed', data: { object: { id: 'cs_x' } } }, 'whsec_not_ours')).status === 400);
+  ok('…a Checkout event, platform-signed or Connect-signed, is acknowledged and does nothing (no order, no ledger)', platformSigned.status === 200 && connectSigned.status === 200 && moneyCalls.length === 0 && (await allMoves()) === 0 && (await prisma.readerOrder.count({ where: { course: { slug: { startsWith: TAG } } } })) === 0);
 
   // ---------- 2. Access to ask ----------
   readerSwitch.lendOn = () => true;

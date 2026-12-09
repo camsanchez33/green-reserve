@@ -17,9 +17,12 @@ import { syncStatementName } from '@/lib/statement-name-sync';
 // CONNECT webhook ("listen to events on connected accounts") for the charge,
 // refund and dispute events to arrive at all — `event.account` is set on those.
 //
-// READER-LEND (Cam 2026-12-08): GreenReserve lends courses their card readers free, so READER-1's sale (a Checkout
-// Session on GreenReserve's own account, confirmed by a second "platform" endpoint with its own secret) is gone, and
-// with it that second secret and the Checkout cases. Only the Connect endpoint's secret is accepted, as before READER-1.
+// A second Stripe endpoint ("Your account", not Connect) may point at this same URL with its own signing secret,
+// STRIPE_PLATFORM_WEBHOOK_SECRET; a payload is accepted when either secret verifies it. GreenReserve's own
+// booking-fee charges are on the platform account (lib/booking-fee, lib/access-fee), so their charge.refunded and
+// charge.dispute.funds_withdrawn / funds_reinstated events arrive only from that endpoint; the cases below handle
+// them as they do the Connect ones. READER-LEND (Cam 2026-12-08): the card reader is lent free, so READER-1's reader
+// Checkout cases are gone; a platform Checkout event is acknowledged and does nothing.
 
 const piOf = (v: string | Stripe.PaymentIntent | null | undefined) => (typeof v === 'string' ? v : v?.id ?? '');
 
@@ -32,13 +35,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Webhook not configured' }, { status: 500 });
   }
 
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(payload, sig, secret);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unknown error';
-    return NextResponse.json({ error: `Webhook signature invalid: ${msg}` }, { status: 400 });
+  let event: Stripe.Event | null = null;
+  let invalid = 'Unknown error';
+  // The Connect endpoint's secret, then the platform ("Your account") endpoint's, when it is set.
+  for (const s of [secret, process.env.STRIPE_PLATFORM_WEBHOOK_SECRET]) {
+    if (!s) continue;
+    try { event = stripe.webhooks.constructEvent(payload, sig, s); break; } catch (err) { invalid = err instanceof Error ? err.message : 'Unknown error'; }
   }
+  if (!event) return NextResponse.json({ error: `Webhook signature invalid: ${invalid}` }, { status: 400 });
 
   try {
     switch (event.type) {
