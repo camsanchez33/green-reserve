@@ -18,7 +18,7 @@ ok('a cash refund is refused while the register is closed (card and account refu
 
 // No silent failures.
 const df = read('src/lib/dashboard-fetch.ts');
-ok('a register-closed refusal is announced to the page', df.includes("res.status === 409 && body?.registerClosed === true") && df.includes('new CustomEvent(REGISTER_CLOSED_EVENT'));
+ok('a register-closed refusal is announced to the page', df.includes("res.status === 409 && (body?.registerClosed === true || body?.error === DRAWER_NOT_PICKED)") && df.includes('new CustomEvent(REGISTER_CLOSED_EVENT'));
 ok('the tee sheet keeps a notice with the way to open the register', read('src/app/dashboard/page.tsx').includes('<RegisterClosedNotice />') && read('src/components/dashboard/RegisterClosedNotice.tsx').includes('href="/dashboard/shop"'));
 ok('the Pro shop reads the register again on a refusal', read('src/app/dashboard/shop/page.tsx').includes('<RegisterClosedNotice onRefused={regRefused} /><OpenRegister key={regKey}'));
 ok('Home says when it could not check the register', !read('src/components/dashboard/OpenRegister.tsx').includes("if (loadError) return where === 'home' ? null"));
