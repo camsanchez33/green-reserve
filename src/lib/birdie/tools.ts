@@ -29,7 +29,7 @@ import { todayIn, addDaysStr, isValidTimezone, DEFAULT_TZ } from '../course-time
 import { centsToDollarsOr0 } from '../money';
 import { allSegments } from '../revenue-extras';
 import { declinedCards } from '../operator-home';
-import { daySummary, drawerBase, recentCloses, blindSummary } from '../register-close';
+import { daySummary, drawerBase, recentCloses, sessionCloses, blindSummary } from '../register-close';
 import { groupCloses } from '../register-close-group';
 import { registerOpenFor } from '../register-open';
 import { actorNames } from '../actor';
@@ -117,7 +117,7 @@ export const READ_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'get_register',
     description:
-      "The pro-shop cash drawer, as Pro shop → Close out shows it: one day's register (opened or not, the locked starting cash, card for reference at the counter and online, and — once that register session has been counted, or for a login that sees Revenue — cash sales, rounds paid at the counter, other cash, cash refunds, cash taken and what the drawer should hold; before that the count is blind and those are left out on purpose) and the close-outs of the last two weeks by day, each register session (opening or reopen) with its own close-out (expected against counted, over or short, left in the drawer, taken out to deposit, who counted and when), the day's deposit the sum of its sessions. Date is course-local YYYY-MM-DD within the last 14 days; leave it out for today. Read only: it can't open, close or count the drawer.",
+      "The pro-shop cash drawer, as Pro shop → Close out shows it: one day's register (opened or not, the locked starting cash, card for reference at the counter and online, and — once that register session has been counted, or for a login that sees Revenue — cash sales, rounds paid at the counter, other cash, cash refunds, cash taken and what the drawer should hold; before that the count is blind and those are left out on purpose) and the close-outs of the last two weeks by day, each register session (opening or reopen) with its own close-out (expected against counted, over or short, left in the drawer, taken out to deposit, who counted and when), the day's deposit the sum of its sessions. At a course with counters (Cam 2026-12-08: \"Every counter's drawer\") each cash counter has its own drawer: registers lists every counter's drawer for the day by name (opened or not, starting cash, cash taken so far under the same blind rule, closed out or not, over or short once counted), plus the course register while it is still open or not closed out, and each close-out names its register. Date is course-local YYYY-MM-DD within the last 14 days; leave it out for today. Read only: it can't open, close or count the drawer.",
     input_schema: {
       type: 'object',
       properties: { date: { type: 'string', description: 'The day, YYYY-MM-DD (course-local).' } },
@@ -380,6 +380,10 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
   if (!ctx.can('shop.close')) return err("The cash drawer isn't part of this login's access.");
   const day = typeof input.date === 'string' && input.date ? input.date : undefined;
   if (day && !DATE.test(day)) return err('The date must be YYYY-MM-DD.');
+  // COUNTER-MODE part 4b (Cam 2026-12-08, "Every counter's drawer"): a course with counters no longer uses the course
+  // register for cash, so the reader lists each counter's drawer instead (counterRegisters). Without counters: as before.
+  const counters = await prisma.counter.findMany({ where: { courseId: ctx.courseId }, select: { id: true, name: true, takesCash: true, archivedAt: true }, orderBy: { createdAt: 'asc' } });
+  if (counters.some(c => !c.archivedAt)) return counterRegisters(day, counters, ctx);
   // Pro shop → Close out's own readers (GET /api/operator/register-close).
   const s = await daySummary(ctx.courseId, day);
   if (!s.ok) return err(s.error);
@@ -437,6 +441,92 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
       difference: dollars(d.differenceCents), result: d.differenceCents === 0 ? 'balanced' : d.differenceCents > 0 ? 'over' : 'short',
       deposit: d.depositCents == null ? null : dollars(d.depositCents),
       sessions: d.sessions.map(x => closeOut(x.close, x.earlier.length)),
+    })),
+  });
+}
+
+/** The course's own register's name in the drawer pick (lib/register-drawer COURSE_REGISTER_NAME; not imported: this file imports readers only). */
+const COURSE_REGISTER_NAME = 'Course register';
+type CounterLite = { id: string; name: string; takesCash: boolean; archivedAt: Date | null };
+
+/**
+ * get_register at a course with counters (Cam 2026-12-08, "Every counter's drawer"): every live counter that takes cash,
+ * and any other counter whose drawer was opened or counted that day, each with its own day (lib/register-drawer: a
+ * drawer is the Counter id), plus the course register ('') only while it is still offered in the drawer pick (open, or
+ * a day not closed out) or was left open that day. The same rules as one drawer: the same permission, the blind count
+ * per drawer (until THAT drawer's standing session is counted, or money.payments), names as data, this course only.
+ */
+async function counterRegisters(day: string | undefined, counters: CounterLite[], ctx: ToolContext): Promise<ToolOutcome> {
+  // The course register's day first: it also checks the day (last 14 days, never one to come).
+  const own = await daySummary(ctx.courseId, day, '');
+  if (!own.ok) return err(own.error);
+  const d = own.value.day;
+  const [opensThatDay, closesThatDay, courseNow, courseThatDay, closes] = await Promise.all([
+    prisma.registerOpen.findMany({ where: { courseId: ctx.courseId, day: d, drawer: { not: '' } }, select: { drawer: true }, distinct: ['drawer'] }),
+    prisma.registerClose.findMany({ where: { courseId: ctx.courseId, day: d, drawer: { not: '' } }, select: { drawer: true }, distinct: ['drawer'] }),
+    registerOpenFor(ctx.courseId, undefined, ''),
+    registerOpenFor(ctx.courseId, d, ''),
+    recentCloses(ctx.courseId, 30, null),
+  ]);
+  const used = new Set([...opensThatDay, ...closesThatDay].map(r => r.drawer));
+  const shownCounters = counters.filter(c => (!c.archivedAt && c.takesCash) || used.has(c.id));
+  // As the drawer pick offers it (drawerChoice): open now, or a day never closed out; or that day's session still open.
+  const courseOffered = (courseNow.ok && (courseNow.value.status === 'open' || !!courseNow.value.notClosed)) || (courseThatDay.ok && courseThatDay.value.status === 'open');
+  const nameOf = (drawer: string) => drawer === '' ? COURSE_REGISTER_NAME : courseText(counters.find(c => c.id === drawer)?.name ?? 'A removed counter', 60);
+  const who = await actorNames(ctx.courseId, closes.map(c => c.closedBy.trim()));
+  const countedBy = (by: string) => { const n = who.get(by.trim().toLowerCase()); return n ? name(n) : by.includes('@') || !by.trim() ? 'staff' : name(by); };
+  const result = (diff: number) => diff === 0 ? 'balanced' : diff > 0 ? 'over' : 'short';
+
+  const drawers = [...(courseOffered ? [''] : []), ...shownCounters.map(c => c.id)];
+  const registers = await Promise.all(drawers.map(async drawer => {
+    const [sum, opened, base] = await Promise.all([drawer === '' ? Promise.resolve(own) : daySummary(ctx.courseId, d, drawer), registerOpenFor(ctx.courseId, d, drawer), drawerBase(ctx.courseId, d, drawer)]);
+    if (!sum.ok) return { name: nameOf(drawer), unreadable: true };
+    const v = sum.value;
+    const view = opened.ok ? opened.value : null;
+    // The blind count, per drawer: until THIS drawer's standing session has a count, nothing that says what it should
+    // hold reaches the model; a login that sees Revenue (money.payments) keeps the figures, as for one drawer.
+    const revealed = base.sessionCloses > 0 || ctx.can('money.payments');
+    const closedOut = view?.status === 'closed';
+    const shouldHold = base.opened && !closedOut ? dollars(base.floatCents + v.cashTakenCents - base.takenBaseCents) : null;
+    const shown = revealed ? v : blindSummary(v);
+    // The standing session's latest count (newest first); null until it is counted.
+    const count = (await sessionCloses(ctx.courseId, d, base.openSeq, drawer))[0] ?? null;
+    return {
+      name: nameOf(drawer),
+      status: view ? view.status : 'unknown',
+      opened: base.opened,
+      startingCash: view?.current ? dollars(view.current.startingCashCents) : null,
+      startingCashChanged: view ? view.history.some(h => h.kind === 'fix') : false,
+      notClosedOutSince: view ? view.notClosed : null,
+      closedOut,
+      cash: revealed && 'cashSales' in shown ? {
+        sales: { count: v.cashSales.count, amount: dollars(v.cashSales.cents) },
+        paidAtCounter: { count: v.counterRounds.count, amount: dollars(v.counterRounds.cents) },
+        otherCash: { count: v.otherCash.count, amount: dollars(v.otherCash.cents) },
+        refunds: { count: v.cashRefunds.count, amount: dollars(v.cashRefunds.cents) },
+        taken: dollars(v.cashTakenCents),
+        drawerShouldHold: shouldHold,
+      } : { blind: true },
+      count: count ? { expected: dollars(count.expectedCashCents), counted: dollars(count.countedCashCents), difference: dollars(count.differenceCents), result: result(count.differenceCents), countedBy: countedBy(count.closedBy), at: count.createdAt } : null,
+      cardForReference: { atTheCounter: dollars(shown.card.counterCents), online: dollars(shown.card.onlineCents), net: dollars(shown.card.cents) },
+    };
+  }));
+  const days = groupCloses(closes);
+  return ok({
+    day: d, today: own.value.today, page: MONEY_PAGES.closeOut,
+    note: "Dollars. Each counter has its own drawer, opened, counted and closed out on its own. difference = counted − expected: above 0 is over, below 0 is short. A register with cash.blind hasn't been counted yet: what it should hold isn't shown until it is counted on Pro shop → Close out. Don't estimate it.",
+    registers,
+    closeOuts: days.slice(0, 14).map(x => ({
+      day: x.day,
+      difference: dollars(x.differenceCents), result: result(x.differenceCents),
+      deposit: x.depositCents == null ? null : dollars(x.depositCents),
+      sessions: x.sessions.map(({ close: c, earlier }) => ({
+        register: nameOf(c.drawer),
+        startingCash: dollars(c.openingFloatCents), expected: dollars(c.expectedCashCents), counted: dollars(c.countedCashCents),
+        difference: dollars(c.differenceCents), result: result(c.differenceCents),
+        leftIn: c.leaveInCents == null ? null : dollars(c.leaveInCents), deposit: c.depositCents == null ? null : dollars(c.depositCents),
+        countedBy: countedBy(c.closedBy), at: c.createdAt, note: courseText(c.note, 300), recounts: earlier.length,
+      })),
     })),
   });
 }
