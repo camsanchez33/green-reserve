@@ -24,7 +24,9 @@ The root (Build) starts you as **your own cloud session** with one brief as your
 want (often a line Cam typed in that note's **Cam wants** box), the decisions that apply, what done looks like, and the
 root's session id. Because you are the main agent of that session you dispatch workers yourself with the Agent tool.
 At the end: add one dated line per change to the page note's **Notes** box (`<!-- hand -->`), never edit its **Cam wants**
-box (the root clears it), open the PR, then `send_message` the root with the PR number and anything left open. Then stop.
+box (the root clears it), open the PR, run `node scripts/usage.mjs` and paste its table at the end of the PR body
+(Cam: "really track the usage"; `docs/PILOT_USAGE.md`), then `send_message` the root with the PR number, the usage
+total, how many review rounds it took, and anything left open. Then stop.
 
 ## Pick the worker, model and effort for each piece (Cam: "decide what type of agent and level of effort")
 Split the job file by file. For each piece, name the worker, the exact files, and set `model` and `effort` on the Agent
