@@ -25,6 +25,8 @@
 // the owner can answer steps 4-6 now, but no PIN exists and no device is paired, so an answered row reads
 // 'Answered' with COUNTER_ROW_ANSWERED under it, and stays not ready and not blocking. The *DoneAt stamps of steps
 // 4-6 mean "answered" only; whoever turns countersBuilt on must re-derive or clear them first (docs/DECISIONS.md).
+// Done in part 4c: the caller (lib/course-golive setupProgressFor) passes, with counter mode on, the four counter
+// pages worked out from real counters, PINs and tablets (counterSetupPages) in place of the answer stamps.
 //
 // READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): when the snapshot carries
 // `reader` (READER_REQUIRED on and not a test course; lib/reader-orders readerGate), Go live has one more Blocking
@@ -132,6 +134,8 @@ export type SetupProgress = {
   goLive: GoLiveCheck[];
   /** True when no Blocking row is unready and the course is not live yet: the owner's Go live may be pressed. */
   canGoLive: boolean;
+  /** Counter mode is on (the snapshot's countersBuilt): steps 4-6 then mean real counters, PINs and tablets. */
+  countersBuilt?: boolean;
 };
 
 const isDone = (v: Date | string | null | undefined) => v != null && v !== '';
@@ -196,5 +200,6 @@ export function setupV2Progress(s: SetupSnapshot): SetupProgress {
     next: pick ? { n: pick.n, key: pick.key, label: pick.label } : null,
     goLive,
     canGoLive: !s.live && !blocked,
+    countersBuilt: s.countersBuilt,
   };
 }

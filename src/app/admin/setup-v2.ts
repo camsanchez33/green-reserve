@@ -127,6 +127,9 @@ export type StepRow = { n: number; key: StepKey; label: string; word: 'Done' | '
  *  tracker (stepRows) and the Onboarding page (onboarding/setup-page stepLines) say it in these same words. */
 export const COUNTER_ANSWERED = 'Answered by the owner. Set up when counter mode turns on.';
 export const COUNTER_NOT_ANSWERED = 'Not answered yet. Optional until counter mode.';
+/** COUNTER-MODE part 4c: with counter mode on, a done step 4-6 is real (counters, PINs, tablets), not an answer. */
+export const COUNTER_SET_UP = 'Set up on Team → Counters.';
+export const counterDoneNote = (p: Pick<SetupProgress, 'countersBuilt'>) => (p.countersBuilt ? COUNTER_SET_UP : COUNTER_ANSWERED);
 const COUNTER_STEPS: StepKey[] = ['counters', 'pins', 'devices'];
 
 /** The mockup's rows: Done; the current step Waiting (on whom under it); a step that comes with counter mode Can
@@ -141,7 +144,7 @@ export function stepRows(s: Pick<SetupV2Status, 'live' | 'progress'> & { setup?:
     if (st.key === 'live' && ready) return { n: st.n, key: st.key, label: st.label, word: 'Waiting', tone: 'warn', note: `${READY_WORD} since ${day(ready)}`, current: false };
     const done = st.state === 'done' || (st.key === 'live' && s.live);
     const current = !done && !s.live && p.next?.n === st.n;
-    if (done) return { n: st.n, key: st.key, label: st.label, word: 'Done', tone: 'ok', note: COUNTER_STEPS.includes(st.key) ? COUNTER_ANSWERED : null, current: false };
+    if (done) return { n: st.n, key: st.key, label: st.label, word: 'Done', tone: 'ok', note: COUNTER_STEPS.includes(st.key) ? counterDoneNote(p) : null, current: false };
     if (current) return { n: st.n, key: st.key, label: st.label, word: 'Waiting', tone: 'warn', note: who ? `Waiting on ${who}` : null, current: true };
     if (st.state === 'later') return { n: st.n, key: st.key, label: st.label, word: 'Can wait', tone: 'neutral', note: COUNTER_NOT_ANSWERED, current: false };
     return { n: st.n, key: st.key, label: st.label, word: 'To do', tone: 'neutral', note: null, current: false };

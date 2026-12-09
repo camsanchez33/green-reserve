@@ -37,6 +37,7 @@ import { sendCourseReadyToGoLiveAlert } from './email';
 import { readerSwitch } from './reader-switch';
 import { isPubliclyBookable } from './booking-open';
 import { readerGate, refreshReaderOnline } from './reader-orders';
+import { deviceDeadReason } from './counter-device';
 
 export const GO_LIVE_STRIPE_ERROR = 'Stripe must be connected before this course can go live — no exceptions.';
 export const GO_LIVE_AGREEMENT_ERROR = 'The operator must accept the Operator Agreement before this course can go live — no exceptions.';
@@ -116,23 +117,68 @@ export const SETUP_FACTS_SELECT = {
   cancellationHours: true, lateCancellationFeeCents: true, lateFeeBasis: true, lateFeeTiming: true,
   noShowFeeCents: true, noShowFeeBasis: true, autoNoShowMinutes: true, checkInWindowHours: true,
   setup: true,
+  // COUNTER-MODE part 4c: with counter mode on, steps 4-6 are read from these real rows (counterSetupPages), never
+  // from the answer stamps. Live counters, their tablets not removed, live PINs and the staff logins still on.
+  counters: { where: { archivedAt: null }, select: { id: true, tabs: true, createdAt: true, devices: { where: { revokedAt: null }, select: { revokedAt: true, expiresAt: true, lastUsedAt: true, createdAt: true } } } },
+  counterPeople: { where: { active: true, pinHash: { not: null } }, select: { kind: true, counterId: true, staffId: true, operatorId: true, pinSetAt: true } },
+  staff: { where: { active: true, disabledAt: null, removedAt: null }, select: { id: true } },
   schedules: { select: { active: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, productId: true, product: { select: { active: true } } } },
 } as const;
 type SetupFactsCourse = Prisma.CourseGetPayload<{ select: typeof SETUP_FACTS_SELECT }>;
 
+/**
+ * COUNTER-MODE part 4c (SETUP-COUNTERS-FORMS: "whoever flips countersBuilt must first re-derive or clear those
+ * stamps"): with counter mode on, the four counter pages of steps 4-6 are worked out from real data, never from the
+ * owner's answer stamps (which only ever meant "answered"). Pure. A page's date is the moment the real thing became
+ * true, or null:
+ *   counters  at least one live (not archived) counter;
+ *   tabs      every live counter shows at least one tab;
+ *   pins      every live counter can be opened by a live PIN: a shared PIN of that counter, or a person's PIN for any
+ *             counter or that one, the person active, and a PIN tied to a staff login only while that login is on
+ *             (active, not disabled or removed), one tied to the owner only while they still own the course
+ *             (the same rules the PIN pad applies, lib/counter-pin personFor);
+ *   devices   every live counter has a working tablet: paired and not removed, within its 90 days, and used in the
+ *             last 14 (lib/counter-device deviceDeadReason, the check every PIN makes).
+ * Build's choice, not yet seen by Cam: EVERY live counter needs its PIN and its tablet, a card-only one and a cash
+ * one alike (a counter is a register station with its own tablet, COUNTER-MODE part 2); a course with no counter at
+ * all cannot pass "Counters and PINs set".
+ */
+export type CounterSetupRows = Pick<SetupFactsCourse, 'counters' | 'counterPeople' | 'staff' | 'operatorId'>;
+export function counterSetupPages(c: CounterSetupRows, now: Date = new Date()): { countersDoneAt: Date | null; tabsDoneAt: Date | null; pinsDoneAt: Date | null; devicesDoneAt: Date | null } {
+  const live = c.counters;
+  if (!live.length) return { countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null };
+  const latest = (ds: Date[]) => new Date(Math.max(...ds.map(d => d.getTime())));
+  const staffOn = new Set(c.staff.map(s => s.id));
+  const pinOk = (p: CounterSetupRows['counterPeople'][number]) =>
+    (p.staffId ? staffOn.has(p.staffId) : true) && (p.operatorId ? p.operatorId === c.operatorId : true);
+  const pinsFor = (counterId: string) => c.counterPeople.filter(p => pinOk(p) && (p.kind === 'shared' ? p.counterId === counterId : p.counterId == null || p.counterId === counterId));
+  const tabletsFor = (k: CounterSetupRows['counters'][number]) => k.devices.filter(d => deviceDeadReason(d, now) === null);
+  const countersDoneAt = latest(live.map(k => k.createdAt));
+  const tabsDoneAt = live.every(k => k.tabs.length > 0) ? countersDoneAt : null;
+  const pins = live.map(k => pinsFor(k.id));
+  const pinsDoneAt = pins.every(ps => ps.length > 0) ? latest(pins.map(ps => new Date(Math.min(...ps.map(p => (p.pinSetAt ?? countersDoneAt).getTime()))))) : null;
+  const tablets = live.map(tabletsFor);
+  const devicesDoneAt = tablets.every(ts => ts.length > 0) ? latest(tablets.map(ts => new Date(Math.min(...ts.map(d => d.createdAt.getTime()))))) : null;
+  return { countersDoneAt, tabsDoneAt, pinsDoneAt, devicesDoneAt };
+}
+
 /** Pure: the setup progress of a course read with SETUP_FACTS_SELECT, given the two gate facts. Rates and
  *  Cancellations count only when stamped AND real; "Logo added" reads the real logo. */
-export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable<SetupFactsCourse['setup']> }, f: { agreementsSigned: boolean; stripeActive: boolean; stripeStarted?: boolean }): SetupProgress {
+export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable<SetupFactsCourse['setup']> }, f: { agreementsSigned: boolean; stripeActive: boolean; stripeStarted?: boolean }, now: Date = new Date()): SetupProgress {
   const ratesReal = course.schedules.some(isBookableSchedule);
   const cancelReal = isSavedCancelPolicy(course);
   const s = course.setup;
   const basicsReal = nameAddressComplete(course);
+  const countersOn = counterModeOn(); // lib/counter-mode: the one switch
   return setupV2Progress({
     // Course basics, like Rates and Cancellations, counts only when stamped AND real (a cleared address undoes it).
-    setup: { ...s, basicsDoneAt: basicsReal ? s.basicsDoneAt : null, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
+    // COUNTER-MODE part 4c: with counter mode on, steps 4-6 come from the real counters, PINs and tablets, and the
+    // answer stamps are ignored (a course that answered early is not Ready until they exist); off, the stamps as before.
+    setup: { ...s, basicsDoneAt: basicsReal ? s.basicsDoneAt : null, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null,
+      ...(countersOn ? counterSetupPages(course, now) : {}) },
     // GO-LIVE-ADDRESS (Cam 2026-12-07): "Name and full address set" blocks going live, read from the course itself.
     nameAddressSet: basicsReal,
-    agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: counterModeOn(), // lib/counter-mode: the one switch
+    agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: countersOn,
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
     // "Your own phone has the app": a phone on Set up your devices that the owner's own login marked installed
