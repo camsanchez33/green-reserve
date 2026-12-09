@@ -13,6 +13,8 @@ import { eventActor, recorderOf } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
 import { approvalTerms, needsApproval, useApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
+import { registerFor, requireShopCash, inCounterMode, PICK_DRAWER } from '@/lib/register-drawer';
+import { DRAWER_NOT_PICKED } from '@/lib/drawer-words';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { ringUpCash } from '@/lib/register';
@@ -38,6 +40,11 @@ import { sendShopSalePayLinkEmail, sendShopReceiptEmail, isPlaceholderEmail } fr
 // may do it with a manager's PIN: `approval` is the token POST /api/counter/approve gave for exactly this sale and
 // these terms, used once (lib/counter-approval). Without one it is 403 { approvalNeeded: true }. A void of a paid
 // sale at a counter needs the same (Return items or Issue refunds, or a manager's PIN). Email logins are unchanged.
+// COUNTER-MODE part 4b (Cam 2026-12-08): "Front desk can void": a counter session voids a paid sale itself (Sell, as an
+// email login does), saying why ("Why is it being voided?", required at a counter), only a sale rung up in its own
+// drawer; who and why are kept on the sale (voidedBy, voidReason). Returns and refunds still need a manager's PIN.
+// "One drawer per counter": every sale, settlement, refund and void is the session's register's (lib/register-drawer):
+// cash goes in and out of that drawer, which must be open; a card-only counter never needs one open for a card.
 
 async function gate() {
   const session = await resolveDashboardSession();
@@ -122,9 +129,12 @@ export async function POST(req: NextRequest) {
   const readerId = typeof body.readerId === 'string' ? body.readerId : '';
   if (pay === 'reader' && !readerId) return NextResponse.json({ error: 'Pick a card reader.' }, { status: 400 });
   // DRAWER-1 (Cam 2026-11-09: "shouldn't be able to start taking charges until the register is open").
-  { const closed = await requireRegisterOpen(g.session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+  const at = (await registerFor(g.session));
+  { const closed = await requireRegisterOpen(g.session.courseId, 'payments', at); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+  // Part 4b ("Yes, cash for its own sales"): cash for items is also a cash counter's own staff PIN's (Register tab);
+  // on account and rounds stay the counter-payment power (rounds are checked again below).
   if (pay === 'cash' || pay === 'account') {
-    const denied = requirePermission(g.session, 'sheet.counter_payment');
+    const denied = pay === 'cash' ? requireShopCash(g.session) : requirePermission(g.session, 'sheet.counter_payment');
     if (denied) return denied;
   } else {
     const agreementBlock = await requireAgreementCurrent(g.session.courseId); // AG-3 §3
@@ -140,6 +150,7 @@ export async function POST(req: NextRequest) {
   if (bookingIds.length || walkIns.length) {
     if (pay === 'account') return NextResponse.json({ error: 'Put a round on account from its tee time on the tee sheet; the register puts items on account.' }, { status: 400 });
     if (pay !== 'cash') return NextResponse.json({ error: 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.' }, { status: 400 });
+    { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; } // a round's payment
     if (walkIns.length) { const denied = requirePermission(g.session, 'sheet.walkin'); if (denied) return denied; }
     const r = await ringUpCash(g.session.courseId, {
       lines: Array.isArray(body.lines) ? body.lines : [], discount: body.discount as never, cashTenderedCents: body.cashTenderedCents, expectedItemsCents: body.expectedItemsCents,
@@ -148,6 +159,7 @@ export async function POST(req: NextRequest) {
       walkIns: walkIns.map(w => ({ teeTimeId: String(w.teeTimeId ?? ''), golferName: String(w.golferName ?? ''), golferPhone: String(w.golferPhone ?? ''), golferEmail: String(w.golferEmail ?? ''), players: Number(w.players), cartSelected: w.cartSelected === true, rate: typeof w.rate === 'string' ? w.rate : undefined })),
       soldBy: g.session.actorLabel, actor: eventActor(g.session),
       customerName: body.customerName as string, customerPhone: body.customerPhone as string, customerEmail: body.customerEmail as string,
+      drawer: at.drawer,
     });
     // Rounds already settled when the items failed: the page takes them out of the sale.
     if (!r.ok) return NextResponse.json({ error: r.error, ...('settled' in r ? { settled: r.settled } : {}) }, { status: r.status });
@@ -173,6 +185,7 @@ export async function POST(req: NextRequest) {
     discount: body.discount as never, cashTenderedCents: pay === 'cash' ? body.cashTenderedCents : undefined,
     expectedItemsCents: pay === 'cash' || pay === 'account' ? body.expectedItemsCents : undefined,
     membershipId: pay === 'account' && typeof body.membershipId === 'string' ? body.membershipId : undefined,
+    drawer: at.drawer,
   });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   const { payToken, ...sale } = r.value;
@@ -199,10 +212,10 @@ export async function PATCH(req: NextRequest) {
   if (body.action === 'void' || body.action === 'paid_cash') {
     if (body.action === 'paid_cash') {
       // Takes cash off: refused first — before the sale's card payment is stopped, which would leave it unpayable.
-      { const off = await cashRefused(g.session.courseId); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
-      // DRAWER-1: cash for an open sale goes in the drawer — only while the register is open.
-      { const closed = await requireRegisterOpen(g.session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
-      const denied = requirePermission(g.session, 'sheet.counter_payment');
+      { const off = await cashRefused(g.session.courseId, (await registerFor(g.session)).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
+      // DRAWER-1: cash for an open sale goes in the drawer — only while the register is open (part 4b: this session's).
+      { const closed = await requireRegisterOpen(g.session.courseId, 'payments', (await registerFor(g.session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+      const denied = requireShopCash(g.session); // part 4b: a cash counter's own staff PIN too
       if (denied) return denied;
     }
     // Only an open sale: never stop the card payment of a customer paying right
@@ -220,13 +233,13 @@ export async function PATCH(req: NextRequest) {
     } catch (err) {
       return NextResponse.json({ error: `Couldn’t stop the card payment link (${err instanceof Error ? err.message : 'Stripe error'}). Nothing was changed — try again.` }, { status: 502 });
     }
-    const r = await settleOpenSale(g.session.courseId, id, body.action);
+    const r = await settleOpenSale(g.session.courseId, id, body.action, '', (await registerFor(g.session)).drawer);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json({ sale: r.value });
   }
   if (body.action === 'reader_start') {
     // DRAWER-1 (security audit 2026-11-09): a sale on the card reader is a register payment — refused while it's closed.
-    { const closed = await requireRegisterOpen(g.session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    { const closed = await requireRegisterOpen(g.session.courseId, 'payments', (await registerFor(g.session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     const agreementBlock = await requireAgreementCurrent(g.session.courseId); // AG-3 §3: card payments
     if (agreementBlock) return agreementBlock;
     const r = await startReaderPayment(g.session.courseId, id, typeof body.readerId === 'string' ? body.readerId : '');
@@ -258,21 +271,27 @@ export async function PATCH(req: NextRequest) {
     // MEM-ACCT 1b: taking a sale off a member's account needs the power that put it on.
     const acct = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId, status: 'paid_account' }, select: { id: true } });
     if (acct) { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; }
-    // Part 4a: at a counter, a session without Return items or Issue refunds voids a paid sale with a manager's PIN.
-    let approvalId: string | null = null;
-    if (needsApproval(g.session, 'shop.void_cash', false)) {
-      if (typeof body.approval !== 'string') return NextResponse.json({ error: APPROVAL_NEEDED, approvalNeeded: true }, { status: 403 });
-      const sale = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { totalCents: true } });
-      if (!sale) return NextResponse.json({ error: 'Sale not found.' }, { status: 404 });
-      const t = approvalTerms('shop.void_cash', { saleTotalCents: sale.totalCents });
-      if (!t.ok) return NextResponse.json({ error: t.error }, { status: 400 });
-      const a = await useApproval(g.session, body.approval, 'shop.void_cash', id, t.terms);
-      if (!a.ok) return NextResponse.json({ error: a.error, approvalNeeded: true }, { status: a.status });
-      approvalId = a.approvalId;
+    // Part 4b (Cam 2026-12-08, "Front desk can void"; reverses 4a's manager PIN for voids): at a counter the session
+    // voids it itself, says why, and only a sale of its own drawer (the cash comes back out of the drawer it went in).
+    const reason = typeof body.reason === 'string' ? body.reason.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : '';
+    if (g.session.counter) {
+      if (reason.length < 3) return NextResponse.json({ error: 'Say why it is being voided.' }, { status: 400 });
+      const own = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { drawer: true, status: true } });
+      if (!own) return NextResponse.json({ error: 'Sale not found.' }, { status: 404 });
+      if (own.status === 'paid_cash' && own.drawer !== (await registerFor(g.session)).drawer) return NextResponse.json({ error: 'This sale was rung up at another register — void it there.' }, { status: 409 });
+    } else if (await inCounterMode(g.session)) {
+      // Final review (2026-12-09; Build's choice, not yet seen by Cam): an email login at a course in counter mode voids
+      // a cash sale only from the drawer it has picked, the same rule as a counter (the cash comes back out of the drawer
+      // it is standing at). Outside counter mode, unchanged.
+      const own = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { drawer: true, status: true } });
+      if (own?.status === 'paid_cash') {
+        const at = await registerFor(g.session);
+        if (at.drawer === PICK_DRAWER) return NextResponse.json({ error: DRAWER_NOT_PICKED }, { status: 409 });
+        if (own.drawer !== at.drawer) return NextResponse.json({ error: 'This sale was rung up at another register — void it there.' }, { status: 409 });
+      }
     }
-    const r = await voidCashSale(g.session.courseId, id);
+    const r = await voidCashSale(g.session.courseId, id, { by: g.session.actorLabel, reason });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-    if (approvalId) await recordApprovalResult(approvalId, id);
     return NextResponse.json({ sale: r.value });
   }
   if (body.action === 'refund') {
@@ -286,7 +305,7 @@ export async function PATCH(req: NextRequest) {
     // DRAWER-1 (security audit 2026-11-09): cash handed back comes out of the drawer, so not while it's closed — the
     // next opener's count would be off. Card and account refunds don't touch the drawer and are never refused.
     const paidCash = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId, status: 'paid_cash' }, select: { id: true } });
-    if (paidCash) { const closed = await requireRegisterOpen(g.session.courseId, 'refunds'); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    if (paidCash) { const closed = await requireRegisterOpen(g.session.courseId, 'refunds', (await registerFor(g.session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     let approvalId: string | null = null;
     if (approve?.ok) {
       const a = await useApproval(g.session, body.approval, 'shop.refund', id, approve.terms);
@@ -294,7 +313,7 @@ export async function PATCH(req: NextRequest) {
       approvalId = a.approvalId;
     }
     const startedAt = new Date(Date.now() - 5_000);
-    const r = await refundSale(g.session.courseId, id, { amountCents: body.amountCents, reason: body.reason, restock: body.restock, lines: body.lines }, g.session.actorLabel);
+    const r = await refundSale(g.session.courseId, id, { amountCents: body.amountCents, reason: body.reason, restock: body.restock, lines: body.lines }, g.session.actorLabel, (await registerFor(g.session)).drawer);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (approvalId) {
       const made = await prisma.shopSaleRefund.findFirst({ where: { saleId: id, courseId: g.session.courseId, createdBy: g.session.actorLabel, createdAt: { gte: startedAt } }, orderBy: { createdAt: 'desc' }, select: { id: true } });

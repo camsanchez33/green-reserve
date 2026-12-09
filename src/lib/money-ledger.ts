@@ -42,6 +42,8 @@ export type Move = {
   actor?: string;
   note?: string;
   at?: Date;
+  /** COUNTER-MODE part 4b: the register (drawer) cash moved in or out of: '' = the course's own (lib/register-drawer). */
+  drawer?: string;
 };
 
 type Db = Pick<typeof prisma, 'moneyMove'>;
@@ -57,7 +59,7 @@ export async function recordMove(m: Move, db: Db = prisma): Promise<void> {
         platformFeeCents: Math.max(0, Math.round(m.account === 'platform' ? m.amountCents : (m.platformFeeCents ?? 0))),
         stripeId: m.stripeId || null,
         bookingId: m.bookingId ?? null, saleId: m.saleId ?? null, membershipId: m.membershipId ?? null, eventPaymentId: m.eventPaymentId ?? null,
-        actor: m.actor ?? 'system', note: (m.note ?? '').slice(0, 300),
+        actor: m.actor ?? 'system', note: (m.note ?? '').slice(0, 300), drawer: m.drawer ?? '',
         ...(m.at ? { at: m.at } : {}),
       }],
       // The same Stripe object recorded twice (a retry, the webhook) is one row.

@@ -14,7 +14,7 @@ import { AddCounterPopup, AddPersonPopup, PairPopup, PinPopup, counterAction, ta
 type Device = { id: string; name: string; pairedAt: string; lastUsedAt: string; current: boolean };
 type Counter = CounterRow & { tabs: string[]; takesCash: boolean; shared: { personId: string; pinSetAt: string | null } | null; devices: Device[]; removedForGuessing: { id: string; name: string; at: string }[] };
 type Person = { id: string; name: string; counterId: string | null; login: 'staff' | 'owner' | null; pinSetAt: string | null };
-type Data = { counters: Counter[]; people: Person[]; candidates: Candidate[]; madeFromSetup: number };
+type Data = { counters: Counter[]; people: Person[]; candidates: Candidate[]; madeFromSetup: number; tabletsOn?: boolean };
 type Open = null | { kind: 'counter' } | { kind: 'person' } | { kind: 'pair'; counter: CounterRow } | { kind: 'pin'; name: string; pin: string };
 
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 min-h-[44px] border-t border-line text-[13.5px] text-ink';
@@ -85,7 +85,7 @@ export function CountersCard() {
           {c.removedForGuessing.map(d => (
             <p key={d.id} className="px-3.5 py-1.5 border-t border-line text-[12.5px] text-bad">{d.name || 'A tablet'} was removed after too many wrong PINs, {whenShort(d.at)}.</p>
           ))}
-          {!c.devices.some(d => d.current) && (
+          {data.tabletsOn && !c.devices.some(d => d.current) && (
             <div className={ROW}><button type="button" className={LINK} onClick={() => setOpen({ kind: 'pair', counter: c })}>Make this a counter tablet</button></div>
           )}
         </section>

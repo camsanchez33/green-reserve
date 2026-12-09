@@ -73,7 +73,7 @@ const fail = (status: number, error: string): Fail => ({ ok: false, status, erro
  * so it can never go through after; then the term is recorded under the claim in one write, and the cash
  * goes on the ledger.
  */
-export async function markDuesPaidAtCourse(courseId: string, membershipId: string, input: { amountCents?: unknown; method?: unknown }, now = new Date(), opts: { listedPriceOnly?: boolean } = {}): Promise<{ ok: true } | Fail> {
+export async function markDuesPaidAtCourse(courseId: string, membershipId: string, input: { amountCents?: unknown; method?: unknown }, now = new Date(), opts: { listedPriceOnly?: boolean; drawer?: string } = {}): Promise<{ ok: true } | Fail> {
   const membership = await prisma.courseMembership.findFirst({ where: { id: membershipId, courseId }, include: { tier: true, course: { select: { stripeAccountId: true } } } });
   if (!membership) return fail(404, 'Not found');
   // COUNTER-STAFF-PERMS (Cam 2026-12-08): a counter-staff PIN (members.counter, no members.edit) takes dues only at
@@ -96,7 +96,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   if (!Number.isInteger(takenCents) || takenCents < 1 || takenCents > 10_000_000) return fail(400, 'Enter the amount taken (up to $100,000).');
   const method = input.method === 'check' ? 'check' : input.method === 'cash' || input.method === undefined ? 'cash' : null;
   if (!method) return fail(400, 'Say whether it was cash or a check.');
-  if (method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (method === 'cash') { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
 
   const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}), OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });
   if (!claimed.count) return fail(409, membership.duesReaderId ? 'These dues are on the card reader — finish or cancel it first.' : 'A card payment for these dues is going through — wait a few minutes.');
@@ -137,7 +137,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
     },
   });
   if (!marked.count) return fail(409, 'These dues just changed — refresh and look again.');
-  await recordMove({ courseId, what: 'dues', direction: 'in', method: method === 'cash' ? 'cash' : 'other', account: 'course', amountCents: takenCents, membershipId, actor: 'staff', note: method === 'check' ? 'check at the course' : 'cash at the course' });
+  await recordMove({ courseId, what: 'dues', direction: 'in', method: method === 'cash' ? 'cash' : 'other', account: 'course', amountCents: takenCents, membershipId, actor: 'staff', note: method === 'check' ? 'check at the course' : 'cash at the course', drawer: method === 'cash' ? opts.drawer ?? '' : '' });
   return { ok: true };
 }
 

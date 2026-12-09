@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
-import { requestApproval } from '@/lib/counter-approval';
+import { requestApproval, isBookingAction } from '@/lib/counter-approval';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE } from '@/lib/counter-session';
@@ -12,7 +12,9 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE } from '@/l
 //   401 { error: "That PIN isn’t right." }     any PIN that doesn't approve (counted as a wrong PIN)
 //   429 { error, retry }                       the pad is locked, or too many tries from this address
 //   410 { error, gone: true }                  this device no longer works (its cookies are cleared)
-//   400 / 404 / 409 { error }                  the request itself (unknown action, not this course's sale, not needed)
+//   400 / 404 / 409 { error }                  the request itself (unknown action, not this course's sale or booking, not needed)
+// Part 4b: also the tee sheet's cancel, no-show, undo no-show, round refund and late-fee give-back (`bookingId`,
+// `waiveFee`, `amountCents`), at a counter that shows the tee sheet.
 export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -25,8 +27,9 @@ export async function POST(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!session.counter) return NextResponse.json({ error: 'A manager’s PIN is asked for only at a counter tablet.' }, { status: 403 });
-  { const denied = requirePermission(session, 'shop.sell'); if (denied) return denied; }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  // Part 4b: a tee-sheet action is asked from the tee sheet (See the tee sheet), a shop one from the Register (Sell).
+  { const denied = requirePermission(session, isBookingAction(String(body?.action ?? '')) ? 'sheet.view' : 'shop.sell'); if (denied) return denied; }
   const now = new Date();
   const r = await requestApproval(req, session, req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, body ?? {}, now);
   if (r.ok) return NextResponse.json({ approval: r.token, expiresAt: r.expiresAt.toISOString(), approvedBy: r.approvedBy }, { headers: NO_STORE });

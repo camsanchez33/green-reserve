@@ -15,6 +15,8 @@
 // opening or reopen) has a count, so "revealed" is per session, not per day. Each session's close-out shows on its
 // own and a day is the sum of its sessions. Once the session is counted the count collapses behind Recount, with the
 // deposit shown as recorded. Card for reference is split into card at the counter and card online.
+// COUNTER-MODE part 4b (Cam 2026-12-08): the drawer is the session's (a counter tablet counts its own counter's), and
+// the count by bill and coin is sent with the close-out and kept with it (the shared CashCount grid).
 import { LEDGER_WHAT } from '@/lib/ledger-words';
 import { groupCloses } from '@/lib/register-close-group';
 import { OpenRegister } from '@/components/dashboard/OpenRegister';
@@ -25,6 +27,9 @@ import { Card } from '@/components/ui/Card';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { addDaysStr } from '@/lib/course-time';
+import { countTotalCents, type CashCounts } from '@/lib/cash-count';
+import { CashCount } from '@/components/dashboard/register/CashCount';
+import { DrawerPick, type DrawerPickData } from '@/components/dashboard/register/DrawerPick';
 
 // The cash figures are sent only once this session has a count (blind until then).
 type Summary = {
@@ -49,15 +54,14 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // POS-5 (Cam 2026-11-08): on the Close out tab it opens straight to the count. The count stays BLIND (Cam: "shouldn't be
 // live so like it's more secure") — what the drawer should hold shows only once the count is saved.
-// Bills & coins: count each denomination and the total adds itself up (the same countedCashCents is saved).
-const NOTES: [number, string][] = [[10000, '$100'], [5000, '$50'], [2000, '$20'], [1000, '$10'], [500, '$5'], [100, '$1'], [25, '25¢'], [10, '10¢'], [5, '5¢'], [1, '1¢']];
+// Bills & coins: count each denomination and the total adds itself up (part 4b: the count itself is saved with it).
 
 export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const [openState, setOpen] = useState(false);
   const open = page || openState;
   const access = useDashboardAccess();
   // Cam 2026-11-12 (approved Close out): the drawer is counted by tapping each bill and coin — no typed total.
-  const [notes, setNotes] = useState<Record<number, number>>({});
+  const [notes, setNotes] = useState<CashCounts>({});
   const [touched, setTouched] = useState(false);
   const [day, setDay] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -88,12 +92,16 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   const [recounting, setRecounting] = useState(false);
   // CASH-OFF-REGISTER (Cam 2026-12-07): a course that doesn't take cash has nothing to count.
   const [takesCash, setTakesCash] = useState(true);
+  // Part 4b: why there is no drawer — the course's cash is off, or this counter takes card only.
+  const [cashOff, setCashOff] = useState(false);
+  // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): an email login at a course with counters counts the register it picked.
+  const [drawerPick, setDrawerPick] = useState<DrawerPickData | null>(null);
 
   const load = useCallback(async (d?: string) => {
     setLoadError('');
-    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean; takesCash?: boolean }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
+    const r = await dfetch<{ summary: Summary; revealed?: boolean; session?: Close[]; recent: Close[]; opened?: { startingCashCents: number } | null; status?: 'not_open' | 'open' | 'closed' | null; base?: { floatCents: number; takenBaseCents: number | null; opened: boolean; sessionCloses: number }; canCloseUnopened?: boolean; takesCash?: boolean; cashOff?: boolean; drawerPick?: DrawerPickData | null }>(`/api/operator/register-close${d ? `?day=${d}` : ''}`);
     if (!r.ok) { setLoadError(r.error); return; }
-    setTakesCash(r.data.takesCash !== false);
+    setTakesCash(r.data.takesCash !== false); setCashOff(r.data.cashOff !== false); setDrawerPick(r.data.drawerPick ?? null);
     setSummary(r.data.summary); setRecent(r.data.recent); setDay(r.data.summary.day);
     setOpened(r.data.opened ? r.data.opened.startingCashCents : null);
     setStatus(r.data.status ?? null); setTakenBase(r.data.base?.takenBaseCents ?? 0);
@@ -108,15 +116,14 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
   }, []);
 
   useEffect(() => { if (page) load(); }, [page, load]);
-  const notesCents = NOTES.reduce((s, [v]) => s + (notes[v] ?? 0) * v, 0);
-  const tap = (v: number, d: number) => { setTouched(true); setNotes(n => ({ ...n, [v]: Math.max(0, Math.min(9999, (n[v] ?? 0) + d)) })); };
+  const notesCents = countTotalCents(notes);
 
   async function close() {
     if (!summary) return;
     setBusy(true); setError(''); setSaved(null);
     const r = await dfetch<{ close: Close }>('/api/operator/register-close', {
       // closes: how many counts of this session this screen saw — if someone else counts first, nothing is saved.
-      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, leaveInCents: toCents(leave), note, closes: sessionList.length }),
+      method: 'POST', body: JSON.stringify({ day: summary.day, openingFloatCents: toCents(float) ?? 0, countedCashCents: countedCents, ...(access.counterMode ? { counts: notes } : {}), leaveInCents: toCents(leave), note, closes: sessionList.length }),
     });
     setBusy(false);
     if (!r.ok) { setError(r.error); if (r.status === 409) load(summary.day); return; }
@@ -167,7 +174,8 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
     <div className="mt-5">
       {loadError && <p className="mb-3 text-sm text-bad" role="alert">{loadError} <button type="button" onClick={() => load(day)} className="underline font-medium">Try again</button></p>}
       {!summary && !loadError && <Card className="p-5"><p className="text-sm text-ink-muted">Adding up the day…</p></Card>}
-      {summary && !takesCash && <Card className="p-5"><p className="text-sm text-ink-soft">This course doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
+      {summary && drawerPick && !drawerPick.current && <Card className="p-5"><DrawerPick data={drawerPick} onPicked={() => load()} /></Card>}
+      {summary && !takesCash && !(drawerPick && !drawerPick.current) && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
       {summary && takesCash && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">
@@ -176,9 +184,10 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
               <input type="date" aria-label="Day" value={day ?? summary.day} min={addDaysStr(summary.today, -13)} max={summary.today}
                 onChange={e => { if (e.target.value) { setSaved(null); setNotes({}); setTouched(false); load(e.target.value); } }} className={INPUT} />
             </div>
+            {drawerPick?.current && <div className="mb-3"><DrawerPick data={drawerPick} onPicked={() => { setNotes({}); setTouched(false); load(); }} /></div>}
             {/* POS-7: opened today → the locked amount (Change for shop.open_fix); a past day opened → its amount; else type it. */}
             {summary.day === summary.today && (opened !== null || access.can('shop.open'))
-              ? <div className="mb-3"><OpenRegister key={saved?.id ?? 'open'} where="close" onOpened={c => setOpened(c)} /></div>
+              ? <div className="mb-3"><OpenRegister key={(saved?.id ?? 'open') + (drawerPick?.current?.id ?? '')} where="close" onOpened={c => setOpened(c)} /></div>
               : opened === null && canCloseUnopened && (
                 <label className="mb-3 flex items-center justify-between gap-3 text-[13.5px] text-ink">Starting cash
                   <span className="relative w-32"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
@@ -193,18 +202,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
                 <button type="button" onClick={() => { setRecounting(true); setSaved(null); setError(''); }} className="mt-1.5 text-[13px] font-medium text-pine hover:underline underline-offset-4">Recount</button>
               </div>
             )}
-            {showCount && <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {NOTES.map(([v, l]) => (
-                <div key={v} className="flex flex-col gap-1">
-                  <span className="text-[12px] text-ink-muted tabular-nums">{l}</span>
-                  <div className="flex items-center justify-between bg-page border border-line rounded-[10px] p-[3px]">
-                    <button type="button" onClick={() => tap(v, -1)} aria-label={`One less ${l}`} className="w-8 h-8 rounded-[8px] text-[17px] text-ink hover:bg-line">−</button>
-                    <b className="text-[15px] font-semibold text-ink tabular-nums">{notes[v] ?? 0}</b>
-                    <button type="button" onClick={() => tap(v, 1)} aria-label={`One more ${l}`} className="w-8 h-8 rounded-[8px] text-[17px] text-ink hover:bg-line">+</button>
-                  </div>
-                </div>
-              ))}
-            </div>}
+            {showCount && <CashCount counts={notes} typeable={access.counterMode} onChange={n => { setTouched(true); setNotes(n); }} />}
             {showCount && <div className="mt-3">{row('Counted', countedCents === null ? '—' : usd(countedCents), true)}</div>}
             <h3 className="text-[15px] font-semibold text-ink mt-5 mb-1">Should be in the register</h3>
             {row('Starting cash', show(floatCents))}

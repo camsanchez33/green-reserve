@@ -8,6 +8,7 @@ import { loginActor } from './actor';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, readCounterSessionToken, sessionMatches } from './counter-session';
 import { readCounterDevice, type LiveDevice } from './counter-device';
 import { counterStaffPermissions, counterLabel } from './counter-pin';
+import { counterModeOn } from './counter-mode';
 
 export const ACTIVE_COURSE_COOKIE = 'gr_active_course';
 
@@ -297,7 +298,7 @@ export async function counterSessionOf(device: LiveDevice, personId: string, sta
     pin = 'owner';
     actorName = person.course.operator?.name?.trim() || person.name;
   } else {
-    permissions = counterStaffPermissions(device.counter.tabs);
+    permissions = counterStaffPermissions(device.counter.tabs, device.counter.takesCash && counterModeOn()) // 4b's own-drawer keys only in counter mode (lib/counter-mode);
     pin = 'staff';
   }
 

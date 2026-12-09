@@ -103,6 +103,11 @@ ok('no cancelling (cancelling a paid round refunds it) and no no-shows (still co
 ok('a pro shop with the tee sheet: tee sheet and register keys', proKeys.includes('sheet.checkin') && proKeys.includes('shop.sell') && proKeys.includes('shop.close'));
 ok('a snack bar (Register only): no tee sheet keys at all', snackKeys.length > 0 && snackKeys.every(k => k.startsWith('shop.')));
 ok('no tabs, no keys', counterStaffPermissions([]).length === 0);
+// COUNTER-MODE part 4b (final review 2026-12-08): a cash counter's PIN with any cash key opens and closes out its drawer.
+ok('a cash tee-sheet-only counter opens and closes out its drawer; a card-only one doesn\'t get that from the tee sheet', counterStaffPermissions(['teesheet'], true).includes('shop.open') && counterStaffPermissions(['teesheet'], true).includes('shop.close') && !counterStaffPermissions(['teesheet'], false).includes('shop.open'));
+ok('a cash members-only counter too (dues cash)', counterStaffPermissions(['members'], true).includes('shop.close'));
+ok('the Register tab never brings the counter-payment power (round payments)', !counterStaffPermissions(['shop'], true).includes('sheet.counter_payment') && !counterStaffPermissions(['shop', 'members', 'events'], true).includes('sheet.counter_payment'));
+ok('an events-only counter (no cash key) gets no drawer', !counterStaffPermissions(['events'], true).includes('shop.open'));
 
 // ── members.counter in the catalog (COUNTER-STAFF-PERMS, Cam 2026-12-08) ──
 ok('members.counter is a real key that needs See members; Manage members brings it, so no login that had Manage members loses anything', normalizePermissions(['members.counter']).join() === 'sheet.view,members.view,members.counter' && normalizePermissions(['members.edit']).includes('members.counter'));

@@ -61,9 +61,11 @@ export async function ringUpCash(courseId: string, opts: {
   /** CASH-1: a group where only some showed pays for those (bookingId → players who showed). */
   headcounts?: Record<string, number>;
   soldBy: string; actor: EventActor; customerName?: string; customerPhone?: string; customerEmail?: string;
+  /** COUNTER-MODE part 4b: the register taking the cash (lib/register-drawer; '' = the course's). */
+  drawer?: string;
 }): Promise<Result<{ sale: SaleView; skipped: string[]; notes: string[] }> | { ok: false; status: number; error: string; settled: string[] }> {
   // Takes cash off: no cash sale at all — refused before anything is settled.
-  { const off = await cashRefused(courseId); if (off) return { ok: false, status: 409, error: off }; }
+  { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return { ok: false, status: 409, error: off }; }
   const bookingIds = [...new Set(opts.bookingIds.filter(x => typeof x === 'string' && x))];
   const walkIns = opts.walkIns ?? [];
   if (bookingIds.length + walkIns.length > MAX_REGISTER_ROUNDS) return { ok: false, status: 400, error: `Up to ${MAX_REGISTER_ROUNDS} rounds in one sale.` };
@@ -108,7 +110,7 @@ export async function ringUpCash(courseId: string, opts: {
     courseId, lines: opts.lines, pay: 'cash' as const, soldBy: opts.soldBy, discount: opts.discount, taxCalculationId: opts.taxCalculationId, presetTax,
     // The cash covered what the screen showed; if a round dropped out, the change shown at the counter is what counts.
     cashTenderedCents: skipped.length ? undefined : opts.cashTenderedCents,
-    rounds: settled, customerName: opts.customerName, customerPhone: opts.customerPhone, customerEmail: opts.customerEmail,
+    rounds: settled, customerName: opts.customerName, customerPhone: opts.customerPhone, customerEmail: opts.customerEmail, drawer: opts.drawer ?? '',
   };
   const saleFirst = createSale(saleInput);
   // The rounds are already paid: never leave them without a sale because of the change figure. A cash-handed-over
@@ -122,7 +124,7 @@ export async function ringUpCash(courseId: string, opts: {
     // The rounds are paid (checked in at the counter) even though the items couldn't be recorded.
     console.error(JSON.stringify({ ev: 'register.items_after_rounds.fail', courseId, settled: settled.map(s => s.bookingId), error: sale.error }));
     // LEDGER-1: the rounds' cash was taken even with no sale to carry it.
-    for (const st of settled) await recordMove({ courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: st.amountCents, bookingId: st.bookingId, actor: 'staff', note: `${opts.soldBy} — no sale recorded` });
+    for (const st of settled) await recordMove({ courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: st.amountCents, bookingId: st.bookingId, actor: 'staff', note: `${opts.soldBy} — no sale recorded`, drawer: opts.drawer ?? '' });
     return { ok: false, status: sale.status, settled: settled.map(s => s.bookingId), error: `${settled.length ? `The ${settled.length === 1 ? 'round was' : `${settled.length} rounds were`} paid and checked in, but ` : ''}${sale.error.charAt(0).toLowerCase()}${sale.error.slice(1)}` };
   }
   const { payToken: _t, ...view } = sale.value;

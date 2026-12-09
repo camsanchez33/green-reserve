@@ -20,7 +20,7 @@ import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { RegisterClose } from '@/components/dashboard/RegisterClose';
-import { ManagerPinDialog, needsManagerPin, type ApprovalAsk } from '@/components/dashboard/counter/ManagerPin';
+import { ManagerPinDialog, VoidReasonDialog, needsManagerPin, type ApprovalAsk } from '@/components/dashboard/counter/ManagerPin';
 import { CounterCloseLock } from '@/components/dashboard/counter/CounterCloseLock';
 import { StockTab } from '@/components/dashboard/StockTab';
 import { CalendarDays, Search } from 'lucide-react';
@@ -181,6 +181,8 @@ export default function ShopPage() {
   const [takesCash, setTakesCash] = useState<boolean | null>(null);
   // COUNTER-MODE part 4a: a manager's PIN asked for at a counter tablet, and what to do once it approves.
   const [approvalAsk, setApprovalAsk] = useState<{ ask: ApprovalAsk; go: (approval: string) => void } | null>(null);
+  // Part 4b (Cam 2026-12-08, "Front desk can void"): at a counter a void asks only why.
+  const [voidAsk, setVoidAsk] = useState<Sale | null>(null);
   const [regReadFailed, setRegReadFailed] = useState(false); // the register's state couldn't be read (OpenRegister says why)
   // A sale refused because the register was closed meanwhile (another login closed out): read it again, so the
   // Open/Reopen card replaces the cart instead of every retry failing the same way.
@@ -469,18 +471,15 @@ export default function ShopPage() {
     load();
   }
 
-  async function act(sale: Sale, action: 'void' | 'paid_cash' | 'resend' | 'void_cash', via?: 'sms' | 'email', approval?: string) {
+  async function act(sale: Sale, action: 'void' | 'paid_cash' | 'resend' | 'void_cash', via?: 'sms' | 'email', why?: string) {
     if (action === 'void' && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.link ? ' The pay link stops working.' : ''}`)) return;
-    // COUNTER-MODE part 4a (the counter mockup's Void): at a counter, a PIN without Return items or Issue refunds asks
-    // "Why is it being voided?" and a manager's PIN; that pop-up is the confirmation.
-    if (action === 'void_cash' && !approval && needsManagerPin(access, 'shop.void_cash', false)) {
-      setApprovalAsk({ ask: { action: 'shop.void_cash', saleId: sale.id, amountCents: sale.totalCents }, go: a => act(sale, 'void_cash', undefined, a) });
-      return;
-    }
-    if (action === 'void_cash' && !approval && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.status === 'paid_cash' ? ' Hand the cash back.' : ''}`)) return;
+    // COUNTER-MODE part 4b (Cam 2026-12-08, "Front desk can void"; the counter mockup's Void): at a counter the pop-up
+    // asks "Why is it being voided?" and is the confirmation; no manager's PIN.
+    if (action === 'void_cash' && why === undefined && access.counter) { setVoidAsk(sale); return; }
+    if (action === 'void_cash' && why === undefined && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.status === 'paid_cash' ? ' Hand the cash back.' : ''}`)) return;
     if (onReader?.sale.id === sale.id) setOnReader(null);
     setBusy(sale.id); setError(''); setNote('');
-    const r = await dfetch('/api/operator/shop-sales', { method: 'PATCH', body: JSON.stringify({ id: sale.id, action, via, approval }) });
+    const r = await dfetch('/api/operator/shop-sales', { method: 'PATCH', body: JSON.stringify({ id: sale.id, action, via, ...(why ? { reason: why } : {}) }) });
     setBusy('');
     if (!r.ok) { setError(r.error); load(); return; }
     setNote(action === 'void' || action === 'void_cash' ? 'Sale voided.' : action === 'paid_cash' ? 'Recorded as paid in cash.' : 'Pay link sent again.');
@@ -499,8 +498,11 @@ export default function ShopPage() {
   const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);
   // Recording cash is the counter-payment power, as on the tee sheet.
   const canCash = access.can('sheet.counter_payment');
+  // Part 4b (Cam 2026-12-08, "Yes, cash for its own sales"): a cash counter showing the Register takes cash for its own
+  // items too (the server decides; rounds stay the counter-payment power).
+  const shopCashHere = !!access.counter && access.counter.takesCash && access.counter.tabs.includes('shop') && access.can('shop.sell');
   // Cash itself (not On account, which is the same power) also needs the course to take cash.
-  const cashOn = canCash && takesCash !== false;
+  const cashOn = (canCash || shopCashHere) && takesCash !== false;
   const payChoices = (['reader', 'cash', 'account', 'sms', 'email'] as const)
     .filter(k => (k !== 'cash' || cashOn) && (k !== 'reader' || readers.length > 0) && (k !== 'account' || (canCash && accountsOn)));
   // MEM-ACCT 1b: "On account" shows only when some tier has member accounts on.
@@ -526,7 +528,9 @@ export default function ShopPage() {
   useEffect(() => { if (access.loaded && !cashOn) setPay(p => (p === 'cash' ? (readers.length ? 'reader' : 'sms') : p)); }, [access.loaded, cashOn, readers.length]);
   useEffect(() => { if (pay === 'reader' && !readers.length) setPay(cashOn ? 'cash' : 'sms'); }, [pay, readers.length, cashOn]);
   // Cash turned off with Close out showing: back to the Register (nothing to count).
-  useEffect(() => { if (takesCash === false && view === 'close') setView('register'); }, [takesCash, view]);
+  // Part 4b: a counter tablet keeps its Close out tab either way (Close for the day locks it, CounterCloseLock).
+  const atCounter = !!access.counter;
+  useEffect(() => { if (takesCash === false && view === 'close' && !atCounter) setView('register'); }, [takesCash, view, atCounter]);
   const readerName = (id: string) => readers.find(x => x.id === id)?.label ?? 'the card reader';
   const needContact = pay === 'sms' ? customer.phone.replace(/\D/g, '').length < 10 : pay === 'email' ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim()) : false;
   // Accuracy (figures audit 2026-11-08): the shop's "today" is what the shop sold — green fees taken in cash on the
@@ -1078,6 +1082,7 @@ export default function ShopPage() {
             {/* COUNTER-MODE part 4a (the counter mockup): a card-only counter closes for the day by locking. */}
             {view === 'close' && access.can('shop.close') && counterNoCash && <CounterCloseLock cardOnly />}
             {approvalAsk && <ManagerPinDialog ask={approvalAsk.ask} onClose={() => setApprovalAsk(null)} onApproved={a => { const go = approvalAsk.go; setApprovalAsk(null); go(a); }} />}
+            {voidAsk && <VoidReasonDialog amountCents={voidAsk.totalCents} cash={voidAsk.status === 'paid_cash'} onClose={() => setVoidAsk(null)} onVoid={why => { const s = voidAsk; setVoidAsk(null); act(s, 'void_cash', undefined, why); }} />}
           </div>
         )}
       </main>

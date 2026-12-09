@@ -201,9 +201,9 @@ Admin course Setup tab: setup link sent/opened, the seven steps with Done / Wait
 **Build first (design reviewed before code; additive migrations only).**
 - Counters as data: name, takes cash, cash left overnight, tabs shown, PIN; the course's take-out method. `Course.takesCash` today is one switch for the whole course.
 - Counter devices: a device is registered by a signed-in owner or manager and bound to a counter; the PIN works only on a registered device. PINs stored hashed, lockout after repeated wrong tries, a device can be removed and stops working at once. Every PIN entry, lock and device registration writes `securityEvent()`. The PIN pad never reveals which PINs exist. A counter PIN session is a staff-level session for `requirePermission`: the tab list hides, the routes still gate.
-- Registers per counter: today's RegisterOpen / RegisterClose are per course per day; two counters each open and close their own.
+- Registers per counter: built (COUNTER-MODE part 4b, Cam 2026-12-08 "One drawer per counter"): each cash counter opens, sells into and closes out its own drawer (`drawer` on the register, sale, refund and ledger rows; lib/register-drawer).
 - Paid-outs do not exist: add them through `recordMove()` and into the close-out's expected cash and Revenue.
-- Void reason and manager approval do not exist (void is one tap today).
+- Void reason: at a counter a void asks why and keeps who and why on the sale (part 4b, "Front desk can void": no manager's PIN); an email login's void is still one tap.
 - Per-person PINs at a counter (optional switch): who rang up or voided.
 - Owner-pressed Go live: decided (Cam 2026-12-03): it requests; admin sets the course live (GO-LIVE-APPROVAL).
 - Onboarding state per step, the setup link, and the admin tracker's reminder (reuse auto-chase).

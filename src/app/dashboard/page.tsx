@@ -55,6 +55,8 @@ import { initialMoneyReads, onDayPicked, onRows, onAnswer } from '@/components/d
 import { Scrim } from '@/components/ui/Scrim';
 import { Modal } from '@/components/ui/Modal';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { ManagerPinDialog, needsManagerPinFor, mayDoOnSheet, type BookingAsk } from '@/components/dashboard/counter/ManagerPin';
+import { RefundForm } from '@/components/dashboard/money/RefundForm';
 
 // SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
 // (the /pure entry adds no script tag on import). One promise for the tab's life, as before, except that a load that
@@ -292,6 +294,8 @@ function DashboardPageInner() {
   type WxPlan = { from: string; to: string; wholeDay: boolean; startedBefore: string | null; groups: WxGroup[]; teeTimeIds: string[] };
   // SP-A: what this login may do on the sheet (owners: everything).
   const access = useDashboardAccess();
+  // COUNTER-MODE part 4b: a manager's PIN asked for one booking's action at a counter tablet, and what to do once approved.
+  const [pinAsk, setPinAsk] = useState<{ ask: BookingAsk; go: (approval: string) => void } | null>(null);
   // Cam 2026-11-06 ("card reader shouldn't take them to a random link"): the group's round goes to the course's
   // card reader right from its card — the same server path as the register (POS-3 R3b, /api/operator/reader-rounds).
   const [readers, setReaders] = useState<{ id: string; label: string; online: boolean }[]>([]);
@@ -479,12 +483,18 @@ function DashboardPageInner() {
 
   // Cancel from the sheet (Cam 2026-10-08: "you have to be able to cancel someones
   // time from the sheet") — the same route, words and fee rules as Money → Cancellations.
-  async function cancelGroup(b: Booking, waive: boolean) {
+  // COUNTER-MODE part 4b (Cam 2026-12-08, "Yes, manager PIN"): at a counter tablet that shows the tee sheet, cancel,
+  // no-show, undo no-show and a round refund the PIN can't do itself ask a manager's PIN for exactly that booking first
+  // (the server decides too). Email logins are unchanged.
+  async function cancelGroup(b: Booking, waive: boolean, approval?: string) {
     const c = { golferName: b.golferName, paymentStatus: b.paymentStatus, cancellationFeeTotal: b.cancellationFeeTotal ?? 0, noShowAt: b.noShowAt, lateFeeOnCancel: b.lateFeeFrom === undefined ? undefined : b.lateFeeFrom !== null && Date.now() >= Date.parse(b.lateFeeFrom), hasCard: b.hasCard };
-    if (!confirm(cancelConfirmText(c, waive, access.can('sheet.waive_fee')))) return;
+    if (!approval) {
+      if (!confirm(cancelConfirmText(c, waive, mayDoOnSheet(access, 'booking.cancel', true)))) return;
+      if (needsManagerPinFor(access, 'booking.cancel', waive)) { setPinAsk({ ask: { action: 'booking.cancel', bookingId: b.id, name: b.golferName, waiveFee: waive }, go: a => cancelGroup(b, waive, a) }); return; }
+    }
     setRowBusy(b.id);
     try {
-      const r = await dfetch<CancelResult>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action: 'cancel', ...(waive ? { waiveFee: true } : {}) }) });
+      const r = await dfetch<CancelResult>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action: 'cancel', ...(waive ? { waiveFee: true } : {}), ...(approval ? { approval } : {}) }) });
       if (!r.ok) { toast(r.error, 'warn'); return; }
       const out = cancelResultText(c, waive, r.data ?? {});
       toast(out.text, out.tone);
@@ -521,7 +531,11 @@ function DashboardPageInner() {
     }
   }
 
-  async function bookingLifecycle(b: Booking, action: 'no_show' | 'still_coming' | 'take_cash', cashCents?: number, cash?: { tenderedCents?: number }) {
+  async function bookingLifecycle(b: Booking, action: 'no_show' | 'still_coming' | 'take_cash', cashCents?: number, cash?: { tenderedCents?: number }, approval?: string) {
+    if (action !== 'take_cash' && !approval && needsManagerPinFor(access, 'booking.no_show')) {
+      setPinAsk({ ask: { action: action === 'no_show' ? 'booking.no_show' : 'booking.still_coming', bookingId: b.id, name: b.golferName }, go: a => bookingLifecycle(b, action, undefined, undefined, a) });
+      return;
+    }
     let checkedInPlayers: number | undefined;
     if (action === 'take_cash') {
       const n = askHeadcount(b);
@@ -540,7 +554,7 @@ function DashboardPageInner() {
     }
     setRowBusy(b.id);
     try {
-      const r = await dfetch<{ fee?: string | null; totalCents?: number; cashTenderedCents?: number | null }>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action, ...(checkedInPlayers ? { checkedInPlayers } : {}), ...(cash?.tenderedCents ? { cashTenderedCents: cash.tenderedCents } : {}) }) });
+      const r = await dfetch<{ fee?: string | null; totalCents?: number; cashTenderedCents?: number | null }>('/api/operator/bookings', { method: 'PATCH', body: JSON.stringify({ id: b.id, action, ...(checkedInPlayers ? { checkedInPlayers } : {}), ...(cash?.tenderedCents ? { cashTenderedCents: cash.tenderedCents } : {}), ...(approval ? { approval } : {}) }) });
       if (!r.ok) { toast(r.error, 'warn'); return; }
       if (r.data?.fee) toast(r.data.fee, 'warn');
       // The change the sale recorded (review 2026-11-06): the server's own total and tender, never the card's guess.
@@ -1033,10 +1047,13 @@ function DashboardPageInner() {
     const canMove = ((b.status === 'confirmed' && !b.noShowAt) || (b.status === 'completed' && selectedDate >= today())) && access.can('sheet.move');
     const canResidents = b.status === 'confirmed' && tt.residentRateCents != null && !b.noShowAt && !b.paidOffline && !b.roundPaid && !b.shopLocked && b.paymentStatus !== 'paid'
       && (!b.appliedRate || b.appliedRate === 'standard' || b.appliedRate === 'resident') && access.can('sheet.counter_payment');
-    const canCancel = b.status === 'confirmed' && !teedOff && access.can('sheet.cancel');
-    const canRemove = b.status === 'confirmed' && teedOff && access.can('sheet.cancel') && access.can('sheet.waive_fee');
+    // Part 4b: at a counter these may also be done with a manager's PIN (mayDoOnSheet).
+    const canCancel = b.status === 'confirmed' && !teedOff && mayDoOnSheet(access, 'booking.cancel');
+    const canRemove = b.status === 'confirmed' && teedOff && mayDoOnSheet(access, 'booking.cancel', true);
+    // Part 4b: refund a round paid by card from the tee sheet — only at a counter tablet (email logins refund on Money).
+    const canRefundHere = !!access.counter && b.paymentStatus === 'paid' && mayDoOnSheet(access, 'booking.refund_round');
     // When a fee could be kept and this login may waive it, Edit group offers both cancels (each confirms once).
-    const canWaive = access.can('sheet.waive_fee') && ((b.cancellationFeeTotal ?? 0) > 0 || !!b.noShowAt);
+    const canWaive = mayDoOnSheet(access, 'booking.cancel', true) && ((b.cancellationFeeTotal ?? 0) > 0 || !!b.noShowAt);
     const editRow = 'w-full flex items-center justify-between gap-3 py-2.5 text-left text-[14px] text-ink hover:text-ink-soft disabled:opacity-50';
     const bookedHow = `${b.source === 'phone' ? 'Phone booking' : b.source === 'walk_in' ? 'Walk-in' : 'Booked online'} · ${b.hasCard ? 'card saved' : 'no card saved'}`;
     // SPLIT-1: the route re-checks all of this (lib/split-booking splitRefusal); this only hides the door.
@@ -1355,17 +1372,17 @@ function DashboardPageInner() {
         {/* Late, no-show and the group's own changes: one quiet row; changes sit behind "Edit group" (Cam 2026-11-08). */}
         {!inFlow && (
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" onClick={e => e.stopPropagation()}>
-            {(canMove || canSizeGroup || canResidents || canCancel || canRemove) && (
+            {(canMove || canSizeGroup || canResidents || canCancel || canRemove || canRefundHere) && (
               <button type="button" aria-expanded={moreFor === b.id} onClick={() => { setMoreFor(moreFor === b.id ? null : b.id); setEditGroupId(null); }} className={link}>Edit group</button>
             )}
             {/* TT-CARD (Cam 2026-11-12): "Still coming" is now "Undo no-show" — only on a group already marked a no-show;
                 the same still_coming action (it refunds the no-show fee as before). */}
-            {b.status === 'confirmed' && b.noShowAt && access.can('sheet.no_show') && (
+            {b.status === 'confirmed' && b.noShowAt && mayDoOnSheet(access, 'booking.no_show') && (
               <button onClick={() => bookingLifecycle(b, 'still_coming')} disabled={rowBusy === b.id} className={link}>{rowBusy === b.id ? '…' : 'Undo no-show'}</button>
             )}
             {/* A group past its time and not checked in: "Mark no-show" records it — the no-show fee's path.
                 (Cam 2026-11-08: no local "late" hide — it recorded nothing.) */}
-            {noShowReady && access.can('sheet.no_show') && (
+            {noShowReady && mayDoOnSheet(access, 'booking.no_show') && (
               <button onClick={() => bookingLifecycle(b, 'no_show')} disabled={rowBusy === b.id} className="text-[13px] font-medium text-bad hover:underline disabled:opacity-50">{rowBusy === b.id ? '…' : 'Mark no-show'}</button>
             )}
           </div>
@@ -1400,6 +1417,12 @@ function DashboardPageInner() {
                   {Array.from({ length: b.players + 1 }, (_, i) => <option key={i} value={i}>{i}</option>)}
                 </select>
               </label>
+            )}
+            {canRefundHere && (
+              <div className="py-2.5 text-[14px] text-ink">
+                <RefundForm bookingId={b.id} kind="round" onDone={m => { toast(m, 'ok'); loadTimes(selectedDate, true); }}
+                  askPin={needsManagerPinFor(access, 'booking.refund_round') ? (cents, go) => setPinAsk({ ask: { action: 'booking.refund_round', bookingId: b.id, name: b.golferName, amountCents: cents }, go }) : undefined} />
+              </div>
             )}
             {/* Cam 2026-10-27: after the tee time a group checks in or is a no-show — no cancel. A booking
                 made by mistake can still come off, with no fee, for logins that can waive (cancel-booking.ts). */}
@@ -1991,6 +2014,7 @@ function DashboardPageInner() {
       })()}
 
       {/* ── ACT-1: move a group to another time ── */}
+      {pinAsk && <ManagerPinDialog ask={pinAsk.ask} onClose={() => setPinAsk(null)} onApproved={a => { const go = pinAsk.go; setPinAsk(null); go(a); }} />}
       {moveTarget && (
         <MoveGroupModal booking={moveTarget.booking} fromTeeTimeId={moveTarget.fromTeeTimeId} initialPickId={moveTarget.toTeeTimeId} date={selectedDate} today={today()} nowHM={nowHM}
           onClose={() => setMoveTarget(null)}

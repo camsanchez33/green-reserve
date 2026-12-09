@@ -24,6 +24,7 @@
 // unset, and it clears CourseSetup.readyAt (the owner's request is answered). An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
 // so neither admin path changes behaviour.
 import { prisma } from './prisma';
+import { counterModeOn } from './counter-mode';
 import type { Prisma } from '@prisma/client';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
@@ -131,7 +132,7 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
     setup: { ...s, basicsDoneAt: basicsReal ? s.basicsDoneAt : null, ratesDoneAt: ratesReal ? s.ratesDoneAt : null, cancelDoneAt: cancelReal ? s.cancelDoneAt : null },
     // GO-LIVE-ADDRESS (Cam 2026-12-07): "Name and full address set" blocks going live, read from the course itself.
     nameAddressSet: basicsReal,
-    agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: false,
+    agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: counterModeOn(), // lib/counter-mode: the one switch
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
     // "Your own phone has the app": a phone on Set up your devices that the owner's own login marked installed

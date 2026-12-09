@@ -21,6 +21,8 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+import { DRAWER_NOT_PICKED } from '../src/lib/drawer-words';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
 import { PIN_WRONG, PIN_LOCKED } from '../src/lib/counter-pin';
@@ -40,6 +42,7 @@ import { POST as approvePost } from '../src/app/api/counter/approve/route';
 import { PATCH as shopSalesPatch } from '../src/app/api/operator/shop-sales/route';
 import { POST as registerOpenPost } from '../src/app/api/operator/register-open/route';
 import { POST as registerClosePost } from '../src/app/api/operator/register-close/route';
+import { POST as drawerPost } from '../src/app/api/operator/register-drawer/route';
 
 const TAG = 'ctrapprovetest';
 let failed = 0;
@@ -100,6 +103,7 @@ async function seed(n: string) {
 const call = async (res: Promise<Response | undefined> | Response) => { const r = (await res)!; const text = await r.text(); let body: Record<string, unknown> = {}; try { body = JSON.parse(text); } catch { /* none */ } return { status: r.status, body, text, res: r }; };
 
 (async () => {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const A = await seed('a');
   const B = await seed('b');
@@ -172,7 +176,8 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   ok('the counter-staff PIN session holds no return or refund key', !!staffSession?.counter && !staffSession.permissions.includes('shop.return') && !staffSession.permissions.includes('money.refund'));
 
   // ── a sale to return from ──
-  const sale = async (qty = 2) => { const r = await createSale({ courseId: A.course.id, lines: [{ shopItemId: A.hat.id, quantity: qty }], pay: 'cash', soldBy: `counter:${proShared.personId}` }); if (!r.ok) throw new Error(r.error); return r.value; };
+  // Part 4b: rung up at the Pro shop counter, so its cash is that counter's drawer.
+  const sale = async (qty = 2, drawer = pro) => { const r = await createSale({ courseId: A.course.id, lines: [{ shopItemId: A.hat.id, quantity: qty }], pay: 'cash', soldBy: `counter:${proShared.personId}`, drawer }); if (!r.ok) throw new Error(r.error); return r.value; };
   const S1 = await sale(3);
   const line = S1.lines[0].id;
   const refund = (ck: Record<string, string>, body: Record<string, unknown>) => call(shopSalesPatch(as(ck, '/api/operator/shop-sales', 'PATCH', { action: 'refund', reason: 'wrong size', ...body })));
@@ -261,20 +266,35 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   const exact = await refund(SS3, { id: S3.id, amountCents: 1000, approval: ownerOk.body.approval });
   ok('use: the approved amount is refunded (200)', exact.status === 200 && (await prisma.shopSaleRefund.findFirst({ where: { saleId: S3.id } }))?.amountCents === 1000, exact.body);
 
-  // A manager whose login is turned off in between: the approval stops.
+  // A manager who loses the key in between: the approval stops (a typed refund).
   const S4 = await sale(1);
-  const askV = { action: 'shop.void_cash', saleId: S4.id };
-  const vNo = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S4.id })));
-  ok('staff PIN: a void of a paid sale without a manager\'s PIN is refused (403)', vNo.status === 403 && vNo.body.approvalNeeded === true, vNo.body);
-  const vOk = await approve(SS3, { ...askV, pin: mgrPin.pin, reason: 'Rang up twice' });
+  const lostOk = await approve(SS3, { action: 'shop.refund', saleId: S4.id, amountCents: 500, pin: mgrPin.pin });
   await prisma.courseStaff.update({ where: { id: A.mgr.id }, data: { permissions: keysOf('manager').filter(k => k !== 'shop.return' && k !== 'money.refund') } });
-  const vOff = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S4.id, approval: vOk.body.approval })));
-  ok('use: an approver who lost the key meanwhile can no longer approve (403), the sale stays paid', vOff.status === 403 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S4.id } })).status === 'paid_cash', vOff.body);
+  const lostUse = await refund(SS3, { id: S4.id, amountCents: 500, approval: lostOk.body.approval });
+  ok('use: an approver who lost the key meanwhile can no longer approve (403), nothing refunded', lostOk.status === 200 && lostUse.status === 403 && (await prisma.shopSaleRefund.count({ where: { saleId: S4.id } })) === 0, lostUse.body);
   await prisma.courseStaff.update({ where: { id: A.mgr.id }, data: { permissions: keysOf('manager') } });
-  const vOk2 = await approve(SS3, { ...askV, pin: mgrPin.pin, reason: 'Rang up twice' });
-  const voided = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S4.id, approval: vOk2.body.approval })));
-  const vRow = await prisma.counterApproval.findFirstOrThrow({ where: { targetId: S4.id, usedAt: { not: null }, resultId: S4.id } });
-  ok('use: with a fresh approval the void is done (200), its why and both people on record', voided.status === 200 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S4.id } })).status === 'void' && vRow.reason === 'Rang up twice' && vRow.requestedBy === `counter:${proShared.personId}` && vRow.approvedBy === `counter:${mgrPin.personId}`, voided.body);
+  // Part 4b (4a review): an approver whose PIN is reset after approving can no longer approve.
+  const resetOk = await approve(SS3, { action: 'shop.refund', saleId: S4.id, amountCents: 400, pin: mgrPin.pin });
+  await prisma.counterPerson.update({ where: { id: mgrPin.personId as string }, data: { pinSetAt: new Date(Date.now() + 1000) } });
+  const resetUse = await refund(SS3, { id: S4.id, amountCents: 400, approval: resetOk.body.approval });
+  ok('use: an approver whose PIN was reset after the approval can no longer approve (403), nothing refunded', resetOk.status === 200 && resetUse.status === 403 && (await prisma.shopSaleRefund.count({ where: { saleId: S4.id } })) === 0, resetUse.body);
+  await prisma.counterPerson.update({ where: { id: mgrPin.personId as string }, data: { pinSetAt: new Date(Date.now() - 60_000) } });
+
+  // Part 4b (Cam 2026-12-08, "Front desk can void"): a counter-staff PIN voids a paid sale itself, saying why.
+  const askV = { action: 'shop.void_cash', saleId: S4.id };
+  const vAsk = await approve(SS3, { ...askV, pin: mgrPin.pin, reason: 'Rang up twice' });
+  ok('staff PIN: a void asks for no manager\'s PIN (approve says none is needed, 409)', vAsk.status === 409, vAsk.body);
+  const vNoWhy = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S4.id })));
+  ok('staff PIN: a void without a reason is refused (400), the sale stays paid', vNoWhy.status === 400 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S4.id } })).status === 'paid_cash', vNoWhy.body);
+  const movesBefore = await prisma.moneyMove.count({ where: { saleId: S4.id } });
+  const voided = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S4.id, reason: 'Rang up twice' })));
+  const vSale = await prisma.shopSale.findUniqueOrThrow({ where: { id: S4.id } });
+  const vMove = await prisma.moneyMove.findFirst({ where: { saleId: S4.id, direction: 'out', note: 'voided' } });
+  ok('staff PIN: the void is done (200) with no approval, who and why on the sale', voided.status === 200 && vSale.status === 'void' && vSale.voidReason === 'Rang up twice' && vSale.voidedBy === `counter:${proShared.personId}`, voided.body);
+  ok('…the cash out is on the ledger once, from the Pro shop counter\'s drawer (the money path unchanged)', !!vMove && vMove.amountCents === vSale.totalCents && vMove.method === 'cash' && vMove.drawer === pro && (await prisma.moneyMove.count({ where: { saleId: S4.id } })) === movesBefore + 1);
+  const otherDrawer = await sale(1, '');
+  const vElsewhere = await call(shopSalesPatch(as(SS3, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: otherDrawer.id, reason: 'Wrong item' })));
+  ok('staff PIN: a cash sale rung up at another register is not voided here (409)', vElsewhere.status === 409 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: otherDrawer.id } })).status === 'paid_cash', vElsewhere.body);
 
   // Across courses.
   const BS = (await pin(devB, bShared.pin)).cookies;
@@ -288,12 +308,25 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   ok('an email login is never asked for (or given) an approval (403)', noCounter.status === 403);
 
   // Email logins work exactly as before.
-  const S6 = await sale(2);
-  const deskRet = await refund(A.deskCookie, { id: S6.id, lines: [{ lineId: S6.lines[0].id, quantity: 1 }] });
+  // Part 4b (Cam 2026-12-08, "Pick a counter's drawer"): at a course with counters an email login picks the counter's
+  // register it is at (here the Pro shop's, already open) before taking or giving back cash.
+  const pickRes = await call(drawerPost(as(A.deskCookie, '/api/operator/register-drawer', 'POST', { counterId: pro })));
+  const drawerCk = setCookie(pickRes.res, 'gr_drawer');
+  ok('email login: picks the Pro shop register', pickRes.status === 200 && !!drawerCk, pickRes.body);
+  const deskAt = { ...A.deskCookie, gr_drawer: drawerCk ?? '' };
+  const S6 = await sale(2, '');
+  const deskRet = await refund(deskAt, { id: S6.id, lines: [{ lineId: S6.lines[0].id, quantity: 1 }] });
   ok('email login: a front desk return needs no approval (200)', deskRet.status === 200, deskRet.body);
-  const S7 = await sale(1);
-  const deskVoid = await call(shopSalesPatch(as(A.deskCookie, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
-  ok('email login: a void needs no approval (200)', deskVoid.status === 200, deskVoid.body);
+  // Final review (2026-12-09; Build's choice, not yet seen by Cam): in counter mode an email login voids a cash sale
+  // only from the drawer it has picked, the same rule as a counter.
+  const S7 = await sale(1, '');
+  const noPickVoid = await call(shopSalesPatch(as(A.deskCookie, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
+  ok('email login, no pick: a cash void is refused with "pick your counter" (409), the sale stays paid', noPickVoid.status === 409 && noPickVoid.body.error === DRAWER_NOT_PICKED && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S7.id } })).status === 'paid_cash', noPickVoid.body);
+  const otherVoid = await call(shopSalesPatch(as(deskAt, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
+  ok('email login at the Pro shop: a cash sale of another register is not voided here (409)', otherVoid.status === 409 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S7.id } })).status === 'paid_cash', otherVoid.body);
+  const S7b = await sale(1);
+  const deskVoid = await call(shopSalesPatch(as(deskAt, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7b.id })));
+  ok('email login: a void of its picked drawer\'s sale needs no approval (200), the cash out of that drawer', deskVoid.status === 200 && (await prisma.moneyMove.count({ where: { saleId: S7b.id, direction: 'out', drawer: pro } })) === 1, deskVoid.body);
   const ownerSession = await sessionFor(A.ownerCookie);
   ok('…and the owner\'s email login is no counter session', !!ownerSession && !ownerSession.counter && ownerSession.permissions.length === ALL_KEYS.length);
 

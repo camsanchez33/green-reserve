@@ -13,6 +13,7 @@ import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
 import { sendEventPayLinkEmail, isPlaceholderEmail } from '@/lib/email';
 import { formatTeeDay } from '@/lib/format';
+import { registerFor, counterDrawerClosed } from '@/lib/register-drawer';
 
 // W2-9b: money toward an event. Taking payments and sending pay links needs
 // "Run events" (Cam 2026-10-22); refunding also needs "Issue refunds". Every
@@ -66,7 +67,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'record': {
         // Events audit 23: saying money was taken (check, cash, card elsewhere) is a counter-payment power, not just "Run events".
         { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await recordCoursePayment(courseId, id, body, session.actorLabel);
+        // Part 4b: cash into a counter's drawer only while that drawer is open.
+        if (body.method === 'cash') { const closed = await counterDrawerClosed(session); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+        const r = await recordCoursePayment(courseId, id, body, session.actorLabel, (await registerFor(session)).drawer);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
@@ -95,7 +98,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       case 'void': case 'paid_other': {
         if (!own) return bad('Pick a payment.');
         if (body.action === 'paid_other') { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
-        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') });
+        if (body.action === 'paid_other' && body.method === 'cash') { const closed = await counterDrawerClosed(session); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') }, (await registerFor(session)).drawer);
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }
@@ -103,7 +107,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { const denied = requirePermission(session, 'money.refund'); if (denied) return denied; }
         if (body.action === 'refund') {
           if (!own) return bad('Pick a payment.');
-          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel);
+          if (own.method === 'cash') { const closed = await counterDrawerClosed(session, 'refunds'); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+          const r = await refundPayment(courseId, own.id, { amount: body.amount, reason: body.reason }, session.actorLabel, (await registerFor(session)).drawer);
           if (!r.ok) return bad(r.error, r.status);
           return NextResponse.json({ ok: true, refund: r.value.status });
         }

@@ -12,7 +12,7 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 //   { paired: true, course, counter, unlocked, landing, openRegister, closedToday }   unlocked = this device has a live
 //                                      PIN session in this browser; part 4a: openRegister (asked with ?open=1) = that session must open
 //                                      today's register first (lib/counter-register), closedToday = this cash
-//                                      counter's register was closed out today (the pad says "Closed for today")
+//                                      counter's own register (part 4b) was closed out today (the pad says "Closed for today")
 // The page polls it while unlocked to notice a session ended elsewhere (device removed, a new PIN on the pad). It
 // never renews the session (only /api/counter/activity does).
 export const dynamic = 'force-dynamic';
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const [openRegister, closedToday] = await Promise.all([
     // Only the open-the-register pop-up asks (?open=1): the 30-second idle check's reads stay as light as before.
     unlocked && live && req.nextUrl.searchParams.get('open') === '1' ? counterMustOpen(live) : false,
-    unlocked ? false : counterClosedToday(device.courseId, device.counter.takesCash),
+    unlocked ? false : counterClosedToday(device.courseId, { id: device.counterId, takesCash: device.counter.takesCash }),
   ]);
   return NextResponse.json({
     paired: true, course: course?.name ?? '', counter: device.name || device.counter.name, unlocked, landing: counterLanding(device.counter.tabs),

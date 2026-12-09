@@ -122,6 +122,10 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
     Counter mode part 4a (Build 2026-12-08, `docs/DECISIONS.md` COUNTER-MODE part 4a): the manager-PIN pop-up, the
     first-PIN "Open the register" pop-up and Close for the day's "Lock this counter" are in `src/components/dashboard/counter/`;
     keep them in both looks when the Register is redone.
+    Part 4b (Cam 2026-12-08, `docs/DECISIONS.md` COUNTER-MODE part 4b): opening and closing the register count by bill
+    and coin in one shared grid (`src/components/dashboard/register/CashCount.tsx`, the close-out's approved look); a
+    void at a counter asks only why (`VoidReasonDialog`); the tee sheet asks a manager's PIN for cancel, no-show, undo
+    no-show and (counter only, Edit group) Refund. Keep them in both looks.
 
 ## Small follow-ups (do with the next PR that touches the file)
 - **Join online is gone (GOLFER-SIGNIN-RETIRED, Cam via Build 2026-11-18; golfers buy memberships from the course, which adds them).** Golfers can no longer join online, so: remove the "Join online" / "Ask to join" tiles and their hint ("Golfers pay online and are members as soon as it's paid") from `src/components/dashboard/members/MembershipSetup.tsx` and default a new membership to `joinOnline: 'off'`; remove the "Joining" row on `src/app/dashboard/members/page.tsx`. `MembershipTier.joinOnline` stays in the schema. Build then makes `/api/operator/tiers` store `'off'` and drops the dead `joinTier` / `joinableTiers` / `myMembership` helpers in `src/lib/membership-join.ts`.
