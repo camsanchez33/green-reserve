@@ -40,6 +40,7 @@ ok('the golfer-page preview stays light', read('src/components/dashboard/setting
 // 4. typed hex on dashboard surfaces — a ratchet: lower these numbers, never raise them.
 const BASE: Record<string, number> = {
   'src/app/dashboard/page.tsx': 3,              // Stripe card frame style (an iframe — can't read CSS vars; its box is op-keep-light)
+  'src/components/dashboard/members/DuesPay.tsx': 3, // the same Stripe card frame style, for dues by card (COUNTER-MODE part 4c)
   'src/components/dashboard/settings/CourseArea.tsx': 1, // the brand colour picker's default (SETTINGS-6; was 4 in settings/page.tsx)
   'src/app/dashboard/members/page.tsx': 8,      // membership swatch palette (reads on both)
   'src/app/dashboard/onboarding/page.tsx': 2,   // Stripe's own button colours (no rail: site look)

@@ -355,11 +355,27 @@ export default function ShopPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  async function ringUp() {
-    setBusy('sale'); setError(''); setNote(''); setJustPaid(null);
+  // COUNTER-MODE part 4c: one key per checkout (lib/register-submit). The same key goes with every send of the same
+  // checkout, so a double tap or a retry after a dropped connection rings it up once and gets the first sale back; a
+  // new key comes with a changed cart, way to pay or account member, after a sale, and after a 4xx answer (refused:
+  // nothing rung up, or "check Sales"). A dropped connection (0) or a 5xx keeps the key: the sale may have been saved
+  // before the error, so the cashier's retry must hit submit_busy / submit_unknown, never ring it up twice.
+  const newSubmitKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
+  const submitKey = useRef('');
+  useEffect(() => { submitKey.current = newSubmitKey(); }, [cartKey, pay, accountMember?.id]);
+  // DUPLICATE-GUARD: the server's "same booking made a moment ago" for a walk-in rung up here, with "Add it anyway".
+  const [dupAsk, setDupAsk] = useState(false);
+
+  // The Charge button passes its click event: only an explicit true ("Add it anyway") resends with allowDuplicate.
+  async function ringUp(dup?: unknown) {
+    const allowDuplicate = dup === true;
+    setBusy('sale'); setError(''); setNote(''); setJustPaid(null); setDupAsk(false);
+    if (!submitKey.current) submitKey.current = newSubmitKey();
     const r = await dfetch<{ sale: Sale; sent?: boolean; sendError?: string; readerError?: string; skipped?: string[]; notes?: string[] }>('/api/operator/shop-sales', {
       method: 'POST',
       body: JSON.stringify({
+        submitKey: pay === 'cash' || pay === 'account' ? submitKey.current : undefined,
+        ...(allowDuplicate ? { allowDuplicate: true } : {}),
         lines: salePayload, discount: itemsEmpty ? undefined : discountPayload,
         pay: pay === 'cash' || pay === 'reader' || pay === 'account' ? pay : 'link', membershipId: pay === 'account' ? accountMember?.id : undefined, via: pay === 'email' ? 'email' : 'sms', readerId: pay === 'reader' ? readerId : undefined, taxCalculationId: priced?.taxCalculationId || undefined,
         cashTenderedCents: pay === 'cash' && tenderedCents && !cashNoQuote ? tenderedCents : undefined,
@@ -371,7 +387,12 @@ export default function ShopPage() {
     });
     setBusy('');
     if (!r.ok) {
-      setError(r.error);
+      // Only a 4xx (refused) frees the next tap to be a new sale; 0 and 5xx keep the key (the sale may be saved).
+      const keyed = pay === 'cash' || pay === 'account';
+      if (r.status >= 400 && r.status < 500 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();
+      if (r.code === 'duplicate_booking') setDupAsk(true);
+      // dfetch's generic 5xx line says nothing was changed; for a cash or account sale that may not be true.
+      setError(keyed && r.status >= 500 ? 'This sale may have gone through — check Sales before ringing it up again.' : r.error);
       // The tax changed since the total was shown: work the total out again.
       if (r.status === 409 && /sales tax changed/.test(r.error)) { setQuoteTry(n => n + 1); setStep(null); }
       return;
@@ -578,7 +599,7 @@ export default function ShopPage() {
                 (a pay link that didn't send, a scan that matched nothing, "Took cash instead") show up here instead. */}
             {(view !== 'register' || !saleOpen) && (error || note) && (
               <div className="mt-4" aria-live="polite">
-                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}</p>}
+                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}{dupAsk && <> <button type="button" onClick={() => ringUp(true)} disabled={busy === 'sale'} className="text-pine font-medium hover:underline disabled:opacity-50">Add it anyway</button></>}</p>}
                 {note && <p className="text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
               </div>
             )}

@@ -223,7 +223,7 @@ export type CounterBookingInput = {
   /**
    * DUPLICATE-GUARD (Build 2026-12-08): refuse an identical booking made in the last two minutes (same tee time,
    * name, party and source, still live — lib/claim-tee-time findCounterRepeat) with code 'duplicate_booking'. The
-   * tee sheet's add-booking route sets it unless staff chose "Add it anyway"; the register doesn't (unchanged).
+   * tee sheet's add-booking route and (part 4c) the register's walk-ins set it unless staff chose "Add it anyway".
    */
   refuseRepeat?: boolean;
 };

@@ -11,6 +11,7 @@ import { toast } from '@/components/dashboard/Toast';
 import { INPUT } from '@/components/ui/field';
 import { AutoRenewStop } from '@/components/dashboard/MemberJoin';
 import { MemberAccount } from '@/components/dashboard/MemberAccount';
+import { DuesCardButtons } from './DuesPay';
 import { type Member, type Tier, type Dues, Popup, KV, Label, LINK, LINK_BAD, PRIMARY, longDate, sinceYear, shortDate, usd0, dollars, DuesText } from './shared';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
@@ -110,12 +111,14 @@ export function MemberCard({ m, tier, tiers, dues, owed, can, onChanged, onClose
       {!can.edit && can.takeDues && owes && m.status === 'active' && owed > 0 && (
         <div className="flex flex-wrap items-center gap-4">
           <button type="button" className={PRIMARY} disabled={!!busy} onClick={paidCash}>{busy === 'paid' ? 'Saving…' : `Paid in cash · ${dollars(owed)}`}</button>
+          <DuesCardButtons inline id={m.id} name={m.name || m.email} disabled={!!busy} onPaid={onChanged} />
         </div>
       )}
       {can.edit && <>
         {owes && !duesForm && (
           <div className="flex flex-wrap items-center gap-4">
             <button type="button" className={PRIMARY} onClick={() => { setError(''); setDuesForm({ amount: owed ? owed.toFixed(2) : '', method: 'cash' }); }}>Paid at the shop{owed ? ` · ${dollars(owed)}` : ''}</button>
+            {m.status === 'active' && owed > 0 && <DuesCardButtons inline id={m.id} name={m.name || m.email} disabled={!!busy} onPaid={onChanged} />}
             {m.email && <button type="button" className={LINK} disabled={!!busy} onClick={sendLink}>{busy === 'link' ? 'Sending…' : 'Email dues link'}</button>}
           </div>
         )}

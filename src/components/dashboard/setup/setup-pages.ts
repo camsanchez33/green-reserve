@@ -57,6 +57,8 @@ export type FrameView = {
     next: { key: StepKey } | null;
     goLive: { key: string; label: string; ready: boolean; line: GoLiveLine; note?: string }[];
     canGoLive: boolean;
+    /** COUNTER-MODE part 4c: counter mode is on (steps 4-6 read real counters, PINs and tablets). */
+    countersBuilt?: boolean;
   };
   pages: Partial<Record<PageKey, boolean>>;
   hasMemberships: boolean | null;

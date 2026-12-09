@@ -4,10 +4,13 @@
 //     for all cash, no drawer pick, the course register opens and reopens as ever, the register's read gates are
 //     Sell's, voids as before, and the staff assistant's get_register reads the course register;
 //   - no browser can be made a counter tablet (POST /api/counter/pair refuses), so no new counter session starts;
-//   - setup's "Counters and PINs set" / "Every counter's device is ready" rows only record answers (countersBuilt).
+//   - setup's "Counters and PINs set" / "Every counter's device is ready" rows only record answers (countersBuilt);
+//     on, they read real counters, PINs and tablets and block going live.
 // Team → Counters (adding counters, PINs) still works: a course may set its counters up ahead of time without anything
 // changing for its email logins.
-// Whoever turns it on must first re-derive or clear the setup stamps (lib/setup-steps; docs/DECISIONS.md).
+// Part 4c: setup's stamps are re-derived from real counters, PINs and tablets while it is on (lib/course-golive
+// counterSetupPages). Before turning it on, read docs/DECISIONS.md "COUNTER-MODE turning on" (the checklist, and the
+// reader switches in lib/reader-switch that go on with it).
 export const COUNTERS_BUILT = false;
 
 // Tests only: the DB tests turn counter mode on for their own run (never honoured in production).

@@ -8,13 +8,15 @@ import { amountsDue } from '@/lib/membership-dues';
 import { paidUntilRenewal } from '@/lib/membership-renewal';
 import { payDuesByCard } from '@/lib/dues-payment';
 import { startDuesOnReader, duesReaderStatus, cancelDuesOnReader } from '@/lib/dues-reader';
-import { simulateReaderTap } from '@/lib/card-reader';
+import { simulateReaderTap, listReaders, terminalTestMode } from '@/lib/card-reader';
 import { afterDuesPaid } from '@/lib/member-welcome';
 import { registerFor } from '@/lib/register-drawer';
 
 // Memberships item 1 (Cam 2026-11-16): staff take a membership's dues at the course — "Card reader, Cash or Type a
 // card (Stripe's own fields)". Cash stays the members route's mark_paid (register open, counted in the close-out).
-//   GET  ?id=          what is due: the dues, the 1% GreenReserve fee a card pays on top, and the reader's state
+//   GET  ?id=          what is due: the dues, the 1% GreenReserve fee a card pays on top, and the reader's state;
+//        &readers=1    also the course's card readers (part 4c: the Members page's Card reader choice; Settings' list
+//                      needs Sell, which a members-only counter's PIN doesn't have)
 //   POST {id, how: 'card', paymentMethodId, expectedTotalCents}   a typed card (lib/dues-payment, the pay link's path)
 //   POST {id, how: 'reader', readerId}                            on the card reader (lib/dues-reader; register open)
 //   PATCH {id, action: 'status' | 'cancel' | 'simulate'}          the reader payment
@@ -38,6 +40,15 @@ export async function GET(req: NextRequest) {
   const m = await prisma.courseMembership.findFirst({ where: { id, courseId: g.session.courseId }, include: { tier: true, course: { select: { stripeAccountId: true, stripeAccountActive: true } } } });
   if (!m) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const due = amountsDue(m);
+  const cardsReady = !!(m.course.stripeAccountActive && m.course.stripeAccountId);
+  let readers: { id: string; label: string; online: boolean; simulated: boolean }[] | undefined;
+  let readersError: string | undefined;
+  if (req.nextUrl.searchParams.get('readers') === '1' && cardsReady) {
+    const r = await listReaders(g.session.courseId);
+    if (r.ok) readers = r.value.map(x => ({ id: x.id, label: x.label, online: x.online, simulated: x.simulated }));
+    // Stripe couldn't be asked: say so, never "no reader connected".
+    else { readers = []; readersError = 'We couldn’t check your card readers just now. Try again, or type the card.'; }
+  }
   return NextResponse.json({
     status: m.status,
     paid: paidUntilRenewal(m, m.tier?.termMonths ?? 12),
@@ -45,8 +56,9 @@ export async function GET(req: NextRequest) {
     /** Cash pays the dues alone; a card (typed or on the reader) pays dues + GreenReserve's 1%. */
     cashCents: due.duesCents, feeCents: due.feeCents, cardTotalCents: due.totalCents,
     termMonths: m.tier?.termMonths ?? 12,
-    cardsReady: !!(m.course.stripeAccountActive && m.course.stripeAccountId),
+    cardsReady,
     onReader: !!m.duesReaderId,
+    ...(readers ? { readers, testMode: terminalTestMode(), ...(readersError ? { readersError } : {}) } : {}),
   });
 }
 
