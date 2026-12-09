@@ -1,38 +1,52 @@
-# Build coordinator handoff (2026-11-26)
+# Build coordinator handoff (2026-12-09 ~20:00 UTC)
 
-Read this, CLAUDE.md, LANES.md, lanes/build.md. Keep this file current; it replaces reading old chat history.
+Read this, CLAUDE.md, LANES.md, lanes/build.md, then `tree/GreenReserve.md`. Keep this file current; it replaces reading
+old chat history. **Hand over to a fresh session yourself once your context passes ~150K tokens or after a long job**,
+and tell Cam when you do (Cam 2026-12-09, after the previous Build session ran days without handing over and cost
+3-5M cache-read tokens per job).
 
 ## How to merge
-- `gh api repos/camsanchez33/green-reserve/pulls?state=open` → for each PR on main whose body records a final-reviewer PASS (or light-reviewer for UI-only, none for docs): wait for GitHub checks green (Vercel preview red is a known setup issue, ignore), then squash-merge with the full head sha. Stacked PRs: retarget to main after the parent merges; conflicts → a small worker merges origin/main in (no rebase).
-- After a merge with a migration: `curl https://greenreserve.app/api/health` must say `"ok":true,"db":"up"`.
-- Standing approval (Cam): merge approved work when green. Never merge unapproved designs.
+- PR on main with the right reviewer's PASS (final-reviewer for money, sign-in, lib, api, prisma, crons, pay pages,
+  config; light-reviewer for UI, copy, tests; none for docs, `.claude/`, `scripts/*.mjs`, generated files) → wait for
+  every GitHub check (Test scripts takes ~10-15 min; "not required" checks don't count) → squash-merge with the full
+  head sha: `gh api -X PUT repos/camsanchez33/green-reserve/pulls/<n>/merge -f merge_method=squash -f sha=<sha>`.
+- Then `curl https://greenreserve.app/api/health` until it shows the new sha and `"ok":true,"db":"up"`.
+- Standing approval (Cam): "just merge it" / "keep merging" for reviewed, green work. Never merge an unapproved design.
+- Use Opus for final-reviewer until the Fable limit resets Dec 11 22:00 UTC.
 
-## Usage rules (Cam 2026-11-26: usage too high)
-- At most 4 worker sessions at once. Queue the rest.
-- Opus only for money, sign-in, tenant isolation, crons, schema, security. Sonnet for UI-only, docs, mockups, conflict merges, screenshot captures.
-- No forks from a long coordinator chat (a fork copies the whole chat). Use a fresh session or a subagent with a tight brief.
-- Briefs point to files instead of pasting history. Workers report only the PR number and a one-line verdict.
+## Agent tree (AGENT-TREE in DECISIONS, Cam 2026-12-09)
+- Root = Build (Fable 5.2 after Dec 11 22:00 UTC; Cam starts that session). Leg leads run as their OWN cloud sessions
+  (`create_session`, model opus, repo `https://github.com/camsanchez33/green-reserve`, the brief as prompt, tell it to
+  follow `.claude/agents/<leg>-lead.md`). Flow: `tree/GreenReserve.md` "How a job flows".
+- **Pilot: Dashboard only.** Other legs' jobs stay with Build.
+- **Cam wants:** Cam types in a page note's Cam wants box in Obsidian and runs `node scripts/send-wants.mjs` on his
+  laptop (`C:\Users\camsa\green-reserve`; the Desktop `GreenReserve.com\green-reserve` folder is an old prototype,
+  not this repo). It pushes `cam-wants/<time>` branches. Check with `git ls-remote origin 'refs/heads/cam-wants/*'`
+  when Cam says "wants sent"; after the job, move each line to the note's Notes box with date and PR, delete the branch.
+- **Usage tracking** (Cam: "really track the usage to see how it compares"): every job gets a row in
+  `docs/PILOT_USAGE.md`. `node scripts/usage.mjs --since <ask time> --until <PR time>` for your share; leads paste theirs
+  in the PR body. Baseline: three Build-direct Dashboard jobs, $1.46-$4.55.
+- Obsidian graph groups: order Admin before Golfer (path:Golfer also matches "Admin Golfers").
 
-## In flight (2026-11-26 ~22:15 UTC)
-- Merged today: #535 (test fix) #536 #538 #539 #542 #545 #544 #547 #556 #540 #554 #550 #532 #549 #555 #553. Main CI green; prod healthy.
-- #558 (UI style 4/4): main merged in at 5a619dd5 (net diff identical to the reviewed one); merge when green.
-- Security #548 #559 #557 #551: Test scripts red; an Opus worker is finding root causes and merging main in. Merge order 548, 559, 557, 551 (551's conflicts with 542/548 per its PR body). The security session (session_014ceBnz9xqRxzipaDXVP2DN) also works these; Build can't message it.
-- #537 (Assistant 3/6 settings): main merged in at ec3bc746; light-reviewer earlier PASS; check green and merge.
-- #552 homepage bot: HELD until after outreach starts (Cam).
-- UI kit: options mockups part 1 https://claude.ai/artifact/Ac11jzwJeT8cmAWQnqeVoL (answered, see UI-KIT-3 in DECISIONS) and part 2 https://claude.ai/artifact/1uT1Rncv1qgaZPAWaiC3de (picks pending). Next: v4 mockup with all picks, then build + guard.
-- #435/#436 are 10-day-old branches ~1500 commits off main: stale, left alone. Dependabot (#218 #219 #291 #292 #417): hold until after launch.
-- Other sessions push to the UI style and golfer branches too; fetch before merging main into a branch, or two workers race.
+## In flight
+- #706 agent tree live: merged. `claude/pilot-usage` (usage meter + ledger + this note) rebased onto main and
+  opened as its own PR; merge when green (docs/scripts, no reviewer).
+- #695 Caddie glass composer: ready, HELD for Cam's "ship it".
+- Older open PRs (#620 #579 #578 #561 #560 #552 #436 #435 and dependabot) are stale or held; don't touch without asking.
 
-## Waiting on Cam
-- Update the Twilio console with #544's final opt-in list (merged; texts now differ from the registered samples) before outreach Nov 30.
-- Resend any owner setup link sent Nov 19-26 once #551 merges.
-- UI kit: re-answer palette 1A vs 1C and the button cap; pick part 2 options.
-- Run "Before launch: clear test data" (admin → Systems) — overdue; also clears test golfer data tied to audit H1.
-- Paste the final Twilio list (from the SMS PR) into the Twilio console; refresh the opt-in screenshot there.
-- PO box / virtual mailbox address for the outreach footer (outreach won't send until set; outreach starts Dec 1).
-- Vercel previews: untick Preview on DATABASE_URL, DIRECT_URL, Resend and Twilio keys FIRST, then add a new JWT_SECRET for Preview only.
-- Confirm ANTHROPIC_API_KEY is set in Vercel production with a spend limit.
-- company/ORGANIZATION.md: LLC + EIN + bank, accounts on admin@greenreserve.app, accountant call.
+## Waiting on Cam (full list: Notion "Questions waiting on you", 42e19afb447081aa8a68d73f2dd1a7cf)
+- Stripe: add a "Your account" webhook endpoint (same URL; charge.refunded, charge.dispute.funds_withdrawn,
+  charge.dispute.funds_reinstated) and set `STRIPE_PLATFORM_WEBHOOK_SECRET` in Vercel (unset today).
+- Reader loan terms need a new Operator Agreement version before `READER_LEND_ON` / `READER_REQUIRED`.
+- Counter mode is built and switched OFF (`COUNTERS_BUILT`); turn-on checklist in DECISIONS "COUNTER-MODE turning on".
+- Ops terminal (Cam's Lenovo) is drafting the 100 outreach emails from the Notion "Requests for Ops" page.
 
-## Decided recently (see docs/DECISIONS.md for the full record)
-Per-course log-in only (no GreenReserve golfer accounts); residents log in; Join online retired; guest passes off; alerts with separate text consent; emails Look C (Letter), golfer emails from the course via noreply@, short links on greenreserve.app; homepage Hero A + seven feature pages + Cal.com + Contact us; Dark = glass, Light = solid.
+## Not started (RUN_QUEUE)
+Deck; onboarding walk (after counter mode is on); course offboarding with Stripe (Cam's test course took a live
+payment); demo course with a fake Stripe; charcoal-only dashboard; Rates/Tee times and Logo setup pages in the new
+layout (needs a mockup); homepage booking film confirmation screen.
+
+## Lessons
+- A git worktree shares `.git/config` with the main checkout: `git remote set-url` in a test worktree repoints the real
+  repo. Test git scripts in a separate `git clone`, never a worktree.
+- Worktrees need their own node_modules and Prisma client; never regenerate the shared root one.
