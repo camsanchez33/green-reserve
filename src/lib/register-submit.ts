@@ -13,7 +13,9 @@
 // is told to look at Sales first, and the register then makes a new key.
 import { prisma } from './prisma';
 
-export const SUBMIT_KEY_RE = /^[A-Za-z0-9_-]{16,80}$/;
+// No '_' or '%': the finished-sale lookup is a LIKE prefix (Prisma's startsWith doesn't escape its wildcards), and the
+// row found is checked again against the exact prefix in JS.
+export const SUBMIT_KEY_RE = /^[A-Za-z0-9-]{16,80}$/;
 export const SUBMIT_BUSY = 'This sale is still being rung up — wait a moment.';
 export const SUBMIT_UNKNOWN = 'This sale may already have been rung up — check Sales before ringing it up again.';
 
@@ -34,8 +36,10 @@ export type SubmitClaim =
   | { claimed: false; saleId: null; busy: boolean };
 
 async function finishedSale(courseId: string, key: string): Promise<string | null> {
-  const row = await prisma.rateLimit.findFirst({ where: { key: { startsWith: salePrefix(courseId, key) } }, select: { key: true } });
-  return row ? row.key.slice(salePrefix(courseId, key).length) : null;
+  const prefix = salePrefix(courseId, key);
+  const rows = await prisma.rateLimit.findMany({ where: { key: { startsWith: prefix } }, select: { key: true }, take: 5 });
+  const row = rows.find(r => r.key.startsWith(prefix) && !r.key.slice(prefix.length).includes(':'));
+  return row ? row.key.slice(prefix.length) : null;
 }
 
 /**

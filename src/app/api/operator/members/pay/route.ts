@@ -42,9 +42,12 @@ export async function GET(req: NextRequest) {
   const due = amountsDue(m);
   const cardsReady = !!(m.course.stripeAccountActive && m.course.stripeAccountId);
   let readers: { id: string; label: string; online: boolean; simulated: boolean }[] | undefined;
+  let readersError: string | undefined;
   if (req.nextUrl.searchParams.get('readers') === '1' && cardsReady) {
     const r = await listReaders(g.session.courseId);
-    readers = r.ok ? r.value.map(x => ({ id: x.id, label: x.label, online: x.online, simulated: x.simulated })) : [];
+    if (r.ok) readers = r.value.map(x => ({ id: x.id, label: x.label, online: x.online, simulated: x.simulated }));
+    // Stripe couldn't be asked: say so, never "no reader connected".
+    else { readers = []; readersError = 'We couldn’t check your card readers just now. Try again, or type the card.'; }
   }
   return NextResponse.json({
     status: m.status,
@@ -55,7 +58,7 @@ export async function GET(req: NextRequest) {
     termMonths: m.tier?.termMonths ?? 12,
     cardsReady,
     onReader: !!m.duesReaderId,
-    ...(readers ? { readers, testMode: terminalTestMode() } : {}),
+    ...(readers ? { readers, testMode: terminalTestMode(), ...(readersError ? { readersError } : {}) } : {}),
   });
 }
 

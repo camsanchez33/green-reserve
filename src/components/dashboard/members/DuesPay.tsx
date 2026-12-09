@@ -16,7 +16,7 @@ import { INPUT } from '@/components/ui/field';
 import { Popup, KV, Label, LINK, PRIMARY, Tiles } from './shared';
 
 type Due = { status: string; duesCents: number; feeCents: number; cardTotalCents: number; cardsReady: boolean; onReader: boolean;
-  readers?: { id: string; label: string; online: boolean; simulated: boolean }[]; testMode?: boolean };
+  readers?: { id: string; label: string; online: boolean; simulated: boolean }[]; testMode?: boolean; readersError?: string };
 type Reader = NonNullable<Due['readers']>[number];
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -79,7 +79,7 @@ function DuesPayBody({ id, name, start, onClose, onPaid }: { id: string; name: s
           <Tiles labelledBy="dues-how" value={how} onChange={setHow} options={[['card', 'Type a card'], ['reader', 'Card reader']]} />
           {how === 'card'
             ? <TypedCard id={id} name={name} totalCents={due.cardTotalCents} onPaid={paid} />
-            : <OnReader id={id} readers={due.readers ?? []} testMode={!!due.testMode} totalCents={due.cardTotalCents} startedOnReader={due.onReader} onPaid={paid} />}
+            : <OnReader id={id} readers={due.readers ?? []} readersError={due.readersError} testMode={!!due.testMode} totalCents={due.cardTotalCents} startedOnReader={due.onReader} onPaid={paid} />}
         </>
       )}
       {error && <p role="alert" className="text-[12.5px] text-bad">{error}</p>}
@@ -137,7 +137,7 @@ function TypedCardForm({ id, name, totalCents, onPaid }: { id: string; name: str
 }
 
 /** On the card reader: start it, ask every 2 seconds how it is going, cancel; "Simulate a tap" with test keys only. */
-function OnReader({ id, readers, testMode, totalCents, startedOnReader, onPaid }: { id: string; readers: Reader[]; testMode: boolean; totalCents: number; startedOnReader: boolean; onPaid: (cents: number) => Promise<void> }) {
+function OnReader({ id, readers, readersError, testMode, totalCents, startedOnReader, onPaid }: { id: string; readers: Reader[]; readersError?: string; testMode: boolean; totalCents: number; startedOnReader: boolean; onPaid: (cents: number) => Promise<void> }) {
   const [readerId, setReaderId] = useState(() => readers.find(r => r.online)?.id ?? readers[0]?.id ?? '');
   const [state, setState] = useState<'idle' | 'waiting' | 'declined' | 'cancelled'>(startedOnReader ? 'waiting' : 'idle');
   const [busy, setBusy] = useState(false);
@@ -176,6 +176,7 @@ function OnReader({ id, readers, testMode, totalCents, startedOnReader, onPaid }
     if (action === 'cancel') setState('cancelled');
   }
 
+  if (!readers.length && readersError) return <p role="alert" className="text-[13px] text-ink">{readersError}</p>;
   if (!readers.length) return <p className="text-[13px] text-ink">No card reader is connected. The owner connects one in Settings → Payments; type the card for now.</p>;
   return (
     <div className="flex flex-col gap-3">

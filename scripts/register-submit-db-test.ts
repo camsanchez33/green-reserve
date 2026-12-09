@@ -23,6 +23,7 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
 import { prisma } from '../src/lib/prisma';
 import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { signToken, signStaffToken } from '../src/lib/auth';
@@ -49,6 +50,8 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
 async function cleanup() {
   const courses = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
   for (const id of courses) await prisma.rateLimit.deleteMany({ where: { key: { contains: id } } });
+  await prisma.courseMembership.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.membershipTier.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.moneyMove.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.shopSaleLine.deleteMany({ where: { sale: { courseId: { in: courses } } } });
   await prisma.shopSale.deleteMany({ where: { courseId: { in: courses } } });
@@ -61,6 +64,19 @@ async function cleanup() {
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.course.deleteMany({ where: { id: { in: courses } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+// ── Static: the register keeps its key on a dropped connection or a 5xx (final review 2026-12-09, BLOCK) ──
+{
+  const page = readFileSync('src/app/dashboard/shop/page.tsx', 'utf8');
+  ok('the register renews its submit key only on a 4xx answer (never on 0 or a 5xx, when the sale may be saved)',
+    page.includes("if (r.status >= 400 && r.status < 500 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();")
+    && !page.includes("if (r.status !== 0 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();")
+    && (page.match(/submitKey\.current = newSubmitKey\(\)/g) ?? []).length === 3);
+  ok('a 5xx on a cash or account sale says it may have gone through, not "Nothing was changed"', page.includes("keyed && r.status >= 500 ? 'This sale may have gone through — check Sales before ringing it up again.'"));
+  ok('a new key comes with a changed cart, way to pay or account member', page.includes('}, [cartKey, pay, accountMember?.id]);'));
+  const lib = readFileSync('src/lib/register-submit.ts', 'utf8');
+  ok('a submit key carries no LIKE wildcard (no _ or %)', lib.includes('export const SUBMIT_KEY_RE = /^[A-Za-z0-9-]{16,80}$/;'));
 }
 
 (async () => {
@@ -137,6 +153,22 @@ async function cleanup() {
   const stock = await prisma.shopItem.findUniqueOrThrow({ where: { id: hat.id } });
   ok('stock taken once per sale (50 − 1 − 1 − 2 − 1 = 45)', stock.stockCount === 45, stock.stockCount);
 
+  // ── On account: the same submit twice in a row and three at once, one sale and one charge to the account ──
+  const tier = await prisma.membershipTier.create({ data: { courseId: course.id, name: 'Full', accountOn: true, accountLimitCents: 100000 } });
+  const pat = await prisma.courseMembership.create({ data: { courseId: course.id, tierId: tier.id, inviteName: 'Pat Member', inviteEmail: `${TAG}+pat@t.local`, status: 'active' } });
+  const onAcct = (key: string) => call(shopSalesPost(as(desk, '/api/operator/shop-sales', 'POST', { pay: 'account', membershipId: pat.id, lines: [{ shopItemId: hat.id, quantity: 1 }], submitKey: key })));
+  const acctSales = () => prisma.shopSale.count({ where: { courseId: course.id, status: 'paid_account' } });
+  const kA = randomUUID();
+  const bA = { sales: await acctSales(), moves: (await counts()).moves };
+  const oa1 = await onAcct(kA);
+  const oa2 = await onAcct(kA);
+  ok('on account twice with one key: one sale, the first answered again', oa1.status === 200 && oa2.status === 200 && (oa1.body.sale as { id: string }).id === (oa2.body.sale as { id: string }).id && oa2.body.repeat === true && (await acctSales()) === bA.sales + 1, [oa1.body, oa2.body]);
+  const kB = randomUUID();
+  const bB = await acctSales();
+  const oaC = await Promise.all([1, 2, 3].map(() => onAcct(kB)));
+  ok('on account, three at once: one sale, every answer the same sale', oaC.every(c => c.status === 200) && new Set(oaC.map(c => (c.body.sale as { id: string } | undefined)?.id)).size === 1 && (await acctSales()) === bB + 1, oaC.map(c => c.body));
+  ok('…the ledger written once per on-account sale (two sales: no more than two sales\' lines)', (await counts()).moves - bA.moves <= 2, { before: bA.moves, after: (await counts()).moves });
+
   // ── A refused submit gives its key back; a bad key is refused ──
   const k5 = randomUUID();
   const bad = await sell({ lines: [{ shopItemId: 'nope', quantity: 1 }], submitKey: k5 });
@@ -146,6 +178,8 @@ async function cleanup() {
   const b6 = await counts();
   const badKey = await sell({ lines: [{ shopItemId: hat.id, quantity: 1 }], submitKey: 'x' });
   ok('a malformed key is refused 400 before anything', badKey.status === 400 && (await counts()).sales === b6.sales, badKey.body);
+  const wild = await sell({ lines: [{ shopItemId: hat.id, quantity: 1 }], submitKey: 'abc_def_ghi_jkl_mno' });
+  ok('a key with a LIKE wildcard (_) is refused 400', wild.status === 400 && (await counts()).sales === b6.sales, wild.body);
   const noKey = await sell({ lines: [{ shopItemId: hat.id, quantity: 1 }] });
   ok('no key (an older screen): rung up as before', noKey.status === 200, noKey.body);
 

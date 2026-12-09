@@ -357,10 +357,12 @@ export default function ShopPage() {
 
   // COUNTER-MODE part 4c: one key per checkout (lib/register-submit). The same key goes with every send of the same
   // checkout, so a double tap or a retry after a dropped connection rings it up once and gets the first sale back; a
-  // new key comes with a changed cart or way to pay, after a sale, and after the server answered (nothing rung up).
+  // new key comes with a changed cart, way to pay or account member, after a sale, and after a 4xx answer (refused:
+  // nothing rung up, or "check Sales"). A dropped connection (0) or a 5xx keeps the key: the sale may have been saved
+  // before the error, so the cashier's retry must hit submit_busy / submit_unknown, never ring it up twice.
   const newSubmitKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
   const submitKey = useRef('');
-  useEffect(() => { submitKey.current = newSubmitKey(); }, [cartKey, pay]);
+  useEffect(() => { submitKey.current = newSubmitKey(); }, [cartKey, pay, accountMember?.id]);
   // DUPLICATE-GUARD: the server's "same booking made a moment ago" for a walk-in rung up here, with "Add it anyway".
   const [dupAsk, setDupAsk] = useState(false);
 
@@ -385,10 +387,12 @@ export default function ShopPage() {
     });
     setBusy('');
     if (!r.ok) {
-      // The server answered, so nothing was rung up by this key (or it may have been: Sales says): the next tap is new.
-      if (r.status !== 0 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();
+      // Only a 4xx (refused) frees the next tap to be a new sale; 0 and 5xx keep the key (the sale may be saved).
+      const keyed = pay === 'cash' || pay === 'account';
+      if (r.status >= 400 && r.status < 500 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();
       if (r.code === 'duplicate_booking') setDupAsk(true);
-      setError(r.error);
+      // dfetch's generic 5xx line says nothing was changed; for a cash or account sale that may not be true.
+      setError(keyed && r.status >= 500 ? 'This sale may have gone through — check Sales before ringing it up again.' : r.error);
       // The tax changed since the total was shown: work the total out again.
       if (r.status === 409 && /sales tax changed/.test(r.error)) { setQuoteTry(n => n + 1); setStep(null); }
       return;
