@@ -32,6 +32,8 @@ import { declinedCards } from '../operator-home';
 import { daySummary, drawerBase, recentCloses, sessionCloses, blindSummary } from '../register-close';
 import { groupCloses } from '../register-close-group';
 import { registerOpenFor } from '../register-open';
+import { counterModeOn } from '../counter-mode';
+import { counterDrawersNeedingCloseOut } from '../drawer-state';
 import { actorNames } from '../actor';
 import { dayStart } from '../ledger-view';
 import { coursePayouts } from '../payouts-read';
@@ -382,8 +384,12 @@ async function getRegister(input: Record<string, unknown>, ctx: ToolContext): Pr
   if (day && !DATE.test(day)) return err('The date must be YYYY-MM-DD.');
   // COUNTER-MODE part 4b (Cam 2026-12-08, "Every counter's drawer"): a course with counters no longer uses the course
   // register for cash, so the reader lists each counter's drawer instead (counterRegisters). Without counters: as before.
-  const counters = await prisma.counter.findMany({ where: { courseId: ctx.courseId }, select: { id: true, name: true, takesCash: true, archivedAt: true }, orderBy: { createdAt: 'asc' } });
-  if (counters.some(c => !c.archivedAt)) return counterRegisters(day, counters, ctx);
+  // Final review (2026-12-09): only in counter mode (lib/counter-mode switched on, and the course in it: a live counter
+  // or a counter drawer still to close out, as lib/register-drawer courseInCounterMode); off, the course register as before.
+  if (counterModeOn()) {
+    const counters = await prisma.counter.findMany({ where: { courseId: ctx.courseId }, select: { id: true, name: true, takesCash: true, archivedAt: true }, orderBy: { createdAt: 'asc' } });
+    if (counters.some(c => !c.archivedAt) || (await counterDrawersNeedingCloseOut(ctx.courseId)).length) return counterRegisters(day, counters, ctx);
+  }
   // Pro shop → Close out's own readers (GET /api/operator/register-close).
   const s = await daySummary(ctx.courseId, day);
   if (!s.ok) return err(s.error);

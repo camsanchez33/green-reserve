@@ -5,6 +5,7 @@ import { createCounter, archiveCounter, addCounterPerson, resetCounterPin, deact
 import { revokeCounterDevice, readCounterDevice } from '@/lib/counter-device';
 import { countersFromSetupOnce, listCounters } from '@/lib/counter-admin';
 import { COUNTER_DEVICE_COOKIE } from '@/lib/counter-session';
+import { counterModeOn } from '@/lib/counter-mode';
 
 // COUNTER-MODE part 3 (Cam 2026-12-07): Team → Counters. The course OWNER's alone (COUNTER-MODE point 5 and
 // COUNTER-DEVICES-OWNER): a staff login gets 403 whatever its permissions, and so does a counter session (always
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest) {
   const g = await owner(); if ('error' in g) return g.error;
   const made = await countersFromSetupOnce(g.session.courseId);
   const here = await readCounterDevice(req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, new Date(), { courseId: g.session.courseId });
-  return NextResponse.json({ ...(await listCounters(g.session.courseId, here?.id ?? null)), madeFromSetup: made }, { headers: NO_STORE });
+  // Part 4b final review (2026-12-09): tabletsOn = counter mode is switched on (lib/counter-mode); off, no tablet is paired.
+  return NextResponse.json({ ...(await listCounters(g.session.courseId, here?.id ?? null)), madeFromSetup: made, tabletsOn: counterModeOn() }, { headers: NO_STORE });
 }
 
 export async function POST(req: NextRequest) {

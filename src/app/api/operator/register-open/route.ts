@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { registerOpenFor, openRegister } from '@/lib/register-open';
 import { prisma } from '@/lib/prisma';
-import { registerFor, drawerChoice, mayPickDrawer } from '@/lib/register-drawer';
+import { registerFor, drawerChoice, mayPickDrawer, inCounterMode } from '@/lib/register-drawer';
 
 // POS-7: opening the register — today's starting cash, locked once confirmed. Reading needs shop.sell (the register
 // and Home show whether it's open); opening needs shop.open; changing it after needs shop.open_fix, with a reason.
@@ -15,7 +15,11 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // Part 4b: a cash counter's PIN that opens its drawer without selling on the Register (shop.open) reads it too.
   // Second review: any login that takes cash reads it (it shows where to pick the drawer), not only Sell.
-  { const denied = can(session, 'shop.open') || mayPickDrawer(session) ? null : requirePermission(session, 'shop.sell'); if (denied) return denied; }
+  // Final review (2026-12-09): that wider gate only in counter mode (a counter tablet, or an email login at a course in
+  // it: lib/counter-mode); otherwise Sell, exactly as before.
+  if (!can(session, 'shop.sell') && !((can(session, 'shop.open') || mayPickDrawer(session)) && await inCounterMode(session))) {
+    return requirePermission(session, 'shop.sell') ?? NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   const at = (await registerFor(session));
   const r = await registerOpenFor(session.courseId, undefined, at.drawer);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });

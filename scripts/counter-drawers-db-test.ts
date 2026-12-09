@@ -25,6 +25,7 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
 import { PIN_WRONG } from '../src/lib/counter-pin';
@@ -125,6 +126,7 @@ async function seed(n: string) {
 }
 
 (async () => {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const A = await seed('a');
   const B = await seed('b');

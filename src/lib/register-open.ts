@@ -32,6 +32,7 @@ import { todayIn } from './course-time';
 import { cashRefused, CASH_OFF } from './takes-cash';
 import { parseCounts, type CashCounts } from './cash-count';
 import { COURSE_REGISTER, type RegisterAt } from './register-drawer';
+import { drawerLockKey } from './drawer-state';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
@@ -166,12 +167,24 @@ export async function openRegister(courseId: string, input: { startingCashCents?
     kind = status === 'closed' ? 'reopen' : 'open';
     if (handoff && amount !== handoff.leaveInCents && !reason) return fail(400, `The drawer should have the $${(handoff.leaveInCents / 100).toFixed(2)} left at close-out — say why it doesn't.`);
   }
+  const data = {
+    courseId, drawer, day, seq: nextSeq, startingCashCents: amount, reason, openedBy: by.slice(0, 200), kind,
+    leftCents: kind === 'fix' ? null : handoff?.leaveInCents ?? null,
+    ...(counted.counts ? { counts: counted.counts } : {}),
+  };
   try {
-    await prisma.registerOpen.create({ data: {
-      courseId, drawer, day, seq: nextSeq, startingCashCents: amount, reason, openedBy: by.slice(0, 200), kind,
-      leftCents: kind === 'fix' ? null : handoff?.leaveInCents ?? null,
-      ...(counted.counts ? { counts: counted.counts } : {}),
-    } });
+    if (!drawer) await prisma.registerOpen.create({ data });
+    else {
+      // Part 4b final review (2026-12-09): a counter's drawer opens under the lock its archiving takes (lib/counter-pin
+      // archiveCounter), and only while the counter is still live, so a counter is never archived with its drawer open.
+      const live = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${drawerLockKey(courseId, drawer)}))`;
+        if (!(await tx.counter.findFirst({ where: { id: drawer, courseId, archivedAt: null, takesCash: true }, select: { id: true } }))) return false;
+        await tx.registerOpen.create({ data });
+        return true;
+      });
+      if (!live) return fail(409, 'This counter isn’t set up any more — ask the owner.');
+    }
   } catch (e) {
     // Two at once: the unique (course, day, seq) lets exactly one through.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return fail(409, mode === 'open' ? 'Someone just opened the register — refresh to see it.' : 'The starting cash just changed — refresh and try again.');

@@ -66,7 +66,8 @@ export function OpenRegister({ where, onOpened, onStatus, onLoadFailed, onTakesC
   }, []);
   // Part 4b: a cash counter's PIN that opens its drawer without the Register (shop.open) sees it too.
   // Second review: any login that takes cash sees it (it is where an email login picks its drawer).
-  const canSell = ['shop.sell', 'shop.open', 'shop.close', 'sheet.counter_payment', 'members.counter'].some(k => access.can(k as never));
+  // Final review (2026-12-09): that wider gate only in counter mode (a tablet, or a course in it); else Sell, as before.
+  const canSell = access.can('shop.sell') || (access.counterMode && ['shop.open', 'shop.close', 'sheet.counter_payment', 'members.counter'].some(k => access.can(k as never)));
   useEffect(() => { if (access.loaded && canSell) load(); }, [access.loaded, canSell, load]);
 
   if (!access.loaded || !canSell) return null;

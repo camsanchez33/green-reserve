@@ -52,6 +52,7 @@ import { validateCounterDevice, systemRevokeDevices, type ValidDevice } from './
 import { hasProShop, hasSnackBar, type CountersAnswers } from './setup-counters';
 import type { ResolvedSession } from './session';
 import { PRESETS, type PermissionKey } from './staff-permissions';
+import { drawerNeedsCloseOut, drawerLockKey } from './drawer-state';
 
 export const PIN_LENGTH = 6;
 export const PIN_TRIES_PER_LOCK = 5;
@@ -218,11 +219,23 @@ export async function createCounter(session: Who, input: Partial<CounterDraft>):
   return { ok: true, counterId: c.id };
 }
 
-/** Archive a counter: its devices are removed and its shared PIN stops at once. Owner only. History stays. */
+/**
+ * Archive a counter: its devices are removed and its shared PIN stops at once. Owner only. History stays.
+ * Part 4b final review (2026-12-09): never while its drawer is open or has a day not closed out (an archived counter's
+ * drawer can't be counted or closed out any more, so the cash in it would be stranded): 409 "Close out its register
+ * first." The check and the archive hold the drawer's lock, which a counter's drawer opening takes too (lib/register-open).
+ */
+export const CLOSE_OUT_FIRST = 'Close out its register first.';
 export async function archiveCounter(req: Request | null, session: Who, counterId: string, now = new Date()): Promise<PinResultOf<{ counterId: string }>> {
   if (!isOwner(session)) return OWNER_ONLY;
-  const r = await prisma.counter.updateMany({ where: { id: String(counterId ?? ''), courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } });
-  if (r.count !== 1) return { ok: false, status: 404, error: 'Counter not found' };
+  const id = String(counterId ?? '');
+  const r = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${drawerLockKey(session.courseId, id)}))`;
+    if (id && await drawerNeedsCloseOut(session.courseId, id, tx)) return 'open' as const;
+    return (await tx.counter.updateMany({ where: { id, courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } })).count;
+  });
+  if (r === 'open') return { ok: false, status: 409, error: CLOSE_OUT_FIRST };
+  if (r !== 1) return { ok: false, status: 404, error: 'Counter not found' };
   await systemRevokeDevices({ courseId: session.courseId, counterId }, 'counter_archived', now);
   await prisma.counterPerson.updateMany({ where: { courseId: session.courseId, counterId, kind: 'shared', active: true }, data: { active: false, pinHash: null, deactivatedAt: now } });
   await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter archived: ${counterId}; its devices and shared PIN stopped` });

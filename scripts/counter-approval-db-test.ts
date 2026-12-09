@@ -21,6 +21,8 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+import { DRAWER_NOT_PICKED } from '../src/lib/drawer-words';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
 import { PIN_WRONG, PIN_LOCKED } from '../src/lib/counter-pin';
@@ -101,6 +103,7 @@ async function seed(n: string) {
 const call = async (res: Promise<Response | undefined> | Response) => { const r = (await res)!; const text = await r.text(); let body: Record<string, unknown> = {}; try { body = JSON.parse(text); } catch { /* none */ } return { status: r.status, body, text, res: r }; };
 
 (async () => {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const A = await seed('a');
   const B = await seed('b');
@@ -314,9 +317,16 @@ const call = async (res: Promise<Response | undefined> | Response) => { const r 
   const S6 = await sale(2, '');
   const deskRet = await refund(deskAt, { id: S6.id, lines: [{ lineId: S6.lines[0].id, quantity: 1 }] });
   ok('email login: a front desk return needs no approval (200)', deskRet.status === 200, deskRet.body);
+  // Final review (2026-12-09; Build's choice, not yet seen by Cam): in counter mode an email login voids a cash sale
+  // only from the drawer it has picked, the same rule as a counter.
   const S7 = await sale(1, '');
-  const deskVoid = await call(shopSalesPatch(as(A.deskCookie, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
-  ok('email login: a void needs no approval (200)', deskVoid.status === 200, deskVoid.body);
+  const noPickVoid = await call(shopSalesPatch(as(A.deskCookie, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
+  ok('email login, no pick: a cash void is refused with "pick your counter" (409), the sale stays paid', noPickVoid.status === 409 && noPickVoid.body.error === DRAWER_NOT_PICKED && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S7.id } })).status === 'paid_cash', noPickVoid.body);
+  const otherVoid = await call(shopSalesPatch(as(deskAt, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7.id })));
+  ok('email login at the Pro shop: a cash sale of another register is not voided here (409)', otherVoid.status === 409 && (await prisma.shopSale.findUniqueOrThrow({ where: { id: S7.id } })).status === 'paid_cash', otherVoid.body);
+  const S7b = await sale(1);
+  const deskVoid = await call(shopSalesPatch(as(deskAt, '/api/operator/shop-sales', 'PATCH', { action: 'void_cash', id: S7b.id })));
+  ok('email login: a void of its picked drawer\'s sale needs no approval (200), the cash out of that drawer', deskVoid.status === 200 && (await prisma.moneyMove.count({ where: { saleId: S7b.id, direction: 'out', drawer: pro } })) === 1, deskVoid.body);
   const ownerSession = await sessionFor(A.ownerCookie);
   ok('…and the owner\'s email login is no counter session', !!ownerSession && !ownerSession.counter && ownerSession.permissions.length === ALL_KEYS.length);
 

@@ -4,6 +4,7 @@
 // courses have no connected account).
 // Run: npx tsx scripts/assistant-money-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { runReadTool, readToolsFor, type ToolContext } from '../src/lib/birdie/tools';
 import { runProposeTool } from '../src/lib/birdie/proposals';
 import { checkCaps, PER_SESSION_PER_HOUR } from '../src/lib/birdie/guardrails';
@@ -33,6 +34,7 @@ async function cleanup() {
 }
 
 (async () => {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const today = todayIn(tz);
   const yesterday = addDaysStr(today, -1);

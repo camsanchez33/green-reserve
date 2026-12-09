@@ -17,6 +17,7 @@ import { randomBytes } from 'crypto';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
 import { securityEvent } from './security-events';
+import { counterModeOn, TABLETS_OFF } from './counter-mode';
 import type { ResolvedSession } from './session';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,7 +32,7 @@ export function canPairDevices(s: Pick<ResolvedSession, 'isStaff' | 'operatorId'
   return !s.isStaff && !!s.operatorId;
 }
 
-export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404; error: string };
+export type DeviceResult<T> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
 /** A fresh device token: 32 random bytes, base64url. Returned once; only hashToken(token) is stored. */
 export function newDeviceToken(): string {
@@ -50,6 +51,9 @@ export function deviceDeadReason(d: { revokedAt: Date | null; expiresAt: Date; l
 /** Pair a device to one of this course's counters. Returns the token to hand the device once. */
 export async function pairCounterDevice(req: Request | null, session: Who, input: { counterId: string; name?: string }, now = new Date()): Promise<DeviceResult<{ deviceId: string; token: string; expiresAt: Date }>> {
   if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the course owner can set up a counter device.' };
+  // Part 4b final review (2026-12-09): no new counter tablet while counter mode is off (lib/counter-mode), so with it off
+  // no new counter session can start and the course's email logins work exactly as before counter mode.
+  if (!counterModeOn()) return { ok: false, status: 409, error: TABLETS_OFF };
   const name = String(input.name ?? '').replace(/\s+/g, ' ').trim();
   if (name.length > DEVICE_NAME_MAX) return { ok: false, status: 400, error: `Keep the name to ${DEVICE_NAME_MAX} characters.` };
   const counter = await prisma.counter.findFirst({ where: { id: String(input.counterId ?? ''), courseId: session.courseId, archivedAt: null }, select: { id: true } });

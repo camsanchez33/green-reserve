@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveDashboardSession, requirePermission, ACTIVE_COURSE_COOKIE } from '@/lib/session';
 import { pairCounterDevice, canPairDevices, readCounterDevice, revokeCounterDevice } from '@/lib/counter-device';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
+import { counterModeOn, TABLETS_OFF } from '@/lib/counter-mode';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterDeviceCookieOptions } from '@/lib/counter-session';
 
 // COUNTER-MODE part 3 (Cam 2026-12-07): "Make this a counter tablet for <counter>". The course OWNER, signed in on the
@@ -18,6 +19,8 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const denied = requirePermission(session, 'settings.edit'); if (denied) return denied;
   if (!canPairDevices(session)) return NextResponse.json({ error: 'Only the course owner can set up a counter tablet.' }, { status: 403 });
+  // Part 4b final review (2026-12-09): not while counter mode is off (lib/counter-mode); pairCounterDevice refuses too.
+  if (!counterModeOn()) return NextResponse.json({ error: TABLETS_OFF }, { status: 409 });
   const blocked = await requireAgreementCurrent(session.courseId); if (blocked) return blocked;
   const body = (await req.json().catch(() => null)) as { counterId?: unknown; name?: unknown } | null;
 

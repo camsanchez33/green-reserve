@@ -16,12 +16,19 @@
 // takes cash, picked today; anything else is no pick. Without a pick the drawer is PICK_DRAWER: cash, opening and
 // closing out refuse ("Pick the counter…"); a card on the reader or a pay link needs no drawer. A course without counters
 // keeps the course register ('') exactly as before; '' rows from before stay in every course figure.
+// Final review (Build 2026-12-09): all of the email-login side above (the pick, the course register that can't reopen,
+// the wider read gates, the per-counter assistant view, voids only from the picked drawer) happens only while counter
+// mode is ON (lib/counter-mode, the one switch) and the course is in it (courseInCounterMode: a live counter, or a
+// counter drawer still to close out). With it off, an email login works exactly as before counter mode: course register
+// '' for everything, whatever counters the course has set up on Team.
 import { cookies } from 'next/headers';
 import { prisma } from './prisma';
 import { todayIn } from './course-time';
 import { PICK_DRAWER } from './takes-cash';
 import { requireRegisterOpen, registerOpenFor } from './register-open';
 import { can, requirePermission, type ResolvedSession } from './session';
+import { counterModeOn } from './counter-mode';
+import { counterDrawersNeedingCloseOut } from './drawer-state';
 
 export { PICK_DRAWER };
 export const DRAWER_COOKIE = 'gr_drawer';
@@ -72,14 +79,35 @@ export function mayPickDrawer(session: Pick<ResolvedSession, 'isStaff' | 'permis
   return DRAWER_KEYS.some(k => can(session, k));
 }
 
-/** Part 4b: an email login's drawer choice at a course with counters (null = a counter session, or no counters: no choice). */
+/**
+ * Final review (2026-12-09): is this course in counter mode? Only with the switch on (lib/counter-mode), and only when it
+ * has a live counter, or a counter drawer still to close out (so an email login never silently falls back to the course
+ * register while cash sits in a counter's drawer).
+ */
+export async function courseInCounterMode(courseId: string): Promise<boolean> {
+  if (!counterModeOn()) return false;
+  if (await prisma.counter.findFirst({ where: { courseId, archivedAt: null }, select: { id: true } })) return true;
+  return (await counterDrawersNeedingCloseOut(courseId)).length > 0;
+}
+
+/** A counter tablet always works at its own counter; an email login is in counter mode when its course is. */
+export async function inCounterMode(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<boolean> {
+  return !!session.counter || courseInCounterMode(session.courseId);
+}
+
+/**
+ * Part 4b: an email login's drawer choice at a course in counter mode (null = a counter session, counter mode off, or
+ * a course not in it: no choice, the course register as before).
+ */
 export async function drawerChoice(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<DrawerChoice | null> {
-  if (session.counter) return null;
+  if (session.counter || !counterModeOn()) return null;
   const [course, counters] = await Promise.all([
     prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } }),
     prisma.counter.findMany({ where: { courseId: session.courseId, archivedAt: null }, select: { id: true, name: true, takesCash: true }, orderBy: { createdAt: 'asc' } }),
   ]);
-  if (!course || !counters.length) return null;
+  if (!course) return null;
+  // No live counter: the course register, unless a counter's drawer still waits to be closed out (never silently '').
+  if (!counters.length && !(await counterDrawersNeedingCloseOut(session.courseId)).length) return null;
   let raw = '';
   try { raw = (await cookies()).get(DRAWER_COOKIE)?.value ?? ''; } catch { raw = ''; }
   const dot = raw.indexOf('.');
@@ -94,8 +122,8 @@ export async function drawerChoice(session: Pick<ResolvedSession, 'courseId' | '
 }
 
 /**
- * The register this session works at, checked now: a counter session's own counter; an email login at a course with
- * counters, the counter it picked today (else PICK_DRAWER: no cash until it picks); else the course's own ('').
+ * The register this session works at, checked now: a counter session's own counter; an email login at a course in
+ * counter mode, the counter it picked today (else PICK_DRAWER: no cash until it picks); else the course's own ('').
  */
 export async function registerFor(session: Pick<ResolvedSession, 'courseId' | 'counter'>): Promise<RegisterAt> {
   if (session.counter) return registerAt(session);

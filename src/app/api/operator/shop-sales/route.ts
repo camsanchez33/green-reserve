@@ -13,7 +13,8 @@ import { eventActor, recorderOf } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
 import { approvalTerms, needsApproval, useApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
-import { registerFor, requireShopCash } from '@/lib/register-drawer';
+import { registerFor, requireShopCash, inCounterMode, PICK_DRAWER } from '@/lib/register-drawer';
+import { DRAWER_NOT_PICKED } from '@/lib/drawer-words';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { ringUpCash } from '@/lib/register';
@@ -278,6 +279,16 @@ export async function PATCH(req: NextRequest) {
       const own = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { drawer: true, status: true } });
       if (!own) return NextResponse.json({ error: 'Sale not found.' }, { status: 404 });
       if (own.status === 'paid_cash' && own.drawer !== (await registerFor(g.session)).drawer) return NextResponse.json({ error: 'This sale was rung up at another register — void it there.' }, { status: 409 });
+    } else if (await inCounterMode(g.session)) {
+      // Final review (2026-12-09; Build's choice, not yet seen by Cam): an email login at a course in counter mode voids
+      // a cash sale only from the drawer it has picked, the same rule as a counter (the cash comes back out of the drawer
+      // it is standing at). Outside counter mode, unchanged.
+      const own = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, select: { drawer: true, status: true } });
+      if (own?.status === 'paid_cash') {
+        const at = await registerFor(g.session);
+        if (at.drawer === PICK_DRAWER) return NextResponse.json({ error: DRAWER_NOT_PICKED }, { status: 409 });
+        if (own.drawer !== at.drawer) return NextResponse.json({ error: 'This sale was rung up at another register — void it there.' }, { status: 409 });
+      }
     }
     const r = await voidCashSale(g.session.courseId, id, { by: g.session.actorLabel, reason });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
