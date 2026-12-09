@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Build]] · Rules: `lanes/build.md`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -54,7 +60,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
 - `CODE-AUTOFILL` — defined under "Operator onboarding pipeline"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `READER-1` — defined under "Operator onboarding pipeline"
+- `READER-LEND` — defined under "Operator onboarding pipeline"
 - `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
 - `SETUP-LINK-CODE` — defined under "Operator onboarding pipeline"
 - `SETUP-ORDER` — defined under "Operator onboarding pipeline"

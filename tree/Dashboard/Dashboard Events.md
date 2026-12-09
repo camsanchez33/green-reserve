@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/events-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -54,7 +60,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `agreement-required.ts`, `course-events.ts`, `dashboard-fetch.ts`, `event-command.ts`, `event-lists.ts`, `event-shared.ts`, `event-signup.ts`, `format.ts`, `short-links.ts`, `use-dashboard-access.ts`
-- [[Money]]: `booking-fees.ts`, `event-hold.ts`, `event-payments.ts`
+- [[Money]]: `booking-fees.ts`, `event-hold.ts`, `event-payments.ts`, `register-drawer.ts`
 - [[Sign-in]]: `actor.ts`, `golfer-otp.ts`, `rate-limit.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `course-time.ts`
 - [[Schema]]: `prisma.ts`

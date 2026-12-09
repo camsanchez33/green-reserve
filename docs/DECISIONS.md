@@ -695,7 +695,7 @@ the reviewer by the files in the diff, not by how small it looks: one changed li
 `final-reviewer` diff. `light-reviewer` answers `ESCALATE` when it sees such a file — then use `final-reviewer`.
 Never lower the effort of `final-reviewer` or `security-auditor`.
 
-**Lane heads (Cam 2026-11-10).** Build and Admin run on Opus (money, sign-in, security). Homepage and Golfer run on
+**Lane heads (Cam 2026-11-10; the Sonnet part SUPERSEDED 2026-12-09 by AGENT-TREE: "Opus on all four").** Build and Admin run on Opus (money, sign-in, security). Homepage and Golfer run on
 Sonnet — their files hold no money or sign-in, and anything that does goes to Build. A lane head never runs
 on a bigger model than its table says; a job that needs more goes up to Build.
 
@@ -754,6 +754,8 @@ on a bigger model than its table says; a job that needs more goes up to Build.
 
 ### Running the app locally (Testing and Security)
 ```bash
+- AGENT-TREE (Cam 2026-12-09, confirming the tree in `tree/GreenReserve.md`; asked with AskUserQuestion). **Shape**, Cam's words: "u have the new Green reserve Fable overseer and then u have the opus heads at each of the 4 spot fable distributes tasks and things that needed to be done to each of the four sports where then those opus agents decide what type of agent and level of effort needs to go torward that task and those agents cna get distributed right at the file very specifically." So: the root is the Build session on Fable 5.2 (Opus until the Fable limit resets Dec 11 22:00 UTC); each leg (Golfer, Dashboard, Admin, Homepage) has a lead that runs as **its own cloud session** started by the root (a sub-agent cannot start sub-agents, so a lead inside Build's session could only plan); the lead splits the job file by file and picks each worker's type, model and effort from the table in its `.claude/agents/<leg>-lead.md`. **Models:** "Opus on all four" (supersedes "Lane heads" 2026-11-10 putting Golfer and Homepage on Sonnet). **Rollout:** "most likely we will do it with dashboard this will allow for cleaner and quicker and easier jobs": a Dashboard pilot first; Golfer, Admin and Homepage jobs stay with Build until the pilot is judged on cost and mistakes. **Cam wants:** "Yes, set it up": every page note has a **Cam wants** box at the top (`<!-- wants -->`, kept by `scripts/tree.mjs`); Cam types there in Obsidian and runs `node scripts/send-wants.mjs`, which pushes only the Cam wants and Notes boxes to a new `cam-wants/<time>` branch (never main, never a force-push) and puts the sent notes back so `git pull` stays clean. The root picks the branch up, turns each line into a job, moves the line into the note's Notes box with the date and PR, and deletes the branch. Because the wants travel in the notes, the generated `tree/` notes are committed (the one exception to LANES.md's "generated files are never committed"; Build's reading of "Yes, set it up", not asked separately). The job flow is in `tree/GreenReserve.md` "How a job flows".
+
 ## Postgres on 5499 (a throwaway cluster in /tmp)
 mkdir -p /tmp/pgdata && chown postgres /tmp/pgdata
 su postgres -c "/usr/lib/postgresql/16/bin/initdb -D /tmp/pgdata -A trust" >/dev/null

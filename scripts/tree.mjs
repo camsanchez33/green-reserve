@@ -13,9 +13,10 @@
 //     code, and which agent does what there;
 //   - one note per agent in .claude/agents/*.md under tree/Agents/<name>.md;
 //   - the <!-- generated --> … <!-- /generated --> block inside the hand-written hub notes (root, legs, trunk, Agents).
-// It never touches text between <!-- hand --> and <!-- /hand --> in a generated note, and never touches a hub note
+// It never touches text between <!-- hand --> and <!-- /hand --> or <!-- wants --> and <!-- /wants --> (the "Cam wants"
+// box near the top of every page note, Cam 2026-12-09; sent with scripts/send-wants.mjs) in a generated note, and never touches a hub note
 // outside its generated block. Output is sorted and has no timestamps, so a second run makes no diff.
-// A generated note whose page is gone is deleted, unless its hand block holds something, then it is kept and named.
+// A generated note whose page is gone is deleted, unless its hand or wants block holds something, then it is kept and named.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -222,6 +223,11 @@ const titleCase = (s) => s.split('-').map((w) => w[0].toUpperCase() + w.slice(1)
 const link = (note, label) => (label && label !== note ? `[[${note}|${label}]]` : `[[${note}]]`);
 const code = (s) => '`' + s + '`';
 const DEFAULT_HAND = '_Hand-written notes for this page go here; the generator keeps them._';
+const DEFAULT_WANTS = '_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._';
+function wantsBlock(existing) {
+  const m = existing && existing.replace(/\r\n?/g, '\n').match(/^<!-- wants -->\n([\s\S]*?)\n<!-- \/wants -->$/m);
+  return m ? m[1] : DEFAULT_WANTS;
+}
 function handBlock(existing) {
   const m = existing && existing.replace(/\r\n?/g, '\n').match(/^<!-- hand -->\n([\s\S]*?)\n<!-- \/hand -->$/m);
   return m ? m[1] : DEFAULT_HAND;
@@ -310,7 +316,7 @@ function agentLines(g, ownFiles) {
   return L.join('\n');
 }
 
-function pageBody({ title, leg, parentNote, routesTable, ownFiles, subs, apis, libs, decisions, mockup, agents, hand }) {
+function pageBody({ title, leg, parentNote, routesTable, ownFiles, subs, apis, libs, decisions, mockup, agents, hand, wants }) {
   const L = [];
   L.push(`# ${title}`, '');
   const crumbs = [`Leg: ${link(leg)}`];
@@ -319,6 +325,7 @@ function pageBody({ title, leg, parentNote, routesTable, ownFiles, subs, apis, l
   crumbs.push(`Rules: ${code(`lanes/${LEGS[leg].lane}.md`)}`);
   if (mockup) crumbs.push(`Mockup: ${code(mockup)}`);
   L.push(crumbs.join(' · '), '');
+  L.push('## Cam wants', '', '<!-- wants -->', wants, '<!-- /wants -->', '');
   if (routesTable) L.push('## Routes', '', '| Route | Source | Who can open it | Note |', '|---|---|---|---|', ...routesTable, '');
   if (subs.length) L.push('## Tabs and areas', '', ...subs.map((s) => `- ${link(s.note, s.label)}`), '');
   L.push('## Source files', '');
@@ -400,13 +407,13 @@ for (const g of [...groups.values()].sort((a, b) => LEG_ORDER.indexOf(a.leg) - L
   if (routes.some((r) => MONEY_PAGES.test(r))) tags.push('money');
   if (routes.some((r) => SIGNIN_PAGES.test(r))) tags.push('sign-in');
   const fm = frontMatter({ type: 'page', leg: g.leg, lane: LEGS[g.leg].lane, owner: LEGS[g.leg].lead ?? 'build', model: LEGS[g.leg].lead ? LEAD_MODEL : 'fable', routes, tags, generated: true });
-  out.set(rel, fm + '\n' + pageBody({ title: g.name, leg: g.leg, routesTable, ownFiles, subs, apis, libs, decisions: decisionsOf(ownFiles), mockup, agents, hand: handBlock(existing(rel)) }));
+  out.set(rel, fm + '\n' + pageBody({ title: g.name, leg: g.leg, routesTable, ownFiles, subs, apis, libs, decisions: decisionsOf(ownFiles), mockup, agents, hand: handBlock(existing(rel)), wants: wantsBlock(existing(rel)) }));
   for (const s of subs) {
     const srel = `${dir}/${g.name}/${s.note}.md`;
     const sApis = apisOf(s.own);
     const sLibs = sortU([...libsOf(s.own), ...sApis.flatMap((a) => libsOf([a]))]);
     const sfm = frontMatter({ type: 'tab', leg: g.leg, lane: LEGS[g.leg].lane, owner: LEGS[g.leg].lead ?? 'build', model: LEGS[g.leg].lead ? LEAD_MODEL : 'fable', parent: note, tags: [...tags.filter((t) => t !== 'page'), 'tab'], generated: true });
-    out.set(srel, sfm + '\n' + pageBody({ title: `${g.name} — ${s.label}`, leg: g.leg, parentNote: { note, label: g.name }, routesTable: null, ownFiles: s.own, subs: [], apis: sApis, libs: sLibs, decisions: decisionsOf(s.own), mockup: null, agents: agentLines(g, s.own), hand: handBlock(existing(srel)) }));
+    out.set(srel, sfm + '\n' + pageBody({ title: `${g.name} — ${s.label}`, leg: g.leg, parentNote: { note, label: g.name }, routesTable: null, ownFiles: s.own, subs: [], apis: sApis, libs: sLibs, decisions: decisionsOf(s.own), mockup: null, agents: agentLines(g, s.own), hand: handBlock(existing(srel)), wants: wantsBlock(existing(srel)) }));
   }
   legPages.get(g.leg).push({ note, name: g.name, routes, subs, money: tags.includes('money'), signin: tags.includes('sign-in') });
 }
@@ -499,14 +506,14 @@ for (const [rel, block] of [...hubBlocks.entries()].sort()) {
   if (!/^<!-- generated -->$[\s\S]*?^<!-- \/generated -->$/m.test(prev)) { problems.push(`hub note ${rel} has no <!-- generated --> block`); continue; }
   put(rel, prev.replace(/^<!-- generated -->$[\s\S]*?^<!-- \/generated -->$/m, () => `<!-- generated -->\n${block}\n<!-- /generated -->`));
 }
-// Stale generated notes: delete, unless someone wrote in their hand block.
+// Stale generated notes: delete, unless someone wrote in their hand or wants block.
 function walk(dir) { return fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.md') ? [path.join(dir, e.name)] : [])) : []; }
 for (const abs of walk(TREE).sort()) {
   const rel = path.relative(TREE, abs).split(path.sep).join('/');
   if (out.has(rel)) continue;
   const txt = fs.readFileSync(abs, 'utf8').replace(/\r\n?/g, '\n');
   if (!/^---\n[\s\S]*?\ngenerated: true\n[\s\S]*?---/.test(txt)) continue;
-  if (handBlock(txt) !== DEFAULT_HAND) { problems.push(`${rel}: its page is gone but its hand block has notes; move them, then delete the note`); continue; }
+  if (handBlock(txt) !== DEFAULT_HAND || wantsBlock(txt) !== DEFAULT_WANTS) { problems.push(`${rel}: its page is gone but its hand or wants block has notes; move them, then delete the note`); continue; }
   changed.push(`${rel} (deleted)`);
   if (!CHECK) fs.unlinkSync(abs);
 }

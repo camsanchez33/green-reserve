@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/members-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -29,6 +35,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/PageSkeletons.tsx`
 - `src/components/dashboard/StaffNotice.tsx`
 - `src/components/dashboard/members/AddMember.tsx`
+- `src/components/dashboard/members/DuesPay.tsx`
 - `src/components/dashboard/members/ImportMembers.tsx`
 - `src/components/dashboard/members/MemberCard.tsx`
 - `src/components/dashboard/members/MembershipSetup.tsx`
@@ -43,6 +50,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 |---|---|---|---|---|
 | `/api/operator/member-accounts` | GET, POST | operator · file | `src/app/api/operator/member-accounts/route.ts` | [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/members/import` | POST | operator · file | `src/app/api/operator/members/import/route.ts` | [[Build]] [[Sign-in]] |
+| `/api/operator/members/pay` | GET, PATCH, POST | operator · file | `src/app/api/operator/members/pay/route.ts` | [[Build]] [[Email & SMS]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/members/remind-overdue` | POST | operator · file | `src/app/api/operator/members/remind-overdue/route.ts` | [[Build]] [[Email & SMS]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/members` | DELETE, GET, PATCH, POST | operator · file | `src/app/api/operator/members/route.ts` | [[Booking engine]] [[Build]] [[Email & SMS]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/operator/residents` | DELETE, GET, PATCH, POST | operator · file | `src/app/api/operator/residents/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
@@ -53,8 +61,8 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-required.ts`, `course-group.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `facilities.ts`, `format.ts`, `like-exact.ts`, `member-account.ts`, `member-csv.ts`, `member-end-date.ts`, `member-import.ts`, `member-number.ts`, `member-stats.ts`, `private-blob.ts`, `settings-validation.ts`, `use-dashboard-access.ts`
-- [[Money]]: `cancel-policy.ts`, `dues-reader.ts`, `dues-year.ts`, `member-statements.ts`, `membership-autorenew.ts`, `membership-dues.ts`, `membership-pay-link.ts`, `money.ts`, `register-open.ts`, `statement-name-sync.ts`
+- [[Build]]: `agreement-required.ts`, `course-group.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `facilities.ts`, `format.ts`, `like-exact.ts`, `member-account.ts`, `member-csv.ts`, `member-end-date.ts`, `member-import.ts`, `member-number.ts`, `member-stats.ts`, `membership-renewal.ts`, `private-blob.ts`, `settings-validation.ts`, `use-dashboard-access.ts`
+- [[Money]]: `cancel-policy.ts`, `card-reader.ts`, `dues-payment.ts`, `dues-reader.ts`, `dues-year.ts`, `member-statements.ts`, `membership-autorenew.ts`, `membership-dues.ts`, `membership-pay-link.ts`, `money.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
 - [[Sign-in]]: `actor.ts`, `rate-limit.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-look.ts`, `course-time.ts`, `pricing-switch.ts`, `residents.ts`, `starter-sheet.ts`, `tier-price-list.ts`, `tier-rates.ts`, `tier-wire.ts`, `window-generation.ts`
 - [[Schema]]: `prisma.ts`
@@ -68,6 +76,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `COUNTER-STAFF-PERMS` — defined under "Postgres on 5499"
 - `DASH-C` — defined under "Staff-page type scale"
 - `FOCUS-1` — mentioned under "Design system — ONE look for every page"

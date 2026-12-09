@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Source files
 
 - `src/components/dashboard/money/revenue/CancellationsTab.tsx`
@@ -27,8 +33,8 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboar
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `dashboard-fetch.ts`, `format.ts`, `shop.ts`, `short-links.ts`
-- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `no-fee-labels.ts`, `no-show-fee.ts`, `register-open.ts`, `register.ts`, `split-booking-db.ts`, `staff-refund.ts`, `takes-cash.ts`
-- [[Sign-in]]: `actor.ts`, `golfer-otp.ts`, `session.ts`, `staff-permissions.ts`
+- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `no-fee-labels.ts`, `no-show-fee.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `split-booking-db.ts`, `staff-refund.ts`, `takes-cash.ts`
+- [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `golfer-otp.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-events.ts`, `booking-residents.ts`, `change-party.ts`, `course-time.ts`, `move-booking.ts`
 - [[Schema]]: `prisma.ts`
 - [[Email & SMS]]: `email.ts`, `send-caps.ts`, `sms-consent-copy.ts`, `sms-consent.ts`, `sms-copy.ts`, `twilio.ts`

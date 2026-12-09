@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `lanes/admin/onboarding-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -92,9 +98,10 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
 - `ADMIN-REDO` — defined under "Staff-page type scale"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 - `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
 - `OPENS-LATER` — defined under "Operator onboarding pipeline"
-- `READER-1` — defined under "Operator onboarding pipeline"
+- `READER-LEND` — defined under "Operator onboarding pipeline"
 - `REMINDER-HISTORY` — defined under "Operator onboarding pipeline"
 - `RETIRE-OLD-INQUIRY` — defined under "Operator onboarding pipeline"
 - `SAVE-1` — mentioned under "Design system — ONE look for every page"

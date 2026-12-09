@@ -12,6 +12,12 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/team-mockup.html`
 
+## Cam wants
+
+<!-- wants -->
+_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
+<!-- /wants -->
+
 ## Routes
 
 | Route | Source | Who can open it | Note |
@@ -52,7 +58,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-required.ts`, `counter-admin.ts`, `dashboard-fetch.ts`, `format.ts`, `team.ts`, `use-dashboard-access.ts`
+- [[Build]]: `agreement-required.ts`, `counter-admin.ts`, `counter-mode.ts`, `dashboard-fetch.ts`, `format.ts`, `team.ts`, `use-dashboard-access.ts`
 - [[Sign-in]]: `counter-device.ts`, `counter-pin.ts`, `counter-session.ts`, `operator-device.ts`, `session.ts`, `staff-permissions.ts`, `team-access.ts`, `team-route.ts`
 - [[Schema]]: `prisma.ts`
 
