@@ -1,0 +1,60 @@
+---
+type: page
+leg: Homepage
+lane: homepage
+owner: homepage-lead
+model: opus
+routes: ["/pricing"]
+tags: ["page", "leg/homepage"]
+generated: true
+---
+# Pricing
+
+Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
+
+## Routes
+
+| Route | Source | Who can open it | Note |
+|---|---|---|---|
+| `/pricing` | `src/app/pricing/page.tsx` | public |  |
+
+## Source files
+
+- `src/app/pricing/page.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/features.ts`
+
+## API routes it calls
+
+- none found in its code
+
+## Shared code behind it
+
+_Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
+
+- [[Build]]: `seo.ts`
+
+## Data its API routes write
+
+- nothing (read-only)
+
+## Decisions that govern it
+
+_IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
+
+- `PRICING-2` — defined under "Postgres on 5499"
+
+## Who does the work
+
+- **Plans and splits the work:** [[homepage-lead]] (Opus), from `lanes/homepage.md`. Shared code below goes to [[Build]].
+- **Lookups:** [[scout]] (Haiku). **Checks before review:** [[check-runner]] (Haiku).
+- **Mechanical UI edits from an exact plan:** [[builder]] (Sonnet), on files that send no write (POST/PATCH/PUT/DELETE) to an API route unless the plan clears it.
+- **Review before push:** [[light-reviewer]] (Sonnet) for UI, copy or tests; [[final-reviewer]] (Fable) if the diff touches any API route or lib listed here.
+- **Audits:** [[design-auditor]]; [[spec-conformance]] against the approved mockup.
+- **Rules:** [[Reviewers]] · [[Design system]].
+
+## Notes
+
+<!-- hand -->
+_Hand-written notes for this page go here; the generator keeps them._
+<!-- /hand -->
