@@ -3,6 +3,8 @@
 Cam's goal: an AI development operation that is effective and cheap. One coordinator, a few lanes with hard file
 boundaries, cheap agents for cheap work, and a small number of PRs waiting on Cam at any time. The full history of
 how this was set up is in `docs/DECISIONS.md` (appendix "LANES.md as it stood on 2026-11-10").
+Map: `tree/` is an Obsidian vault of the legs, their pages, the shared trunk and the agents (proposed agent tree, Cam to
+confirm; start at `tree/GreenReserve.md`, rebuild with `node scripts/tree.mjs`).
 
 ## The lanes
 | Lane | Reads | Owns (writes) | Never touches |
