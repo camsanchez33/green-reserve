@@ -364,7 +364,9 @@ export default function ShopPage() {
   // DUPLICATE-GUARD: the server's "same booking made a moment ago" for a walk-in rung up here, with "Add it anyway".
   const [dupAsk, setDupAsk] = useState(false);
 
-  async function ringUp(allowDuplicate = false) {
+  // The Charge button passes its click event: only an explicit true ("Add it anyway") resends with allowDuplicate.
+  async function ringUp(dup?: unknown) {
+    const allowDuplicate = dup === true;
     setBusy('sale'); setError(''); setNote(''); setJustPaid(null); setDupAsk(false);
     if (!submitKey.current) submitKey.current = newSubmitKey();
     const r = await dfetch<{ sale: Sale; sent?: boolean; sendError?: string; readerError?: string; skipped?: string[]; notes?: string[] }>('/api/operator/shop-sales', {
@@ -894,7 +896,7 @@ export default function ShopPage() {
                             {!onReader && (
                               <div className="mt-auto sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-page border-t border-line md:border-0 flex gap-2">
                                 <button type="button" aria-label="Back" title="Back" onClick={() => { setStep('pay'); setError(''); }} className={QUIET_BTN + ' min-h-[64px] px-6'}><span aria-hidden="true" className="text-[22px] leading-none">←</span></button>
-                                <button type="button" onClick={() => ringUp()} disabled={takeDisabled} className={PAY_BTN}>
+                                <button type="button" onClick={ringUp} disabled={takeDisabled} className={PAY_BTN}>
                                   {busy === 'sale' ? 'Saving…' : pay === 'cash' ? (cashNoQuote ? 'Take cash' : `Take ${usd(due)} cash`) : pay === 'account' ? `Put ${usd(due)} on account` : pay === 'reader' ? `Send ${usd(due)} to the reader` : `Send ${usd(due)} pay link`}
                                 </button>
                               </div>
