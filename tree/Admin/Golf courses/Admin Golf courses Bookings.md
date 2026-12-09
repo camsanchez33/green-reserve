@@ -14,7 +14,7 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/BookingsTab.tsx` (100 lines)
+- `src/app/admin/courses/[id]/_parts/BookingsTab.tsx`
 
 ## API routes it calls
 
@@ -34,7 +34,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AN-1` — defined under "Design system — ONE look for every page" (line 455)
+- `AN-1` — defined under "Design system — ONE look for every page"
 
 ## Who does the work
 

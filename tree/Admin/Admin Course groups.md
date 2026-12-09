@@ -20,7 +20,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 ## Source files
 
-- `src/app/admin/groups/page.tsx` (208 lines)
+- `src/app/admin/groups/page.tsx`
 
 ## API routes it calls
 
@@ -47,7 +47,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `GRP-1` — defined under "Key models" (line 203)
+- `GRP-1` — defined under "Key models"
 
 ## Who does the work
 

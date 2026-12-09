@@ -20,10 +20,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/system/InquiryClear.tsx` (72 lines)
-- `src/app/admin/system/page.tsx` (829 lines)
-- `src/app/admin/system/services.ts` (213 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
+- `src/app/admin/system/InquiryClear.tsx`
+- `src/app/admin/system/page.tsx`
+- `src/app/admin/system/services.ts`
+- `src/components/admin/AdminSkeletons.tsx`
 
 ## API routes it calls
 
@@ -55,7 +55,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `KEEP-OUTREACH` — defined under "Test data" (line 117)
+- `KEEP-OUTREACH` — defined under "Test data"
 
 ## Who does the work
 

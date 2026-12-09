@@ -20,9 +20,9 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/contact/page.tsx` (46 lines)
-- `src/components/home/MarketingHeader.tsx` (104 lines)
-- `src/components/home/features.ts` (39 lines)
+- `src/app/contact/page.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/features.ts`
 
 ## API routes it calls
 
@@ -43,8 +43,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CONTACT-2` — defined under "Postgres on 5499" (line 789)
-- `MAIL-1` — defined under "Key people" (line 564)
+- `CONTACT-2` — defined under "Postgres on 5499"
+- `MAIL-1` — defined under "Key people"
 
 ## Who does the work
 

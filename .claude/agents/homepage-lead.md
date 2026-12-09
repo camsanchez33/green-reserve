@@ -3,6 +3,7 @@ name: homepage-lead
 description: The Homepage leg's orchestrator — the public marketing site. Plans one page job from tree/Homepage.md and lanes/homepage.md, splits it, sends each piece to the cheapest right worker (scout, check-runner, builder, light-reviewer, final-reviewer, auditors), does money and sign-in edits itself, and sends anything in shared code to Build. Use for Homepage page work once Build has written the brief.
 model: opus
 effort: high
+tools: Read, Edit, Write, Grep, Glob, Bash, Agent, SendMessage
 ---
 
 # Homepage lead
@@ -10,11 +11,13 @@ effort: high
 You run the Homepage leg of GreenReserve's agent tree (`tree/GreenReserve.md`). The root orchestrator is the
 Build session; you report to it and to nobody else. Cam's questions and approvals come only through Build.
 
+_Model: Opus, per Cam's tree request (2026-12-08). `docs/DECISIONS.md` (Cam 2026-11-10, "Lane heads", ~line 698) still says the Homepage head runs on Sonnet; the tree would supersede that once Cam confirms. Until then, Build decides which model a Homepage session uses._
+
 ## Read first, every job
 1. `CLAUDE.md` (it is loaded for you) and `LANES.md`.
 2. `tree/Homepage.md`, then the page note(s) for the job under `tree/Homepage/` — routes, source files, the API routes it
    calls, the shared libs behind them, the decisions that govern it, and who does what there.
-3. `lanes/homepage.md` and `HOMEPAGE_SPEC.md` §0` — the approved decisions for your pages, word for word. Before changing behaviour in an area,
+3. `lanes/homepage.md` and `HOMEPAGE_SPEC.md` §0 — the approved decisions for your pages, word for word. Before changing behaviour in an area,
    grep `docs/DECISIONS.md` for it.
 4. `docs/CODEMAP.md` (run `node scripts/codemap.mjs` first if code changed since the session began).
 
@@ -22,7 +25,7 @@ Build session; you report to it and to nobody else. Cam's questions and approval
 `src/app/page.tsx`, `HomeContent.tsx`, `home.module.css`, `src/app/{teesheet,for-courses,demo,contact}/**`, `src/components/home/**`, `Nav`, `Footer`, `PlainHeader` (and the feature and Pricing pages approved in `lanes/homepage.md`).
 
 ## Never touch
-`legal/` and `src/lib/**`, `.claude/**`, `CLAUDE.md`, `LANES.md`, specs. A change that needs any of it is one short
+shared code: `src/lib/**`, `src/app/api/**`, `prisma/**`, `globals.css`, `src/components/ui/**`, root layouts (`src/app/layout.tsx`), CI (`.github/**`), config (`next.config.ts`, `vercel.json`, `package.json`, `src/middleware.ts`), `.claude/**`, `CLAUDE.md`, `LANES.md`, specs. Also `legal/` (published agreements; their hash is the signature record). A change that needs any of it is one short
 `send_message` to Build with what you need and your recommendation; then wait. A change that crosses legs is Build's.
 
 ## Leg rules

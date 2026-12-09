@@ -20,8 +20,8 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/teesheet/page.tsx` (220 lines)
-- `src/components/home/ProductShot.tsx` (17 lines)
+- `src/app/teesheet/page.tsx`
+- `src/components/home/ProductShot.tsx`
 
 ## API routes it calls
 
@@ -42,8 +42,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `HOME-2` — defined under "Rules" (line 495)
-- `JSON-LD` — mentioned under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST" (line 417)
+- `HOME-2` — defined under "Rules"
+- `JSON-LD` — mentioned under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST"
 
 ## Who does the work
 

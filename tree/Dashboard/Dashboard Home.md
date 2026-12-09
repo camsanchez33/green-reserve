@@ -20,13 +20,13 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/home/page.tsx` (301 lines)
-- `src/components/dashboard/DeclinedCardList.tsx` (97 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/home/HomeBoard.tsx` (316 lines)
-- `src/components/dashboard/money/PayoutsTable.tsx` (78 lines)
-- `src/components/dashboard/settings/FinishSetup.tsx` (68 lines)
+- `src/app/dashboard/home/page.tsx`
+- `src/components/dashboard/DeclinedCardList.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/home/HomeBoard.tsx`
+- `src/components/dashboard/money/PayoutsTable.tsx`
+- `src/components/dashboard/settings/FinishSetup.tsx`
 
 ## API routes it calls
 
@@ -60,13 +60,13 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `DASH-C` — defined under "Staff-page type scale" (line 481)
-- `DASH-D` — defined under "Design system — ONE look for every page" (line 438)
-- `GOAL-PACE` — defined under "Design system — ONE look for every page" (line 440)
-- `HOME-2` — defined under "Rules" (line 495)
-- `HOME-3` — defined under "Design system — ONE look for every page" (line 440)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `DASH-C` — defined under "Staff-page type scale"
+- `DASH-D` — defined under "Design system — ONE look for every page"
+- `GOAL-PACE` — defined under "Design system — ONE look for every page"
+- `HOME-2` — defined under "Rules"
+- `HOME-3` — defined under "Design system — ONE look for every page"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

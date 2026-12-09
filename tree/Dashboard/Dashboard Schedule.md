@@ -20,19 +20,19 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/schedules/page.tsx` (9 lines)
-- `src/components/dashboard/LastMinuteDeals.tsx` (78 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/schedule/BookableRounds.tsx` (196 lines)
-- `src/components/dashboard/schedule/ClosedDays.tsx` (139 lines)
-- `src/components/dashboard/schedule/DemandLocked.tsx` (79 lines)
-- `src/components/dashboard/schedule/HoursPrices.tsx` (331 lines)
-- `src/components/dashboard/schedule/Promotions.tsx` (168 lines)
-- `src/components/dashboard/schedule/ScheduleEditor.tsx` (340 lines)
-- `src/components/dashboard/schedule/ui.tsx` (132 lines)
+- `src/app/dashboard/schedules/page.tsx`
+- `src/components/dashboard/LastMinuteDeals.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/schedule/BookableRounds.tsx`
+- `src/components/dashboard/schedule/ClosedDays.tsx`
+- `src/components/dashboard/schedule/DemandLocked.tsx`
+- `src/components/dashboard/schedule/HoursPrices.tsx`
+- `src/components/dashboard/schedule/Promotions.tsx`
+- `src/components/dashboard/schedule/ScheduleEditor.tsx`
+- `src/components/dashboard/schedule/ui.tsx`
 
 ## API routes it calls
 
@@ -67,11 +67,11 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `TIME-PRICE-ROUNDS` — defined under "Postgres on 5499" (line 790)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SP-A` — defined under "Staff permissions"
+- `TIME-PRICE-ROUNDS` — defined under "Postgres on 5499"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

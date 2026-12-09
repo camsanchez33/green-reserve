@@ -14,9 +14,9 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboar
 
 ## Source files
 
-- `src/components/dashboard/money/PayoutsPanel.tsx` (96 lines)
-- `src/components/dashboard/money/PayoutsTable.tsx` (78 lines)
-- `src/components/dashboard/money/revenue/PayoutsTab.tsx` (91 lines)
+- `src/components/dashboard/money/PayoutsPanel.tsx`
+- `src/components/dashboard/money/PayoutsTable.tsx`
+- `src/components/dashboard/money/revenue/PayoutsTab.tsx`
 
 ## API routes it calls
 
@@ -42,8 +42,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `REVENUE-1` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SD-8` — mentioned under "Operator onboarding pipeline" (line 159)
+- `REVENUE-1` — mentioned under "Design system — ONE look for every page"
+- `SD-8` — mentioned under "Operator onboarding pipeline"
 
 ## Who does the work
 

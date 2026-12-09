@@ -24,12 +24,12 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
 ## Source files
 
-- `src/app/dashboard/2fa/page.tsx` (114 lines)
-- `src/app/dashboard/forgot-password/page.tsx` (63 lines)
-- `src/app/dashboard/login/page.tsx` (77 lines)
-- `src/app/dashboard/reset-password/page.tsx` (134 lines)
-- `src/app/dashboard/verify/page.tsx` (161 lines)
-- `src/components/AuthPhotoShell.tsx` (23 lines)
+- `src/app/dashboard/2fa/page.tsx`
+- `src/app/dashboard/forgot-password/page.tsx`
+- `src/app/dashboard/login/page.tsx`
+- `src/app/dashboard/reset-password/page.tsx`
+- `src/app/dashboard/verify/page.tsx`
+- `src/components/AuthPhotoShell.tsx`
 
 ## API routes it calls
 
@@ -64,7 +64,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SETUP-LINK-CODE` — defined under "Operator onboarding pipeline" (line 166)
+- `SETUP-LINK-CODE` — defined under "Operator onboarding pipeline"
 
 ## Who does the work
 

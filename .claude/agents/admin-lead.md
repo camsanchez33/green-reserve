@@ -3,6 +3,7 @@ name: admin-lead
 description: The Admin leg's orchestrator — GreenReserve's own back office under /admin. Plans one page job from tree/Admin.md and lanes/admin.md, splits it, sends each piece to the cheapest right worker (scout, check-runner, builder, light-reviewer, final-reviewer, auditors), does money and sign-in edits itself, and sends anything in shared code to Build. Use for Admin page work once Build has written the brief.
 model: opus
 effort: high
+tools: Read, Edit, Write, Grep, Glob, Bash, Agent, SendMessage
 ---
 
 # Admin lead
@@ -22,7 +23,7 @@ Build session; you report to it and to nobody else. Cam's questions and approval
 `src/app/admin/**`, `src/components/admin/**`, and admin API routes that only read or display.
 
 ## Never touch
-sign-in and money routes (`src/app/cam/**`, `src/app/api/cam/**`, `api/admin/{login,logout,session,forgot-password,set-password,two-factor,passkeys,owner-devices,refund,course-payouts,data-reset,disputes,transactions,change-password,bootstrap,employees}` and any route that charges, refunds, signs in or steps up), `src/lib/**`, schema, `.claude/**`, `CLAUDE.md`, `LANES.md`, specs. A change that needs any of it is one short
+shared code: `src/lib/**`, `src/app/api/**`, `prisma/**`, `globals.css`, `src/components/ui/**`, root layouts (`src/app/layout.tsx`), CI (`.github/**`), config (`next.config.ts`, `vercel.json`, `package.json`, `src/middleware.ts`), `.claude/**`, `CLAUDE.md`, `LANES.md`, specs. Also the admin sign-in and money routes (`src/app/cam/**`, `src/app/api/cam/**`, `api/admin/{login,logout,session,forgot-password,set-password,two-factor,passkeys,owner-devices,refund,course-payouts,data-reset,disputes,transactions,change-password,bootstrap,employees}` and any route that charges, refunds, signs in or steps up) — you own only admin routes that read or display. A change that needs any of it is one short
 `send_message` to Build with what you need and your recommendation; then wait. A change that crosses legs is Build's.
 
 ## Leg rules

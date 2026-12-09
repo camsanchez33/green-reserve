@@ -28,10 +28,10 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/settings/page.tsx` (291 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/settings/BookingArea.tsx` (149 lines)
+- `src/app/dashboard/settings/page.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/settings/BookingArea.tsx`
 
 ## API routes it calls
 
@@ -59,9 +59,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ASSIST-1` — defined under "Postgres on 5499" (line 779)
-- `SD-8` — mentioned under "Operator onboarding pipeline" (line 159)
-- `SP-A` — defined under "Staff permissions" (line 285)
+- `ASSIST-1` — defined under "Postgres on 5499"
+- `SD-8` — mentioned under "Operator onboarding pipeline"
+- `SP-A` — defined under "Staff permissions"
 
 ## Who does the work
 

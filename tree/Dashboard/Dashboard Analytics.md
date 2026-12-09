@@ -24,12 +24,12 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/analytics/page.tsx` (181 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/analytics/Head.tsx` (119 lines)
-- `src/components/dashboard/analytics/Tabs.tsx` (356 lines)
-- `src/components/dashboard/money/revenue/ui.tsx` (171 lines)
+- `src/app/dashboard/analytics/page.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/analytics/Head.tsx`
+- `src/components/dashboard/analytics/Tabs.tsx`
+- `src/components/dashboard/money/revenue/ui.tsx`
 
 ## API routes it calls
 
@@ -62,12 +62,12 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AN-1` — defined under "Design system — ONE look for every page" (line 455)
-- `BI-1` — mentioned under "Cron jobs" (line 518)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `REVENUE-1` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SEG-1` — defined under "Golfer groups" (line 123)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `AN-1` — defined under "Design system — ONE look for every page"
+- `BI-1` — mentioned under "Cron jobs"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `REVENUE-1` — mentioned under "Design system — ONE look for every page"
+- `SEG-1` — defined under "Golfer groups"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

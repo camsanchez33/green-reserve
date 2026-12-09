@@ -14,8 +14,8 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboar
 
 ## Source files
 
-- `src/components/dashboard/money/revenue/LedgerTab.tsx` (237 lines)
-- `src/components/dashboard/money/revenue/totals.ts` (81 lines)
+- `src/components/dashboard/money/revenue/LedgerTab.tsx`
+- `src/components/dashboard/money/revenue/totals.ts`
 
 ## API routes it calls
 
@@ -41,10 +41,10 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `EARNED-1` — defined under "Money ledger" (line 40)
-- `HOLDS-NOT-REVENUE` — defined under "Money ledger" (line 42)
-- `RANGE-1` — defined under "Payment flow" (line 31)
-- `REVENUE-1` — mentioned under "Design system — ONE look for every page" (line 444)
+- `EARNED-1` — defined under "Money ledger"
+- `HOLDS-NOT-REVENUE` — defined under "Money ledger"
+- `RANGE-1` — defined under "Payment flow"
+- `REVENUE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

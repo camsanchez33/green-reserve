@@ -14,11 +14,11 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboar
 
 ## Source files
 
-- `src/components/dashboard/DateRangeButton.tsx` (130 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/money/PaymentsPanel.tsx` (137 lines)
-- `src/components/dashboard/money/RefundForm.tsx` (47 lines)
-- `src/components/dashboard/money/revenue/PaymentsTab.tsx` (198 lines)
+- `src/components/dashboard/DateRangeButton.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/money/PaymentsPanel.tsx`
+- `src/components/dashboard/money/RefundForm.tsx`
+- `src/components/dashboard/money/revenue/PaymentsTab.tsx`
 
 ## API routes it calls
 
@@ -45,10 +45,10 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `HOLD-AFTER-NOSHOW` — defined under "Booking status flow" (line 62)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `REVENUE-1` — mentioned under "Design system — ONE look for every page" (line 444)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `HOLD-AFTER-NOSHOW` — defined under "Booking status flow"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `REVENUE-1` — mentioned under "Design system — ONE look for every page"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

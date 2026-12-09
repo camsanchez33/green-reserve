@@ -20,9 +20,9 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/expenses/logic.ts` (148 lines)
-- `src/app/admin/expenses/page.tsx` (404 lines)
-- `src/app/admin/expenses/terms.ts` (33 lines)
+- `src/app/admin/expenses/logic.ts`
+- `src/app/admin/expenses/page.tsx`
+- `src/app/admin/expenses/terms.ts`
 
 ## API routes it calls
 
@@ -49,8 +49,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

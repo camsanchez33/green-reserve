@@ -20,7 +20,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/counter/page.tsx` (132 lines)
+- `src/app/dashboard/counter/page.tsx`
 
 ## API routes it calls
 
@@ -46,7 +46,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `COUNTER-MODE` — defined under "Postgres on 5499" (line 791)
+- `COUNTER-MODE` — defined under "Postgres on 5499"
 
 ## Who does the work
 

@@ -20,8 +20,8 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
 ## Source files
 
-- `src/app/dashboard/starter/page.tsx` (91 lines)
-- `src/components/dashboard/carts/starter-data.ts` (20 lines)
+- `src/app/dashboard/starter/page.tsx`
+- `src/components/dashboard/carts/starter-data.ts`
 
 ## API routes it calls
 

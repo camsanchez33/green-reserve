@@ -22,14 +22,14 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/ProblemRow.tsx` (40 lines)
-- `src/app/admin/activity/page.tsx` (9 lines)
-- `src/app/admin/page.tsx` (263 lines)
-- `src/app/admin/problems/page.tsx` (8 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/DigestNow.tsx` (31 lines)
-- `src/components/admin/OwnerAssistant.tsx` (101 lines)
-- `src/components/admin/admin-href.ts` (65 lines)
+- `src/app/admin/ProblemRow.tsx`
+- `src/app/admin/activity/page.tsx`
+- `src/app/admin/page.tsx`
+- `src/app/admin/problems/page.tsx`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/DigestNow.tsx`
+- `src/components/admin/OwnerAssistant.tsx`
+- `src/components/admin/admin-href.ts`
 
 ## API routes it calls
 
@@ -60,11 +60,11 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-DAILY-DIGEST` — defined under "Cron jobs" (line 522)
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `ASSIST-4` — mentioned under "Postgres on 5499" (line 783)
-- `AW-11` — defined under "Admin areas" (line 291)
-- `AW-12` — defined under "Staff-page type scale" (line 484)
+- `ADMIN-DAILY-DIGEST` — defined under "Cron jobs"
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `ASSIST-4` — mentioned under "Postgres on 5499"
+- `AW-11` — defined under "Admin areas"
+- `AW-12` — defined under "Staff-page type scale"
 
 ## Who does the work
 

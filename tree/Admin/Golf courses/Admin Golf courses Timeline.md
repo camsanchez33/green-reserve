@@ -14,7 +14,7 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/TimelineTab.tsx` (98 lines)
+- `src/app/admin/courses/[id]/_parts/TimelineTab.tsx`
 
 ## API routes it calls
 

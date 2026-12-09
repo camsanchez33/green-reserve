@@ -20,7 +20,7 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 ## Source files
 
-- `src/app/membership/[id]/page.tsx` (240 lines)
+- `src/app/membership/[id]/page.tsx`
 
 ## API routes it calls
 

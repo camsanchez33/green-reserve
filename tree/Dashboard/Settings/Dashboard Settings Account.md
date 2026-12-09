@@ -14,7 +14,7 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashbo
 
 ## Source files
 
-- `src/components/dashboard/settings/AccountArea.tsx` (81 lines)
+- `src/components/dashboard/settings/AccountArea.tsx`
 
 ## API routes it calls
 

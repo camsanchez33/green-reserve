@@ -20,16 +20,16 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/HomeContent.tsx` (38 lines)
-- `src/app/page.tsx` (15 lines)
-- `src/components/home/CalEmbed.tsx` (91 lines)
-- `src/components/home/ContactDialog.tsx` (102 lines)
-- `src/components/home/HomeCloser.tsx` (30 lines)
-- `src/components/home/HomeOverview.tsx` (42 lines)
-- `src/components/home/MarketingHeader.tsx` (104 lines)
-- `src/components/home/RevealHeader.tsx` (22 lines)
-- `src/components/home/features.ts` (39 lines)
-- `src/components/home/overview-data.ts` (25 lines)
+- `src/app/HomeContent.tsx`
+- `src/app/page.tsx`
+- `src/components/home/CalEmbed.tsx`
+- `src/components/home/ContactDialog.tsx`
+- `src/components/home/HomeCloser.tsx`
+- `src/components/home/HomeOverview.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/RevealHeader.tsx`
+- `src/components/home/features.ts`
+- `src/components/home/overview-data.ts`
 
 ## API routes it calls
 
@@ -55,8 +55,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `HOME-2` — defined under "Rules" (line 495)
-- `JSON-LD` — mentioned under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST" (line 417)
+- `HOME-2` — defined under "Rules"
+- `JSON-LD` — mentioned under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST"
 
 ## Who does the work
 

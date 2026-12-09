@@ -22,24 +22,24 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/events/page.tsx` (106 lines)
-- `src/app/dashboard/outings/page.tsx` (5 lines)
-- `src/app/dashboard/tournaments/page.tsx` (5 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/SmsConsentAsk.tsx` (44 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/events/EventDay.tsx` (73 lines)
-- `src/components/dashboard/events/EventDetail.tsx` (462 lines)
-- `src/components/dashboard/events/EventMoney.tsx` (351 lines)
-- `src/components/dashboard/events/EventPlayers.tsx` (326 lines)
-- `src/components/dashboard/events/EventSetup.tsx` (512 lines)
-- `src/components/dashboard/events/EventSignup.tsx` (211 lines)
-- `src/components/dashboard/events/EventsList.tsx` (143 lines)
-- `src/components/dashboard/events/ui.tsx` (108 lines)
-- `src/components/dashboard/members/shared.tsx` (171 lines)
-- `src/components/dashboard/schedule/ui.tsx` (132 lines)
+- `src/app/dashboard/events/page.tsx`
+- `src/app/dashboard/outings/page.tsx`
+- `src/app/dashboard/tournaments/page.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/SmsConsentAsk.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/events/EventDay.tsx`
+- `src/components/dashboard/events/EventDetail.tsx`
+- `src/components/dashboard/events/EventMoney.tsx`
+- `src/components/dashboard/events/EventPlayers.tsx`
+- `src/components/dashboard/events/EventSetup.tsx`
+- `src/components/dashboard/events/EventSignup.tsx`
+- `src/components/dashboard/events/EventsList.tsx`
+- `src/components/dashboard/events/ui.tsx`
+- `src/components/dashboard/members/shared.tsx`
+- `src/components/dashboard/schedule/ui.tsx`
 
 ## API routes it calls
 
@@ -68,14 +68,14 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `EVENTS-1` — defined under "Events command center" (line 119)
-- `EVENTS-2` — defined under "Events command center" (line 121)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SMS-1` — defined under "Booking status flow" (line 65)
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `EVENTS-1` — defined under "Events command center"
+- `EVENTS-2` — defined under "Events command center"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SMS-1` — defined under "Booking status flow"
+- `SP-A` — defined under "Staff permissions"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

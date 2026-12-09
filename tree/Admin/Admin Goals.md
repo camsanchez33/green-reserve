@@ -20,13 +20,13 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/employees/TeamDialogs.tsx` (186 lines)
-- `src/app/admin/employees/logic.ts` (63 lines)
-- `src/app/admin/goals/logic.ts` (102 lines)
-- `src/app/admin/goals/page.tsx` (216 lines)
-- `src/app/admin/goals/terms.ts` (11 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
+- `src/app/admin/employees/TeamDialogs.tsx`
+- `src/app/admin/employees/logic.ts`
+- `src/app/admin/goals/logic.ts`
+- `src/app/admin/goals/page.tsx`
+- `src/app/admin/goals/terms.ts`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/ProfileCard.tsx`
 
 ## API routes it calls
 
@@ -51,8 +51,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `GOAL-PACE` — defined under "Design system — ONE look for every page" (line 440)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `GOAL-PACE` — defined under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

@@ -20,11 +20,11 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/revenue/GoalCard.tsx` (86 lines)
-- `src/app/admin/revenue/logic.ts` (104 lines)
-- `src/app/admin/revenue/page.tsx` (473 lines)
-- `src/app/admin/revenue/terms.ts` (26 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
+- `src/app/admin/revenue/GoalCard.tsx`
+- `src/app/admin/revenue/logic.ts`
+- `src/app/admin/revenue/page.tsx`
+- `src/app/admin/revenue/terms.ts`
+- `src/components/admin/AdminSkeletons.tsx`
 
 ## API routes it calls
 
@@ -55,8 +55,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

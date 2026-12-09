@@ -23,17 +23,17 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 ## Source files
 
-- `src/app/courses/[slug]/account/accept-invite/page.tsx` (9 lines)
-- `src/app/courses/[slug]/account/page.tsx` (10 lines)
-- `src/app/courses/[slug]/login/LoginClient.tsx` (185 lines)
-- `src/app/courses/[slug]/login/login-helpers.ts` (37 lines)
-- `src/app/courses/[slug]/login/page.tsx` (23 lines)
-- `src/app/courses/[slug]/member/YourCourseClient.tsx` (153 lines)
-- `src/app/courses/[slug]/member/page.tsx` (23 lines)
-- `src/app/courses/[slug]/member/your-course-helpers.ts` (163 lines)
-- `src/components/golfer/CourseFrame.tsx` (158 lines)
-- `src/components/golfer/look.ts` (142 lines)
-- `src/components/golfer/useLookBackground.ts` (42 lines)
+- `src/app/courses/[slug]/account/accept-invite/page.tsx`
+- `src/app/courses/[slug]/account/page.tsx`
+- `src/app/courses/[slug]/login/LoginClient.tsx`
+- `src/app/courses/[slug]/login/login-helpers.ts`
+- `src/app/courses/[slug]/login/page.tsx`
+- `src/app/courses/[slug]/member/YourCourseClient.tsx`
+- `src/app/courses/[slug]/member/page.tsx`
+- `src/app/courses/[slug]/member/your-course-helpers.ts`
+- `src/components/golfer/CourseFrame.tsx`
+- `src/components/golfer/look.ts`
+- `src/components/golfer/useLookBackground.ts`
 
 ## API routes it calls
 
@@ -63,8 +63,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

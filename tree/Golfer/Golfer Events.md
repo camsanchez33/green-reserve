@@ -20,11 +20,11 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 ## Source files
 
-- `src/app/events/[id]/SignupForm.tsx` (98 lines)
-- `src/app/events/[id]/page.tsx` (67 lines)
-- `src/components/CourseHeaderBar.tsx` (46 lines)
-- `src/components/golfer/look.ts` (142 lines)
-- `src/components/golfer/useLookBackground.ts` (42 lines)
+- `src/app/events/[id]/SignupForm.tsx`
+- `src/app/events/[id]/page.tsx`
+- `src/components/CourseHeaderBar.tsx`
+- `src/components/golfer/look.ts`
+- `src/components/golfer/useLookBackground.ts`
 
 ## API routes it calls
 
@@ -50,10 +50,10 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `PERS-1` — defined under "Rules" (line 496)
-- `SMS-1` — defined under "Booking status flow" (line 65)
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `PERS-1` — defined under "Rules"
+- `SMS-1` — defined under "Booking status flow"
 
 ## Who does the work
 

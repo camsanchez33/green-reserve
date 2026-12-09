@@ -20,17 +20,17 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/team/page.tsx` (223 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/team/CounterPopups.tsx` (145 lines)
-- `src/components/dashboard/team/CountersCard.tsx` (117 lines)
-- `src/components/dashboard/team/DevicesCard.tsx` (94 lines)
-- `src/components/dashboard/team/InvitePopup.tsx` (109 lines)
-- `src/components/dashboard/team/PersonPopup.tsx` (145 lines)
-- `src/components/dashboard/team/RolePopup.tsx` (113 lines)
-- `src/components/dashboard/team/shared.tsx` (242 lines)
+- `src/app/dashboard/team/page.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/team/CounterPopups.tsx`
+- `src/components/dashboard/team/CountersCard.tsx`
+- `src/components/dashboard/team/DevicesCard.tsx`
+- `src/components/dashboard/team/InvitePopup.tsx`
+- `src/components/dashboard/team/PersonPopup.tsx`
+- `src/components/dashboard/team/RolePopup.tsx`
+- `src/components/dashboard/team/shared.tsx`
 
 ## API routes it calls
 
@@ -64,14 +64,14 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `COUNTER-DEVICES-OWNER` — defined under "Postgres on 5499" (line 793)
-- `COUNTER-MODE` — defined under "Postgres on 5499" (line 791)
-- `COUNTER-PINS` — defined under "Operator onboarding pipeline" (line 146)
-- `DEVICE-NAMES` — defined under "Session policy" (line 315)
-- `NAV-TRIM` — defined under "Staff-page type scale" (line 482)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `COUNTER-DEVICES-OWNER` — defined under "Postgres on 5499"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
+- `COUNTER-PINS` — defined under "Operator onboarding pipeline"
+- `DEVICE-NAMES` — defined under "Session policy"
+- `NAV-TRIM` — defined under "Staff-page type scale"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

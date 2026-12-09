@@ -24,18 +24,18 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/shop/page.tsx` (1089 lines)
-- `src/components/dashboard/AccountPicker.tsx` (55 lines)
-- `src/components/dashboard/CheckoutScreen.tsx` (205 lines)
-- `src/components/dashboard/RegisterClose.tsx` (346 lines)
-- `src/components/dashboard/RegisterClosedNotice.tsx` (28 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/SmsConsentAsk.tsx` (44 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/counter/CounterCloseLock.tsx` (20 lines)
-- `src/components/dashboard/counter/ManagerPin.tsx` (80 lines)
-- `src/components/dashboard/shop/SaleReceiptPanel.tsx` (65 lines)
-- `src/components/dashboard/shop/ShopReceiptBody.tsx` (41 lines)
+- `src/app/dashboard/shop/page.tsx`
+- `src/components/dashboard/AccountPicker.tsx`
+- `src/components/dashboard/CheckoutScreen.tsx`
+- `src/components/dashboard/RegisterClose.tsx`
+- `src/components/dashboard/RegisterClosedNotice.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/SmsConsentAsk.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/counter/CounterCloseLock.tsx`
+- `src/components/dashboard/counter/ManagerPin.tsx`
+- `src/components/dashboard/shop/SaleReceiptPanel.tsx`
+- `src/components/dashboard/shop/ShopReceiptBody.tsx`
 
 ## API routes it calls
 
@@ -69,22 +69,22 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CASH-1` — defined under "Check-in" (line 73)
-- `CASH-OFF-REGISTER` — defined under "Postgres on 5499" (line 798)
-- `CHECKOUT-FS` — defined under "Full-screen checkout" (line 79)
-- `COUNTER-MODE` — defined under "Postgres on 5499" (line 791)
-- `DASH-D` — defined under "Design system — ONE look for every page" (line 438)
-- `DRAWER-1` — defined under "Payment flow" (line 28)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `POS-2` — defined under "Payment flow" (line 28)
-- `POS-3` — defined under "Operator onboarding pipeline" (line 148)
-- `POS-4` — mentioned under "Check-in" (line 73)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `REGISTER-FIX` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SHOP-FEE-1` — defined under "Payment flow" (line 29)
-- `SMS-1` — defined under "Booking status flow" (line 65)
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `CASH-1` — defined under "Check-in"
+- `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
+- `CHECKOUT-FS` — defined under "Full-screen checkout"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
+- `DASH-D` — defined under "Design system — ONE look for every page"
+- `DRAWER-1` — defined under "Payment flow"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `POS-2` — defined under "Payment flow"
+- `POS-3` — defined under "Operator onboarding pipeline"
+- `POS-4` — mentioned under "Check-in"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `REGISTER-FIX` — mentioned under "Design system — ONE look for every page"
+- `SHOP-FEE-1` — defined under "Payment flow"
+- `SMS-1` — defined under "Booking status flow"
+- `SP-A` — defined under "Staff permissions"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

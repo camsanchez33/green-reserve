@@ -14,22 +14,20 @@ Scheduled jobs under `src/app/api/cron/`, listed in `vercel.json`. Charging cron
 
 ## Libs and routes
 <!-- generated -->
-| Lib | Lines | Imported by |
-|---|---|---|
-| `src/lib/admin-digest.ts` | 296 | 2 |
-| `src/lib/cron-auth.ts` | 41 | 8 |
-| `src/lib/cron-log.ts` | 141 | 12 |
-| `src/lib/cron-windows.ts` | 42 | 3 |
-| `src/lib/monthly-review.ts` | 301 | 6 |
-| `src/lib/reminder-cadence.ts` | 76 | 4 |
+- `src/lib/admin-digest.ts`
+- `src/lib/cron-auth.ts`
+- `src/lib/cron-log.ts`
+- `src/lib/cron-windows.ts`
+- `src/lib/monthly-review.ts`
+- `src/lib/reminder-cadence.ts`
 
-| Cron route | Source |
-|---|---|
-| `/api/cron/admin-digest` | `src/app/api/cron/admin-digest/route.ts` |
-| `/api/cron/cancellation-cutoff` | `src/app/api/cron/cancellation-cutoff/route.ts` |
-| `/api/cron/chase-onboarding` | `src/app/api/cron/chase-onboarding/route.ts` |
-| `/api/cron/generate-tee-times` | `src/app/api/cron/generate-tee-times/route.ts` |
-| `/api/cron/hourly` | `src/app/api/cron/hourly/route.ts` |
-| `/api/cron/monthly-review` | `src/app/api/cron/monthly-review/route.ts` |
-| `/api/cron/send-reminders` | `src/app/api/cron/send-reminders/route.ts` |
+**Cron routes**
+
+- `/api/cron/admin-digest` — `src/app/api/cron/admin-digest/route.ts`
+- `/api/cron/cancellation-cutoff` — `src/app/api/cron/cancellation-cutoff/route.ts`
+- `/api/cron/chase-onboarding` — `src/app/api/cron/chase-onboarding/route.ts`
+- `/api/cron/generate-tee-times` — `src/app/api/cron/generate-tee-times/route.ts`
+- `/api/cron/hourly` — `src/app/api/cron/hourly/route.ts`
+- `/api/cron/monthly-review` — `src/app/api/cron/monthly-review/route.ts`
+- `/api/cron/send-reminders` — `src/app/api/cron/send-reminders/route.ts`
 <!-- /generated -->

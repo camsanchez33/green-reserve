@@ -18,6 +18,8 @@ Runs the leg [[Homepage]].
 
 The Homepage leg's orchestrator — the public marketing site. Plans one page job from tree/Homepage.md and lanes/homepage.md, splits it, sends each piece to the cheapest right worker (scout, check-runner, builder, light-reviewer, final-reviewer, auditors), does money and sign-in edits itself, and sends anything in shared code to Build. Use for Homepage page work once Build has written the brief.
 
+Tools: Read, Edit, Write, Grep, Glob, Bash, Agent, SendMessage
+
 ## Notes
 
 <!-- hand -->

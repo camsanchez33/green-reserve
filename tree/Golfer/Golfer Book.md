@@ -20,11 +20,11 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 ## Source files
 
-- `src/app/book/BookClient.tsx` (979 lines)
-- `src/app/book/page.tsx` (34 lines)
-- `src/app/courses/[slug]/login/login-helpers.ts` (37 lines)
-- `src/components/golfer/look.ts` (142 lines)
-- `src/components/golfer/useLookBackground.ts` (42 lines)
+- `src/app/book/BookClient.tsx`
+- `src/app/book/page.tsx`
+- `src/app/courses/[slug]/login/login-helpers.ts`
+- `src/components/golfer/look.ts`
+- `src/components/golfer/useLookBackground.ts`
 
 ## API routes it calls
 
@@ -58,20 +58,20 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AMENITIES-2` — defined under "Operator onboarding pipeline" (line 164)
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `CART-1` — mentioned under "Operator onboarding pipeline" (line 164)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `LQ-2` — mentioned under "Payment flow" (line 25)
-- `PAY-2` — defined under "Check-in" (line 73)
-- `PERF-1` — mentioned under "Security" (line 391)
-- `PERS-1` — defined under "Rules" (line 496)
-- `RANGE-1` — defined under "Payment flow" (line 31)
-- `RES-1` — defined under "Payment flow" (line 26)
-- `SEC-1` — defined under "Security" (line 387)
-- `SMS-1` — defined under "Booking status flow" (line 65)
-- `SP-B` — defined under "Payment flow" (line 21)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `AMENITIES-2` — defined under "Operator onboarding pipeline"
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `CART-1` — mentioned under "Operator onboarding pipeline"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `LQ-2` — mentioned under "Payment flow"
+- `PAY-2` — defined under "Check-in"
+- `PERF-1` — mentioned under "Security"
+- `PERS-1` — defined under "Rules"
+- `RANGE-1` — defined under "Payment flow"
+- `RES-1` — defined under "Payment flow"
+- `SEC-1` — defined under "Security"
+- `SMS-1` — defined under "Booking status flow"
+- `SP-B` — defined under "Payment flow"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

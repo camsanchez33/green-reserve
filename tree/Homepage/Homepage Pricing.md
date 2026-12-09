@@ -20,9 +20,9 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/pricing/page.tsx` (63 lines)
-- `src/components/home/MarketingHeader.tsx` (104 lines)
-- `src/components/home/features.ts` (39 lines)
+- `src/app/pricing/page.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/features.ts`
 
 ## API routes it calls
 
@@ -42,7 +42,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `PRICING-2` — defined under "Postgres on 5499" (line 788)
+- `PRICING-2` — defined under "Postgres on 5499"
 
 ## Who does the work
 

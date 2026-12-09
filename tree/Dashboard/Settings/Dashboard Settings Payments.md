@@ -14,9 +14,9 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashbo
 
 ## Source files
 
-- `src/components/dashboard/SalesTaxCard.tsx` (82 lines)
-- `src/components/dashboard/settings/PaymentsArea.tsx` (288 lines)
-- `src/components/dashboard/settings/cancel-values.ts` (23 lines)
+- `src/components/dashboard/SalesTaxCard.tsx`
+- `src/components/dashboard/settings/PaymentsArea.tsx`
+- `src/components/dashboard/settings/cancel-values.ts`
 
 ## API routes it calls
 
@@ -41,9 +41,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CARD-1` — defined under "Payment flow" (line 21)
-- `SP-B` — defined under "Payment flow" (line 21)
-- `TAKES-CASH-1` — defined under "Design system — ONE look for every page" (line 442)
+- `CARD-1` — defined under "Payment flow"
+- `SP-B` — defined under "Payment flow"
+- `TAKES-CASH-1` — defined under "Design system — ONE look for every page"
 
 ## Who does the work
 

@@ -20,10 +20,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/bookings/page.tsx` (293 lines)
-- `src/app/admin/bookings/terms.ts` (62 lines)
-- `src/app/admin/courses/terms.ts` (20 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
+- `src/app/admin/bookings/page.tsx`
+- `src/app/admin/bookings/terms.ts`
+- `src/app/admin/courses/terms.ts`
+- `src/components/admin/AdminSkeletons.tsx`
 
 ## API routes it calls
 
@@ -49,8 +49,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `LEDGER-1` — defined under "Money ledger" (line 38)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `LEDGER-1` — defined under "Money ledger"
 
 ## Who does the work
 

@@ -20,10 +20,10 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/layout.tsx` (64 lines)
-- `src/components/Footer.tsx` (91 lines)
-- `src/components/MainOffset.tsx` (40 lines)
-- `src/components/Nav.tsx` (114 lines)
+- `src/app/layout.tsx`
+- `src/components/Footer.tsx`
+- `src/components/MainOffset.tsx`
+- `src/components/Nav.tsx`
 
 ## API routes it calls
 
@@ -44,12 +44,12 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `BRAND-2` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 380)
-- `FLOW-1` — defined under "Design system — ONE look for every page" (line 430)
-- `LOGO-1` — defined under "Rules" (line 495)
-- `TYPE-1` — defined under "Staff-page type scale" (line 476)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `BRAND-2` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `FLOW-1` — defined under "Design system — ONE look for every page"
+- `LOGO-1` — defined under "Rules"
+- `TYPE-1` — defined under "Staff-page type scale"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

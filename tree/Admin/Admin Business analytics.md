@@ -20,10 +20,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/business/logic.ts` (101 lines)
-- `src/app/admin/business/page.tsx` (255 lines)
-- `src/app/admin/business/terms.ts` (26 lines)
-- `src/components/admin/admin-href.ts` (65 lines)
+- `src/app/admin/business/logic.ts`
+- `src/app/admin/business/page.tsx`
+- `src/app/admin/business/terms.ts`
+- `src/components/admin/admin-href.ts`
 
 ## API routes it calls
 
@@ -48,8 +48,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `AW-11` — defined under "Admin areas" (line 291)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `AW-11` — defined under "Admin areas"
 
 ## Who does the work
 

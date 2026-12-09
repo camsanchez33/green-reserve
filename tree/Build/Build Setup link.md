@@ -20,11 +20,11 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/not-found.tsx` (30 lines)
-- `src/app/setup/page.tsx` (24 lines)
-- `src/components/dashboard/setup/SetupPassword.tsx` (180 lines)
-- `src/components/dashboard/setup/SetupRail.tsx` (109 lines)
-- `src/components/dashboard/setup/setup-pages.ts` (169 lines)
+- `src/app/not-found.tsx`
+- `src/app/setup/page.tsx`
+- `src/components/dashboard/setup/SetupPassword.tsx`
+- `src/components/dashboard/setup/SetupRail.tsx`
+- `src/components/dashboard/setup/setup-pages.ts`
 
 ## API routes it calls
 
@@ -53,11 +53,11 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CODE-AUTOFILL` — defined under "Operator onboarding pipeline" (line 151)
-- `READER-1` — defined under "Operator onboarding pipeline" (line 148)
-- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline" (line 147)
-- `SETUP-LINK-CODE` — defined under "Operator onboarding pipeline" (line 166)
-- `SETUP-ORDER` — defined under "Operator onboarding pipeline" (line 162)
+- `CODE-AUTOFILL` — defined under "Operator onboarding pipeline"
+- `READER-1` — defined under "Operator onboarding pipeline"
+- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
+- `SETUP-LINK-CODE` — defined under "Operator onboarding pipeline"
+- `SETUP-ORDER` — defined under "Operator onboarding pipeline"
 
 ## Who does the work
 

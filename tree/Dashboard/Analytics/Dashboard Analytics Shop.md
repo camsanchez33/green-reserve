@@ -14,10 +14,10 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Analytics|Analytics]] · Lead: [[dash
 
 ## Source files
 
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/analytics/ShopTab.tsx` (68 lines)
-- `src/components/dashboard/analytics/data.ts` (145 lines)
-- `src/components/dashboard/analytics/parts.tsx` (173 lines)
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/analytics/ShopTab.tsx`
+- `src/components/dashboard/analytics/data.ts`
+- `src/components/dashboard/analytics/parts.tsx`
 
 ## API routes it calls
 
@@ -42,7 +42,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `BI-1` — mentioned under "Cron jobs" (line 518)
+- `BI-1` — mentioned under "Cron jobs"
 
 ## Who does the work
 

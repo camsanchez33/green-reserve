@@ -14,7 +14,7 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/MoneyTab.tsx` (164 lines)
+- `src/app/admin/courses/[id]/_parts/MoneyTab.tsx`
 
 ## API routes it calls
 
@@ -34,7 +34,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `MONEY-VIEW-1` — defined under "Postgres on 5499" (line 781)
+- `MONEY-VIEW-1` — defined under "Postgres on 5499"
 
 ## Who does the work
 

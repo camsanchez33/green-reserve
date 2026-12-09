@@ -14,13 +14,13 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Pro shop|Pro shop]] · Lead: [[dashbo
 
 ## Source files
 
-- `src/components/dashboard/ItemForm.tsx` (325 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/StockTab.tsx` (257 lines)
-- `src/components/dashboard/UploadMany.tsx` (189 lines)
-- `src/components/dashboard/shop/ShopMenu.tsx` (55 lines)
-- `src/components/dashboard/shop/StockBox.tsx` (141 lines)
+- `src/components/dashboard/ItemForm.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/StockTab.tsx`
+- `src/components/dashboard/UploadMany.tsx`
+- `src/components/dashboard/shop/ShopMenu.tsx`
+- `src/components/dashboard/shop/StockBox.tsx`
 
 ## API routes it calls
 
@@ -50,7 +50,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

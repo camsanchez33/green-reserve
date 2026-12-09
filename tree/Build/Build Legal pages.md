@@ -23,13 +23,13 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/operator-agreement/page.tsx` (46 lines)
-- `src/app/privacy/_legal/LegalPage.tsx` (89 lines)
-- `src/app/privacy/page.tsx` (162 lines)
-- `src/app/sms-consent/page.tsx` (58 lines)
-- `src/app/terms/page.tsx` (156 lines)
-- `src/components/home/MarketingHeader.tsx` (104 lines)
-- `src/components/home/features.ts` (39 lines)
+- `src/app/operator-agreement/page.tsx`
+- `src/app/privacy/_legal/LegalPage.tsx`
+- `src/app/privacy/page.tsx`
+- `src/app/sms-consent/page.tsx`
+- `src/app/terms/page.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/features.ts`
 
 ## API routes it calls
 
@@ -50,9 +50,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `LEGAL-PLAIN` — defined under "Payment flow" (line 30)
-- `SHOP-FEE-1` — defined under "Payment flow" (line 29)
-- `SMS-1` — defined under "Booking status flow" (line 65)
+- `LEGAL-PLAIN` — defined under "Payment flow"
+- `SHOP-FEE-1` — defined under "Payment flow"
+- `SMS-1` — defined under "Booking status flow"
 
 ## Who does the work
 

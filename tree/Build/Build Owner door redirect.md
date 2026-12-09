@@ -22,9 +22,9 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/cam/approve/page.tsx` (10 lines)
-- `src/app/cam/layout.tsx` (9 lines)
-- `src/app/cam/page.tsx` (9 lines)
+- `src/app/cam/approve/page.tsx`
+- `src/app/cam/layout.tsx`
+- `src/app/cam/page.tsx`
 
 ## API routes it calls
 
@@ -44,7 +44,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `OWNER-DOOR-IN-APP` — defined under "Session policy" (line 308)
+- `OWNER-DOOR-IN-APP` — defined under "Session policy"
 
 ## Who does the work
 

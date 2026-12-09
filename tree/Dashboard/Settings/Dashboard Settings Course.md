@@ -14,18 +14,18 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashbo
 
 ## Source files
 
-- `src/components/dashboard/CourseLayoutTab.tsx` (499 lines)
-- `src/components/dashboard/ImageUpload.tsx` (63 lines)
-- `src/components/dashboard/settings/BookingLookSetting.tsx` (114 lines)
-- `src/components/dashboard/settings/BookingPagePreview.tsx` (110 lines)
-- `src/components/dashboard/settings/BookingPageSetup.tsx` (67 lines)
-- `src/components/dashboard/settings/CourseArea.tsx` (313 lines)
-- `src/components/dashboard/settings/RangeBuckets.tsx` (98 lines)
-- `src/components/dashboard/setup/SetupSwitch.tsx` (13 lines)
-- `src/components/dashboard/upload-core.ts` (65 lines)
-- `src/components/dashboard/upload.tsx` (18 lines)
-- `src/components/golfer/CourseFrame.tsx` (158 lines)
-- `src/components/golfer/look.ts` (142 lines)
+- `src/components/dashboard/CourseLayoutTab.tsx`
+- `src/components/dashboard/ImageUpload.tsx`
+- `src/components/dashboard/settings/BookingLookSetting.tsx`
+- `src/components/dashboard/settings/BookingPagePreview.tsx`
+- `src/components/dashboard/settings/BookingPageSetup.tsx`
+- `src/components/dashboard/settings/CourseArea.tsx`
+- `src/components/dashboard/settings/RangeBuckets.tsx`
+- `src/components/dashboard/setup/SetupSwitch.tsx`
+- `src/components/dashboard/upload-core.ts`
+- `src/components/dashboard/upload.tsx`
+- `src/components/golfer/CourseFrame.tsx`
+- `src/components/golfer/look.ts`
 
 ## API routes it calls
 
@@ -61,13 +61,13 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AMENITIES-2` — defined under "Operator onboarding pipeline" (line 164)
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline" (line 159)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `ONE-COLOUR` — defined under "Postgres on 5499" (line 772)
-- `RANGE-1` — defined under "Payment flow" (line 31)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `AMENITIES-2` — defined under "Operator onboarding pipeline"
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `ONE-COLOUR` — defined under "Postgres on 5499"
+- `RANGE-1` — defined under "Payment flow"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

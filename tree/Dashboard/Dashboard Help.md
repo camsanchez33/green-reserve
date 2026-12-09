@@ -21,11 +21,11 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/messages/page.tsx` (11 lines)
-- `src/app/dashboard/support/page.tsx` (217 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
+- `src/app/dashboard/messages/page.tsx`
+- `src/app/dashboard/support/page.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
 
 ## API routes it calls
 
@@ -51,8 +51,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `W2-1` — defined under "Rules" (line 497)
+- `SP-A` — defined under "Staff permissions"
+- `W2-1` — defined under "Rules"
 
 ## Who does the work
 

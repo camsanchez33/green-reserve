@@ -20,10 +20,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/employees/TeamDialogs.tsx` (186 lines)
-- `src/app/admin/employees/logic.ts` (63 lines)
-- `src/app/admin/employees/page.tsx` (222 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
+- `src/app/admin/employees/TeamDialogs.tsx`
+- `src/app/admin/employees/logic.ts`
+- `src/app/admin/employees/page.tsx`
+- `src/components/admin/AdminSkeletons.tsx`
 
 ## API routes it calls
 
@@ -47,8 +47,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AW-11` — defined under "Admin areas" (line 291)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `AW-11` — defined under "Admin areas"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

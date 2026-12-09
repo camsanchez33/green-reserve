@@ -20,21 +20,21 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/features/[slug]/page.tsx` (58 lines)
-- `src/components/home/CalEmbed.tsx` (91 lines)
-- `src/components/home/ContactDialog.tsx` (102 lines)
-- `src/components/home/FeatureFilm.tsx` (42 lines)
-- `src/components/home/FilmHeader.tsx` (26 lines)
-- `src/components/home/FilmStatic.tsx` (34 lines)
-- `src/components/home/HomeCloser.tsx` (30 lines)
-- `src/components/home/MarketingHeader.tsx` (104 lines)
-- `src/components/home/ProductShot.tsx` (17 lines)
-- `src/components/home/TeeSheetFilm.tsx` (53 lines)
-- `src/components/home/feature-pages.ts` (228 lines)
-- `src/components/home/features.ts` (39 lines)
-- `src/components/home/film-engine.ts` (362 lines)
-- `src/components/home/film-input.ts` (122 lines)
-- `src/components/home/tee-film-engine.ts` (898 lines)
+- `src/app/features/[slug]/page.tsx`
+- `src/components/home/CalEmbed.tsx`
+- `src/components/home/ContactDialog.tsx`
+- `src/components/home/FeatureFilm.tsx`
+- `src/components/home/FilmHeader.tsx`
+- `src/components/home/FilmStatic.tsx`
+- `src/components/home/HomeCloser.tsx`
+- `src/components/home/MarketingHeader.tsx`
+- `src/components/home/ProductShot.tsx`
+- `src/components/home/TeeSheetFilm.tsx`
+- `src/components/home/feature-pages.ts`
+- `src/components/home/features.ts`
+- `src/components/home/film-engine.ts`
+- `src/components/home/film-input.ts`
+- `src/components/home/tee-film-engine.ts`
 
 ## API routes it calls
 
@@ -60,7 +60,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CHECKOUT-FS` — defined under "Full-screen checkout" (line 79)
+- `CHECKOUT-FS` — defined under "Full-screen checkout"
 
 ## Who does the work
 

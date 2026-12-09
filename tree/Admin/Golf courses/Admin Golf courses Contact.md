@@ -14,8 +14,8 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/ContactTab.tsx` (192 lines)
-- `src/app/admin/courses/[id]/_parts/MessagesTab.tsx` (93 lines)
+- `src/app/admin/courses/[id]/_parts/ContactTab.tsx`
+- `src/app/admin/courses/[id]/_parts/MessagesTab.tsx`
 
 ## API routes it calls
 
@@ -36,8 +36,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SP-A` — defined under "Staff permissions" (line 285)
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SP-A` — defined under "Staff permissions"
 
 ## Who does the work
 

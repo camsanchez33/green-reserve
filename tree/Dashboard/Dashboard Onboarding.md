@@ -22,55 +22,55 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/onboarding/page.tsx` (243 lines)
-- `src/app/dashboard/setup/page.tsx` (12 lines)
-- `src/app/dashboard/sign/page.tsx` (26 lines)
-- `src/components/dashboard/CardReaderCard.tsx` (91 lines)
-- `src/components/dashboard/CourseLayoutTab.tsx` (499 lines)
-- `src/components/dashboard/ImageUpload.tsx` (63 lines)
-- `src/components/dashboard/LastMinuteDeals.tsx` (78 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/SlidingTabs.tsx` (47 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/onboarding/PageReviewStep.tsx` (257 lines)
-- `src/components/dashboard/schedule/BookableRounds.tsx` (196 lines)
-- `src/components/dashboard/schedule/ClosedDays.tsx` (139 lines)
-- `src/components/dashboard/schedule/DemandLocked.tsx` (79 lines)
-- `src/components/dashboard/schedule/HoursPrices.tsx` (331 lines)
-- `src/components/dashboard/schedule/Promotions.tsx` (168 lines)
-- `src/components/dashboard/schedule/ScheduleEditor.tsx` (340 lines)
-- `src/components/dashboard/schedule/ui.tsx` (132 lines)
-- `src/components/dashboard/settings/BookingArea.tsx` (149 lines)
-- `src/components/dashboard/settings/BookingLookSetting.tsx` (114 lines)
-- `src/components/dashboard/settings/BookingPagePreview.tsx` (110 lines)
-- `src/components/dashboard/settings/BookingPageSetup.tsx` (67 lines)
-- `src/components/dashboard/settings/CourseArea.tsx` (313 lines)
-- `src/components/dashboard/settings/RangeBuckets.tsx` (98 lines)
-- `src/components/dashboard/setup/BasicsPage.tsx` (165 lines)
-- `src/components/dashboard/setup/CancelPage.tsx` (145 lines)
-- `src/components/dashboard/setup/CounterPages.tsx` (25 lines)
-- `src/components/dashboard/setup/CounterParts.tsx` (34 lines)
-- `src/components/dashboard/setup/CountersPage.tsx` (207 lines)
-- `src/components/dashboard/setup/CoursePages.tsx` (52 lines)
-- `src/components/dashboard/setup/DevicesPage.tsx` (124 lines)
-- `src/components/dashboard/setup/HolesRows.tsx` (184 lines)
-- `src/components/dashboard/setup/OtherPages.tsx` (146 lines)
-- `src/components/dashboard/setup/PinsPage.tsx` (128 lines)
-- `src/components/dashboard/setup/RangeRows.tsx` (121 lines)
-- `src/components/dashboard/setup/ReaderPage.tsx` (167 lines)
-- `src/components/dashboard/setup/SetupFrame.tsx` (267 lines)
-- `src/components/dashboard/setup/SetupRail.tsx` (109 lines)
-- `src/components/dashboard/setup/SetupRows.tsx` (139 lines)
-- `src/components/dashboard/setup/SetupSwitch.tsx` (13 lines)
-- `src/components/dashboard/setup/setup-pages.ts` (169 lines)
-- `src/components/dashboard/team/InvitePopup.tsx` (109 lines)
-- `src/components/dashboard/team/RolePopup.tsx` (113 lines)
-- `src/components/dashboard/team/shared.tsx` (242 lines)
-- `src/components/dashboard/upload-core.ts` (65 lines)
-- `src/components/dashboard/upload.tsx` (18 lines)
-- `src/components/golfer/CourseFrame.tsx` (158 lines)
-- `src/components/golfer/look.ts` (142 lines)
+- `src/app/dashboard/onboarding/page.tsx`
+- `src/app/dashboard/setup/page.tsx`
+- `src/app/dashboard/sign/page.tsx`
+- `src/components/dashboard/CardReaderCard.tsx`
+- `src/components/dashboard/CourseLayoutTab.tsx`
+- `src/components/dashboard/ImageUpload.tsx`
+- `src/components/dashboard/LastMinuteDeals.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/SlidingTabs.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/onboarding/PageReviewStep.tsx`
+- `src/components/dashboard/schedule/BookableRounds.tsx`
+- `src/components/dashboard/schedule/ClosedDays.tsx`
+- `src/components/dashboard/schedule/DemandLocked.tsx`
+- `src/components/dashboard/schedule/HoursPrices.tsx`
+- `src/components/dashboard/schedule/Promotions.tsx`
+- `src/components/dashboard/schedule/ScheduleEditor.tsx`
+- `src/components/dashboard/schedule/ui.tsx`
+- `src/components/dashboard/settings/BookingArea.tsx`
+- `src/components/dashboard/settings/BookingLookSetting.tsx`
+- `src/components/dashboard/settings/BookingPagePreview.tsx`
+- `src/components/dashboard/settings/BookingPageSetup.tsx`
+- `src/components/dashboard/settings/CourseArea.tsx`
+- `src/components/dashboard/settings/RangeBuckets.tsx`
+- `src/components/dashboard/setup/BasicsPage.tsx`
+- `src/components/dashboard/setup/CancelPage.tsx`
+- `src/components/dashboard/setup/CounterPages.tsx`
+- `src/components/dashboard/setup/CounterParts.tsx`
+- `src/components/dashboard/setup/CountersPage.tsx`
+- `src/components/dashboard/setup/CoursePages.tsx`
+- `src/components/dashboard/setup/DevicesPage.tsx`
+- `src/components/dashboard/setup/HolesRows.tsx`
+- `src/components/dashboard/setup/OtherPages.tsx`
+- `src/components/dashboard/setup/PinsPage.tsx`
+- `src/components/dashboard/setup/RangeRows.tsx`
+- `src/components/dashboard/setup/ReaderPage.tsx`
+- `src/components/dashboard/setup/SetupFrame.tsx`
+- `src/components/dashboard/setup/SetupRail.tsx`
+- `src/components/dashboard/setup/SetupRows.tsx`
+- `src/components/dashboard/setup/SetupSwitch.tsx`
+- `src/components/dashboard/setup/setup-pages.ts`
+- `src/components/dashboard/team/InvitePopup.tsx`
+- `src/components/dashboard/team/RolePopup.tsx`
+- `src/components/dashboard/team/shared.tsx`
+- `src/components/dashboard/upload-core.ts`
+- `src/components/dashboard/upload.tsx`
+- `src/components/golfer/CourseFrame.tsx`
+- `src/components/golfer/look.ts`
 
 ## API routes it calls
 
@@ -131,25 +131,25 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AMENITIES-2` — defined under "Operator onboarding pipeline" (line 164)
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `CARD-1` — defined under "Payment flow" (line 21)
-- `COUNTER-PINS` — defined under "Operator onboarding pipeline" (line 146)
-- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline" (line 159)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `ONE-COLOUR` — defined under "Postgres on 5499" (line 772)
-- `POS-3` — defined under "Operator onboarding pipeline" (line 148)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `PWA-INSTALL` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 379)
-- `RANGE-1` — defined under "Payment flow" (line 31)
-- `READER-1` — defined under "Operator onboarding pipeline" (line 148)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline" (line 147)
-- `SETUP-ORDER` — defined under "Operator onboarding pipeline" (line 162)
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `STATEMENT-NAME` — defined under "Payment flow" (line 32)
-- `TIME-PRICE-ROUNDS` — defined under "Postgres on 5499" (line 790)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
+- `AMENITIES-2` — defined under "Operator onboarding pipeline"
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `CARD-1` — defined under "Payment flow"
+- `COUNTER-PINS` — defined under "Operator onboarding pipeline"
+- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `ONE-COLOUR` — defined under "Postgres on 5499"
+- `POS-3` — defined under "Operator onboarding pipeline"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `PWA-INSTALL` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `RANGE-1` — defined under "Payment flow"
+- `READER-1` — defined under "Operator onboarding pipeline"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
+- `SETUP-ORDER` — defined under "Operator onboarding pipeline"
+- `SP-A` — defined under "Staff permissions"
+- `STATEMENT-NAME` — defined under "Payment flow"
+- `TIME-PRICE-ROUNDS` — defined under "Postgres on 5499"
+- `UI-KIT-4` — defined under "Postgres on 5499"
 
 ## Who does the work
 

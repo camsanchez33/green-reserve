@@ -20,8 +20,8 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/announcements/logic.ts` (50 lines)
-- `src/app/admin/announcements/page.tsx` (267 lines)
+- `src/app/admin/announcements/logic.ts`
+- `src/app/admin/announcements/page.tsx`
 
 ## API routes it calls
 
@@ -46,7 +46,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
 
 ## Who does the work
 

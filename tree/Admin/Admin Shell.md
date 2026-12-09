@@ -20,38 +20,38 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 ## Source files
 
-- `src/app/admin/layout.tsx` (90 lines)
-- `src/components/AnnouncementBanner.tsx` (59 lines)
-- `src/components/OpenSplash.tsx` (102 lines)
-- `src/components/OperatorSidebar.tsx` (546 lines)
-- `src/components/admin/AdminSidebar.tsx` (341 lines)
-- `src/components/admin/CommandPalette.tsx` (340 lines)
-- `src/components/admin/ReasonDialog.tsx` (48 lines)
-- `src/components/admin/StepUpDialog.tsx` (105 lines)
-- `src/components/admin/admin-theme.ts` (6 lines)
-- `src/components/birdie/BirdieWidget.tsx` (279 lines)
-- `src/components/birdie/ConfirmCard.tsx` (122 lines)
-- `src/components/caddie/CaddieIcon.tsx` (14 lines)
-- `src/components/caddie/CaddieWidget.tsx` (414 lines)
-- `src/components/caddie/card-outcomes.ts` (99 lines)
-- `src/components/caddie/reply-format.ts` (119 lines)
-- `src/components/dashboard/AgreementNotice.tsx` (80 lines)
-- `src/components/dashboard/DeviceNameStep.tsx` (58 lines)
-- `src/components/dashboard/OpenRegister.tsx` (162 lines)
-- `src/components/dashboard/OperatorSearch.tsx` (115 lines)
-- `src/components/dashboard/SignAgreements.tsx` (214 lines)
-- `src/components/dashboard/ThemeSwitch.tsx` (22 lines)
-- `src/components/dashboard/Toast.tsx` (66 lines)
-- `src/components/dashboard/counter/CounterOpenGate.tsx` (34 lines)
-- `src/components/dashboard/settings/ui.tsx` (222 lines)
-- `src/components/dashboard/shared-reads.ts` (37 lines)
-- `src/components/dashboard/shell-context.ts` (45 lines)
-- `src/components/dashboard/shell-paths.ts` (35 lines)
-- `src/components/open-splash-art.ts` (15 lines)
-- `src/components/open-splash-paths.ts` (21 lines)
-- `src/components/pwa/InstallApp.tsx` (13 lines)
-- `src/components/pwa/PwaRegister.tsx` (62 lines)
-- `src/components/pwa/install-store.ts` (79 lines)
+- `src/app/admin/layout.tsx`
+- `src/components/AnnouncementBanner.tsx`
+- `src/components/OpenSplash.tsx`
+- `src/components/OperatorSidebar.tsx`
+- `src/components/admin/AdminSidebar.tsx`
+- `src/components/admin/CommandPalette.tsx`
+- `src/components/admin/ReasonDialog.tsx`
+- `src/components/admin/StepUpDialog.tsx`
+- `src/components/admin/admin-theme.ts`
+- `src/components/birdie/BirdieWidget.tsx`
+- `src/components/birdie/ConfirmCard.tsx`
+- `src/components/caddie/CaddieIcon.tsx`
+- `src/components/caddie/CaddieWidget.tsx`
+- `src/components/caddie/card-outcomes.ts`
+- `src/components/caddie/reply-format.ts`
+- `src/components/dashboard/AgreementNotice.tsx`
+- `src/components/dashboard/DeviceNameStep.tsx`
+- `src/components/dashboard/OpenRegister.tsx`
+- `src/components/dashboard/OperatorSearch.tsx`
+- `src/components/dashboard/SignAgreements.tsx`
+- `src/components/dashboard/ThemeSwitch.tsx`
+- `src/components/dashboard/Toast.tsx`
+- `src/components/dashboard/counter/CounterOpenGate.tsx`
+- `src/components/dashboard/settings/ui.tsx`
+- `src/components/dashboard/shared-reads.ts`
+- `src/components/dashboard/shell-context.ts`
+- `src/components/dashboard/shell-paths.ts`
+- `src/components/open-splash-art.ts`
+- `src/components/open-splash-paths.ts`
+- `src/components/pwa/InstallApp.tsx`
+- `src/components/pwa/PwaRegister.tsx`
+- `src/components/pwa/install-store.ts`
 
 ## API routes it calls
 
@@ -102,40 +102,40 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ACT-2` — mentioned under "Rules" (line 497)
-- `ADMIN-C` — defined under "Staff-page type scale" (line 484)
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `AW-11` — defined under "Admin areas" (line 291)
-- `CADDIE-ACCEPT` — defined under "Security" (line 395)
-- `CADDIE-CLEAN` — defined under "Security" (line 394)
-- `CASH-OFF-REGISTER` — defined under "Postgres on 5499" (line 798)
-- `CHARCOAL-1` — mentioned under "Design system — ONE look for every page" (line 440)
-- `CLUB-3` — mentioned under "Staff-page type scale" (line 481)
-- `COUNTER-MODE` — defined under "Postgres on 5499" (line 791)
-- `DASH-C` — defined under "Staff-page type scale" (line 481)
-- `DASH-D` — defined under "Design system — ONE look for every page" (line 438)
-- `DEVICE-NAMES` — defined under "Session policy" (line 315)
-- `DRAWER-1` — defined under "Payment flow" (line 28)
-- `DUPLICATE-GUARD` — mentioned under "Check-in" (line 74)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `HOME-3` — defined under "Design system — ONE look for every page" (line 440)
-- `LEGAL-PLAIN` — defined under "Payment flow" (line 30)
-- `LOGO-2` — defined under "Rules" (line 495)
-- `NAV-TRIM` — defined under "Staff-page type scale" (line 482)
-- `OPEN-SMOOTH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 384)
-- `OPEN-SPLASH` — mentioned under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 384)
-- `OWNER-DEVICE-REDIRECT` — defined under "Session policy" (line 313)
-- `OWNER-DOOR-IN-APP` — defined under "Session policy" (line 308)
-- `POS-2` — defined under "Payment flow" (line 28)
-- `POS-7` — mentioned under "Design system — ONE look for every page" (line 444)
-- `PWA-SPLASH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 382)
-- `REGISTER-FIX` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SD-8` — mentioned under "Operator onboarding pipeline" (line 159)
-- `SP-A` — defined under "Staff permissions" (line 285)
-- `SUPPORT-AGENT` — defined under "Security" (line 393)
-- `UI-KIT-4` — defined under "Postgres on 5499" (line 786)
-- `W2-1` — defined under "Rules" (line 497)
+- `ACT-2` — mentioned under "Rules"
+- `ADMIN-C` — defined under "Staff-page type scale"
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `AW-11` — defined under "Admin areas"
+- `CADDIE-ACCEPT` — defined under "Security"
+- `CADDIE-CLEAN` — defined under "Security"
+- `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
+- `CHARCOAL-1` — mentioned under "Design system — ONE look for every page"
+- `CLUB-3` — mentioned under "Staff-page type scale"
+- `COUNTER-MODE` — defined under "Postgres on 5499"
+- `DASH-C` — defined under "Staff-page type scale"
+- `DASH-D` — defined under "Design system — ONE look for every page"
+- `DEVICE-NAMES` — defined under "Session policy"
+- `DRAWER-1` — defined under "Payment flow"
+- `DUPLICATE-GUARD` — mentioned under "Check-in"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `HOME-3` — defined under "Design system — ONE look for every page"
+- `LEGAL-PLAIN` — defined under "Payment flow"
+- `LOGO-2` — defined under "Rules"
+- `NAV-TRIM` — defined under "Staff-page type scale"
+- `OPEN-SMOOTH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `OPEN-SPLASH` — mentioned under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `OWNER-DEVICE-REDIRECT` — defined under "Session policy"
+- `OWNER-DOOR-IN-APP` — defined under "Session policy"
+- `POS-2` — defined under "Payment flow"
+- `POS-7` — mentioned under "Design system — ONE look for every page"
+- `PWA-SPLASH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `REGISTER-FIX` — mentioned under "Design system — ONE look for every page"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SD-8` — mentioned under "Operator onboarding pipeline"
+- `SP-A` — defined under "Staff permissions"
+- `SUPPORT-AGENT` — defined under "Security"
+- `UI-KIT-4` — defined under "Postgres on 5499"
+- `W2-1` — defined under "Rules"
 
 ## Who does the work
 

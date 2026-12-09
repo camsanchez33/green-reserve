@@ -14,22 +14,22 @@ Leg: [[Admin]] · Part of: [[Admin Golf courses|Golf courses]] · Lead: [[admin-
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/OperateTab.tsx` (310 lines)
-- `src/app/admin/courses/[id]/_parts/SetupSections.tsx` (231 lines)
-- `src/app/admin/courses/[id]/_parts/SetupTab.tsx` (294 lines)
-- `src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx` (95 lines)
-- `src/app/admin/courses/terms.ts` (20 lines)
-- `src/app/admin/onboarding/CourseDetails.tsx` (121 lines)
-- `src/app/admin/onboarding/GoLiveReview.tsx` (199 lines)
-- `src/app/admin/onboarding/SetupAnswers.tsx` (162 lines)
-- `src/app/admin/onboarding/SetupCourse.tsx` (340 lines)
-- `src/app/admin/onboarding/SetupDialogs.tsx` (202 lines)
-- `src/app/admin/onboarding/answers-terms.ts` (38 lines)
-- `src/app/admin/onboarding/launch.ts` (20 lines)
-- `src/app/admin/onboarding/setup-page.ts` (245 lines)
-- `src/app/admin/onboarding/setup-terms.ts` (92 lines)
-- `src/app/admin/onboarding/terms.ts` (13 lines)
-- `src/components/admin/ReadersToOrder.tsx` (104 lines)
+- `src/app/admin/courses/[id]/_parts/OperateTab.tsx`
+- `src/app/admin/courses/[id]/_parts/SetupSections.tsx`
+- `src/app/admin/courses/[id]/_parts/SetupTab.tsx`
+- `src/app/admin/courses/[id]/_parts/SetupV2Tracker.tsx`
+- `src/app/admin/courses/terms.ts`
+- `src/app/admin/onboarding/CourseDetails.tsx`
+- `src/app/admin/onboarding/GoLiveReview.tsx`
+- `src/app/admin/onboarding/SetupAnswers.tsx`
+- `src/app/admin/onboarding/SetupCourse.tsx`
+- `src/app/admin/onboarding/SetupDialogs.tsx`
+- `src/app/admin/onboarding/answers-terms.ts`
+- `src/app/admin/onboarding/launch.ts`
+- `src/app/admin/onboarding/setup-page.ts`
+- `src/app/admin/onboarding/setup-terms.ts`
+- `src/app/admin/onboarding/terms.ts`
+- `src/components/admin/ReadersToOrder.tsx`
 
 ## API routes it calls
 
@@ -64,12 +64,12 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline" (line 159)
-- `OPENS-LATER` — defined under "Operator onboarding pipeline" (line 167)
-- `READER-1` — defined under "Operator onboarding pipeline" (line 148)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SETUP-ANSWERS` — defined under "Operator onboarding pipeline" (line 165)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
+- `OPENS-LATER` — defined under "Operator onboarding pipeline"
+- `READER-1` — defined under "Operator onboarding pipeline"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SETUP-ANSWERS` — defined under "Operator onboarding pipeline"
 
 ## Who does the work
 

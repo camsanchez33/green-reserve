@@ -20,7 +20,7 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 ## Source files
 
-- `src/app/g/[slug]/page.tsx` (134 lines)
+- `src/app/g/[slug]/page.tsx`
 
 ## API routes it calls
 
@@ -42,7 +42,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `GRP-1` — defined under "Key models" (line 203)
+- `GRP-1` — defined under "Key models"
 
 ## Who does the work
 

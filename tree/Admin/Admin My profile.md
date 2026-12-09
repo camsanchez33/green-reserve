@@ -20,13 +20,13 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/profile/logic.ts` (52 lines)
-- `src/app/admin/profile/page.tsx` (140 lines)
-- `src/components/admin/OwnerDevicesCard.tsx` (59 lines)
-- `src/components/admin/OwnerPasskeysCard.tsx` (99 lines)
-- `src/components/admin/OwnerSignOutEverywhere.tsx` (34 lines)
-- `src/components/admin/OwnerTwoFactorCard.tsx` (151 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
+- `src/app/admin/profile/logic.ts`
+- `src/app/admin/profile/page.tsx`
+- `src/components/admin/OwnerDevicesCard.tsx`
+- `src/components/admin/OwnerPasskeysCard.tsx`
+- `src/components/admin/OwnerSignOutEverywhere.tsx`
+- `src/components/admin/OwnerTwoFactorCard.tsx`
+- `src/components/admin/ProfileCard.tsx`
 
 ## API routes it calls
 
@@ -55,7 +55,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AW-1` — defined under "Session policy" (line 308)
+- `AW-1` — defined under "Session policy"
 
 ## Who does the work
 

@@ -21,9 +21,9 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/call/[token]/page.tsx` (142 lines)
-- `src/app/call/layout.tsx` (7 lines)
-- `src/components/PlainHeader.tsx` (17 lines)
+- `src/app/call/[token]/page.tsx`
+- `src/app/call/layout.tsx`
+- `src/components/PlainHeader.tsx`
 
 ## API routes it calls
 
@@ -48,7 +48,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `FLOW-1` — defined under "Design system — ONE look for every page" (line 430)
+- `FLOW-1` — defined under "Design system — ONE look for every page"
 
 ## Who does the work
 

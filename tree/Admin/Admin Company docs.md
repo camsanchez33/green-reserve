@@ -20,12 +20,12 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/company-documents/Dialogs.tsx` (344 lines)
-- `src/app/admin/company-documents/logic.ts` (64 lines)
-- `src/app/admin/company-documents/page.tsx` (151 lines)
-- `src/app/admin/company-documents/terms.ts` (12 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
+- `src/app/admin/company-documents/Dialogs.tsx`
+- `src/app/admin/company-documents/logic.ts`
+- `src/app/admin/company-documents/page.tsx`
+- `src/app/admin/company-documents/terms.ts`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/ProfileCard.tsx`
 
 ## API routes it calls
 
@@ -53,8 +53,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-C` — defined under "Staff-page type scale" (line 484)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
+- `ADMIN-C` — defined under "Staff-page type scale"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
 
 ## Who does the work
 

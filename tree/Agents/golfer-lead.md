@@ -18,6 +18,8 @@ Runs the leg [[Golfer]].
 
 The Golfer leg's orchestrator — the course-facing golfer pages (booking page, book, log in, check-in, manage, pay, receipts, statements, events, membership). Plans one page job from tree/Golfer.md and lanes/golfer.md, splits it, sends each piece to the cheapest right worker (scout, check-runner, builder, light-reviewer, final-reviewer, auditors), does money and sign-in edits itself, and sends anything in shared code to Build. Use for Golfer page work once Build has written the brief.
 
+Tools: Read, Edit, Write, Grep, Glob, Bash, Agent, SendMessage
+
 ## Notes
 
 <!-- hand -->

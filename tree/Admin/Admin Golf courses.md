@@ -29,17 +29,17 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/courses/[id]/_parts/CourseDialogs.tsx` (208 lines)
-- `src/app/admin/courses/[id]/_parts/context.ts` (21 lines)
-- `src/app/admin/courses/[id]/_parts/shared.tsx` (255 lines)
-- `src/app/admin/courses/[id]/_parts/useCourseDetail.tsx` (1076 lines)
-- `src/app/admin/courses/[id]/_parts/useSetupV2.ts` (66 lines)
-- `src/app/admin/courses/[id]/page.tsx` (335 lines)
-- `src/app/admin/courses/page.tsx` (329 lines)
-- `src/app/admin/setup-v2.ts` (189 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/CourseCheckInCard.tsx` (364 lines)
-- `src/components/admin/TestDataTools.tsx` (185 lines)
+- `src/app/admin/courses/[id]/_parts/CourseDialogs.tsx`
+- `src/app/admin/courses/[id]/_parts/context.ts`
+- `src/app/admin/courses/[id]/_parts/shared.tsx`
+- `src/app/admin/courses/[id]/_parts/useCourseDetail.tsx`
+- `src/app/admin/courses/[id]/_parts/useSetupV2.ts`
+- `src/app/admin/courses/[id]/page.tsx`
+- `src/app/admin/courses/page.tsx`
+- `src/app/admin/setup-v2.ts`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/CourseCheckInCard.tsx`
+- `src/components/admin/TestDataTools.tsx`
 
 ## API routes it calls
 
@@ -89,14 +89,14 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `AW-11` — defined under "Admin areas" (line 291)
-- `MONEY-VIEW-1` — defined under "Postgres on 5499" (line 781)
-- `OPENS-LATER` — defined under "Operator onboarding pipeline" (line 167)
-- `READER-1` — defined under "Operator onboarding pipeline" (line 148)
-- `REMINDER-HISTORY` — defined under "Operator onboarding pipeline" (line 156)
-- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline" (line 147)
-- `TEST-1` — defined under "Test data" (line 111)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `AW-11` — defined under "Admin areas"
+- `MONEY-VIEW-1` — defined under "Postgres on 5499"
+- `OPENS-LATER` — defined under "Operator onboarding pipeline"
+- `READER-1` — defined under "Operator onboarding pipeline"
+- `REMINDER-HISTORY` — defined under "Operator onboarding pipeline"
+- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
+- `TEST-1` — defined under "Test data"
 
 ## Who does the work
 

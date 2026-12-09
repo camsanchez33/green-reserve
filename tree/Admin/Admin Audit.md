@@ -20,8 +20,8 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/audit/page.tsx` (138 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
+- `src/app/admin/audit/page.tsx`
+- `src/components/admin/AdminSkeletons.tsx`
 
 ## API routes it calls
 

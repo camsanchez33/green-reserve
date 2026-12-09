@@ -20,22 +20,22 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/members/page.tsx` (284 lines)
-- `src/components/dashboard/AccountPicker.tsx` (55 lines)
-- `src/components/dashboard/ChangeAccount.tsx` (33 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/MemberAccount.tsx` (134 lines)
-- `src/components/dashboard/MemberJoin.tsx` (89 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/StaffNotice.tsx` (30 lines)
-- `src/components/dashboard/members/AddMember.tsx` (48 lines)
-- `src/components/dashboard/members/ImportMembers.tsx` (124 lines)
-- `src/components/dashboard/members/MemberCard.tsx` (171 lines)
-- `src/components/dashboard/members/MembershipSetup.tsx` (141 lines)
-- `src/components/dashboard/members/PricingCard.tsx` (92 lines)
-- `src/components/dashboard/members/ResidentsCard.tsx` (177 lines)
-- `src/components/dashboard/members/shared.tsx` (171 lines)
-- `src/components/dashboard/settings/BookingArea.tsx` (149 lines)
+- `src/app/dashboard/members/page.tsx`
+- `src/components/dashboard/AccountPicker.tsx`
+- `src/components/dashboard/ChangeAccount.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/MemberAccount.tsx`
+- `src/components/dashboard/MemberJoin.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/StaffNotice.tsx`
+- `src/components/dashboard/members/AddMember.tsx`
+- `src/components/dashboard/members/ImportMembers.tsx`
+- `src/components/dashboard/members/MemberCard.tsx`
+- `src/components/dashboard/members/MembershipSetup.tsx`
+- `src/components/dashboard/members/PricingCard.tsx`
+- `src/components/dashboard/members/ResidentsCard.tsx`
+- `src/components/dashboard/members/shared.tsx`
+- `src/components/dashboard/settings/BookingArea.tsx`
 
 ## API routes it calls
 
@@ -68,14 +68,14 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `COUNTER-STAFF-PERMS` — defined under "Postgres on 5499" (line 794)
-- `DASH-C` — defined under "Staff-page type scale" (line 481)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `GOLFER-SIGNIN-RETIRED` — defined under "Golfer sign-in retired" (line 92)
-- `GRP-1` — defined under "Key models" (line 203)
-- `RES-1` — defined under "Payment flow" (line 26)
-- `SAVE-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `SP-A` — defined under "Staff permissions" (line 285)
+- `COUNTER-STAFF-PERMS` — defined under "Postgres on 5499"
+- `DASH-C` — defined under "Staff-page type scale"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `GOLFER-SIGNIN-RETIRED` — defined under "Golfer sign-in retired"
+- `GRP-1` — defined under "Key models"
+- `RES-1` — defined under "Payment flow"
+- `SAVE-1` — mentioned under "Design system — ONE look for every page"
+- `SP-A` — defined under "Staff permissions"
 
 ## Who does the work
 

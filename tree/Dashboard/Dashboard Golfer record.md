@@ -20,9 +20,9 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
 ## Source files
 
-- `src/app/dashboard/golfers/[key]/page.tsx` (150 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
+- `src/app/dashboard/golfers/[key]/page.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
 
 ## API routes it calls
 
@@ -46,7 +46,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `FLOW-2` — defined under "Design system — ONE look for every page" (line 453)
+- `FLOW-2` — defined under "Design system — ONE look for every page"
 
 ## Who does the work
 

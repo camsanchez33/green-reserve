@@ -20,10 +20,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/golfers/page.tsx` (345 lines)
-- `src/app/admin/security/Dialog.tsx` (34 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
+- `src/app/admin/golfers/page.tsx`
+- `src/app/admin/security/Dialog.tsx`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/ProfileCard.tsx`
 
 ## API routes it calls
 
@@ -50,8 +50,8 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `MONEY-VIEW-1` — defined under "Postgres on 5499" (line 781)
-- `NS-DEF` — defined under "Money ledger" (line 43)
+- `MONEY-VIEW-1` — defined under "Postgres on 5499"
+- `NS-DEF` — defined under "Money ledger"
 
 ## Who does the work
 

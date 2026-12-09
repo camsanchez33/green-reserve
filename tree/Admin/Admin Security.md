@@ -20,12 +20,12 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/security/Checker.tsx` (323 lines)
-- `src/app/admin/security/Dialog.tsx` (34 lines)
-- `src/app/admin/security/logic.ts` (105 lines)
-- `src/app/admin/security/page.tsx` (283 lines)
-- `src/app/admin/security/terms.ts` (32 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
+- `src/app/admin/security/Checker.tsx`
+- `src/app/admin/security/Dialog.tsx`
+- `src/app/admin/security/logic.ts`
+- `src/app/admin/security/page.tsx`
+- `src/app/admin/security/terms.ts`
+- `src/components/admin/ProfileCard.tsx`
 
 ## API routes it calls
 
@@ -48,7 +48,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SEC-3` — defined under "Security" (line 392)
+- `SEC-3` — defined under "Security"
 
 ## Who does the work
 

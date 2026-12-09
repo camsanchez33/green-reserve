@@ -22,9 +22,9 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 ## Source files
 
-- `src/app/admin/forgot-password/page.tsx` (67 lines)
-- `src/app/admin/login/page.tsx` (137 lines)
-- `src/app/admin/set-password/page.tsx` (159 lines)
+- `src/app/admin/forgot-password/page.tsx`
+- `src/app/admin/login/page.tsx`
+- `src/app/admin/set-password/page.tsx`
 
 ## API routes it calls
 

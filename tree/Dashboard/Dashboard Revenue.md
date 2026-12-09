@@ -29,17 +29,17 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 ## Source files
 
-- `src/app/dashboard/cancellations/page.tsx` (17 lines)
-- `src/app/dashboard/money/page.tsx` (226 lines)
-- `src/app/dashboard/payments/page.tsx` (18 lines)
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/PageSkeletons.tsx` (453 lines)
-- `src/components/dashboard/money/revenue/PendingPayments.tsx` (100 lines)
-- `src/components/dashboard/money/revenue/RefundFields.tsx` (49 lines)
-- `src/components/dashboard/money/revenue/Top.tsx` (260 lines)
-- `src/components/dashboard/money/revenue/data.ts` (67 lines)
-- `src/components/dashboard/money/revenue/ui.tsx` (171 lines)
-- `src/components/dashboard/money/types.ts` (24 lines)
+- `src/app/dashboard/cancellations/page.tsx`
+- `src/app/dashboard/money/page.tsx`
+- `src/app/dashboard/payments/page.tsx`
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/PageSkeletons.tsx`
+- `src/components/dashboard/money/revenue/PendingPayments.tsx`
+- `src/components/dashboard/money/revenue/RefundFields.tsx`
+- `src/components/dashboard/money/revenue/Top.tsx`
+- `src/components/dashboard/money/revenue/data.ts`
+- `src/components/dashboard/money/revenue/ui.tsx`
+- `src/components/dashboard/money/types.ts`
 
 ## API routes it calls
 
@@ -72,12 +72,12 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `HOLD-AFTER-NOSHOW` — defined under "Booking status flow" (line 62)
-- `HOLDS-NOT-REVENUE` — defined under "Money ledger" (line 42)
-- `RANGE-1` — defined under "Payment flow" (line 31)
-- `REVENUE-1` — mentioned under "Design system — ONE look for every page" (line 444)
-- `SD-8` — mentioned under "Operator onboarding pipeline" (line 159)
-- `SP-A` — defined under "Staff permissions" (line 285)
+- `HOLD-AFTER-NOSHOW` — defined under "Booking status flow"
+- `HOLDS-NOT-REVENUE` — defined under "Money ledger"
+- `RANGE-1` — defined under "Payment flow"
+- `REVENUE-1` — mentioned under "Design system — ONE look for every page"
+- `SD-8` — mentioned under "Operator onboarding pipeline"
+- `SP-A` — defined under "Staff permissions"
 
 ## Who does the work
 

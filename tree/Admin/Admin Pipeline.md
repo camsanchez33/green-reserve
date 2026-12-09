@@ -24,46 +24,46 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/courses/terms.ts` (20 lines)
-- `src/app/admin/inquiries/AddCourse.tsx` (196 lines)
-- `src/app/admin/inquiries/[id]/CallForm.tsx` (363 lines)
-- `src/app/admin/inquiries/[id]/CoursePath.tsx` (266 lines)
-- `src/app/admin/inquiries/[id]/OldSetup.tsx` (209 lines)
-- `src/app/admin/inquiries/[id]/OutreachCourse.tsx` (438 lines)
-- `src/app/admin/inquiries/[id]/PathWork.tsx` (158 lines)
-- `src/app/admin/inquiries/[id]/Resubmit.tsx` (47 lines)
-- `src/app/admin/inquiries/[id]/focus.ts` (30 lines)
-- `src/app/admin/inquiries/[id]/labels.ts` (6 lines)
-- `src/app/admin/inquiries/[id]/old-terms.ts` (38 lines)
-- `src/app/admin/inquiries/[id]/page.tsx` (30 lines)
-- `src/app/admin/inquiries/[id]/path-terms.ts` (60 lines)
-- `src/app/admin/inquiries/all/page.tsx` (943 lines)
-- `src/app/admin/inquiries/calls/[id]/page.tsx` (45 lines)
-- `src/app/admin/inquiries/calls/page.tsx` (8 lines)
-- `src/app/admin/inquiries/dates.ts` (28 lines)
-- `src/app/admin/inquiries/open-list.ts` (24 lines)
-- `src/app/admin/inquiries/page.tsx` (250 lines)
-- `src/app/admin/inquiries/pipeline-terms.ts` (18 lines)
-- `src/app/admin/inquiries/pipeline.ts` (95 lines)
-- `src/app/admin/inquiries/shared.tsx` (66 lines)
-- `src/app/admin/onboarding/CourseDetails.tsx` (121 lines)
-- `src/app/admin/onboarding/GoLiveReview.tsx` (199 lines)
-- `src/app/admin/onboarding/SetupAnswers.tsx` (162 lines)
-- `src/app/admin/onboarding/SetupCourse.tsx` (340 lines)
-- `src/app/admin/onboarding/SetupDialogs.tsx` (202 lines)
-- `src/app/admin/onboarding/answers-terms.ts` (38 lines)
-- `src/app/admin/onboarding/launch.ts` (20 lines)
-- `src/app/admin/onboarding/setup-page.ts` (245 lines)
-- `src/app/admin/onboarding/setup-terms.ts` (92 lines)
-- `src/app/admin/onboarding/terms.ts` (13 lines)
-- `src/app/admin/security/Dialog.tsx` (34 lines)
-- `src/app/admin/setup-v2.ts` (189 lines)
-- `src/components/EmptyState.tsx` (22 lines)
-- `src/components/admin/AdminSkeletons.tsx` (191 lines)
-- `src/components/admin/InquiryBoard.tsx` (110 lines)
-- `src/components/admin/LeadDialogs.tsx` (129 lines)
-- `src/components/admin/ProfileCard.tsx` (86 lines)
-- `src/components/admin/ReadersToOrder.tsx` (104 lines)
+- `src/app/admin/courses/terms.ts`
+- `src/app/admin/inquiries/AddCourse.tsx`
+- `src/app/admin/inquiries/[id]/CallForm.tsx`
+- `src/app/admin/inquiries/[id]/CoursePath.tsx`
+- `src/app/admin/inquiries/[id]/OldSetup.tsx`
+- `src/app/admin/inquiries/[id]/OutreachCourse.tsx`
+- `src/app/admin/inquiries/[id]/PathWork.tsx`
+- `src/app/admin/inquiries/[id]/Resubmit.tsx`
+- `src/app/admin/inquiries/[id]/focus.ts`
+- `src/app/admin/inquiries/[id]/labels.ts`
+- `src/app/admin/inquiries/[id]/old-terms.ts`
+- `src/app/admin/inquiries/[id]/page.tsx`
+- `src/app/admin/inquiries/[id]/path-terms.ts`
+- `src/app/admin/inquiries/all/page.tsx`
+- `src/app/admin/inquiries/calls/[id]/page.tsx`
+- `src/app/admin/inquiries/calls/page.tsx`
+- `src/app/admin/inquiries/dates.ts`
+- `src/app/admin/inquiries/open-list.ts`
+- `src/app/admin/inquiries/page.tsx`
+- `src/app/admin/inquiries/pipeline-terms.ts`
+- `src/app/admin/inquiries/pipeline.ts`
+- `src/app/admin/inquiries/shared.tsx`
+- `src/app/admin/onboarding/CourseDetails.tsx`
+- `src/app/admin/onboarding/GoLiveReview.tsx`
+- `src/app/admin/onboarding/SetupAnswers.tsx`
+- `src/app/admin/onboarding/SetupCourse.tsx`
+- `src/app/admin/onboarding/SetupDialogs.tsx`
+- `src/app/admin/onboarding/answers-terms.ts`
+- `src/app/admin/onboarding/launch.ts`
+- `src/app/admin/onboarding/setup-page.ts`
+- `src/app/admin/onboarding/setup-terms.ts`
+- `src/app/admin/onboarding/terms.ts`
+- `src/app/admin/security/Dialog.tsx`
+- `src/app/admin/setup-v2.ts`
+- `src/components/EmptyState.tsx`
+- `src/components/admin/AdminSkeletons.tsx`
+- `src/components/admin/InquiryBoard.tsx`
+- `src/components/admin/LeadDialogs.tsx`
+- `src/components/admin/ProfileCard.tsx`
+- `src/components/admin/ReadersToOrder.tsx`
 
 ## API routes it calls
 
@@ -112,15 +112,15 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
-- `AW-11` — defined under "Admin areas" (line 291)
-- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline" (line 159)
-- `OPENS-LATER` — defined under "Operator onboarding pipeline" (line 167)
-- `READER-1` — defined under "Operator onboarding pipeline" (line 148)
-- `REMINDER-HISTORY` — defined under "Operator onboarding pipeline" (line 156)
-- `RETIRE-OLD-INQUIRY` — defined under "Operator onboarding pipeline" (line 158)
-- `SETUP-ANSWERS` — defined under "Operator onboarding pipeline" (line 165)
-- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline" (line 147)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
+- `AW-11` — defined under "Admin areas"
+- `COURSE-IDENTITY` — defined under "Operator onboarding pipeline"
+- `OPENS-LATER` — defined under "Operator onboarding pipeline"
+- `READER-1` — defined under "Operator onboarding pipeline"
+- `REMINDER-HISTORY` — defined under "Operator onboarding pipeline"
+- `RETIRE-OLD-INQUIRY` — defined under "Operator onboarding pipeline"
+- `SETUP-ANSWERS` — defined under "Operator onboarding pipeline"
+- `SETUP-COUNTERS-FORMS` — defined under "Operator onboarding pipeline"
 
 ## Who does the work
 

@@ -16,15 +16,13 @@ Prisma on Postgres (Neon). Build only; never delegated. Part of [[Build]].
 
 ## Libs and models
 <!-- generated -->
-| Lib | Lines | Imported by |
-|---|---|---|
-| `src/lib/data-reset.ts` | 296 | 4 |
-| `src/lib/db.ts` | 2 | 0 |
-| `src/lib/demo-courses.ts` | 4 | 5 |
-| `src/lib/prisma.ts` | 18 | 370 |
-| `src/lib/real-courses.ts` | 22 | 20 |
-| `src/lib/sample-data.ts` | 503 | 1 |
-| `src/lib/seed.ts` | 2 | 0 |
+- `src/lib/data-reset.ts`
+- `src/lib/db.ts`
+- `src/lib/demo-courses.ts`
+- `src/lib/prisma.ts`
+- `src/lib/real-courses.ts`
+- `src/lib/sample-data.ts`
+- `src/lib/seed.ts`
 
 104 models in `prisma/schema.prisma`: `AdminAlert`, `AdminAlertEvent`, `AdminAuditLog`, `AdminGoal`, `AdminMonthGoal`, `AdminUser`, `AgreementAcceptance`, `AgreementVersion`, `Announcement`, `AnnouncementDismissal`, `Blackout`, `Booking`, `BookingEvent`, `BookingShopItem`, `Call`, `ChangeRequest`, `CompanyDocLabel`, `CompanyDocument`, `CompanyDocumentVersion`, `Counter`, `CounterApproval`, `CounterDevice`, `CounterPerson`, `CounterPinMiss`, `Course`, `CourseAssistantNote`, `CourseBrief`, `CourseContact`, `CourseEvent`, `CourseEventListItem`, `CourseEventPayment`, `CourseEventPlayer`, `CourseEventRefund`, `CourseEventTask`, `CourseGoal`, `CourseGroup`, `CourseInquiry`, `CourseMembership`, `CourseMessage`, `CourseMonthGoal`, `CourseNumberCounter`, `CourseOperator`, `CoursePhoto`, `CourseProduct`, `CourseProductTeeSet`, `CourseResident`, `CourseRole`, `CourseSchedulePlan`, `CourseSettingChange`, `CourseSetup`, `CourseStaff`, `CronRunLog`, `DemandPrice`, `Expense`, `ExpenseBudget`, `GolferAccount`, `GolferBlock`, `GolferNote`, `InquiryStatusEvent`, `MemberCharge`, `MemberLoginCode`, `MemberStatement`, `MemberTermsAgreement`, `MembershipTier`, `Message`, `MessageThread`, `MoneyMove`, `MonthlyReview`, `Nine`, `OperatorDevice`, `OutreachTouch`, `OwnerDevice`, `OwnerPasskey`, `OwnerSession`, `PaymentEvent`, `PipelineEmail`, `PipelineNote`, `PromoCode`, `RateLimit`, `ReaderOrder`, `RegisterClose`, `RegisterOpen`, `RoundPack`, `SecurityEvent`, `SentMessage`, `SetupLink`, `SetupReminder`, `ShiftNote`, `ShopItem`, `ShopSale`, `ShopSaleCounter`, `ShopSaleLine`, `ShopSaleRefund`, `ShopStockReceipt`, `ShortLink`, `SmsConsent`, `StaffPermissionChange`, `SupportChat`, `TeamChange`, `TeeSet`, `TeeSetNine`, `TeeTime`, `TeeTimeAlert`, `TeeTimeSchedule`
 <!-- /generated -->

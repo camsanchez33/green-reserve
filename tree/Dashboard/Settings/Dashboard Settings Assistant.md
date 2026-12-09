@@ -14,8 +14,8 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashbo
 
 ## Source files
 
-- `src/components/dashboard/LoadError.tsx` (16 lines)
-- `src/components/dashboard/settings/AssistantArea.tsx` (243 lines)
+- `src/components/dashboard/LoadError.tsx`
+- `src/components/dashboard/settings/AssistantArea.tsx`
 
 ## API routes it calls
 
@@ -43,7 +43,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ASSIST-1` — defined under "Postgres on 5499" (line 779)
+- `ASSIST-1` — defined under "Postgres on 5499"
 
 ## Who does the work
 

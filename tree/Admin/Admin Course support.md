@@ -21,10 +21,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 ## Source files
 
-- `src/app/admin/messages/page.tsx` (12 lines)
-- `src/app/admin/support/logic.ts` (56 lines)
-- `src/app/admin/support/page.tsx` (190 lines)
-- `src/app/admin/support/terms.ts` (17 lines)
+- `src/app/admin/messages/page.tsx`
+- `src/app/admin/support/logic.ts`
+- `src/app/admin/support/page.tsx`
+- `src/app/admin/support/terms.ts`
 
 ## API routes it calls
 
@@ -48,7 +48,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `ADMIN-REDO` — defined under "Staff-page type scale" (line 483)
+- `ADMIN-REDO` — defined under "Staff-page type scale"
 
 ## Who does the work
 

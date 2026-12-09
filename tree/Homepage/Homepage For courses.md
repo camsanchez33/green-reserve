@@ -22,11 +22,11 @@ Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
 ## Source files
 
-- `src/app/for-courses/ForCoursesContent.tsx` (559 lines)
-- `src/app/for-courses/details/layout.tsx` (11 lines)
-- `src/app/for-courses/details/page.tsx` (1996 lines)
-- `src/app/for-courses/page.tsx` (18 lines)
-- `src/components/PlainHeader.tsx` (17 lines)
+- `src/app/for-courses/ForCoursesContent.tsx`
+- `src/app/for-courses/details/layout.tsx`
+- `src/app/for-courses/details/page.tsx`
+- `src/app/for-courses/page.tsx`
+- `src/components/PlainHeader.tsx`
 
 ## API routes it calls
 
@@ -55,9 +55,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `CLUB-0` — defined under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST" (line 422)
-- `FLOW-1` — defined under "Design system — ONE look for every page" (line 430)
-- `LQ-2` — mentioned under "Payment flow" (line 25)
+- `CLUB-0` — defined under "Homepage direction — READ HOMEPAGE_SPEC.md §0 FIRST"
+- `FLOW-1` — defined under "Design system — ONE look for every page"
+- `LQ-2` — mentioned under "Payment flow"
 
 ## Who does the work
 

@@ -22,10 +22,10 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 ## Source files
 
-- `src/app/admin/cam/CamSignIn.tsx` (162 lines)
-- `src/app/admin/cam/approve/page.tsx` (64 lines)
-- `src/app/admin/cam/layout.tsx` (10 lines)
-- `src/app/admin/cam/page.tsx` (8 lines)
+- `src/app/admin/cam/CamSignIn.tsx`
+- `src/app/admin/cam/approve/page.tsx`
+- `src/app/admin/cam/layout.tsx`
+- `src/app/admin/cam/page.tsx`
 
 ## API routes it calls
 
@@ -50,9 +50,9 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `AW-1` — defined under "Session policy" (line 308)
-- `OPEN-SMOOTH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps" (line 384)
-- `OWNER-DOOR-IN-APP` — defined under "Session policy" (line 308)
+- `AW-1` — defined under "Session policy"
+- `OPEN-SMOOTH` — defined under "PWA-INSTALL — the dashboard and admin are installable web apps"
+- `OWNER-DOOR-IN-APP` — defined under "Session policy"
 
 ## Who does the work
 

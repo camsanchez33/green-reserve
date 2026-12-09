@@ -20,8 +20,8 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 ## Source files
 
-- `src/app/admin/support-agent/logic.tsx` (54 lines)
-- `src/app/admin/support-agent/page.tsx` (183 lines)
+- `src/app/admin/support-agent/logic.tsx`
+- `src/app/admin/support-agent/page.tsx`
 
 ## API routes it calls
 
@@ -46,7 +46,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `SUPPORT-AGENT` — defined under "Security" (line 393)
+- `SUPPORT-AGENT` — defined under "Security"
 
 ## Who does the work
 

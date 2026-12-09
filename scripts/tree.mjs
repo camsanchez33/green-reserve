@@ -204,7 +204,7 @@ const decScore = new Map();
       // Prefer where the ID is defined: in a heading, then "(ID, Cam …" / "ID (Cam …" / "**ID", then the first mention.
       const esc = id.replace(/[-]/g, '\\-');
       const score = h && line.includes(id) ? 3 : new RegExp(`\\(${esc}[,)]|${esc}\\s*\\(Cam|\\*\\*${esc}`).test(line) ? 2 : 1;
-      if (!decIds.has(id) || score > decScore.get(id)) { decIds.set(id, `${score > 1 ? 'defined' : 'mentioned'} under "${heading}" (line ${ln + 1})`); decScore.set(id, score); }
+      if (!decIds.has(id) || score > decScore.get(id)) { decIds.set(id, `${score > 1 ? 'defined' : 'mentioned'} under "${heading}"`); decScore.set(id, score); }
     }
   }
 }
@@ -223,7 +223,7 @@ const link = (note, label) => (label && label !== note ? `[[${note}|${label}]]` 
 const code = (s) => '`' + s + '`';
 const DEFAULT_HAND = '_Hand-written notes for this page go here; the generator keeps them._';
 function handBlock(existing) {
-  const m = existing && existing.match(/^<!-- hand -->\n([\s\S]*?)\n<!-- \/hand -->$/m);
+  const m = existing && existing.replace(/\r\n?/g, '\n').match(/^<!-- hand -->\n([\s\S]*?)\n<!-- \/hand -->$/m);
   return m ? m[1] : DEFAULT_HAND;
 }
 function frontMatter(o) {
@@ -277,7 +277,7 @@ for (const f of layouts) {
 }
 
 const out = new Map(); // relative path → content
-const existing = (rel) => { try { return fs.readFileSync(path.join(TREE, rel), 'utf8'); } catch { return null; } };
+const existing = (rel) => { try { return fs.readFileSync(path.join(TREE, rel), 'utf8').replace(/\r\n?/g, '\n'); } catch { return null; } };
 
 const SUB_RE = /\/([A-Z][A-Za-z]*?)(Tab|Area)$/; // a tab or a settings area becomes its own sub-note
 
@@ -322,7 +322,7 @@ function pageBody({ title, leg, parentNote, routesTable, ownFiles, subs, apis, l
   if (routesTable) L.push('## Routes', '', '| Route | Source | Who can open it | Note |', '|---|---|---|---|', ...routesTable, '');
   if (subs.length) L.push('## Tabs and areas', '', ...subs.map((s) => `- ${link(s.note, s.label)}`), '');
   L.push('## Source files', '');
-  L.push(...(ownFiles.length ? ownFiles.map((p) => `- ${code(p)} (${files.get(p)?.lines ?? 0} lines)`) : ['- none of its own']), '');
+  L.push(...(ownFiles.length ? ownFiles.map((p) => `- ${code(p)}`) : ['- none of its own']), '');
   L.push('## API routes it calls', '');
   if (apis.length) {
     L.push('| Route | Methods | Who | Source | Shared systems behind it |', '|---|---|---|---|---|');
@@ -368,7 +368,7 @@ for (const g of [...groups.values()].sort((a, b) => LEG_ORDER.indexOf(a.leg) - L
   const entryFiles = [];
   for (const f of g.files) {
     const src = read(f.path);
-    const tgt = !f.layout && f.lines <= 40 ? redirectTarget(src) : null;
+    const tgt = !f.layout ? redirectTarget(src) : null;
     routesTable.push(`| ${code(f.route)} | ${code(f.path)} | ${f.auth ?? '—'}${f.guard && f.guard !== f.auth ? ` (${f.guard})` : ''} | ${f.layout ? 'layout: wraps every page under it' : tgt ? `redirects to ${code(tgt)}` : ''} |`);
     entryFiles.push(f.path);
   }
@@ -455,11 +455,11 @@ for (const leg of LEG_ORDER) {
 // Trunk: the libs in each system, with how many files import each.
 const libFiles = map.files.filter((f) => isLib(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1));
 for (const t of ['Money', 'Sign-in', 'Booking engine', 'Schema', 'Crons', 'Email & SMS', 'Caddie']) {
-  const L = [`| Lib | Lines | Imported by |`, '|---|---|---|'];
-  for (const f of libFiles) if (trunkOfLib(f.path) === t) L.push(`| ${code(f.path)} | ${f.lines} | ${f.usedBy.length} |`);
+  const L = [];
+  for (const f of libFiles) if (trunkOfLib(f.path) === t) L.push(`- ${code(f.path)}`);
   if (t === 'Crons') {
-    L.push('', '| Cron route | Source |', '|---|---|');
-    for (const f of apiFiles.filter((x) => x.auth === 'cron').sort((a, b) => (a.route < b.route ? -1 : 1))) L.push(`| ${code(f.route)} | ${code(f.path)} |`);
+    L.push('', '**Cron routes**', '');
+    for (const f of apiFiles.filter((x) => x.auth === 'cron').sort((a, b) => (a.route < b.route ? -1 : 1))) L.push(`- ${code(f.route)} — ${code(f.path)}`);
   }
   if (t === 'Schema') {
     L.push('', `${map.models.length} models in ${code('prisma/schema.prisma')}: ${map.models.map((m) => m.name).sort().map(code).join(', ')}`);
@@ -467,8 +467,8 @@ for (const t of ['Money', 'Sign-in', 'Booking engine', 'Schema', 'Crons', 'Email
   hubBlocks.set(`Trunk/${t}.md`, L.join('\n'));
 }
 {
-  const L = ['| Lib | Lines | Imported by |', '|---|---|---|'];
-  for (const f of libFiles) if (trunkOfLib(f.path) === 'Build') L.push(`| ${code(f.path)} | ${f.lines} | ${f.usedBy.length} |`);
+  const L = [];
+  for (const f of libFiles) if (trunkOfLib(f.path) === 'Build') L.push(`- ${code(f.path)}`);
   hubBlocks.set('Trunk/Build.md', hubBlocks.get('Trunk/Build.md') + '\n\n### Shared libs not in a named system\n\n' + L.join('\n'));
 }
 {
@@ -487,7 +487,7 @@ for (const t of ['Money', 'Sign-in', 'Booking engine', 'Schema', 'Crons', 'Email
 const problems = [];
 const changed = [];
 function put(rel, content) {
-  const prev = existing(rel);
+  let prev; try { prev = fs.readFileSync(path.join(TREE, rel), 'utf8'); } catch { prev = null; }
   if (prev === content) return;
   changed.push(rel);
   if (!CHECK) { fs.mkdirSync(path.dirname(path.join(TREE, rel)), { recursive: true }); fs.writeFileSync(path.join(TREE, rel), content); }
@@ -504,7 +504,7 @@ function walk(dir) { return fs.existsSync(dir) ? fs.readdirSync(dir, { withFileT
 for (const abs of walk(TREE).sort()) {
   const rel = path.relative(TREE, abs).split(path.sep).join('/');
   if (out.has(rel)) continue;
-  const txt = fs.readFileSync(abs, 'utf8');
+  const txt = fs.readFileSync(abs, 'utf8').replace(/\r\n?/g, '\n');
   if (!/^---\n[\s\S]*?\ngenerated: true\n[\s\S]*?---/.test(txt)) continue;
   if (handBlock(txt) !== DEFAULT_HAND) { problems.push(`${rel}: its page is gone but its hand block has notes; move them, then delete the note`); continue; }
   changed.push(`${rel} (deleted)`);
@@ -515,7 +515,7 @@ for (const abs of walk(TREE).sort()) {
 const notes = new Map();
 for (const abs of walk(TREE)) {
   const rel = path.relative(TREE, abs).split(path.sep).join('/');
-  notes.set(rel, CHECK && out.has(rel) ? out.get(rel) : fs.readFileSync(abs, 'utf8'));
+  notes.set(rel, CHECK && out.has(rel) ? out.get(rel) : fs.readFileSync(abs, 'utf8').replace(/\r\n?/g, '\n'));
 }
 if (CHECK) for (const [rel, c] of out) if (!notes.has(rel)) notes.set(rel, c);
 const names = new Map();

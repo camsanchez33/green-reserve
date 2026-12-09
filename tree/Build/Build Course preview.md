@@ -20,14 +20,14 @@ Leg: [[Build]] · Rules: `lanes/build.md`
 
 ## Source files
 
-- `src/app/courses/[slug]/CourseBookingClient.tsx` (1249 lines)
-- `src/app/courses/[slug]/login/login-helpers.ts` (37 lines)
-- `src/app/preview/[courseId]/page.tsx` (60 lines)
-- `src/components/golfer/AlertSheet.tsx` (259 lines)
-- `src/components/golfer/CourseFrame.tsx` (158 lines)
-- `src/components/golfer/GolferAsk.tsx` (98 lines)
-- `src/components/golfer/look.ts` (142 lines)
-- `src/components/golfer/useLookBackground.ts` (42 lines)
+- `src/app/courses/[slug]/CourseBookingClient.tsx`
+- `src/app/courses/[slug]/login/login-helpers.ts`
+- `src/app/preview/[courseId]/page.tsx`
+- `src/components/golfer/AlertSheet.tsx`
+- `src/components/golfer/CourseFrame.tsx`
+- `src/components/golfer/GolferAsk.tsx`
+- `src/components/golfer/look.ts`
+- `src/components/golfer/useLookBackground.ts`
 
 ## API routes it calls
 
@@ -65,13 +65,13 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
-- `BOOKING-LOOK-1` — defined under "Postgres on 5499" (line 771)
-- `DASH-D` — defined under "Design system — ONE look for every page" (line 438)
-- `FOCUS-1` — mentioned under "Design system — ONE look for every page" (line 464)
-- `GRP-1` — defined under "Key models" (line 203)
-- `OPENS-LATER` — defined under "Operator onboarding pipeline" (line 167)
-- `PERF-1` — mentioned under "Security" (line 391)
-- `SP-B` — defined under "Payment flow" (line 21)
+- `BOOKING-LOOK-1` — defined under "Postgres on 5499"
+- `DASH-D` — defined under "Design system — ONE look for every page"
+- `FOCUS-1` — mentioned under "Design system — ONE look for every page"
+- `GRP-1` — defined under "Key models"
+- `OPENS-LATER` — defined under "Operator onboarding pipeline"
+- `PERF-1` — mentioned under "Security"
+- `SP-B` — defined under "Payment flow"
 
 ## Who does the work
 
