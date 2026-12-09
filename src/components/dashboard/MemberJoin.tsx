@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { dfetch } from '@/lib/dashboard-fetch';
+import { DuesCardButtons } from '@/components/dashboard/members/DuesPay';
 
 /** MEM-RENEW: the tier's automatic renewal (golfers agree when they pay) and what a declined renewal does. */
 export function AutoRenewFields({ on, retry, onChange }: { on: boolean | undefined; retry: boolean | undefined; onChange: (k: 'autoRenew' | 'autoRenewRetry', v: boolean) => void }) {
@@ -76,6 +77,7 @@ export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged
             {(canEdit || cashOk(m)) && (
               <span className="ml-auto flex gap-3">
                 {cashOk(m) && <button onClick={() => paidCash(m)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{`Paid in cash · $${owed(m).toFixed(2)}`}</button>}
+                {cashOk(m) && <DuesCardButtons id={m.id} name={m.name || m.email} disabled={!!busy} onPaid={onChanged} buttonClass="text-ink-soft hover:text-ink disabled:opacity-50" />}
                 {canEdit && <button onClick={() => remove(m.id)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{busy === m.id ? 'Removing…' : 'Remove'}</button>}
               </span>
             )}
