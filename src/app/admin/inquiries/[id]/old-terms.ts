@@ -5,7 +5,7 @@ export const O = {
   // The go-live line (the real gate: Stripe and the agreement, nothing else blocks a course of the old setup)
   nothingBlocking: 'Nothing is blocking. Set it live when you’re ready.',
   blocking: (labels: string[]) => `Can’t go live yet. Still needed: ${labels.join(' · ')}.`,
-  checkWhy: { agreement: 'The owner accepts the Operator Agreement in their dashboard.', stripe: 'The owner connects Stripe in their dashboard.' } as Record<'agreement' | 'stripe', string>,
+  checkWhy: { agreement: 'The owner accepts the Operator Agreement in their dashboard.', stripe: 'The owner connects Stripe in their dashboard.', reader: 'Request a reader on the course’s Setup tab, then plug it in.' } as Record<'agreement' | 'stripe' | 'reader', string>,
   reminded: (missing: 'agreement' | 'stripe') => (missing === 'stripe' ? 'Reminder sent to connect Stripe.' : 'Reminder sent to accept the agreement.'),
   // The Old setup card
   inStage: (label: string, days: number) => `${label} · ${days} ${days === 1 ? 'day' : 'days'} in this stage`,

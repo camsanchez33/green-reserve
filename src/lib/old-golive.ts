@@ -7,15 +7,19 @@ import { prisma } from './prisma';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
 import type { OldGate } from './inquiry-status';
+import { readerGate } from './reader-orders';
 
 /** One course's gate. goLiveGate refuses on Stripe only when the check exists and is not ok. `live`: the course is
- *  already live (Course.active), whatever its inquiry's status says: never offered Set live again. */
+ *  already live (Course.active), whatever its inquiry's status says: never offered Set live again. `reader`
+ *  (READER-LEND, only while READER_REQUIRED and not a test course): a card reader has been seen online, read from
+ *  Course.readerOnlineAt as last stamped (Set live itself asks Stripe again first). */
 export async function oldGate(courseId: string): Promise<OldGate> {
   const [stripeCheck, agreement, c] = await Promise.all([
     computeStripeGoLiveCheck(courseId), hasAcceptedAgreement(courseId),
-    prisma.course.findUnique({ where: { id: courseId }, select: { active: true } }),
+    prisma.course.findUnique({ where: { id: courseId }, select: { active: true, isTest: true, readerOnlineAt: true, readerOrders: { where: { openKey: { not: null } }, select: { status: true } } } }),
   ]);
-  return { stripe: !(stripeCheck && !stripeCheck.ok), agreement, live: !!c?.active };
+  const reader = c ? readerGate(c) : undefined;
+  return { stripe: !(stripeCheck && !stripeCheck.ok), agreement, live: !!c?.active, ...(reader ? { reader: reader.ready } : {}) };
 }
 
 /** The gate of each course, by id (a handful: courses of the old setup not yet live). */

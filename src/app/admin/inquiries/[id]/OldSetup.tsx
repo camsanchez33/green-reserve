@@ -35,12 +35,14 @@ type Old = NonNullable<PathData['old']>;
 type Gate = NonNullable<Old['gate']>;
 const courseHref = (id: string) => `/admin/courses/${encodeURIComponent(id)}`;
 
-/** The two checks goLive() makes of a course with no CourseSetup (the v2 checklist's own labels), then what never blocks. */
-export function oldGoLiveChecks(gate: Gate, old: Old): { checks: { key: 'agreement' | 'stripe'; label: string; ready: boolean }[]; canWait: string[] } {
+/** The checks goLive() makes of a course with no CourseSetup (the v2 checklist's own labels): the two absolutes, and
+ *  the card reader while one is required (READER-LEND), then what never blocks. */
+export function oldGoLiveChecks(gate: Gate, old: Old): { checks: { key: 'agreement' | 'stripe' | 'reader'; label: string; ready: boolean }[]; canWait: string[] } {
   return {
     checks: [
-      { key: 'agreement', label: 'Agreements signed', ready: gate.agreement },
-      { key: 'stripe', label: 'Stripe connected', ready: gate.stripe },
+      { key: 'agreement' as const, label: 'Agreements signed', ready: gate.agreement },
+      { key: 'stripe' as const, label: 'Stripe connected', ready: gate.stripe },
+      ...(gate.reader !== undefined ? [{ key: 'reader' as const, label: 'Card reader set up', ready: gate.reader }] : []),
     ],
     canWait: [
       old.sheet.state !== 'in' ? 'Setup sheet returned' : '',
@@ -157,7 +159,7 @@ export function OldSetup({ path, onDone }: { path: PathData; onDone: (m: string)
         {gate && checks.map(c => (
           <Row key={c.key} k={c.label} end={<>
             <StatusDot plain status={c.ready ? 'ok' : 'bad'} label={c.ready ? 'Ready' : 'Blocking'} />
-            {!c.ready && manager && open && <button type="button" className={x.lnk} disabled={busy === c.key || reminded.has(c.key)} onClick={() => remind(c.key)}>{busy === c.key ? 'Sending…' : reminded.has(c.key) ? 'Reminder sent' : 'Send a reminder'}</button>}
+            {!c.ready && manager && open && c.key !== 'reader' && <button type="button" className={x.lnk} disabled={busy === c.key || reminded.has(c.key)} onClick={() => remind(c.key as 'agreement' | 'stripe')}>{busy === c.key ? 'Sending…' : reminded.has(c.key) ? 'Reminder sent' : 'Send a reminder'}</button>}
           </>}>{c.ready ? '' : O.checkWhy[c.key]}</Row>
         ))}
         {gate && <Row k="Owner email confirmed" end={<StatusDot plain status={gate.emailConfirmed ? 'ok' : 'neutral'} label={gate.emailConfirmed ? 'Ready' : 'Can wait'} />} />}

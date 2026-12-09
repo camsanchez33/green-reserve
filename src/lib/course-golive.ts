@@ -12,10 +12,13 @@
 // course before v2) is gated exactly as before.
 //
 // What goLive() does after the gate: sets the course live (active, liveStatus 'live') and the two first-go-live
-// READER-1 (Cam 2026-12-07): while READER_REQUIRED is on (lib/reader-switch), a v2 course that is not a test course
-// must also have a card reader set up: the Blocking row "Card reader set up" (lib/setup-steps), read from
-// Course.readerOnlineAt. The gate first asks Stripe for the course's readers (refreshReaderOnline), so the row is
-// what Stripe says now, or, if Stripe can't be reached, the last time it said one was online.
+// READER-1 (Cam 2026-12-07), READER-LEND (Cam 2026-12-08: "every single course no course has been set up without
+// it"): while READER_REQUIRED is on (lib/reader-switch), EVERY course that is not a test course must also have a
+// card reader set up, a course from the old setup (no CourseSetup row) too: for a v2 course it is the Blocking row
+// "Card reader set up" (lib/setup-steps); for an old-setup course, the same check on its own (oldSetupReaderRefusal),
+// with the same words. Both read Course.readerOnlineAt after asking Stripe for the course's readers
+// (refreshReaderOnline), so it is what Stripe says now, or, if Stripe can't be reached, the last time it said one
+// was online.
 //
 // hooks every path already had (CS-1's first check-in call 14 days out, MP-5e's firstWentLiveAt), each only when
 // unset, and it clears CourseSetup.readyAt (the owner's request is answered). An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
@@ -25,7 +28,7 @@ import type { Prisma } from '@prisma/client';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
 import { firstCheckInAfterGoLive } from './course-checkin';
-import { setupV2Progress, type SetupProgress, type GoLiveCheck } from './setup-steps';
+import { setupV2Progress, READER_ROW_LABEL, type SetupProgress, type GoLiveCheck } from './setup-steps';
 import { ownerPhoneInstalled, readDevices } from './setup-counters';
 import { policyFrom, describePolicy, isLateFeeTiming, isFeeBasis } from './cancel-policy';
 import { CANCELLATION_HOURS_MAX } from './settings-validation';
@@ -155,7 +158,8 @@ export type GoLiveResult = { ok: true } | GoLiveRefusal;
 const blockingRows = (p: SetupProgress): GoLiveCheck[] => p.goLive.filter(r => r.line === 'Blocking');
 
 /** The go-live gate every path shares: Stripe, then the agreement (today's exact words), then — for a v2 course,
- *  or whenever `requireSetup` — no Blocking row on Go live's checklist. null when the course may go live. */
+ *  or whenever `requireSetup` — no Blocking row on Go live's checklist; for an old-setup course, the card reader alone
+ *  (READER-LEND, only while READER_REQUIRED). null when the course may go live. */
 async function goLiveGate(courseId: string, requireSetup: boolean): Promise<GoLiveRefusal | null> {
   const [stripeCheck, agreementOk] = await Promise.all([
     computeStripeGoLiveCheck(courseId),
@@ -165,17 +169,26 @@ async function goLiveGate(courseId: string, requireSetup: boolean): Promise<GoLi
   if (!agreementOk) return { ok: false, status: 400, error: GO_LIVE_AGREEMENT_ERROR, missing: 'agreement' };
 
   const hasSetup = (await prisma.courseSetup.count({ where: { courseId } })) > 0;
-  if (hasSetup || requireSetup) {
-    // READER-1: ask Stripe now, so "Card reader set up" is read from a fresh Course.readerOnlineAt below.
-    if (readerSwitch.required()) await refreshReaderOnline(courseId);
-    const facts = await setupFacts(courseId, { agreementsSigned: agreementOk, stripeActive: !!stripeCheck?.ok });
-    if (!facts?.progress) return { ok: false, status: 404, error: 'Not found', missing: 'setup' };
-    const blocking = blockingRows(facts.progress);
-    if (blocking.length) {
-      return { ok: false, status: 400, missing: 'setup', blocking: blocking.map(r => r.label), error: `Before this course can go live: ${blocking.map(r => r.label.toLowerCase()).join(', ')}.` };
-    }
+  // READER-1: ask Stripe now, so "Card reader set up" is read from a fresh Course.readerOnlineAt below.
+  if (readerSwitch.required()) await refreshReaderOnline(courseId);
+  if (!hasSetup && !requireSetup) return oldSetupReaderRefusal(courseId);
+  const facts = await setupFacts(courseId, { agreementsSigned: agreementOk, stripeActive: !!stripeCheck?.ok });
+  if (!facts?.progress) return { ok: false, status: 404, error: 'Not found', missing: 'setup' };
+  const blocking = blockingRows(facts.progress);
+  if (blocking.length) {
+    return { ok: false, status: 400, missing: 'setup', blocking: blocking.map(r => r.label), error: `Before this course can go live: ${blocking.map(r => r.label.toLowerCase()).join(', ')}.` };
   }
   return null;
+}
+
+/** READER-LEND: a course from the old setup has no checklist, but needs a card reader all the same (while
+ *  READER_REQUIRED is on; never a test course). The refusal reads as the v2 row's does. */
+async function oldSetupReaderRefusal(courseId: string): Promise<GoLiveRefusal | null> {
+  if (!readerSwitch.required()) return null;
+  const c = await prisma.course.findUnique({ where: { id: courseId }, select: { isTest: true, readerOnlineAt: true, readerOrders: { where: { openKey: { not: null } }, select: { status: true } } } });
+  const gate = c ? readerGate(c) : undefined;
+  if (!gate || gate.ready) return null;
+  return { ok: false, status: 400, missing: 'setup', blocking: [READER_ROW_LABEL], error: `Before this course can go live: ${READER_ROW_LABEL.toLowerCase()}.` };
 }
 
 /**
