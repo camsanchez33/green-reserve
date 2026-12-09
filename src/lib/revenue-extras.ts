@@ -106,6 +106,9 @@ export type KeptRow = { at: Date; what: 'hold_kept'; direction: 'in' | 'out'; me
 export type Held = { takenCents: number; heldCents: number; givenBackCents: number; keptCents: number };
 export const NO_HOLDS: Held = { takenCents: 0, heldCents: 0, givenBackCents: 0, keptCents: 0 };
 
+/** Pure: a dispute won back — the webhook's mirrorMove in row keyed "<dispute>:reinstated". */
+const isReinstated = (m: HoldMove) => m.direction === 'in' && !!m.stripeId && m.stripeId.endsWith(':reinstated');
+
 /**
  * Pure: holds on the Revenue basis. `moves` are every hold row of the bookings concerned (any date), `bookings`
  * those bookings and every booking sharing their charge; `inRange` says whether an instant falls in the dates.
@@ -150,7 +153,7 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
     const ins = ms.filter(m => m.direction === 'in'), outs = ms.filter(m => m.direction !== 'in');
     const method = ins[0]?.method ?? 'card';
     const alone = members.length <= 1;
-    let keptAll = 0, refundedAfter = 0, reinstated = 0;
+    let keptAll = 0, refundedAfter = 0;
     // Charge-level walk (third final review 2026-12-08): the charge's rows and its parts' kept moments in time order.
     //   remaining = money in on the charge less money out so far (whoever's booking a row is under);
     //   cap       = the shares of the parts kept so far, less what of it went back after;
@@ -185,7 +188,6 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
             // kept (and the cap the refund lowered) — it is no new hold taken; any more is kept now, on this row's day.
             const restore = Math.min(Math.max(0, v(e.row)), refundedOut);
             refundedOut -= restore; cap += restore;
-            if (restore > 0 && inRange(e.at)) reinstated += restore;
             const target = Math.max(0, Math.min(cap, remaining));
             const rise = target - keptNow;
             if (rise <= 0) continue;
@@ -214,11 +216,17 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
         if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'in', method, amountCents: rise, platformFeeCents: 0, bookingId: b.id, saleId: null });
       }
     }
-    const taken = sum(ins.filter(m => inRange(m.at))) - reinstated;
+    // The held line (follow-up to the final review 2026-12-08): a lost dispute won back (Stripe's reinstatement,
+    // mirrored as an in row keyed "<dispute>:reinstated") is money returning on the charge, never a new hold taken.
+    // The part of it that restored kept money already came off refundedAfter in the walk; the rest undoes money out
+    // that was never kept, so it comes off what was given back. Only the key says so: a booking whose whole hold went
+    // back on a split can be charged a new hold later (lib/split-booking-db), and that in row is a hold taken.
+    const returning = ins.filter(isReinstated);
+    const taken = sum(ins.filter(m => !isReinstated(m) && inRange(m.at)));
     if (taken <= 0) continue;
     held.takenCents += taken;
     const keptPart = Math.min(taken, keptAll);
-    const back = Math.min(taken - keptPart, Math.max(0, sum(outs) - refundedAfter));
+    const back = Math.min(taken - keptPart, Math.max(0, sum(outs) - sum(returning) - refundedAfter));
     held.keptCents += keptPart;
     held.givenBackCents += back;
     held.heldCents += taken - keptPart - back;
