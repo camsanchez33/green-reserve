@@ -122,7 +122,8 @@ const MONEY_KEYS: PermissionKey[] = ['money.payments', 'money.payouts', 'money.c
     ok(`${f}: no money-moving call or write`, !hit, hit?.[0]);
   }
   ok('payouts reader: only lists payouts and reads the balance', /stripe\.payouts\.list\(/.test(src('src/lib/payouts-read.ts')) && /stripe\.balance\.retrieve\(/.test(src('src/lib/payouts-read.ts')));
-  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-close-group', '../register-open', '../actor', '../ledger-view', '../payouts-read', '../assistant/brief', '../no-show-def', '../staff-permissions'].includes(m)));
+  // Part 4b final review: counter-mode (the switch) and drawer-state (reads whether a drawer waits to be closed out) only read.
+  ok('tools: imports only readers', [...tools.matchAll(/^import [^;]*from '([^']+)'/gm)].map(m => m[1]).every(m => ['@anthropic-ai/sdk', '../prisma', '../analytics', '../schedule-service', '../course-time', '../money', '../revenue-extras', '../operator-home', '../register-close', '../register-close-group', '../register-open', '../actor', '../ledger-view', '../payouts-read', '../assistant/brief', '../no-show-def', '../staff-permissions', '../counter-mode', '../drawer-state'].includes(m)));
   // NS-DEF: the no-show helper is pure predicates — no database, no money.
   ok('no-show-def: imports nothing', !/^import /m.test(src('src/lib/no-show-def.ts')));
   ok('proposals: no money-moving tool by name', !PROPOSE_TOOLS.some(t => /refund|charge|pay(?!_link)|cash|register|payout|drawer|cancel_booking|check_?in/i.test(t.name)), PROPOSE_TOOLS.map(t => t.name));
