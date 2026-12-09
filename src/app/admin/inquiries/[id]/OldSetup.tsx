@@ -40,8 +40,8 @@ const courseHref = (id: string) => `/admin/courses/${encodeURIComponent(id)}`;
 export function oldGoLiveChecks(gate: Gate, old: Old): { checks: { key: 'agreement' | 'stripe' | 'reader'; label: string; ready: boolean }[]; canWait: string[] } {
   return {
     checks: [
-      { key: 'agreement' as const, label: 'Agreements signed', ready: gate.agreement },
-      { key: 'stripe' as const, label: 'Stripe connected', ready: gate.stripe },
+      { key: 'agreement', label: 'Agreements signed', ready: gate.agreement },
+      { key: 'stripe', label: 'Stripe connected', ready: gate.stripe },
       ...(gate.reader !== undefined ? [{ key: 'reader' as const, label: 'Card reader set up', ready: gate.reader }] : []),
     ],
     canWait: [
