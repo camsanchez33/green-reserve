@@ -355,11 +355,23 @@ export default function ShopPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  async function ringUp() {
-    setBusy('sale'); setError(''); setNote(''); setJustPaid(null);
+  // COUNTER-MODE part 4c: one key per checkout (lib/register-submit). The same key goes with every send of the same
+  // checkout, so a double tap or a retry after a dropped connection rings it up once and gets the first sale back; a
+  // new key comes with a changed cart or way to pay, after a sale, and after the server answered (nothing rung up).
+  const newSubmitKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
+  const submitKey = useRef('');
+  useEffect(() => { submitKey.current = newSubmitKey(); }, [cartKey, pay]);
+  // DUPLICATE-GUARD: the server's "same booking made a moment ago" for a walk-in rung up here, with "Add it anyway".
+  const [dupAsk, setDupAsk] = useState(false);
+
+  async function ringUp(allowDuplicate = false) {
+    setBusy('sale'); setError(''); setNote(''); setJustPaid(null); setDupAsk(false);
+    if (!submitKey.current) submitKey.current = newSubmitKey();
     const r = await dfetch<{ sale: Sale; sent?: boolean; sendError?: string; readerError?: string; skipped?: string[]; notes?: string[] }>('/api/operator/shop-sales', {
       method: 'POST',
       body: JSON.stringify({
+        submitKey: pay === 'cash' || pay === 'account' ? submitKey.current : undefined,
+        ...(allowDuplicate ? { allowDuplicate: true } : {}),
         lines: salePayload, discount: itemsEmpty ? undefined : discountPayload,
         pay: pay === 'cash' || pay === 'reader' || pay === 'account' ? pay : 'link', membershipId: pay === 'account' ? accountMember?.id : undefined, via: pay === 'email' ? 'email' : 'sms', readerId: pay === 'reader' ? readerId : undefined, taxCalculationId: priced?.taxCalculationId || undefined,
         cashTenderedCents: pay === 'cash' && tenderedCents && !cashNoQuote ? tenderedCents : undefined,
@@ -371,6 +383,9 @@ export default function ShopPage() {
     });
     setBusy('');
     if (!r.ok) {
+      // The server answered, so nothing was rung up by this key (or it may have been: Sales says): the next tap is new.
+      if (r.status !== 0 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();
+      if (r.code === 'duplicate_booking') setDupAsk(true);
       setError(r.error);
       // The tax changed since the total was shown: work the total out again.
       if (r.status === 409 && /sales tax changed/.test(r.error)) { setQuoteTry(n => n + 1); setStep(null); }
@@ -578,7 +593,7 @@ export default function ShopPage() {
                 (a pay link that didn't send, a scan that matched nothing, "Took cash instead") show up here instead. */}
             {(view !== 'register' || !saleOpen) && (error || note) && (
               <div className="mt-4" aria-live="polite">
-                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}</p>}
+                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}{dupAsk && <> <button type="button" onClick={() => ringUp(true)} disabled={busy === 'sale'} className="text-pine font-medium hover:underline disabled:opacity-50">Add it anyway</button></>}</p>}
                 {note && <p className="text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
               </div>
             )}
@@ -879,7 +894,7 @@ export default function ShopPage() {
                             {!onReader && (
                               <div className="mt-auto sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-page border-t border-line md:border-0 flex gap-2">
                                 <button type="button" aria-label="Back" title="Back" onClick={() => { setStep('pay'); setError(''); }} className={QUIET_BTN + ' min-h-[64px] px-6'}><span aria-hidden="true" className="text-[22px] leading-none">←</span></button>
-                                <button type="button" onClick={ringUp} disabled={takeDisabled} className={PAY_BTN}>
+                                <button type="button" onClick={() => ringUp()} disabled={takeDisabled} className={PAY_BTN}>
                                   {busy === 'sale' ? 'Saving…' : pay === 'cash' ? (cashNoQuote ? 'Take cash' : `Take ${usd(due)} cash`) : pay === 'account' ? `Put ${usd(due)} on account` : pay === 'reader' ? `Send ${usd(due)} to the reader` : `Send ${usd(due)} pay link`}
                                 </button>
                               </div>

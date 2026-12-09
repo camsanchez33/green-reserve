@@ -18,6 +18,7 @@ import { DRAWER_NOT_PICKED } from '@/lib/drawer-words';
 import { todayIn, DEFAULT_TZ, isValidTimezone } from '@/lib/course-time';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { ringUpCash } from '@/lib/register';
+import { readSubmitKey, claimSubmit, finishSubmit, releaseSubmit, spendSubmit, SUBMIT_BUSY, SUBMIT_UNKNOWN } from '@/lib/register-submit';
 import { startReaderPayment, readerSaleStatus, cancelReaderPayment, simulateTap } from '@/lib/card-reader';
 import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
@@ -144,6 +145,22 @@ export async function POST(req: NextRequest) {
     const denied = requirePermission(g.session, 'shop.discount');
     if (denied) return denied;
   }
+  // COUNTER-MODE part 4c: a cash (or on-account) checkout rings up once per submit. The register sends a key it makes
+  // for each checkout; it is claimed after every check and right before anything is rung up (lib/register-submit), so
+  // a double tap, a retry or two copies at once make one sale, and the repeat gets the first sale back.
+  const submitKey = pay === 'cash' || pay === 'account' ? readSubmitKey(body.submitKey) : null;
+  if (submitKey === 'bad') return NextResponse.json({ error: 'Refresh the page and ring it up again.' }, { status: 400 });
+  const claimOrRepeat = async (): Promise<NextResponse | null> => {
+    if (!submitKey) return null;
+    const c = await claimSubmit(g.session.courseId, submitKey);
+    if (c.claimed) return null;
+    if (c.saleId) {
+      const row = await prisma.shopSale.findFirst({ where: { id: c.saleId, courseId: g.session.courseId }, include: SALE_INCLUDE });
+      if (row) return NextResponse.json({ sale: saleView(row), skipped: [], notes: [], repeat: true });
+    }
+    const busy = c.saleId === null && c.busy;
+    return NextResponse.json({ error: busy ? SUBMIT_BUSY : SUBMIT_UNKNOWN, code: busy ? 'submit_busy' : 'submit_unknown' }, { status: 409 });
+  };
   // POS-3 R2: green fees at the register — today's groups and walk-ins, paid in cash with the items.
   const bookingIds = Array.isArray(body.bookingIds) ? body.bookingIds.filter((x): x is string => typeof x === 'string') : [];
   const walkIns = Array.isArray(body.walkIns) ? body.walkIns as Record<string, unknown>[] : [];
@@ -152,17 +169,24 @@ export async function POST(req: NextRequest) {
     if (pay !== 'cash') return NextResponse.json({ error: 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.' }, { status: 400 });
     { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; } // a round's payment
     if (walkIns.length) { const denied = requirePermission(g.session, 'sheet.walkin'); if (denied) return denied; }
+    { const repeat = await claimOrRepeat(); if (repeat) return repeat; }
     const r = await ringUpCash(g.session.courseId, {
       lines: Array.isArray(body.lines) ? body.lines : [], discount: body.discount as never, cashTenderedCents: body.cashTenderedCents, expectedItemsCents: body.expectedItemsCents,
       taxCalculationId: typeof body.taxCalculationId === 'string' ? body.taxCalculationId : undefined,
       bookingIds,
-      walkIns: walkIns.map(w => ({ teeTimeId: String(w.teeTimeId ?? ''), golferName: String(w.golferName ?? ''), golferPhone: String(w.golferPhone ?? ''), golferEmail: String(w.golferEmail ?? ''), players: Number(w.players), cartSelected: w.cartSelected === true, rate: typeof w.rate === 'string' ? w.rate : undefined })),
+      // DUPLICATE-GUARD (part 4c): the register's walk-ins are refused as an identical booking made a moment ago, as
+      // the tee sheet's are, unless staff chose "Add it anyway" (allowDuplicate exactly true).
+      walkIns: walkIns.map(w => ({ teeTimeId: String(w.teeTimeId ?? ''), golferName: String(w.golferName ?? ''), golferPhone: String(w.golferPhone ?? ''), golferEmail: String(w.golferEmail ?? ''), players: Number(w.players), cartSelected: w.cartSelected === true, rate: typeof w.rate === 'string' ? w.rate : undefined, refuseRepeat: body.allowDuplicate !== true })),
       soldBy: g.session.actorLabel, actor: eventActor(g.session),
       customerName: body.customerName as string, customerPhone: body.customerPhone as string, customerEmail: body.customerEmail as string,
       drawer: at.drawer,
     });
     // Rounds already settled when the items failed: the page takes them out of the sale.
-    if (!r.ok) return NextResponse.json({ error: r.error, ...('settled' in r ? { settled: r.settled } : {}) }, { status: r.status });
+    if (!r.ok) {
+      if (submitKey) await ('settled' in r && r.settled.length ? spendSubmit(g.session.courseId, submitKey) : releaseSubmit(g.session.courseId, submitKey));
+      return NextResponse.json({ error: r.error, ...('settled' in r ? { settled: r.settled } : {}), ...('code' in r && r.code ? { code: r.code } : {}) }, { status: r.status });
+    }
+    if (submitKey) await finishSubmit(g.session.courseId, submitKey, r.value.sale.id);
     return NextResponse.json(r.value);
   }
   const via = body.via === 'email' ? 'email' : 'sms';
@@ -178,6 +202,7 @@ export async function POST(req: NextRequest) {
     if (via === 'sms' && phone.replace(/\D/g, '').length < 10) return NextResponse.json({ error: 'Add a mobile number to text the link.' }, { status: 400 });
     if (via === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return NextResponse.json({ error: 'Add an email address to send the link.' }, { status: 400 });
   }
+  { const repeat = await claimOrRepeat(); if (repeat) return repeat; }
   const r = await createSale({
     courseId: g.session.courseId, lines: body.lines, pay, soldBy: g.session.actorLabel,
     customerName: body.customerName as string, customerPhone: body.customerPhone as string, customerEmail: body.customerEmail as string,
@@ -187,8 +212,12 @@ export async function POST(req: NextRequest) {
     membershipId: pay === 'account' && typeof body.membershipId === 'string' ? body.membershipId : undefined,
     drawer: at.drawer,
   });
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  if (!r.ok) {
+    if (submitKey) await releaseSubmit(g.session.courseId, submitKey); // createSale refused: nothing was rung up
+    return NextResponse.json({ error: r.error }, { status: r.status });
+  }
   const { payToken, ...sale } = r.value;
+  if (submitKey) await finishSubmit(g.session.courseId, submitKey, sale.id);
   if (pay === 'cash' || pay === 'account') return NextResponse.json({ sale });
   if (pay === 'reader') {
     const started = await startReaderPayment(g.session.courseId, sale.id, readerId);

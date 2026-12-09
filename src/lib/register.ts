@@ -8,7 +8,8 @@
 import { residentPricingOn } from './pricing-switch';
 import { prisma } from './prisma';
 import { formatTeeTime } from './format';
-import { settleAtCounter, createCounterBooking, counterDueCents, type CounterBookingInput } from './counter-pay';
+import { settleAtCounter, createCounterBooking, counterDueCents, DUPLICATE_BOOKING_MESSAGE, type CounterBookingInput } from './counter-pay';
+import { findCounterRepeat } from './claim-tee-time';
 import { roundChargeCents } from './shop';
 import { createSale, quoteSale, type DiscountInput, type SaleView, TOTAL_CHANGED } from './shop-sales';
 import { recordMove } from './money-ledger';
@@ -63,7 +64,7 @@ export async function ringUpCash(courseId: string, opts: {
   soldBy: string; actor: EventActor; customerName?: string; customerPhone?: string; customerEmail?: string;
   /** COUNTER-MODE part 4b: the register taking the cash (lib/register-drawer; '' = the course's). */
   drawer?: string;
-}): Promise<Result<{ sale: SaleView; skipped: string[]; notes: string[] }> | { ok: false; status: number; error: string; settled: string[] }> {
+}): Promise<Result<{ sale: SaleView; skipped: string[]; notes: string[] }> | { ok: false; status: number; error: string; settled: string[] } | { ok: false; status: 409; error: string; code: 'duplicate_booking' }> {
   // Takes cash off: no cash sale at all — refused before anything is settled.
   { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return { ok: false, status: 409, error: off }; }
   const bookingIds = [...new Set(opts.bookingIds.filter(x => typeof x === 'string' && x))];
@@ -84,6 +85,17 @@ export async function ringUpCash(courseId: string, opts: {
   if (groups.length !== bookingIds.length) return { ok: false, status: 404, error: 'One of those groups isn’t on your tee sheet — refresh and try again.' };
   const done = groups.find(g => g.status !== 'confirmed' || g.paymentStatus === 'paid' || g.paymentStatus === 'paid_offline' || g.paymentStatus === 'on_account');
   if (done) return { ok: false, status: 409, error: 'One of those groups has already paid or checked in — refresh and try again.' };
+
+  // DUPLICATE-GUARD (part 4c): a walk-in identical to one booked a moment ago (lib/claim-tee-time findCounterRepeat)
+  // refuses the whole sale before anything is booked or settled, with the tee sheet's words and code, unless staff
+  // chose "Add it anyway". The claim checks it again inside its transaction (refuseRepeat), for two at the same instant.
+  for (const w of walkIns) {
+    if (!w.refuseRepeat) continue;
+    const golferName = String(w.golferName ?? '').trim().slice(0, 120);
+    if (await findCounterRepeat(prisma, { courseId, teeTimeId: w.teeTimeId, golferName, players: w.players, source: w.source ?? 'walk_in' })) {
+      return { ok: false, status: 409, error: DUPLICATE_BOOKING_MESSAGE, code: 'duplicate_booking' };
+    }
+  }
 
   const settled: { bookingId: string; name: string; amountCents: number }[] = [];
   const skipped: string[] = [];
