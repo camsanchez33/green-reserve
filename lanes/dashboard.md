@@ -126,6 +126,10 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
     and coin in one shared grid (`src/components/dashboard/register/CashCount.tsx`, the close-out's approved look); a
     void at a counter asks only why (`VoidReasonDialog`); the tee sheet asks a manager's PIN for cancel, no-show, undo
     no-show and (counter only, Edit group) Refund. Keep them in both looks.
+    Part 4c (Build 2026-12-09, `docs/DECISIONS.md` COUNTER-MODE part 4c): Memberships takes dues by card ("Card", Stripe's
+    own field) and on the reader ("Card reader") from the member card and Not paid yet (`members/DuesPay.tsx`); the
+    register sends one key per checkout so it rings up once; with counter mode on, setup steps 4 to 6 point to Team →
+    Counters. Keep them in both looks.
 
 ## Small follow-ups (do with the next PR that touches the file)
 - **Join online is gone (GOLFER-SIGNIN-RETIRED, Cam via Build 2026-11-18; golfers buy memberships from the course, which adds them).** Golfers can no longer join online, so: remove the "Join online" / "Ask to join" tiles and their hint ("Golfers pay online and are members as soon as it's paid") from `src/components/dashboard/members/MembershipSetup.tsx` and default a new membership to `joinOnline: 'off'`; remove the "Joining" row on `src/app/dashboard/members/page.tsx`. `MembershipTier.joinOnline` stays in the schema. Build then makes `/api/operator/tiers` store `'off'` and drops the dead `joinTier` / `joinableTiers` / `myMembership` helpers in `src/lib/membership-join.ts`.
