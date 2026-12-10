@@ -12,12 +12,6 @@ generated: true
 
 Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `lanes/admin/system-mockup.html`
 
-## Cam wants
-
-<!-- wants -->
-_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
-<!-- /wants -->
-
 ## Routes
 
 | Route | Source | Who can open it | Note |

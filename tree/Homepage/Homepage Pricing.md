@@ -12,12 +12,6 @@ generated: true
 
 Leg: [[Homepage]] · Lead: [[homepage-lead]] · Rules: `lanes/homepage.md`
 
-## Cam wants
-
-<!-- wants -->
-_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
-<!-- /wants -->
-
 ## Routes
 
 | Route | Source | Who can open it | Note |

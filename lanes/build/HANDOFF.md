@@ -18,11 +18,12 @@ and tell Cam when you do (Cam 2026-12-09, after the previous Build session ran d
 - Root = Build (Fable 5.2 after Dec 11 22:00 UTC; Cam starts that session). Leg leads run as their OWN cloud sessions
   (`create_session`, model opus, repo `https://github.com/camsanchez33/green-reserve`, the brief as prompt, tell it to
   follow `.claude/agents/<leg>-lead.md`). Flow: `tree/GreenReserve.md` "How a job flows".
-- **Pilot: Dashboard only.** Other legs' jobs stay with Build.
-- **Cam wants:** Cam types in a page note's Cam wants box in Obsidian and runs `node scripts/send-wants.mjs` on his
+- **All four legs** go to lead sessions (AGENT-TREE-2, Cam 2026-12-10). Cam's wants: one `tree/Wants.md` box (no
+  per-page boxes), or chat. Keep leads busy on approved, unbuilt lane-file jobs.
+- **Cam wants:** Cam types in `tree/Wants.md` in Obsidian and runs `node scripts/send-wants.mjs` on his
   laptop (`C:\Users\camsa\green-reserve`; the Desktop `GreenReserve.com\green-reserve` folder is an old prototype,
   not this repo). It pushes `cam-wants/<time>` branches. Check with `git ls-remote origin 'refs/heads/cam-wants/*'`
-  when Cam says "wants sent"; after the job, move each line to the note's Notes box with date and PR, delete the branch.
+  when Cam says "wants sent"; after the job, add a dated line with the PR to each page note's Notes box, delete the branch.
 - **Usage tracking** (Cam: "really track the usage to see how it compares"): every job gets a row in
   `docs/PILOT_USAGE.md`. `node scripts/usage.mjs --since <ask time> --until <PR time>` for your share; leads paste theirs
   in the PR body. Baseline: three Build-direct Dashboard jobs, $1.46-$4.55.
