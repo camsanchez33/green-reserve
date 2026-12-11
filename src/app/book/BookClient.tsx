@@ -69,6 +69,8 @@ export type CourseInfo = {
   hero_image_url?: string; logo_url?: string;
   /** PERS-1: optional note shown once the tee time is confirmed. */
   confirmation_note?: string;
+  /** #457: the course's own lines from the confirmation email (lib/confirmation-parts confirmationLines), in order. */
+  confirmation_lines?: { label: string; text: string }[];
 };
 type ConfirmedData = {
   courseName: string; date: string; time: string; players: number;
@@ -305,13 +307,18 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
               : <>Your card is on file but <strong>nothing has been charged</strong>. We&apos;ll email you a reminder to check in and pay before your round.</>}
         </p>
 
-        {/* PERS-1: the course's own note, in its own words, its colour on the rule. */}
-        {course?.confirmation_note && (
-          <div className={g.confnote}>
-            <b>From {confirmedData.courseName}</b>
-            <p>{course.confirmation_note}</p>
-          </div>
-        )}
+        {/* PERS-1 / #457: the course's own words, the same lines as the confirmation email (arrival, dress code,
+            parking, note, contact), its colour on the rule. A page from before the lines falls back to the note. */}
+        {(() => {
+          const lines = Array.isArray(course?.confirmation_lines) ? course.confirmation_lines.filter(l => l && l.text)
+            : course?.confirmation_note ? [{ label: '', text: course.confirmation_note }] : [];
+          return lines.length > 0 && (
+            <div className={g.confnote}>
+              <b>From {confirmedData.courseName}</b>
+              {lines.map((l, i) => <p key={i}>{l.label && <strong>{l.label}: </strong>}{l.text}</p>)}
+            </div>
+          );
+        })()}
 
         {/* What happens next — the same three facts the policy copy already
             states, laid out in the order they actually happen. */}
