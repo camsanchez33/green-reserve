@@ -9,14 +9,14 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { LoadError } from '@/components/dashboard/LoadError';
-import EventSetup, { blankForm, toForm, type Product, type NineOpt } from '@/components/dashboard/events/EventSetup';
+import EventSetup, { blankForm, toForm, type Product, type NineOpt, type WeekendRate } from '@/components/dashboard/events/EventSetup';
 import EventDetail, { type EventData } from '@/components/dashboard/events/EventDetail';
 import EventsList, { type ListRow } from '@/components/dashboard/events/EventsList';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { DashboardRouteSkeleton, EventDetailSkeleton, EventsBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
-type List = { today: string; courseHoles: number; products: Product[]; nines: NineOpt[]; events: ListRow[] };
+type List = { today: string; courseHoles: number; products: Product[]; nines: NineOpt[]; weekendRates?: WeekendRate[]; events: ListRow[] };
 
 // Printing the pairings prints only the sheet: the bar, tabs and assistant stay off paper.
 const PRINT_CSS = '@media print { header, nav, [data-print-hide] { display: none !important; } body { background: #fff; } }';
@@ -78,7 +78,7 @@ function EventsInner() {
                 key={mode + (detail?.event.id ?? '')}
                 initial={mode === 'edit' && detail ? toForm(detail) : blankForm(list.today)}
                 eventId={mode === 'edit' ? detail?.event.id : undefined}
-                products={list.products} nines={list.nines} courseHoles={list.courseHoles} today={list.today}
+                products={list.products} nines={list.nines} weekendRates={list.weekendRates ?? []} courseHoles={list.courseHoles} today={list.today}
                 onSaved={saved} onCancel={() => setMode('view')} />
             )}
 
