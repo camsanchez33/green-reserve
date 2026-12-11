@@ -262,8 +262,8 @@ body {
   box-shadow: 0 0 0 1px var(--op-edge), var(--op-shadow);
 }
 .op-look:has(.op-rail) .bg-white.shadow-card:not(.op-tab):not([role="radio"]) { border-radius: 10px; } /* UI-KIT-4: the v4 panel radius, every panel */
-/* A well marked .op-well (a search box, a tile's or row's picture) is a quiet fill: the paper grey in Light, a faint lift
-   in Dark. Opt-in on purpose: bg-page also draws selected states, chips and bubbles that must keep their grey (final
+/* A well marked .op-well (a search box, a tile's or row's picture) is a quiet fill: a faint lift.
+   Opt-in on purpose: bg-page also draws selected states, chips and bubbles that must keep their grey (final
    review 2026-11-13). */
 .op-look:has(.op-rail) .op-well { background-color: var(--op-well); }
 .op-look:has(.op-rail) .op-rail { background-color: var(--op-rail-bg); -webkit-backdrop-filter: var(--op-blur); backdrop-filter: var(--op-blur); box-shadow: 1px 0 0 var(--op-edge); }
@@ -278,7 +278,7 @@ body {
 .op-look:has(.op-rail) .fixed.bg-white.shadow-card,
 .op-look:has(.op-rail) .op-keep-light .bg-white.shadow-card { background-color: var(--color-white); -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* TT-CARD (Cam 2026-11-12 mockup): where the time card sits BESIDE the sheet (xl and up, the sheet makes room for it) it
-   is a panel like the others (glass in Dark, solid in Light). Narrower, it floats over the sheet, so it stays solid; on a
+   is a panel like the others. Narrower, it floats over the sheet, so it stays solid; on a
    phone it is a solid sheet over a backdrop. */
 @media screen and (min-width: 1280px) {
   .op-look:has(.op-rail) .fixed .tt-card.bg-white.shadow-card { background-color: var(--op-panel); -webkit-backdrop-filter: var(--op-blur); backdrop-filter: var(--op-blur); }
