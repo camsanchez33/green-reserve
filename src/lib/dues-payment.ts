@@ -60,7 +60,8 @@ export async function payDuesByCard(opts: {
   const startedAt = new Date();
   const claimed = await prisma.courseMembership.updateMany({
     // MEM-JOIN / item 1: a golfer who joined online, or a member added at the course, is 'awaiting_payment' until paid.
-    where: { id: m.id, status: { in: ['active', 'awaiting_payment'] }, duesReaderId: '', OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(Date.now() - DUES_CLAIM_STALE_MS) } }] },
+    // The tier read above is the one paid for: a move onto or off a season pass in between refuses this claim.
+    where: { id: m.id, tierId: m.tierId, status: { in: ['active', 'awaiting_payment'] }, duesReaderId: '', OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(Date.now() - DUES_CLAIM_STALE_MS) } }] },
     data: { duesChargeStartedAt: startedAt },
   });
   if (!claimed.count) {

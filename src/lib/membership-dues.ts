@@ -107,7 +107,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   if (!method) return fail(400, 'Say whether it was cash or a check.');
   if (method === 'cash') { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
 
-  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}),
+  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', tierId: membership.tierId, ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}),
     // Memberships item 4: a season pass is paid once — the claim holds only while it is still the unpaid row read above,
     // so a second Mark paid (two tabs, two counters) that read it before the first was recorded can never record again.
     ...(isPass(membership.tier) ? { lastPaidAt: membership.lastPaidAt, paymentStatus: membership.paymentStatus } : {}), OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });

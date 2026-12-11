@@ -828,7 +828,9 @@ pre-installed (`require('playwright')`). Local only — never a production URL w
   - **Analytics:** the Season pass split now counts a rate named after a pass.
   - **Pre-existing, for Cam:** a manager's Mark paid on a regular membership has the same double-press race (two terms recorded). Left as it was.
   - **Conservative calls, for Cam:**
-    - Sold at the course only: "buy online" would bring back golfers joining online, which was retired (GOLFER-SIGNIN-RETIRED).
+    - No joining online: "buy online" would bring back golfers joining online, which was retired (GOLFER-SIGNIN-RETIRED). The course adds the person; they pay at the course or by the emailed pay link, as with dues.
+    - Moving from a pass to a membership waives the initiation fee (anyone who has paid before does, as today).
+    - Tier-change race closed: both dues claims also require the tier that was read.
     - No grace days on a pass.
     - The 13-month cap.
     - No pass import.
