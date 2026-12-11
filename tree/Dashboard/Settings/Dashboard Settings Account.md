@@ -12,12 +12,6 @@ generated: true
 
 Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
-## Cam wants
-
-<!-- wants -->
-_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
-<!-- /wants -->
-
 ## Source files
 
 - `src/components/dashboard/settings/AccountArea.tsx`

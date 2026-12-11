@@ -12,12 +12,6 @@ generated: true
 
 Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
-## Cam wants
-
-<!-- wants -->
-_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
-<!-- /wants -->
-
 ## Source files
 
 - `src/components/dashboard/money/revenue/CancellationsTab.tsx`

@@ -13,9 +13,9 @@
 //     code, and which agent does what there;
 //   - one note per agent in .claude/agents/*.md under tree/Agents/<name>.md;
 //   - the <!-- generated --> … <!-- /generated --> block inside the hand-written hub notes (root, legs, trunk, Agents).
-// It never touches text between <!-- hand --> and <!-- /hand --> or <!-- wants --> and <!-- /wants --> (the "Cam wants"
-// box near the top of every page note, Cam 2026-12-09; sent with scripts/send-wants.mjs) in a generated note, and never touches a hub note
-// outside its generated block. Output is sorted and has no timestamps, so a second run makes no diff.
+// It never touches text between <!-- hand --> and <!-- /hand --> in a generated note, and never touches a hub note
+// outside its generated block. Cam's wants go in the one hand-written tree/Wants.md (Cam 2026-12-10, replacing the
+// per-page "Cam wants" boxes of 2026-12-09), which the generator never touches. Output is sorted and has no timestamps, so a second run makes no diff.
 // A generated note whose page is gone is deleted, unless its hand or wants block holds something, then it is kept and named.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -325,7 +325,6 @@ function pageBody({ title, leg, parentNote, routesTable, ownFiles, subs, apis, l
   crumbs.push(`Rules: ${code(`lanes/${LEGS[leg].lane}.md`)}`);
   if (mockup) crumbs.push(`Mockup: ${code(mockup)}`);
   L.push(crumbs.join(' · '), '');
-  L.push('## Cam wants', '', '<!-- wants -->', wants, '<!-- /wants -->', '');
   if (routesTable) L.push('## Routes', '', '| Route | Source | Who can open it | Note |', '|---|---|---|---|', ...routesTable, '');
   if (subs.length) L.push('## Tabs and areas', '', ...subs.map((s) => `- ${link(s.note, s.label)}`), '');
   L.push('## Source files', '');

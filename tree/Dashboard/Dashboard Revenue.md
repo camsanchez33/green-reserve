@@ -12,12 +12,6 @@ generated: true
 
 Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` · Mockup: `lanes/dashboard/money-mockup.html`
 
-## Cam wants
-
-<!-- wants -->
-_Type what you want changed on this page here, one line each, then run `node scripts/send-wants.mjs`._
-<!-- /wants -->
-
 ## Routes
 
 | Route | Source | Who can open it | Note |
