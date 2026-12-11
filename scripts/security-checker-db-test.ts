@@ -75,8 +75,8 @@ async function main() {
   const writes = [...lib.matchAll(/\b(?:prisma|tx|db)\.(\w+)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/g)].map(m => m[1]);
   const allowedWrites = new Set(['securityAction', 'securityIncident', 'securityIncidentStep', 'securityCheckRun', 'adminUser', 'courseOperator', 'courseStaff']);
   check('the checker writes only its own tables and the three login tables', writes.length > 0 && writes.every(w => allowedWrites.has(w)), [...new Set(writes)]);
-  const loginWrites = [...lib.matchAll(/\b(?:db|tx|prisma)\.(adminUser|courseOperator|courseStaff)\.update\(\{[^}]*\}, data: \{([^}]*)\}/g)].map(m => m[2].trim());
-  check('…and on a login it changes only lockoutUntil', loginWrites.length === 3 && loginWrites.every(d => d === 'lockoutUntil: until'), loginWrites);
+  const loginWrites = [...lib.matchAll(/\b(?:db|tx|prisma)\.(adminUser|courseOperator|courseStaff)\.update(?:Many)?\(\{[^}]*\}, data: \{([^}]*)\}/g)].map(m => m[2].trim());
+  check('…and on a login it changes only lockoutUntil', loginWrites.length === 6 && loginWrites.every(d => d === 'lockoutUntil: until'), loginWrites);
   check('…and it never touches money, email, texts, Stripe or sessions', !/recordMove|getResend|sendSms|stripe|sessionVersion|ownerSession\.|revokedAt/i.test(lib.replace(/\/\/.*$/gm, '').replace(/`[^`]*`/g, '').replace(/'[^']*'/g, '')));
 
   // ── Rules: an address guessing passwords ─────────────────────────────────────────────────────────────────────
@@ -235,10 +235,11 @@ async function main() {
   // ── Retention ────────────────────────────────────────────────────────────────────────────────────────────────
   const oldInc = await prisma.securityIncident.create({ data: { key: 'address:198.51.100.77:2033-01-01', kind: 'address_attack', title: 'old', detectedAt: at(-100 * 24 * 60), lastSeenAt: at(-100 * 24 * 60) } });
   await prisma.securityAction.create({ data: { incidentId: oldInc.id, type: 'block_address', target: '198.51.100.77', text: 'Blocked 198.51.100.77 from signing in for 24 hours.', until: at(-99 * 24 * 60), createdAt: at(-100 * 24 * 60) } });
+  await prisma.securityIncidentStep.create({ data: { incidentId: oldInc.id, at: at(-100 * 24 * 60), step: 'What the checker did', text: 'Blocked 198.51.100.77 from signing in for 24 hours.' } });
   const { purgeOld } = await import('../src/lib/security-checker');
   await purgeOld(at(0));
-  const scrubbed = await prisma.securityIncident.findUniqueOrThrow({ where: { id: oldInc.id }, include: { actions: true } });
-  check('after 90 days the address is gone from the incident and its action (SEC-3 keeps addresses 90 days)', !JSON.stringify(scrubbed).includes('198.51.100.77'), scrubbed);
+  const scrubbed = await prisma.securityIncident.findUniqueOrThrow({ where: { id: oldInc.id }, include: { actions: true, steps: true } });
+  check('after 90 days the address is gone from the incident, its action and its timeline (SEC-3 keeps addresses 90 days)', !JSON.stringify(scrubbed).includes('198.51.100.77'), scrubbed);
   check('a spike run’s model calls are capped and the cap fails closed', src('src/lib/security-checker.ts').includes("rateLimit('secsum:spike'") && src('src/lib/rate-limit.ts').includes("key.startsWith('secsum:')"));
 
   // ── Schedule, slots and the optional model ───────────────────────────────────────────────────────────────────
@@ -255,6 +256,7 @@ async function main() {
   const facts = await checkerFacts(slotNow);
   check('the model gets counts and titles only: no address, email or name', !/198\.51\.100|@x\.test|Owner Person|Sam Support|Real Owner/.test(JSON.stringify(facts)), facts);
   check('a summary with a number the facts don’t have is dropped (AI unavailable)', !(await writeSummary(facts, async () => 'There were 987654 attacks.')).aiAvailable);
+  check('a summary using the policy’s own numbers (24 hours, 15 minutes) is kept', (await writeSummary(facts, async () => 'Blocked addresses stay out for 24 hours and locked logins for 15 minutes.')).aiAvailable);
   check('a failing model is AI unavailable, never a failed run', !(await writeSummary(facts, async () => { throw new Error('down'); })).aiAvailable);
   const evening = await runSecurityChecker({ now: new Date('2033-03-12T00:02:00Z'), mode: 'scheduled', sentry: NO_SENTRY, summarize: async () => { throw new Error('down'); } });
   check('…the 7 PM run still runs with the model down', evening.ran && evening.trigger === 'scheduled' && !evening.aiAvailable, evening);

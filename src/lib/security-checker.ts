@@ -180,7 +180,12 @@ export async function takeAction(incidentId: string, plan: ActionPlan, now = new
       // "Never your own account" (the approved wording): the owner is never locked by the checker.
       if (login.owner) return { done: false as const, text: 'The owner login is never locked by the checker.' };
       if (login.lockoutUntil && login.lockoutUntil >= until) return { done: false as const, text: `${login.label} was already locked.` };
-      await setLock(tx, r, until);
+      // Compare-and-set: a lock a person earned between the read and this write is never shortened.
+      const field = { lockoutUntil: login.lockoutUntil };
+      const n = r.table === 'admin' ? await tx.adminUser.updateMany({ where: { id: r.id, ...field }, data: { lockoutUntil: until } })
+        : r.table === 'operator' ? await tx.courseOperator.updateMany({ where: { id: r.id, ...field }, data: { lockoutUntil: until } })
+        : await tx.courseStaff.updateMany({ where: { id: r.id, ...field }, data: { lockoutUntil: until } });
+      if (n.count !== 1) return { done: false as const, text: `${login.label} changed just now, so it was left as it is.` };
       const a = await tx.securityAction.create({ data: {
         incidentId, type: 'lock_account', target: `${r.table}:${r.id}`, until, createdAt: now,
         before: { lockoutUntil: login.lockoutUntil ? login.lockoutUntil.toISOString() : null },
@@ -439,7 +444,7 @@ export async function checkerFacts(now: Date) {
   ]);
   const k = Object.fromEntries(byKind.map(r => [r.kind, r._count._all])) as Record<string, number>;
   return {
-    hours: 12,
+    hours: 12, blockHours: BLOCK_HOURS, lockMinutes: Math.round(LOCK_MS / 60_000),
     failedSignIns: (k.signin_failed ?? 0) + (k.locked_out ?? 0) + (k.second_factor_failed ?? 0) + (k.step_up_failed ?? 0),
     goodSignIns: k.signin_ok ?? 0, lockouts: k.locked_out ?? 0, wrongSecondFactor: k.second_factor_failed ?? 0,
     newOwnerDevices: k.new_device ?? 0, addressesBlockedNow: blocks, loginsLockedByChecker: locks, bugReportsOpened: bugs,
@@ -510,9 +515,16 @@ export async function runSecurityChecker(opts: { now?: Date; mode: 'scheduled' |
     }
   }
   const sources: Source[] = opts.sources ?? ['signins', 'owner_device', 'errors'];
-  const plans = await findPlans(now, sources, opts.sentry);
+  let plans: Plan[];
   const fresh: Plan[] = [];
-  for (const p of plans) if ((await applyPlan(p, now)).created) fresh.push(p);
+  try {
+    plans = await findPlans(now, sources, opts.sentry);
+    for (const p of plans) if ((await applyPlan(p, now)).created) fresh.push(p);
+  } catch (err) {
+    // A scheduled run that failed says so on its own row (finished, with the error), then the cron reports it.
+    if (runId) await prisma.securityCheckRun.update({ where: { id: runId }, data: { finishedAt: new Date(), error: (err instanceof Error ? err.message : String(err)).slice(0, 500) } }).catch(() => {});
+    throw err;
+  }
   if (!runId && !fresh.length) return { ran: false, trigger: null, slot: null, plans: plans.length, newIncidents: 0, aiAvailable: false };
   const trigger = runId ? 'scheduled' : `spike:${fresh[0].source}`;
   if (!runId) runId = (await prisma.securityCheckRun.create({ data: { trigger, startedAt: now }, select: { id: true } })).id;
@@ -538,6 +550,11 @@ export async function purgeOld(now: Date): Promise<void> {
   const old = new Date(now.getTime() - ADDRESS_KEEP_DAYS * DAY);
   await prisma.securityAction.updateMany({ where: { type: 'block_address', createdAt: { lt: old }, target: { not: '' } }, data: { target: '', text: `Blocked an address from signing in for ${BLOCK_HOURS} hours.` } });
   await prisma.securityAction.updateMany({ where: { type: 'open_bug_report', createdAt: { lt: old }, target: { not: '' } }, data: { target: '', text: 'Opened a bug report (its details are removed after 90 days).' } });
+  // The timeline copies the action's words ("What the checker did", "Undone"), so those steps go plain too.
+  await prisma.securityIncidentStep.updateMany({
+    where: { at: { lt: old }, step: { in: ['What the checker did', 'Undone'] }, incident: { kind: { in: ['address_attack', 'site_error'] } }, NOT: { text: { startsWith: 'Details removed' } } },
+    data: { text: 'Details removed after 90 days.' },
+  });
   const keyed = await prisma.securityIncident.findMany({ where: { kind: 'address_attack', detectedAt: { lt: old }, key: { startsWith: 'address:' } }, select: { id: true } });
   for (const k of keyed) await prisma.securityIncident.update({ where: { id: k.id }, data: { key: `address-old:${k.id}` } });
 }
