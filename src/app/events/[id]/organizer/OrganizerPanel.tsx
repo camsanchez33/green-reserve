@@ -189,7 +189,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
                   <div className="flex gap-3 shrink-0">
                     {removing === p.id ? <>
                       <button type="button" className={LINK} disabled={!!busy} onClick={() => setRemoving('')}>Keep</button>
-                      <button type="button" className={LINK + ' text-bad'} disabled={!!busy} aria-label={`Yes, remove ${p.name}`} onClick={async () => { await send({ action: 'remove', playerId: p.id }, 'remove'); setRemoving(''); }}>{busy === 'remove' ? 'Removing…' : 'Yes, remove'}</button>
+                      <button type="button" className={LINK.replace('text-ink', 'text-bad')} disabled={!!busy} aria-label={`Yes, remove ${p.name}`} onClick={async () => { await send({ action: 'remove', playerId: p.id }, 'remove'); setRemoving(''); }}>{busy === 'remove' ? 'Removing…' : 'Yes, remove'}</button>
                     </> : <>
                       <button type="button" className={LINK} disabled={!!busy} aria-label={`Edit ${p.name}`} onClick={() => { setError(''); setRemoving(''); setEditing({ id: p.id, d: { name: p.name, email: p.email, phone: p.phone, answers: { ...p.answers } } }); }}>Edit</button>
                       <button type="button" className={LINK} disabled={!!busy} aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p.id)}>Remove</button>
