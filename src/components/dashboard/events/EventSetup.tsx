@@ -51,6 +51,16 @@ type Preview = {
 };
 export type NineOpt = { id: string; name: string };
 export type Product = { id: string; label: string; holes: number };
+/** Each round's weekend green fee with a cart, per player (lib/event-weekend-rate, from the events list route). */
+export type WeekendRate = { productId: string | null; holes: number | null; label: string; cents: number };
+/** The rate for this event: its own round (tee times), else the round with its holes, else the only one. Null = none. */
+export function pickWeekendRate(rates: WeekendRate[], event: { productId?: string | null; holes: number }): WeekendRate | null {
+  if (!rates.length) return null;
+  if (event.productId) { const r = rates.find(x => x.productId === event.productId); if (r) return r; }
+  const byHoles = rates.find(x => x.holes === event.holes);
+  if (byHoles) return byHoles;
+  return rates.length === 1 ? rates[0] : null;
+}
 
 /** The kinds (EventsList reads the labels). `title` is how the setup names them. */
 export const KINDS: { key: string; label: string; title: string; hint: string }[] = [
@@ -185,8 +195,8 @@ type Done = {
   placed: number | null; listError: string; links: MadeLink[];
 };
 
-export default function EventSetup({ initial, eventId, products, nines, courseHoles, onSaved, onCancel }: {
-  initial: EventForm; eventId?: string; products: Product[]; nines: NineOpt[]; courseHoles: number;
+export default function EventSetup({ initial, eventId, products, nines, weekendRates = [], courseHoles, onSaved, onCancel }: {
+  initial: EventForm; eventId?: string; products: Product[]; nines: NineOpt[]; weekendRates?: WeekendRate[]; courseHoles: number;
   /** The course's today (kept for the page's call). */
   today?: string;
   /** `extra`: what else the save did that staff must know (pay links cancelled when payments were turned off). */
@@ -420,6 +430,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
   // ── The steps ──
   const shotgunHoles = [18, 9].filter(h => h <= Math.max(courseHoles, 9));
   const total = num(f.pricePerPlayer) * num(f.players);
+  const weekend = pickWeekendRate(weekendRates, { productId: f.format === 'tee_times' ? f.productId || null : null, holes: f.holes });
   const weeks = preview?.weeks ?? 1;
   const terms = describeEventTerms({
     paymentsOn: payOn, refunds: f.refunds === 'yes' ? true : f.refunds === 'no' ? false : null,
@@ -580,6 +591,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
                   <input inputMode="decimal" className={IN('price') + ' pl-7'} value={f.pricePerPlayer} onChange={e => set('pricePerPlayer', e.target.value.replace(/[^\d.]/g, '').slice(0, 9))} aria-invalid={!!err.price} autoComplete="off" /></span>
               </label>
             </div>
+            {weekend && <button type="button" className={LINK + ' self-start'} onClick={() => set('pricePerPlayer', (weekend.cents / 100).toFixed(2))}>Use your weekend green fee with a cart · {usd(weekend.cents / 100)}</button>}
             <Msg k="price" />
             {total > 0 && <p className="text-[13.5px] text-ink-soft tabular-nums">{f.players} players × {usd(num(f.pricePerPlayer))} = <b className="font-semibold text-ink">{usd(total)}</b></p>}
           </Sec>
