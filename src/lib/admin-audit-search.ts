@@ -53,6 +53,10 @@ export function auditBound(raw: string | null | undefined, side: 'from' | 'until
   }
   // A full timestamp must carry a time and a zone, so it can't be read two ways.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) return 'bad';
+  // The calendar part must be a real day: Date.parse rolls Feb 30 over to Mar 2.
+  const [y, m, d] = v.slice(0, 10).split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  if (day.getUTCFullYear() !== y || day.getUTCMonth() !== m - 1 || day.getUTCDate() !== d) return 'bad';
   const t = Date.parse(v);
   return Number.isNaN(t) ? 'bad' : new Date(t);
 }
@@ -69,9 +73,12 @@ export function auditWhere(f: AuditFilters): Prisma.Sql {
   if (f.adminId) parts.push(Prisma.sql`a."adminId" = ${f.adminId}`);
   if (f.action) parts.push(Prisma.sql`a."action" = ${f.action}`);
   if (f.courseId) parts.push(Prisma.sql`a."courseId" = ${f.courseId}`);
-  if (f.from) parts.push(Prisma.sql`a."createdAt" >= ${f.from}`);
-  if (f.until) parts.push(Prisma.sql`a."createdAt" < ${f.until}`);
-  if (f.before) parts.push(Prisma.sql`a."createdAt" < ${f.before}`);
+  // createdAt is a timestamp without time zone holding UTC; a bound Date arrives as timestamptz, which Postgres would
+  // read in the session's time zone. Turned back to UTC wall time first, so the comparison never depends on it.
+  const utc = (d: Date) => Prisma.sql`(${d}::timestamptz AT TIME ZONE 'UTC')`;
+  if (f.from) parts.push(Prisma.sql`a."createdAt" >= ${utc(f.from)}`);
+  if (f.until) parts.push(Prisma.sql`a."createdAt" < ${utc(f.until)}`);
+  if (f.before) parts.push(Prisma.sql`a."createdAt" < ${utc(f.before)}`);
   const q = auditQuery(f.q);
   if (q) {
     // Backslash is Postgres's default LIKE escape; it is named anyway so the rule is visible where the pattern is built.

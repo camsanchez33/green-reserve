@@ -5,7 +5,8 @@
 // Needs a database. Run: npx tsx scripts/admin-audit-search-db-test.ts
 import { readFileSync } from 'fs';
 import { prisma } from '../src/lib/prisma';
-import { auditBound, auditPageIds, auditQuery, actionsLabelled, AUDIT_Q_MAX } from '../src/lib/admin-audit-search';
+import { Prisma } from '@prisma/client';
+import { auditBound, auditPageIds, auditQuery, actionsLabelled, auditWhere, AUDIT_Q_MAX } from '../src/lib/admin-audit-search';
 
 const TAG = 'auditsearchtest';
 let failed = 0;
@@ -41,6 +42,7 @@ async function main() {
   ok('Until in summer uses daylight time', (auditBound('2026-07-04', 'until') as Date).toISOString() === '2026-07-05T04:00:00.000Z');
   ok('a full timestamp is read as given', (auditBound('2026-11-18T12:00:00Z', 'from') as Date).toISOString() === '2026-11-18T12:00:00.000Z');
   ok('not-a-day and zone-less times are refused', auditBound('2026-02-30', 'from') === 'bad' && auditBound('yesterday', 'until') === 'bad' && auditBound('2026-11-18T12:00', 'from') === 'bad');
+  ok('an impossible day with a time is refused too', auditBound('2026-02-30T12:00:00Z', 'from') === 'bad');
   ok('empty dates are no filter', auditBound('', 'from') === undefined && auditBound(null, 'until') === undefined);
 
   // ── against the database ──
@@ -92,6 +94,16 @@ async function main() {
   ok('search and dates together', JSON.stringify(await find({ q: 'olive', from: auditBound('2026-11-18', 'from') as Date, until: auditBound('2026-11-18', 'until') as Date })) === JSON.stringify([e.field.id, e.course.id]));
   ok('person filter still narrows', JSON.stringify(await find({ adminId: sup.id })) === JSON.stringify([e.actor.id]));
   ok('course filter still narrows', JSON.stringify(await find({ courseId: course.id })) === JSON.stringify([e.course.id]));
+  // The database session's time zone must not move the bounds (createdAt has no zone; Neon runs GMT, but not always).
+  const inZone = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL TIME ZONE 'America/New_York'`;
+    const w = auditWhere({ adminId: owner.id, from: auditBound('2026-11-18', 'from') as Date, until: auditBound('2026-11-18', 'until') as Date });
+    return (await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT a."id" FROM "AdminAuditLog" a LEFT JOIN "AdminUser" u ON u."id" = a."adminId" LEFT JOIN "Course" c ON c."id" = a."courseId" ${w} ORDER BY a."createdAt" DESC`)).map(r => r.id);
+  });
+  ok('the date bounds are the same under a non-UTC session time zone', JSON.stringify(inZone) === JSON.stringify([e.field.id, e.course.id]), inZone);
+  const slash = await log({ reason: 'path C:\\temp', createdAt: new Date('2026-11-23T12:00:00Z') });
+  mine.add(slash.id);
+  ok('a backslash is matched literally', JSON.stringify(await find({ q: 'C:\\temp' })) === JSON.stringify([slash.id]), await find({ q: 'C:\\temp' }));
   ok('paging cursor still pages', JSON.stringify(await find({ before: e.pct.createdAt, from: auditBound('2026-11-18', 'from') as Date })) === JSON.stringify([e.field.id, e.course.id]));
 }
 
