@@ -30,6 +30,8 @@ import { DEMO_COURSE_SLUGS } from '@/lib/demo-courses';
 import { termsVersionNow } from '@/lib/terms';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { asksForBuckets, courseBuckets, onlineBuckets, snapshotOf } from '@/lib/range-buckets';
+import { roundShopFeeCents } from '@/lib/shop';
+import { ensureShopTax } from '@/lib/round-shop-tax';
 import { confirmationPartsOf } from '@/lib/confirmation-parts';
 import { LIKE_UNSAFE_EMAIL } from '@/lib/like-exact';
 import { isPubliclyBookable } from '@/lib/booking-open';
@@ -89,7 +91,7 @@ export async function POST(req: NextRequest) {
   const doubleTapResponse = async (bookingId: string) => {
     const b = await prisma.booking.findUniqueOrThrow({
       where: { id: bookingId },
-      select: { appliedRate: true, residentPlayers: true, greenFeeTotal: true, promoDiscountCents: true, cartFeeTotal: true, rangeBallsTotal: true, accessFeeTotal: true, totalAmount: true, cancellationFeeTotal: true, cancellationHoursAtBooking: true, lateFeeTimingAtBooking: true, players: true, packLineId: true },
+      select: { appliedRate: true, residentPlayers: true, greenFeeTotal: true, promoDiscountCents: true, cartFeeTotal: true, rangeBallsTotal: true, shopFeeCents: true, shopTaxCents: true, accessFeeTotal: true, totalAmount: true, cancellationFeeTotal: true, cancellationHoursAtBooking: true, lateFeeTimingAtBooking: true, players: true, packLineId: true },
     });
     const hours = b.cancellationHoursAtBooking ?? teeTimeFull.course.cancellationHours;
     console.log(JSON.stringify({ ev: 'booking.double_tap', bookingId, teeTimeId }));
@@ -98,7 +100,9 @@ export async function POST(req: NextRequest) {
       appliedRate: b.appliedRate, memberRate: !b.packLineId && b.appliedRate !== 'standard' && b.appliedRate !== 'resident', residentPlayers: b.residentPlayers,
       greenFeeTotal: b.greenFeeTotal / 100, promoDiscount: (b.promoDiscountCents ?? 0) / 100,
       cartFeeTotal: b.cartFeeTotal / 100, rangeBallsTotal: b.rangeBallsTotal / 100, accessFeeTotal: b.accessFeeTotal / 100,
-      totalAmount: b.totalAmount / 100, cancellationFeeTotal: b.cancellationFeeTotal / 100,
+      // RANGE-TAX: as the first answer — the fee and tax on the buckets, inside what check-in takes.
+      rangeFeeTotal: b.shopFeeCents / 100, rangeTaxTotal: (b.shopTaxCents ?? 0) / 100, rangeTaxLater: false,
+      totalAmount: (b.totalAmount + b.shopFeeCents + (b.shopTaxCents ?? 0)) / 100, cancellationFeeTotal: b.cancellationFeeTotal / 100,
       cancellationHours: hours,
       lateFeeTiming: b.lateFeeTimingAtBooking ?? policyFrom(teeTimeFull.course).lateFeeTiming,
       cutoffPassed: teeToUtcMs(teeTimeFull.date, teeTimeFull.time, teeTimeFull.course.timezone || 'America/New_York') - hours * 3600 * 1000 <= Date.now(),
@@ -271,6 +275,11 @@ export async function POST(req: NextRequest) {
     asksForBuckets(rangeBucketsRaw) ? await courseBuckets(prisma, teeTimeFull.courseId) : []);
   if (!buckets.ok) return NextResponse.json({ error: buckets.error, code: buckets.code }, { status: buckets.status });
   const rangeBallsTotal = buckets.total;
+  // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets carry
+  // GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee) and sales
+  // tax (lib/round-shop-tax, quoted below once the booking exists), exactly like the same bucket at the register. Both
+  // are taken with the round at check-in or on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
+  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, rangeBallsTotal }) : 0;
 
   const accessFeeTotal = ACCESS_FEE_CENTS * players;
   const totalCents     = greenFeeTotal + cartFeeTotal + rangeBallsTotal + accessFeeTotal;
@@ -371,6 +380,7 @@ export async function POST(req: NextRequest) {
       rangeBallsSize:   '',
       rangeBallsTotal,
       ...(buckets.lines.length ? { rangeBuckets: snapshotOf(buckets.lines)! } : {}),
+      ...(rangeFeeCents > 0 ? { shopFeeCents: rangeFeeCents } : {}),
       accessFeeTotal,
       totalAmount:      totalCents,
       stripeCustomerId:      savedCustomerId,
@@ -430,6 +440,17 @@ export async function POST(req: NextRequest) {
 
   console.log(JSON.stringify({ ev: 'booking.created', bookingId: claimed.id, teeTimeId, players, totalCents, hasCard: !!savedPaymentMethodId }));
 
+  // RANGE-TAX: the buckets' sales tax, quoted now so the confirmation shows it. Stripe not answering never undoes the
+  // booking: the tax is then quoted again before any charge (every charge path calls ensureShopTax first), and the
+  // golfer reads "plus sales tax" instead of a figure.
+  let rangeTaxCents = 0;
+  let rangeTaxLater = false;
+  if (rangeBallsTotal > 0 && teeTimeFull.course.shopTaxOn) {
+    const taxed = await ensureShopTax(claimed.id);
+    if (taxed.ok) rangeTaxCents = taxed.shopTaxCents; else rangeTaxLater = true;
+  }
+  const dueAtCheckInCents = totalCents + rangeFeeCents + rangeTaxCents;
+
   // SMS-1 (Twilio A2P 10DLC): texts only when the golfer ticked the (unticked) box by their number.
   // Recorded and confirmed after the response is sent (after(): Vercel keeps it running) — never slows the booking.
   if (smsConsent === true && golferPhone) {
@@ -454,8 +475,9 @@ export async function POST(req: NextRequest) {
       greenFeeTotal,
       cartFeeTotal,
       rangeBallsTotal,
+      rangeFeeCents, rangeTaxCents, rangeTaxLater,
       accessFeeTotal,
-      totalAmount:    totalCents,
+      totalAmount:    dueAtCheckInCents,
       cancellationFeeTotal,
       cancellationHours: teeTimeFull.course.cancellationHours,
       bookingId: claimed.id,
@@ -527,8 +549,12 @@ export async function POST(req: NextRequest) {
     cartFeeTotal:   cartFeeTotal   / 100,
     rangeBallsTotal: rangeBallsTotal / 100,
     rangeBuckets:   buckets.lines.map(l => ({ name: l.name, balls: l.balls, qty: l.qty, unitCents: l.unitCents })),
+    // RANGE-TAX: the fee and tax on the buckets (dollars); totalAmount is what check-in takes, them included.
+    rangeFeeTotal:  rangeFeeCents / 100,
+    rangeTaxTotal:  rangeTaxCents / 100,
+    rangeTaxLater,
     accessFeeTotal: accessFeeTotal / 100,
-    totalAmount:    totalCents     / 100,
+    totalAmount:    dueAtCheckInCents / 100,
     cancellationFeeTotal: cancellationFeeTotal / 100,
     cancellationHours: teeTimeFull.course.cancellationHours,
     lateFeeTiming:  policy.lateFeeTiming,

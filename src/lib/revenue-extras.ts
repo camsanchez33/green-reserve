@@ -503,8 +503,10 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
     const fnb = booking.shopItems.filter(i => !isRange(i) && isFnb(i.taxCategory, i.shopItem?.category)).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const rng = booking.shopItems.filter(isRange).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const tax = booking.shopTaxCents ?? 0;
-    const taxF = items > 0 ? Math.round(tax * fnb / items) : 0;
-    const taxR = items > 0 ? Math.round(tax * rng / items) : 0;
+    // RANGE-TAX (Cam 2026-12-11): the round's own buckets (rangeBallsTotal) are taxed with its items, so they share it.
+    const taxed = items + booking.rangeBallsTotal;
+    const taxF = taxed > 0 ? Math.round(tax * fnb / taxed) : 0;
+    const taxR = taxed > 0 ? Math.round(tax * (rng + booking.rangeBallsTotal) / taxed) : 0;
     const p = splitBy(v, { teeCents: booking.greenFeeTotal, rangeCents: booking.rangeBallsTotal + rng + taxR, cartCents: booking.cartFeeTotal, fnbCents: fnb + taxF, shopCents: items - fnb - rng + (tax - taxF - taxR) });
     return p.teeCents + p.rangeCents + p.cartCents + p.fnbCents + p.shopCents === v ? p : { teeCents: v };
   }

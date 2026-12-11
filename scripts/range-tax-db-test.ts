@@ -1,0 +1,135 @@
+// RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's "online buckets ride the round, no tax, no
+// fee"): a range bucket bought with a tee time carries sales tax and GreenReserve's 1% fee where the course has them
+// on, exactly like the same bucket at the register. Against a real database, Stripe Tax stubbed:
+//   - roundTaxLines: a round's tax is on its shop items AND its buckets, each bucket at its item's own tax category
+//     (the register's rule); a booking from before the list is one 'general' line; $0 buckets are left out;
+//   - ensureShopTax quotes a round that has only buckets, the round's charge includes it, an unchanged round is not
+//     quoted again, a checkout bucket change re-quotes;
+//   - roundShopFeeCents: 1% of items + buckets when the course signed for the fee, 0 otherwise; checkout changes
+//     re-total it; the online booking route charges it and quotes the tax;
+//   - revenue: the tax on a round's buckets is Range money, not pro shop.
+// Run: npx tsx scripts/range-tax-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
+import { readFileSync } from 'fs';
+import { prisma } from '../src/lib/prisma';
+import { stripe } from '../src/lib/stripe';
+import { roundChargeCents, roundShopFeeCents } from '../src/lib/shop';
+import { ensureShopTax, roundTaxLines } from '../src/lib/round-shop-tax';
+import { setCheckoutExtras } from '../src/lib/checkout-extras';
+import { splitOf } from '../src/lib/revenue-extras';
+import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION } from '../src/lib/booking-fees';
+
+const TAG = 'rangetaxdb';
+let failed = 0;
+const ok = (l: string, c: boolean, d?: unknown) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c || d === undefined ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+
+// Stripe Tax stub: 6.625% on everything but food (txcd for prepared food is left untaxed here), records the lines.
+type Line = { amount: number; quantity: number; reference: string; tax_code: string };
+let createCalls = 0;
+let lastLines: Line[] = [];
+const tax = stripe.tax as unknown as Record<string, Record<string, unknown>>;
+tax.calculations.create = async (p: { line_items: Line[] }) => {
+  createCalls++;
+  lastLines = p.line_items;
+  const t = p.line_items.reduce((s, l) => s + Math.round(l.amount * 0.06625), 0);
+  return { id: `taxcalc_rt_${createCalls}`, tax_amount_exclusive: t, expires_at: Math.floor(Date.now() / 1000) + 90 * 86400 };
+};
+
+async function cleanup() {
+  const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
+  await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.bookingShopItem.deleteMany({ where: { booking: { courseId: { in: ids } } } });
+  await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+(async () => {
+  // ── Source guards: the paths that sell buckets use the one rule ──
+  const book = readFileSync('src/app/api/bookings/route.ts', 'utf8');
+  const extras = readFileSync('src/lib/checkout-extras.ts', 'utf8');
+  const client = readFileSync('src/app/book/BookClient.tsx', 'utf8');
+  ok('online booking: the fee on its buckets is roundShopFeeCents, stored on the booking', /roundShopFeeCents\(teeTimeFull\.courseId, \{ shopTotalCents: 0, rangeBallsTotal \}\)/.test(book) && /shopFeeCents: rangeFeeCents/.test(book));
+  ok('online booking: the buckets’ tax is quoted once the booking exists (ensureShopTax)', /await ensureShopTax\(claimed\.id\)/.test(book));
+  ok('checkout: a bucket change re-totals the fee (retotal)', /if \(rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
+  ok('booking page: the fee and the tax line show with the buckets', /RANGE_FEE_LABEL/.test(client) && /RANGE_TAX_LABEL/.test(client) && /rangeBallsTotal \+ rangeFee \+ accessTotal/.test(client));
+
+  // ── roundShopFeeCents: on only for a course that signed for it (stubbed agreement rows) ──
+  const signedDb = {
+    agreementAcceptance: { findMany: async () => [{ version: SHOP_FEE_FIRST_VERSION, textHash: 'h' }] },
+    agreementVersion: { findMany: async () => [{ version: SHOP_FEE_FIRST_VERSION, textHash: 'h' }] },
+  } as unknown as Parameters<typeof roundShopFeeCents>[2];
+  const unsignedDb = { agreementAcceptance: { findMany: async () => [] }, agreementVersion: { findMany: async () => [] } } as unknown as Parameters<typeof roundShopFeeCents>[2];
+  ok('fee on: 1% of the buckets ($24.00 → $0.24)', (await roundShopFeeCents('c', { shopTotalCents: 0, rangeBallsTotal: 2400 }, signedDb)) === 24);
+  ok('fee on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, rangeBallsTotal: 2400 }, signedDb)) === shopServiceFeeCents(7800));
+  ok('fee off (course hasn’t signed for it): 0', (await roundShopFeeCents('c', { shopTotalCents: 0, rangeBallsTotal: 2400 }, unsignedDb)) === 0);
+  ok('no buckets, no items: 0 even when on', (await roundShopFeeCents('c', { shopTotalCents: 0, rangeBallsTotal: 0 }, signedDb)) === 0);
+
+  await cleanup();
+  const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
+  const c = await prisma.course.create({ data: { name: 'Range Tax', slug: `${TAG}-a`, operatorId: op.id, address: '1 Main', city: 'Paramus', state: 'NJ', zipCode: '07652', holes: 18, par: 72, timezone: 'UTC', stripeAccountId: 'acct_rt', stripeAccountActive: true, shopTaxOn: true, hasDrivingRange: true, sellRangeOnline: true, rangeBallsFree: false } });
+  const small = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Small', category: 'Range', rangeBalls: 40, priceCents: 800, taxCategory: 'general' } });
+  const big = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Jumbo', category: 'Range', rangeBalls: 120, priceCents: 1600, taxCategory: 'services' } });
+  let n = 0;
+  const round = async (data: Record<string, unknown>) => {
+    const tt = await prisma.teeTime.create({ data: { courseId: c.id, date: '2031-06-01', time: `08:${String(n++).padStart(2, '0')}`, holes: 18, playersBooked: 2, greenFeeCents: 5000, cartFeeCents: 0 } });
+    return prisma.booking.create({ data: { teeTimeId: tt.id, courseId: c.id, golferName: 'Ann', golferEmail: `${TAG}@g.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, status: 'confirmed', paymentStatus: 'no_payment_method', source: 'online', totalAmount: 10300, ...data } as never });
+  };
+
+  // ── roundTaxLines ──
+  {
+    const b = await round({ rangeBallsTotal: 3200, totalAmount: 13500, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 2 }, { itemId: big.id, name: 'Jumbo', balls: 120, unitCents: 1600, qty: 1 }] });
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: b.id }, include: { shopItems: true } });
+    const lines = await roundTaxLines(prisma, row);
+    ok('tax lines: one per bucket, at the price booked, each at its item’s tax category (the register’s rule)',
+      lines.length === 2 && lines.some(l => l.id === `range:${small.id}` && l.unitPriceCents === 800 && l.quantity === 2 && l.taxCategory === 'general')
+      && lines.some(l => l.id === `range:${big.id}` && l.unitPriceCents === 1600 && l.quantity === 1 && l.taxCategory === 'services'), lines);
+    const before = createCalls;
+    const t = await ensureShopTax(b.id);
+    ok('a round with only buckets is quoted: 6.625% of $16.00 + 6.625% of $16.00 = $2.12', t.ok && t.shopTaxCents === 106 + 106 && createCalls === before + 1, t);
+    ok('…the quote was asked for the bucket lines', lastLines.length === 2 && lastLines.every(l => l.reference.startsWith('range:')), lastLines);
+    const r2 = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    ok('the round’s charge includes the buckets’ tax', roundChargeCents(r2) === 13500 + 212, roundChargeCents(r2));
+    await ensureShopTax(b.id);
+    ok('unchanged buckets: no second quote', createCalls === before + 1);
+
+    // Checkout: one Small comes off → re-totalled and re-quoted.
+    const ch = await setCheckoutExtras(c.id, b.id, { buckets: { [small.id]: 1, [big.id]: 1 } }, { type: 'staff', id: op.id } as never);
+    ok('checkout: a bucket comes off', ch.ok && ch.ok && ch.rangeBallsTotal === 2400, ch);
+    const t2 = await ensureShopTax(b.id);
+    ok('…and the tax follows ($0.53 + $1.06)', t2.ok && t2.shopTaxCents === 53 + 106 && createCalls === before + 2, t2);
+    const r3 = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    ok('…the fee re-totalled with the rule (this course hasn’t signed for the fee: 0)', r3.shopFeeCents === 0, r3.shopFeeCents);
+  }
+  {
+    const b = await round({ rangeBallsTotal: 1500, totalAmount: 11800, rangeBallsSize: 'small:1' });
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: b.id }, include: { shopItems: true } });
+    const lines = await roundTaxLines(prisma, row);
+    ok('a booking from before the list: one "as booked" line, general', lines.length === 1 && lines[0].id === 'range:booked' && lines[0].unitPriceCents === 1500 && lines[0].taxCategory === 'general', lines);
+  }
+  {
+    const b = await round({ rangeBallsTotal: 0, totalAmount: 10300, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 0, qty: 1 }] });
+    const before = createCalls;
+    const t = await ensureShopTax(b.id);
+    ok('a $0 bucket (balls included) is not taxed and asks Stripe nothing', t.ok && t.shopTaxCents === 0 && createCalls === before, t);
+  }
+  {
+    await prisma.course.update({ where: { id: c.id }, data: { shopTaxOn: false } });
+    const b = await round({ rangeBallsTotal: 800, totalAmount: 11100, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1 }] });
+    const t = await ensureShopTax(b.id);
+    ok('a course with sales tax off: no tax on buckets', t.ok && t.shopTaxCents === 0, t);
+  }
+
+  // ── Revenue: the tax on a round's buckets is Range money ──
+  {
+    const sp = splitOf({ what: 'round', direction: 'in', amountCents: 10000 + 2400 + 159, platformFeeCents: 0, bookingId: 'b', saleId: null },
+      { greenFeeTotal: 10000, cartFeeTotal: 0, rangeBallsTotal: 2400, shopTaxCents: 159, shopItems: [] }, undefined);
+    ok('revenue: a round’s bucket tax goes with Range, not the pro shop', sp.rangeCents === 2400 + 159 && (sp.shopCents ?? 0) === 0, sp);
+  }
+
+  await cleanup();
+  await prisma.$disconnect();
+  console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
+  process.exit(failed ? 1 : 0);
+})().catch(async e => { console.error(e); await cleanup().catch(() => {}); await prisma.$disconnect(); process.exit(1); });
