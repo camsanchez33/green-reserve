@@ -33,6 +33,8 @@ const INQ = { contactTitle: '', phone: '+19195550153', address: '', zipCode: '',
 
 async function cleanup() {
   await prisma.courseInquiry.deleteMany({ where: { courseName: { startsWith: TAG } } });
+  await prisma.course.deleteMany({ where: { slug: { startsWith: TAG } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
   const admins = await prisma.adminUser.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } });
   await prisma.adminAuditLog.deleteMany({ where: { adminId: { in: admins.map(a => a.id) } } });
   await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -144,9 +146,26 @@ async function main() {
     check('setup link: a cold course Said yes by hand → 409, no course made, nothing sent', sres.status === 409 && !(await prisma.courseInquiry.findUniqueOrThrow({ where: { id: yes.id } })).builtCourseId && !sent.some(x => x.to === 'gm@yes.test'), { status: sres.status, body: await sres.clone().json().catch(() => null) });
   }
   // Declined after a hand move: no decline email to a course that never engaged.
-  const dres = await post({ action: 'reject', id: yes.id, reason: 'not_a_fit', payload: { sendEmail: true, reason: 'not_a_fit' } });
-  const djson = (await dres.json().catch(() => ({}))) as { emailSent?: boolean };
-  check('decline: no email to a cold course moved along by hand', !sent.some(x => x.to === 'gm@yes.test') && djson.emailSent !== true, { status: dres.status, djson });
+  // The control: a course that came to us IS sent its decline, so the flag below really asks for one.
+  const formNo = await prisma.courseInquiry.create({ data: { ...INQ, status: 'in_review', email: 'gm@formno.test', courseName: `${TAG} Form No` } });
+  const fres = await post({ action: 'reject', id: formNo.id, sendEmail: true });
+  check('decline (control): a course that came to us gets its decline email', fres.status === 200 && ((await fres.json()) as { emailSent?: boolean }).emailSent === true && sent.some(x => x.to === 'gm@formno.test'));
+  const dres = await post({ action: 'reject', id: yes.id, sendEmail: true });
+  const djson = (await dres.json().catch(() => ({}))) as { emailSent?: boolean; emailError?: string };
+  check('decline: no email to a cold course moved along by hand, and it says why', dres.status === 200 && djson.emailSent === false && /Contact with courses is off/.test(String(djson.emailError)) && !sent.some(x => x.to === 'gm@yes.test'), { status: dres.status, djson });
+  // The older Manual build route: refused before anything is made.
+  const cc = await import('../src/app/api/admin/create-course/route');
+  const ccold = await prisma.courseInquiry.create({ data: { ...INQ, status: 'lead', source: 'Cold outreach', email: 'gm@manual.test', courseName: `${TAG} Manual Dunes` } });
+  const ccres = await cc.POST(new NextRequest('http://localhost/api/admin/create-course', { method: 'POST', body: JSON.stringify({ courseName: `${TAG} Manual Dunes`, contactName: 'Sam Reed', contactEmail: `${TAG}+manual@t.local`, contactPhone: '5550100', inquiryId: ccold.id }) }), undefined as never);
+  const ccjson = (await ccres.clone().json().catch(() => ({}))) as { error?: string };
+  check('manual build: a cold lead → 409 for the lock, no owner login made, nothing sent', ccres.status === 409 && /Contact with courses is off/.test(String(ccjson.error)) && !(await prisma.courseOperator.findUnique({ where: { email: `${TAG}+manual@t.local` } })) && !sent.some(x => x.to === `${TAG}+manual@t.local`), ccres.status);
+  // Send dashboard access on a course built from a cold inquiry by hand (contact was on then, off now): 409.
+  const op = await prisma.courseOperator.create({ data: { name: 'Sam Reed', email: `${TAG}+built@t.local`, password: 'x' } });
+  const built = await prisma.course.create({ data: { name: `${TAG} Built Pines`, slug: `${TAG}-built`, operatorId: op.id, address: '1', city: 'Testville', state: 'NY', zipCode: '10000', holes: 9, timezone: 'America/New_York' } });
+  const bInq = await prisma.courseInquiry.create({ data: { ...INQ, status: 'building', source: 'Cold outreach', email: `${TAG}+built@t.local`, courseName: `${TAG} Built Pines`, builtCourseId: built.id } });
+  const ares = await post({ action: 'send_dashboard_access', id: bInq.id });
+  const ajson = (await ares.json().catch(() => ({}))) as { error?: string };
+  check('dashboard access: a course built from a cold inquiry → 409 for the lock, nothing sent', ares.status === 409 && /Contact with courses is off/.test(String(ajson.error)) && !sent.some(x => x.to === `${TAG}+built@t.local`), { status: ares.status, ajson });
 
   // ── On, audited (the lib) ──
   const on = await setOutreachContact(actor, true);

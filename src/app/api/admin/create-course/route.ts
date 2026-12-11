@@ -5,6 +5,7 @@ import { dollarsToCents, dollarsToCentsOr0 } from '@/lib/money';
 import { randomBytes } from 'crypto';
 import { slugFromName, uniqueCourseSlug, unusablePasswordHash } from '@/lib/course-create';
 import { sendDashboardSetupEmail } from '@/lib/email';
+import { assertMayEmailCourse, OutreachLockedError } from '@/lib/outreach-lock';
 import { issueSetupLink, SETUP_LINK_DAYS } from '@/lib/operator-setup';
 import { resolveAdminSession, requireRole, MANAGER_PLUS, areaGate } from '@/lib/admin-session';
 import { withAudit } from '@/lib/admin-audit';
@@ -57,6 +58,11 @@ async function createCourse(req: NextRequest) {
     // Cam 2026-10-27: a course made here without an inquiry is marked built by hand,
     // so it never reads as an orphan and the orphan sweep leaves it alone.
     const fromInquiry = inquiryId ? !!(await prisma.courseInquiry.findUnique({ where: { id: String(inquiryId) }, select: { id: true } })) : false;
+    // OUTREACH-LOCK: this route always emails the course its set-your-password link; a course from an inquiry that
+    // never engaged gets it only while contact is on. Refused before anything is made.
+    if (fromInquiry) {
+      try { await assertMayEmailCourse(String(inquiryId)); } catch (err) { if (err instanceof OutreachLockedError) return NextResponse.json({ error: err.message }, { status: 409 }); throw err; }
+    }
 
     const existing = await prisma.courseOperator.findUnique({ where: { email: contactEmail } });
     if (existing) return NextResponse.json({ error: 'An operator with this email already exists' }, { status: 409 });
