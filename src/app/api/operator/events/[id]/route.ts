@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import {
-  updateEvent, cancelEvent, rainOutEvent, setGuarantee, guaranteeDue, applyHold, unheldTimes, previewEvent, autoPairings, parsePlayers, isDate, EventError, shotgunLabels, groupStartTime, type EventInput,
+  updateEvent, cancelEvent, rainOutEvent, eventHeldTimes, setGuarantee, guaranteeDue, applyHold, unheldTimes, previewEvent, autoPairings, parsePlayers, isDate, EventError, shotgunLabels, groupStartTime, type EventInput,
 } from '@/lib/course-events';
 import { sendEventPairingsEmail, isPlaceholderEmail } from '@/lib/email';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
@@ -35,11 +35,6 @@ async function gate() {
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-/** The distinct times the event holds, in order — group N tees off at the Nth (tee-times events). */
-async function heldTimes(eventId: string) {
-  const rows = await prisma.teeTime.findMany({ where: { eventId }, select: { time: true }, orderBy: { time: 'asc' } });
-  return [...new Set(rows.map(r => r.time))];
-}
 
 /** Every day the event holds (a league's weeks, a rain date) with how many tee times it holds that day. */
 async function heldDaysOf(id: string, event: Parameters<typeof eventDays>[0]) {
@@ -156,7 +151,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       case 'update': {
         const r = await updateEvent(courseId, id, body);
         if (!r) return bad('Event not found', 404);
-        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold });
+        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors });
       }
       case 'guarantee': {
         const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.actorLabel);
@@ -323,7 +318,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const [players, course, times] = await Promise.all([
           prisma.courseEventPlayer.findMany({ where: { eventId: id, status: 'in' }, orderBy: [{ groupNo: 'asc' }, { sortOrder: 'asc' }] }),
           prisma.course.findUnique({ where: { id: courseId }, select: { name: true, phone: true } }),
-          heldTimes(id),
+          eventHeldTimes(id, event.date),
         ]);
         const grouped = players.filter(p => p.groupNo != null);
         if (!grouped.length) return bad('Put the players into groups first.');

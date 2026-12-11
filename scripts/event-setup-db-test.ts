@@ -7,8 +7,8 @@
 // the terms' wording comes from describeEventTerms() alone.
 // Needs a database. Run: npx tsx scripts/event-setup-db-test.ts
 import { PrismaClient } from '@prisma/client';
-import { createEvent, updateEvent, cancelEvent, previewEvent, rainOutEvent, EventError } from '../src/lib/course-events';
-import { createPayLink } from '../src/lib/event-payments';
+import { createEvent, updateEvent, cancelEvent, previewEvent, rainOutEvent, eventHeldTimes, EventError } from '../src/lib/course-events';
+import { createPayLink, chargeEventPayment } from '../src/lib/event-payments';
 import { generateTeeTimes } from '../src/lib/tee-sheet-engine';
 import { eventDays, MAX_LEAGUE_WEEKS } from '../src/lib/event-hold';
 import { cleanTerms, describeEventTerms, fullRefundUntil, fullRefundDue, hasTerms, type EventTerms } from '../src/lib/event-terms';
@@ -157,6 +157,36 @@ async function main() {
   const link = await createPayLink(courseId, free.id, { kind: 'other', amount: '50' }, 'o');
   check('with payments off no pay link is made', !link.ok && link.status === 409);
   check('payments on still needs who pays', await throws(() => createEvent(courseId, { name: 'X', kind: 'outing', date: '2031-07-06', format: 'shotgun', startTime: '08:00' }, 'o'), /who pays/));
+  // Payments turned off after a link went out: the link stops working (final review 2026-12-11).
+  const { event: pv2 } = await createEvent(courseId, { name: 'Paid then free', kind: 'outing', date: '2031-07-12', format: 'shotgun', startTime: '08:00', payer: 'organizer' }, 'o');
+  const out = await createPayLink(courseId, pv2.id, { kind: 'deposit', amount: '50' }, 'o');
+  if (!out.ok) throw new Error('link');
+  // An open link on an event whose payments are switched off directly (as a stale page would find it) can't be charged.
+  await prisma.courseEvent.update({ where: { id: pv2.id }, data: { paymentsOn: false } });
+  const ch = await chargeEventPayment(out.value.id, out.value.payToken, 'pm_card_visa', out.value.amountCents + out.value.feeCents);
+  check('a link on an event with payments off can\u2019t be paid', !ch.ok && ch.status === 409 && /isn\u2019t taking payments/.test(ch.error), JSON.stringify(ch));
+  await prisma.courseEvent.update({ where: { id: pv2.id }, data: { paymentsOn: true } });
+  const off = await updateEvent(courseId, pv2.id, { name: 'Paid then free', kind: 'outing', date: '2031-07-12', format: 'shotgun', startTime: '08:00', paymentsOn: false });
+  check('turning payments off cancels the links already out', off?.linksVoided === 1 && (await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: out.value.id } })).status === 'void', JSON.stringify(off?.linksVoided));
+
+  // Group N's tee time comes only from the event's own day, never a rain date's (final review 2026-12-11).
+  const rd = '2031-07-19', rr = '2031-07-20';
+  await generateTeeTimes(courseId, rd); await generateTeeTimes(courseId, rr);
+  const first = await prisma.teeTime.findFirstOrThrow({ where: { courseId, date: rd, time: '08:00' } });
+  await prisma.teeTime.update({ where: { id: first.id }, data: { playersBooked: 2 } });
+  const { event: tt } = await createEvent(courseId, { name: 'Tee times with rain date', kind: 'tournament', date: rd, format: 'tee_times', startTime: '08:00', groups: 3, payer: 'players', weatherPlan: 'move', rainDate: rr }, 'o');
+  const times = await eventHeldTimes(tt.id, rd);
+  check('the event\u2019s day lists only its own held times (the rain date\u2019s 08:00 isn\u2019t one)', times.join() === '08:10,08:20', times.join());
+
+  // A league week the course closed stays closed when the league is cancelled; the other weeks go back on sale.
+  const lw = ['2031-08-06', '2031-08-13'];
+  for (const d of lw) await generateTeeTimes(courseId, d);
+  const { event: lg2 } = await createEvent(courseId, { name: 'Closed week league', kind: 'league', date: lw[0], format: 'tee_times', startTime: '17:00', groups: 2, payer: 'players', repeatWeekly: true, repeatUntil: lw[1] }, 'o');
+  await prisma.blackout.create({ data: { courseId, date: lw[0], reason: 'test' } });
+  await cancelEvent(courseId, lg2.id);
+  check('a closed week\u2019s held times stay blocked when the league is cancelled', (await prisma.teeTime.count({ where: { courseId, date: lw[0], time: { in: ['17:00', '17:10'] }, status: 'blocked' } })) === 2);
+  check('…and the open week\u2019s go back on sale', (await prisma.teeTime.count({ where: { courseId, date: lw[1], time: { in: ['17:00', '17:10'] }, status: 'available', eventId: null } })) === 2);
+
   // Another course can't rain out this one.
   const op2 = await prisma.courseOperator.create({ data: { name: 'B', email: `${TAG}2@test.local`, password: 'x' } });
   const other = await prisma.course.create({ data: { name: 'Other', slug: `${TAG}-2`, operatorId: op2.id, address: '1', city: 'T', state: 'NJ', zipCode: '07000', holes: 18, liveStatus: 'live', active: true, timezone: 'UTC' } });

@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   { const denied = requirePermission(session, 'events.manage'); if (denied) return denied; }
   const { id } = await params;
   const courseId = session.courseId;
-  const event = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { id: true, name: true, date: true, terms: true, status: true, course: { select: { name: true, stripeAccountId: true, stripeAccountActive: true } } } });
+  const event = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { id: true, name: true, date: true, terms: true, status: true, paymentsOn: true, course: { select: { name: true, stripeAccountId: true, stripeAccountActive: true } } } });
   if (!event) return bad('Event not found', 404);
   const agreementBlock = await requireAgreementCurrent(courseId); if (agreementBlock) return agreementBlock;
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
@@ -89,6 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       case 'resend': {
         if (!own || own.status !== 'open') return bad('Only an unpaid link can be sent again.', 409);
+        if (!event.paymentsOn) return bad('Payments are off for this event, so its links can\u2019t be sent. Turn them on under Change details.', 409);
         const via = body.via === 'sms' ? 'sms' : 'email';
         if (via === 'sms' && body.smsConsent === 'verbal' && own.payerPhone) await optInAndConfirm(own.payerPhone, { method: 'verbal', courseId, recordedBy: recorderOf(session) });
         const err = await sendLink(courseId, own, event, event.course.name, via, session.email);

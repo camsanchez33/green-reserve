@@ -286,7 +286,7 @@ export async function paymentForPayPage(paymentId: string, token: string) {
   if (!token) return null;
   const p = await prisma.courseEventPayment.findUnique({
     where: { id: paymentId },
-    include: { event: { select: { name: true, date: true, status: true, course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
+    include: { event: { select: { name: true, date: true, status: true, paymentsOn: true, course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
   });
   if (!p || !p.payToken || p.payToken !== token) return null;
   return p;
@@ -302,6 +302,8 @@ export async function chargeEventPayment(paymentId: string, token: string, payme
   if (held) return fail(409, held);
   if (p.status === 'void') return fail(409, 'The course cancelled this pay link.');
   if (p.event.status !== 'planned') return fail(409, 'This event was cancelled — nothing can be paid toward it.');
+  // Event setup, simpler: with payments off nothing is paid through GreenReserve (a link left open is refused too).
+  if (!p.event.paymentsOn) return fail(409, 'The course isn\u2019t taking payments for this event online. Ask the course how to pay.');
   const course = p.event.course;
   if (!course.stripeAccountId || !course.stripeAccountActive) return fail(409, 'This course can’t take card payments yet — please pay the course directly.');
   const total = p.amountCents + p.feeCents;

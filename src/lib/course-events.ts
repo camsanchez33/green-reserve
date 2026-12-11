@@ -151,7 +151,10 @@ export async function releaseHold(eventId: string, day: { courseId: string; date
 /** Released days go back to what the schedule makes (only days not yet gone). */
 async function regenerateDays(courseId: string, e: DaysEvent) {
   const today = todayIn((await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } }))?.timezone);
-  for (const d of eventDays(e)) if (d >= today) await generateTeeTimes(courseId, d);
+  // Only days whose tee times are already made: a league's weeks beyond the booking horizon are made later, already right.
+  const future = eventDays(e).filter(d => d >= today);
+  const made = future.length ? new Set((await prisma.teeTime.findMany({ where: { courseId, date: { in: future } }, select: { date: true }, distinct: ['date'] })).map(r => r.date)) : new Set<string>();
+  for (const d of future) if (made.has(d)) await generateTeeTimes(courseId, d);
 }
 
 export type EventInput = {
@@ -373,13 +376,16 @@ export async function updateEvent(courseId: string, id: string, input: EventInpu
     // A new deadline moves the headcount item with it (unless it's done).
     await prisma.courseEventTask.updateMany({ where: { eventId: id, label: HEADCOUNT_TASK, doneAt: null }, data: { dueDate: dueFor(data.date, data.guaranteeDaysBefore) } });
   }
+  // Payments turned off: links already out stop working, as when the event is cancelled (paid money stays; refund it if the course decides to).
+  let linksVoided = 0; let linkErrors: string[] = [];
+  if (existing.paymentsOn && !data.paymentsOn) { const v = await voidOpenLinks(courseId, id); linksVoided = v.voided; linkErrors = v.failed; }
   if (moved) {
     await releaseHold(id, existing);
     // Released times go back to what the schedule makes (a time it no longer makes is removed), on every day it held.
     await regenerateDays(courseId, existing);
   }
   const hold = await applyHold(event);
-  return { event, hold, teeTimesFound };
+  return { event, hold, teeTimesFound, linksVoided, linkErrors };
 }
 
 /** Cancel the event and give its tee times back to golfers. */
@@ -419,10 +425,18 @@ export async function rainOutEvent(courseId: string, id: string):
     shareCourse: event.shareCourse, holdNineIds: event.holdNineIds, keepOpen: event.keepOpen,
     organizerName: event.organizerName, organizerEmail: event.organizerEmail, organizerPhone: event.organizerPhone,
     pricePerPlayer: event.pricePerPlayerCents / 100, payer: event.payer || (event.paymentsOn ? undefined : ''), guaranteeDaysBefore: event.guaranteeDaysBefore ?? '',
-    weatherPlan: '', rainDate: '',
+    weatherPlan: '', rainDate: '', weatherRefunds: '',
   });
   if (!r) return { ok: false, status: 404, error: 'Event not found' };
   return { ok: true, value: { moved: rainDate } };
+}
+
+/** The distinct times the event holds, in order — group N tees off at the Nth (tee-times events). */
+export async function eventHeldTimes(eventId: string, date: string) {
+  // Only the event's own day: a league's later weeks and a rain date hold times too, and they must never
+  // decide which time a group is emailed (final review 2026-12-11).
+  const rows = await prisma.teeTime.findMany({ where: { eventId, date }, select: { time: true }, orderBy: { time: 'asc' } });
+  return [...new Set(rows.map(r => r.time))];
 }
 
 /** Pure: put players into groups of `size` in list order, numbering groups from 1. Shotgun groups start on holes 1, 2, … (then 1B, 2B, …) */
