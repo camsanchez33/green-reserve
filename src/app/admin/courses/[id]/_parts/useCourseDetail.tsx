@@ -93,6 +93,10 @@ export function useCourseDetail() {
   const [manualSaving, setManualSaving] = useState(false);
 
   const [manualError, setManualError] = useState('');
+  // DUP-GUARD-2: the server said this looks like the same booking made a moment ago; the button becomes "Add it anyway".
+  const [manualDup, setManualDup] = useState(false);
+  // Any change to the slot or the form after a duplicate warning asks again ("Add it anyway" is for what was warned about).
+  useEffect(() => { setManualDup(false); }, [manualSlot, manualForm]);
 
   // Money tab
   const [txItems, setTxItems] = useState<TxRow[]>([]);
@@ -714,12 +718,17 @@ export function useCourseDetail() {
     setSlotBusy(null);
   }
 
-  async function addManualBooking() {
+  // The button passes its click event: only an explicit true ("Add it anyway") resends with allowDuplicate.
+  async function addManualBooking(anyway?: unknown) {
     if (!manualSlot) return;
-    setManualSaving(true); setManualError('');
+    setManualSaving(true); setManualError(''); setManualDup(false);
     try {
+      // The route reads golferName / golferEmail / golferPhone (the form's own names never reached it).
       const r = await stepUpFetch('/api/admin/tee-sheet', {
-        method: 'POST', headers: H(), body: JSON.stringify({ teeTimeId: manualSlot, ...manualForm }),
+        method: 'POST', headers: H(), body: JSON.stringify({
+          teeTimeId: manualSlot, golferName: manualForm.name.trim(), golferEmail: manualForm.email.trim(), golferPhone: manualForm.phone.trim(), players: manualForm.players,
+          ...(anyway === true ? { allowDuplicate: true } : {}),
+        }),
       });
       if (r.ok) {
         setManualSlot(null);
@@ -728,6 +737,7 @@ export function useCourseDetail() {
       } else {
         const d = await r.json().catch(() => ({}));
         setManualError(d.error || 'Could not add the booking — nothing was changed.');
+        setManualDup(d.code === 'duplicate_booking');
       }
     } catch {
       setManualError('Network error — nothing was booked.');
@@ -866,6 +876,7 @@ export function useCourseDetail() {
     manualSaving,
     setManualSaving,
     manualError,
+    manualDup,
     setManualError,
     txItems,
     setTxItems,

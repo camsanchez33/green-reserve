@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, SUPPORT_PLUS, areaGate } from '@/lib/admin-session';
 import { auditAdmin, auditGolferView } from '@/lib/admin-audit';
 import { sendBookingConfirmation, sendCheckInReceiptEmail } from '@/lib/email';
+import { claimSendOnce, releaseSendOnce, sendDefinitelyRefused, JUST_SENT_RECEIPT_MESSAGE } from '@/lib/send-caps';
 import { roundChargedTotal, roundApplicationFeeCents } from '@/lib/shop';
 import { confirmationPartsOf, CONFIRMATION_PART_SELECT } from '@/lib/confirmation-parts';
 import { ON_REAL_COURSE } from '@/lib/real-courses';
@@ -311,6 +312,11 @@ export async function POST(req: NextRequest) {
     if (!canResendReceipt(booking)) {
       return NextResponse.json({ error: 'This round has not been charged, so there is no receipt yet.' }, { status: 409 });
     }
+    // DUP-GUARD-2 (Cam 2026-12-11): the same receipt to the same address seconds apart is refused (a double click),
+    // with the claim the course's own receipt sends use (lib/send-caps claimSendOnce).
+    const claim = await claimSendOnce('receipt', booking.id, 'email', booking.golferEmail);
+    if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let keep = false;
     try {
       await sendCheckInReceiptEmail({
         golferName: booking.golferName, golferEmail: booking.golferEmail, courseName: booking.course.name, courseSlug: booking.course.slug,
@@ -320,8 +326,13 @@ export async function POST(req: NextRequest) {
         feeRefunded: false, feeRefundAmount: 0,
         bookingId: booking.id, checkInToken: booking.checkInToken,
       });
+      keep = true;
     } catch (err) {
-      return NextResponse.json({ error: `The receipt did not send: ${err instanceof Error ? err.message : 'unknown error'}` }, { status: 502 });
+      keep = !sendDefinitelyRefused(err);
+      const why = err instanceof Error ? err.message : 'unknown error';
+      return NextResponse.json({ error: keep ? `We couldn’t confirm the receipt went (${why}). Wait two minutes before sending it again.` : `The receipt did not send: ${why}` }, { status: 502 });
+    } finally {
+      if (!keep) await releaseSendOnce(claim);
     }
     await auditAdmin(session, { action: 'resend_receipt', targetType: 'booking', targetId: bookingId, courseId: booking.courseId, after: { sentTo: booking.golferEmail } });
     return NextResponse.json({ ok: true, sentTo: booking.golferEmail });

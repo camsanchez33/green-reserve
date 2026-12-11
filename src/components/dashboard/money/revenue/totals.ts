@@ -35,10 +35,11 @@ export function soldRows(s: Sales): Row[] {
 export const soldTotal = (s: Sales) => s.all ? s.all.grossCents : s.segments ? s.segments.totalCents : soldRows(s).reduce((n, r) => n + r.cents, 0);
 
 /** How it was paid, on the same basis as What was sold when sales.all is sent. */
-export function paidRows(s: Sales): { rows: Row[]; total: number } {
+/** CASH-OFF-WORDS (Cam 2026-12-11): `takesCash` false leaves the Cash row out unless real cash moved. */
+export function paidRows(s: Sales, takesCash = true): { rows: Row[]; total: number } {
   const q = s.all ? s.all.paid : s.howPaid;
   if (q) {
-    const rows: Row[] = [{ key: 'online', label: 'Card online', cents: q.onlineCents }, { key: 'reader', label: 'Card at the counter', note: 'card reader', cents: q.readerCents }, { key: 'cash', label: 'Cash', cents: q.cashCents },
+    const rows: Row[] = [{ key: 'online', label: 'Card online', cents: q.onlineCents }, { key: 'reader', label: 'Card at the counter', note: 'card reader', cents: q.readerCents }, ...(takesCash || q.cashCents ? [{ key: 'cash', label: 'Cash', cents: q.cashCents }] : []),
       ...(q.otherCents ? [{ key: 'other', label: 'Check or other', cents: q.otherCents }] : [])];
     return { rows, total: s.all ? s.all.grossCents : s.howPaid!.totalCents };
   }

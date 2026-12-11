@@ -175,7 +175,7 @@ export function RegisterClose({ page = false }: { page?: boolean } = {}) {
       {loadError && <p className="mb-3 text-sm text-bad" role="alert">{loadError} <button type="button" onClick={() => load(day)} className="underline font-medium">Try again</button></p>}
       {!summary && !loadError && <Card className="p-5"><p className="text-sm text-ink-muted">Adding up the day…</p></Card>}
       {summary && drawerPick && !drawerPick.current && <Card className="p-5"><DrawerPick data={drawerPick} onPicked={() => load()} /></Card>}
-      {summary && !takesCash && !(drawerPick && !drawerPick.current) && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.</p></Card>}
+      {summary && !takesCash && !(drawerPick && !drawerPick.current) && <Card className="p-5"><p className="text-sm text-ink-soft">{cashOff ? 'This course' : 'This counter'} takes card only, so there&apos;s nothing to count.</p></Card>}
       {summary && takesCash && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <Card className="p-4">

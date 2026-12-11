@@ -37,7 +37,7 @@ ok('widget: "What it knows" from the GET, with Live numbers', /What it knows/.te
 ok('widget: the header line and "What it knows" say what THIS login reads', /meta\.knows\.readsLine \|\| knowsLine/.test(widget) && /meta\.knows\.reads\?\.map/.test(widget) && /'not your access'/.test(widget));
 ok('widget: the floating panel is v4 glass with 8px corners', /role="dialog" aria-label="Assistant" className="op-glass [^"]*rounded-lg/.test(widget) && !/role="dialog" aria-label="Assistant"[^>]*shadow-card/.test(widget));
 ok('widget: a money answer\'s "From …" line is its source, muted', /SOURCE_RE = /.test(widget) && /text-ink-muted">\{renderLinks\(src\[2\]/.test(widget));
-ok('GET: greeting, chips and the reads list follow the login', /greeting: greetingFor\(c\)/.test(route) && /chips: chipsFor\(c\)/.test(route) && /readsLine: readsLine\(c, brief\.courseName\), reads: readsFor\(c\)/.test(route));
+ok('GET: greeting, chips and the reads list follow the login', /greeting: greetingFor\(c, cash\)/.test(route) && /chips: chipsFor\(c, cash\)/.test(route) && /readsLine: readsLine\(c, brief\.courseName, cash\), reads: readsFor\(c, cash\)/.test(route) /* CASH-OFF-WORDS: and the course's takesCash */);
 ok('widget: it never saves on its own — cards still need Confirm', /ConfirmCard/.test(widget));
 
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');

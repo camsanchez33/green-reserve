@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireOwner, ownerGateError } from '@/lib/admin-session';
 import { auditLabel } from '@/lib/admin-audit';
+import { auditBound, auditPageIds, auditQuery } from '@/lib/admin-audit-search';
 
 // BRAIN-1a (Cam 2026-10-22): the owner reads every admin action — filter by
 // person, action or course; newest first, 50 a page. Owner only: it names
 // golfers, money and who on the team did what.
+// AUDIT-SEARCH (Cam approved 2026-11-18): q searches every entry across all dates (action, person, course, reason,
+// changed fields; lib/admin-audit-search), and from/until narrow it to a date range (a YYYY-MM-DD day, Eastern, or a
+// full timestamp; until includes its whole day).
 const PAGE = 50;
 
 export async function GET(req: NextRequest) {
@@ -18,15 +22,23 @@ export async function GET(req: NextRequest) {
   const courseId = sp.get('course') || undefined;
   const before = sp.get('before');
   const beforeAt = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : undefined;
+  const from = auditBound(sp.get('from'), 'from');
+  const until = auditBound(sp.get('until'), 'until');
+  if (from === 'bad' || until === 'bad') {
+    return NextResponse.json({ error: 'Pick the dates again — a date reads like 2026-11-18.' }, { status: 400 });
+  }
+  const q = auditQuery(sp.get('q'));
 
-  const [rows, admins] = await Promise.all([
-    prisma.adminAuditLog.findMany({
-      where: { adminId, action, courseId, ...(beforeAt ? { createdAt: { lt: beforeAt } } : {}) },
-      orderBy: { createdAt: 'desc' }, take: PAGE + 1,
-      include: { admin: { select: { name: true } } },
-    }),
+  const [ids, admins] = await Promise.all([
+    auditPageIds({ q, adminId, action, courseId, from, until, before: beforeAt }, PAGE + 1),
     prisma.adminUser.findMany({ select: { id: true, name: true, role: true, active: true }, orderBy: { name: 'asc' } }),
   ]);
+  const found = ids.length ? await prisma.adminAuditLog.findMany({
+    where: { id: { in: ids } },
+    include: { admin: { select: { name: true } } },
+  }) : [];
+  const byId = new Map(found.map(r => [r.id, r]));
+  const rows = ids.map(id => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r);
   const page = rows.slice(0, PAGE);
   const courseIds = [...new Set(page.map(r => r.courseId).filter((x): x is string => !!x))];
   const courses = courseIds.length ? await prisma.course.findMany({ where: { id: { in: courseIds } }, select: { id: true, name: true } }) : [];

@@ -17,6 +17,7 @@ import { CartSigns } from './EventDay';
 import type { EventData, EventPlayer } from './EventDetail';
 import { KV, GroupIcon, MailIcon, PrintIcon, SearchIcon, TOOL, FIELD_SM, plural, RED_LINK } from './ui';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 type Act = (key: string, body: Record<string, unknown>, done?: (r: EventData & Record<string, unknown>) => string) => Promise<boolean>;
 type PayAct = (key: string, body: Record<string, unknown>, done?: (r: Record<string, unknown>) => string) => Promise<boolean>;
@@ -52,12 +53,13 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const [group, setGroup] = useState<{ g: number; hole: string; moves: Record<string, string> } | null>(null);
   const [swap, setSwap] = useState<{ name: string; email: string; phone: string } | null>(null);
   // team: a captain paying for their whole sign-up (Revamp 3 fix 10).
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no Cash choice when the course doesn't take cash
   const [paidHere, setPaidHere] = useState<{ amount: string; method: string; team?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   useEffect(() => {
     if (!payFor) return;
-    setSwap(null); setPaidHere({ amount: price, method: 'cash' }); clearPayFor();
+    setSwap(null); setPaidHere({ amount: price, method: takesCash ? 'cash' : 'check' }); clearPayFor();
   }, [payFor, price, clearPayFor]);
   const unpaid = onList.filter(p => stateOf(p) === 'none').length;
   const questions = data.signup.questions;
@@ -275,7 +277,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                         : <label className={LABEL}>Amount<input inputMode="decimal" className={FIELD} value={paidHere.amount} onChange={ev => setPaidHere({ ...paidHere, amount: ev.target.value })} /></label>}
                       <label className={LABEL}>How they paid
                         <select className={FIELD} value={paidHere.method} onChange={ev => setPaidHere({ ...paidHere, method: ev.target.value })}>
-                          <option value="cash">Cash</option><option value="check">Check</option><option value="card_counter">Card at the course</option><option value="other">Other</option>
+                          {takesCash && <option value="cash">Cash</option>}<option value="check">Check</option><option value="card_counter">Card at the course</option><option value="other">Other</option>
                         </select>
                       </label>
                     </div>
@@ -301,7 +303,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                         {busy === 'link' + p.id ? 'Sending…' : 'Send their pay link'}
                       </button>
                     )}
-                    {canRecord && <button type="button" className={LINK} onClick={() => setPaidHere({ amount: price, method: 'cash' })}>Paid at the course</button>}
+                    {canRecord && <button type="button" className={LINK} onClick={() => setPaidHere({ amount: price, method: takesCash ? 'cash' : 'check' })}>Paid at the course</button>}
                   </div>
                 )
               )}
