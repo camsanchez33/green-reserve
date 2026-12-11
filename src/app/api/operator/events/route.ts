@@ -46,7 +46,7 @@ export async function GET() {
     products,
     nines,
     // The organizer's token never goes out in the list (its link is on the event's own page).
-    events: events.map(({ tasks, payments, _count, organizerToken: _t, ...e }) => ({
+    events: events.map(({ tasks, payments, _count, organizerToken: _t, playersPayToken: _pt, ...e }) => ({
       ...e,
       owedCents: e.pricePerPlayerCents > 0 ? eventMoney({ ...e, entrants: _count.entrants }, payments).owedCents : 0,
       entrantCount: _count.entrants,

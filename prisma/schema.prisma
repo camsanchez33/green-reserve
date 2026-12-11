@@ -2237,6 +2237,9 @@ model CourseEvent {
   /// Event setup, simpler: the organizer's link (/events/[id]/organizer?token=…) — one page where the organizer
   /// pays the bill and enters every player. '' = no link made yet. lib/event-organizer.ts.
   organizerToken      String               @default("")
+  /// Event setup, simpler: the players' pay link (/events/[id]/pay?token=…) — one link the course sends to its own list;
+  /// each player finds themselves by email and pays their own entry. '' = no link made yet. lib/event-players-pay.ts.
+  playersPayToken     String               @default("")
 
   @@index([courseId, date])
 }
