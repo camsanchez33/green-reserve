@@ -10,7 +10,7 @@ import {
 } from '../src/lib/team';
 import { resolveMemberPermissions, SUGGESTED_ROLES } from '../src/lib/team-access';
 import { LEGACY_KEYS, normalizePermissions, PRESETS } from '../src/lib/staff-permissions';
-import { verifyStaffResetToken } from '../src/lib/auth';
+import { signStaffResetToken, verifyStaffResetToken } from '../src/lib/auth';
 
 const TAG = 'teamdata';
 let failed = 0;
@@ -97,7 +97,7 @@ async function course(n: string) {
   const mail = sent[0];
   ok('the welcome email goes to them, from the owner, naming the course and role', mail?.to === alex.email && mail.subject === 'Jordan added you to Pine Hollow a on GreenReserve' && mail.html.includes('added you to Pine Hollow a as Front desk.') && mail.html.includes('Set your password&nbsp;&rarr;') && mail.text.includes('Set your password: https://'), mail?.subject);
   const link = /href="(https:\/\/greenreserve\.test\/dashboard\/reset-password\?token=([^"&]+)&amp;welcome=1)"/.exec(mail?.html ?? '');
-  ok('…with a set-your-password link that verifies for this person', !!link && (await verifyStaffResetToken(decodeURIComponent(link[2]), async () => alex.password)) === alexId);
+  ok('…with a set-your-password link that verifies for this person', !!link && (await verifyStaffResetToken(decodeURIComponent(link[2]), async () => alex)) === alexId);
   ok('…and never a password', !/temporary password|tempPassword/i.test(mail?.html ?? ''));
   const tInv = (await loadTeam(A.c.id, A.op.id))!.people.find(p => p.id === alexId)!;
   ok('Team shows them Invited under Front desk with Front desk’s keys', tInv.status === 'invited' && tInv.roleId === fdId && eq(tInv.permissions, normalizePermissions(PRESETS.find(p => p.key === 'front_desk')!.keys)) && tInv.source === 'role');
@@ -150,26 +150,38 @@ async function course(n: string) {
   ok('a role with people can’t be deleted', !del.ok && (del as { status?: number }).status === 409);
   ok('an empty role can be deleted', (await deleteRole(A.ctx, customRow.id)).ok && !(await prisma.courseRole.findUnique({ where: { id: customRow.id } })));
 
-  // Disable / enable.
+  // Disable / enable. A link sent before a disable stays dead after they are turned back on (security audit 2026-12-11).
+  const liveRow = (id: string) => prisma.courseStaff.findUnique({ where: { id }, select: { password: true, sessionVersion: true } });
+  const preDisable = await signStaffResetToken(await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } }), '48h');
+  ok('a link verifies while nothing has changed', (await verifyStaffResetToken(preDisable, liveRow)) === alexId);
   ok('disable', (await setActive(A.ctx, alexId, false)).ok);
   const d = await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } });
   ok('…they stay listed as Disabled with the date', !d.active && !!d.disabledAt && (await loadTeam(A.c.id, A.op.id))!.people.find(p => p.id === alexId)?.status === 'disabled');
   ok('…and every session they hold dies for good (sessionVersion bumped)', d.sessionVersion === 1);
   ok('…a disabled person can’t be sent a reset link', !(await sendResetLink(A.ctx, alexId)).ok);
   ok('re-enable', (await setActive(A.ctx, alexId, true)).ok && (await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } })).active);
+  ok('…and the link sent before the disable stays dead after they are turned back on', (await verifyStaffResetToken(preDisable, liveRow)) === null);
+  ok('…while a link sent now works', (await verifyStaffResetToken(await signStaffResetToken(await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } })), liveRow)) === alexId);
   ok('both are audited and security events', (await prisma.teamChange.count({ where: { targetId: alexId, action: { in: ['disable', 'enable'] } } })) === 2 && (await prisma.securityEvent.count({ where: { accountId: alexId, detail: { in: ['staff login turned off', 'staff login turned back on'] } } })) === 2);
 
   // Details.
   ok('details: name and phone', (await updateDetails(A.ctx, alexId, { name: 'Alex R', phone: '' })).ok && (await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } })).phone === null);
 
   // Remove: off the list, can't sign in, row and history kept; re-invite brings back the same row.
+  const samPin = await prisma.counterPerson.create({ data: { courseId: A.c.id, kind: 'person', name: 'Sam', staffId: samId, pinHash: `${TAG}-sam-pin-hash` } });
   ok('remove', (await removePerson(A.ctx, samId)).ok);
+  { const pin = await prisma.counterPerson.findUniqueOrThrow({ where: { id: samPin.id } });
+    ok('…and their own counter PIN goes with them (a re-invite never brings it back)', !pin.active && pin.pinHash === null && !!pin.deactivatedAt); }
   const sam = await prisma.courseStaff.findUnique({ where: { id: samId } });
   ok('…the row stays (history keeps their name) but is off and off the list', !!sam && !sam.active && !!sam.removedAt && !(await loadTeam(A.c.id, A.op.id))!.people.some(p => p.id === samId));
   ok('…and their sessions die for good, so a later re-invite can’t revive an old cookie', sam?.sessionVersion === 1);
   ok('…and their address is freed (kept as a removed marker)', sam?.email === `${TAG}-sam@t.local#removed:${samId}` && !(await prisma.courseStaff.findUnique({ where: { email: `${TAG}-sam@t.local` } })));
   ok('…and no Team action reaches them any more', !(await setActive(A.ctx, samId, true)).ok && !(await sendResetLink(A.ctx, samId)).ok);
+  // A PIN left active on a row removed before removePerson cleared it (an older removal) is turned off by the re-invite.
+  await prisma.counterPerson.update({ where: { id: samPin.id }, data: { active: true, pinHash: `${TAG}-sam-old-pin`, deactivatedAt: null } });
   const back = await invitePerson(A.ctx, { name: 'Sam Back', email: `${TAG}-sam@t.local`, roleId: fdId });
+  { const pin = await prisma.counterPerson.findUniqueOrThrow({ where: { id: samPin.id } });
+    ok('…and a PIN left from an older removal is turned off by the re-invite', !pin.active && pin.pinHash === null); }
   ok('inviting a removed person again brings back the same row as Invited, with their real address', back.ok && back.id === samId && !(await prisma.courseStaff.findUniqueOrThrow({ where: { id: samId } })).removedAt && (await prisma.courseStaff.findUniqueOrThrow({ where: { id: samId } })).email === `${TAG}-sam@t.local`);
   ok('remove them again', (await removePerson(A.ctx, samId)).ok);
   { const lookalike = await invitePerson(A.ctx, { name: 'Not Sam', email: `${TAG}_sam@t.local`, roleId: fdId });
@@ -200,6 +212,7 @@ async function course(n: string) {
   const bRole = await createRole(B.ctx, { suggestedKey: 'starter' });
   ok('A can’t put its person in B’s role', (await setAccess(A.ctx, alexId, { roleId: bRole.ok ? bRole.role.id : '' }) as { status?: number }).status === 400);
   ok('B’s history has none of A’s changes', (await teamHistory(B.c.id)).every(h => h.targetId !== alexId && h.targetId !== fdId));
+  ok('a fractional ?take= is rounded, never a 500', (await teamHistory(A.c.id, undefined, 1.5)).length === 1);
   ok('A’s history has its changes, newest first', (() => true)() && (await teamHistory(A.c.id)).length > 10);
   ok('A still has its Front desk role, unchanged by B', (await prisma.courseRole.findUniqueOrThrow({ where: { id: fdId } })).name === 'Front desk' && (await prisma.courseStaff.findUniqueOrThrow({ where: { id: alexId } })).active);
 
@@ -212,6 +225,7 @@ async function course(n: string) {
   const all = routes.flatMap(p => [...route(p).matchAll(/export async function (GET|POST|PATCH|DELETE)\((?!\))/g)].map(m => `${p}:${m[1]}`));
   const oldAdd = route('src/app/api/operator/staff/route.ts');
   ok('the old Settings add is gone (audit 2026-11-24 L9: it had no cap and said which emails are logins)', !/export async function POST/.test(oldAdd));
+  ok('…and the old Settings list is gone too (Team reads GET /api/operator/team)', !/export async function GET/.test(oldAdd));
   ok('…and Team’s invite never makes a temporary password', !route('src/app/api/operator/staff/invite/route.ts').includes('tempPassword') && !route('src/lib/team.ts').includes('tempPassword'));
   ok('every Team route handler starts with the owner gate', handlers.length === all.length, { handlers: handlers.length, all });
   ok('…and every write also needs the current agreement', handlers.every(h => h.includes(':GET:') ? h.endsWith(':false') : h.endsWith(':true')));
