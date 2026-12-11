@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { Kv, Seg, IconButton, Icon, BTN, LINK, useOutside, usd, usd2, usdk, dayLong, dayShort, clock12, dowOf, addDays, spanDays } from './ui';
 import type { Sales, PayoutsData, Range, RangeKey } from './data';
 import { soldRows, soldTotal, paidRows, heldLine, HELD_DEF } from './totals';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 export { soldTotal };
 
 const Y_AXIS = 'absolute -left-11 w-[38px] text-right text-[11px] text-ink-muted tabular-nums -translate-y-1/2';
@@ -228,7 +229,8 @@ export function RevenueChart({ s, range, total }: { s: Sales; range: Range; tota
 /** What was sold and how it was paid, side by side. */
 export function SoldPaid({ s, onDrawer }: { s: Sales; onDrawer?: boolean }) {
   const rows = soldRows(s), total = soldTotal(s);
-  const { rows: how, total: paidTotal } = paidRows(s);
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no Cash row unless real cash moved
+  const { rows: how, total: paidTotal } = paidRows(s, takesCash);
   const pct = (v: number, t: number) => t ? `${Math.round((v / t) * 100)}%` : '—';
   const d = s.drawer;
   return (
@@ -247,7 +249,7 @@ export function SoldPaid({ s, onDrawer }: { s: Sales; onDrawer?: boolean }) {
         )}
         {how.map((h, i) => <Kv key={h.label} first={i === 0} label={h.label} note={h.note} pct={pct(h.cents, paidTotal)} value={usd2(h.cents)} />)}
         <Kv total label="Total" value={usd2(paidTotal)} />
-        {d && onDrawer && (
+        {d && onDrawer && takesCash && ( /* CASH-OFF-WORDS: no close-out line once the course has no register */
           <p className="mt-3 text-[13px] text-ink-soft">
             Last close-out {dayLong(d.day)} · <span className={d.differenceCents === 0 ? 'text-ok' : 'text-bad'}>{d.differenceCents === 0 ? 'even' : d.differenceCents > 0 ? `over ${usd2(d.differenceCents)}` : `short ${usd2(-d.differenceCents)}`}</span>
             {' · '}<Link href="/dashboard/shop" className={LINK}>Pro shop</Link>

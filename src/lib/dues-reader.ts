@@ -14,6 +14,7 @@
 // The register gate (DRAWER-1: the reader is the register's) is the route's, as for rounds on the reader.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
+import { cashOr } from './takes-cash';
 import { stripe } from './stripe';
 import { courseStripe, ownReader, stripeMessage } from './card-reader';
 import { amountsDue, recordPaidTerm } from './membership-dues';
@@ -81,7 +82,7 @@ export async function startDuesOnReader(courseId: string, membershipId: string, 
   if (paidUntilRenewal(full, termMonths)) { await release(membershipId, stamp); return fail(409, 'These dues are already paid — nothing due until renewal.'); }
   const due = amountsDue(full);
   if (due.duesCents <= 0) { await release(membershipId, stamp); return fail(409, 'Nothing is due on this membership.'); }
-  if (due.totalCents < 50) { await release(membershipId, stamp); return fail(400, 'Card payments start at $0.50 — take this one as cash.'); }
+  if (due.totalCents < 50) { await release(membershipId, stamp); return fail(400, await cashOr(courseId, 'Card payments start at $0.50 — take this one as cash.', 'Card payments start at $0.50, and this course doesn’t take cash — record it as paid by check.')); }
   const acct = { stripeAccount: c.value.account };
 
   // A card intent from an earlier attempt (the pay link): never let it charge after this one.
@@ -111,7 +112,7 @@ export async function startDuesOnReader(courseId: string, membershipId: string, 
     }, { ...acct, idempotencyKey: `reader-dues-${membershipId}-${stamp.getTime()}` });
   } catch (err) {
     await release(membershipId, stamp); // no intent → nothing can be charged
-    return fail(502, stripeMessage(err, 'Card payments are not working right now — try again, or take cash.'));
+    return fail(502, stripeMessage(err, await cashOr(courseId, 'Card payments are not working right now — try again, or take cash.', 'Card payments are not working right now — try again in a minute.')));
   }
   const stored = await prisma.courseMembership.updateMany({ where: { id: membershipId, duesChargeStartedAt: stamp, duesReaderId: readerId }, data: { duesIntentId: pi.id } });
   if (!stored.count) {

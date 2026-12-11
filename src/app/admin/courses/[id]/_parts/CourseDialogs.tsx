@@ -5,14 +5,13 @@
 // and handlers come from useCourseDetail() via useCourse().
 
 import { X } from 'lucide-react';
-import { formatDate as fmtDate, formatMoney as fmtMoney } from '@/lib/format';
 import { Modal } from '@/components/ui/Modal';
 import { Eyebrow } from '@/components/ui/Eyebrow';
 import { iCls } from './shared';
 import { useCourse } from './context';
 
 export function CourseDialogs() {
-  const { detail, manualSlot, setManualSlot, manualForm, setManualForm, manualSaving, manualError, refundTarget, setRefundTarget, refundAmount, setRefundAmount, refundReason, setRefundReason, refundBusy, refundError, schedDeleteTarget, setSchedDeleteTarget, schedDeleteBusy, schedDeleteError, setSchedDeleteError, sendingPreview, showPreviewConfirm, setShowPreviewConfirm, archiveBusy, liveToggleBusy, closurePrompt, setClosurePrompt, closureError, setClosureError, toggleActive, archiveCourse, deleteSchedule, addManualBooking, submitRefund, sendCoursePreview } = useCourse();
+  const { detail, manualSlot, setManualSlot, manualForm, setManualForm, manualSaving, manualError, manualDup, schedDeleteTarget, setSchedDeleteTarget, schedDeleteBusy, schedDeleteError, setSchedDeleteError, sendingPreview, showPreviewConfirm, setShowPreviewConfirm, archiveBusy, liveToggleBusy, closurePrompt, setClosurePrompt, closureError, setClosureError, toggleActive, archiveCourse, deleteSchedule, addManualBooking, sendCoursePreview } = useCourse();
   return (
     <>
 {/* MP-5b: the consequence, in numbers, before anything happens. This
@@ -99,36 +98,6 @@ export function CourseDialogs() {
         </Modal>
       )}
 
-      {/* MP-6b: refund a paid round. Money leaves the course's Stripe account
-          and GreenReserve's fee on it is reversed pro rata; the golfer is
-          emailed the reason. Full unless an amount is given. */}
-      {refundTarget && (
-        <Modal size="sm" pad="p-6" title={`Refund ${refundTarget.golferName}`} onClose={() => setRefundTarget(null)} dismissable={!refundBusy}
-          titleNode={<h3 className="font-serif font-semibold text-ink mb-1">Refund {refundTarget.golferName}</h3>}>
-            <p className="text-sm text-ink-soft mb-4">
-              {fmtMoney(refundTarget.amount)} was charged for {fmtDate(refundTarget.date)}. The money goes back to the card they paid with; the course&apos;s payout and GreenReserve&apos;s fee are both reduced.
-            </p>
-            <label className="block"><Eyebrow as="span" className="block mb-1.5">Amount (blank = full refund)</Eyebrow>
-            <div className="relative mb-3">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
-              <input type="number" step="0.01" min="0.01" max={refundTarget.amount} value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder={refundTarget.amount.toFixed(2)} className={iCls + ' pl-7'} />
-            </div></label>
-            <label className="block"><Eyebrow as="span" className="block mb-1.5">Reason — the golfer reads this</Eyebrow>
-            <textarea value={refundReason} onChange={e => setRefundReason(e.target.value)} rows={3} placeholder="Course closed for weather on the day — refunding the round in full." className={iCls + ' resize-none mb-3'} /></label>
-            {refundError && <p className="text-xs text-bad mb-3">{refundError}</p>}
-            <div className="flex gap-3">
-              <button onClick={() => setRefundTarget(null)} disabled={refundBusy}
-                className="flex-1 border border-line text-ink-soft py-2.5 rounded-md text-[12.5px] font-medium hover:border-line-strong transition-colors disabled:opacity-50">
-                Cancel
-              </button>
-              <button onClick={submitRefund} disabled={refundBusy}
-                className="flex-1 bg-bad hover:bg-bad/90 text-white py-2.5 rounded-md text-[12.5px] font-medium disabled:opacity-50 transition-colors">
-                {refundBusy ? 'Refunding…' : refundAmount.trim() ? `Refund $${Number(refundAmount || 0).toFixed(2)}` : `Refund ${fmtMoney(refundTarget.amount)}`}
-              </button>
-            </div>
-        </Modal>
-      )}
-
       {/* Send Preview confirm — lists both things being sent + recipient (RUN_QUEUE "Send Preview = one combined send") */}
       {showPreviewConfirm && detail?.course.operator && (
         <Modal size="sm" pad="p-6" title="Send preview + dashboard access?" onClose={() => setShowPreviewConfirm(false)}
@@ -193,11 +162,11 @@ export function CourseDialogs() {
                 Cancel
               </button>
               <button
-                onClick={addManualBooking}
+                onClick={() => addManualBooking(manualDup)}
                 disabled={manualSaving}
                 className="flex-1 px-4 py-2.5 bg-pine hover:bg-pine-hover disabled:opacity-50 text-white rounded-md text-[12.5px] font-medium transition-colors"
               >
-                {manualSaving ? 'Adding…' : 'Add booking'}
+                {manualSaving ? 'Adding…' : manualDup ? 'Add it anyway' : 'Add booking'}
               </button>
             </div>
         </Modal>

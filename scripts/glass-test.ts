@@ -6,6 +6,8 @@
 // Pins: the two materials, neutral surfaces, print stays plain, previews / pop-ups / reduced transparency stay solid,
 // reduced motion stops the tab lift, both looks share every layout rule (parity), and text contrast of 4.5:1 or better
 // in both looks on a panel and straight on the page (modelled below from the tokens themselves).
+// CHARCOAL-ONLY (Cam 2026-12-11, "Charcoal only"): charcoal is the only screen look. The base block ("print" below) is no
+// longer a screen look; it is what printing gets, so its contrast and solid panels are still pinned.
 // Pure. Run: npx tsx scripts/glass-test.ts
 import { readFileSync } from 'fs';
 
@@ -35,18 +37,17 @@ const kit = readFileSync('src/app/ui-kit-v4.css', 'utf8');
 // One material rule for both looks; the tokens decide solid or glass.
 ok('cards take the material from tokens (one rule, both looks)', g.includes('.op-look:has(.op-rail) .bg-white.shadow-card:not(.op-tab) {') && g.includes('background-color: var(--op-panel); border-color: var(--op-edge);') && g.includes('backdrop-filter: var(--op-blur);') && g.includes('box-shadow: 0 0 0 1px var(--op-edge), var(--op-shadow);'));
 ok('the rail takes the material from tokens', g.includes('.op-look:has(.op-rail) .op-rail { background-color: var(--op-rail-bg); -webkit-backdrop-filter: var(--op-blur); backdrop-filter: var(--op-blur);'));
-ok('Light is solid: opaque white panels, no blur, neutral page', /--op-panel: #FFFFFF;/.test(lb) && /--op-blur: none;/.test(lb) && /--color-page: #F2F2F2;/.test(lb));
-ok('Light: a white sidebar over the neutral page, solid white panels', /--op-rail-bg: #FFFFFF;/.test(lb) && /--color-rail: #FFFFFF;/.test(lb));
-ok('Dark: solid #262626 panels, a flat #141414 page, a white hairline at low alpha, no blur and no shadow (glass is only for what floats)',
+ok('print: opaque white panels, no blur, neutral page', /--op-panel: #FFFFFF;/.test(lb) && /--op-blur: none;/.test(lb) && /--color-page: #F2F2F2;/.test(lb));
+ok('Charcoal: solid #262626 panels, a flat #141414 page, a white hairline at low alpha, no blur and no shadow (glass is only for what floats)',
   /--op-panel: #262626;/.test(db) && /--op-blur: none;/.test(db) && /--op-edge: rgb\(255 255 255 \/ \.09\);/.test(db) && /--op-shadow: none;/.test(db) && /--color-page: #141414;/.test(db) && /--op-rail-bg: #262626;/.test(db));
   /--op-panel: rgb\(38 38 38 \/ \.62\);/.test(db) && /--op-blur: blur\(30px\) saturate\(1\.8\);/.test(db) && /--op-edge: rgb\(255 255 255 \/ \.10\);/.test(db)
-ok('the ribbon is dark in both looks (its own light-on-dark tokens)', /--color-ink: #F2F2F2;/.test(rb) && rb.includes('color-scheme: dark'));
+ok('the ribbon is dark (its own light-on-dark tokens)', /--color-ink: #F2F2F2;/.test(rb) && rb.includes('color-scheme: dark'));
 ok('the page wrapper shows the page colour (nothing behind it)', g.includes('.op-look:has(.op-rail) .min-h-screen.bg-page { background-color: transparent; }'));
 
 // No colour cast: every surface and grey text token is R=G=B in both looks (status colours keep their meaning).
 const SURFACES = ['--color-page', '--color-paper', '--color-card', '--color-white', '--color-rail', '--color-rail-line', '--color-ink', '--color-ink-soft', '--color-ink-muted', '--color-ink-faint', '--color-line', '--color-line-soft', '--color-line-strong', '--color-pine-soft', '--op-panel', '--op-panel-solid', '--op-rail-bg', '--op-edge'];
 const neutral = (v: string) => { const h = v.match(/^#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$/); if (h) return h[1].toLowerCase() === h[2].toLowerCase() && h[2].toLowerCase() === h[3].toLowerCase(); const r = v.match(/^rgb\((\d+) (\d+) (\d+)/); return !!r && r[1] === r[2] && r[2] === r[3]; };
-for (const [name, b] of [['Light', lb], ['Dark', db], ['Ribbon', rb]] as const) {
+for (const [name, b] of [['Print', lb], ['Charcoal', db], ['Ribbon', rb]] as const) {
   const cast = SURFACES.map(t => [t, b.match(new RegExp(`${t}: ([^;]+);`))?.[1]?.trim()] as const).filter(([, v]) => v && !neutral(v));
   ok(`${name}: no colour cast on surfaces and grey text (R=G=B)`, cast.length === 0, cast);
 }
@@ -72,10 +73,10 @@ ok('no cursor tracking: no pointer variables in the CSS', !/--(mouse|cursor|poin
 ok('the rail tabs carry the hook class', side.includes("'op-tab "));
 ok('Card is still the one place the panel is defined', readFileSync('src/components/ui/Card.tsx', 'utf8').includes("export const CARD = 'bg-white rounded-[10px] shadow-card'"));
 
-// PARITY (Cam 2026-11-12, kept by UI-STYLE 2026-11-26: "both looks still get every change"): a rule that only applies in
-// Dark may change COLOUR or the glass material's tokens, never layout. Anything else (radius, size, spacing, position,
-// transforms, which elements show) must live in the shared rule so Light gets it too. The logo pair's show/hide is the
-// one exception (it swaps which colour of the logo shows).
+// PARITY (Cam 2026-11-12; since CHARCOAL-ONLY, 2026-12-11, between the screen and print): a rule that only applies in
+// charcoal may change COLOUR or the glass material's tokens, never layout. Anything else (radius, size, spacing, position,
+// transforms, which elements show) must live in the shared rule so a printed page is laid out the same. The logo pair's
+// show/hide is the one exception (it swaps which colour of the logo shows).
 const COLOUR_PROPS = new Set(['color', 'background-color', 'border-color', 'box-shadow', 'color-scheme', 'filter', 'fill', 'stroke', 'outline-color', 'caret-color']);
 const DARK = /\[data-theme=["']?dark["']?\]/;
 const darkOnly = [...css.matchAll(/([^{}]*\[data-theme=["']?dark["']?\][^{}]*)\{([^{}]*)\}/g)].map(m => ({
@@ -101,9 +102,9 @@ for (const r of darkOnly) {
     if (p === 'box-shadow' && !twin) bad.push(`${last} → box-shadow with no Light twin`);
   }
 }
-ok('dark-only rules change colour or material tokens only — layout is shared with Light', darkOnly.length > 5 && bad.length === 0, bad);
+ok('charcoal-only rules change colour or material tokens only — layout is shared with print', darkOnly.length > 5 && bad.length === 0, bad);
 const opTokens = [...new Set([...db.matchAll(/(--op-[a-z0-9-]+):/g)].map(m => m[1]))];
-ok('the Light block carries every --op- token Dark has', opTokens.length >= 8 && opTokens.every(t => lb.includes(t + ':')), opTokens.filter(t => !lb.includes(t + ':')));
+ok('the base (print) block carries every --op- token charcoal has', opTokens.length >= 8 && opTokens.every(t => lb.includes(t + ':')), opTokens.filter(t => !lb.includes(t + ':')));
 ok('the time card is a panel only at xl, and solid under reduced transparency', /@media screen and \(min-width: 1280px\) \{\s*\n\s*\.op-look:has\(\.op-rail\) \.fixed \.tt-card\.bg-white\.shadow-card \{ background-color: var\(--op-panel\)/.test(css) && /prefers-reduced-transparency: reduce\)[\s\S]*?\.fixed \.tt-card\.bg-white\.shadow-card \{ background-color: var\(--color-white\)/.test(css));
 ok('a well is opt-in (.op-well), not every bg-page', css.includes('.op-look:has(.op-rail) .op-well { background-color: var(--op-well); }') && !css.includes('.bg-white.shadow-card .bg-page'));
 ok('tee sheet cells and List carry the money edge over the fill', readFileSync('src/components/dashboard/TeeSheetRows.tsx', 'utf8').includes("+ FILL[t] + ' ' + EDGE[t] + ' '") && readFileSync('src/components/dashboard/TeeSheetList.tsx', 'utf8').includes("FILL[t] + ' ' + EDGE[t]"));
@@ -154,7 +155,7 @@ const colour = (b: string, name: string): [RGB, number] => {
   const m = b.match(new RegExp(`${name}: rgb\\((\\d+) (\\d+) (\\d+) / \\.(\\d+)\\)`)); return m ? [[+m[1], +m[2], +m[3]], Number('.' + m[4])] : [[0, 0, 0], 0];
 };
 const TEXT = ['--color-ink', '--color-ink-soft', '--color-ink-muted', '--color-ink-faint', '--color-ok', '--color-warn', '--color-bad'];
-for (const [theme, b] of [['light', lb], ['dark', db]] as const) {
+for (const [theme, b] of [['print', lb], ['charcoal', db]] as const) {
   const page = hex(tok(b, '--color-page'));
   const [pc, pa] = colour(b, '--op-panel');
   const panel = over(pc, pa, page);
@@ -165,8 +166,8 @@ for (const [theme, b] of [['light', lb], ['dark', db]] as const) {
     ok(`${theme}: ${t} clears 4.5:1 straight on the page (${r2.toFixed(2)})`, r2 >= 4.5, { page, t: tok(b, t) });
   }
 }
-// The sidebar's text on the sidebar (a solid panel in both looks: white / #262626), and the ribbon's on #1E1E1E.
-for (const [theme, b] of [['light', lb], ['dark', db]] as const) {
+// The sidebar's text on the sidebar (a solid #262626 panel; print hides the sidebar), and the ribbon's on #1E1E1E.
+for (const [theme, b] of [['charcoal', db]] as const) {
   const railBg = hex(tok(b, '--op-rail-bg'));
   for (const t of ['--color-ink', '--color-ink-soft', '--color-ink-muted']) {
     const r = ratio(hex(tok(b, t)), railBg);
@@ -179,7 +180,7 @@ for (const t of ['--color-ink', '--color-ink-soft', '--color-ink-muted']) {
 }
 
 // ── UI-KIT-4 phase 1 (Cam 2026-11-26, the approved v4 mockup): the shared parts. Look only; every handler stays put.
-ok('v4 tokens, both looks: the brand button, field, selected row, switch, glass, raised', ['--op-brand', '--op-focus', '--op-field', '--op-sel', '--op-track', '--op-on', '--op-glass', '--op-raise', '--op-panel-2'].every(t => lb.includes(t + ':') && db.includes(t + ':')));
+ok('v4 tokens, charcoal and print: the brand button, field, selected row, switch, glass, raised', ['--op-brand', '--op-focus', '--op-field', '--op-sel', '--op-track', '--op-on', '--op-glass', '--op-raise', '--op-panel-2'].every(t => lb.includes(t + ':') && db.includes(t + ':')));
 ok('motion tokens: tap 120ms, panel 200ms, the ease and the spring', css.includes('--ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.35, .5, 1);') && css.includes('--t-tap: 120ms; --t-panel: 200ms;'));
 ok('the primary button: brand #346B4F, a top highlight and a bottom edge', /--op-brand: #346B4F;/.test(lb) && /--op-brand: #346B4F;/.test(db) && kit.includes('inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -1px 0 rgb(0 0 0 / .25)'));
 ok('fields: 44px, a soft fill, a green border on focus, red on error', kit.includes('min-height: 44px; border-radius: var(--r-ctl); background-color: var(--op-field);') && kit.includes('border-color: var(--op-focus)') && kit.includes('[aria-invalid="true"]'));

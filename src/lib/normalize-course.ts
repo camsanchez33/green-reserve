@@ -5,6 +5,7 @@ import { walkingSummary } from './walking';
 import { golferConditionLines } from './course-conditions';
 import { onlineRangeOn } from './range-buckets';
 import { bookingLookOf, courseColour } from './booking-look';
+import { confirmationLines, confirmationPartsOf } from './confirmation-parts';
 
 /** Booking page fields that need their own queries (lib/public-course bookingPageExtras). */
 export type BookingPageExtras = { hasLivePromo: boolean; closedDates: { date: string; reason: string }[]; loginGroups: ('members' | 'residents')[] };
@@ -63,6 +64,9 @@ export function normalizeDbCourse(c: any, startingGreenFee = 0, extras?: Booking
     conditions_today: golferConditionLines(c.conditionsDetail, c.conditionsDetailAt),
     hero_image_url: c.heroImageUrl ?? '',
     confirmation_note: c.confirmationNote ?? '',
+    // #457 follow-up: the confirmation page shows the same course-written lines as the confirmation email (arrival,
+    // dress code, parking, note, contact; the default arrival line when none is written), from the one function.
+    confirmation_lines: confirmationLines(confirmationPartsOf(c)),
     featured: c.featured ?? false,
     base_green_fee: startingGreenFee,
     cart_fee: 0,

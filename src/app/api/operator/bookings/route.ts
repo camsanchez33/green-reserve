@@ -1,5 +1,5 @@
 import { payLinkText, roundReceiptText } from '@/lib/sms-copy';
-import { golferSendAllowed, SEND_CAP_MESSAGE, claimPayLinkSend, releasePayLinkSend, sendDefinitelyRefused, JUST_SENT_MESSAGE } from '@/lib/send-caps';
+import { golferSendAllowed, SEND_CAP_MESSAGE, claimPayLinkSend, releasePayLinkSend, claimSendOnce, releaseSendOnce, JUST_SENT_RECEIPT_MESSAGE, sendDefinitelyRefused, JUST_SENT_MESSAGE } from '@/lib/send-caps';
 import { hasSmsConsent } from '@/lib/sms-consent';
 import { isNorthAmericanNumber, isFictionalNumber, smsConfigured } from '@/lib/twilio';
 import { shortLink } from '@/lib/short-links';
@@ -8,6 +8,7 @@ import { requireRegisterOpen } from '@/lib/register-open';
 import { cashRefused } from '@/lib/takes-cash';
 import { optInAndConfirm } from '@/lib/sms-consent';
 import { setCheckoutExtras } from '@/lib/checkout-extras';
+import { ensureShopTax } from '@/lib/round-shop-tax';
 import { roundChargeCents } from '@/lib/shop';
 import { splitBooking } from '@/lib/split-booking-db';
 import { NextRequest, NextResponse } from 'next/server';
@@ -247,6 +248,9 @@ export async function PATCH(req: NextRequest) {
   if (action === 'set_extras') {
     const r = await setCheckoutExtras(session.courseId, id, { riders, balls, buckets }, staff);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    // RANGE-TAX: the round's buckets are taxed with its items — quote now so the sheet shows what checkout will take
+    // (a quote Stripe can't give now is made again before any charge).
+    if (buckets !== undefined) await ensureShopTax(id);
     return NextResponse.json(r);
   }
   if (action === 'set_residents') {
@@ -393,24 +397,51 @@ export async function PATCH(req: NextRequest) {
       const badNumber = untextableNumber(to, 'Receipts', 'email it instead or print it');
       if (badNumber) return NextResponse.json({ error: badNumber }, { status: 400 });
       if (smsConsent !== 'verbal' && !(await hasSmsConsent(to))) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-      // Audit 2026-11-24 M11: checked before the verbal consent is recorded, so a refused send records nothing.
-      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+      // DUP-GUARD-2 (Cam 2026-12-11): the same receipt texted to the same number seconds ago is refused before anything
+      // is counted, recorded or sent, as the pay link above (lib/send-caps claimSendOnce).
+      const claim = await claimSendOnce('receipt', id, 'sms', to);
+      if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+      let keep = false;
       try {
-        await sendSms(to, roundReceiptText(b.course.name, await shortLink('r', url, { courseId: session.courseId }), b.roundChargedCents), { kind: 'round_receipt_text', bookingId: id });
-      } catch (err) {
-        if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-        return NextResponse.json({ error: `The text didn’t send (${err instanceof Error ? err.message : 'SMS error'}) — try email or print it.` }, { status: 502 });
+        // Audit 2026-11-24 M11: checked before the verbal consent is recorded, so a refused send records nothing.
+        if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+        if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+        try {
+          await sendSms(to, roundReceiptText(b.course.name, await shortLink('r', url, { courseId: session.courseId }), b.roundChargedCents), { kind: 'round_receipt_text', bookingId: id });
+        } catch (err) {
+          keep = !sendDefinitelyRefused(err);
+          if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
+          const why = err instanceof Error ? err.message : 'SMS error';
+          return NextResponse.json({ error: keep
+            ? `We couldn’t confirm the text went (${why}). Wait two minutes before sending it again, or print it.`
+            : `The text didn’t send (${why}) — try email or print it.` }, { status: 502 });
+        }
+        keep = true;
+      } finally {
+        if (!keep) await releaseSendOnce(claim);
       }
       return NextResponse.json({ success: true, sentTo: `${to.slice(0, -4).replace(/\d/g, '•')}${to.slice(-4)}` });
     }
     const email = (toRaw || b.golferEmail || '').toLowerCase();
     if (!email || isPlaceholderEmail(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'Enter an email for the receipt.' }, { status: 400 });
-    if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'email', to: email }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+    // DUP-GUARD-2: as the text above — the same receipt emailed to the same address seconds ago is refused.
+    const claim = await claimSendOnce('receipt', id, 'email', email);
+    if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let keep = false;
     try {
-      await sendRoundReceiptLinkEmail({ golferName: b.golferName, to: email, courseName: b.course.name, date: b.teeTime.date, time: formatTeeTime(b.teeTime.time), bookingId: id, checkInToken: token });
-    } catch (err) {
-      return NextResponse.json({ error: `The receipt didn’t send (${err instanceof Error ? err.message : 'email error'}) — try again or print it.` }, { status: 502 });
+      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'email', to: email }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+      try {
+        await sendRoundReceiptLinkEmail({ golferName: b.golferName, to: email, courseName: b.course.name, date: b.teeTime.date, time: formatTeeTime(b.teeTime.time), bookingId: id, checkInToken: token });
+      } catch (err) {
+        keep = !sendDefinitelyRefused(err);
+        const why = err instanceof Error ? err.message : 'email error';
+        return NextResponse.json({ error: keep
+          ? `We couldn’t confirm the receipt went (${why}). Wait two minutes before sending it again, or print it.`
+          : `The receipt didn’t send (${why}) — try again or print it.` }, { status: 502 });
+      }
+      keep = true;
+    } finally {
+      if (!keep) await releaseSendOnce(claim);
     }
     return NextResponse.json({ success: true, sentTo: email });
   }

@@ -54,6 +54,8 @@ export type ConfirmationData = {
   courseName: string; courseSlug?: string; date: string; time: string; players: number; holes: number; productLabel?: string | null;
   totalAmount: number; bookingId: string; checkInToken?: string;
   confirmationNote?: string | null; parts?: ConfirmationParts; testSend?: boolean;
+  /** RANGE-TAX: the range buckets' sales tax couldn't be worked out when they booked — the price says "plus sales tax". */
+  rangeTaxLater?: boolean;
 };
 /**
  * The course's own words (arrival, dress code, parking, note, contact) — Settings → Confirmation email.
@@ -70,7 +72,7 @@ export function bookingConfirmationEmail(d: ConfirmationData, course: EmailCours
     ...from(course),
     preheader: `${plural(d.players, 'player')}, ${d.holes} holes.`,
     line: `You’re booked at ${d.courseName}.`,
-    rows: roundRows({ ...d, price: usd(d.totalAmount) }),
+    rows: roundRows({ ...d, price: `${usd(d.totalAmount)}${d.rangeTaxLater ? ' plus sales tax' : ''}` }),
     notes: confirmationNotes(d),
     button: { label: 'See booking details', url: l.details },
     small: l.hasToken ? { label: 'Change or cancel booking', url: l.manage } : undefined,
@@ -258,7 +260,7 @@ export function checkInReceiptEmail(d: CheckInReceiptData, course: EmailCourse):
     rows.push({ label: serviceFeeLabel(d.players), value: usd(Math.max(0, d.accessFeeTotal - (d.feePaidAtBookingCents ?? 0))) });
     for (const s of d.shopLines ?? []) rows.push({ label: s.quantity > 1 ? `${s.name} × ${s.quantity}` : s.name, value: usd(s.unitPriceCents * s.quantity) });
     if (d.shopFeeCents) rows.push({ label: SHOP_FEE_LABEL, value: usd(d.shopFeeCents) });
-    if (d.shopTaxCents) rows.push({ label: 'Sales tax on shop items', value: usd(d.shopTaxCents) });
+    if (d.shopTaxCents) rows.push({ label: 'Sales tax', value: usd(d.shopTaxCents) });
   }
   rows.push({ label: 'Paid', value: usd(d.totalAmount) });
   const after: string[] = [];

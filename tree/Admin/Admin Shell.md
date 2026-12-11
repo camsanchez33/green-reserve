@@ -41,7 +41,6 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 - `src/components/dashboard/OperatorSearch.tsx`
 - `src/components/dashboard/RegisterClose.tsx`
 - `src/components/dashboard/SignAgreements.tsx`
-- `src/components/dashboard/ThemeSwitch.tsx`
 - `src/components/dashboard/Toast.tsx`
 - `src/components/dashboard/counter/CounterCloseLock.tsx`
 - `src/components/dashboard/counter/CounterOpenGate.tsx`
@@ -92,7 +91,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `admin-day.ts`, `admin-palette-pages.ts`, `admin-today.ts`, `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `like-exact.ts`, `op-theme.ts`, `operator-search.ts`, `problems.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `support-chats.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
+- [[Build]]: `admin-day.ts`, `admin-palette-pages.ts`, `admin-today.ts`, `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `like-exact.ts`, `operator-search.ts`, `problems.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `support-chats.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
 - [[Money]]: `counter-register.ts`, `ledger-words.ts`, `money-problems.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
 - [[Sign-in]]: `actor.ts`, `admin-areas.ts`, `admin-roles.ts`, `admin-session-context.tsx`, `admin-session.ts`, `counter-device.ts`, `counter-session.ts`, `operator-device.ts`, `owner-door.ts`, `owner-passkey.ts`, `owner-session.ts`, `owner-totp.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`, `step-up-client.ts`
 - [[Booking engine]]: `booking-look.ts`, `booking-ref.ts`, `course-time.ts`, `window-generation.ts`

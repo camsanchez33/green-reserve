@@ -21,6 +21,7 @@
 import Stripe from 'stripe';
 import { createHash } from 'crypto';
 import { prisma } from './prisma';
+import { cashOr } from './takes-cash';
 import { stripe } from './stripe';
 import { saleIntent, saleCardCents, markCardPaid, whyNotOpen, packSaleOff } from './shop-sales';
 import { noteReaderRegistered } from './reader-orders';
@@ -181,7 +182,7 @@ export async function startReaderPayment(courseId: string, saleId: string, reade
   if (!c.ok) return c;
   const sale = await prisma.shopSale.findFirst({ where: { id: saleId, courseId }, select: { status: true, payToken: true, totalCents: true, serviceFeeCents: true, paymentIntentId: true } });
   if (!sale) return fail(404, 'Sale not found.');
-  if (sale.payToken) return fail(409, 'This sale was sent as a pay link — take cash for it or void it, and ring it up again on the reader.');
+  if (sale.payToken) return fail(409, await cashOr(courseId, 'This sale was sent as a pay link — take cash for it or void it, and ring it up again on the reader.', 'This sale was sent as a pay link — void it, and ring it up again on the reader.'));
   { const off = await packSaleOff(saleId); if (off) return fail(410, off); }
   if (sale.status !== 'open') return fail(409, sale.status === 'paying' ? 'This sale is already on the card reader — wait for it, or cancel it on the register.' : whyNotOpen(sale.status));
   const reader = await ownReader(c.value.account, c.value.terminalLocationId, readerId);
@@ -196,7 +197,7 @@ export async function startReaderPayment(courseId: string, saleId: string, reade
     pi = await saleIntent(saleId, sale.paymentIntentId, saleCardCents(sale), sale.serviceFeeCents, c.value.name, c.value.account, 'card_present');
   } catch (err) {
     await releaseToOpen(saleId, stamp); // no intent → nothing can be charged
-    return fail(502, stripeMessage(err, 'Card payments are not working right now — take cash, or try again.'));
+    return fail(502, stripeMessage(err, await cashOr(courseId, 'Card payments are not working right now — take cash, or try again.', 'Card payments are not working right now — try again in a minute.')));
   }
   if (pi.status === 'succeeded') { await markCardPaid(saleId, stamp, pi.id); return fail(409, 'This sale was already paid by card.'); }
   if (pi.status === 'canceled') { await releaseToOpen(saleId, stamp); return fail(409, 'This sale’s card payment was stopped — ring it up again.'); }

@@ -2,7 +2,7 @@ import { shopPayText, shopReceiptText } from '@/lib/sms-copy';
 import { shortLink } from '@/lib/short-links';
 import { SMS_NO_CONSENT_STAFF } from '@/lib/sms-consent-copy';
 import { requireRegisterOpen } from '@/lib/register-open';
-import { cashRefused } from '@/lib/takes-cash';
+import { cashRefused, cashOr } from '@/lib/takes-cash';
 import { shopReceiptUrl, staffShopReceipt } from '@/lib/shop-receipt';
 import { optInAndConfirm } from '@/lib/sms-consent';
 import { NextRequest, NextResponse } from 'next/server';
@@ -12,6 +12,7 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { eventActor, recorderOf } from '@/lib/actor';
 import { createSale, findSales, voidCashSale, settleOpenSale, saleView, reconcileStuckSale, cancelSaleIntent, whyNotOpen, refundSale, sendShopRefund, reverseShopRefundTax, hasDiscount, SALE_INCLUDE, saleCardCents, serviceFeeBackCents, type SaleView } from '@/lib/shop-sales';
 import { rateLimit } from '@/lib/rate-limit';
+import { claimSendOnce, releaseSendOnce, sendDefinitelyRefused, JUST_SENT_RECEIPT_MESSAGE } from '@/lib/send-caps';
 import { approvalTerms, needsApproval, useApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
 import { registerFor, requireShopCash, inCounterMode, PICK_DRAWER } from '@/lib/register-drawer';
 import { DRAWER_NOT_PICKED } from '@/lib/drawer-words';
@@ -100,8 +101,8 @@ export async function GET(req: NextRequest) {
 /** Text or email an open sale's pay link. Never throws; says what went wrong. */
 async function sendLink(courseId: string, sale: SaleView, payToken: string, via: 'sms' | 'email', courseName: string): Promise<string | null> {
   // Security review: links cost us a text each; a staff login can't send unlimited.
-  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return 'Too many pay links this hour — take cash, or try again later.';
-  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return 'This sale’s link has been sent 5 times this hour — take cash instead.';
+  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return cashOr(courseId, 'Too many pay links this hour — take cash, or try again later.', 'Too many pay links this hour — try again later, or void the sale and ring it up again on the reader.');
+  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return cashOr(courseId, 'This sale’s link has been sent 5 times this hour — take cash instead.', 'This sale’s link has been sent 5 times this hour — try again later, or void it and ring it up again on the reader.');
   const payUrl = `${process.env.NEXT_PUBLIC_URL}/pay/shop/${sale.id}?token=${payToken}`;
   try {
     if (via === 'sms') {
@@ -166,7 +167,7 @@ export async function POST(req: NextRequest) {
   const walkIns = Array.isArray(body.walkIns) ? body.walkIns as Record<string, unknown>[] : [];
   if (bookingIds.length || walkIns.length) {
     if (pay === 'account') return NextResponse.json({ error: 'Put a round on account from its tee time on the tee sheet; the register puts items on account.' }, { status: 400 });
-    if (pay !== 'cash') return NextResponse.json({ error: 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.' }, { status: 400 });
+    if (pay !== 'cash') return NextResponse.json({ error: await cashOr(g.session.courseId, 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.', 'This course doesn’t take cash, so rounds aren’t paid at the register — use the card reader or send a pay link from the tee sheet.') }, { status: 400 });
     { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; } // a round's payment
     if (walkIns.length) { const denied = requirePermission(g.session, 'sheet.walkin'); if (denied) return denied; }
     { const repeat = await claimOrRepeat(); if (repeat) return repeat; }
@@ -193,7 +194,7 @@ export async function POST(req: NextRequest) {
   const course = await prisma.course.findUnique({ where: { id: g.session.courseId }, select: { name: true, stripeAccountId: true, stripeAccountActive: true } });
   if (!course) return NextResponse.json({ error: 'Course not found.' }, { status: 404 });
   if ((pay === 'link' || pay === 'reader') && (!course.stripeAccountId || !course.stripeAccountActive)) {
-    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}. Cash works now.` }, { status: 409 });
+    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}.${await cashOr(g.session.courseId, ' Cash works now.', '')}` }, { status: 409 });
   }
   if (pay === 'link') {
     // Check the address before anything is created, so a typo doesn't leave an orphan sale.
@@ -367,31 +368,48 @@ export async function PATCH(req: NextRequest) {
     const s = await prisma.shopSale.findFirst({ where: { id, courseId: g.session.courseId }, include: { ...SALE_INCLUDE, course: { select: { name: true, timezone: true } } } });
     if (!s) return NextResponse.json({ error: 'Sale not found.' }, { status: 404 });
     if (s.status !== 'paid_cash' && s.status !== 'paid_card' && s.status !== 'paid_account') return NextResponse.json({ error: 'A receipt is for a paid sale.' }, { status: 409 });
-    if (!(await rateLimit(`shop-receipt:course:${g.session.courseId}`, 120, 3600))) return NextResponse.json({ error: 'Too many receipts this hour — try again later.' }, { status: 429 });
-    if (!(await rateLimit(`shop-receipt:sale:${id}`, 5, 3600))) return NextResponse.json({ error: 'This receipt has been sent 5 times this hour.' }, { status: 429 });
     const via = body.via === 'sms' ? 'sms' : 'email';
     const to = String(body.to ?? '').trim() || (via === 'sms' ? s.customerPhone : s.customerEmail);
-    const v = saleView(s);
-    const paidWith = s.status === 'paid_card' ? 'Card' : s.status === 'paid_account' ? 'On account' : 'Cash';
-    const paidAt = (s.paidAt ?? s.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: s.course.timezone || 'America/New_York' });
+    // DUP-GUARD-2 (Cam 2026-12-11): the same receipt to the same number or address seconds apart is refused before
+    // it is counted or sent (lib/send-caps claimSendOnce, the pay links' claim). A send that definitely didn't go gives
+    // the claim back; one whose fate is unknown keeps it, so a fast retry can't send twice.
+    // A number is claimed as it will be texted (one number typed two ways is one destination).
+    const claim = await claimSendOnce('shop_receipt', id, via, via === 'sms' ? normalizePhone(to) : to);
+    if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let keep = false;
     try {
-      if (via === 'sms') {
-        if (to.replace(/\D/g, '').length < 10) return NextResponse.json({ error: 'Enter a mobile number for the receipt.' }, { status: 400 });
-        const phone = normalizePhone(to);
-        if (!phone.startsWith('+1')) return NextResponse.json({ error: 'Receipts can only be texted to US and Canadian numbers — email it instead.' }, { status: 400 });
-        // RECEIPT-3 (Cam 2026-11-09: "this is the receipt text, not even a link"): the text is the link; the page is the receipt.
-        const url = await shopReceiptUrl(g.session.courseId, s.id);
-        if (!url) return NextResponse.json({ error: 'The receipt link couldn’t be made — try again.' }, { status: 500 });
-        await sendSms(phone, shopReceiptText(s.course.name, saleCardCents(s), await shortLink('r', url, { courseId: g.session.courseId })), { kind: 'shop_receipt_text', courseId: g.session.courseId });
-      } else {
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || isPlaceholderEmail(to)) return NextResponse.json({ error: 'Enter an email address for the receipt.' }, { status: 400 });
-        await sendShopReceiptEmail({ email: to.toLowerCase(), name: s.customerName, courseName: s.course.name, courseId: g.session.courseId, saleId: s.id, saleNumber: s.number, lines: v.lines,
-          discountCents: s.discountCents, discountNote: s.discountNote, taxCents: s.taxCents, totalCents: saleCardCents(s), serviceFeeCents: s.serviceFeeCents, paidWith, paidAt, cashTenderedCents: s.cashTenderedCents, refundedCents: s.refundedCents + serviceFeeBackCents(s.refundedCents, s) });
+      if (!(await rateLimit(`shop-receipt:course:${g.session.courseId}`, 120, 3600))) return NextResponse.json({ error: 'Too many receipts this hour — try again later.' }, { status: 429 });
+      if (!(await rateLimit(`shop-receipt:sale:${id}`, 5, 3600))) return NextResponse.json({ error: 'This receipt has been sent 5 times this hour.' }, { status: 429 });
+      const v = saleView(s);
+      const paidWith = s.status === 'paid_card' ? 'Card' : s.status === 'paid_account' ? 'On account' : 'Cash';
+      const paidAt = (s.paidAt ?? s.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: s.course.timezone || 'America/New_York' });
+      // RECEIPT-3 (Cam 2026-11-09: "this is the receipt text, not even a link"): the text is the link; the page is the
+      // receipt. Made before the send's try, so a database error here gives the claim back (nothing was sent).
+      const url = via === 'sms' ? await shopReceiptUrl(g.session.courseId, s.id) : null;
+      if (via === 'sms' && !url) return NextResponse.json({ error: 'The receipt link couldn’t be made — try again.' }, { status: 500 });
+      try {
+        if (via === 'sms') {
+          if (to.replace(/\D/g, '').length < 10) return NextResponse.json({ error: 'Enter a mobile number for the receipt.' }, { status: 400 });
+          const phone = normalizePhone(to);
+          if (!phone.startsWith('+1')) return NextResponse.json({ error: 'Receipts can only be texted to US and Canadian numbers — email it instead.' }, { status: 400 });
+          await sendSms(phone, shopReceiptText(s.course.name, saleCardCents(s), await shortLink('r', url!, { courseId: g.session.courseId })), { kind: 'shop_receipt_text', courseId: g.session.courseId });
+        } else {
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || isPlaceholderEmail(to)) return NextResponse.json({ error: 'Enter an email address for the receipt.' }, { status: 400 });
+          await sendShopReceiptEmail({ email: to.toLowerCase(), name: s.customerName, courseName: s.course.name, courseId: g.session.courseId, saleId: s.id, saleNumber: s.number, lines: v.lines,
+            discountCents: s.discountCents, discountNote: s.discountNote, taxCents: s.taxCents, totalCents: saleCardCents(s), serviceFeeCents: s.serviceFeeCents, paidWith, paidAt, cashTenderedCents: s.cashTenderedCents, refundedCents: s.refundedCents + serviceFeeBackCents(s.refundedCents, s) });
+        }
+      } catch (err) {
+        keep = !sendDefinitelyRefused(err);
+        // SMS-1: a receipt can't ask for consent at this point — email it instead.
+        if (err instanceof SmsNoConsentError) return NextResponse.json({ error: 'This number hasn’t agreed to texts — email the receipt instead.' }, { status: 409 });
+        const why = err instanceof Error ? err.message : 'unknown error';
+        return NextResponse.json({ error: keep
+          ? `We couldn’t confirm the receipt went (${why}). Wait two minutes before sending it again.`
+          : `The receipt didn’t send (${why}). Try again.` }, { status: 502 });
       }
-    } catch (err) {
-      // SMS-1: a receipt can't ask for consent at this point — email it instead.
-      if (err instanceof SmsNoConsentError) return NextResponse.json({ error: 'This number hasn’t agreed to texts — email the receipt instead.' }, { status: 409 });
-      return NextResponse.json({ error: `The receipt didn’t send (${err instanceof Error ? err.message : 'unknown error'}). Try again.` }, { status: 502 });
+      keep = true;
+    } finally {
+      if (!keep) await releaseSendOnce(claim);
     }
     // Keep the address the customer gave, so a later receipt or refund note can reach them.
     await prisma.shopSale.update({ where: { id }, data: { receiptSentAt: new Date(), ...(via === 'sms' && !s.customerPhone ? { customerPhone: to.slice(0, 30) } : {}), ...(via === 'email' && !s.customerEmail ? { customerEmail: to.toLowerCase().slice(0, 200) } : {}) } });

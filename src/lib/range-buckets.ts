@@ -17,7 +17,10 @@ export const MAX_BUCKET_BALLS = 2000;
 export const BOOKED_KEY = 'booked';
 
 export type BucketItem = { id: string; name: string; rangeBalls: number | null; priceCents: number; active: boolean };
-export type BucketLine = { itemId: string | null; name: string; balls: number | null; unitCents: number; qty: number };
+/** `taxed` (RANGE-TAX, Cam 2026-12-11): a bucket sold since buckets on a round carry sales tax (and the 1% fee, once the
+ *  Operator Agreement names it) like the register. A line booked before that has no flag and is never re-priced:
+ *  its golfer was told the price without them (RANGE-1, "a later price change never reaches it"). */
+export type BucketLine = { itemId: string | null; name: string; balls: number | null; unitCents: number; qty: number; taxed?: true };
 type BookingBuckets = { rangeBuckets?: unknown; rangeBallsSize?: string | null; rangeBallsTotal: number };
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
@@ -31,12 +34,14 @@ export function parseLines(v: unknown): BucketLine[] | null {
     const x = r as Record<string, unknown>;
     if (!(x.itemId === null || typeof x.itemId === 'string') || typeof x.name !== 'string') return null;
     if (!(x.balls === null || isInt(x.balls, 1, MAX_BUCKET_BALLS)) || !isInt(x.unitCents, 0, 1_000_000) || !isInt(x.qty, 1, MAX_BUCKETS)) return null;
-    out.push({ itemId: x.itemId as string | null, name: x.name, balls: x.balls as number | null, unitCents: x.unitCents, qty: x.qty });
+    out.push({ itemId: x.itemId as string | null, name: x.name, balls: x.balls as number | null, unitCents: x.unitCents, qty: x.qty, ...(x.taxed === true && x.itemId !== null ? { taxed: true as const } : {}) });
   }
   return out;
 }
 
 export const linesTotal = (lines: BucketLine[]) => lines.reduce((s, l) => s + l.unitCents * l.qty, 0);
+/** RANGE-TAX: a booking's buckets that carry tax and the fee (sold since the change), in cents. */
+export const taxedBucketCents = (b: BookingBuckets) => linesTotal(linesOf(b).filter(l => l.taxed));
 
 /**
  * Pure: a booking's buckets as lines. A RANGE-1 snapshot that adds up to rangeBallsTotal is read as is; anything
@@ -86,7 +91,8 @@ export const onlineRangeOn = (c: { hasDrivingRange: boolean; sellRangeOnline: bo
 
 export type LinesResult = { ok: true; lines: BucketLine[]; total: number } | { ok: false; status: number; code: string; error: string };
 const no = (status: number, code: string, error: string): LinesResult => ({ ok: false, status, code, error });
-const lineFor = (it: BucketItem, unitCents: number, qty: number): BucketLine => ({ itemId: it.id, name: it.name, balls: it.rangeBalls, unitCents, qty });
+// RANGE-TAX: every bucket sold from now on (online or at checkout) is taxed like the register's.
+const lineFor = (it: BucketItem, unitCents: number, qty: number): BucketLine => ({ itemId: it.id, name: it.name, balls: it.rangeBalls, unitCents, qty, taxed: true });
 
 /**
  * Pure: an online booking's buckets from what the page sent ([{ id, qty, unitCents? }]) and the course's active list, at

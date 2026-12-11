@@ -159,6 +159,7 @@ const patch = async (h: (r: NextRequest) => Promise<Response | undefined>, url: 
 
   // ── L9 ──
   ok('L9 the old uncapped staff Add is gone', !('POST' in staffRoute));
+  ok('…and the old staff list with it', !('GET' in staffRoute));
 
   jar = {};
   await cleanup();

@@ -5,6 +5,7 @@ import { ALL_KEYS } from '@/lib/staff-permissions';
 import { IDLE_MS, ACTIVITY_EVERY_MS } from '@/lib/counter-session';
 import { courseInCounterMode } from '@/lib/register-drawer';
 import { counterModeOn } from '@/lib/counter-mode';
+import { courseTakesCash } from '@/lib/takes-cash';
 
 // Lists every course this operator owns, plus which one is currently active
 // (per resolveDashboardSession's cookie logic) — feeds the dashboard's course
@@ -19,7 +20,7 @@ export async function GET() {
     if (!c?.counter) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return NextResponse.json({
       courses: [], activeCourseId: null, isStaff: true, permissions: c.permissions,
-      counterMode: counterModeOn(), counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
+      counterMode: counterModeOn(), takesCash: await courseTakesCash(c.courseId), counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
     });
   }
   // SD-1: the sidebar hides the configuration tabs for staff — no point
@@ -29,7 +30,7 @@ export async function GET() {
   if (session.kind !== 'operator') {
     const staff = await resolveDashboardSession();
     if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    return NextResponse.json({ courses: [], activeCourseId: null, isStaff: true, permissions: staff.permissions, counterMode: await courseInCounterMode(staff.courseId) });
+    return NextResponse.json({ courses: [], activeCourseId: null, isStaff: true, permissions: staff.permissions, counterMode: await courseInCounterMode(staff.courseId), takesCash: await courseTakesCash(staff.courseId) });
   }
 
   const courses = await prisma.course.findMany({
@@ -40,7 +41,9 @@ export async function GET() {
 
   const resolved = await resolveDashboardSession();
 
+  // CASH-OFF-WORDS (Cam 2026-12-11): takesCash = the active course's Course.takesCash, so every dashboard page can leave
+  // out cash buttons, labels and hints when it is off (display only; the routes refuse cash on their own).
   // Part 4b final review (2026-12-09): counterMode = this course is in counter mode (lib/counter-mode switched on and the
   // course has counters): only then do the register's wider read gates show (OpenRegister).
-  return NextResponse.json({ courses, activeCourseId: resolved?.courseId ?? courses[0]?.id ?? null, isStaff: false, permissions: ALL_KEYS, counterMode: resolved ? await courseInCounterMode(resolved.courseId) : false });
+  return NextResponse.json({ courses, activeCourseId: resolved?.courseId ?? courses[0]?.id ?? null, isStaff: false, permissions: ALL_KEYS, counterMode: resolved ? await courseInCounterMode(resolved.courseId) : false, takesCash: resolved ? await courseTakesCash(resolved.courseId) : false });
 }

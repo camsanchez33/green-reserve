@@ -118,7 +118,9 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
   // W2-7 B2: bring the shop items' sales tax up to date before the counter
   // closes the round. Cash is never blocked (PAY-2): if Stripe can't be
   // reached, the round still closes and the tax stays as last quoted.
-  await ensureShopTax(bookingId);
+  // RANGE-TAX review: what is taken here (cash, or a member's account) includes exactly the tax being recorded.
+  const taxed = await ensureShopTax(bookingId);
+  if (taxed.ok) booking.shopTaxCents = taxed.shopTaxCents;
   const evBase = { bookingId, courseId, actor: opts.actor, teeTimeAt: teeTimeInstant(booking.course.timezone, booking.teeTime.date, booking.teeTime.time) };
   // MEM-ACCT: on a member's account instead of cash — the line is written in the same transaction,
   // so a refused charge (past the limit, not an active member) leaves the group unsettled.

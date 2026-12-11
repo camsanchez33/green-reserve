@@ -1102,7 +1102,8 @@ function DashboardPageInner() {
           // the server charges (cardDue / cashDue — unchanged). The round's price is shown without GreenReserve's
           // booking fee; the fee appears only on the card rows, where it is charged (cash carries none — PAY-2).
           const cardOk = b.status !== 'completed' && b.status !== 'cancelled' && access.can('sheet.checkin');
-          const cashOk = canCash || (b.status === 'confirmed' && b.paymentStatus === 'manual' && access.can('sheet.counter_payment'));
+          // CASH-OFF-WORDS (Cam 2026-12-11): no Cash tile, keypad or "Take cash" when the course doesn't take cash.
+          const cashOk = access.takesCash && (canCash || (b.status === 'confirmed' && b.paymentStatus === 'manual' && access.can('sheet.counter_payment')));
           const noCard = b.hasCard === false || b.paymentStatus === 'no_payment_method';
           const anyWay = cardOk || cashOk || canReader || canTextLink || canEmailLink || canAccount;
           const rest = b.players - herePlayers;
@@ -2299,7 +2300,7 @@ function WalkInForm({ slot, late, courseName, onSave, onCancel }: { slot: TeeTim
   // Tee audit 21: a walk-in who already played (late) is usually paying now — ticked for them, so they
   // aren't left unpaid and flagged late. Only for logins that can take payment at the counter.
   const access = useDashboardAccess();
-  const canCash = access.can('sheet.counter_payment');
+  const canCash = access.takesCash && access.can('sheet.counter_payment'); // CASH-OFF-WORDS: no "Paying cash now" when cash is off
   const [checkInNow, setCheckInNow] = useState(late);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -2400,7 +2401,7 @@ function WalkInForm({ slot, late, courseName, onSave, onCancel }: { slot: TeeTim
           <input type="checkbox" checked={checkInNow} onChange={e => setCheckInNow(e.target.checked)} className="accent-pine" />Paying cash now — take it and check this group in
         </label>
       )}
-      <div className="text-[12.5px] text-ink-muted">Due: <b className="text-ink">{total === null ? (rate === 'pack' ? PACK_RATE[1] : 'member rate') : `$${total.toFixed(2)}`}</b> — cash, card reader or pay link. No booking fee.</div>
+      <div className="text-[12.5px] text-ink-muted">Due: <b className="text-ink">{total === null ? (rate === 'pack' ? PACK_RATE[1] : 'member rate') : `$${total.toFixed(2)}`}</b> — {access.takesCash ? 'cash, card reader or pay link' : 'card reader or pay link'}. No booking fee.</div>
       {err && (dup ? (
         <p className="text-sm text-ink">{err} <button type="button" onClick={() => save(true)} disabled={saving} className="text-pine font-medium hover:underline disabled:opacity-50">Add it anyway</button></p>
       ) : <p className="text-sm text-bad">{err}</p>)}
@@ -2553,6 +2554,7 @@ function CardCheckInModal({ booking, reason, showed, onConfirm, onCancel }: {
 }) {
   const stripe = useStripe();
   const elements = useElements();
+  const { takesCash } = useDashboardAccess(); // CASH-OFF-WORDS: the decline note offers cash only when the course takes it
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -2583,7 +2585,7 @@ function CardCheckInModal({ booking, reason, showed, onConfirm, onCancel }: {
       </div>
       {reason && (
         <div className="mb-4 text-xs text-bad bg-bad/5 border border-bad/20 rounded-md px-3 py-2">
-          {reason} The booking still stands — try another card, or take cash.
+          {reason} The booking still stands — {takesCash ? 'try another card, or take cash.' : 'try another card, or use the card reader or a pay link.'}
         </div>
       )}
       <div className="mb-4">
