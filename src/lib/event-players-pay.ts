@@ -130,9 +130,14 @@ export async function playerPayLink(eventId: string, token: string, emailIn: unk
     const v = await settleOpenPayment(e.courseId, open.id, 'void');
     if (!v.ok) return fail(409, 'Your pay link is being used right now. Wait a moment and try again.');
   }
-  const made = await createPayLink(e.courseId, e.id, { playerId: player.id, amount: (e.pricePerPlayerCents / 100).toFixed(2) }, PLAYERS_LINK_ACTOR);
+  // The player must still have the email typed here once their row is locked: an edit made meanwhile (a substitute)
+  // means this person isn't on the list under that email any more (audit 2026-12-11).
+  const made = await createPayLink(e.courseId, e.id, { playerId: player.id, amount: (e.pricePerPlayerCents / 100).toFixed(2) }, PLAYERS_LINK_ACTOR, { expectEmail: email });
   if (!made.ok) {
-    // Two taps at once: the other made the link; hand back that one.
+    if (made.status === 404) return fail(404, NOT_FOUND);
+    // Two taps at once: the other made the link; hand back that one, only while the player still has this email.
+    const still = await prisma.courseEventPlayer.findFirst({ where: { id: player.id, eventId: e.id, status: 'in', email }, select: { id: true } });
+    if (!still) return fail(404, NOT_FOUND);
     const again = await prisma.courseEventPayment.findFirst({ where: { ...playerPaymentsWhere(e.id, player), status: { in: ['open', 'paying'] } }, select: { id: true, payToken: true } });
     if (again?.payToken) return { ok: true, value: { payUrl: `${base()}/pay/event/${again.id}?token=${again.payToken}` } };
     if (made.status === 409 && /already paid/.test(made.error)) return { ok: true, value: { paid: true } };

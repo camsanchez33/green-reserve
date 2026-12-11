@@ -197,7 +197,8 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
 }
 
 /** A pay link for the organizer: any amount the course chooses; a balance confirms the headcount. */
-export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
+/** `expectEmail` (the players' pay page): the player must still have the email typed there once locked, or no link is made (404). */
+export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, opts: { expectEmail?: string } = {}): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   if (event.status !== 'planned') return fail(409, 'This event was cancelled.');
@@ -229,6 +230,7 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
       await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${player.id} FOR UPDATE`;
       cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId } });
       if (!cur) return 'gone' as const;
+      if (opts.expectEmail !== undefined && (cur.email ?? '').toLowerCase() !== opts.expectEmail) return 'gone' as const;
       const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, cur), select: { status: true, amountCents: true, refundedCents: true } });
       const state = playerPayState(theirs);
       if (state !== 'none') return { stop: state, name: cur.name };
