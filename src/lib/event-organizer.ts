@@ -214,7 +214,16 @@ export async function organizerChange(eventId: string, token: string, input: Org
     if (action === 'edit') {
       const p = cleanPlayer(input.player, questions, 'This player');
       if (typeof p === 'string') return fail(400, p);
-      await prisma.courseEventPlayer.updateMany({ where: { id: player.id, eventId: e.id, source: 'organizer' }, data: p });
+      // Spec: the organizer changes only their own players, never one with a payment, link or charge on them.
+      // Same check and row lock as remove below, so a link can't land as they change.
+      const edited = await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${player.id} FOR UPDATE`;
+        const money = await tx.courseEventPayment.count({ where: { ...playerPaymentsWhere(e.id, player), status: { not: 'void' } } });
+        if (money) return false;
+        await tx.courseEventPlayer.updateMany({ where: { id: player.id, eventId: e.id, source: 'organizer' }, data: p });
+        return true;
+      });
+      if (!edited) return fail(409, `${player.name} has a payment, so ask the course to change their details.`);
       return { ok: true, value: { edited: true } };
     }
     // Money on a player (paid, being paid or a link out) is the course's to sort out.

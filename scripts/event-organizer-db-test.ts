@@ -97,6 +97,8 @@ async function main() {
   check('…nor remove one', !(await organizerChange(ev.id, tok, { action: 'remove', playerId: staffP.id })).ok && (await prisma.courseEventPlayer.count({ where: { id: staffP.id } })) === 1);
   const cy = added[2];
   const link = await createPayLink(a.id, ev.id, { playerId: cy.id, amount: '90' }, 'o');
+  const edPaid = await organizerChange(ev.id, tok, { action: 'edit', playerId: cy.id, player: { name: 'Someone Else', email: 'else@test.local' } });
+  check('a player with a pay link out isn’t changed by the organizer', link.ok && !edPaid.ok && edPaid.status === 409 && (await prisma.courseEventPlayer.findUniqueOrThrow({ where: { id: cy.id } })).name === cy.name);
   const rmPaid = await organizerChange(ev.id, tok, { action: 'remove', playerId: cy.id });
   check('a player with a pay link out isn’t removed by the organizer', link.ok && !rmPaid.ok && rmPaid.status === 409 && (await prisma.courseEventPlayer.count({ where: { id: cy.id } })) === 1);
   const rm = await organizerChange(ev.id, tok, { action: 'remove', playerId: bo.id });
