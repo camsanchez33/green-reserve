@@ -8,6 +8,7 @@
 // and kept with the organizer's players, a sign-up and a payment once the
 // terms are live (and asked nowhere while they aren't).
 // Needs a database. Run: npx tsx scripts/event-organizer-db-test.ts
+import { readFileSync } from 'fs';
 import { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { POST as organizerPOST } from '../src/app/api/event-organizer/[id]/route';
@@ -191,6 +192,12 @@ async function main() {
   setEventTermsLiveForTests(false);
   check('with terms off nothing is asked', (await submitSignup(te.id, { players: [{ name: 'S3', email: 's3@test.local' }] })).ok && (await signupPage(te.id))?.termsLines.length === 0);
   setEventTermsLiveForTests(null);
+
+  // Audit 2026-12-11: emailing the organizer's link is capped like the event pay links, before anything is made or sent.
+  const route = readFileSync('src/app/api/operator/events/[id]/route.ts', 'utf8');
+  const caseAt = route.indexOf("case 'organizer_link'");
+  const caps = [route.indexOf('event-organizer-email:course:', caseAt), route.indexOf('event-organizer-email:event:', caseAt)];
+  check('emailing the organizer\u2019s link is capped per course and per event, before the link is made', caps.every(i => i > caseAt && i < route.indexOf('organizerLinkFor(', caseAt)));
 
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');
