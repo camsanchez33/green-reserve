@@ -25,7 +25,7 @@ One Build session (the coordinator) plans, owns all shared code (`src/lib`, `src
 - **Never** paste secrets or customer data anywhere (chat, specs, Control Room). `AUDIT_MASTER.md` is gitignored and private.
 
 ## Look (every page)
-Course dashboard: charcoal glass by default with a Light look that is glass too (dark ribbons on a light page); BOTH looks get every change (LIGHT-PARITY, `scripts/glass-test.ts`). Admin: dark green glass only. Fonts: EB Garamond for headlines only, Libre Franklin for everything else. Colour only where it means something: green paid/good, amber soon/close, red problem/unpaid, blue rain. No subheadings above headings, one Filter button instead of chip rows, search bars without placeholder words, `<StatusDot>` not pills, no emojis or decorative icons, no gradients behind pages, no `rounded-xl/2xl/3xl`, `font-black`, `tracking-widest`. Pages and tokens: `lanes/<lane>.md` and `docs/DECISIONS.md` → "Design system".
+Course dashboard: charcoal glass only (CHARCOAL-ONLY, Cam 2026-12-11; the Light look and LIGHT-PARITY are retired). Admin: dark green glass only. Fonts: EB Garamond for headlines only, Libre Franklin for everything else. Colour only where it means something: green paid/good, amber soon/close, red problem/unpaid, blue rain. No subheadings above headings, one Filter button instead of chip rows, search bars without placeholder words, `<StatusDot>` not pills, no emojis or decorative icons, no gradients behind pages, no `rounded-xl/2xl/3xl`, `font-black`, `tracking-widest`. Pages and tokens: `lanes/<lane>.md` and `docs/DECISIONS.md` → "Design system".
 
 ## Session policy (per surface)
 
