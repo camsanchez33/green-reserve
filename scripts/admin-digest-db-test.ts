@@ -31,6 +31,9 @@ import { currentVersion } from '../src/lib/agreements';
 import { OUTREACH_START } from '../src/lib/data-reset';
 import { ADMIN_EMAIL } from '../src/lib/contact';
 import { platformHour } from '../src/lib/admin-day';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 
 const prisma = new PrismaClient();
 const TAG = 'admindigesttest';
