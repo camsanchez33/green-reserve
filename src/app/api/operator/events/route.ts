@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { eventWeekendRates } from '@/lib/event-weekend-rate';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { createEvent, previewEvent, EventError, type EventInput } from '@/lib/course-events';
@@ -24,7 +25,7 @@ export async function GET() {
   const courseId = g.session.courseId;
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true, holes: true } });
   const today = todayIn(course?.timezone);
-  const [events, products, nines] = await Promise.all([
+  const [events, products, nines, weekendRates] = await Promise.all([
     prisma.courseEvent.findMany({
       where: { courseId },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
@@ -39,12 +40,15 @@ export async function GET() {
     prisma.courseProduct.findMany({ where: { courseId, active: true }, select: { id: true, label: true, holes: true }, orderBy: { sortOrder: 'asc' } }),
     // Sharing the course: a shotgun can use some of the nines.
     prisma.nine.findMany({ where: { courseId }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } }),
+    // Event setup's "Use your weekend green fee with a cart" (lib/event-weekend-rate).
+    eventWeekendRates(courseId),
   ]);
   return NextResponse.json({
     today,
     courseHoles: course?.holes ?? 18,
     products,
     nines,
+    weekendRates,
     // The organizer's token never goes out in the list (its link is on the event's own page).
     events: events.map(({ tasks, payments, _count, organizerToken: _t, playersPayToken: _pt, ...e }) => ({
       ...e,
