@@ -147,7 +147,10 @@ export async function GET(req: NextRequest) {
       lateCancels: bookings.filter(b => b.status === 'cancelled' && b.cancellationFeeChargedAt && b.paymentStatus === 'cancellation_fee_charged').length,
       failedCharges: seesMoney ? bookings.filter(b => b.checkInFailReason && !b.checkedInAt).length : null,
       upcoming: bookings.filter(b => b.upcoming).length,
-      lifetimeCollected: bookings.filter(b => b.paymentStatus === 'paid' || b.paymentStatus === 'refunded').reduce((s, b) => s + b.totalAmount - b.refundedTotal, 0),
+      // Rounds paid by card ('paid', 'refunded') and at the counter in cash ('paid_offline', settleAtCounter): the queue
+      // item "Paid in total leaves out cash rounds" (Build 2026-11-17). A member's 'on_account' round is not paid yet
+      // (it is on their statement), so it stays out, as before.
+      lifetimeCollected: bookings.filter(b => b.paymentStatus === 'paid' || b.paymentStatus === 'paid_offline' || b.paymentStatus === 'refunded').reduce((s, b) => s + b.totalAmount - b.refundedTotal, 0),
       refunded: bookings.reduce((s, b) => s + b.refundedTotal, 0),
     };
 

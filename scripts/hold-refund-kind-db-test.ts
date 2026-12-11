@@ -122,6 +122,14 @@ async function cleanup() {
   ok('admin golfers: a hold refund leaves the round\'s refunded total at $0', g.status === 200 && dRow?.refundedTotal === 0, { status: g.status, dRow });
   // a: $103 refunded in full; b: $100 refunded; d: nothing refunded → collected = 0 + 3 + 103.
   ok('admin golfers: "collected" counts only round refunds ($106), not the hold refund', gj?.trust.lifetimeCollected === 106 && gj?.trust.refunded === 203, gj?.trust);
+  // A round paid in cash at the counter ('paid_offline') is in "Paid in total" too (Build queue, 2026-11-17).
+  const cash = await book('cash');
+  await prisma.booking.update({ where: { id: cash.id }, data: { paymentStatus: 'paid_offline', paidAt: new Date() } });
+  const g2 = await golfers(new NextRequest(`http://localhost/api/admin/golfers?guest=${encodeURIComponent(email)}`));
+  const g2j = ((await g2.json()) as { golfer?: { trust: { lifetimeCollected: number }; bookings: { id: string; totalAmount: number }[] } }).golfer ?? null;
+  const cashRow = g2j?.bookings.find(x => x.id === cash.id);
+  ok('admin golfers: a cash round counts in "Paid in total"', !!cashRow && cashRow.totalAmount > 0 && g2j?.trust.lifetimeCollected === 106 + cashRow.totalAmount, { trust: g2j?.trust, cashRow });
+  await prisma.booking.update({ where: { id: cash.id }, data: { status: 'cancelled', paymentStatus: 'card_on_file', paidAt: null, cancelledAt: new Date() } });
 
   // A card-reader payment that went through on a round cancelled meanwhile, given back in full — written exactly as
   // reader-rounds writes it: the charge in, the refund out (its GreenReserve fee back), and a duplicate_refunded row.
