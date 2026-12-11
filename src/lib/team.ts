@@ -437,6 +437,9 @@ export async function invitePerson(ctx: TeamCtx, body: Record<string, unknown>):
       const row = revive
         ? await tx.courseStaff.update({ where: { id: revive.id }, data: { ...data, email } })
         : await tx.courseStaff.create({ data: { ...data, courseId: ctx.courseId, email, role: 'staff' } });
+      // A revived login never keeps an old counter PIN (removePerson turns it off; this also covers people removed before
+      // it did): they get a new one from Team → Counters once they are back.
+      if (revive) await tx.counterPerson.updateMany({ where: { courseId: ctx.courseId, staffId: row.id, active: true }, data: { active: false, pinHash: null, deactivatedAt: new Date() } });
       await tx.staffPermissionChange.create({ data: { courseId: ctx.courseId, staffId: row.id, changedBy: ctx.operatorId, before: [], after: keys } });
       await audit(tx, ctx, who, { action: 'invite', targetType: 'person', targetId: row.id, targetName: name, detail: `as ${role.name}${revive ? ' (was removed before)' : ''}`, after: keys, affected: 1 });
       return { id: row.id, sessionVersion: row.sessionVersion };

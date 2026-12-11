@@ -177,7 +177,11 @@ async function course(n: string) {
   ok('…and their sessions die for good, so a later re-invite can’t revive an old cookie', sam?.sessionVersion === 1);
   ok('…and their address is freed (kept as a removed marker)', sam?.email === `${TAG}-sam@t.local#removed:${samId}` && !(await prisma.courseStaff.findUnique({ where: { email: `${TAG}-sam@t.local` } })));
   ok('…and no Team action reaches them any more', !(await setActive(A.ctx, samId, true)).ok && !(await sendResetLink(A.ctx, samId)).ok);
+  // A PIN left active on a row removed before removePerson cleared it (an older removal) is turned off by the re-invite.
+  await prisma.counterPerson.update({ where: { id: samPin.id }, data: { active: true, pinHash: `${TAG}-sam-old-pin`, deactivatedAt: null } });
   const back = await invitePerson(A.ctx, { name: 'Sam Back', email: `${TAG}-sam@t.local`, roleId: fdId });
+  { const pin = await prisma.counterPerson.findUniqueOrThrow({ where: { id: samPin.id } });
+    ok('…and a PIN left from an older removal is turned off by the re-invite', !pin.active && pin.pinHash === null); }
   ok('inviting a removed person again brings back the same row as Invited, with their real address', back.ok && back.id === samId && !(await prisma.courseStaff.findUniqueOrThrow({ where: { id: samId } })).removedAt && (await prisma.courseStaff.findUniqueOrThrow({ where: { id: samId } })).email === `${TAG}-sam@t.local`);
   ok('remove them again', (await removePerson(A.ctx, samId)).ok);
   { const lookalike = await invitePerson(A.ctx, { name: 'Not Sam', email: `${TAG}_sam@t.local`, roleId: fdId });
