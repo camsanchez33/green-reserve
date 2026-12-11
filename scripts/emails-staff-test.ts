@@ -112,7 +112,7 @@ const o = S.outreachEmail({ subject: 'A free tee sheet for Maple Run', paragraph
 check('outreach: plain, signed by Cam, then the logo and "<address> · Reply “no thanks” to stop."', o.html.includes('Cam Sanchez<br>GreenReserve · admin@greenreserve.app') && o.html.includes('alt="GreenReserve" width="122" height="14"') && o.html.includes('1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.') && o.text.endsWith('--\n1 Main St, Albany, NY 12207 · Reply “no thanks” to stop.\n'), o.text);
 const src = readFileSync('src/lib/email.ts', 'utf8');
 const fn = (n: string) => { const i = src.indexOf(`export async function ${n}(`); const j = src.indexOf('\nexport ', i + 1); return src.slice(i, j < 0 ? undefined : j); };
-check('sendOutreachEmail builds with the configured address (so it throws while empty) and sends through getResend from admin@', fn('sendOutreachEmail').includes('outreachEmail(data, OUTREACH_POSTAL_ADDRESS)') && fn('sendOutreachEmail').includes('getResend().emails.send({ meta: { kind: \'outreach_email\'') && fn('sendOutreachEmail').includes("from: courseFrom(data.senderName || 'Cam Sanchez', ADMIN_EMAIL)"));
+check('sendOutreachEmail checks the contact lock first, builds with the configured address (so it throws while empty) and sends through getResend from admin@', fn('sendOutreachEmail').indexOf('await assertOutreachContactAllowed();') >= 0 && fn('sendOutreachEmail').indexOf('await assertOutreachContactAllowed();') < fn('sendOutreachEmail').indexOf('outreachEmail(data, OUTREACH_POSTAL_ADDRESS)') && fn('sendOutreachEmail').includes('getResend().emails.send({ meta: { kind: \'outreach_email\'') && fn('sendOutreachEmail').includes("from: courseFrom(data.senderName || 'Cam Sanchez', ADMIN_EMAIL)"));
 
 // ---------- Senders: where replies go ----------
 for (const n of ['sendTwoFactorCodeEmail', 'sendAdminTwoFactorCode', 'sendOperatorPasswordResetEmail', 'sendOperatorVerifyEmail', 'sendStaffResetLinkEmail', 'sendPasswordChangedNotification',
@@ -134,7 +134,8 @@ check('team-welcome keeps one source for the invite words', welcomeParts({ perso
   let err = '';
   try { const { sendOutreachEmail } = await import('../src/lib/email'); await sendOutreachEmail({ to: 'gm@example.test', subject: 'A free tee sheet', paragraphs: ['Hi Sam,'] }); } catch (e) { err = String((e as Error).message); }
   globalThis.fetch = realFetch;
-  check('sendOutreachEmail with the address empty throws and makes no request at all', /postal address/.test(err) && requests === 0, { err, requests });
+  // OUTREACH-LOCK: with contact off (no lock row in a test database) the lock refuses first; either way nothing is sent.
+  check('sendOutreachEmail with the address empty (and contact off) throws and makes no request at all', /postal address|Contact with courses is off/.test(err) && requests === 0, { err, requests });
   console.log(failed === 0 ? '\nALL PASS' : `\n${failed} FAILED`);
   if (failed) process.exit(1);
 })();

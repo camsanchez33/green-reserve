@@ -1656,6 +1656,18 @@ model Expense {
   @@index([startedAt])
 }
 
+/// OUTREACH-LOCK (Cam 2026-12-02, "make sure that it can't contact courses until I give it permission"): whether
+/// outreach may reach a course at all. One row, id "outreach"; no row = OFF. Only the owner turns it on (typing ALLOW,
+/// with a fresh second factor) or off (no confirm needed); each change writes an AdminAuditLog row in the same transaction.
+/// lib/outreach-lock.ts. Company side: kept by the launch wipe.
+model OutreachContactLock {
+  id        String    @id @default("outreach")
+  allowed   Boolean   @default(false)
+  changedAt DateTime?
+  /// The owner's name at the last change.
+  changedBy String    @default("")
+}
+
 /// ADMIN-REDO Expenses (Cam 2026-11-12): the company's one standing monthly expense budget,
 /// set by the owner. A single row (id "monthly"); cents null = no budget set. Company side:
 /// kept by the launch wipe.

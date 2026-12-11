@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  ACTIVE_STATUSES, ARCHIVED_STATUSES, ALIVE_STATUSES, INQUIRY_SOURCES, CLOSED_REASONS,
+  ACTIVE_STATUSES, ARCHIVED_STATUSES, ALIVE_STATUSES, CLOSED_REASONS,
   RESUBMIT_PREFIX, RESUBMIT_REVIEWED_ACTOR, RESUBMIT_FIELDS, RESUBMIT_FIELD_LABEL,
   decodeResubmit, stageEnteredAt, daysSince, STATUS_LABEL, LEAD_STATUS, LEAD_ACTIONS, TOUCH_CHANNELS, TOUCH_DIRECTIONS, type InquiryStatus,
 } from '@/lib/inquiry-status';
 import { stillNeed } from '@/lib/inquiry-needs';
+import { SOURCES_FOR_ADD } from '@/lib/outreach-server';
+import { assertMayEmailCourse, OutreachLockedError } from '@/lib/outreach-lock';
 import { sendDashboardSetupEmail, sendInquiryDeclinedEmail } from '@/lib/email';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, MANAGER_PLUS, SUPPORT_PLUS, VIEWER_PLUS, type AdminSession, areaGate } from '@/lib/admin-session';
 import { nextCall, latestCall, parseJson } from '@/lib/inquiry-call';
@@ -218,6 +220,8 @@ async function handleAction(
     // A lead never asked us for anything, so it is never sent a decline.
     if (payload?.sendEmail === true && from !== LEAD_STATUS) {
       try {
+        // OUTREACH-LOCK: a course that never engaged (one moved along by hand) is not emailed while contact is off.
+        await assertMayEmailCourse(inquiryId);
         await sendInquiryDeclinedEmail({
           contactName: inquiry.contactName,
           email: inquiry.email,
@@ -370,6 +374,8 @@ async function handleAction(
     if (!course?.operator) return NextResponse.json({ error: 'No operator account found' }, { status: 404 });
     const op = course.operator;
     const alreadyIn = hasSetUp(op);
+    // OUTREACH-LOCK: a course that never engaged is not emailed while contact is off.
+    try { await assertMayEmailCourse(inquiryId); } catch (err) { if (err instanceof OutreachLockedError) return NextResponse.json({ error: err.message }, { status: 409 }); throw err; }
     try {
       if (alreadyIn) await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName: inquiry.courseName, setupUrl: null, pageReady: true, linkDays: 0 });
       else await sendDashboardSetupEmail({ operatorName: op.name, operatorEmail: op.email, courseName: inquiry.courseName, setupUrl: await issueSetupLink(op.id), pageReady: inquiry.status === 'building', linkDays: SETUP_LINK_DAYS });
@@ -448,7 +454,8 @@ async function createLead(body: Record<string, unknown>, session: AdminSession) 
   const email = str(body.email, 200).toLowerCase();
   if (email && !EMAIL_RE.test(email)) return NextResponse.json({ error: 'That email doesn’t look right.' }, { status: 400 });
   const source = str(body.source, 60) || 'Cold outreach';
-  if (!(INQUIRY_SOURCES as readonly string[]).includes(source)) return NextResponse.json({ error: `Unknown source "${source}"` }, { status: 400 });
+  // OUTREACH-LOCK: a lead we add carries only a source we enter (SOURCES_FOR_ADD), never one meaning it came to us.
+  if (!SOURCES_FOR_ADD.includes(source)) return NextResponse.json({ error: `Unknown source "${source}"` }, { status: 400 });
   const city = str(body.city, 100);
   const state = str(body.state, 40);
   // Same identity as the public form's duplicate guard (name + town), across

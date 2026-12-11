@@ -25,6 +25,7 @@ const SKIP: Record<string, string> = {
   'src/app/api/admin/support-agent/turn/route.ts': 'owner-only read-only support agent; no transcripts stored (start and delete are audited in ../route)',
   'src/app/api/admin/course-documents/upload/route.ts': 'upload permit only; ../record audits',
   'src/app/api/admin/company-documents/upload/route.ts': 'upload permit only; ../route POST audits',
+  'src/app/api/admin/outreach/contact-lock/route.ts': 'audited in lib/outreach-lock.ts (setOutreachContact writes the row in the same transaction as the change)',
   'src/app/api/admin/company-documents/[id]/route.ts': 'relabel and rename are audited in lib/company-documents-ops.ts (updateDocument)',
   'src/app/api/cam/login/route.ts': 'owner sign-in: OwnerSession rows are the record',
   'src/app/api/cam/device/route.ts': 'owner device approval: OwnerDevice rows are the record',
