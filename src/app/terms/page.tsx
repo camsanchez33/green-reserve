@@ -45,8 +45,8 @@ export default async function TermsOfServicePage() {
                   anything else the course sells go to the course.
                 </p>
                 <p className="mt-3">
-                  If a course lets you log in on its booking page (for example as a member or resident), you log in with a one-time
-                  code we email you. <strong className="text-ink">The first time you log in at a course, you are asked to tick a box agreeing to these Terms and our Privacy Policy;
+                  If a course lets you log in on its booking page (for example as a member or resident), you log in on the course&apos;s
+                  log-in page with a one-time code we email you. <strong className="text-ink">The first time you log in there, you are asked to tick a box agreeing to these Terms and our Privacy Policy;
                   by ticking it you agree to them.</strong> We keep a record of that agreement: your email address, the course, the version of
                   these Terms, the time and your IP address.
                 </p>
