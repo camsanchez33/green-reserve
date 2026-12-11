@@ -88,6 +88,11 @@ async function main() {
   const r1 = await watch(at(0));
   check('20 failures from one address is a spike run with new incidents', r1.ran && r1.trigger === 'spike:signins' && r1.newIncidents === 2, r1);
   check('…the guessing address is blocked', await addressBlocked(IP.attacker, at(1)));
+  // Audit 2026-12-11: golfers' and members' wrong codes (e.g. a course's shared Wi-Fi) never block the staff doors.
+  await many(30, 'signin_failed', 'member', IP.near, at(-4));
+  await many(30, 'signin_failed', 'golfer', IP.near, at(-4));
+  await watch(at(2));
+  check('member and golfer failures never get an address blocked', !(await addressBlocked(IP.near, at(3))) && !(await prisma.securityIncident.findUnique({ where: { key: `address:${IP.near}:2033-03-10` } })));
   check('…for 24 hours, then it lapses on its own', BLOCK_HOURS === 24 && !(await addressBlocked(IP.attacker, at(24 * 60 + 1))));
   check('an address that signed in fine in the last 30 days is never blocked', !(await addressBlocked(IP.good, at(1))));
   const goodInc = await prisma.securityIncident.findUnique({ where: { key: `address:${IP.good}:2033-03-10` } });

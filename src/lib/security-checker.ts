@@ -12,8 +12,11 @@
 //
 // The model is optional. It writes the summary and answers Ask, from counts and our own incident titles only
 // (never an address, email or name). With no ANTHROPIC_API_KEY, or a failure, the rules still run and the page
-// shows "AI summary unavailable." A test course is never named on the page (REAL_COURSE); an attacking address is
-// blocked whichever login it tries.
+// shows "AI summary unavailable." A test course is never named on the page (REAL_COURSE). A blocked address is
+// refused at the course and admin password doors (/api/auth/login, /api/admin/login), never at the owner's
+// (/admin/cam: approved devices and a second factor, and the owner must be able to sign in to Undo). Only failed
+// sign-ins at the course, admin and owner doors count toward a block, so golfers' and members' wrong codes on a course's shared Wi-Fi never
+// block the course's own staff (audit 2026-12-11).
 import Anthropic from '@anthropic-ai/sdk';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -60,6 +63,8 @@ const FAILED_KINDS = ['signin_failed', 'locked_out', 'second_factor_failed', 'st
 const SUMMARY_MODEL = 'claude-opus-5-5';
 const MODEL_TIMEOUT_MS = 20_000;
 const NOT_AN_ADDRESS = ['', 'unknown'];
+/** The surfaces whose failed sign-ins can get an address blocked (the staff and owner doors; the block itself is enforced only at the course and admin doors). */
+const BLOCKING_SURFACES = ['admin', 'owner', 'course'];
 
 type Db = Prisma.TransactionClient | typeof prisma;
 type Actor = Pick<AdminSession, 'adminId' | 'name'>;
@@ -315,7 +320,7 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   const failed = { kind: { in: FAILED_KINDS }, createdAt: { gte: since, lte: now } };
   const day = dayKey(now);
   const [byIp, total, by2fa] = await Promise.all([
-    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
+    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { in: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
     prisma.securityEvent.count({ where: failed }),
     prisma.securityEvent.groupBy({ by: ['surface', 'accountId'], where: { kind: 'second_factor_failed', accountId: { not: null }, createdAt: { gte: since, lte: now } }, _count: { _all: true } }),
   ]);
@@ -324,7 +329,7 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   for (const h of hot) {
     const [good, tried] = await Promise.all([
       prisma.securityEvent.count({ where: { ip: h.ip, kind: 'signin_ok', surface: { in: ['admin', 'owner', 'course'] }, createdAt: { gte: new Date(now.getTime() - GOOD_ADDRESS_DAYS * DAY), lte: now } } }),
-      prisma.securityEvent.findMany({ where: { ...failed, ip: h.ip }, select: { email: true, surface: true, accountId: true }, distinct: ['email', 'accountId'], take: 200 }),
+      prisma.securityEvent.findMany({ where: { ...failed, surface: { in: BLOCKING_SURFACES }, ip: h.ip }, select: { email: true, surface: true, accountId: true }, distinct: ['email', 'accountId'], take: 200 }),
     ]);
     const emails = new Set(tried.map(t => t.email).filter(Boolean)).size;
     const courseId = await courseOfLogins(tried.filter(t => t.surface === 'course' && t.accountId).map(t => t.accountId!));
