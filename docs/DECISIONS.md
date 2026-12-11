@@ -823,6 +823,10 @@ pre-installed (`require('playwright')`). Local only — never a production URL w
   - **Paying:** every way of paying (pay link, typed card, card reader, cash or check) stamps the member with the pass's own dates. `expiresAt`, `validFrom` and `validUntil` are midnight UTC of the course days, so every pass ends on its end date whenever it was bought. A pass is paid once. Paying it after its last day is refused everywhere, and so is a pay link (`lib/season-pass.ts seasonPassRefusal`).
   - **Member rates:** they apply only from the first day through the last (`membershipLive` / `liveMembershipWhere`), never in the course's grace days.
   - **Adding members:** a pass member is always added pay-first (a member only once paid). A staff edit can't type its end date, switch anyone onto, off or between passes, or make an unpaid pass active. Passes are never imported.
+  - **Next season:** a new pass, bought by moving the person onto it on Memberships. Moving onto, off or between passes is allowed only once nothing paid is still running: the pass's last day has passed, the membership has ended, or it was never paid. After the move they wait for payment with no dates. A membership never keeps an old pass's dates; every payment on a membership clears them.
+  - **Paid once:** Mark paid's claim on a pass holds only while the row is still unpaid, so two counters can't both record it.
+  - **Analytics:** the Season pass split now counts a rate named after a pass.
+  - **Pre-existing, for Cam:** a manager's Mark paid on a regular membership has the same double-press race (two terms recorded). Left as it was.
   - **Conservative calls, for Cam:**
     - Sold at the course only: "buy online" would bring back golfers joining online, which was retired (GOLFER-SIGNIN-RETIRED).
     - No grace days on a pass.

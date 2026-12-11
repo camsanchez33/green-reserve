@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server';
-import { isPass, passNotSellable } from '@/lib/season-pass';
+import type { Prisma } from '@prisma/client';
+import { isPass, passNotSellable, dayStart } from '@/lib/season-pass';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
@@ -331,14 +332,34 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'These dues are being paid right now — finish or cancel the payment first.' }, { status: 409 });
   }
 
+  let newPurchase: Prisma.CourseMembershipUpdateInput | null = null;
   if (tierId) {
     const tier = await prisma.membershipTier.findUnique({ where: { id: tierId } });
     if (!tier || tier.courseId !== session.courseId || !tier.active) {
       return NextResponse.json({ error: 'Invalid tier' }, { status: 400 });
     }
-    // Memberships item 4: a pass is bought, not switched to: nobody moves onto, off or between season passes here.
-    if (tierId !== membership.tierId && (isPass(tier) || isPass(membership.tier))) {
-      return NextResponse.json({ error: 'A season pass can’t be switched. Add them to the pass (they pay for it), or end it.' }, { status: 409 });
+    // Memberships item 4: moving onto, off or between season passes is a new purchase, never a swap of something paid.
+    // Allowed only once nothing paid is still running (the pass's last day has passed, the membership has ended, or it
+    // was never paid); the person then waits for payment like anyone added, with no dates until they pay. Next season
+    // is a new pass, bought this way.
+    if (tierId !== membership.tierId && (isPass(tier) || isPass(membership.tier) || membership.validFrom || membership.validUntil)) {
+      if (membership.duesReaderId || (membership.duesChargeStartedAt && Date.now() - membership.duesChargeStartedAt.getTime() < 10 * 60_000)) {
+        return NextResponse.json({ error: 'These dues are being paid right now — finish or cancel the payment first.' }, { status: 409 });
+      }
+      const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } });
+      const today = dayStart(todayIn(course?.timezone));
+      const wasPass = isPass(membership.tier) || !!membership.validFrom || !!membership.validUntil;
+      const paidRunning = membership.status === 'active' && !!membership.lastPaidAt && (membership.paymentStatus === 'paid' || membership.paymentStatus === 'paid_offline')
+        && (wasPass ? !!membership.validUntil && membership.validUntil.getTime() >= today.getTime() : !membership.expiresAt || membership.expiresAt.getTime() >= today.getTime());
+      if (paidRunning) {
+        return NextResponse.json({ error: wasPass ? 'Their season pass is paid and still running. Switch them once its last day has passed.' : 'Their membership is paid and still running. Switch them once it has ended.' }, { status: 409 });
+      }
+      if (isPass(tier)) {
+        const no = passNotSellable(tier, course?.timezone);
+        if (no) return NextResponse.json({ error: no }, { status: 409 });
+      }
+      if (expiresAt) return NextResponse.json({ error: 'They pay for the new one first; its dates come from the payment.' }, { status: 400 });
+      newPurchase = { status: 'awaiting_payment', paymentStatus: 'unpaid', validFrom: null, validUntil: null, expiresAt: null, renewalRemindedAt: null };
     }
   }
   // Memberships item 4: a season pass runs its own dates, and only payment makes it active.
@@ -382,6 +403,8 @@ export async function PATCH(req: NextRequest) {
       status:    status    ?? membership.status,
       notes:     notes     ?? membership.notes,
       ...contact,
+      // Memberships item 4: a move onto, off or between passes waits for its payment, with no dates until then.
+      ...(newPurchase ?? {}),
       // An older golfer self-join (retired 2026-11-18) has no pay link yet. Once
       // staff put it on a tier, it can owe dues — mint the token so the pay
       // link, the overdue reminder and the dues cron all reach it.

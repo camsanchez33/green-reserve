@@ -146,7 +146,7 @@ async function cleanup() {
   const imp = await importMembers(c.id, [{ line: 2, email: `${TAG}+imp@t.local`, name: 'Imp Ort', phone: '', tier: '', paid: true, expires: '' }], { defaultTierId: pass.id, paidByDefault: true, addedBy: 'import' });
   ok('import: a pass as the default is refused', 'error' in imp, imp);
   const full = await prisma.membershipTier.create({ data: { courseId: c.id, name: 'Full', annualFeeCents: 100_000 } });
-  const m0 = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: full.id, membershipType: 'Full', status: 'active', inviteEmail: `${TAG}+m0@t.local`, inviteName: 'Plain Member' } });
+  const m0 = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: full.id, membershipType: 'Full', status: 'active', paymentStatus: 'paid', lastPaidAt: new Date(), expiresAt: new Date(`${day(300)}T00:00:00Z`), inviteEmail: `${TAG}+m0@t.local`, inviteName: 'Plain Member' } });
   const imp2 = await importMembers(c.id, [{ line: 2, email: `${TAG}+imp2@t.local`, name: 'Imp Two', phone: '', tier: 'Season', paid: true, expires: '' }], { defaultTierId: full.id, paidByDefault: true, addedBy: 'import' });
   ok('import: a row naming a pass is skipped, never put on another tier', !('error' in imp2) && imp2.added === 0 && imp2.skipped.length === 1, imp2);
 
@@ -184,8 +184,49 @@ async function cleanup() {
   ok('members: an ended pass can\'t be sold → 409', (await mcall('POST', { email: `${TAG}+route3@t.local`, name: 'R3', tierId: over.id })).status === 409);
   ok('members: an unpaid pass can\'t be made active by hand → 409', (await mcall('PATCH', { id: addedRow!.id, status: 'active' })).status === 409);
   ok('members: a pass member\'s end date can\'t be typed → 400', (await mcall('PATCH', { id: a.id, expiresAt: day(300), expiresAtWas: day(100) })).status === 400);
-  ok('members: nobody switches onto a pass → 409', (await mcall('PATCH', { id: m0.id, tierId: pass.id })).status === 409);
+  ok('members: a member with paid time still running can\'t be switched onto a pass → 409', (await mcall('PATCH', { id: m0.id, tierId: pass.id })).status === 409);
   ok('members: nobody switches off a pass → 409', (await mcall('PATCH', { id: a.id, tierId: full.id })).status === 409);
+
+  // ── Paid once, even when two counters press Mark paid together ──
+  for (let round = 0; round < 5; round++) {
+    const r = await member(pass.id);
+    const results = await Promise.all([0, 1, 2].map(() => markDuesPaidAtCourse(c.id, r.id, { method: 'check' })));
+    const moves = await prisma.moneyMove.count({ where: { membershipId: r.id, what: 'dues' } });
+    if (round === 0 || moves !== 1) ok(`race: three Mark paid at once record the pass once (round ${round + 1})`, moves === 1 && results.filter(x => x.ok).length === 1, { moves, results });
+  }
+
+  // ── The card reader refuses a paid pass too ──
+  await prisma.course.update({ where: { id: c.id }, data: { terminalLocationId: 'tml_a' } });
+  readers.set('tmr_a', { id: 'tmr_a', location: 'tml_a', account: 'acct_a', status: 'online', device_type: 'simulated_wisepos_e', action: null });
+  const { startDuesOnReader } = await import('../src/lib/dues-reader');
+  const onReader = await startDuesOnReader(c.id, a.id, 'tmr_a', 'desk');
+  ok('reader: a paid pass is refused, and the reader is left free', !onReader.ok && (await prisma.courseMembership.findUniqueOrThrow({ where: { id: a.id } })).duesReaderId === '', onReader);
+
+  // ── Next season: a past holder buys the new pass; a member moves off a pass ──
+  const done = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: over.id, membershipType: 'Last season', status: 'active', paymentStatus: 'paid', lastPaidAt: new Date(`${day(-200)}T12:00:00Z`), validFrom: new Date(`${day(-200)}T00:00:00Z`), validUntil: new Date(`${day(-1)}T00:00:00Z`), expiresAt: new Date(`${day(-1)}T00:00:00Z`), inviteEmail: `${TAG}+done@t.local`, inviteName: 'Last Year', payToken: 'tokdone' } });
+  ok('next season: someone on a pass still running can\'t be switched → 409', (await mcall('PATCH', { id: a.id, tierId: soon.id })).status === 409);
+  const sw = await mcall('PATCH', { id: done.id, tierId: soon.id });
+  const D = await get(done.id);
+  ok('next season: last season\'s holder moves onto the new pass and waits for payment, no dates yet', sw.status === 200 && D.tierId === soon.id && D.status === 'awaiting_payment' && D.paymentStatus === 'unpaid' && D.validFrom === null && D.validUntil === null, { sw, D: { tier: D.tierId, s: D.status, p: D.paymentStatus } });
+  const dPaid = await markDuesPaidAtCourse(c.id, done.id, { method: 'check' });
+  const D2 = await get(done.id);
+  ok('next season: paying stamps the new season\'s dates', dPaid.ok && D2.validFrom?.toISOString().slice(0, 10) === day(20) && D2.validUntil?.toISOString().slice(0, 10) === day(200), dPaid);
+  const unpaidFull = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: full.id, membershipType: 'Full', status: 'awaiting_payment', inviteEmail: `${TAG}+uf@t.local`, inviteName: 'Unpaid Full', payToken: 'tokuf' } });
+  ok('next season: moving onto an ended pass → 409', (await mcall('PATCH', { id: unpaidFull.id, tierId: over.id })).status === 409);
+
+  // ── Old pass dates never stick to a membership ──
+  const old = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: null, membershipType: 'Season', status: 'active', paymentStatus: 'paid', lastPaidAt: new Date(`${day(-200)}T12:00:00Z`), validFrom: new Date(`${day(-200)}T00:00:00Z`), validUntil: new Date(`${day(-1)}T00:00:00Z`), expiresAt: new Date(`${day(-1)}T00:00:00Z`), inviteEmail: `${TAG}+old@t.local`, inviteName: 'Old Pass', payToken: 'tokold' } });
+  const toFull = await mcall('PATCH', { id: old.id, tierId: full.id });
+  const O = await get(old.id);
+  ok('stale dates: a former pass holder (pass tier gone) moves onto a membership with the old dates cleared', toFull.status === 200 && O.validFrom === null && O.validUntil === null && O.status === 'awaiting_payment', { toFull, O: { from: O.validFrom, s: O.status } });
+  const oPaid = await markDuesPaidAtCourse(c.id, old.id, { method: 'check' });
+  const O2 = await get(old.id);
+  ok('stale dates: once paid they are a live member', oPaid.ok && O2.validFrom === null && O2.validUntil === null && membershipLive(O2, c), oPaid);
+  // A membership paid by card after carrying pass dates is cleared too (recordPaidTerm).
+  const old2 = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: full.id, membershipType: 'Full', status: 'awaiting_payment', validFrom: new Date(`${day(-200)}T00:00:00Z`), validUntil: new Date(`${day(-1)}T00:00:00Z`), inviteEmail: `${TAG}+old2@t.local`, inviteName: 'Old Two', payToken: 'tokold2' } });
+  const o2 = await payDuesByCard({ membershipId: old2.id, courseId: c.id, paymentMethodId: 'pm_x', expectedTotalCents: 101_000, by: 'staff' });
+  const O3 = await get(old2.id);
+  ok('stale dates: a card payment on a membership clears pass dates', o2.ok && O3.validFrom === null && O3.validUntil === null && membershipLive(O3, c), o2);
 
   // ── A membership still works as before ──
   const m = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: full.id, membershipType: 'Full', status: 'awaiting_payment', addedBy: 'counter', inviteEmail: `${TAG}+full@t.local`, inviteName: 'Full Member', payToken: 'tokfull' } });

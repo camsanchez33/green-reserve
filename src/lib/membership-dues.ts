@@ -7,7 +7,7 @@ import { stripe, membershipFeeCents } from './stripe';
 import { recordMove } from './money-ledger';
 import { cashRefused, cashOr } from '@/lib/takes-cash';
 import { paidUntilRenewal } from './membership-renewal';
-import { passStamp, seasonPassRefusal, type PassTier } from './season-pass';
+import { passStamp, seasonPassRefusal, isPass, type PassTier } from './season-pass';
 
 /** Initiation is only owed on the first payment ever — never by a member who
  *  joined before the course came to GreenReserve (imported, initiationWaived). */
@@ -52,7 +52,8 @@ export async function recordPaidTerm(
       lastPaidAt: new Date(),
       lastPaymentIntentId: paymentIntentId,
       expiresAt: pass ? pass.expiresAt : newExpiry,
-      ...(pass ? { validFrom: pass.validFrom, validUntil: pass.validUntil } : {}),
+      // A membership never keeps an old pass's dates (they would stop its member rates).
+      validFrom: pass ? pass.validFrom : null, validUntil: pass ? pass.validUntil : null,
       renewalRemindedAt: null,
       duesChargeStartedAt: null,
       duesIntentId: '',
@@ -106,7 +107,10 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   if (!method) return fail(400, 'Say whether it was cash or a check.');
   if (method === 'cash') { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
 
-  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}), OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });
+  const claimed = await prisma.courseMembership.updateMany({ where: { id: membershipId, courseId, duesReaderId: '', ...(listedOnly ? { status: { in: LISTED_PRICE_STATUSES }, lastPaidAt: membership.lastPaidAt } : {}),
+    // Memberships item 4: a season pass is paid once — the claim holds only while it is still the unpaid row read above,
+    // so a second Mark paid (two tabs, two counters) that read it before the first was recorded can never record again.
+    ...(isPass(membership.tier) ? { lastPaidAt: membership.lastPaidAt, paymentStatus: membership.paymentStatus } : {}), OR: [{ duesChargeStartedAt: null }, { duesChargeStartedAt: { lt: new Date(now.getTime() - STALE_MS) } }] }, data: { duesChargeStartedAt: now } });
   if (!claimed.count) return fail(409, membership.duesReaderId ? 'These dues are on the card reader — finish or cancel it first.' : 'A card payment for these dues is going through — wait a few minutes.');
   const release = () => prisma.courseMembership.updateMany({ where: { id: membershipId, duesChargeStartedAt: now }, data: { duesChargeStartedAt: null } });
   const fresh = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { duesIntentId: true } });
@@ -139,7 +143,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
       startedAt: membership.startedAt ?? now,
       lastPaidAt: now,
       // Memberships item 4: a season pass runs its own fixed dates (passStamp), never a term from today.
-      ...(passDates ? { expiresAt: passDates.expiresAt, validFrom: passDates.validFrom, validUntil: passDates.validUntil } : { expiresAt: newExpiry }),
+      ...(passDates ? { expiresAt: passDates.expiresAt, validFrom: passDates.validFrom, validUntil: passDates.validUntil } : { expiresAt: newExpiry, validFrom: null, validUntil: null }),
       renewalRemindedAt: null,
       // MEM-RENEW: paid — any declined automatic renewal is settled, so the next term renews as agreed.
       autoRenewFailedAt: null,

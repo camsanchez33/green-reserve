@@ -515,8 +515,10 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
     g.rounds += b.players; byMem.set(name, g);
   }
   const memRounds = [...byMem.values()].reduce((n, g) => n + g.rounds, 0);
+  // Memberships item 4: a rate named after one of the course's season passes is a pass.
+  const passNames = new Set((await prisma.membershipTier.findMany({ where: { courseId, kind: 'pass' }, select: { name: true } })).map(t => t.name));
   const byMembership = [...byMem.entries()]
-    .map(([name, g]) => ({ name: name || 'Public', kind: (name ? 'membership' : 'public') as 'membership' | 'pass' | 'public', golfers: g.golfers.size, rounds: g.rounds, sharePct: pct(g.rounds, memRounds) }))
+    .map(([name, g]) => ({ name: name || 'Public', kind: (!name ? 'public' : passNames.has(name) ? 'pass' : 'membership') as 'membership' | 'pass' | 'public', golfers: g.golfers.size, rounds: g.rounds, sharePct: pct(g.rounds, memRounds) }))
     .sort((a, b) => (a.kind === 'public' ? 1 : 0) - (b.kind === 'public' ? 1 : 0) || b.rounds - a.rounds);
   let newC = 0, returningC = 0;
   for (const k of inRange.keys()) {
