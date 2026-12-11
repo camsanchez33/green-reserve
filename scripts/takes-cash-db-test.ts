@@ -11,7 +11,7 @@ import { markDuesPaidAtCourse } from '../src/lib/membership-dues';
 import { markStatementPaidOffline } from '../src/lib/member-statements';
 import { recordCoursePayment, settleOpenPayment, refundPayment } from '../src/lib/event-payments';
 import { requireRegisterOpen } from '../src/lib/register-open';
-import { cashRefused, CASH_OFF } from '../src/lib/takes-cash';
+import { cashRefused, CASH_OFF, cashOr, courseTakesCash } from '../src/lib/takes-cash';
 import { todayIn } from '../src/lib/course-time';
 
 const TAG = 'takescash';
@@ -28,6 +28,7 @@ async function cleanup() {
   await prisma.courseEvent.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.courseMembership.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.membershipTier.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.memberCharge.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.shopSale.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
@@ -70,6 +71,15 @@ async function cleanup() {
   ok('no other cash button on the shop with cash off', shopPage.includes("onReader.state !== 'waiting' && cashOn &&") && shopPage.includes("{cashOn && <button type=\"button\" onClick={() => act(s, 'paid_cash')}") && !/\{canCash && <button[^>]*paid_cash/.test(shopPage));
   ok('RegisterClose says there is nothing to count instead of the count', regClose.includes("{cashOff ? 'This course' : 'This counter'} doesn&apos;t take cash, so there&apos;s nothing to count.") && regClose.includes('{summary && takesCash && ('));
 
+  // #458 follow-up: a server message that offers cash as the way out goes through cashOr (Course.takesCash), so with
+  // cash off it never says "take cash". Every such line in these files must carry the cashOr call.
+  for (const f of ['src/app/api/operator/shop-sales/route.ts', 'src/lib/shop-sales.ts', 'src/lib/card-reader.ts', 'src/lib/reader-rounds.ts', 'src/lib/dues-reader.ts']) {
+    const lines = readFileSync(f, 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l));
+    const offers = lines.filter(l => /take (this one as |it as )?cash|take cash|paid in cash or by card|paid in cash at the register/i.test(l));
+    const bare = offers.filter(l => !l.includes('cashOr('));
+    ok(`${f}: every "take cash" message follows takesCash`, offers.length > 0 && bare.length === 0, bare.map(l => l.trim().slice(0, 120)));
+  }
+
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
   const c = await prisma.course.create({ data: { name: 'Cash GC', slug: `${TAG}-a`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '0', holes: 18, timezone: 'UTC' } });
@@ -77,6 +87,10 @@ async function cleanup() {
   const today = todayIn('UTC');
   const tt = await prisma.teeTime.create({ data: { courseId: c.id, date: today, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4 } });
   const item = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Balls', priceCents: 1000, stockCount: 50 } });
+  const tee = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Tee', priceCents: 30, stockCount: 50 } });
+  const ACCT_TIER = await prisma.membershipTier.create({ data: { courseId: c.id, name: 'Account', accountOn: true, accountLimitCents: 100000 } });
+  const acctMember = await prisma.courseMembership.create({ data: { courseId: c.id, tierId: ACCT_TIER.id, inviteName: 'Acct Member', inviteEmail: `${TAG}+acct@t.local`, status: 'active' } });
+  const SAYS_CASH = /(?<!doesn’t )take (this one as |it as )?cash/i; // offers cash; "doesn’t take cash" only says it's off
 
   // ON: cash works.
   const b1 = await createCounterBooking(c.id, { teeTimeId: tt.id, golferName: 'On Group', players: 1 }, STAFF);
@@ -90,6 +104,9 @@ async function cleanup() {
   const b3 = await createCounterBooking(c.id, { teeTimeId: tt.id, golferName: 'Mid Sale', players: 1 }, STAFF);
   const s3 = b3.ok ? await settleAtCounter(c.id, b3.id, { actor: STAFF, actorName: 'staff' }) : null;
   ok('on: a round settles at the counter in cash', !!s3?.ok, s3);
+  ok('on: courseTakesCash is true and cashOr offers cash', (await courseTakesCash(c.id)) && (await cashOr(c.id, 'A', 'B')) === 'A');
+  const tinyOn = await createSale({ courseId: c.id, lines: [{ shopItemId: tee.id, quantity: 1 }], pay: 'reader', soldBy: 'staff' });
+  ok('on: a reader sale under $0.50 says take it as cash', !tinyOn.ok && tinyOn.error === 'Card payments start at $0.50 — take this one as cash.', tinyOn);
 
   // OFF.
   await prisma.course.update({ where: { id: c.id }, data: { takesCash: false } });
@@ -125,7 +142,7 @@ async function cleanup() {
   ok('off: refunding an event cash payment in cash refuses', refusedOff(await refundPayment(c.id, cashPaid.id, { amount: 10 }, 'staff')));
 
   ok('off: the register needn’t be open for a card', (await requireRegisterOpen(c.id)) === null);
-  ok('a course that doesn’t exist is never let through', (await requireRegisterOpen('no-such-course')) !== null);
+
   const salesAfter = JSON.stringify(await prisma.shopSale.findMany({ where: { courseId: c.id, id: { not: open.id } }, orderBy: { id: 'asc' }, select: { id: true, status: true, totalCents: true, refundedCents: true } }));
   ok('turning it off changed no sale that had already moved money', salesAfter === JSON.stringify(JSON.parse(salesBefore).filter((s: { id: string }) => s.id !== open.id)));
   const cashMovesAfter = await prisma.moneyMove.count({ where: { courseId: c.id, method: 'cash' } });
@@ -140,6 +157,20 @@ async function cleanup() {
   const salesRoute = readFileSync('src/app/api/operator/shop-sales/route.ts', 'utf8');
   const routeCall = salesRoute.slice(salesRoute.indexOf('await createSale({'), salesRoute.indexOf('});', salesRoute.indexOf('await createSale({')));
   ok('only ringUpCash passes rounds to createSale (the register route never does)', routeCall.length > 0 && !/\brounds\b/.test(routeCall) && (readFileSync('src/lib/register.ts', 'utf8').match(/rounds/g) ?? []).length > 0);
+  // #458 follow-ups: with cash off no server message suggests cash, and charge to account still settles.
+  ok('off: courseTakesCash is false and cashOr gives the no-cash words', !(await courseTakesCash(c.id)) && (await cashOr(c.id, 'A', 'B')) === 'B');
+  ok('a course that isn’t found is never offered cash', !(await courseTakesCash('no-such-course')));
+  const tinyOff = await createSale({ courseId: c.id, lines: [{ shopItemId: tee.id, quantity: 1 }], pay: 'reader', soldBy: 'staff' });
+  ok('off: a reader sale under $0.50 never says take cash', !tinyOff.ok && tinyOff.status === 400 && !SAYS_CASH.test(tinyOff.error) && tinyOff.error.includes('$0.50'), tinyOff);
+  const onAcct = await createSale({ courseId: c.id, lines: [{ shopItemId: item.id, quantity: 1 }], pay: 'account', membershipId: acctMember.id, soldBy: 'staff' });
+  ok('off: a shop sale charged to a member’s account settles', onAcct.ok && onAcct.value.status === 'paid_account', onAcct);
+  ok('…and its line is on the account', onAcct.ok && !!(await prisma.memberCharge.findUnique({ where: { shopSaleId: onAcct.value.id } })));
+  const b4 = await createCounterBooking(c.id, { teeTimeId: tt.id, golferName: 'Acct Group', players: 1 }, STAFF);
+  const s4 = b4.ok ? await settleAtCounter(c.id, b4.id, { actor: STAFF, actorName: 'staff', onAccount: { membershipId: acctMember.id } }) : null;
+  ok('off: a round charged to a member’s account settles at the counter', !!s4?.ok, s4);
+  ok('…the round is on account and its line is on the account', b4.ok && (await prisma.booking.findUniqueOrThrow({ where: { id: b4.id } })).paymentStatus === 'on_account' && !!(await prisma.memberCharge.findUnique({ where: { bookingId: b4.id } })));
+  ok('a course that doesn’t exist is never let through', (await requireRegisterOpen('no-such-course')) !== null);
+
   // ON again.
   await prisma.course.update({ where: { id: c.id }, data: { takesCash: true } });
   const back = await ringUpCash(c.id, { lines: [], bookingIds: [b2.ok ? b2.id : ''], walkIns: [], soldBy: 'staff', actor: STAFF });

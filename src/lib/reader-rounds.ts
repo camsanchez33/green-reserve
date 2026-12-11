@@ -19,6 +19,7 @@
 // minutes is settled from Stripe by the next thing that touches the round.
 import Stripe from 'stripe';
 import { prisma } from './prisma';
+import { cashOr } from './takes-cash';
 import { stripe, refundOnConnectedAccount } from './stripe';
 import { courseStripe, ownReader, stripeMessage } from './card-reader';
 import { performCheckIn, READER_STALE_MS as READER_STALE, notBeingCharged, BEING_CHARGED } from './checkin-booking';
@@ -71,7 +72,7 @@ export async function startRoundOnReader(courseId: string, bookingId: string, re
     if (!Number.isInteger(opts.here) || opts.here < 1 || opts.here > size.players) return fail(400, 'Pick how many are paying now.');
     if (opts.here < size.players) {
       const sp = await splitOffLateArrivals(courseId, bookingId, size.players - opts.here, actor);
-      if (!sp.ok) return fail(409, `${sp.error} The reader can only charge the whole group of ${size.players} — take cash or type a card for who’s here.`);
+      if (!sp.ok) return fail(409, `${sp.error} The reader can only charge the whole group of ${size.players} — ${await cashOr(courseId, 'take cash or type a card', 'type a card')} for who’s here.`);
     }
   }
 
@@ -89,7 +90,7 @@ export async function startRoundOnReader(courseId: string, bookingId: string, re
   const money = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: MONEY });
   const amount = roundChargeCents(money);
   const fee = roundApplicationFeeCents(money);
-  if (amount < 50) { await release(bookingId, stamp); return fail(400, 'Card payments start at $0.50 — take this one as cash.'); }
+  if (amount < 50) { await release(bookingId, stamp); return fail(400, await cashOr(courseId, 'Card payments start at $0.50 — take this one as cash.', 'Card payments start at $0.50, and this course doesn’t take cash — put it on a member’s account.')); }
 
   // Paid by card already (a pay link that went through, a lost confirmation)? Never a second charge.
   try {
@@ -109,7 +110,7 @@ export async function startRoundOnReader(courseId: string, bookingId: string, re
     }, { stripeAccount: c.value.account, idempotencyKey: `reader-round-${bookingId}-${stamp.getTime()}` });
   } catch (err) {
     await release(bookingId, stamp); // no intent → nothing can be charged
-    return fail(502, stripeMessage(err, 'Card payments are not working right now — try again, or take cash.'));
+    return fail(502, stripeMessage(err, await cashOr(courseId, 'Card payments are not working right now — try again, or take cash.', 'Card payments are not working right now — try again in a minute.')));
   }
   const stored = await prisma.booking.updateMany({ where: { id: bookingId, readerStartedAt: stamp }, data: { readerIntentId: pi.id } });
   if (!stored.count) {

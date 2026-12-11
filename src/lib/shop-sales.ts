@@ -37,7 +37,7 @@ import { todayIn, addDaysStr } from './course-time';
 import { teeTimeInstant } from './booking-events';
 import { recordMove, feeBackCents } from './money-ledger';
 import { addCharge } from './member-account';
-import { cashRefused, PICK_DRAWER } from './takes-cash';
+import { cashRefused, cashOr, PICK_DRAWER } from './takes-cash';
 import { ciContains, likeExact } from '@/lib/like-exact';
 
 export const MAX_SALE_CENTS = 1_000_000; // $10,000 — a typo guard
@@ -277,7 +277,7 @@ export async function createSale(opts: {
   if (!p.ok) return p;
   const hasPack = p.value.lines.some(l => l.pack);
   if (hasPack && hasDiscount(opts.discount)) return fail(400, PACK_NO_DISCOUNT);
-  if (hasPack && opts.pay === 'account') return fail(400, 'A round pack is paid in cash or by card, not on account.');
+  if (hasPack && opts.pay === 'account') return fail(400, await cashOr(opts.courseId, 'A round pack is paid in cash or by card, not on account.', 'A round pack is paid by card, not on account.'));
   let member: { id: string; name: string; email: string } | null = null;
   if (opts.pay === 'account') {
     const m = opts.membershipId ? await prisma.courseMembership.findFirst({ where: { id: opts.membershipId, courseId: opts.courseId }, select: { id: true, inviteName: true, inviteEmail: true, golfer: { select: { firstName: true, lastName: true, email: true } } } }) : null;
@@ -309,8 +309,8 @@ export async function createSale(opts: {
   }
   const totalCents = p.value.subtotalCents - d.value.discountCents + tax.taxCents + roundsCents;
   if ((opts.pay === 'cash' || opts.pay === 'account') && opts.expectedItemsCents != null && opts.expectedItemsCents !== '' && Number(opts.expectedItemsCents) !== totalCents - roundsCents) return fail(409, TOTAL_CHANGED);
-  if (opts.pay !== 'cash' && totalCents <= 0) return fail(400, 'This sale comes to nothing — take it as cash instead.');
-  if (opts.pay === 'reader' && totalCents < 50) return fail(400, 'Card payments start at $0.50 — take this one as cash.');
+  if (opts.pay !== 'cash' && totalCents <= 0) return fail(400, await cashOr(opts.courseId, 'This sale comes to nothing — take it as cash instead.', 'This sale comes to nothing, so there’s nothing to charge.'));
+  if (opts.pay === 'reader' && totalCents < 50) return fail(400, await cashOr(opts.courseId, 'Card payments start at $0.50 — take this one as cash.', 'Card payments start at $0.50, and this course doesn’t take cash — put it on a member’s account, or add to the sale.'));
   // SHOP-FEE-1: a card sale's GreenReserve service fee, fixed now (rounds are cash only, so never in it).
   const serviceFeeCents = opts.pay === 'link' || opts.pay === 'reader' ? await shopFeeForCourse(opts.courseId, shopFeeBaseCents(p.value.lines, d.value.discountCents)) : 0;
   let cashTenderedCents: number | null = null;
