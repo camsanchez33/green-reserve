@@ -6,8 +6,9 @@ import { smsWebConsentText } from '@/lib/sms-consent-copy';
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { INPUT as FIELD } from '@/components/ui/field';
+import { AnswerInput, type AnswerQuestion } from '@/components/golfer/AnswerInput';
 
-type Question = { id: string; label: string; required: boolean };
+type Question = AnswerQuestion;
 type Player = { name: string; email: string; phone: string; answers: Record<string, string> };
 const INPUT = `${FIELD} w-full`;
 // BOOKING-LOOK-1: the cards read the look's card colour (white on Light, as Card was); the accent is the look's --g-acc.
@@ -79,7 +80,7 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
             )}
             {questions.map(q => (
               <label key={q.id} className="block"><span className="block text-[13px] font-medium text-ink mb-1">{q.label}{!q.required && <span className="font-normal text-ink-muted"> (optional)</span>}</span>
-                <input required={q.required} maxLength={300} className={INPUT} value={p.answers[q.id] ?? ''} onChange={ev => set(i, { answers: { ...p.answers, [q.id]: ev.target.value } })} /></label>
+                <AnswerInput q={q} className={INPUT} value={p.answers[q.id] ?? ''} onChange={v => set(i, { answers: { ...p.answers, [q.id]: v } })} /></label>
             ))}
           </div>
         </div>

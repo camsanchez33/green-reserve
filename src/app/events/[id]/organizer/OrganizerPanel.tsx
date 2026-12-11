@@ -6,8 +6,9 @@
 import { useState } from 'react';
 import { INPUT as FIELD } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
+import { AnswerInput, type AnswerQuestion } from '@/components/golfer/AnswerInput';
 
-type Question = { id: string; label: string; required: boolean };
+type Question = AnswerQuestion;
 type Player = { id: string; name: string; email: string; phone: string; answers: Record<string, string>; groupNo: number | null };
 export type OrganizerViewJson = {
   id: string; name: string; kind: string; dateLabel: string; startLabel: string; format: string; holes: number; playFormat: string | null;
@@ -124,7 +125,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
       </div>
       {qs.map(q => (
         <label key={`${key}-${q.id}`} className="block"><span className="block text-[13px] font-medium text-ink mb-1">{q.label}{!q.required && <span className="font-normal text-ink-muted"> (optional)</span>}</span>
-          <input required={need && q.required} maxLength={300} autoComplete="off" className={INPUT} value={d.answers[q.id] ?? ''} onChange={e => set({ answers: { ...d.answers, [q.id]: e.target.value } })} /></label>
+          <AnswerInput q={q} required={need && q.required} className={INPUT} value={d.answers[q.id] ?? ''} onChange={v => set({ answers: { ...d.answers, [q.id]: v } })} /></label>
       ))}
     </div>
   );
