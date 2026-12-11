@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
 import { LINK, PRIMARY, Field } from './shared';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 export type CounterRow = { id: string; name: string };
 export type Candidate = { kind: 'staff' | 'owner'; id: string; name: string };
@@ -31,7 +32,11 @@ async function act(body: Record<string, unknown>): Promise<{ error: string | nul
 export function AddCounterPopup({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState('');
   const [tabs, setTabs] = useState<string[]>(['teesheet', 'shop']);
-  const [cash, setCash] = useState(true);
+  const access = useDashboardAccess();
+  // CASH-OFF-WORDS (Cam 2026-12-11): a course that doesn't take cash gets no "Takes cash" box; its counters are card only.
+  const courseCashOff = access.loaded && !access.takesCash;
+  const [cashBox, setCash] = useState(true);
+  const cash = cashBox && !courseCashOff;
   const [left, setLeft] = useState('0');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -56,9 +61,9 @@ export function AddCounterPopup({ onClose, onSaved }: { onClose: () => void; onS
             </label>
           ))}
         </fieldset>
-        <label className="flex items-center gap-2.5 text-[13.5px] text-ink">
+        {!courseCashOff && <label className="flex items-center gap-2.5 text-[13.5px] text-ink">
           <input type="checkbox" checked={cash} onChange={e => setCash(e.target.checked)} className="w-[17px] h-[17px] accent-pine" />Takes cash
-        </label>
+        </label>}
         {cash && <Field label="Cash left in it overnight"><input value={left} onChange={e => setLeft(e.target.value)} inputMode="decimal" autoComplete="off" className={FIELD} /></Field>}
         {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
         <Foot busy={busy} can={!!name.trim() && tabs.length > 0 && (!cash || Number.isFinite(cents))} label="Add counter" onClose={onClose} />

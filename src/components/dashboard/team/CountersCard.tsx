@@ -10,6 +10,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { LINK, LINK_BAD, PlusButton, whenShort } from './shared';
 import { AddCounterPopup, AddPersonPopup, PairPopup, PinPopup, counterAction, tabsLine, type Candidate, type CounterRow } from './CounterPopups';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 type Device = { id: string; name: string; pairedAt: string; lastUsedAt: string; current: boolean };
 type Counter = CounterRow & { tabs: string[]; takesCash: boolean; shared: { personId: string; pinSetAt: string | null } | null; devices: Device[]; removedForGuessing: { id: string; name: string; at: string }[] };
@@ -20,6 +21,8 @@ type Open = null | { kind: 'counter' } | { kind: 'person' } | { kind: 'pair'; co
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 min-h-[44px] border-t border-line text-[13.5px] text-ink';
 
 export function CountersCard() {
+  const access = useDashboardAccess();
+  const courseCashOff = access.loaded && !access.takesCash; // CASH-OFF-WORDS: every counter reads "Card only" when the course doesn't take cash
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open>(null);
@@ -62,7 +65,7 @@ export function CountersCard() {
       {data?.counters.map(c => (
         <section key={c.id} className="border-t border-line pb-1">
           <div className="flex flex-wrap items-center gap-x-3 px-3.5 pt-2 min-h-[44px]">
-            <span className="min-w-0 flex-1"><b className="block font-semibold text-[13.5px] text-ink">{c.name}</b><small className="block text-[12px] text-ink-muted">{tabsLine(c.tabs)} · {c.takesCash ? 'Cash and card' : 'Card only'}</small></span>
+            <span className="min-w-0 flex-1"><b className="block font-semibold text-[13.5px] text-ink">{c.name}</b><small className="block text-[12px] text-ink-muted">{tabsLine(c.tabs)} · {c.takesCash && !courseCashOff ? 'Cash and card' : 'Card only'}</small></span>
             <button type="button" className={LINK_BAD} disabled={busy === c.id} onClick={() => run(c.id, { action: 'archive_counter', counterId: c.id }, `Archive ${c.name}? Its tablets and shared PIN stop at once.`, 'Counter archived.')}>Archive</button>
           </div>
           <div className={ROW}>

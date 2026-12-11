@@ -35,6 +35,7 @@ import { readsFor, readsLine, greetingFor, chipsFor, accessFacts, NO_MONEY_REPLY
 
 const MAX_CARDS_PER_TURN = 2;
 import { OPERATOR_KNOWLEDGE, DASHBOARD_PAGES } from '@/lib/birdie/knowledge-operator';
+import { courseTakesCash, CASH_OFF_ASSISTANT_NOTE } from '@/lib/takes-cash';
 import { birdieEnabled, sanitizeHistory, checkCaps } from '@/lib/birdie/guardrails';
 import { getCourseBrief } from '@/lib/assistant/brief';
 import { assistantKeyPresent, personaOff, DATA_RULE } from '@/lib/assistant/switches';
@@ -126,8 +127,13 @@ export async function POST(req: NextRequest) {
   const toolsFor = (can: ToolContext['can']) => [...readToolsFor(can), ...PROPOSE_TOOLS];
   const toolCtx: ToolContext = { courseId: session.courseId, timezone: brief.timezone ?? null, can: key => can(session, key) };
   // Volatile facts go AFTER the cached brief: today's date and what this login may see.
+  // CASH-OFF-WORDS (Cam 2026-12-11, "if they dont take cash there should be no wording about taking cash"): a course
+  // with Takes cash off is told so, after the cached prefix, so the knowledge pack's register and drawer lines don't
+  // reach it as advice.
+  const cashOff = !(await courseTakesCash(session.courseId));
   const facts = `Today (course-local): ${todayIn(toolCtx.timezone)}
-${accessFacts(toolCtx.can, session.isStaff)}`;
+${accessFacts(toolCtx.can, session.isStaff)}${cashOff ? `
+${CASH_OFF_ASSISTANT_NOTE}` : ''}`;
   const tools = toolsFor(toolCtx.can);
 
   const started = Date.now();

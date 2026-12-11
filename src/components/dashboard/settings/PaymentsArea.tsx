@@ -8,6 +8,7 @@ import { LATE_FEE_TIMINGS } from '@/lib/cancel-policy';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { toast } from '@/components/dashboard/Toast';
+import { refreshDashboardAccess } from '@/lib/use-dashboard-access';
 import { SalesTaxCard } from '@/components/dashboard/SalesTaxCard';
 import { termsOf } from './BookingArea';
 import { cardValue, noShowValue, timingOf } from './cancel-values';
@@ -197,7 +198,7 @@ export function PaymentsArea({ ctx, setup }: { ctx: Ctx; setup?: boolean }) {
     setCashBusy(true);
     const e = await ctx.save({ takesCash: next });
     setCashBusy(false);
-    if (e) toast(`Couldn’t save — ${e}`); else toast(next ? 'Cash is on.' : 'Cash is off.', 'ok');
+    if (e) toast(`Couldn’t save — ${e}`); else { refreshDashboardAccess(); toast(next ? 'Cash is on.' : 'Cash is off.', 'ok'); }
   }
 
   const taxValue = !tax ? '…' : !tax.connected ? <Muted>Connect payments first</Muted>

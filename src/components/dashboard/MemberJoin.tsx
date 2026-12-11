@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { DuesCardButtons } from '@/components/dashboard/members/DuesPay';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 /** MEM-RENEW: the tier's automatic renewal (golfers agree when they pay) and what a declined renewal does. */
 export function AutoRenewFields({ on, retry, onChange }: { on: boolean | undefined; retry: boolean | undefined; onChange: (k: 'autoRenew' | 'autoRenewRetry', v: boolean) => void }) {
@@ -57,6 +58,7 @@ export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged
   }
   const owed = (m: Row) => (m.annualFee ?? 0) + (m.initiationWaived ? 0 : (m.initiationFee ?? 0));
   const cashOk = (m: Row) => canTakeDues && m.status === 'awaiting_payment' && owed(m) > 0;
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no "Paid in cash" when the course doesn't take cash
   async function paidCash(m: Row) {
     if (!confirm(`Took $${owed(m).toFixed(2)} in cash from ${m.name || m.email}?`)) return;
     setBusy(m.id); setError('');
@@ -76,7 +78,7 @@ export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged
             <StatusDot status="neutral" label="Not paid yet" />
             {(canEdit || cashOk(m)) && (
               <span className="ml-auto flex gap-3">
-                {cashOk(m) && <button onClick={() => paidCash(m)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{`Paid in cash · $${owed(m).toFixed(2)}`}</button>}
+                {cashOk(m) && takesCash && <button onClick={() => paidCash(m)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{`Paid in cash · $${owed(m).toFixed(2)}`}</button>}
                 {cashOk(m) && <DuesCardButtons id={m.id} name={m.name || m.email} disabled={!!busy} onPaid={onChanged} buttonClass="text-ink-soft hover:text-ink disabled:opacity-50" />}
                 {canEdit && <button onClick={() => remove(m.id)} disabled={!!busy} className="text-ink-soft hover:text-ink disabled:opacity-50">{busy === m.id ? 'Removing…' : 'Remove'}</button>}
               </span>

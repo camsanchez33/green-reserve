@@ -59,7 +59,11 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
 }) {
   const [mode, setMode] = useState<'' | 'link' | 'record'>('');
   // Events audit 23: recording money taken another way needs "Mark paid at the counter" (the route checks it too).
-  const canRecord = useDashboardAccess().can('sheet.counter_payment');
+  const access = useDashboardAccess();
+  const canRecord = access.can('sheet.counter_payment');
+  // CASH-OFF-WORDS (Cam 2026-12-11): no Cash choice when the course doesn't take cash.
+  const how = access.takesCash ? HOW : HOW.filter(([k]) => k !== 'cash');
+  const firstHow = access.takesCash ? 'cash' : 'check';
   const [busy, setBusy] = useState('');
   const fb = useSaveFeedback();
   const [error, setError] = useState('');
@@ -71,6 +75,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
   const [smsYes, setSmsYes] = useState(false);
   const [rec, setRec] = useState({ kind: 'deposit' as 'deposit' | 'balance' | 'other', amount: '', method: 'cash' as string, payerName: organizer.name, label: '', note: '' });
   const [paidOther, setPaidOther] = useState<{ id: string; method: string } | null>(null);
+  useEffect(() => { if (access.loaded && !access.takesCash) setRec(r => (r.method === 'cash' ? { ...r, method: 'check' } : r)); }, [access.loaded, access.takesCash]);
   const [refund, setRefund] = useState<{ id: string; amount: string; reason: string; confirm: boolean } | null>(null);
   // W2-9c: players' own payments are folded under one line (a big outing has one per player).
   const [showPlayers, setShowPlayers] = useState(false);
@@ -251,7 +256,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
             if (await post('record', { action: 'record', ...rec }, () => 'Payment recorded.')) { setMode(''); setRec(r => ({ ...r, amount: '', note: '', label: '' })); }
           }}>
             <Block label="What it’s for"><Segmented label="What it’s for" value={rec.kind} options={KINDS} onChange={k => setRec(r => ({ ...r, kind: k }))} /></Block>
-            <Block label="How it was paid"><Segmented label="How it was paid" value={rec.method} options={HOW} onChange={m => setRec(r => ({ ...r, method: m }))} /></Block>
+            <Block label="How it was paid"><Segmented label="How it was paid" value={rec.method} options={how} onChange={m => setRec(r => ({ ...r, method: m }))} /></Block>
             <div className="grid sm:grid-cols-2 gap-3">
               <label className={LABEL}>Amount
                 <span className="flex items-center gap-1 border border-line bg-paper rounded-[10px] px-2.5 focus-within:border-ink-soft"><span className="text-ink-muted text-[13.5px]" aria-hidden="true">$</span>
@@ -302,13 +307,13 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
                 {live && p.payUrl && <button type="button" onClick={() => copy(p.payUrl!, p.id)} className={LINK}>{copied === p.id ? 'Copied' : 'Copy link'}</button>}
                 {live && p.payerEmail && <button type="button" disabled={!!busy} onClick={() => post('resend' + p.id, { action: 'resend', paymentId: p.id, via: 'email' }, () => 'Emailed again.')} className={LINK}>Email again</button>}
                 {live && p.payerPhone && <button type="button" disabled={!!busy} onClick={() => post('resend' + p.id, { action: 'resend', paymentId: p.id, via: 'sms' }, () => 'Texted again.')} className={LINK}>Text again</button>}
-                {canRecord && <button type="button" onClick={() => setPaidOther({ id: p.id, method: 'cash' })} className={LINK}>Paid another way</button>}
+                {canRecord && <button type="button" onClick={() => setPaidOther({ id: p.id, method: firstHow })} className={LINK}>Paid another way</button>}
                 <button type="button" disabled={!!busy} onClick={() => post('void' + p.id, { action: 'void', paymentId: p.id }, () => 'Link cancelled. It can’t be paid now.')} className={RED_LINK}>{busy === 'void' + p.id ? 'Cancelling…' : 'Cancel link'}</button>
               </div>
             )}
             {paidOther?.id === p.id && (
               <Block label="Paid another way">
-                <Segmented label="How it was paid" value={paidOther.method} options={HOW} onChange={m => setPaidOther({ id: p.id, method: m })} />
+                <Segmented label="How it was paid" value={paidOther.method} options={how} onChange={m => setPaidOther({ id: p.id, method: m })} />
                 <div className="flex items-center gap-3">
                   <button type="button" className={LINK} onClick={() => setPaidOther(null)}>Back</button>
                   <span className="flex-1" />

@@ -14,6 +14,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { INPUT } from '@/components/ui/field';
 import { Popup, KV, Label, LINK, PRIMARY, Tiles } from './shared';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 type Due = { status: string; duesCents: number; feeCents: number; cardTotalCents: number; cardsReady: boolean; onReader: boolean;
   readers?: { id: string; label: string; online: boolean; simulated: boolean }[]; testMode?: boolean; readersError?: string };
@@ -49,6 +50,7 @@ export function DuesCardButtons({ id, name, onPaid, disabled = false, inline = f
 }
 
 function DuesPayBody({ id, name, start, onClose, onPaid }: { id: string; name: string; start: 'card' | 'reader'; onClose: () => void; onPaid: () => Promise<void> | void }) {
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS
   const [due, setDue] = useState<Due | null>(null);
   const [error, setError] = useState('');
   const [how, setHow] = useState<'card' | 'reader'>(start);
@@ -71,7 +73,7 @@ function DuesPayBody({ id, name, start, onClose, onPaid }: { id: string; name: s
           <KV total k="The card pays" v={usd(due.cardTotalCents)} />
         </div>
       )}
-      {due && !due.cardsReady && <p className="text-[13px] text-ink">Cards work once Stripe is connected on Revenue → Payouts. Take cash for now.</p>}
+      {due && !due.cardsReady && <p className="text-[13px] text-ink">Cards work once Stripe is connected on Revenue → Payouts.{takesCash ? ' Take cash for now.' : ''}</p>}
       {due && due.cardsReady && due.duesCents <= 0 && <p className="text-[13px] text-ink">Nothing is due on this membership.</p>}
       {due && due.cardsReady && due.duesCents > 0 && (
         <>
