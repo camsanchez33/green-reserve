@@ -24,12 +24,15 @@ export const NO_MONEY_REPLY = "Money isn't part of your access, so I can't see i
 
 export type Can = (key: PermissionKey) => boolean;
 
+/** CASH-OFF-WORDS (Cam 2026-12-11): a course that doesn't take cash has no drawer, so the area is never named there. */
+const areasFor = (takesCash: boolean) => (takesCash ? ACCESS_AREAS : ACCESS_AREAS.filter(a => a.key !== 'drawer'));
+
 /** Every area with whether this login reads it; "Other courses" is never read. */
-export function readsFor(can: Can): { key: string; label: string; on: boolean }[] {
-  return [...ACCESS_AREAS.map(a => ({ key: a.key, label: a.label, on: can(a.needs) })), { key: 'other', label: 'Other courses', on: false }];
+export function readsFor(can: Can, takesCash = true): { key: string; label: string; on: boolean }[] {
+  return [...areasFor(takesCash).map(a => ({ key: a.key, label: a.label, on: can(a.needs) })), { key: 'other', label: 'Other courses', on: false }];
 }
 
-export const seesAnyMoney = (can: Can) => ACCESS_AREAS.some(a => a.money && can(a.needs));
+export const seesAnyMoney = (can: Can, takesCash = true) => areasFor(takesCash).some(a => a.money && can(a.needs));
 
 const SHORT: Record<string, string> = {
   sheet: 'the tee sheet', schedule: 'the schedule', analytics: 'analytics', payments: 'payments', payouts: 'payouts',
@@ -38,23 +41,23 @@ const SHORT: Record<string, string> = {
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /** The header line: "Reads the tee sheet, payments and the cash drawer for Pine Links." (+ the no-money sentence). */
-export function readsLine(can: Can, courseName: string): string {
-  const on = ACCESS_AREAS.filter(a => can(a.needs)).map(a => SHORT[a.key]);
+export function readsLine(can: Can, courseName: string, takesCash = true): string {
+  const on = areasFor(takesCash).filter(a => can(a.needs)).map(a => SHORT[a.key]);
   const head = on.length ? `Reads ${list(on)} for ${courseName}.` : `Reads ${courseName}'s settings and notes.`;
-  return seesAnyMoney(can) ? head : `${head} Money isn't part of your access.`;
+  return seesAnyMoney(can, takesCash) ? head : `${head} Money isn't part of your access.`;
 }
 
 /** The first message: what to ask about, in this login's own areas. */
-export function greetingFor(can: Can): string {
-  const parts = [can('sheet.view') && "today's sheet", can('money.payments') && 'payments', can('shop.close') && 'the cash drawer'].filter((x): x is string => !!x);
+export function greetingFor(can: Can, takesCash = true): string {
+  const parts = [can('sheet.view') && "today's sheet", can('money.payments') && 'payments', takesCash && can('shop.close') && 'the cash drawer'].filter((x): x is string => !!x);
   return parts.length ? `Hi. Ask about ${list(parts)}, or how to do anything on your dashboard.` : 'Hi. Ask how to do anything on your dashboard, or what your course is set to.';
 }
 
 /** Suggestions that follow access: never a money question for a login without money. */
-export function chipsFor(can: Can): string[] {
+export function chipsFor(can: Can, takesCash = true): string[] {
   const all: [boolean, string][] = [
     [can('sheet.view'), 'Who still has to check in?'],
-    [can('shop.close'), 'Was the drawer over or short yesterday?'],
+    [takesCash && can('shop.close'), 'Was the drawer over or short yesterday?'],
     [can('money.payments'), 'Who still owes today?'],
     [can('analytics.view'), 'How did last week go?'],
     [can('schedule.view'), 'How do I change my weekend rate?'],
@@ -64,7 +67,7 @@ export function chipsFor(can: Can): string[] {
 }
 
 /** The volatile facts line about this login: which areas it reads. Goes AFTER the cache breakpoint. */
-export function accessFacts(can: Can, isStaff: boolean): string {
-  const r = readsFor(can).filter(a => a.key !== 'other');
-  return `This login: ${isStaff ? 'staff' : 'course owner'}. Reads: ${r.filter(a => a.on).map(a => a.label).join('; ') || 'nothing live'}. Not this login's access: ${r.filter(a => !a.on).map(a => a.label).join('; ') || 'none'}. Money this login can see: ${seesAnyMoney(can) ? 'only the areas it reads above' : 'none'}.`;
+export function accessFacts(can: Can, isStaff: boolean, takesCash = true): string {
+  const r = readsFor(can, takesCash).filter(a => a.key !== 'other');
+  return `This login: ${isStaff ? 'staff' : 'course owner'}. Reads: ${r.filter(a => a.on).map(a => a.label).join('; ') || 'nothing live'}. Not this login's access: ${r.filter(a => !a.on).map(a => a.label).join('; ') || 'none'}. Money this login can see: ${seesAnyMoney(can, takesCash) ? 'only the areas it reads above' : 'none'}.`;
 }

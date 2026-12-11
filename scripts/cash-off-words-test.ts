@@ -6,6 +6,7 @@
 import { readFileSync } from 'fs';
 import { paidRows } from '../src/components/dashboard/money/revenue/totals';
 import type { Sales } from '../src/components/dashboard/money/revenue/data';
+import { greetingFor, chipsFor, readsLine, readsFor, accessFacts } from '../src/lib/birdie/access';
 
 let failed = 0;
 const ok = (c: boolean, m: string) => { if (!c) { failed++; console.error('FAIL', m); } else console.log('ok  ', m); };
@@ -46,6 +47,17 @@ const gates: [string, RegExp, string][] = [
 for (const [f, re, what] of gates) ok(re.test(src(f)), `${what} (${f})`);
 for (const f of ['src/components/dashboard/RegisterClose.tsx', 'src/components/dashboard/counter/CounterCloseLock.tsx'])
   ok(!/doesn(’|&apos;)t take cash/.test(src(f)), `no "doesn't take cash" wording (${f})`);
+
+// The assistant widget's greeting, chips, header line and facts: no drawer at a course that doesn't take cash.
+const all = () => true;
+const offText = [greetingFor(all, false), ...chipsFor(all, false), readsLine(all, 'Pine', false), ...readsFor(all, false).map(r => r.label), accessFacts(all, false, false)].join(' | ');
+ok(!/cash|drawer/i.test(offText), 'assistant widget, cash off: no cash or drawer wording');
+const onText = [greetingFor(all), ...chipsFor(all), readsLine(all, 'Pine')].join(' | ');
+ok(/cash drawer/.test(onText), 'assistant widget, cash on: the drawer is still offered');
+
+// Review BLOCK (2026-12-11): a hook after UnpaidMembers' early return throws when the unpaid list empties.
+{ const mj = src('src/components/dashboard/MemberJoin.tsx'); const i = mj.indexOf('export function UnpaidMembers');
+  ok(mj.indexOf('useDashboardAccess()', i) < mj.indexOf('if (!rows.length) return null;', i), 'UnpaidMembers: the access hook runs before the early return'); }
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log('cash-off-words: all passed');

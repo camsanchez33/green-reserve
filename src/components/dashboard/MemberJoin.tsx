@@ -47,6 +47,7 @@ type Row = { id: string; name: string; email: string; tierName: string; status: 
 export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged }: { members: Row[]; canEdit: boolean; canTakeDues?: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no "Paid in cash" when the course doesn't take cash (a hook: before the early return)
   const rows = members.filter(m => m.status === 'requested' || m.status === 'awaiting_payment');
   if (!rows.length) return null;
   async function remove(id: string) {
@@ -58,7 +59,6 @@ export function UnpaidMembers({ members, canEdit, canTakeDues = false, onChanged
   }
   const owed = (m: Row) => (m.annualFee ?? 0) + (m.initiationWaived ? 0 : (m.initiationFee ?? 0));
   const cashOk = (m: Row) => canTakeDues && m.status === 'awaiting_payment' && owed(m) > 0;
-  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no "Paid in cash" when the course doesn't take cash
   async function paidCash(m: Row) {
     if (!confirm(`Took $${owed(m).toFixed(2)} in cash from ${m.name || m.email}?`)) return;
     setBusy(m.id); setError('');

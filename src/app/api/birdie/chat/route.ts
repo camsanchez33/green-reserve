@@ -85,14 +85,15 @@ export async function GET() {
   const brief = operatorOn() ? await getCourseBrief(session.courseId, fullBrief(session) ? 'staff' : 'staff-limited') : null;
   const enabled = !!brief && brief.settings.staffOn;
   const c = (key: Parameters<typeof can>[1]) => can(session, key);
+  const cash = await courseTakesCash(session.courseId); // CASH-OFF-WORDS: no drawer greeting, chip or reads line when cash is off
   return NextResponse.json({
     enabled,
     persona: 'operator',
     // COURSE-READY: the greeting, the suggestions and the header line follow this login's access.
-    greeting: greetingFor(c),
-    chips: chipsFor(c),
+    greeting: greetingFor(c, cash),
+    chips: chipsFor(c, cash),
     helpsWith: 'how to do anything on this dashboard, and what your course is set to',
-    knows: enabled && brief ? { courseName: brief.courseName, sections: brief.sections, builtAt: brief.builtAt.toISOString(), readsLine: readsLine(c, brief.courseName), reads: readsFor(c) } : null,
+    knows: enabled && brief ? { courseName: brief.courseName, sections: brief.sections, builtAt: brief.builtAt.toISOString(), readsLine: readsLine(c, brief.courseName, cash), reads: readsFor(c, cash) } : null,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest) {
   // reach it as advice.
   const cashOff = !(await courseTakesCash(session.courseId));
   const facts = `Today (course-local): ${todayIn(toolCtx.timezone)}
-${accessFacts(toolCtx.can, session.isStaff)}${cashOff ? `
+${accessFacts(toolCtx.can, session.isStaff, !cashOff)}${cashOff ? `
 ${CASH_OFF_ASSISTANT_NOTE}` : ''}`;
   const tools = toolsFor(toolCtx.can);
 
