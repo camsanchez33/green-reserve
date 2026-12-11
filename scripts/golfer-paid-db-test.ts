@@ -125,6 +125,12 @@ async function main() {
     await prisma.booking.createMany({ data: ids.slice(i, i + 5000).map(id => ({ id, teeTimeId: many.id, courseId: other.id, golferAccountId: g.id, golferName: 'Pat G', golferEmail: email, players: 1, greenFeeTotal: 100, cartFeeTotal: 0, accessFeeTotal: 0, totalAmount: 100, status: 'completed', paymentStatus: 'pending' })) });
     await prisma.moneyMove.createMany({ data: ids.slice(i, i + 5000).map(id => ({ courseId: other.id, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: 100, platformFeeCents: 0, bookingId: id })) });
   }
+  // Planner statistics as production keeps them (autovacuum re-analyzes a table after a bulk change). Without this the
+  // planner still believes these tables are as empty as the earlier tests left them, and for this one query, run at
+  // once, picks a loop that compares every booking with every money move (400M row checks: 20 s on CI). That is a
+  // property of the 20,000 rows having just been inserted, not of the query: with current statistics it takes
+  // milliseconds, using the MoneyMove bookingId index.
+  await prisma.$executeRaw`ANALYZE "Booking", "MoneyMove", "Course", "ShopSale"`;
   const t0 = Date.now();
   const big = await paid();
   ok(`${N.toLocaleString()} more cash rounds add up`, big === 13030 + N * 100, big);
