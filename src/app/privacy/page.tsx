@@ -24,11 +24,11 @@ const TOC: TocItem[] = [
 ];
 
 // LEGAL-PLAIN (Cam 2026-11-30): one version on the page; no summary and no list of past versions.
-// LEGAL-1211 (Cam 2026-12-11): effective December 11, 2026; adds, in section 4, that course staff can see a golfer's
+// LEGAL-1211 (Cam 2026-12-11): effective December 12, 2026 (the day after it was written, as LEGAL-PLAIN); adds, in section 4, that course staff can see a golfer's
 // booking and payment history at that course for support. Before it: the Dec 1 text.
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="Effective December 11, 2026" toc={TOC}>
+    <LegalPage title="Privacy Policy" effective="Effective December 12, 2026" toc={TOC}>
               <LegalSection id="collect" n="1" title="What we collect">
                 <p>
                   GreenReserve is run by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>. When you book a tee time,

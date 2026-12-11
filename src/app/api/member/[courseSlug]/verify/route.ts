@@ -1,68 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { verifyMemberMagicToken, signMemberSessionToken, canLogIn } from '@/lib/member-session';
 import { securityEvent } from '@/lib/security-events';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 
+// LEGAL-1211 (Build 2026-12-11): the emailed sign-in link is retired. It logged a golfer in with no first-log-in agree
+// box and saved no agreement, while the Terms (v2026-12-12) say a golfer logs in on the course's log-in page with a
+// one-time code (POST send-code, then verify-code, which asks for the box and records MemberTermsAgreement). A link
+// still sitting in someone's inbox signs no one in: it lands on the course's log-in page ("That emailed log-in link
+// didn't work. Ask for a code instead.") and writes a signin_failed security event. The token is not read, so the
+// answer is the same for a good, expired or forged link.
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ courseSlug: string }> }
 ) {
   const { courseSlug } = await params;
-  const token = req.nextUrl.searchParams.get('token');
-
-  const failUrl = `${process.env.NEXT_PUBLIC_URL}/courses/${courseSlug}/member?error=invalid`;
-
-  if (!token) return NextResponse.redirect(failUrl);
-  // SEC-3 audit: this link check had no limit at all.
+  const back = `${process.env.NEXT_PUBLIC_URL}/courses/${encodeURIComponent(courseSlug)}/member?error=link`;
+  // SEC-3 audit: keep the limit, so the event table cannot be flooded through this path.
   if (!(await rateLimit(`member-verify-ip:${clientIp(req)}`, 30, 600))) {
-    await securityEvent(req, { kind: 'rate_limited', surface: 'member', detail: 'sign-in link' });
-    return NextResponse.redirect(`${process.env.NEXT_PUBLIC_URL}/courses/${courseSlug}/member?error=busy`);
+    await securityEvent(req, { kind: 'rate_limited', surface: 'member', detail: 'sign-in link (retired)' });
+    return NextResponse.redirect(back);
   }
-
-  const payload = await verifyMemberMagicToken(token);
-  if (!payload) {
-    await securityEvent(req, { kind: 'signin_failed', surface: 'member', detail: 'sign-in link invalid or expired' });
-    return NextResponse.redirect(failUrl);
-  }
-
-  // Confirm token's courseId belongs to this slug
-  const course = await prisma.course.findUnique({
-    where: { slug: courseSlug },
-    select: { id: true, timezone: true, hasResidentPricing: true, memberLoginOn: true },
-  });
-  if (!course || course.id !== payload.courseId) {
-    await securityEvent(req, { kind: 'signin_failed', surface: 'member', email: payload.email, detail: 'sign-in link for another course' });
-    return NextResponse.redirect(failUrl);
-  }
-
-  // The course turned Log in off since the link went out.
-  if (!course.memberLoginOn) {
-    await securityEvent(req, { kind: 'signin_failed', surface: 'member', email: payload.email, detail: 'log-in is off at this course' });
-    return NextResponse.redirect(`${process.env.NEXT_PUBLIC_URL}/courses/${courseSlug}/member?error=inactive`);
-  }
-
-  // Residents log in (Cam 2026-11-18): still in one of this course's groups when the link is opened — an active
-  // membership here, or a resident card good today here or in the course's group.
-  if (!(await canLogIn(course, payload.email))) {
-    await securityEvent(req, { kind: 'signin_failed', surface: 'member', email: payload.email, detail: 'not in a group at this course' });
-    return NextResponse.redirect(
-      `${process.env.NEXT_PUBLIC_URL}/courses/${courseSlug}/member?error=inactive`
-    );
-  }
-
-  const sessionToken = await signMemberSessionToken({ courseId: payload.courseId, email: payload.email });
-  await securityEvent(req, { kind: 'signin_ok', surface: 'member', email: payload.email, detail: 'sign-in link' });
-
-  const res = NextResponse.redirect(
-    `${process.env.NEXT_PUBLIC_URL}/courses/${courseSlug}/member`
-  );
-  res.cookies.set('gr_member', sessionToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 60 * 60 * 24 * 7,
-    path: '/',
-  });
-  return res;
+  await securityEvent(req, { kind: 'signin_failed', surface: 'member', detail: 'sign-in link retired (LEGAL-1211)' });
+  return NextResponse.redirect(back);
 }

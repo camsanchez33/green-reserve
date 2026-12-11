@@ -5,12 +5,15 @@
 // LEGAL-PLAIN (Cam 2026-11-30): one version of /terms, effective December 1, 2026, the day GreenReserve starts
 // (no live course and no real golfer before it; every earlier booking is test data cleared by the launch wipe).
 // The page lists no earlier versions. The text is the v2026-11-30 text unchanged; only the label and date moved.
-// LEGAL-1211 (Cam 2026-12-11, "Draft and publish"): v2026-12-11 adds, in section 1, logging in at a course and the
+// LEGAL-1211 (Cam 2026-12-11, "Draft and publish"): v2026-12-12 adds, in section 1, logging in at a course and the
 // first-log-in agree box. Nothing else in /terms changed. MemberTermsAgreement rows are per version (hasAgreed matches
 // the version exactly), so a golfer who ticked the box under v2026-12-01 is asked once more at their next log-in.
-export const CURRENT_TERMS_VERSION = '2026-12-11';
-/** The day CURRENT_TERMS_VERSION took effect (noon UTC, so it is December 11 in every US time zone). */
-export const CURRENT_TERMS_EFFECTIVE = new Date('2026-12-11T12:00:00Z');
+// Effective date: as LEGAL-PLAIN (decided Nov 30, effective the next day, Dec 1), the day after it was written, which
+// is the earliest day Cam can review and merge it. The label and the date are the same day. If it merges later, move
+// both (here, SHOP_FEE_TERMS_VERSION, privacy's effective=, legal-plain-test and booking-consent-test) to the merge day.
+export const CURRENT_TERMS_VERSION = '2026-12-12';
+/** The day CURRENT_TERMS_VERSION took effect (noon UTC, so it is December 12 in every US time zone). */
+export const CURRENT_TERMS_EFFECTIVE = new Date('2026-12-12T12:00:00Z');
 
 /**
  * NS-MIDNIGHT (Cam 2026-11-30: "at midnight at the end of the day anyone who has not checked in or paid for that day
@@ -20,7 +23,7 @@ export const CURRENT_TERMS_EFFECTIVE = new Date('2026-12-11T12:00:00Z');
  * no new column is needed, and a booking made under an older version keeps its old terms exactly.
  * Versions are YYYY-MM-DD (older ones YYYY-MM), so a string comparison orders them.
  */
-export const NO_SHOW_DAY_END_TERMS_VERSION = '2026-11-30'; // LEGAL-PLAIN: the Dec 1 version (2026-12-01) and LEGAL-1211's 2026-12-11 sort after it, so both are covered
+export const NO_SHOW_DAY_END_TERMS_VERSION = '2026-11-30'; // LEGAL-PLAIN: the Dec 1 version (2026-12-01) and LEGAL-1211's 2026-12-12 sort after it, so both are covered
 /** Whether a booking's recorded terms carry the end-of-day no-show rule. Client-safe, pure. */
 export const agreedToDayEndNoShow = (termsVersion: string | null | undefined): boolean =>
   !!termsVersion && termsVersion >= NO_SHOW_DAY_END_TERMS_VERSION;
@@ -33,9 +36,9 @@ export const agreedToDayEndNoShow = (termsVersion: string | null | undefined): b
  * LEGAL-PLAIN (2026-11-30): it was '2026-12-01', which is now the single current version, so it became
  * '2026-12-01-shop-fee'. Never live: the fee needs the Operator Agreement draft relabelled and published first
  * (docs/DECISIONS.md LEGAL-PLAIN). Give it the real date when that happens.
- * LEGAL-1211 (2026-12-11): renamed '2026-12-11-shop-fee' with the current version, so it still sorts after it. Never live.
+ * LEGAL-1211 (2026-12-11): renamed '2026-12-12-shop-fee' with the current version, so it still sorts after it. Never live.
  */
-export const SHOP_FEE_TERMS_VERSION = '2026-12-11-shop-fee';
+export const SHOP_FEE_TERMS_VERSION = '2026-12-12-shop-fee';
 
 /**
  * The /terms version a golfer is shown right now, the day it took effect (the page's "Effective" line), and

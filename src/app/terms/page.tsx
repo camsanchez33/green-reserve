@@ -7,7 +7,7 @@ import { LegalPage, LegalSection, type TocItem } from '@/app/privacy/_legal/Lega
 // SHOP-FEE-1: the 1% shop fee is named here only once the Operator Agreement version naming it is in
 // effect. Rendered on every request, never cached, so the page shows the version bookings are stamped with now.
 // LEGAL-PLAIN (Cam 2026-11-30): one version on the page; no summary and no list of past versions.
-// LEGAL-1211 (Cam 2026-12-11): the Dec 11 version adds the course log-in paragraph in section 1 (the first-log-in agree box).
+// LEGAL-1211 (Cam 2026-12-11): the Dec 12 version adds the course log-in paragraph in section 1 (the first-log-in agree box).
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {

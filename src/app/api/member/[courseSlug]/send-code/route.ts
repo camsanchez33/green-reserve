@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { signMemberMagicToken, canLogIn } from '@/lib/member-session';
-import { sendMemberMagicLink, sendMemberLoginCode } from '@/lib/email';
+import { canLogIn } from '@/lib/member-session';
+import { sendMemberLoginCode } from '@/lib/email';
 import { issueLoginCode } from '@/lib/member-login-code';
 import { rateLimit, evidentiaryIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
@@ -14,15 +14,10 @@ import { isPubliclyBookable } from '@/lib/booking-open';
 // logged, not shown; the person sees the usual "check your email" and can ask again.
 const SUCCESS = () => NextResponse.json({ success: true });
 
-// Residents log in (Cam 2026-11-18): anyone in one of the course's groups gets the link — an active member here, or a
-// resident card good today here or in the course's group (lib/member-session canLogIn).
-async function sendLink(course: { id: string; name: string; timezone: string | null; hasResidentPricing: boolean }, courseSlug: string, email: string) {
-  const who = await canLogIn(course, email);
-  if (!who) return;
-  const token = await signMemberMagicToken({ courseId: course.id, email });
-  const magicLink = `${process.env.NEXT_PUBLIC_URL}/api/member/${courseSlug}/verify?token=${encodeURIComponent(token)}`;
-  await sendMemberMagicLink({ name: who.name, email, courseName: course.name, courseId: course.id, magicLink });
-}
+// LEGAL-1211 (Build 2026-12-11): the emailed sign-in link is retired. It logged a golfer in with no first-log-in agree
+// box and saved no MemberTermsAgreement, while the Terms (v2026-12-12) say a golfer logs in on the course's log-in page
+// with a one-time code and ticks the box the first time. Every request now gets a code, whatever its mode, so a caller
+// that still omits mode 'code' gets a code too (the answer is the same either way). GET /verify signs no one in.
 
 // Log in with a code (GOLFER-LOGIN-1, Cam 2026-11-18): the same check, then a 6-digit code (lib/member-login-code)
 // that works for 10 minutes. Typed back on POST /api/member/[courseSlug]/verify-code.
@@ -37,10 +32,8 @@ export async function POST(
   { params }: { params: Promise<{ courseSlug: string }> }
 ) {
   const { courseSlug } = await params;
-  let rawEmail: unknown, rawMode: unknown;
-  try { ({ email: rawEmail, mode: rawMode } = await req.json()); } catch { return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 }); }
-  // mode 'code' (the approved Log in screen); anything else is the emailed link, until the golfer page moves over.
-  const byCode = rawMode === 'code';
+  let rawEmail: unknown;
+  try { ({ email: rawEmail } = await req.json()); } catch { return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 }); }
   if (!rawEmail || typeof rawEmail !== 'string') return NextResponse.json({ error: 'Email required' }, { status: 400 });
   const email = rawEmail.trim().toLowerCase();
 
@@ -57,19 +50,15 @@ export async function POST(
 
   // Per connection: says nothing about any member, so it may say no.
   if (!(await rateLimit(`member-code:ip:${evidentiaryIp(req)}`, 10, 600))) {
-    await securityEvent(req, { kind: 'rate_limited', surface: 'member', detail: 'member sign-in link' });
+    await securityEvent(req, { kind: 'rate_limited', surface: 'member', detail: 'log-in code' });
     return NextResponse.json({ error: 'Too many requests from this connection — try again in a few minutes.' }, { status: 429 });
   }
   // Per address: over the cap, answer exactly as if a link went — a different answer would reveal the address.
-  if (!(await rateLimit(`member-code:${course.id}:${email}`, byCode ? 5 : 3, 3600))) {
-    await securityEvent(req, { kind: 'rate_limited', surface: 'member', email, detail: byCode ? 'log-in code (per address)' : 'member sign-in link (per address)' });
+  if (!(await rateLimit(`member-code:${course.id}:${email}`, 5, 3600))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'member', email, detail: 'log-in code (per address)' });
     return SUCCESS();
   }
 
-  if (byCode) {
-    after(sendCode(course, email).catch(err => console.error(JSON.stringify({ ev: 'member_code.fail', error: err instanceof Error ? err.message : String(err) }))));
-    return SUCCESS();
-  }
-  after(sendLink(course, courseSlug, email).catch(err => console.error(JSON.stringify({ ev: 'member_link.fail', error: err instanceof Error ? err.message : String(err) }))));
+  after(sendCode(course, email).catch(err => console.error(JSON.stringify({ ev: 'member_code.fail', error: err instanceof Error ? err.message : String(err) }))));
   return SUCCESS();
 }
