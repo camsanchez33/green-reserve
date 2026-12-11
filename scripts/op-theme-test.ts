@@ -1,12 +1,12 @@
-// DASH-D (Cam 2026-11-01/02): the dashboard's Light/Dark choice is ONLY a token swap.
-//  1. every colour token the dashboard scope sets has a dark twin;
-//  2. the layout reads the cookie into data-theme (first paint right) — CHARCOAL-1 (Cam 2026-11-12): charcoal ('dark') by default;
+// DASH-D (Cam 2026-11-01/02): the dashboard's look is ONLY a token swap. CHARCOAL-ONLY (Cam 2026-12-11, "Charcoal only"):
+// charcoal is the only screen look; the Light look and its switch are gone.
+//  1. every colour token the dashboard scope sets has a charcoal twin (the base tokens are what print gets);
+//  2. the layout always renders data-theme="dark" and no longer reads the old look cookie, and nothing offers a switch;
 //  3. Stripe's card frame and the golfer-page preview stay light;
 //  4. dashboard pages don't gain typed hex colours (they wouldn't follow the theme) — a ratchet.
 // Pure. Run: npx tsx scripts/op-theme-test.ts
-import { readFileSync, readdirSync, statSync } from 'fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'fs';
 import { join } from 'path';
-import { readOpTheme } from '../src/lib/op-theme';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
@@ -28,11 +28,16 @@ ok('dark mode is screen-only — print always gets the light tokens', screenAt >
 ok('white text on a solid fill turns dark in dark mode', css.includes('.bg-pine:not(button, a, [role="button"]), .bg-ink:not(button, a, [role="button"])) .text-white { color: #141414; }'));
 
 const layout = read('src/app/dashboard/layout.tsx');
-ok('the layout reads the cookie into data-theme', layout.includes('readOpTheme((await cookies()).get(OP_THEME_COOKIE)?.value)') && layout.includes('data-theme={theme}'));
-ok('charcoal by default; only "light" means light', readOpTheme(undefined) === 'dark' && readOpTheme('nonsense') === 'dark' && readOpTheme('light') === 'light');
+ok('charcoal only: the layout always renders data-theme="dark"', layout.includes('<div className="op-look" data-theme="dark">') && !layout.includes('data-theme={'));
+ok('an old Light choice renders charcoal: the layout no longer reads the look cookie', !layout.includes('OP_THEME_COOKIE') && !layout.includes('readOpTheme') && !layout.includes('cookies()'));
+ok('the browser bar is charcoal', layout.includes('themeColor: PWA_THEME_COLOR.dark'));
 ok('the site type, not Geist (CHARCOAL-1)', !layout.includes('Geist(') && !css.includes('var(--font-geist)'));
-ok('the switch says Charcoal and Light, charcoal first', /\['dark', 'light'\]/.test(read('src/components/dashboard/ThemeSwitch.tsx')) && read('src/components/dashboard/ThemeSwitch.tsx').includes("'Charcoal'"));
-ok('the switch is on the rail and in the phone menu', (read('src/components/OperatorSidebar.tsx').match(/<ThemeSwitch \/>/g) || []).length === 2);
+
+const dashFiles: string[] = [];
+const walkAll = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walkAll(p); else if (/\.(tsx?|css)$/.test(f)) dashFiles.push(p); } };
+walkAll('src/app/dashboard'); walkAll('src/components/dashboard'); dashFiles.push('src/components/OperatorSidebar.tsx', 'src/app/globals.css');
+ok('no look switch anywhere (the file is gone; the rail, phone menu and setup rail offer none)', !existsSync('src/components/dashboard/ThemeSwitch.tsx') && dashFiles.every(f => !/ThemeSwitch|setOpTheme/.test(read(f))), dashFiles.filter(f => /ThemeSwitch|setOpTheme/.test(read(f))));
+ok('no Light-look selector or value on the dashboard', dashFiles.every(f => !/data-theme=["']?light/.test(read(f))), dashFiles.filter(f => /data-theme=["']?light/.test(read(f))));
 
 ok('Stripe\'s card frame stays light', /op-keep-light[^"]*"[^]*?<CardElement/.test(read('src/app/dashboard/page.tsx')));
 ok('the golfer-page preview stays light', read('src/components/dashboard/settings/BookingPagePreview.tsx').includes('op-keep-light'));
