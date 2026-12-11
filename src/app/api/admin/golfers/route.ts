@@ -6,6 +6,7 @@ import { auditAdmin, auditGolferView } from '@/lib/admin-audit';
 import { sendBookingConfirmation, sendCheckInReceiptEmail } from '@/lib/email';
 import { claimSendOnce, releaseSendOnce, sendDefinitelyRefused, JUST_SENT_RECEIPT_MESSAGE } from '@/lib/send-caps';
 import { roundChargedTotal, roundApplicationFeeCents } from '@/lib/shop';
+import { counterPaidCents } from '@/lib/counter-pay';
 import { confirmationPartsOf, CONFIRMATION_PART_SELECT } from '@/lib/confirmation-parts';
 import { ON_REAL_COURSE } from '@/lib/real-courses';
 import { bookingRefLabel } from '@/lib/booking-ref';
@@ -32,6 +33,8 @@ const BOOKING_SELECT = {
   players: true, totalAmount: true, accessFeeTotal: true,
   shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, roundChargedCents: true,
   greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, cancellationFeeTotal: true,
+  // What the counter takes for a cash round (counterPaidCents): who showed and how the group was priced.
+  checkedInPlayers: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true,
   checkedInAt: true, noShowAt: true, cancelledAt: true, checkInFailReason: true, cancellationFeeChargedAt: true,
   roundPaymentIntentId: true, stripePaymentMethodId: true, golferAccountId: true,
   golferName: true, golferEmail: true, golferPhone: true,
@@ -47,6 +50,7 @@ const BOOKING_SELECT = {
 type BookingRow = {
   id: string; status: string; paymentStatus: string; players: number; totalAmount: number; accessFeeTotal: number; shopTotalCents: number; shopFeeCents: number; shopTaxCents: number; roundChargedCents: number | null;
   greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; cancellationFeeTotal: number;
+  checkedInPlayers: number | null; residentPlayers: number; residentRateCents: number | null; memberRateCents: number | null; memberCartCents: number | null; cartRiders: number | null; cartUnitCents: number | null;
   checkedInAt: Date | null; noShowAt: Date | null; cancelledAt: Date | null; checkInFailReason: string; cancellationFeeChargedAt: Date | null;
   roundPaymentIntentId: string; stripePaymentMethodId: string; golferAccountId: string | null;
   golferName: string; golferEmail: string; golferPhone: string; createdAt: Date;
@@ -61,6 +65,24 @@ function teePassed(b: Pick<BookingRow, 'course' | 'teeTime'>, now: Date): boolea
   if (b.teeTime.date !== today) return b.teeTime.date < today;
   const at = teeTimeInstant(b.course.timezone, b.teeTime.date, b.teeTime.time);
   return !!at && at.getTime() <= now.getTime();
+}
+
+/**
+ * What the golfer actually paid for one round, in cents, for the record's "Paid in total". By card ('paid',
+ * 'refunded'): what the card was charged less round refunds, as before. In cash at the counter ('paid_offline',
+ * settleAtCounter; the queue item "Paid in total leaves out cash rounds", Build 2026-11-17): what the counter took,
+ * counterPaidCents(b, 'cash'): no GreenReserve fee, and only the players who showed on a part-paid group. A round
+ * refunded to the card and then paid again in cash counts its card net too (charged less refunded, 0 when refunded
+ * in full). A member's 'on_account' round is not paid yet (it is on their statement), so it stays out, as before.
+ */
+function collectedCents(b: BookingRow): number {
+  const refunded = b.paymentEvents.filter(e => e.kind === 'refund').reduce((s, e) => s + e.amountCents, 0);
+  if (b.paymentStatus === 'paid' || b.paymentStatus === 'refunded') return roundChargedTotal(b) - refunded;
+  if (b.paymentStatus === 'paid_offline') {
+    const cardNet = b.roundChargedCents != null ? roundChargedTotal(b) - refunded : 0;
+    return counterPaidCents(b, 'cash') + cardNet;
+  }
+  return 0;
 }
 
 function shapeBooking(b: BookingRow, now: Date, seesMoney: boolean) {
@@ -147,10 +169,7 @@ export async function GET(req: NextRequest) {
       lateCancels: bookings.filter(b => b.status === 'cancelled' && b.cancellationFeeChargedAt && b.paymentStatus === 'cancellation_fee_charged').length,
       failedCharges: seesMoney ? bookings.filter(b => b.checkInFailReason && !b.checkedInAt).length : null,
       upcoming: bookings.filter(b => b.upcoming).length,
-      // Rounds paid by card ('paid', 'refunded') and at the counter in cash ('paid_offline', settleAtCounter): the queue
-      // item "Paid in total leaves out cash rounds" (Build 2026-11-17). A member's 'on_account' round is not paid yet
-      // (it is on their statement), so it stays out, as before.
-      lifetimeCollected: bookings.filter(b => b.paymentStatus === 'paid' || b.paymentStatus === 'paid_offline' || b.paymentStatus === 'refunded').reduce((s, b) => s + b.totalAmount - b.refundedTotal, 0),
+      lifetimeCollected: rows.reduce((s, b) => s + collectedCents(b), 0) / 100,
       refunded: bookings.reduce((s, b) => s + b.refundedTotal, 0),
     };
 

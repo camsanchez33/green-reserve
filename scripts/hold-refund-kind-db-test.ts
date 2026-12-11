@@ -122,14 +122,27 @@ async function cleanup() {
   ok('admin golfers: a hold refund leaves the round\'s refunded total at $0', g.status === 200 && dRow?.refundedTotal === 0, { status: g.status, dRow });
   // a: $103 refunded in full; b: $100 refunded; d: nothing refunded → collected = 0 + 3 + 103.
   ok('admin golfers: "collected" counts only round refunds ($106), not the hold refund', gj?.trust.lifetimeCollected === 106 && gj?.trust.refunded === 203, gj?.trust);
-  // A round paid in cash at the counter ('paid_offline') is in "Paid in total" too (Build queue, 2026-11-17).
-  const cash = await book('cash');
-  await prisma.booking.update({ where: { id: cash.id }, data: { paymentStatus: 'paid_offline', paidAt: new Date() } });
-  const g2 = await golfers(new NextRequest(`http://localhost/api/admin/golfers?guest=${encodeURIComponent(email)}`));
-  const g2j = ((await g2.json()) as { golfer?: { trust: { lifetimeCollected: number }; bookings: { id: string; totalAmount: number }[] } }).golfer ?? null;
-  const cashRow = g2j?.bookings.find(x => x.id === cash.id);
-  ok('admin golfers: a cash round counts in "Paid in total"', !!cashRow && cashRow.totalAmount > 0 && g2j?.trust.lifetimeCollected === 106 + cashRow.totalAmount, { trust: g2j?.trust, cashRow });
-  await prisma.booking.update({ where: { id: cash.id }, data: { status: 'cancelled', paymentStatus: 'card_on_file', paidAt: null, cancelledAt: new Date() } });
+  // A round paid in cash at the counter ('paid_offline', as settleAtCounter leaves it: no card charge) is in "Paid in
+  // total" at what the counter took: the $100 round, never the $3 GreenReserve fee the counter doesn't collect.
+  const cashTT = await prisma.teeTime.create({ data: { courseId: c.id, date: '2031-05-14', time: '09:00', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 2 } });
+  const cash = await prisma.booking.create({ data: { teeTimeId: cashTT.id, courseId: c.id, golferName: 'Pat Hold', golferEmail: email, players: 2,
+    greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300, status: 'completed', paymentStatus: 'paid_offline', paidOffline: true, paidAt: new Date(), checkedInAt: new Date(), checkedInPlayers: 2 } });
+  const trustNow = async () => ((await (await golfers(new NextRequest(`http://localhost/api/admin/golfers?guest=${encodeURIComponent(email)}`))).json()) as { golfer?: { trust: { lifetimeCollected: number } } }).golfer?.trust.lifetimeCollected;
+  let tot = await trustNow();
+  ok('admin golfers: a cash round counts in "Paid in total" at what the counter took ($100, no GreenReserve fee)', tot === 106 + 100, tot);
+  // A group of 4 where only 2 showed and paid in cash: the counter priced 2 players ($50 each), not the group.
+  const partTT = await prisma.teeTime.create({ data: { courseId: c.id, date: '2031-05-14', time: '09:10', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 4, playersBooked: 4 } });
+  const part = await prisma.booking.create({ data: { teeTimeId: partTT.id, courseId: c.id, golferName: 'Pat Hold', golferEmail: email, players: 4,
+    greenFeeTotal: 20000, cartFeeTotal: 0, accessFeeTotal: 600, totalAmount: 20600, status: 'completed', paymentStatus: 'paid_offline', paidOffline: true, paidAt: new Date(), checkedInAt: new Date(), checkedInPlayers: 2 } });
+  tot = await trustNow();
+  ok('admin golfers: a part group paid in cash counts only the players who showed ($100)', tot === 106 + 100 + 100, tot);
+  // A round refunded to the card in full and then paid again in cash: the card nets to $0, the cash counts.
+  const again = await book('again');
+  await prisma.paymentEvent.create({ data: { bookingId: again.id, kind: 'refund', amountCents: 10300, stripeId: `re_${TAG}_again`, actor: 'staff', detail: 'test: refunded to the card' } });
+  await prisma.booking.update({ where: { id: again.id }, data: { paymentStatus: 'paid_offline', paidOffline: true, paidAt: new Date(), checkedInPlayers: 2 } });
+  tot = await trustNow();
+  ok('admin golfers: refunded to the card, then paid in cash: card $0 + cash $100', tot === 106 + 100 + 100 + 100, tot);
+  await prisma.booking.updateMany({ where: { id: { in: [cash.id, part.id, again.id] } }, data: { status: 'cancelled', paymentStatus: 'card_on_file', paidOffline: false, paidAt: null, cancelledAt: new Date() } });
 
   // A card-reader payment that went through on a round cancelled meanwhile, given back in full — written exactly as
   // reader-rounds writes it: the charge in, the refund out (its GreenReserve fee back), and a duplicate_refunded row.
