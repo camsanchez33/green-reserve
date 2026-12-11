@@ -15,6 +15,7 @@ import { MONEY_ONLY_PAYMENT_KINDS } from '@/lib/money-problems';
 import { isNoShow, isUpcoming, isNotCheckedIn } from '@/lib/no-show-def';
 import { todayIn } from '@/lib/course-time';
 import { teeTimeInstant } from '@/lib/booking-events';
+import { golferPaidCents } from '@/lib/golfer-paid';
 
 // MP-6d: the Golfers record page. Search finds accounts AND guest bookings by
 // name / email / phone; the record is identity + a trust strip (rounds,
@@ -146,7 +147,8 @@ export async function GET(req: NextRequest) {
       lateCancels: bookings.filter(b => b.status === 'cancelled' && b.cancellationFeeChargedAt && b.paymentStatus === 'cancellation_fee_charged').length,
       failedCharges: seesMoney ? bookings.filter(b => b.checkInFailReason && !b.checkedInAt).length : null,
       upcoming: bookings.filter(b => b.upcoming).length,
-      lifetimeCollected: bookings.filter(b => b.paymentStatus === 'paid' || b.paymentStatus === 'refunded').reduce((s, b) => s + b.totalAmount - b.refundedTotal, 0),
+      // GOLFER-PAID: from the ledger, as each course's Revenue counts it (cash rounds included; test courses never).
+      lifetimeCollected: (await golferPaidCents({ accountId: identity.id, email: identity.email })) / 100,
       refunded: bookings.reduce((s, b) => s + b.refundedTotal, 0),
     };
 
