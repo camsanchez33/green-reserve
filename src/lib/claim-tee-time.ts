@@ -37,7 +37,8 @@ export async function claimTeeTime(
   // walk-ins after") — only the tee sheet's own "already played" button sets it.
   // ADDTIME-1: online bookings (the golfer booking route) can't take a time kept for staff.
   // DUPLICATE-GUARD (Build 2026-12-08): a counter booking (walk-in or phone) refuses an identical one made in the
-  // last COUNTER_REPEAT_MS (findCounterRepeat) — only the tee sheet's add-booking route asks, and staff can override it.
+  // last COUNTER_REPEAT_MS (findCounterRepeat) — the tee sheet's add-booking route, the register's walk-ins and (DUP-GUARD-2)
+  // admin's Add booking ask, and each can override it. Online golfer bookings never ask (their own findDoubleTap).
   opts: { allowLate?: boolean; online?: boolean; refuseRepeat?: boolean } = {},
 ): Promise<ClaimResult> {
   const teeTimeId = String(data.teeTimeId);
@@ -131,7 +132,7 @@ export const repeatName = (name: unknown) => String(name ?? '').replace(SPACE_RE
 /**
  * DUPLICATE-GUARD (Build 2026-12-08, backing the Caddie confirm-once fix): the live booking an identical COUNTER
  * request already made — same course, same tee time, same golfer name (trimmed, spaces collapsed, any case), same
- * party size and same source (walk_in / phone), not cancelled, made in the last COUNTER_REPEAT_MS — or null.
+ * party size and same source (walk_in / phone, or 'online' for admin's Add booking), not cancelled, made in the last COUNTER_REPEAT_MS — or null.
  * A double click, a retry, two desks or a confirm card applied twice would otherwise book the group twice.
  * Called inside claimOnce's Serializable transaction, so two identical requests at the same instant can't both
  * pass: both write the same tee time row, one fails to serialize, is retried, and finds the other's booking here.
@@ -144,7 +145,8 @@ export async function findCounterRepeat(
   const name = repeatName(d.golferName);
   const players = Number(d.players);
   const source = String(d.source ?? '');
-  if (!name || !Number.isInteger(players) || (source !== 'walk_in' && source !== 'phone')) return null;
+  // DUP-GUARD-2 (Cam 2026-12-11): admin's Add booking asks too; its bookings carry the column's default, 'online'.
+  if (!name || !Number.isInteger(players) || (source !== 'walk_in' && source !== 'phone' && source !== 'online')) return null;
   const since = new Date(now.getTime() - COUNTER_REPEAT_MS);
   // As findDoubleTap: "createdAt" is a zone-less UTC timestamp, so the window is compared in UTC explicitly.
   const rows = await db.$queryRaw<{ id: string }[]>`

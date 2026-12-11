@@ -7,6 +7,7 @@ import { COMPLETED_BOOKING_STATUSES } from '@/lib/course-metrics';
 import { setTeeTimeBlocked } from '@/lib/schedule-service';
 import { closeFreeTime } from '@/lib/tee-time-close';
 import { auditAdmin } from '@/lib/admin-audit';
+import { DUPLICATE_BOOKING_MESSAGE } from '@/lib/counter-pay';
 
 // GET /api/admin/tee-sheet?courseId=X&date=Y
 export async function GET(req: NextRequest) {
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
   const noArea = areaGate(session, 'courses');
   if (noArea) return noArea;
   if (!requireRole(session, MANAGER_PLUS)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  const { teeTimeId, golferName, golferEmail, golferPhone, players } = await req.json();
+  const { teeTimeId, golferName, golferEmail, golferPhone, players, allowDuplicate } = await req.json();
   if (!teeTimeId || !golferName || !golferEmail || !players) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
@@ -110,7 +111,13 @@ export async function POST(req: NextRequest) {
       totalAmount,
       paymentStatus: 'manual',
       status: 'confirmed',
-    }, { type: 'admin', id: session.adminId });
+      // The column's default, written out so the duplicate guard below can match an admin booking ('online').
+      source: 'online',
+    }, { type: 'admin', id: session.adminId }, {
+      // DUP-GUARD-2 (Cam 2026-12-11): the same booking added seconds ago (same tee time, name, party) is refused,
+      // as on the tee sheet (lib/claim-tee-time findCounterRepeat), unless admin chose "Add it anyway".
+      refuseRepeat: allowDuplicate !== true,
+    });
     await auditAdmin(session, { action: 'booking_add', targetType: 'booking', targetId: claimed.id, courseId: teeTime.courseId, after: { teeTimeId, golferName, players } });
     return NextResponse.json({ success: true, bookingId: claimed.id });
   } catch (err) {
@@ -120,6 +127,7 @@ export async function POST(req: NextRequest) {
       if (err.code === 'SPOTS') return NextResponse.json({ error: `Only ${err.spotsLeft} spot${err.spotsLeft === 1 ? '' : 's'} left.` }, { status: 409 });
       if (err.code === 'BLOCKED') return NextResponse.json({ error: 'This tee time is blocked.' }, { status: 409 });
       if (err.code === 'PAST') return NextResponse.json({ error: LATE_ADD_MESSAGE }, { status: 409 });
+      if (err.code === 'DUPLICATE') return NextResponse.json({ error: DUPLICATE_BOOKING_MESSAGE, code: 'duplicate_booking' }, { status: 409 });
     }
     console.error('Admin manual booking error:', err);
     return NextResponse.json({ error: 'Something went wrong.' }, { status: 500 });

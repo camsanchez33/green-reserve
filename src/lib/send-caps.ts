@@ -30,20 +30,32 @@ export async function golferSendAllowed(a: { courseId: string; bookingId: string
 // whose fate is unknown keeps it (sendDefinitelyRefused), so a fast retry can't send twice.
 export const PAY_LINK_REPEAT_SECONDS = 120;
 export const JUST_SENT_MESSAGE = 'A pay link was just sent to this golfer.';
-export const payLinkOnceKey = (bookingId: string, via: 'sms' | 'email') => `send:once:pay_link:${via}:${bookingId}`;
+export const payLinkOnceKey = (bookingId: string, via: 'sms' | 'email') => sendOnceKey('pay_link', bookingId, via);
+
+// DUP-GUARD-2 (Cam 2026-12-11, "Yes, guard all of them"): receipts use the same claim. A receipt goes to an address
+// staff can type, so its claim also names the destination: the same receipt to the same number or address seconds
+// apart is refused, a corrected one goes. 'receipt' is a round's (a booking), 'shop_receipt' a register sale's.
+export type SendOnceKind = 'pay_link' | 'receipt' | 'shop_receipt';
+export const JUST_SENT_RECEIPT_MESSAGE = 'This receipt was just sent.';
+/** The destination as a claim names it: a number's digits, an address lowercased. */
+export const sendOnceDest = (via: 'sms' | 'email', to: string) => (via === 'sms' ? to.replace(/\D/g, '') : to.trim().toLowerCase()).slice(0, 200);
+export function sendOnceKey(kind: SendOnceKind, id: string, via: 'sms' | 'email', dest?: string): string {
+  return `send:once:${kind}:${via}:${id}${dest === undefined ? '' : `:${sendOnceDest(via, dest)}`}`;
+}
 
 /** A claim this request holds: only its holder can give it back. */
-export type PayLinkClaim = { key: string; windowStart: Date };
+export type SendClaim = { key: string; windowStart: Date };
+export type PayLinkClaim = SendClaim;
 
 /**
- * Claims this booking's pay-link send on this channel, or null when a claim younger than PAY_LINK_REPEAT_SECONDS
- * exists. It is taken (or an expired one renewed) in one statement, so two at the same instant can't both win.
- * Throws when the database can't be reached, so a send is never made unclaimed.
+ * Claims one send (kind, booking or sale, channel, and for receipts the destination), or null when a claim younger
+ * than PAY_LINK_REPEAT_SECONDS exists. It is taken (or an expired one renewed) in one statement, so two at the same
+ * instant can't both win. Throws when the database can't be reached, so a send is never made unclaimed.
  */
-export async function claimPayLinkSend(bookingId: string, via: 'sms' | 'email'): Promise<PayLinkClaim | null> {
+export async function claimSendOnce(kind: SendOnceKind, id: string, via: 'sms' | 'email', dest?: string): Promise<SendClaim | null> {
   const rows = await prisma.$queryRaw<{ key: string; windowStart: Date }[]>`
     INSERT INTO "RateLimit" ("key", "count", "windowStart")
-    VALUES (${payLinkOnceKey(bookingId, via)}, 1, now())
+    VALUES (${sendOnceKey(kind, id, via, dest)}, 1, now())
     ON CONFLICT ("key") DO UPDATE SET "count" = 1, "windowStart" = now()
       WHERE "RateLimit"."windowStart" < now() - make_interval(secs => ${PAY_LINK_REPEAT_SECONDS})
     RETURNING "key", "windowStart"
@@ -51,11 +63,15 @@ export async function claimPayLinkSend(bookingId: string, via: 'sms' | 'email'):
   return rows.length === 1 ? { key: rows[0].key, windowStart: rows[0].windowStart } : null;
 }
 
-/** Gives the claim back (the pay link did not go) — only if it is still this request's own (same windowStart):
+/** Gives the claim back (the send did not go) — only if it is still this request's own (same windowStart):
  *  a claim another request has since taken over is never deleted. */
-export async function releasePayLinkSend(claim: PayLinkClaim): Promise<void> {
+export async function releaseSendOnce(claim: SendClaim): Promise<void> {
   await prisma.rateLimit.deleteMany({ where: { key: claim.key, windowStart: claim.windowStart } });
 }
+
+/** A booking's pay link on one channel (its destination is the booking's own). */
+export const claimPayLinkSend = (bookingId: string, via: 'sms' | 'email') => claimSendOnce('pay_link', bookingId, via);
+export const releasePayLinkSend = releaseSendOnce;
 
 /**
  * Whether a failed send definitely did not reach the golfer, so its claim can be given back. Definite:

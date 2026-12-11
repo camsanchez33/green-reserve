@@ -12,7 +12,7 @@ import { iCls } from './shared';
 import { useCourse } from './context';
 
 export function CourseDialogs() {
-  const { detail, manualSlot, setManualSlot, manualForm, setManualForm, manualSaving, manualError, refundTarget, setRefundTarget, refundAmount, setRefundAmount, refundReason, setRefundReason, refundBusy, refundError, schedDeleteTarget, setSchedDeleteTarget, schedDeleteBusy, schedDeleteError, setSchedDeleteError, sendingPreview, showPreviewConfirm, setShowPreviewConfirm, archiveBusy, liveToggleBusy, closurePrompt, setClosurePrompt, closureError, setClosureError, toggleActive, archiveCourse, deleteSchedule, addManualBooking, submitRefund, sendCoursePreview } = useCourse();
+  const { detail, manualSlot, setManualSlot, manualForm, setManualForm, manualSaving, manualError, manualDup, refundTarget, setRefundTarget, refundAmount, setRefundAmount, refundReason, setRefundReason, refundBusy, refundError, schedDeleteTarget, setSchedDeleteTarget, schedDeleteBusy, schedDeleteError, setSchedDeleteError, sendingPreview, showPreviewConfirm, setShowPreviewConfirm, archiveBusy, liveToggleBusy, closurePrompt, setClosurePrompt, closureError, setClosureError, toggleActive, archiveCourse, deleteSchedule, addManualBooking, submitRefund, sendCoursePreview } = useCourse();
   return (
     <>
 {/* MP-5b: the consequence, in numbers, before anything happens. This
@@ -193,11 +193,11 @@ export function CourseDialogs() {
                 Cancel
               </button>
               <button
-                onClick={addManualBooking}
+                onClick={() => addManualBooking(manualDup)}
                 disabled={manualSaving}
                 className="flex-1 px-4 py-2.5 bg-pine hover:bg-pine-hover disabled:opacity-50 text-white rounded-md text-[12.5px] font-medium transition-colors"
               >
-                {manualSaving ? 'Adding…' : 'Add booking'}
+                {manualSaving ? 'Adding…' : manualDup ? 'Add it anyway' : 'Add booking'}
               </button>
             </div>
         </Modal>
