@@ -552,6 +552,20 @@ export function eventPairingsEmail(d: PairingsData, course: EmailCourse): BuiltE
   });
 }
 
+/** Event setup, simpler (Cam 2026-12-02): the organizer's link — pay the bill (when they pay) and enter every player. */
+export type OrganizerLinkData = { courseName: string; name: string; eventName: string; dateLabel: string; url: string; pays: boolean };
+export function eventOrganizerLinkEmail(d: OrganizerLinkData, course: EmailCourse): BuiltEmail {
+  const line = d.pays ? `Pay for ${d.eventName} and enter your players.` : `Enter your players for ${d.eventName}.`;
+  return built(`Your link for ${d.eventName} – ${d.courseName}`, {
+    ...from(course),
+    preheader: `${d.eventName}, ${d.dateLabel}.`,
+    line,
+    rows: [{ label: 'Event', value: d.eventName }, { label: 'Date', value: d.dateLabel }],
+    button: { label: d.pays ? 'Pay and enter players' : 'Enter players', url: d.url },
+    after: ['Keep this email: the link is yours, and you can come back to add or change players.'],
+  });
+}
+
 // ---------- Pro shop ----------
 
 type ShopLine = { name: string; unitPriceCents: number; quantity: number };

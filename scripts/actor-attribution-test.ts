@@ -27,7 +27,7 @@ const EMAIL_ALLOWED: Record<string, number> = {
   'src/app/api/operator/sign/route.ts': 2,          // the agreement's signer email
   'src/app/api/operator/agreement/route.ts': 2,     // the agreement's signer email and its acceptance log
   'src/app/api/operator/profile/route.ts': 1,       // the login's own profile
-  'src/app/api/operator/events/[id]/route.ts': 2,   // reply-to on an email the course sends (reminder, moved onto the list)
+  'src/app/api/operator/events/[id]/route.ts': 3,   // reply-to on an email the course sends (reminder, moved onto the list, the organizer's link)
   'src/app/api/operator/events/[id]/payments/route.ts': 2, // reply-to on a pay link the course sends
 };
 

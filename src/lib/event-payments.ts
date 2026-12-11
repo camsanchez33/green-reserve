@@ -27,6 +27,7 @@ import { stripe, refundOnConnectedAccount } from './stripe';
 import { ACCESS_FEE_CENTS, EVENT_FEE_ON } from './booking-fees';
 import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
+import { eventTermsText, hasTerms, eventTermsLive } from './event-terms';
 
 /** LEDGER-1: a payment taken at the course is cash, or another way the course took it (a check, its own card machine). */
 const ledgerMethod = (m: string) => (m === 'cash' ? 'cash' : 'other') as 'cash' | 'other';
@@ -286,10 +287,26 @@ export async function paymentForPayPage(paymentId: string, token: string) {
   if (!token) return null;
   const p = await prisma.courseEventPayment.findUnique({
     where: { id: paymentId },
-    include: { event: { select: { name: true, date: true, status: true, paymentsOn: true, course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
+    include: { event: { select: { name: true, date: true, status: true,
+      // Event terms (lib/event-terms): what the payer agrees to before paying, once the terms are live.
+      paymentsOn: true, refunds: true, refundDaysBefore: true, weatherPlan: true, rainDate: true, weatherRefunds: true, termsNote: true,
+      course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
   });
   if (!p || !p.payToken || p.payToken !== token) return null;
   return p;
+}
+
+/**
+ * Event terms (Cam 2026-12-02): once the terms are live, the payer agrees to
+ * them before paying. The agreement (when, and the wording) is kept on the
+ * payment, conditional on it still being open. Null = fine to charge.
+ */
+export async function acceptPaymentTerms(paymentId: string, token: string, accepted: unknown, now: Date = new Date()): Promise<string | null> {
+  const p = await paymentForPayPage(paymentId, token);
+  if (!p || !eventTermsLive() || !hasTerms(p.event) || p.termsAcceptedAt) return null;
+  if (accepted !== true) return 'Agree to the terms first.';
+  await prisma.courseEventPayment.updateMany({ where: { id: p.id, status: 'open', termsAcceptedAt: null }, data: { termsAcceptedAt: now, termsText: eventTermsText(p.event) } });
+  return null;
 }
 
 /** The organizer pays a link with a card or wallet. See the header for why this can't double-charge. */

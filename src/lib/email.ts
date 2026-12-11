@@ -13,7 +13,7 @@ import {
   cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
   refundEmail, teeTimeAlertEmail, alertConfirmEmail, memberInviteEmail, memberMagicLinkEmail, memberLoginCodeEmail,
   duesPayLinkEmail, duesReceiptEmail, autoRenewOnEmail, autoRenewReminderEmail, autoRenewDeclinedEmail, autoRenewOffEmail,
-  statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail,
+  statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail, eventOrganizerLinkEmail,
   shopPayLinkEmail, shopReceiptEmail, type BuiltEmail,
 } from './email-golfer';
 import {
@@ -949,6 +949,14 @@ export async function sendEventPayLinkEmail(data: {
 }) {
   const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
   await getResend().emails.send({ meta: { kind: 'event_pay_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventPayLinkEmail(data, ctx.course)) });
+}
+
+/** Event setup, simpler: the organizer's link, emailed to the event's organizer. Replies go to the staff who sent it. */
+export async function sendEventOrganizerLinkEmail(data: {
+  email: string; name: string; courseName: string; replyTo: string; eventName: string; dateLabel: string; url: string; pays: boolean; courseId?: string;
+}) {
+  const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
+  await getResend().emails.send({ meta: { kind: 'event_organizer_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventOrganizerLinkEmail(data, ctx.course)) });
 }
 
 /** W2-9d: an event sign-up, emailed to whoever signed the group up. */

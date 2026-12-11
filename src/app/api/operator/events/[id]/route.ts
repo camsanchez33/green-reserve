@@ -10,7 +10,8 @@ import { requireAgreementCurrent } from '@/lib/agreement-required';
 import {
   updateEvent, cancelEvent, rainOutEvent, eventHeldTimes, setGuarantee, guaranteeDue, applyHold, unheldTimes, previewEvent, autoPairings, parsePlayers, isDate, EventError, shotgunLabels, groupStartTime, type EventInput,
 } from '@/lib/course-events';
-import { sendEventPairingsEmail, isPlaceholderEmail } from '@/lib/email';
+import { sendEventPairingsEmail, sendEventOrganizerLinkEmail, isPlaceholderEmail } from '@/lib/email';
+import { organizerLinkFor, organizerUrl } from '@/lib/event-organizer';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
 import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
@@ -81,7 +82,8 @@ async function load(courseId: string, id: string) {
   const asPlanned = { ...event, status: 'planned' };
   const inScope = inWindow.filter(s => heldBy([asPlanned], s.productId ?? null, s.time, ninesOf(s.productId ?? null)));
   return {
-    event: { ...event, staffNotes: staffNotesOf(event.staffNotes), payments: event.payments.map(({ payToken, chargeStartedAt, ...p }) => ({ ...p, methodLabel: METHOD_LABEL[p.method] ?? p.method,
+    // The organizer's token goes out only inside its link.
+    event: { ...event, organizerToken: undefined, organizerUrl: event.organizerToken ? organizerUrl(id, event.organizerToken) : null, staffNotes: staffNotesOf(event.staffNotes), payments: event.payments.map(({ payToken, chargeStartedAt, ...p }) => ({ ...p, methodLabel: METHOD_LABEL[p.method] ?? p.method,
       stuck: p.status === 'paying' && !!chargeStartedAt && Date.now() - chargeStartedAt.getTime() > STALE_CHARGE_MS,
       payUrl: p.status === 'open' && payToken ? `${process.env.NEXT_PUBLIC_URL}/pay/event/${p.id}?token=${payToken}` : null })) },
     // Only players on the list count toward the money (not the waiting list, or a sign-up still paying).
@@ -125,6 +127,8 @@ type Body = EventInput & {
   email?: unknown; phone?: unknown;
   /** rainout: the course confirmed it. */
   confirm?: unknown;
+  /** organizer_link: make a new link (the old one stops); email it to the organizer. */
+  rotate?: unknown;
   /** Events lists: a checklist step's how-to; a staff note; an included item by its place in the list. */
   detail?: unknown; noteId?: unknown; topic?: unknown; note?: unknown; index?: unknown; was?: unknown; includes?: unknown;
 };
@@ -176,6 +180,27 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
               .filter(p => p.amountCents > p.refundedCents).map(p => ({ id: p.id, label: p.label, payerName: p.payerName, dueCents: p.amountCents - p.refundedCents }))
           : [];
         return NextResponse.json({ ...(await load(courseId, id)), rainout: r.value, refundsDue });
+      }
+      case 'organizer_link': {
+        // Event setup, simpler: the organizer's link (made the first time; `rotate` makes a new one and stops the old).
+        // `email` sends it to the organizer's email on the event — never to an address typed here.
+        // Checked before a new link is made, so a refused email never leaves staff without the new link.
+        if (body.email === true && (!event.organizerEmail || isPlaceholderEmail(event.organizerEmail))) return bad('Add the organizer\u2019s email to the event first.');
+        const r = await organizerLinkFor(courseId, id, { rotate: body.rotate === true });
+        if (!r.ok) return bad(r.error, r.status);
+        let emailed: string | null = null;
+        if (body.email === true) {
+          const course = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true } });
+          try {
+            await sendEventOrganizerLinkEmail({ courseId, email: event.organizerEmail, name: event.organizerName, courseName: course?.name ?? '', replyTo: g.session.email,
+              eventName: event.name, dateLabel: formatTeeDay(event.date), url: r.value.url, pays: event.paymentsOn && event.payer === 'organizer' });
+            emailed = event.organizerEmail;
+          } catch (err) {
+            console.error(JSON.stringify({ ev: 'event_organizer.email.fail', eventId: id, error: err instanceof Error ? err.message : String(err) }));
+            return NextResponse.json({ ...(await load(courseId, id)), organizerUrl: r.value.url, emailError: 'The email didn\u2019t send. Copy the link and send it yourself.' });
+          }
+        }
+        return NextResponse.json({ ...(await load(courseId, id)), organizerUrl: r.value.url, emailed });
       }
       case 'rehold': {
         // After the course moves a group out, hold the times that are now free.

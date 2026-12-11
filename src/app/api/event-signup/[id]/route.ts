@@ -13,8 +13,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!(await rateLimit(`event-signup:${clientIp(req)}`, 10, 600)) || !(await rateLimit(`event-signup:event:${id}`, 300, 3600))) {
     return NextResponse.json({ error: 'Too many sign-ups at once — wait a few minutes and try again.' }, { status: 429 });
   }
-  const body = await req.json().catch(() => ({})) as { players?: unknown; smsConsent?: unknown };
-  const r = await submitSignup(id, { players: body.players });
+  const body = await req.json().catch(() => ({})) as { players?: unknown; smsConsent?: unknown; termsAccepted?: unknown };
+  const r = await submitSignup(id, { players: body.players, termsAccepted: body.termsAccepted });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   // SMS-1 (Twilio A2P 10DLC): the person signing up ticks the box for THEIR number only —
   // nobody agrees to texts on another player's behalf.

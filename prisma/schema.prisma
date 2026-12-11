@@ -2234,6 +2234,9 @@ model CourseEvent {
   weatherRefunds      Boolean?
   /// The course's own note, added under the terms.
   termsNote           String               @default("")
+  /// Event setup, simpler: the organizer's link (/events/[id]/organizer?token=…) — one page where the organizer
+  /// pays the bill and enters every player. '' = no link made yet. lib/event-organizer.ts.
+  organizerToken      String               @default("")
 
   @@index([courseId, date])
 }
@@ -2296,7 +2299,7 @@ model CourseEventPlayer {
   /// Event day (Cam 2026-10-31): when staff checked them in on the day; null = not here yet.
   checkedInAt DateTime?
   holdUntil   DateTime?
-  /// staff | signup
+  /// staff | signup | organizer (entered on the organizer's link)
   source      String               @default("staff")
   /// Players signed up together share a key (they pay and are paired together).
   groupKey    String               @default("")
@@ -2304,6 +2307,10 @@ model CourseEventPlayer {
   answers     Json                 @default("{}")
   sortOrder   Int                  @default(0)
   createdAt   DateTime             @default(now())
+  /// Event terms (Cam 2026-12-02): when the person who put this player on the list agreed to the event's terms,
+  /// and the wording they agreed to (lib/event-terms eventTermsText). null = not asked.
+  termsAcceptedAt DateTime?
+  termsText       String           @default("")
 
   @@index([eventId])
 }
@@ -2351,6 +2358,9 @@ model CourseEventPayment {
   refundedCents   Int                 @default(0)
   createdBy       String              @default("")
   createdAt       DateTime            @default(now())
+  /// Event terms (Cam 2026-12-02): when the payer agreed to the event's terms on the pay page, and the wording. null = not asked.
+  termsAcceptedAt DateTime?
+  termsText       String              @default("")
   refunds         CourseEventRefund[]
 
   @@index([eventId])
