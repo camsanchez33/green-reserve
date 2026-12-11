@@ -69,15 +69,15 @@ async function main() {
   await move(course.id, 'round', 'out', 'card', 1000, 30, { bookingId: card.id });
   ok('a refund comes off (the course\'s part)', (await paid()) === 9000 - 970, await paid());
 
-  // A round rung up on a register sale that was then voided (REGISTER-FIX): its cash in and out are both left out.
-  // (The register writes the round row with the sale's id and the booking's, shop-sales.ts.)
+  // Defensive (older data): a register sale with a round on it, voided. Today voidSale refuses a sale that paid green
+  // fees (shop-sales.ts), but if one exists its money is left out, as Revenue leaves it out (REGISTER-FIX). Rows as
+  // production writes them: the round in row with the sale's id and the booking's, the void's 'shop' out row with the
+  // sale's id only. Only the void filter keeps this at 8030.
   const sale = await prisma.shopSale.create({ data: { courseId: other.id, status: 'void', totalCents: 600 } });
   const voided = await bk(other.id, { golferAccountId: g.id, paymentStatus: 'pending' });
   await move(other.id, 'round', 'in', 'cash', 600, 0, { bookingId: voided.id, saleId: sale.id });
-  await move(other.id, 'round', 'out', 'cash', 600, 0, { bookingId: voided.id, saleId: sale.id });
+  await move(other.id, 'shop', 'out', 'cash', 600, 0, { saleId: sale.id });
   ok('a voided sale is not money paid', (await paid()) === 8030, await paid());
-  await move(other.id, 'round', 'in', 'cash', 50, 0, { bookingId: voided.id, saleId: sale.id });
-  ok('…not even a lopsided one', (await paid()) === 8030, await paid());
 
   // A hold that is still held (the round not played yet): not paid until kept.
   const held = await bk(course.id, { golferAccountId: g.id, status: 'confirmed', paymentStatus: 'pending', cancellationFeeChargeId: `${TAG}-hold-1`, cancellationFeeTotal: 2000 });
