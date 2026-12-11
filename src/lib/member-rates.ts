@@ -34,14 +34,33 @@ function lapseCutoff(rule: LapseRule, now: Date): Date {
   return new Date(`${addDaysStr(todayIn(rule.timezone, now), -grace)}T00:00:00Z`);
 }
 
-/** Prisma filter for a membership whose member rates apply right now. */
+/** Midnight UTC of the course's today: a season pass's validFrom/validUntil compare against it (no grace days). */
+function courseToday(rule: LapseRule, now: Date): Date {
+  return new Date(`${todayIn(rule.timezone, now)}T00:00:00Z`);
+}
+
+/** Prisma filter for a membership whose member rates apply right now. Memberships item 4: a season pass (validFrom
+ *  set) only from its first day through its last (validUntil), never in grace days. Keeps the one shape every caller
+ *  relies on: only `status` and `OR` at the top, so a caller's own `AND` (check-in, booking) never overwrites it. */
 export function liveMembershipWhere(rule: LapseRule, now: Date = new Date()): Prisma.CourseMembershipWhereInput {
-  return { status: 'active', OR: [{ expiresAt: null }, { expiresAt: { gte: lapseCutoff(rule, now) } }] };
+  const today = courseToday(rule, now);
+  return {
+    status: 'active',
+    OR: [
+      { validFrom: null, OR: [{ expiresAt: null }, { expiresAt: { gte: lapseCutoff(rule, now) } }] },
+      { validFrom: { lte: today }, validUntil: { gte: today } },
+    ],
+  };
 }
 
 /** The same rule on a row already loaded. */
-export function membershipLive(m: { status: string; expiresAt: Date | null }, rule: LapseRule, now: Date = new Date()): boolean {
-  return m.status === 'active' && (!m.expiresAt || m.expiresAt.getTime() >= lapseCutoff(rule, now).getTime());
+export function membershipLive(m: { status: string; expiresAt: Date | null; validFrom: Date | null; validUntil: Date | null }, rule: LapseRule, now: Date = new Date()): boolean {
+  if (m.status !== 'active') return false;
+  if (m.expiresAt && m.expiresAt.getTime() < lapseCutoff(rule, now).getTime()) return false;
+  const today = courseToday(rule, now).getTime();
+  if (m.validFrom && m.validFrom.getTime() > today) return false;
+  if (m.validUntil && m.validUntil.getTime() < today) return false;
+  return true;
 }
 
 /** How many of a group's players pay the member rate. */

@@ -646,6 +646,13 @@ model MembershipTier {
   /// first time a number is given so a rename never changes it, and the last number given. Numbers only go up.
   numberPrefix         String?
   numberLast           Int                @default(0)
+  /// Memberships item 4 (Cam 2026-11-16, season passes): 'membership' | 'pass'. Set when made, never changed. A pass
+  /// has fixed dates (passStartsOn..passEndsOn, the course's calendar days): every pass ends on the end date, with no
+  /// grace days, no renewal and no auto-renew; it is paid once. Rates and the booking window are the same fields as a
+  /// membership's (lineRates, windowPublic, advanceBookingDays). lib/season-pass.ts.
+  kind                 String             @default("membership")
+  passStartsOn         String?
+  passEndsOn           String?
   createdAt            DateTime           @default(now())
   memberships          CourseMembership[]
 
@@ -748,6 +755,11 @@ model CourseMembership {
   /// Memberships item 2: the member's number, e.g. "PH-FM-0012" (lib/member-number). Given once, when the member is
   /// added; never reused (the tier's numberLast only goes up). Null on members added before it (no backfill).
   memberNumber           String?
+  /// Memberships item 4: a season pass's own window, stamped when the pass is paid (midnight UTC of the course's
+  /// start and end days, the same convention as a typed end date). Member rates apply only from validFrom through
+  /// validUntil, with no grace days. Null on every membership (lib/member-rates membershipLive).
+  validFrom              DateTime?
+  validUntil             DateTime?
   /// Memberships item 2: the member's photo, in the PRIVATE blob store (lib/private-blob) — only ever served
   /// through /api/operator/members/photo to the course's own staff. "" = none.
   photoUrl               String          @default("")

@@ -815,3 +815,16 @@ pre-installed (`require('playwright')`). Local only — never a production URL w
 - SETUP-MOCKUPS: "Make mockups now" for the Rates and tee times page and the Logo page in the new setup layout; build after Cam approves them.
 - LEGAL-1211: "Draft and publish", no lawyer. New versions (never edit a published file under `legal/`): the Terms cover a golfer logging in at a course (the first-log-in agree box); privacy says course staff can view a golfer's booking and payment history for support. Live after Cam reviews the PR.
 - CASH-OFF-WORDS: "if they dont take cash there should be no wording about taking cash". With `Course.takesCash` false, no golfer- or staff-facing text anywhere mentions cash.
+
+## Build rulings 2026-12-11 (queue sweep, Cam away): season passes
+- SEASON-PASS (Memberships item 4, Cam 2026-11-16; built by Build 2026-12-11): a season pass is a `MembershipTier` with `kind: 'pass'` and fixed dates (`passStartsOn`, `passEndsOn`, the course's calendar days), made in the same tiers route (`kind`, `passStartsOn`, `passEndsOn`). It has the same rates and booking window fields as a membership. A tier never changes kind.
+  - **Dates:** both required; the end on or after the start; at most 13 months; the season not already over. They can only move while nobody has paid for the pass.
+  - **Price:** required (a free pass would never be stamped with dates). There is no initiation fee, no auto-renew and no renewal. The 1% GreenReserve fee rides on top, exactly like dues.
+  - **Paying:** every way of paying (pay link, typed card, card reader, cash or check) stamps the member with the pass's own dates. `expiresAt`, `validFrom` and `validUntil` are midnight UTC of the course days, so every pass ends on its end date whenever it was bought. A pass is paid once. Paying it after its last day is refused everywhere, and so is a pay link (`lib/season-pass.ts seasonPassRefusal`).
+  - **Member rates:** they apply only from the first day through the last (`membershipLive` / `liveMembershipWhere`), never in the course's grace days.
+  - **Adding members:** a pass member is always added pay-first (a member only once paid). A staff edit can't type its end date, switch anyone onto, off or between passes, or make an unpaid pass active. Passes are never imported.
+  - **Conservative calls, for Cam:**
+    - Sold at the course only: "buy online" would bring back golfers joining online, which was retired (GOLFER-SIGNIN-RETIRED).
+    - No grace days on a pass.
+    - The 13-month cap.
+    - No pass import.

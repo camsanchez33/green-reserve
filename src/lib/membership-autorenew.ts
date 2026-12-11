@@ -37,7 +37,7 @@ const every = (m: number) => (m === 12 ? 'every year' : m === 1 ? 'every month' 
 
 /** What each renewal charges: the dues (no initiation) and GreenReserve's 1%. */
 export function renewalCents(tier: { annualFeeCents: number }) {
-  const d = amountsDue({ lastPaidAt: new Date(0), initiationWaived: true, tier: { annualFeeCents: tier.annualFeeCents, initiationFeeCents: 0 } });
+  const d = amountsDue({ lastPaidAt: new Date(0), initiationWaived: true, tier: { annualFeeCents: tier.annualFeeCents, initiationFeeCents: 0, kind: 'membership' } });
   return { duesCents: d.duesCents, feeCents: d.feeCents, totalCents: d.totalCents };
 }
 
@@ -107,7 +107,7 @@ export async function stopAutoRenew(membershipId: string, courseId?: string): Pr
 
 const DUE_SELECT = {
   id: true, courseId: true, startedAt: true, expiresAt: true, lastPaidAt: true, savedCustomerId: true, savedPaymentMethodId: true, autoRenewRemindedFor: true, autoRenewRetryAt: true, renewalRemindedAt: true, autoRenewRemindedCents: true,
-  tier: { select: { name: true, annualFeeCents: true, termMonths: true, autoRenewRetry: true, autoRenew: true, active: true } },
+  tier: { select: { name: true, annualFeeCents: true, termMonths: true, autoRenewRetry: true, autoRenew: true, active: true, kind: true, passStartsOn: true, passEndsOn: true } },
   course: { select: { name: true, stripeAccountId: true, stripeAccountActive: true } },
   inviteName: true, inviteEmail: true, payToken: true, golfer: { select: { email: true, firstName: true, lastName: true } },
 } as const;
@@ -212,7 +212,7 @@ export async function chargeRenewal(membershipId: string, charge: Charger, now =
     return { status: 'declined', error: `The card needs the member (${pi.status}).`, retry };
   }
   await recordMove({ courseId: m.courseId, what: 'dues', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, platformFeeCents: pi.application_fee_amount ?? r.feeCents, stripeId: pi.id, membershipId: m.id, actor: 'system', note: `${m.tier.name} renewed automatically` });
-  const ok = await recordPaidTerm({ id: m.id, startedAt: m.startedAt, termMonths: m.tier.termMonths }, cur, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
+  const ok = await recordPaidTerm({ id: m.id, startedAt: m.startedAt, termMonths: m.tier.termMonths, tier: m.tier }, cur, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
   if (!ok) { await release(); console.error(JSON.stringify({ ev: 'membership.renew.term_changed', membershipId: m.id, paymentIntentId: pi.id })); }
   const after = await prisma.courseMembership.findUniqueOrThrow({ where: { id: m.id }, select: { expiresAt: true } });
   return { status: 'paid', amountCents: pi.amount, expiresAt: after.expiresAt };

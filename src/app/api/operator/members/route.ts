@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { isPass, passNotSellable } from '@/lib/season-pass';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
   // first. The membership waits as 'awaiting_payment' (no member rates, lib/member-rates) and no email goes out until
   // the dues are paid on /api/operator/members/pay — or at once when the tier has nothing to pay. A counter-staff PIN
   // always adds this way, so nobody it adds is a member before paying.
-  const payFirst = g.listedOnly || body.payFirst === true;
+  let payFirst = g.listedOnly || body.payFirst === true;
 
   if (!email?.trim()) return NextResponse.json({ error: 'Email is required' }, { status: 400 });
   if (!tierId)        return NextResponse.json({ error: 'Tier is required' }, { status: 400 });
@@ -135,6 +136,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid tier' }, { status: 400 });
   }
 
+  // Memberships item 4: a season pass is a member only once paid (always pay first) and runs its own dates, never a
+  // typed "Runs until"; an ended pass can't be sold.
+  const tierIsPass = isPass(tier);
+  if (tierIsPass) {
+    if (body.expiresAt) return NextResponse.json({ error: 'A season pass runs its own dates.' }, { status: 400 });
+    const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } });
+    const no = passNotSellable(tier, course?.timezone);
+    if (no) return NextResponse.json({ error: no }, { status: 409 });
+    payFirst = true;
+  }
   const lowerEmail = email.trim().toLowerCase();
   const golfer = await prisma.golferAccount.findUnique({ where: { email: lowerEmail } });
   const owes = amountsDue({ lastPaidAt: null, initiationWaived: false, tier }).duesCents > 0;
@@ -324,6 +335,17 @@ export async function PATCH(req: NextRequest) {
     const tier = await prisma.membershipTier.findUnique({ where: { id: tierId } });
     if (!tier || tier.courseId !== session.courseId || !tier.active) {
       return NextResponse.json({ error: 'Invalid tier' }, { status: 400 });
+    }
+    // Memberships item 4: a pass is bought, not switched to: nobody moves onto, off or between season passes here.
+    if (tierId !== membership.tierId && (isPass(tier) || isPass(membership.tier))) {
+      return NextResponse.json({ error: 'A season pass can’t be switched. Add them to the pass (they pay for it), or end it.' }, { status: 409 });
+    }
+  }
+  // Memberships item 4: a season pass runs its own dates, and only payment makes it active.
+  if (isPass(membership.tier)) {
+    if (expiresAt !== undefined) return NextResponse.json({ error: 'A season pass runs its own dates.' }, { status: 400 });
+    if (status === 'active' && membership.status !== 'active' && !membership.validFrom) {
+      return NextResponse.json({ error: 'A season pass becomes active when it is paid.' }, { status: 409 });
     }
   }
   // "Runs until" changed by hand: written on its own, only if it hasn't moved since staff loaded it and no dues payment

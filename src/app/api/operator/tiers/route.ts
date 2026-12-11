@@ -9,6 +9,8 @@ import { parseLineRates, type LineRates } from '@/lib/tier-rates';
 import { tierPriceList } from '@/lib/tier-price-list';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { readAccountSettings } from '@/lib/member-account';
+import { PASS_KIND, MEMBERSHIP_KIND, isPass, validatePassDates } from '@/lib/season-pass';
+import { todayIn } from '@/lib/course-time';
 import { windowHorizonDays, generateForLongerWindow, tierWindowChange } from '@/lib/window-generation';
 
 // A membership with a longer window generates its new days after the response (lib/window-generation: a 120 s budget).
@@ -81,13 +83,26 @@ export async function POST(req: NextRequest) {
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
     lineRates = r.value;
   }
+  // Memberships item 4: a season pass — fixed dates, a price, paid once (no initiation, no renewal, no auto-renew).
+  const isPassTier = body.kind === PASS_KIND;
+  if (body.kind !== undefined && body.kind !== PASS_KIND && body.kind !== MEMBERSHIP_KIND) return NextResponse.json({ error: 'Pick a membership or a season pass.' }, { status: 400 });
+  let passDates: { passStartsOn: string; passEndsOn: string } | null = null;
+  if (isPassTier) {
+    const tz = (await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } }))?.timezone;
+    const d = validatePassDates(body.passStartsOn, body.passEndsOn, todayIn(tz));
+    if ('error' in d) return NextResponse.json({ error: d.error }, { status: 400 });
+    if (dollarsToCentsOr0(annualFee) <= 0) return NextResponse.json({ error: 'A season pass needs its price.' }, { status: 400 });
+    passDates = { passStartsOn: d.startsOn, passEndsOn: d.endsOn };
+  }
   const horizonBefore = await windowHorizonDays(session.courseId);
   const tier = await withPriceSwitch(session.courseId, () => prisma.membershipTier.create({
     data: {
       ...acct.data,
       joinOnline: join,
-      // MEM-RENEW: golfers on this tier agree to automatic renewal when they pay (lib/membership-autorenew).
-      autoRenew: autoRenew === true && dollarsToCentsOr0(annualFee) > 0,
+      kind: isPassTier ? PASS_KIND : MEMBERSHIP_KIND,
+      ...(passDates ?? {}),
+      // MEM-RENEW: golfers on this tier agree to automatic renewal when they pay (lib/membership-autorenew). Never a pass.
+      autoRenew: !isPassTier && autoRenew === true && dollarsToCentsOr0(annualFee) > 0,
       autoRenewRetry: autoRenewRetry !== false,
       courseId: session.courseId,
       name: name.trim(),
@@ -105,7 +120,7 @@ export async function POST(req: NextRequest) {
       // Cam 2026-10-29: off = only the member gets the member rate (lib/member-rates).
       guestsPayMemberRate: guestsPayMemberRate === true,
       annualFeeCents:     dollarsToCentsOr0(annualFee),
-      initiationFeeCents: dollarsToCentsOr0(initiationFee),
+      initiationFeeCents: isPassTier ? 0 : dollarsToCentsOr0(initiationFee),
       termMonths:         termMonths         != null ? Number(termMonths)         : 12,
       notes: notes || '',
       ...(lineRates ? { lineRates } : {}),
@@ -139,6 +154,28 @@ export async function PATCH(req: NextRequest) {
   const join = 'off';
   const duesAfter = updates.annualFee != null ? dollarsToCentsOr0(updates.annualFee) : tier.annualFeeCents;
 
+  // Memberships item 4: a tier stays what it was made as. A pass keeps a price, and its dates move only while nobody
+  // has paid for it (a paid pass already carries its dates on the member).
+  if (updates.kind !== undefined && updates.kind !== tier.kind) return NextResponse.json({ error: 'A membership can’t become a season pass, or the other way. Make a new one instead.' }, { status: 400 });
+  const tierIsPass = isPass(tier);
+  let passDates: { passStartsOn: string; passEndsOn: string } | null = null;
+  if (tierIsPass) {
+    if (duesAfter <= 0) return NextResponse.json({ error: 'A season pass needs its price.' }, { status: 400 });
+    const start = updates.passStartsOn !== undefined ? updates.passStartsOn : tier.passStartsOn;
+    const end = updates.passEndsOn !== undefined ? updates.passEndsOn : tier.passEndsOn;
+    if (start !== tier.passStartsOn || end !== tier.passEndsOn) {
+      if (await prisma.courseMembership.count({ where: { tierId: tier.id, lastPaidAt: { not: null } } })) {
+        return NextResponse.json({ error: 'Someone has already paid for this pass, so its dates stay. Make a new pass for other dates.' }, { status: 409 });
+      }
+      const tz = (await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } }))?.timezone;
+      const d = validatePassDates(start, end, todayIn(tz));
+      if ('error' in d) return NextResponse.json({ error: d.error }, { status: 400 });
+      passDates = { passStartsOn: d.startsOn, passEndsOn: d.endsOn };
+    }
+  } else if (updates.passStartsOn !== undefined || updates.passEndsOn !== undefined) {
+    return NextResponse.json({ error: 'Only a season pass has dates.' }, { status: 400 });
+  }
+
   const acct = readAccountSettings({ accountOn: updates.accountOn, accountLimitCents: limitCents(updates.accountLimit), accountSettle: updates.accountSettle });
   if (!acct.ok) return NextResponse.json({ error: acct.error }, { status: 400 });
 
@@ -160,7 +197,8 @@ export async function PATCH(req: NextRequest) {
       ...acct.data,
       joinOnline: join,
       // MEM-RENEW: turning it on changes what the next payer agrees to; turning it off stops it for everyone on it (below).
-      autoRenew: (typeof updates.autoRenew === 'boolean' ? updates.autoRenew : tier.autoRenew) && duesAfter > 0,
+      autoRenew: !tierIsPass && (typeof updates.autoRenew === 'boolean' ? updates.autoRenew : tier.autoRenew) && duesAfter > 0,
+      ...(passDates ?? {}),
       autoRenewRetry: typeof updates.autoRenewRetry === 'boolean' ? updates.autoRenewRetry : tier.autoRenewRetry,
       name:               updates.name               ?? tier.name,
       color:              updates.color              ?? tier.color,
@@ -172,7 +210,7 @@ export async function PATCH(req: NextRequest) {
       advanceBookingDays: updates.advanceBookingDays != null ? Math.min(365, Math.max(1, Number(updates.advanceBookingDays) || tier.advanceBookingDays)) : tier.advanceBookingDays,
       guestsPayMemberRate: typeof updates.guestsPayMemberRate === 'boolean' ? updates.guestsPayMemberRate : tier.guestsPayMemberRate,
       annualFeeCents:     updates.annualFee     != null ? dollarsToCentsOr0(updates.annualFee)     : tier.annualFeeCents,
-      initiationFeeCents: updates.initiationFee != null ? dollarsToCentsOr0(updates.initiationFee) : tier.initiationFeeCents,
+      initiationFeeCents: tierIsPass ? 0 : updates.initiationFee != null ? dollarsToCentsOr0(updates.initiationFee) : tier.initiationFeeCents,
       termMonths:         updates.termMonths         != null ? Number(updates.termMonths)         : tier.termMonths,
       notes:              updates.notes              ?? tier.notes,
       active:             updates.active             !== undefined ? updates.active : tier.active,

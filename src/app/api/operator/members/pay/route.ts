@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     status: m.status,
-    paid: paidUntilRenewal(m, m.tier?.termMonths ?? 12),
+    paid: paidUntilRenewal(m, m.tier),
     duesCents: due.duesCents, annualCents: due.annualCents, initiationCents: due.initiationCents,
     /** Cash pays the dues alone; a card (typed or on the reader) pays dues + GreenReserve's 1%. */
     cashCents: due.duesCents, feeCents: due.feeCents, cardTotalCents: due.totalCents,

@@ -9,6 +9,7 @@
 //
 // Staff never turn on automatic renewal for a member (MEM-RENEW: only the golfer agrees to it, with the box), so a
 // staff payment on a tier that renews automatically is a plain one-term payment.
+import { seasonPassRefusal } from './season-pass';
 import { prisma } from './prisma';
 import { stripe, chargeOneIntent } from './stripe';
 import { recordMove } from './money-ledger';
@@ -37,9 +38,12 @@ export async function payDuesByCard(opts: {
 }): Promise<CardPaid | Fail> {
   const m = await prisma.courseMembership.findFirst({
     where: { id: opts.membershipId, ...(opts.courseId ? { courseId: opts.courseId } : {}) },
-    include: { tier: true, course: { select: { name: true, stripeAccountId: true, stripeAccountActive: true } } },
+    include: { tier: true, course: { select: { name: true, stripeAccountId: true, stripeAccountActive: true, timezone: true } } },
   });
   if (!m) return fail(404, 'Not found');
+  // Memberships item 4: a season pass is paid once, and never after its last day.
+  const passNo = seasonPassRefusal(m, m.course.timezone);
+  if (passNo) return fail(409, passNo);
   const paymentMethodId = typeof opts.paymentMethodId === 'string' ? opts.paymentMethodId : '';
   if (!paymentMethodId) return fail(400, 'Missing payment details.');
   if (!m.course.stripeAccountActive || !m.course.stripeAccountId) {
@@ -67,7 +71,7 @@ export async function payDuesByCard(opts: {
   const release = () => prisma.courseMembership.updateMany({ where: { id: m.id, duesChargeStartedAt: startedAt }, data: { duesChargeStartedAt: null } });
   const now = await prisma.courseMembership.findUniqueOrThrow({ where: { id: m.id }, select: { paymentStatus: true, expiresAt: true, lastPaidAt: true, duesIntentId: true } });
   // A paid membership can only be paid again within its renewal window (30 days of expiry) — no double-pays from old emails.
-  if (paidUntilRenewal(now, m.tier?.termMonths ?? 12)) {
+  if (paidUntilRenewal(now, m.tier)) {
     await release();
     return fail(409, 'These dues are already paid — nothing due until renewal.');
   }
@@ -123,7 +127,7 @@ export async function payDuesByCard(opts: {
   const autoRenewData = renews
     ? { autoRenew: true, autoRenewConsentAt: new Date(), autoRenewTerms: autoTerms, savedCustomerId: customerId, savedPaymentMethodId: paymentMethodId, autoRenewCancelledAt: null, autoRenewFailedAt: null, autoRenewRetryAt: null }
     : { autoRenewFailedAt: null, autoRenewRetryAt: null };
-  const recorded = await recordPaidTerm({ id: m.id, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12 }, now, paymentIntentId, autoRenewData);
+  const recorded = await recordPaidTerm({ id: m.id, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12, tier: m.tier ?? null }, now, paymentIntentId, autoRenewData);
   if (!recorded) {
     await release();
     console.error(JSON.stringify({ ev: 'membership.pay.term_changed', membershipId: m.id, paymentIntentId }));

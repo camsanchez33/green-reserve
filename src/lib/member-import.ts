@@ -4,6 +4,7 @@
 // Nobody is emailed: a member gets member rates as soon as they sign in with the
 // listed email through the course's member link, and a pay link can be sent from
 // their row. The parsing and checks are pure; importMembers writes.
+import { isPass } from './season-pass';
 import { assignMemberNumber } from './member-number';
 import { randomUUID } from 'crypto';
 import { prisma } from './prisma';
@@ -14,9 +15,11 @@ export type ImportResult = { added: number; skipped: { line: number; email: stri
 
 /** Create the memberships. Existing members are skipped, never changed. */
 export async function importMembers(courseId: string, rows: ImportRow[], opts: ImportOptions): Promise<ImportResult | { error: string }> {
-  const tiers = await prisma.membershipTier.findMany({ where: { courseId, active: true }, select: { id: true, name: true, termMonths: true } });
+  const tiers = await prisma.membershipTier.findMany({ where: { courseId, active: true }, select: { id: true, name: true, termMonths: true, kind: true } });
   const fallback = tiers.find(t => t.id === opts.defaultTierId);
   if (!fallback) return { error: 'Pick the membership these members go on.' };
+  // Memberships item 4: a season pass is bought and paid at the course (it runs its own dates), never imported.
+  if (isPass(fallback)) return { error: 'Season passes are sold at the course, not imported. Pick a membership.' };
   const byName = new Map(tiers.map(t => [t.name.trim().toLowerCase(), t]));
   const skipped: ImportResult['skipped'] = [];
   let added = 0;
@@ -36,6 +39,7 @@ export async function importMembers(courseId: string, rows: ImportRow[], opts: I
     const name = r.name || (golfer ? `${golfer.firstName} ${golfer.lastName}`.trim() : '');
     if (!name) { skipped.push({ line: r.line, email: r.email, reason: 'No name, and no GreenReserve account to take it from' }); continue; }
     const tier = (r.tier && byName.get(r.tier.toLowerCase())) || fallback;
+    if (isPass(tier)) { skipped.push({ line: r.line, email: r.email, reason: 'A season pass is sold at the course, not imported' }); continue; }
     const paid = r.paid ?? opts.paidByDefault;
     const now = new Date();
     let expiresAt: Date | null = r.expires ? new Date(`${r.expires}T23:59:59Z`) : null;

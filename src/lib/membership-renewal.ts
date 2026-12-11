@@ -8,9 +8,12 @@ export function renewalWindowDays(termMonths: number): number {
   return Math.min(30, Math.max(1, Math.floor((termMonths * 30) / 3)));
 }
 
-/** True while the member has nothing to pay: paid in the last day, or more of the term left than the window. */
-export function paidUntilRenewal(p: { paymentStatus: string; expiresAt: Date | null; lastPaidAt: Date | null }, termMonths: number, now = Date.now()): boolean {
+/** True while the member has nothing to pay: paid in the last day, or more of the term left than the window.
+ *  Memberships item 4: a season pass paid once is paid for its whole season (it never renews). */
+export function paidUntilRenewal(p: { paymentStatus: string; expiresAt: Date | null; lastPaidAt: Date | null }, tier: { termMonths: number; kind: string } | null | undefined, now = Date.now()): boolean {
   if (p.paymentStatus !== 'paid' && p.paymentStatus !== 'paid_offline') return false;
+  if (tier?.kind === 'pass') return !!p.lastPaidAt;
+  const termMonths = tier?.termMonths ?? 12;
   // Paid in the last day: never again so soon, whatever the term (a double tap, an old email).
   if (p.lastPaidAt && now - p.lastPaidAt.getTime() < 86_400_000) return true;
   return !!p.expiresAt && (p.expiresAt.getTime() - now) / 86_400_000 > renewalWindowDays(termMonths);

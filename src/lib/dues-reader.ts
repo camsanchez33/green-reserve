@@ -12,6 +12,7 @@
 // Stripe by whatever touches the dues next (settleDuesReader).
 //
 // The register gate (DRAWER-1: the reader is the register's) is the route's, as for rounds on the reader.
+import { seasonPassRefusal } from './season-pass';
 import Stripe from 'stripe';
 import { prisma } from './prisma';
 import { cashOr } from './takes-cash';
@@ -38,11 +39,11 @@ async function release(membershipId: string, stamp: Date) {
 
 /** The tap went through: the money on the ledger first, then the term (the same write as every dues payment). */
 async function finalize(membershipId: string, pi: Stripe.PaymentIntent, stamp: Date, actor: string): Promise<DuesReaderStatus> {
-  const m = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { courseId: true, startedAt: true, lastPaidAt: true, expiresAt: true, lastPaymentIntentId: true, membershipType: true, tier: { select: { name: true, termMonths: true } } } });
+  const m = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { courseId: true, startedAt: true, lastPaidAt: true, expiresAt: true, lastPaymentIntentId: true, membershipType: true, tier: { select: { kind: true, passStartsOn: true, passEndsOn: true, name: true, termMonths: true } } } });
   await recordMove({ courseId: m.courseId, what: 'dues', direction: 'in', method: 'card_present', account: 'course', amountCents: pi.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: pi.id, membershipId, actor: 'staff', note: `${m.tier?.name ?? m.membershipType} on the card reader${actor ? ` (${actor.slice(0, 80)})` : ''}` });
   let recorded: DuesReaderStatus['recorded'];
   if (m.lastPaymentIntentId !== pi.id) {
-    const ok = await recordPaidTerm({ id: membershipId, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12 }, { lastPaidAt: m.lastPaidAt, expiresAt: m.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
+    const ok = await recordPaidTerm({ id: membershipId, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12, tier: m.tier ?? null }, { lastPaidAt: m.lastPaidAt, expiresAt: m.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
     if (ok) recorded = { amountCents: pi.amount, feeCents: pi.application_fee_amount ?? 0, firstPayment: !m.lastPaidAt };
     else console.error(JSON.stringify({ ev: 'dues_reader.term_changed', membershipId, paymentIntentId: pi.id }));
   }
@@ -77,9 +78,11 @@ export async function startDuesOnReader(courseId: string, membershipId: string, 
     data: { duesChargeStartedAt: stamp, duesReaderId: readerId },
   });
   if (!claimed.count) return fail(409, 'A payment for these dues is going through — wait a few minutes.');
-  const full = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, include: { tier: true } });
-  const termMonths = full.tier?.termMonths ?? 12;
-  if (paidUntilRenewal(full, termMonths)) { await release(membershipId, stamp); return fail(409, 'These dues are already paid — nothing due until renewal.'); }
+  const full = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, include: { tier: true, course: { select: { timezone: true } } } });
+  // Memberships item 4: a season pass is paid once, and never after its last day.
+  const passNo = seasonPassRefusal(full, full.course.timezone);
+  if (passNo) { await release(membershipId, stamp); return fail(409, passNo); }
+  if (paidUntilRenewal(full, full.tier)) { await release(membershipId, stamp); return fail(409, 'These dues are already paid — nothing due until renewal.'); }
   const due = amountsDue(full);
   if (due.duesCents <= 0) { await release(membershipId, stamp); return fail(409, 'Nothing is due on this membership.'); }
   if (due.totalCents < 50) { await release(membershipId, stamp); return fail(400, await cashOr(courseId, 'Card payments start at $0.50 — take this one as cash.', 'Card payments start at $0.50, and this course doesn’t take cash — record it as paid by check.')); }
@@ -138,9 +141,9 @@ export async function startDuesOnReader(courseId: string, membershipId: string, 
 
 /** A card intent from the pay link found paid while starting the reader: record it as the card payment it was. */
 async function finalizeCard(membershipId: string, pi: Stripe.PaymentIntent) {
-  const m = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { courseId: true, startedAt: true, lastPaidAt: true, expiresAt: true, lastPaymentIntentId: true, tier: { select: { termMonths: true } } } });
+  const m = await prisma.courseMembership.findUniqueOrThrow({ where: { id: membershipId }, select: { courseId: true, startedAt: true, lastPaidAt: true, expiresAt: true, lastPaymentIntentId: true, tier: { select: { kind: true, passStartsOn: true, passEndsOn: true, termMonths: true } } } });
   await recordMove({ courseId: m.courseId, what: 'dues', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: pi.id, membershipId, actor: 'system', note: 'paid by card (found when starting the reader)' });
-  if (m.lastPaymentIntentId !== pi.id) await recordPaidTerm({ id: membershipId, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12 }, { lastPaidAt: m.lastPaidAt, expiresAt: m.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
+  if (m.lastPaymentIntentId !== pi.id) await recordPaidTerm({ id: membershipId, startedAt: m.startedAt, termMonths: m.tier?.termMonths ?? 12, tier: m.tier ?? null }, { lastPaidAt: m.lastPaidAt, expiresAt: m.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
 }
 
 /**

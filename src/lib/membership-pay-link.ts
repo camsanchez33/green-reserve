@@ -1,5 +1,6 @@
 // Membership dues pay links — sending one by email, and what to tell staff when it couldn't go.
 // Shared by the Members page (staff "Send pay link") and MEM-JOIN (approving an online request).
+import { isPass, seasonPassRefusal } from './season-pass';
 import { prisma } from './prisma';
 import { centsToDollarsOr0 } from './money';
 import { sendMembershipPaymentLinkEmail } from './email';
@@ -11,7 +12,7 @@ import { sendMembershipPaymentLinkEmail } from './email';
 export async function maybeSendPayLink(membershipId: string, isRenewal = false): Promise<'sent' | 'no_tier' | 'no_email' | 'nothing_owed' | 'no_stripe'> {
   const m = await prisma.courseMembership.findUnique({
     where: { id: membershipId },
-    include: { tier: true, course: { select: { name: true, stripeAccountActive: true } }, golfer: { select: { email: true, firstName: true, lastName: true } } },
+    include: { tier: true, course: { select: { name: true, stripeAccountActive: true, timezone: true } }, golfer: { select: { email: true, firstName: true, lastName: true } } },
   });
   if (!m || !m.tier) return 'no_tier';
   // The member's own email (staff edit it, and it is the one that logs in); an older linked account's only where none
@@ -20,8 +21,10 @@ export async function maybeSendPayLink(membershipId: string, isRenewal = false):
   if (!to) return 'no_email';
   // MP-3 B2a: compare in cents, convert to dollars only for the email, which
   // renders $${annualFee.toFixed(2)}.
-  const initiationCents = m.lastPaidAt || m.initiationWaived ? 0 : m.tier.initiationFeeCents;
+  const initiationCents = m.lastPaidAt || m.initiationWaived || isPass(m.tier) ? 0 : m.tier.initiationFeeCents;
   if (m.tier.annualFeeCents + initiationCents <= 0) return 'nothing_owed';
+  // Memberships item 4: a season pass already paid, or one whose season has ended, has nothing to pay.
+  if (seasonPassRefusal(m, m.course.timezone)) return 'nothing_owed';
   if (!m.course.stripeAccountActive) return 'no_stripe';
   await sendMembershipPaymentLinkEmail({
     name: m.inviteName || [m.golfer?.firstName, m.golfer?.lastName].filter(Boolean).join(' '),

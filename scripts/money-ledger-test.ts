@@ -60,8 +60,11 @@ ok('…the ledger is written before the term is recorded (typed card and card re
 {
   const day = 86_400_000, t = Date.now(), paidLong = new Date(t - 5 * day);
   const at = (left: number) => ({ paymentStatus: 'paid', expiresAt: new Date(t + left * day), lastPaidAt: paidLong });
-  ok('a monthly membership can be renewed from 10 days out, a yearly one from 30', !paidUntilRenewal(at(9), 1, t) && paidUntilRenewal(at(20), 1, t) && !paidUntilRenewal(at(29), 12, t) && paidUntilRenewal(at(31), 12, t));
-  ok('the renewal reminder waits for the same window (and is not stamped before it)', /if \(paidUntilRenewal\(m, m\.tier\.termMonths\)\) continue;/.test(code('src/app/api/cron/send-reminders/route.ts')));
+  const M1 = { termMonths: 1, kind: 'membership' }, M12 = { termMonths: 12, kind: 'membership' };
+  ok('a monthly membership can be renewed from 10 days out, a yearly one from 30', !paidUntilRenewal(at(9), M1, t) && paidUntilRenewal(at(20), M1, t) && !paidUntilRenewal(at(29), M12, t) && paidUntilRenewal(at(31), M12, t));
+  // Memberships item 4: a season pass paid once has nothing more due, however near its end date.
+  ok('a paid season pass is never due again', paidUntilRenewal(at(2), { termMonths: 12, kind: 'pass' }, t) && paidUntilRenewal(at(400), { termMonths: 12, kind: 'pass' }, t));
+  ok('the renewal reminder waits for the same window (and is not stamped before it)', /if \(paidUntilRenewal\(m, m\.tier\)\) continue;/.test(code('src/app/api/cron/send-reminders/route.ts')));
 }
 ok('GreenReserve\'s fee back on a part refund is pro rata', feeBackCents(5000, 10000, 600) === 300 && feeBackCents(20000, 10000, 600) === 600 && feeBackCents(100, 0, 600) === 0);
 

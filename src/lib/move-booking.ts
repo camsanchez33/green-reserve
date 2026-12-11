@@ -198,7 +198,7 @@ export async function moveBooking(opts: {
           ? await tx.courseMembership.findMany({ where: { courseId: b.courseId, tierId: named.id, OR: [
               ...(b.golferAccountId ? [{ golferId: b.golferAccountId }] : []),
               ...(b.golferEmail ? [{ inviteEmail: ciEquals(b.golferEmail) }] : []),
-            ] }, select: { status: true, expiresAt: true } })
+            ] }, select: { status: true, expiresAt: true, validFrom: true, validUntil: true } })
           : [];
         // Members switched off in Settings (lib/pricing-switch): a repriced move pays the public price.
         const lapsed = (theirs.length > 0 && !theirs.some(m => membershipLive(m, b.course))) || (opts.pricing !== 'keep' && !memberPricingOn(b.course));

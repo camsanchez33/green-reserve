@@ -7,15 +7,17 @@ import { stripe, membershipFeeCents } from './stripe';
 import { recordMove } from './money-ledger';
 import { cashRefused, cashOr } from '@/lib/takes-cash';
 import { paidUntilRenewal } from './membership-renewal';
+import { passStamp, seasonPassRefusal, type PassTier } from './season-pass';
 
 /** Initiation is only owed on the first payment ever — never by a member who
  *  joined before the course came to GreenReserve (imported, initiationWaived). */
-export function amountsDue(m: { lastPaidAt: Date | null; initiationWaived: boolean; tier: { annualFeeCents: number; initiationFeeCents: number } | null }) {
+export function amountsDue(m: { lastPaidAt: Date | null; initiationWaived: boolean; tier: { annualFeeCents: number; initiationFeeCents: number; kind: string } | null }) {
   // MP-3 B2a: this used to multiply dollars by 100 to reach cents. The columns
   // ARE cents now, so that multiplication would have charged 100x — exactly the
   // silent failure the rename exists to make impossible.
   const annualCents = m.tier?.annualFeeCents ?? 0;
-  const initiationCents = m.lastPaidAt || m.initiationWaived ? 0 : (m.tier?.initiationFeeCents ?? 0);
+  // Memberships item 4: a season pass has no initiation fee (its price is the whole season).
+  const initiationCents = m.lastPaidAt || m.initiationWaived || m.tier?.kind === 'pass' ? 0 : (m.tier?.initiationFeeCents ?? 0);
   const duesCents = annualCents + initiationCents;
   // The 1% rides on top: the course receives its full dues, the member pays dues + fee.
   const feeCents = membershipFeeCents(duesCents);
@@ -31,7 +33,7 @@ export function amountsDue(m: { lastPaidAt: Date | null; initiationWaived: boole
  * Returns false when it wasn't (the caller logs it). MEM-JOIN: a paid online join becomes active.
  */
 export async function recordPaidTerm(
-  m: { id: string; startedAt: Date | null; termMonths: number },
+  m: { id: string; startedAt: Date | null; termMonths: number; tier: PassTier | null },
   now: { lastPaidAt: Date | null; expiresAt: Date | null },
   paymentIntentId: string,
   extra: Prisma.CourseMembershipUpdateManyMutationInput = {},
@@ -39,6 +41,8 @@ export async function recordPaidTerm(
   const base = now.lastPaidAt && now.expiresAt && now.expiresAt.getTime() > Date.now() ? new Date(now.expiresAt) : new Date();
   const newExpiry = new Date(base);
   newExpiry.setMonth(newExpiry.getMonth() + m.termMonths);
+  // Memberships item 4: a season pass runs its fixed dates, whenever it was bought (every pass ends on the end date).
+  const pass = passStamp(m.tier);
   const recorded = await prisma.courseMembership.updateMany({
     where: { id: m.id, lastPaidAt: now.lastPaidAt },
     data: {
@@ -47,7 +51,8 @@ export async function recordPaidTerm(
       startedAt: m.startedAt ?? new Date(),
       lastPaidAt: new Date(),
       lastPaymentIntentId: paymentIntentId,
-      expiresAt: newExpiry,
+      expiresAt: pass ? pass.expiresAt : newExpiry,
+      ...(pass ? { validFrom: pass.validFrom, validUntil: pass.validUntil } : {}),
       renewalRemindedAt: null,
       duesChargeStartedAt: null,
       duesIntentId: '',
@@ -74,8 +79,11 @@ const fail = (status: number, error: string): Fail => ({ ok: false, status, erro
  * goes on the ledger.
  */
 export async function markDuesPaidAtCourse(courseId: string, membershipId: string, input: { amountCents?: unknown; method?: unknown }, now = new Date(), opts: { listedPriceOnly?: boolean; drawer?: string } = {}): Promise<{ ok: true } | Fail> {
-  const membership = await prisma.courseMembership.findFirst({ where: { id: membershipId, courseId }, include: { tier: true, course: { select: { stripeAccountId: true } } } });
+  const membership = await prisma.courseMembership.findFirst({ where: { id: membershipId, courseId }, include: { tier: true, course: { select: { stripeAccountId: true, timezone: true } } } });
   if (!membership) return fail(404, 'Not found');
+  // Memberships item 4: a season pass is paid once, and never after its last day (any PIN, any method).
+  const passNo = seasonPassRefusal(membership, membership.course.timezone, now);
+  if (passNo) return fail(409, passNo);
   // COUNTER-STAFF-PERMS (Cam 2026-12-08): a counter-staff PIN (members.counter, no members.edit) takes dues only at
   // the membership's listed price, in cash through the register, for a membership that is active or waiting for its
   // first payment and owes now — never a typed amount, a check, or a payment that would wake an ended membership.
@@ -83,7 +91,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   if (listedOnly) {
     if ((input.amountCents !== undefined && input.amountCents !== null && input.amountCents !== '') || (input.method !== undefined && input.method !== 'cash')) return fail(403, await cashOr(courseId, 'Only cash at the listed price here — a manager’s PIN can take another amount or a check.', 'This course doesn’t take cash — a manager’s PIN can record a check.'));
     if (!LISTED_PRICE_STATUSES.includes(membership.status)) return fail(409, 'This membership isn’t active — a manager’s PIN can make it active.');
-    if (paidUntilRenewal(membership, membership.tier?.termMonths ?? 12, now.getTime())) return fail(409, 'These dues are already paid — nothing due until renewal.');
+    if (paidUntilRenewal(membership, membership.tier, now.getTime())) return fail(409, 'These dues are already paid — nothing due until renewal.');
     if (amountsDue(membership).duesCents <= 0) return fail(409, 'Nothing is due on this membership.');
   }
   const termMonths = membership.tier?.termMonths ?? 12;
@@ -110,7 +118,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
     if (pi.status === 'succeeded') {
       // Paid by card but not yet recorded (a reply lost on the way back): record it now, take no cash.
       await recordMove({ courseId, what: 'dues', direction: 'in', method: 'card', account: 'course', amountCents: pi.amount, platformFeeCents: pi.application_fee_amount ?? 0, stripeId: pi.id, membershipId, actor: 'system', note: 'paid by card (found when taking cash)' });
-      await recordPaidTerm({ id: membershipId, startedAt: membership.startedAt, termMonths }, { lastPaidAt: membership.lastPaidAt, expiresAt: membership.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
+      await recordPaidTerm({ id: membershipId, startedAt: membership.startedAt, termMonths, tier: membership.tier ?? null }, { lastPaidAt: membership.lastPaidAt, expiresAt: membership.expiresAt }, pi.id, { autoRenewFailedAt: null, autoRenewRetryAt: null });
       await release();
       return fail(409, 'These dues were just paid by card — nothing to take. Refresh to see it.');
     }
@@ -120,6 +128,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
       catch (err) { await release(); return fail(502, `Couldn’t stop the card payment (${err instanceof Error ? err.message : 'Stripe error'}) — nothing was changed. Try again.`); }
     }
   }
+  const passDates = passStamp(membership.tier);
   // The term is recorded under the claim, in one write, so no card payment can start in between.
   const marked = await prisma.courseMembership.updateMany({
     where: { id: membershipId, duesChargeStartedAt: now },
@@ -129,7 +138,8 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
       status: 'active',
       startedAt: membership.startedAt ?? now,
       lastPaidAt: now,
-      expiresAt: newExpiry,
+      // Memberships item 4: a season pass runs its own fixed dates (passStamp), never a term from today.
+      ...(passDates ? { expiresAt: passDates.expiresAt, validFrom: passDates.validFrom, validUntil: passDates.validUntil } : { expiresAt: newExpiry }),
       renewalRemindedAt: null,
       // MEM-RENEW: paid — any declined automatic renewal is settled, so the next term renews as agreed.
       autoRenewFailedAt: null,

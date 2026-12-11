@@ -48,7 +48,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     paymentStatus: m.paymentStatus,
     // Paid, and not yet inside the 30-day renewal window the POST allows —
     // else the renewal link the reminder cron sends could never be paid.
-    alreadyPaid: paidUntilRenewal(m, m.tier?.termMonths ?? 12),
+    alreadyPaid: paidUntilRenewal(m, m.tier),
     expiresAt: m.expiresAt,
     stripeReady: !!(m.course.stripeAccountActive && m.course.stripeAccountId),
     // MEM-RENEW: the box and its terms (tier renews automatically), and whether this member has it on.

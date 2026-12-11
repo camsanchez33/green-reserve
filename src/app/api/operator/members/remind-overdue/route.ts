@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isPass } from '@/lib/season-pass';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { prisma } from '@/lib/prisma';
 import { centsToDollarsOr0 } from '@/lib/money';
@@ -46,6 +47,8 @@ export async function POST() {
   const failed: string[] = [];
   for (const m of overdue) {
     if (!m.tier) { skippedFree++; continue; }
+    // Memberships item 4: a season pass is paid once and simply ends; it is never overdue.
+    if (isPass(m.tier)) { skippedFree++; continue; }
     const initiationCents = m.lastPaidAt || m.initiationWaived ? 0 : m.tier.initiationFeeCents;
     if (m.tier.annualFeeCents + initiationCents <= 0) { skippedFree++; continue; }
     // The member's own email first, as the list shows it (GOLFER-LOGIN-1).

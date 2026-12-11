@@ -81,9 +81,9 @@ async function main() {
   const route = readFileSync('src/app/api/operator/members/import/route.ts', 'utf8');
   check('the import route needs members.edit and reads the file itself', route.includes("requirePermission(session, 'members.edit')") && route.includes('readMemberCsv(csv)'));
   check('every dues path skips the joining fee for imported members',
-    readFileSync('src/lib/membership-pay-link.ts', 'utf8').includes('m.lastPaidAt || m.initiationWaived ? 0')
+    readFileSync('src/lib/membership-pay-link.ts', 'utf8').includes('m.lastPaidAt || m.initiationWaived || isPass(m.tier) ? 0')
     && readFileSync('src/app/api/operator/members/remind-overdue/route.ts', 'utf8').includes('m.lastPaidAt || m.initiationWaived ? 0')
-    && readFileSync('src/lib/membership-dues.ts', 'utf8').includes('m.lastPaidAt || m.initiationWaived ? 0')
+    && readFileSync('src/lib/membership-dues.ts', 'utf8').includes("m.lastPaidAt || m.initiationWaived || m.tier?.kind === 'pass' ? 0")
     && readFileSync('src/app/dashboard/members/page.tsx', 'utf8').includes('(m.lastPaidAt || m.initiationWaived) ? 0')
     && readFileSync('src/app/api/operator/members/route.ts', 'utf8').includes('initiationWaived: m.initiationWaived'));
   check('only "already a member" is swallowed; other failures fail the import', readFileSync('src/lib/member-import.ts', 'utf8').includes("code !== 'P2002') throw err"));

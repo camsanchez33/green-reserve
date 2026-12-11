@@ -35,16 +35,22 @@ async function cleanup() {
   const R0 = { memberGraceDays: 0, timezone: 'America/New_York' };
   const R7 = { memberGraceDays: 7, timezone: 'America/New_York' };
   const endsToday = new Date('2026-10-29T00:00:00Z');
-  ok('the whole end date is a member day in the course\'s evening too', membershipLive({ status: 'active', expiresAt: endsToday }, R0, new Date('2026-10-30T03:30:00Z')) && membershipLive({ status: 'active', expiresAt: endsToday }, { memberGraceDays: 0, timezone: 'America/Los_Angeles' }, new Date('2026-10-30T06:30:00Z')));
-  ok('…and ends at the course\'s midnight', !membershipLive({ status: 'active', expiresAt: endsToday }, R0, new Date('2026-10-30T04:30:00Z')));
+  ok('the whole end date is a member day in the course\'s evening too', membershipLive({ status: 'active', expiresAt: endsToday, validFrom: null, validUntil: null }, R0, new Date('2026-10-30T03:30:00Z')) && membershipLive({ status: 'active', expiresAt: endsToday, validFrom: null, validUntil: null }, { memberGraceDays: 0, timezone: 'America/Los_Angeles' }, new Date('2026-10-30T06:30:00Z')));
+  ok('…and ends at the course\'s midnight', !membershipLive({ status: 'active', expiresAt: endsToday, validFrom: null, validUntil: null }, R0, new Date('2026-10-30T04:30:00Z')));
   const now = new Date('2026-10-29T15:00:00Z');
   const endedYesterday = new Date('2026-10-28T00:00:00Z');
   const endedLastWeek = new Date(now.getTime() - 9 * DAY);
-  ok('no end date never lapses', membershipLive({ status: 'active', expiresAt: null }, R0, now));
-  ok('the end date itself is still a member day', membershipLive({ status: 'active', expiresAt: new Date('2026-10-29T00:00:00Z') }, R0, now));
-  ok('the day after the end date, public rates', !membershipLive({ status: 'active', expiresAt: endedYesterday }, R0, now));
-  ok('…unless the course keeps rates a few days', membershipLive({ status: 'active', expiresAt: endedYesterday }, R7, now) && !membershipLive({ status: 'active', expiresAt: endedLastWeek }, R7, now));
-  ok('an inactive membership never gets rates', !membershipLive({ status: 'inactive', expiresAt: null }, R0, now));
+  ok('no end date never lapses', membershipLive({ status: 'active', expiresAt: null, validFrom: null, validUntil: null }, R0, now));
+  ok('the end date itself is still a member day', membershipLive({ status: 'active', expiresAt: new Date('2026-10-29T00:00:00Z'), validFrom: null, validUntil: null }, R0, now));
+  ok('the day after the end date, public rates', !membershipLive({ status: 'active', expiresAt: endedYesterday, validFrom: null, validUntil: null }, R0, now));
+  ok('…unless the course keeps rates a few days', membershipLive({ status: 'active', expiresAt: endedYesterday, validFrom: null, validUntil: null }, R7, now) && !membershipLive({ status: 'active', expiresAt: endedLastWeek, validFrom: null, validUntil: null }, R7, now));
+  ok('an inactive membership never gets rates', !membershipLive({ status: 'inactive', expiresAt: null, validFrom: null, validUntil: null }, R0, now));
+  // Memberships item 4: a season pass — only from its first day through its last, in the course's timezone, no grace days.
+  const pass = { status: 'active', expiresAt: new Date('2026-11-15T00:00:00Z'), validFrom: new Date('2026-04-01T00:00:00Z'), validUntil: new Date('2026-11-15T00:00:00Z') };
+  ok('a season pass: no member rates before its first day', !membershipLive(pass, R0, new Date('2026-03-31T15:00:00Z')));
+  ok('…its first day is a member day (the course\'s morning)', membershipLive(pass, R0, new Date('2026-04-01T11:00:00Z')));
+  ok('…its last day is a member day, even late evening at the course', membershipLive(pass, R0, new Date('2026-11-16T03:30:00Z')));
+  ok('…the next day ends it, with no grace days even where the course keeps some', !membershipLive(pass, R7, new Date('2026-11-16T15:00:00Z')));
 
   // 3. A member's group keeps the split when its size changes or part of it shows.
   // Tier $30 green / $10 cart, public $50 / $20; a member books 4 → 30 + 3×50, 10 + 3×20.
@@ -73,8 +79,15 @@ async function cleanup() {
   const mk = (email: string, expiresAt: Date | null) => prisma.courseMembership.create({ data: { courseId: course.id, tierId: tier.id, inviteEmail: email, status: 'active', expiresAt } });
   await mk(`${TAG}+live@t.local`, null);
   await mk(`${TAG}+lapsed@t.local`, endedLastWeek);
-  const liveRows = await prisma.courseMembership.findMany({ where: { courseId: course.id, ...liveMembershipWhere(R0, now) }, select: { inviteEmail: true } });
-  ok('the database filter agrees with the rule', liveRows.length === 1 && liveRows[0].inviteEmail === `${TAG}+live@t.local`, liveRows);
+  // Memberships item 4: season passes — one in season, one not started yet, one whose last day has passed.
+  const mkPass = (email: string, from: string, until: string) => prisma.courseMembership.create({ data: { courseId: course.id, tierId: tier.id, inviteEmail: email, status: 'active', expiresAt: new Date(`${until}T00:00:00Z`), validFrom: new Date(`${from}T00:00:00Z`), validUntil: new Date(`${until}T00:00:00Z`) } });
+  await mkPass(`${TAG}+pass-in@t.local`, '2026-04-01', '2026-10-29');
+  await mkPass(`${TAG}+pass-soon@t.local`, '2026-10-30', '2027-03-31');
+  await mkPass(`${TAG}+pass-over@t.local`, '2026-04-01', '2026-10-28');
+  const liveRows = await prisma.courseMembership.findMany({ where: { courseId: course.id, ...liveMembershipWhere(R0, now) }, select: { inviteEmail: true }, orderBy: { inviteEmail: 'asc' } });
+  ok('the database filter agrees with the rule (a membership, and the pass in season through its last day)', liveRows.map(r => r.inviteEmail).join() === [`${TAG}+live@t.local`, `${TAG}+pass-in@t.local`].join(), liveRows);
+  const R7rows = await prisma.courseMembership.findMany({ where: { courseId: course.id, ...liveMembershipWhere(R7, now) }, select: { inviteEmail: true } });
+  ok('…grace days keep a lapsed membership but never a pass past its last day', R7rows.some(r => r.inviteEmail === `${TAG}+lapsed@t.local`) === false && !R7rows.some(r => r.inviteEmail === `${TAG}+pass-over@t.local`), R7rows);
 
   // A cart added at check-in: a weekday booking of 4, public cart $20, member cart $10.
   const b = (email: string) => ({ golferAccountId: null, golferEmail: email, courseId: course.id, players: 4, cartSelected: false, cartFeeTotal: 0, paymentStatus: 'card_on_file', roundPaymentIntentId: '', teeTime: { date: '2026-11-04', cartFeeCents: 2000, productId: null } });
