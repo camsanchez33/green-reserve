@@ -36,6 +36,12 @@ export async function cashOr(courseId: string, withCash: string, noCash: string)
   return (await courseTakesCash(courseId)) ? withCash : noCash;
 }
 
+/**
+ * CASH-OFF-WORDS (Cam 2026-12-11, "if they dont take cash there should be no wording about taking cash"): what the
+ * assistants are told about a course with Takes cash off, since their dashboard guide is the same text for every course.
+ */
+export const CASH_OFF_ASSISTANT_NOTE = 'This course does not take cash. Never offer, suggest or mention cash, paying in cash, the cash drawer, starting cash, opening or counting the register, or Close out. The ways to pay are the card reader, a typed card, a pay link and a member\'s account. Past cash amounts in a tool result may be given as figures only when asked.';
+
 export const COUNTER_CARD_ONLY = 'This counter takes card only — take a card or send a pay link, or take the cash at a counter that takes cash.';
 
 /**

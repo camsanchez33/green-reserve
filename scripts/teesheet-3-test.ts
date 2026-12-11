@@ -19,7 +19,7 @@ check('"Mark no-show" waits 10 minutes past the time', sheet.includes('mins(nowH
 check('no local "Running late" hide (Cam 2026-11-08), and no second "Still coming"', !sheet.includes('Running late') && !sheet.includes('stillComing') && (sheet.match(/>Still coming</g) ?? []).length === 0);
 // Tee 11 / 21
 check('walk-ins start without a cart unless the time can\'t be walked', sheet.includes('const [cartPick, setCart] = useState(false);') && sheet.includes('const cartForced = slot.walkingAllowed === false;'));
-check('a walk-in who already played starts as paying cash now — only for logins that can take cash', sheet.includes('const [checkInNow, setCheckInNow] = useState(late);') && sheet.includes("const canCash = access.can('sheet.counter_payment');") && (sheet.match(/checkInNow && canCash/g) ?? []).length === 3 && sheet.includes("{source === 'walk_in' && canCash && ("));
+check('a walk-in who already played starts as paying cash now — only for logins that can take cash', sheet.includes('const [checkInNow, setCheckInNow] = useState(late);') && sheet.includes("const canCash = access.takesCash && access.can('sheet.counter_payment');") && (sheet.match(/checkInNow && canCash/g) ?? []).length === 3 && sheet.includes("{source === 'walk_in' && canCash && ("));
 // Tee 32
 check('an overdue event checklist shows on today\'s sheet only', sheet.includes('{selectedDate === today() && eventsDue.map(ev => ('));
 // Shop 10

@@ -21,24 +21,32 @@ export interface DashboardAccess {
   counter: CounterAccess | null;
   /** Part 4b final review: counter mode is on and this is a counter tablet, or an email login at a course in it (lib/counter-mode). */
   counterMode: boolean;
+  /**
+   * CASH-OFF-WORDS (Cam 2026-12-11, "if they dont take cash there should be no wording about taking cash"): the course's
+   * Course.takesCash. false until loaded and when the load failed: never offer cash when unsure. Display only.
+   */
+  takesCash: boolean;
 }
 
 /** What the rail needs at a counter (from /api/operator/my-courses). `pin`: 'staff' shows only the counter's tabs. */
 export type CounterAccess = { name: string; counterName: string; person: string; pin: 'staff' | 'login' | 'owner'; tabs: string[]; takesCash: boolean; idleMs: number; activityEveryMs: number };
 
-type Raw = { isStaff: boolean; permissions: PermissionKey[]; counter: CounterAccess | null; counterMode: boolean };
+type Raw = { isStaff: boolean; permissions: PermissionKey[]; counter: CounterAccess | null; counterMode: boolean; takesCash: boolean };
 let pending: Promise<Raw | null> | null = null;
 
 function load(): Promise<Raw | null> {
   if (!pending) {
     // SHELL-SPEED (Cam 2026-11-30): the same request as the dashboard sidebar's course list, sent once between them.
-    pending = sharedRead<{ isStaff?: boolean; permissions?: PermissionKey[]; counter?: CounterAccess | null; counterMode?: boolean }>('/api/operator/my-courses')
+    pending = sharedRead<{ isStaff?: boolean; permissions?: PermissionKey[]; counter?: CounterAccess | null; counterMode?: boolean; takesCash?: boolean }>('/api/operator/my-courses')
       .then(r => (r.ok && r.data ? r.data : Promise.reject(new Error(String(r.status))))) // an unreadable body is a failure, never "owner"
-      .then(d => ({ isStaff: !!d?.isStaff, permissions: Array.isArray(d?.permissions) ? d.permissions : [], counter: d?.counter && typeof d.counter === 'object' && Array.isArray(d.counter.tabs) ? d.counter : null, counterMode: d?.counterMode === true }))
+      .then(d => ({ isStaff: !!d?.isStaff, permissions: Array.isArray(d?.permissions) ? d.permissions : [], counter: d?.counter && typeof d.counter === 'object' && Array.isArray(d.counter.tabs) ? d.counter : null, counterMode: d?.counterMode === true, takesCash: d?.takesCash === true }))
       .catch(() => { pending = null; return null; });
   }
   return pending;
 }
+
+/** CASH-OFF-WORDS: after the owner flips Takes cash, the next page that mounts reads my-courses afresh. */
+export function refreshDashboardAccess() { pending = null; }
 
 export function useDashboardAccess(): DashboardAccess {
   const [raw, setRaw] = useState<Raw | null>(null);
@@ -57,5 +65,6 @@ export function useDashboardAccess(): DashboardAccess {
     can: (key) => !!raw && (!raw.isStaff || permissions.includes(key)),
     counter: raw?.counter ?? null,
     counterMode: !!raw && raw.counterMode,
+    takesCash: !!raw && raw.takesCash,
   };
 }

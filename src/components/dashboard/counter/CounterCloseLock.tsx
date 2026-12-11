@@ -22,7 +22,7 @@ export function CounterCloseLock({ cardOnly = false }: { cardOnly?: boolean }) {
   return (
     <Card className="mt-5 p-5 max-w-md flex flex-col gap-3">
       <h2 className="text-[15px] font-semibold text-ink">Close out the day</h2>
-      {cashOff !== null && <p className="text-[13.5px] text-ink-soft">{cashOff ? 'This course doesn’t take cash, so there is nothing to count.' : 'This counter takes card only, so there is nothing to count.'}</p>}
+      {cashOff !== null && <p className="text-[13.5px] text-ink-soft">{cashOff ? 'This course takes card only, so there is nothing to count.' /* CASH-OFF-WORDS: no cash wording when the course doesn't take it */ : 'This counter takes card only, so there is nothing to count.'}</p>}
       <button type="button" onClick={() => lockCounter('closed')} className={BTN}>Close for the day</button>
     </Card>
   );

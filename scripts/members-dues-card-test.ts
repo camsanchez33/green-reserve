@@ -21,7 +21,7 @@ check('the reader is started with how reader and its id only', ui.includes("how:
 check('the reader is watched, cancelled and (test keys) simulated through PATCH status / cancel / simulate', ui.includes("action: 'status'") && /act\('cancel'\)/.test(ui) && /act\('simulate', 'ok'\)/.test(ui) && ui.includes('testMode && reader?.simulated'));
 check('Stripe.js loads only when the form opens (/pure)', ui.includes("from '@stripe/stripe-js/pure'"));
 check('the card field box stays light in both looks (op-keep-light), no banned classes', ui.includes('op-keep-light') && !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|gradient/.test(ui));
-check('the member card shows Card and Card reader beside "Paid in cash" for Add members and take dues', /Paid in cash · \$\{dollars\(owed\)\}`\}<\/button>\s*<DuesCardButtons inline/.test(card));
+check('the member card shows Card and Card reader beside "Paid in cash" for Add members and take dues', /Paid in cash · \$\{dollars\(owed\)\}`\}<\/button>\}\s*<DuesCardButtons inline/.test(card));
 check('…and beside "Paid at the shop" for Manage members, on an active member who owes', card.includes("{m.status === 'active' && owed > 0 && <DuesCardButtons inline"));
 check('Not paid yet: Card and Card reader wherever "Paid in cash" shows', unpaid.includes('{cashOk(m) && <DuesCardButtons'));
 check('the pay route GET lists readers only when asked and Stripe is connected, behind the members gate', route.includes("req.nextUrl.searchParams.get('readers') === '1' && cardsReady") && route.indexOf('const g = await gate();') < route.indexOf('listReaders(g.session.courseId)'));

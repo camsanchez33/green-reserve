@@ -253,7 +253,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   // Part 4b (final review 2026-12-08): a cash counter whose PIN closes out its drawer but has no Register tab (a tee-sheet
   // or members desk) closes out from the rail's foot.
   const [closeOut, setCloseOut] = useState(false);
-  const railCloseOut = !!counter && counter.takesCash && access.can('shop.close') && !visible('shop');
+  const railCloseOut = !!counter && counter.takesCash && access.takesCash && access.can('shop.close') && !visible('shop'); // CASH-OFF-WORDS: no drawer to close when the course doesn't take cash
   useEffect(() => { setMoreOpen(false); }, [pathname]);
 
   // A tap: ask the unsaved-changes guard first, then light the tab and go.
