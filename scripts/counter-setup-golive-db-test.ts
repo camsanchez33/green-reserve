@@ -26,7 +26,8 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 
 import { prisma } from '../src/lib/prisma';
-import { setCounterModeForTests } from '../src/lib/counter-mode';
+import { setCounterModeForTests, counterModeOn, COUNTERS_BUILT } from '../src/lib/counter-mode';
+import { setupAnswers } from '../src/lib/setup-answers';
 import { signToken } from '../src/lib/auth';
 import { setupFacts } from '../src/lib/course-golive';
 import { stepRows, COUNTER_ANSWERED, COUNTER_SET_UP } from '../src/app/admin/setup-v2';
@@ -89,6 +90,10 @@ async function cleanup() {
   ok('on: "Every counter’s device is ready" Blocking', row(on0, 'devices').line === 'Blocking', row(on0, 'devices'));
   ok('on: not Ready to go live', on0.canGoLive === false);
   ok('on: steps 4-6 are To do, not Done', ['counters', 'pins', 'devices'].every(k => step(on0, k) === 'todo'), on0.steps.map(s => [s.key, s.state]));
+  // COUNTER-ON (2026-12-11): admin's setup answers read the same real rows, not the answer stamps.
+  const firstWord = async () => { const a = (await setupAnswers(course.id))!; return (['counters', 'tabs', 'pins', 'devices'] as const).map(k => a.sections[k][0].v); };
+  const ans0 = await firstWord();
+  ok('on: admin\'s setup answers say steps 4-6 are Not finished (answer stamps ignored)', ans0.every(v => v === 'Not finished'), ans0);
   ok('on: the stamps in the database are untouched (re-derived, not rewritten)', (await prisma.courseSetup.findUniqueOrThrow({ where: { courseId: course.id } })).pinsDoneAt?.getTime() === T.getTime());
 
   const add = async (body: Record<string, unknown>) => (await call(countersPost(as(owner, '/api/operator/counters', 'POST', body)))).body;
@@ -120,6 +125,8 @@ async function cleanup() {
   ok('the Cafe tablet paired', p2.status === 200, p2.body);
   const on3 = await facts();
   ok('every counter has a PIN and a tablet: both rows Ready', row(on3, 'counters').line === 'Ready' && row(on3, 'devices').line === 'Ready', on3.goLive);
+  const ans3 = await firstWord();
+  ok('on, all set up: admin\'s setup answers say steps 4-6 are Finished', ans3.every(v => v.startsWith('Finished ')), ans3);
   ok('Ready to go live', on3.canGoLive === true, on3.goLive.filter(r => r.line === 'Blocking'));
   ok('steps 4-6 Done; admin says "Set up on Team → Counters."', ['counters', 'pins', 'devices'].every(k => step(on3, k) === 'done') && stepRows({ live: false, progress: on3 }, 'Owner').find(r => r.key === 'devices')!.note === COUNTER_SET_UP);
 
@@ -140,6 +147,7 @@ async function cleanup() {
   ok('off again: Answered, as before', row(await facts(), 'counters').line === 'Answered');
 
   setCounterModeForTests(null);
+  ok('COUNTER-ON: the switch itself is on (COUNTERS_BUILT, Cam 2026-12-11)', COUNTERS_BUILT === true && counterModeOn() === true);
   await cleanup();
   await prisma.$disconnect();
   console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
