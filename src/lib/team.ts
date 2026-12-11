@@ -239,7 +239,7 @@ export async function loadTeam(courseId: string, viewerOperatorId: string | null
 export async function teamHistory(courseId: string, targetId?: string, take = 50) {
   const rows = await prisma.teamChange.findMany({
     where: { courseId, ...(targetId ? { targetId } : {}) },
-    orderBy: { createdAt: 'desc' }, take: Math.min(Math.max(take, 1), 200),
+    orderBy: { createdAt: 'desc' }, take: Math.min(Math.max(Math.floor(take) || 50, 1), 200),
   });
   return rows.map(r => ({
     id: r.id, at: r.createdAt.toISOString(), by: r.actorName || 'The course owner', action: r.action,
@@ -381,12 +381,12 @@ export async function reorderRoles(ctx: TeamCtx, order: unknown): Promise<TeamRe
 
 // ── People ────────────────────────────────────────────────────────────────────
 
-async function sendWelcome(ctx: TeamCtx, p: { id: string; email: string; name: string; password: string }, role: { name: string; permissions: string[] }) {
+async function sendWelcome(ctx: TeamCtx, p: { id: string; email: string; name: string; password: string; sessionVersion: number }, role: { name: string; permissions: string[] }) {
   const [course, owner] = await Promise.all([
     prisma.course.findUnique({ where: { id: ctx.courseId }, select: { name: true } }),
     actorName(ctx.operatorId),
   ]);
-  const token = await signStaffResetToken({ id: p.id, password: p.password }, INVITE_LINK_TTL);
+  const token = await signStaffResetToken({ id: p.id, password: p.password, sessionVersion: p.sessionVersion }, INVITE_LINK_TTL);
   await sendStaffWelcomeEmail({
     to: p.email, courseId: ctx.courseId, personName: p.name, ownerName: owner, courseName: course?.name ?? 'your course',
     roleName: role.name, roleCan: canSentence(role.permissions),
@@ -431,23 +431,23 @@ export async function invitePerson(ctx: TeamCtx, body: Record<string, unknown>):
     failedLoginAttempts: 0, lockoutUntil: null,
   };
   const who = await actorName(ctx.operatorId);
-  let id: string;
+  let id: string, sessionVersion: number;
   try {
-    id = await prisma.$transaction(async tx => {
+    ({ id, sessionVersion } = await prisma.$transaction(async tx => {
       const row = revive
         ? await tx.courseStaff.update({ where: { id: revive.id }, data: { ...data, email } })
         : await tx.courseStaff.create({ data: { ...data, courseId: ctx.courseId, email, role: 'staff' } });
       await tx.staffPermissionChange.create({ data: { courseId: ctx.courseId, staffId: row.id, changedBy: ctx.operatorId, before: [], after: keys } });
       await audit(tx, ctx, who, { action: 'invite', targetType: 'person', targetId: row.id, targetName: name, detail: `as ${role.name}${revive ? ' (was removed before)' : ''}`, after: keys, affected: 1 });
-      return row.id;
-    });
+      return { id: row.id, sessionVersion: row.sessionVersion };
+    }));
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return fail(409, 'Email already in use');
     throw e;
   }
   await signInEvent(ctx, { id, email }, `staff login invited as ${role.name}`);
   try {
-    await sendWelcome(ctx, { id, email, name, password }, { name: role.name, permissions: role.permissions });
+    await sendWelcome(ctx, { id, email, name, password, sessionVersion }, { name: role.name, permissions: role.permissions });
   } catch (err) {
     console.error('[team] welcome email failed', err instanceof Error ? err.message : err);
     return { ok: true, id, emailSent: false };
@@ -461,9 +461,9 @@ export async function resendInvite(ctx: TeamCtx, id: unknown): Promise<TeamResul
   if (!p) return fail(404, 'Not found');
   if (personStatus(p) !== 'invited') return fail(409, p.active ? `${p.name} has already set a password. Send a reset link instead.` : `${p.name} is turned off. Turn them back on first.`);
   if (!(await rateLimit(`team:invite:${p.id}`, 5, 3600))) return fail(429, 'That invite was sent several times this hour. Try again later.');
-  const row = await prisma.courseStaff.findUniqueOrThrow({ where: { id: p.id }, select: { password: true } });
+  const row = await prisma.courseStaff.findUniqueOrThrow({ where: { id: p.id }, select: { password: true, sessionVersion: true } });
   try {
-    await sendWelcome(ctx, { id: p.id, email: p.email, name: p.name, password: row.password }, { name: p.courseRole?.name ?? 'Staff', permissions: resolveMemberPermissions(p) });
+    await sendWelcome(ctx, { id: p.id, email: p.email, name: p.name, password: row.password, sessionVersion: row.sessionVersion }, { name: p.courseRole?.name ?? 'Staff', permissions: resolveMemberPermissions(p) });
   } catch (err) {
     console.error('[team] welcome email resend failed', err instanceof Error ? err.message : err);
     return fail(502, 'The invite email did not send. Check the address and try again.');
@@ -485,11 +485,11 @@ export async function sendResetLink(ctx: TeamCtx, id: unknown): Promise<TeamResu
   }
   if (!(await rateLimit(`team:reset:${p.id}`, 5, 3600))) return fail(429, 'Several reset links were sent this hour. Try again later.');
   const [row, course, owner] = await Promise.all([
-    prisma.courseStaff.findUniqueOrThrow({ where: { id: p.id }, select: { password: true } }),
+    prisma.courseStaff.findUniqueOrThrow({ where: { id: p.id }, select: { password: true, sessionVersion: true } }),
     prisma.course.findUnique({ where: { id: ctx.courseId }, select: { name: true } }),
     actorName(ctx.operatorId),
   ]);
-  const token = await signStaffResetToken({ id: p.id, password: row.password }, '1h');
+  const token = await signStaffResetToken({ id: p.id, password: row.password, sessionVersion: row.sessionVersion }, '1h');
   try {
     await sendStaffResetLinkEmail({
       to: p.email, courseId: ctx.courseId, personName: p.name, ownerName: owner, courseName: course?.name ?? 'your course',
@@ -577,6 +577,9 @@ export async function removePerson(ctx: TeamCtx, id: unknown): Promise<TeamResul
   await prisma.$transaction(async tx => {
     await tx.courseStaff.update({ where: { id: p.id }, data: { email: removedEmail(p.email, p.id), removedAt: new Date(), active: false, disabledAt: p.disabledAt ?? new Date(), sessionVersion: { increment: 1 } } });
     await tx.setupLink.updateMany({ where: { staffId: p.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+    // Their own counter PIN goes too, so a later re-invite of the same address never brings it back before they set a
+    // password (Team security audit 2026-12-11). Turning someone off keeps it: the PIN pad checks the login is on.
+    await tx.counterPerson.updateMany({ where: { courseId: ctx.courseId, staffId: p.id, active: true }, data: { active: false, pinHash: null, deactivatedAt: new Date() } });
     await audit(tx, ctx, who, { action: 'remove', targetType: 'person', targetId: p.id, targetName: p.name, before: resolveMemberPermissions(p) });
   });
   await signInEvent(ctx, p, 'staff login removed');
