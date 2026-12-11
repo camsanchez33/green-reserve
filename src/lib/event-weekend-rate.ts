@@ -6,7 +6,7 @@
 // (lib/tier-price-list: the round's first price of the day on a Saturday of the usual week). A course that prices
 // carts per cart (CART-2) counts a player's share: the cart price over two riders, rounded up to the cent.
 import { prisma } from './prisma';
-import { cartRuleOf, RIDERS_PER_CART } from './cart-pricing';
+import { RIDERS_PER_CART } from './cart-pricing';
 import { tierPriceList } from './tier-price-list';
 import { NO_ROUND } from './tier-rates';
 

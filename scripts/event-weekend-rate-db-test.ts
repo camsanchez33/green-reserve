@@ -53,7 +53,8 @@ async function main() {
   ok('no price list: nothing offered', (await eventWeekendRates(d.id)).length === 0 && pickWeekendRate([], { holes: 18 }) === null);
 
   // Another course's prices never show.
-  ok('only this course\'s prices', !ra.some(r => r.cents === 3800 || r.cents === 7500));
+  const raAgain = await eventWeekendRates(a.id);
+  ok('only this course\'s prices (read again after another course priced its rounds)', raAgain.length === 1 && raAgain[0].cents === 7900);
 
   await cleanup();
   console.log(failed ? `event-weekend-rate: ${failed} FAILED` : 'event-weekend-rate: all passed');
