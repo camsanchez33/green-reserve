@@ -13,6 +13,7 @@
 //
 // Slice (a): setup, hold, contact and price, checklist, players and pairings.
 // Payments are slice (b) onward.
+import { randomBytes } from 'crypto';
 import { prisma } from './prisma';
 import { todayIn, addDaysStr } from './course-time';
 import { desiredSlots, generateTeeTimes } from './tee-sheet-engine';
@@ -365,7 +366,10 @@ export async function updateEvent(courseId: string, id: string, input: EventInpu
     || eventDays(data).join() !== eventDays(existing).join();
   // The organizer pays the course: nobody pays on the sign-up page.
   // With payments off nobody pays when they sign up either.
-  const event = await prisma.courseEvent.update({ where: { id }, data: { ...data, ...(data.payer === 'organizer' || !data.paymentsOn ? { signupPay: 'later' } : {}) } });
+  // A new organizer: the old organizer's link stops (it shows their players' details), in the same write; staff send the new one.
+  const newOrganizer = !!existing.organizerToken && data.organizerEmail !== existing.organizerEmail;
+  const event = await prisma.courseEvent.update({ where: { id }, data: { ...data, ...(data.payer === 'organizer' || !data.paymentsOn ? { signupPay: 'later' } : {}),
+    ...(newOrganizer ? { organizerToken: randomBytes(32).toString('base64url') } : {}) } });
   if (data.date !== existing.date) {
     // The checklist moves with the event: every due date shifts by the same number of days.
     const shift = Math.round((Date.parse(data.date + 'T12:00:00Z') - Date.parse(existing.date + 'T12:00:00Z')) / 86_400_000);

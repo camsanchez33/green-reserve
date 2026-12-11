@@ -155,8 +155,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       case 'update': {
         const r = await updateEvent(courseId, id, body);
         if (!r) return bad('Event not found', 404);
-        // A new organizer: the old organizer's link stops (it shows their players' details); staff send the new one.
-        if (event.organizerToken && r.event.organizerEmail !== event.organizerEmail) await organizerLinkFor(courseId, id, { rotate: true });
         return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors });
       }
       case 'guarantee': {

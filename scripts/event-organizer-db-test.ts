@@ -11,7 +11,7 @@
 import { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { POST as organizerPOST } from '../src/app/api/event-organizer/[id]/route';
-import { createEvent, cancelEvent } from '../src/lib/course-events';
+import { createEvent, cancelEvent, updateEvent } from '../src/lib/course-events';
 import { createPayLink, acceptPaymentTerms } from '../src/lib/event-payments';
 import { organizerLinkFor, organizerView, organizerChange, organizerTokenValid, tokenMatches, MAX_EVENT_PLAYERS } from '../src/lib/event-organizer';
 import { submitSignup, signupPage } from '../src/lib/event-signup';
@@ -112,16 +112,32 @@ async function main() {
     headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.8.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }), { params: Promise.resolve({ id: ev.id }) });
   check('the token check is right', (await organizerTokenValid(ev.id, tok)) && !(await organizerTokenValid(ev.id, t1)) && !(await organizerTokenValid(ev.id, '')));
   check('the route refuses a request with no token (404, not 429)', (await post({})).status === 404 && (await post({ token: t1, action: 'add', players: [{ name: 'Z' }] })).status === 404);
+  const bucket = () => prisma.rateLimit.findUnique({ where: { key: `event-organizer:event:${ev.id}` } });
+  check('…without spending the event\u2019s shared limit', (await bucket()) === null);
   const okPost = await post({ token: tok, action: 'add', players: [{ name: 'Route Added' }] });
   check('…and takes one with the link', okPost.status === 200 && (await prisma.courseEventPlayer.count({ where: { eventId: ev.id, name: 'Route Added' } })) === 1);
+  check('…which spends the event\u2019s limit once', (await bucket())?.count === 1);
+  await prisma.rateLimit.deleteMany({ where: { key: `event-organizer:event:${ev.id}` } });
+
+  // A new organizer email stops the old organizer's link; any other change keeps it.
+  const evInput = { ...base, name: 'Rotary Outing', payer: 'organizer', organizerName: 'Pat Organizer', organizerEmail: 'pat@test.local', pricePerPlayer: 90 };
+  await updateEvent(a.id, ev.id, { ...evInput, name: 'Rotary Outing 2031' });
+  check('an edit that keeps the organizer keeps their link', (await organizerView(ev.id, tok)) !== null);
+  await updateEvent(a.id, ev.id, { ...evInput, organizerEmail: 'new@test.local' });
+  const rotated = (await prisma.courseEvent.findUniqueOrThrow({ where: { id: ev.id } })).organizerToken;
+  check('a new organizer email stops the old organizer\u2019s link', (await organizerView(ev.id, tok)) === null && rotated.length >= 40 && rotated !== tok);
+  const tokNew = rotated;
+  const { event: nolink } = await createEvent(a.id, { ...evInput, name: 'No link yet', date: '2031-08-23' }, 'o');
+  await updateEvent(a.id, nolink.id, { ...evInput, name: 'No link yet', date: '2031-08-23', organizerEmail: 'other@test.local' });
+  check('an event with no link gets none from an organizer change', (await prisma.courseEvent.findUniqueOrThrow({ where: { id: nolink.id } })).organizerToken === '');
 
   // The cap.
   const many = Array.from({ length: 200 }, (_, i) => ({ name: `P${i}` }));
-  for (let i = 0; i < 4; i++) await organizerChange(ev.id, tok, { action: 'add', players: many });
+  for (let i = 0; i < 4; i++) await organizerChange(ev.id, tokNew, { action: 'add', players: many });
   const count = await prisma.courseEventPlayer.count({ where: { eventId: ev.id } });
-  const over = await organizerChange(ev.id, tok, { action: 'add', players: many });
+  const over = await organizerChange(ev.id, tokNew, { action: 'add', players: many });
   check(`an event stops at ${MAX_EVENT_PLAYERS} players`, !over.ok && over.status === 409 && (await prisma.courseEventPlayer.count({ where: { eventId: ev.id } })) === count, String(count));
-  check('more than 200 at once is refused', !(await organizerChange(ev.id, tok, { action: 'add', players: [...many, { name: 'x' }] })).ok);
+  check('more than 200 at once is refused', !(await organizerChange(ev.id, tokNew, { action: 'add', players: [...many, { name: 'x' }] })).ok);
 
   // A tournament asks each player's handicap; players who pay their own see no bill.
   const { event: tn } = await createEvent(a.id, { ...base, name: 'Member-Guest', kind: 'tournament', playFormat: 'best_ball', payer: 'players', date: '2031-08-09' }, 'o');
@@ -154,7 +170,7 @@ async function main() {
   const q = await prisma.courseEventPlayer.findFirstOrThrow({ where: { eventId: te.id } });
   check('the agreement and the wording are kept with the players', !!q.termsAcceptedAt && q.termsText.split('\n').length === 3 && q.termsText.includes('the event is cancelled'));
   // An event with no terms answered asks nothing.
-  check('an event without terms asks no agreement', (await organizerChange(ev.id, tok, { action: 'remove', playerId: added[0].id })).ok);
+  check('an event without terms asks no agreement', (await organizerChange(ev.id, tokNew, { action: 'remove', playerId: added[0].id })).ok);
   // A payment: agreed before paying, kept on the payment.
   const pay = await createPayLink(a.id, te.id, { kind: 'deposit', amount: '100' }, 'o');
   if (!pay.ok) throw new Error('pay link');
