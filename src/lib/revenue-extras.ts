@@ -20,6 +20,7 @@
 //    makes the difference and why (a refund made in Stripe directly, one side missing it,
 //    a different amount, or the same payment recorded on the next or previous day).
 import { prisma } from './prisma';
+import { taxedBucketCents } from './range-buckets';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
 import { ON_REAL_COURSE } from './real-courses';
@@ -484,7 +485,7 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
 }
 
 type Move = { what: string; direction: string; amountCents: number; platformFeeCents: number; bookingId: string | null; saleId: string | null };
-type BookingParts = { greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; shopTaxCents: number | null; shopItems: { unitPriceCents: number; quantity: number; taxCategory: string; shopItem: { category: string; rangeBalls?: number | null } | null }[] };
+type BookingParts = { greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; rangeBuckets?: unknown; rangeBallsSize?: string | null; shopTaxCents: number | null; shopItems: { unitPriceCents: number; quantity: number; taxCategory: string; shopItem: { category: string; rangeBalls?: number | null } | null }[] };
 type SaleParts = { taxCents: number; lines: { unitPriceCents: number; quantity: number; returnedQty: number; bookingId: string | null; shopItem: { category: string; taxCategory: string; rangeBalls?: number | null } | null }[] };
 
 /**
@@ -503,8 +504,12 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
     const fnb = booking.shopItems.filter(i => !isRange(i) && isFnb(i.taxCategory, i.shopItem?.category)).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const rng = booking.shopItems.filter(isRange).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const tax = booking.shopTaxCents ?? 0;
-    const taxF = items > 0 ? Math.round(tax * fnb / items) : 0;
-    const taxR = items > 0 ? Math.round(tax * rng / items) : 0;
+    // RANGE-TAX (Cam 2026-12-11): the round's own buckets sold since RANGE-TAX are taxed with its items, so they share
+    // it (buckets booked before it carry none, so a past round splits as it always did).
+    const bucketsTaxed = taxedBucketCents(booking);
+    const taxed = items + bucketsTaxed;
+    const taxF = taxed > 0 ? Math.round(tax * fnb / taxed) : 0;
+    const taxR = taxed > 0 ? Math.round(tax * (rng + bucketsTaxed) / taxed) : 0;
     const p = splitBy(v, { teeCents: booking.greenFeeTotal, rangeCents: booking.rangeBallsTotal + rng + taxR, cartCents: booking.cartFeeTotal, fnbCents: fnb + taxF, shopCents: items - fnb - rng + (tax - taxF - taxR) });
     return p.teeCents + p.rangeCents + p.cartCents + p.fnbCents + p.shopCents === v ? p : { teeCents: v };
   }
@@ -556,7 +561,7 @@ export async function allSegments(courseId: string, tz: string, range: { from: s
   // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).
   const pieces = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / 10_000) }, (_, i) => xs.slice(i * 10_000, i * 10_000 + 10_000));
   const [bookings, sales] = await Promise.all([
-    Promise.all(pieces(bookingIds).map(ids => prisma.booking.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, shopTaxCents: true, shopItems: { select: { unitPriceCents: true, quantity: true, taxCategory: true, shopItem: { select: { category: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
+    Promise.all(pieces(bookingIds).map(ids => prisma.booking.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, rangeBuckets: true, rangeBallsSize: true, shopTaxCents: true, shopItems: { select: { unitPriceCents: true, quantity: true, taxCategory: true, shopItem: { select: { category: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
     Promise.all(pieces(saleIds).map(ids => prisma.shopSale.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, taxCents: true, lines: { select: { unitPriceCents: true, quantity: true, returnedQty: true, bookingId: true, shopItem: { select: { category: true, taxCategory: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
   ]);
   const B = new Map(bookings.map(b => [b.id, b])), S = new Map(sales.map(x => [x.id, x]));

@@ -328,7 +328,7 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
           <div key={i} className="flex justify-between text-ink-soft"><span>{l.name}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</span><span>${(l.unitPriceCents * l.quantity / 100).toFixed(2)}</span></div>
         ))}
         {(info.shopFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>{SHOP_FEE_LABEL}</span><span>${((info.shopFeeCents ?? 0) / 100).toFixed(2)}</span></div>}
-        {(info.shopTaxCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>Sales tax on shop items</span><span>${((info.shopTaxCents ?? 0) / 100).toFixed(2)}</span></div>}
+        {(info.shopTaxCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>Sales tax</span><span>${((info.shopTaxCents ?? 0) / 100).toFixed(2)}</span></div>}
         {info.taxError && <p className="text-[13px] text-warn">{info.taxError} Refresh before you pay.</p>}
         {/* The number they're about to pay is the biggest thing on the card. */}
         <div className="flex justify-between items-baseline border-t border-line pt-3">

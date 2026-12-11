@@ -16,7 +16,8 @@ import { prisma } from './prisma';
 import { notifyLowStock } from './low-stock';
 import type { Prisma } from '@prisma/client';
 import { feeCoveredCents, roundChargeCents, shopServiceFeeCents } from './booking-fees';
-import { shopFeeOn } from './shop-fee';
+import { shopFeeOn, RANGE_BUCKET_FEE_ON } from './shop-fee';
+import { taxedBucketCents } from './range-buckets';
 
 export const MAX_ITEM_PRICE_CENTS = 1_000_000; // $10,000 — a typo guard, not a business rule
 export const MAX_LINE_QUANTITY = 99;
@@ -83,13 +84,25 @@ export async function takeStock(tx: Prisma.TransactionClient, shopItemId: string
   await tx.shopItem.updateMany({ where: { id: shopItemId, stockCount: { not: null } }, data: { stockCount: { decrement: quantity } } });
 }
 
-/** Re-total a booking's shop lines onto the booking. Call inside the write's transaction. */
-async function retotal(tx: Prisma.TransactionClient, courseId: string, bookingId: string) {
+/**
+ * SHOP-FEE-1 + RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"): GreenReserve's 1% fee on a round, the ONE rule for
+ * every writer of Booking.shopFeeCents. Its base is the shop items on the round AND (once RANGE_BUCKET_FEE_ON, lib/shop-fee)
+ * the round's buckets sold since RANGE-TAX (taxedBucketCents), as a bucket rung up at the register carries the fee on a
+ * card payment (lib/shop-sales shopFeeBaseCents). Card only: paid at the counter, settleAtCounter zeroes it.
+ */
+export async function roundShopFeeCents(courseId: string, b: { shopTotalCents: number; taxedBucketCents: number }, db: Parameters<typeof shopFeeOn>[1] = prisma, bucketFeeOn: boolean = RANGE_BUCKET_FEE_ON): Promise<number> {
+  const base = b.shopTotalCents + (bucketFeeOn ? Math.max(0, Math.round(b.taxedBucketCents)) : 0);
+  return shopFeeFor(base, base > 0 && await shopFeeOn(courseId, db));
+}
+
+/** Re-total a booking's shop lines (and, RANGE-TAX, its fee on the range buckets) onto the booking. Call inside the
+ *  write's transaction — every writer of shop items or range buckets on a round. */
+export async function retotal(tx: Prisma.TransactionClient, courseId: string, bookingId: string) {
   const lines = await tx.bookingShopItem.findMany({ where: { bookingId }, select: { unitPriceCents: true, quantity: true } });
   const shopTotalCents = lines.reduce((s, l) => s + l.unitPriceCents * l.quantity, 0);
   if (shopTotalCents > MAX_BOOKING_SHOP_CENTS) throw new ShopCapError();
-  // SHOP-FEE-1: the card price of the items. Paid at the counter, settleAtCounter zeroes it.
-  const shopFeeCents = shopFeeFor(shopTotalCents, shopTotalCents > 0 && await shopFeeOn(courseId, tx));
+  const range = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { rangeBallsTotal: true, rangeBuckets: true, rangeBallsSize: true } });
+  const shopFeeCents = await roundShopFeeCents(courseId, { shopTotalCents, taxedBucketCents: taxedBucketCents(range) }, tx);
   await tx.booking.update({ where: { id: bookingId }, data: { shopTotalCents, shopFeeCents } });
   return { shopTotalCents, shopFeeCents };
 }
