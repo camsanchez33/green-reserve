@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { rateLimit } from '@/lib/rate-limit';
 
 // Emailing the pairings sends one email per player (up to 1,000).
 export const maxDuration = 300;
@@ -188,6 +189,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // `email` sends it to the organizer's email on the event — never to an address typed here.
         // Checked before a new link is made, so a refused email never leaves staff without the new link.
         if (body.email === true && (!event.organizerEmail || isPlaceholderEmail(event.organizerEmail))) return bad('Add the organizer\u2019s email to the event first.');
+        // Capped like the event pay links (payments route): a staff login can't turn this into a mail cannon.
+        if (body.email === true && !(await rateLimit(`event-organizer-email:course:${courseId}`, 60, 3600))) return bad('Too many emails this hour \u2014 copy the link and send it yourself.', 429);
+        if (body.email === true && !(await rateLimit(`event-organizer-email:event:${id}`, 5, 3600))) return bad('This link has been emailed 5 times this hour \u2014 copy it and send it yourself.', 429);
         const r = await organizerLinkFor(courseId, id, { rotate: body.rotate === true });
         if (!r.ok) return bad(r.error, r.status);
         let emailed: string | null = null;
