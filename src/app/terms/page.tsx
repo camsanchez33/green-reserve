@@ -6,7 +6,8 @@ import { LegalPage, LegalSection, type TocItem } from '@/app/privacy/_legal/Lega
 
 // SHOP-FEE-1: the 1% shop fee is named here only once the Operator Agreement version naming it is in
 // effect. Rendered on every request, never cached, so the page shows the version bookings are stamped with now.
-// LEGAL-PLAIN (Cam 2026-11-30): one version, effective December 1, 2026; no summary and no list of past versions.
+// LEGAL-PLAIN (Cam 2026-11-30): one version on the page; no summary and no list of past versions.
+// LEGAL-1211 (Cam 2026-12-11): the Dec 11 version adds the course log-in paragraph in section 1 (the first-log-in agree box).
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
@@ -42,6 +43,12 @@ export default async function TermsOfServicePage() {
                   <strong className="text-ink">GreenReserve is a platform, not a golf course operator</strong>: each course is run by its own staff, who set
                   its prices, policies and rules, which you agree to follow when you book. Your payments for green fees, carts and
                   anything else the course sells go to the course.
+                </p>
+                <p className="mt-3">
+                  If a course lets you log in on its booking page (for example as a member or resident), you log in with a one-time
+                  code we email you. <strong className="text-ink">The first time you log in at a course, you are asked to tick a box agreeing to these Terms and our Privacy Policy;
+                  by ticking it you agree to them.</strong> We keep a record of that agreement: your email address, the course, the version of
+                  these Terms, the time and your IP address.
                 </p>
               </LegalSection>
               <LegalSection id="fees" n="2" title="Fees">

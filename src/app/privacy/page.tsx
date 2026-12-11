@@ -23,10 +23,12 @@ const TOC: TocItem[] = [
   { id: 'contact', title: 'Contact' },
 ];
 
-// LEGAL-PLAIN (Cam 2026-11-30): one version, effective December 1, 2026; no summary and no list of past versions.
+// LEGAL-PLAIN (Cam 2026-11-30): one version on the page; no summary and no list of past versions.
+// LEGAL-1211 (Cam 2026-12-11): effective December 11, 2026; adds, in section 4, that course staff can see a golfer's
+// booking and payment history at that course for support. Before it: the Dec 1 text.
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPage title="Privacy Policy" effective="Effective December 1, 2026" toc={TOC}>
+    <LegalPage title="Privacy Policy" effective="Effective December 11, 2026" toc={TOC}>
               <LegalSection id="collect" n="1" title="What we collect">
                 <p>
                   GreenReserve is run by <strong className="text-ink">GreenReserve LLC, a New York limited liability company</strong>. When you book a tee time,
@@ -63,6 +65,11 @@ export default function PrivacyPolicyPage() {
                 <p>
                   We share your booking details (name, email, phone and tee time) with <strong className="text-ink">the course you booked</strong>, so its staff can run
                   your round and contact you. We don&apos;t share them with any other course. <strong className="text-ink">We don&apos;t sell your data, ever.</strong>
+                </p>
+                <p className="mt-3">
+                  <strong className="text-ink">Staff at a course can see your booking and payment history at that course</strong>, so they can help you with
+                  your bookings and payments there (for example a question about a charge or a change to a booking). Each course decides
+                  which of its staff can see payments. Staff at one course cannot see your bookings or payments at any other course.
                 </p>
                 <p className="mt-3">
                   We also use service providers who process data only to run GreenReserve for us: Stripe (payments), Resend (email),

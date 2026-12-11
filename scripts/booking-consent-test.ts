@@ -22,7 +22,7 @@ check('changing a booking also needs the tick (it re-stamps consent)', !m.includ
 // December 1, 2026 (it carries NS-MIDNIGHT's end-of-day no-show rule). The shop-fee version extends it, so it comes after.
 const t = readFileSync('src/app/terms/page.tsx', 'utf8');
 const sv = SHOP_FEE_TERMS_VERSION as string, cv = CURRENT_TERMS_VERSION as string;
-check('golfers agree to v2026-12-01 now; the end-of-day no-show rule covers it; the shop-fee version sorts after it', cv === '2026-12-01' && NO_SHOW_DAY_END_TERMS_VERSION <= cv && sv > cv && sv !== cv);
+check('golfers agree to v2026-12-11 now (LEGAL-1211); the end-of-day no-show rule covers it; the shop-fee version sorts after it', cv === '2026-12-11' && NO_SHOW_DAY_END_TERMS_VERSION <= cv && sv > cv && sv !== cv);
 check('/terms states the date of the version bookings record (termsNow), never a typed one, on every request', t.includes('const { effective, shopFee } = await termsNow();') && t.includes('effective={effectiveLabel(effective)}') && !/Version v\d{4}-/.test(t) && t.includes("export const dynamic = 'force-dynamic';") && !t.includes('revalidate') && effectiveLabel(new Date('2026-12-01T12:00:00Z')) === 'Effective December 1, 2026');
 check('it lists no versions (LEGAL-PLAIN): no changelog, no summary', !t.includes('SHOP_FEE_TERMS_VERSION') && !t.includes('CURRENT_TERMS_VERSION') && !/\(current\)/.test(t) && !t.includes('Summary') && !/v2026-/.test(t));
 // The shop fee's switch caches the instant it takes effect, not a yes/no: it flips on the clock, with no refetch.
@@ -40,8 +40,8 @@ check('it lists no versions (LEGAL-PLAIN): no changelog, no summary', !t.include
   const down = await shopFeeVersionLive(new Date('2030-01-01'), async () => { throw new Error('db down'); });
   check('…never on with no version naming it, and off (not thrown) when the database fails', !none && !down);
   resetShopFeeLiveCache();
-  const plain = await termsNow(new Date('2026-12-02T00:00:00Z'));
-  check('with no fee version published, golfers are shown v2026-12-01, effective December 1, without the shop fee', plain.version === cv && !plain.shopFee && effectiveLabel(plain.effective) === 'Effective December 1, 2026');
+  const plain = await termsNow(new Date('2026-12-12T00:00:00Z'));
+  check('with no fee version published, golfers are shown v2026-12-11, effective December 11, without the shop fee', plain.version === cv && !plain.shopFee && effectiveLabel(plain.effective) === 'Effective December 11, 2026');
   resetShopFeeLiveCache();
   let tries = 0;
   await shopFeeVersionLive(at, async () => { tries++; throw new Error('db down'); });
