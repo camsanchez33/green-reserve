@@ -57,6 +57,7 @@ export const ACTION_LABELS: Record<string, string> = {
   note_add: 'Add a note', document_add: 'Add a document', company_document_add: 'Add a company document', company_document_replace: 'Replace a company document', company_document_open: 'Open a company document',
   company_document_relabel: 'Change a company document’s label', company_document_rename: 'Rename a company document',
   company_doc_label_add: 'Add a company docs label', company_doc_label_rename: 'Rename a company docs label', company_doc_label_remove: 'Remove a company docs label',
+  security_checker_undo: 'Undo something the security checker did', security_fix_approve: 'Approve a security fix', security_fix_decline: 'Say not now to a security fix',
   revenue_goal: 'Set a monthly revenue goal', expense_add: 'Add an expense', expense_edit: 'Edit an expense', expense_budget: 'Set the monthly expense budget', goal_add: 'Add a goal',
   schedule_add: 'Add a schedule', schedule_edit: 'Edit a schedule', reminders_pause: 'Pause onboarding reminders',
   reminders_resume: 'Resume onboarding reminders', thread_close: 'Close a conversation', thread_reopen: 'Reopen a conversation',

@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { signToken, signStaffToken, signPendingTwoFactorToken } from '@/lib/auth';
 import { issueTwoFactorCode, TooManyCodesError, TOO_MANY_CODES_MESSAGE, AccountChangedError } from '@/lib/two-factor';
 import bcrypt from 'bcryptjs';
-import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { rateLimit, clientIp, evidentiaryIp } from '@/lib/rate-limit';
+import { addressBlocked } from '@/lib/security-checker';
 import { securityEvent } from '@/lib/security-events';
 import { staffSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
 import { noteSignInDevice } from '@/lib/operator-device';
@@ -38,6 +39,11 @@ export async function POST(req: NextRequest) {
 
   // Per-IP limit (credential stuffing) — per-account lockout below handles
   // targeted attacks on a single account.
+  // SECURITY-CHECKER: an address the checker blocked gets the same answer as a throttled one (owner can Undo it).
+  if (await addressBlocked(evidentiaryIp(req))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: 'sign-in, address blocked by the security checker' });
+    return NextResponse.json({ error: 'Too many attempts from your network, try again in a few minutes' }, { status: 429 });
+  }
   const ipAllowed = await rateLimit(`login:op:${clientIp(req)}`, 20, 600);
   if (!ipAllowed) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'course', detail: 'sign-in' });

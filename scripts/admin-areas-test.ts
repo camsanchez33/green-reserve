@@ -34,12 +34,19 @@ const missing = routes.filter(p => {
   const ownerOnly = /requireOwner\(session\)|requireRole\(session, OWNER_ONLY\)/.test(src) && !/SUPPORT_PLUS|MANAGER_PLUS|VIEWER_PLUS/.test(src);
   // Company docs routes gate through one helper; it is checked below.
   if (src.includes('companyDocsGate()') && !/SUPPORT_PLUS|MANAGER_PLUS|VIEWER_PLUS/.test(src)) return false;
+  // The security checker's routes gate through checkerSession() (owner only, SEC-3); it is checked below.
+  if (src.includes('await checkerSession()') && !/SUPPORT_PLUS|MANAGER_PLUS|VIEWER_PLUS/.test(src)) return false;
   return !src.includes('areaGate(') && !ownerOnly;
 });
 {
   const gate = readFileSync('src/lib/company-documents-data.ts', 'utf8');
   const fn = gate.slice(gate.indexOf('export async function companyDocsGate'));
   check('companyDocsGate checks the company area and is owner-only', fn.includes("areaGate(session, 'company')") && fn.includes('requireRole(session, OWNER_ONLY)'));
+}
+{
+  const lib = readFileSync('src/lib/security-checker.ts', 'utf8');
+  const fn = lib.slice(lib.indexOf('export function checkerGate'), lib.indexOf('/** Resolve the admin session'));
+  check('checkerGate (the security checker routes) is owner-only', fn.includes('requireOwner(session)') && lib.includes('const deny = checkerGate(session);'));
 }
 check(`every admin route checks its area or is owner-only (${routes.length} routes)`, missing.length === 0, missing);
 check('the course preview email checks Pipeline', readFileSync('src/app/api/preview/send/route.ts', 'utf8').includes("areaGate(session, 'pipeline')"));

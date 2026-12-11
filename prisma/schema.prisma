@@ -3234,3 +3234,91 @@ model OperatorDevice {
 
   @@index([courseId, revokedAt])
 }
+
+/// SECURITY-CHECKER (Cam 2026-11-17 approved the Security mockup; "yeah go" 2026-12-11; lanes/admin.md "Security").
+/// One run of the admin security checker (lib/security-checker): the 7 AM / 7 PM Eastern runs and the early runs a
+/// spike sets off. An hourly watch that finds nothing new writes no row. Kept a year with the incidents.
+model SecurityCheckRun {
+  id           String    @id @default(cuid())
+  /// 'scheduled' | 'spike:signins' | 'spike:owner_device' | 'spike:errors'
+  trigger      String
+  /// Scheduled runs only: the Eastern slot it covers ('2026-12-11 07'). Unique, so each slot runs once.
+  slot         String?   @unique
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  /// 'all_clear' | 'needs_you', as it stood when the run finished.
+  state        String    @default("all_clear")
+  /// The model's plain-English summary; '' when there is no key, the call failed or the text was refused.
+  summary      String    @default("")
+  aiAvailable  Boolean   @default(false)
+  newIncidents Int       @default(0)
+  error        String    @default("")
+
+  @@index([startedAt])
+}
+
+/// SECURITY-CHECKER: one thing the checker noticed (Incidents tab). `key` makes a finding one incident however many
+/// runs see it. Words only in title/affected; the address or account it is about is on its actions.
+model SecurityIncident {
+  id             String                 @id @default(cuid())
+  key            String                 @unique
+  /// 'address_attack' | 'spread_attack' | 'account_attack' | 'owner_device' | 'site_error'
+  kind           String
+  title          String
+  /// The real course it is about, when it is about one (a test course is never named).
+  courseId       String?
+  /// 'fixed' | 'watching' | 'needs_you'
+  status         String                 @default("watching")
+  /// 'auto' | 'open' | 'none' | 'you'
+  fixed          String                 @default("open")
+  affected       String                 @default("")
+  detectedAt     DateTime               @default(now())
+  lastSeenAt     DateTime               @default(now())
+  /// An "Approve fix" item: what a person would do, and the button. Never done by the checker.
+  proposalText   String?
+  proposalButton String?
+  /// 'approved' | 'declined' — recorded for a person to act on; nothing changes on its own.
+  decision       String?
+  decidedAt      DateTime?
+  decidedById    String?
+  steps          SecurityIncidentStep[]
+  actions        SecurityAction[]
+
+  @@index([detectedAt])
+  @@index([courseId, detectedAt])
+}
+
+/// SECURITY-CHECKER: the incident's timeline (detected → what the checker did → result, and each Undo or decision).
+model SecurityIncidentStep {
+  id         String           @id @default(cuid())
+  incidentId String
+  incident   SecurityIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  at         DateTime         @default(now())
+  step       String
+  text       String
+
+  @@index([incidentId, at])
+}
+
+/// SECURITY-CHECKER: one safe, reversible step the checker took on its own, from the allowlist in
+/// lib/security-checker (block_address | lock_account | open_bug_report). This row is the action's audit record;
+/// an Undo stamps undoneAt (and an admin audit row). Only an owner with a fresh second factor can undo.
+model SecurityAction {
+  id         String           @id @default(cuid())
+  incidentId String
+  incident   SecurityIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type       String
+  /// block_address: the address; lock_account: 'admin:<id>' | 'operator:<id>' | 'staff:<id>'; open_bug_report: the Sentry issue id.
+  target     String
+  text       String
+  /// When a block or lock ends on its own.
+  until      DateTime?
+  /// lock_account: the lockoutUntil it replaced (ISO or null), so Undo puts it back.
+  before     Json?
+  createdAt  DateTime         @default(now())
+  undoneAt   DateTime?
+  undoneById String?
+
+  @@index([type, target])
+  @@index([createdAt])
+}

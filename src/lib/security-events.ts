@@ -9,6 +9,7 @@
 // — never fire-and-forget) but any error is swallowed and logged. It costs one
 // or two RateLimit upserts (the per-address cap) plus the INSERT per outcome. It never
 // stores a password, code or token — only the email typed, the IP and the browser.
+import { after } from 'next/server';
 import { prisma } from './prisma';
 import { evidentiaryIp, rateLimit } from './rate-limit';
 
@@ -35,7 +36,10 @@ export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'secon
   // lock. Routine (many a day per tablet), so it is left out of the recent-failures read like signin_ok.
   | 'counter_locked'
   // COUNTER-MODE part 4a: a manager's (or the owner's) PIN approved one action for a counter session (lib/counter-approval).
-  | 'counter_approved';
+  | 'counter_approved'
+  // SECURITY-CHECKER (2026-12-11): the checker took an allowlisted step on its own (lib/security-checker), the owner
+  // undid one, or the owner approved a fix or said not now. Each also has its own record (SecurityAction, the audit log).
+  | 'checker_action' | 'checker_undo' | 'checker_decision';
 export type SecuritySurface = 'admin' | 'owner' | 'course' | 'golfer' | 'member';
 
 export const SECURITY_KEEP_DAYS = 90;
@@ -62,7 +66,7 @@ export async function securityEvent(req: Request | null, e: { kind: SecurityKind
     // bounds it instead: a device START at sign-in needs a correct password (plus the owner's code), under the per-address
     // sign-in limit (login:op, 20 per 10 minutes); a start on the ribbon's read needs a live session and is capped per
     // person (device:adopt, 1 a minute, 5 a day); a removal needs the signed-in course owner (lib/operator-device).
-    if (ip && e.kind !== 'password_changed' && e.kind !== 'access_changed' && e.kind !== 'second_factor_changed' && e.kind !== 'account_email_changed' && e.kind !== 'dashboard_device' && !(await rateLimit(`secev:ip:${ip}`, MAX_EVENTS_PER_IP_HOUR, 3600))) return;
+    if (ip && e.kind !== 'password_changed' && e.kind !== 'access_changed' && e.kind !== 'second_factor_changed' && e.kind !== 'account_email_changed' && e.kind !== 'dashboard_device' && !e.kind.startsWith('checker_') && !(await rateLimit(`secev:ip:${ip}`, MAX_EVENTS_PER_IP_HOUR, 3600))) return;
     await prisma.securityEvent.create({
       data: {
         kind: e.kind,
@@ -74,9 +78,30 @@ export async function securityEvent(req: Request | null, e: { kind: SecurityKind
         detail: (e.detail ?? '').slice(0, 200),
       },
     });
+    if (FAILED_KINDS.includes(e.kind)) spikeProbe('signins', ip);
+    else if (e.kind === 'new_device' && e.surface === 'owner') spikeProbe('owner_device', ip);
   } catch (err) {
     console.error(JSON.stringify({ ev: 'security_event.fail', kind: e.kind, surface: e.surface, error: err instanceof Error ? err.message : String(err) }));
   }
+}
+
+/**
+ * SECURITY-CHECKER (2026-12-11): a failed sign-in or a new owner device may be a spike, so the checker looks right
+ * away (lib/security-checker probeSpike), after the reply is sent: after() keeps the function alive until it is
+ * done, so nothing is fire-and-forget, and the sign-in's answer and timing don't change. Outside a request (a script,
+ * a test) after() throws and the probe is skipped; the checker's hourly watch runs the same rules.
+ */
+function spikeProbe(source: 'signins' | 'owner_device', ip: string) {
+  try {
+    after(async () => {
+      try {
+        const { probeSpike } = await import('./security-checker');
+        await probeSpike(source, ip);
+      } catch (err) {
+        console.error(JSON.stringify({ ev: 'security_checker.probe_fail', source, error: err instanceof Error ? err.message : String(err) }));
+      }
+    });
+  } catch { /* not inside a request */ }
 }
 
 /**

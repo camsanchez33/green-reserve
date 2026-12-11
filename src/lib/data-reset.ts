@@ -69,6 +69,8 @@ export const WIPED_TABLES = [
   'RateLimit',
   // SEC-3: sign-ins before launch are test traffic.
   'SecurityEvent',
+  // SECURITY-CHECKER (2026-12-11): what the checker noticed and did is about that same traffic.
+  'SecurityCheckRun', 'SecurityIncident', 'SecurityIncidentStep', 'SecurityAction',
 ] as const;
 
 export type TableCounts = Record<string, number>;
