@@ -6,7 +6,7 @@
   "src/app/admin/company-documents/page.tsx": 117,
   "src/app/admin/courses/[id]/_parts/BookingsTab.tsx": 63,
   "src/app/admin/courses/[id]/_parts/ContactTab.tsx": 99,
-  "src/app/admin/courses/[id]/_parts/CourseDialogs.tsx": 227,
+  "src/app/admin/courses/[id]/_parts/CourseDialogs.tsx": 230,
   "src/app/admin/courses/[id]/_parts/MessagesTab.tsx": 22,
   "src/app/admin/courses/[id]/_parts/MoneyTab.tsx": 100,
   "src/app/admin/courses/[id]/_parts/OperateTab.tsx": 102,
