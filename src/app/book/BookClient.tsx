@@ -15,7 +15,7 @@ import {
 } from '@stripe/react-stripe-js';
 import type { PaymentRequest } from '@stripe/stripe-js';
 import { Loader2 } from 'lucide-react';
-import { ACCESS_FEE_PER_PLAYER, serviceFeeLabel, hoursLabel } from '@/lib/booking-fees';
+import { ACCESS_FEE_PER_PLAYER, serviceFeeLabel, hoursLabel, shopServiceFeeCents, SHOP_FEE_LABEL, RANGE_TAX_LABEL } from '@/lib/booking-fees';
 import { describePolicy, policyFrom, afterCutoffLine, insideWindowLine, policyMoney, holdTodayLine, holdsAtCutoff, type CancelPolicy } from '@/lib/cancel-policy';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { LIKE_UNSAFE_EMAIL } from '@/lib/like-exact';
@@ -48,6 +48,8 @@ export type CourseInfo = {
   range_balls_free: boolean;
   /** RANGE-1: the course's buckets when it sells them with tee times; empty = no range balls section. */
   range_buckets?: { id: string; name: string; balls: number | null; price_cents: number }[];
+  /** RANGE-TAX: buckets carry GreenReserve's 1% fee (this course signed for it) and sales tax (the course has it on). */
+  range_fee_on?: boolean; range_tax_on?: boolean;
   cancellation_hours: number;
   late_cancellation_fee: number;
   /** SP-B: the full policy (cents). Older payloads fall back to the two fields above. */
@@ -71,6 +73,8 @@ export type CourseInfo = {
 type ConfirmedData = {
   courseName: string; date: string; time: string; players: number;
   greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; accessFeeTotal: number; totalAmount: number;
+  /** RANGE-TAX: the fee and sales tax on the buckets (inside totalAmount); the tax not worked out yet when rangeTaxLater. */
+  rangeFeeTotal?: number; rangeTaxTotal?: number; rangeTaxLater?: boolean;
   cancellationFeeTotal: number; cancellationHours: number;
   /** The booking's late-fee timing and whether its cutoff had already passed at booking. */
   lateFeeTiming?: string | null; cutoffPassed?: boolean;
@@ -213,7 +217,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
       if (!r.ok) return;
       const fresh = await r.json() as CourseInfo;
       const ids = new Set((fresh.range_buckets ?? []).map(b => b.id));
-      setCourse(c => c ? { ...c, range_buckets: fresh.range_buckets ?? [] } : c);
+      setCourse(c => c ? { ...c, range_buckets: fresh.range_buckets ?? [], range_fee_on: fresh.range_fee_on, range_tax_on: fresh.range_tax_on } : c);
       setBucketQty(q => Object.fromEntries(Object.entries(q).filter(([id]) => ids.has(id))));
     } catch { /* the error from the booking is already on the page */ }
   }
@@ -338,7 +342,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
               last
               when={displayDate(confirmedData.date)}
               what={<>
-                Check in at {formatTime(confirmedData.time)} and pay ${confirmedData.totalAmount.toFixed(2)}
+                Check in at {formatTime(confirmedData.time)} and pay ${confirmedData.totalAmount.toFixed(2)}{confirmedData.rangeTaxLater ? ' plus sales tax' : ''}
                 <span className={g.tlsub}>
                   {confirmedData.noCard ? 'At the pro shop, or online with the link in your email.' : 'Online with the link in your email, or at the pro shop.'}
                 </span>
@@ -355,6 +359,9 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
             <div className={`${g.li} ${g.sub}`}><span>Green fee</span><span>${confirmedData.greenFeeTotal.toFixed(2)}</span></div>
             {confirmedData.cartFeeTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Cart fee</span><span>${confirmedData.cartFeeTotal.toFixed(2)}</span></div>}
             {confirmedData.rangeBallsTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Range balls</span><span>${confirmedData.rangeBallsTotal.toFixed(2)}</span></div>}
+            {(confirmedData.rangeFeeTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{SHOP_FEE_LABEL}</span><span>${(confirmedData.rangeFeeTotal ?? 0).toFixed(2)}</span></div>}
+            {(confirmedData.rangeTaxTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>${(confirmedData.rangeTaxTotal ?? 0).toFixed(2)}</span></div>}
+            {confirmedData.rangeTaxLater && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
             <div className={`${g.li} ${g.sub}`}><span>{serviceFeeLabel(confirmedData.players)}</span><span>${confirmedData.accessFeeTotal.toFixed(2)}</span></div>
             <div className={`${g.li} ${g.tot}`}><span>Estimated total at check-in</span><span>${confirmedData.totalAmount.toFixed(2)}</span></div>
           </div>
@@ -421,7 +428,12 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
   const cartsN = cartsFor(players - (pk?.coversCart ? packSeatsN : 0));
   const cartTotal    = !withCart ? 0 : perCart ? cartsN * teeTime.cart_fee : pk ? (pk.coversCart ? players - packSeatsN : players) * teeTime.cart_fee : (memberRate ? splitTotal(players, memberN, c(memberRate.cartFee), c(teeTime.cart_fee)) / 100 : teeTime.cart_fee * players);
   const rangeBuckets = (course.range_buckets ?? []).filter(r => (bucketQty[r.id] ?? 0) > 0).map(r => ({ id: r.id, qty: bucketQty[r.id], unitCents: r.price_cents }));
-  const rangeBallsTotal = (course.range_buckets ?? []).reduce((t, r) => t + r.price_cents * (bucketQty[r.id] ?? 0), 0) / 100;
+  const rangeCents = (course.range_buckets ?? []).reduce((t, r) => t + r.price_cents * (bucketQty[r.id] ?? 0), 0);
+  const rangeBallsTotal = rangeCents / 100;
+  // RANGE-TAX (Cam 2026-12-11): as at the register — GreenReserve's 1% (the server's rule, lib/shop roundShopFeeCents)
+  // and sales tax where the course has it on. The tax is worked out by Stripe once booked, so it shows as a line here.
+  const rangeFee = course.range_fee_on ? shopServiceFeeCents(rangeCents) / 100 : 0;
+  const rangeTaxLine = !!course.range_tax_on && rangeCents > 0;
   const accessTotal  = ACCESS_FEE_PER_PLAYER * players;
   // A code that doesn't work with member or resident rates takes nothing off one (the server says so too).
   const promoBlocked = !!promo && !promo.withRates && (!!memberRate || residentFee != null);
@@ -431,7 +443,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
     ? memberN * seatOff(memberRate.greenFee) + (players - memberN) * seatOff(teeTime.green_fee)
     : residentFee != null ? seatOff(residentFee) + (players - 1) * seatOff(teeTime.green_fee)
     : players * seatOff(teeTime.green_fee)) / 100;
-  const total         = greenTotal - promoOff + cartTotal + rangeBallsTotal + accessTotal;
+  const total         = greenTotal - promoOff + cartTotal + rangeBallsTotal + rangeFee + accessTotal;
 
   // SP-B: the course's policy decides whether a card is asked for at all, and
   // describePolicy() is the same wording the course page and the email use.
@@ -502,6 +514,8 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
         {promoOff > 0 && <div className={g.li}><span>Code {promo!.code}</span><span>−${promoOff.toFixed(2)}</span></div>}
         {cartTotal > 0 && <div className={g.li}><span>Cart · {perCart ? `${cartsN} cart${cartsN === 1 ? '' : 's'}` : plWord}</span><span>${cartTotal.toFixed(2)}</span></div>}
         {rangeBallsTotal > 0 && <div className={g.li}><span>Range balls</span><span>${rangeBallsTotal.toFixed(2)}</span></div>}
+        {rangeFee > 0 && <div className={g.li}><span>{SHOP_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span></div>}
+        {rangeTaxLine && <div className={g.li}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
         {/* Cam (mockup thread b48b908c): one "Fees" line with an (i); the detail is the LQ-2 golfer-facing name. */}
         <details className={g.feed}>
           <summary className={g.li}><span>Fees <span className={g.inf} aria-hidden="true">i</span><span className={g.vh}>, show what this is</span></span><span>${accessTotal.toFixed(2)}</span></summary>
@@ -723,6 +737,7 @@ function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuc
       courseName: data.courseName, date: data.date, time: data.time, players: data.players,
       greenFeeTotal: data.greenFeeTotal, cartFeeTotal: data.cartFeeTotal, rangeBallsTotal: data.rangeBallsTotal,
       accessFeeTotal: data.accessFeeTotal, totalAmount: data.totalAmount,
+      rangeFeeTotal: data.rangeFeeTotal ?? 0, rangeTaxTotal: data.rangeTaxTotal ?? 0, rangeTaxLater: !!data.rangeTaxLater,
       cancellationFeeTotal: data.cancellationFeeTotal, cancellationHours: data.cancellationHours ?? 24,
       lateFeeTiming: data.lateFeeTiming ?? null, cutoffPassed: !!data.cutoffPassed,
       golferEmail: who.email,

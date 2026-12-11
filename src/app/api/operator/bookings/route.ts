@@ -8,6 +8,7 @@ import { requireRegisterOpen } from '@/lib/register-open';
 import { cashRefused } from '@/lib/takes-cash';
 import { optInAndConfirm } from '@/lib/sms-consent';
 import { setCheckoutExtras } from '@/lib/checkout-extras';
+import { ensureShopTax } from '@/lib/round-shop-tax';
 import { roundChargeCents } from '@/lib/shop';
 import { splitBooking } from '@/lib/split-booking-db';
 import { NextRequest, NextResponse } from 'next/server';
@@ -247,6 +248,9 @@ export async function PATCH(req: NextRequest) {
   if (action === 'set_extras') {
     const r = await setCheckoutExtras(session.courseId, id, { riders, balls, buckets }, staff);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    // RANGE-TAX: the round's buckets are taxed with its items — quote now so the sheet shows what checkout will take
+    // (a quote Stripe can't give now is made again before any charge).
+    if (buckets !== undefined) await ensureShopTax(id);
     return NextResponse.json(r);
   }
   if (action === 'set_residents') {

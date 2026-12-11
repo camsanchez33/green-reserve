@@ -16,7 +16,7 @@ export type AdminArea = 'pipeline' | 'courses' | 'golfers' | 'money' | 'messages
 export const ADMIN_AREAS: { key: AdminArea; label: string; help: string }[] = [
   { key: 'pipeline', label: 'Pipeline', help: 'Leads, inquiries, discovery calls and building a course.' },
   { key: 'courses', label: 'Courses', help: 'Every course page: setup, tee sheet, schedule, staff, documents, the course timeline.' },
-  { key: 'golfers', label: 'Golfers', help: 'Look a golfer up; resend, cancel and refund their bookings.' },
+  { key: 'golfers', label: 'Golfers', help: 'Look a golfer up and resend their confirmation or receipt.' },
   { key: 'money', label: 'Money', help: 'GreenReserve’s money: fees, cards that failed, disputes, exports.' },
   { key: 'messages', label: 'Messages', help: 'Conversations with courses and announcements.' },
   { key: 'problems', label: 'Problems', help: 'What the hourly check finds wrong, listed in Overview’s Needs attention until it clears.' },

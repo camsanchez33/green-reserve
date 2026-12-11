@@ -101,19 +101,6 @@ export function useCourseDetail() {
   // Money tab
   const [txItems, setTxItems] = useState<TxRow[]>([]);
 
-  // MP-6b: refund a paid round from here. There was no refund anywhere.
-  const [refundTarget, setRefundTarget] = useState<TxRow | null>(null);
-
-  const [refundAmount, setRefundAmount] = useState('');
-
-  const [refundReason, setRefundReason] = useState('');
-
-  const [refundBusy, setRefundBusy] = useState(false);
-
-  const [refundError, setRefundError] = useState('');
-
-  const [refundNote, setRefundNote] = useState('');
-
   const [txLoading, setTxLoading] = useState(false);
 
   const [txError, setTxError] = useState('');
@@ -776,29 +763,6 @@ export function useCourseDetail() {
     setMsgSending(false);
   }
 
-  async function submitRefund() {
-    if (!refundTarget) return;
-    const dollars = refundAmount.trim() === '' ? null : Number(refundAmount);
-    if (dollars !== null && (!Number.isFinite(dollars) || dollars <= 0)) { setRefundError('Enter an amount in dollars, or leave it blank for a full refund.'); return; }
-    if (!refundReason.trim()) { setRefundError('A reason is required — the golfer sees it in their email.'); return; }
-    setRefundBusy(true); setRefundError('');
-    try {
-      const r = await stepUpFetch('/api/admin/refund', {
-        method: 'POST', headers: H(),
-        body: JSON.stringify({ bookingId: refundTarget.id, amountCents: dollars === null ? undefined : Math.round(dollars * 100), reason: refundReason.trim() }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setRefundError(d.error || `Refund failed (${r.status}). Nothing was refunded.`); return; }
-      setRefundNote(`Refunded ${fmtMoney(d.amountCents / 100)} to ${refundTarget.golferName}${d.full ? '' : ' (partial)'}${d.emailSent ? ' — they have been emailed.' : ' — the email did NOT send; tell them yourself.'}`);
-      setRefundTarget(null); setRefundAmount(''); setRefundReason('');
-      loadTransactions(txPage, txFrom, txTo, txSearch);
-    } catch {
-      setRefundError('Network error — the refund may or may not have gone through. Check Stripe before retrying.');
-    } finally {
-      setRefundBusy(false);
-    }
-  }
-
   // Review (no-silent-failures): these three used to fetch without a
   // try/catch, so a dropped connection left the button on "Sending…" forever.
   async function resendSetup(staffId: string, staffName: string) {
@@ -916,18 +880,6 @@ export function useCourseDetail() {
     setManualError,
     txItems,
     setTxItems,
-    refundTarget,
-    setRefundTarget,
-    refundAmount,
-    setRefundAmount,
-    refundReason,
-    setRefundReason,
-    refundBusy,
-    setRefundBusy,
-    refundError,
-    setRefundError,
-    refundNote,
-    setRefundNote,
     txLoading,
     setTxLoading,
     txError,
@@ -1047,7 +999,6 @@ export function useCourseDetail() {
     blockSlot,
     addManualBooking,
     sendCourseMessage,
-    submitRefund,
     resendSetup,
     sendCoursePreview,
     requestReReview,

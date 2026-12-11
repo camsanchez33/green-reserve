@@ -38,17 +38,17 @@ the lane files; merges every PR in dependency order after Cam's review sitting; 
   register carries both where the course has them on. Same list price; the add-ons differ by channel. Decide
   whether that stays.
 - #458 Build follow-ups: the server messages that still suggest "take cash instead" (pay-link limits, reader minimums,
-  a $0 sale) follow `takesCash`; add a test that charge to account still settles with cash off; the #458 migration's
+  a $0 sale) follow `takesCash` and the charge-to-account test: IN PR (branch `build/458-cash-off-messages`), held for Cam; the #458 migration's
   timestamp sorts before `20261117193347_team_roles` (applied fine; note only).
 - Legal list: the Terms must cover a golfer logging in at a course (the first-log-in agree box). Add a version; never
   edit a published file under `legal/`.
 - Booking page look (Cam 2026-11-18): in Settings → Your course → Booking Page, a course picks Light or Dark for its golfer booking pages, plus one accent from four presets (Black, Green, Blue, Yellow, where Yellow is a deep gold so white text passes AA; no Red, Cam: red is for errors) instead of a free colour picker. Data: a new `Course.bookingLook` ('light'|'dark', default 'light', additive), and a separate `Course.bookingAccent` stored by preset NAME (nullable, NO default; server allowlist, red refused; each preset has light and dark values in `BOOKING_ACCENT_COLOURS`, lib/booking-look). Until a course first saves a look, the payload's `booking_look.accent` is null and every golfer page MUST fall back to `brand_color` (never index the presets with null); a null accent ignores the look too and renders today's light page, so nothing changes for an existing course. `brandColor` stays a free hex for receipts, emails and the dashboard rail, so no backfill is needed (built in #480, BOOKING-LOOK-1). The golfer pages (course page, booking page, sign-in, confirmation, manage, pay, receipt) read both, and every combination passes WCAG AA. Build it with the golfer booking page build.
 - Audit data (Cam approved 2026-11-18): /api/admin/audit gains q (search over action, actor, course, reason and changed fields across all dates, LIKE-escaped through like-exact) plus from/until. Owner only.
-- Small Build text fixes: the admin-areas.ts help for 'golfers' still says "resend, cancel and refund"; the search route nav label still says "Golfer lookup".
+- Small Build text fixes: the search route nav label still says "Golfer lookup" (the admin-areas.ts 'golfers' help is fixed in the admin refund removal PR).
 - LIKE wildcard escape on email matching: in progress (session_014ceBnuw4aR9nRiD5mdt9bL).
-- The admin course page refund button (useCourseDetail.tsx) goes with the /api/admin/refund removal.
+- The admin course page refund button (useCourseDetail.tsx) goes with the /api/admin/refund removal: IN PR (branch `build/remove-admin-refund`), held for Cam.
 - Golfers: "Paid in total" leaves out cash rounds; the list needs a SQL rollup past tens of thousands of bookings; audit-on-open waits for Cam.
-- After #458 (Takes cash): the Dashboard lane updates TakesCashToggle wording and owner-only access, and hides cash buttons when `Course.takesCash` is false. Cash routes answer 409 { error, cashOff: true }. Build rewords the "take cash instead" server messages (shop-sales pay-link limits, card-reader minimum) by takesCash.
+- After #458 (Takes cash): the Dashboard lane updates TakesCashToggle wording and owner-only access, and hides cash buttons when `Course.takesCash` is false. Cash routes answer 409 { error, cashOff: true }. Build rewords the "take cash instead" server messages (shop-sales pay-link limits, card-reader minimum) by takesCash (IN PR, branch `build/458-cash-off-messages`).
 - Golfer lane: the golfer confirmation page shows the new confirmation-email parts (arrival, parking, contact, dress code) from #457.
 - #457 Test reader: one Stripe test-mode run of the $0.00 reader display, before courses rely on it.
 - After launch, if Cam wants them: alert channels and quiet hours in Settings.

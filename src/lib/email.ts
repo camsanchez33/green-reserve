@@ -151,6 +151,9 @@ export interface BookingEmailData {
   feePaidAtBooking?: boolean;
   bookingId: string; appliedRate: string;
   rangeBallsTotal?: number; cancellationFeeTotal?: number; cancellationHours?: number;
+  /** RANGE-TAX: GreenReserve's fee and the sales tax on the range buckets (already inside totalAmount); the tax
+   *  couldn't be worked out yet when rangeTaxLater. */
+  rangeFeeCents?: number; rangeTaxCents?: number; rangeTaxLater?: boolean;
   checkInToken?: string;
   noCard?: boolean; // true for no-fee-policy courses where no card was collected
   /** SP-B: describePolicy(policy).lines — the exact terms the golfer booked under. */

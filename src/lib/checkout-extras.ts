@@ -20,6 +20,7 @@ import { recordBookingEvent, teeTimeInstant, type EventActor } from './booking-e
 import { cartsFor, cartRuleOf } from './cart-pricing';
 import { Prisma } from '@prisma/client';
 import { applyChange, courseBuckets, linesOf, snapshotOf } from './range-buckets';
+import { retotal } from './shop';
 
 export type ExtrasResult =
   | { ok: true; cartRiders: number; cartFeeTotal: number; rangeBallsTotal: number; totalAmount: number }
@@ -104,6 +105,9 @@ export async function setCheckoutExtras(courseId: string, bookingId: string, inp
       },
     });
     if (done.count === 0) return fail(409, 'This booking just changed — refresh and try again.');
+    // RANGE-TAX (Cam 2026-12-11): the 1% fee on the round's buckets follows them (lib/shop roundShopFeeCents); the tax
+    // is quoted again by ensureShopTax (the caller, and every charge) since the lines changed.
+    if (rangeBallsTotal !== b.rangeBallsTotal) await retotal(tx, b.courseId, b.id);
     await recordBookingEvent(tx, {
       bookingId: b.id, courseId: b.courseId, type: 'price_changed', actor,
       amountCents: totalAmount, playerCount: b.players,

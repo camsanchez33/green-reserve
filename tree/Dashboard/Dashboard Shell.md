@@ -37,7 +37,6 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 - `src/components/dashboard/OperatorSearch.tsx`
 - `src/components/dashboard/RegisterClose.tsx`
 - `src/components/dashboard/SignAgreements.tsx`
-- `src/components/dashboard/ThemeSwitch.tsx`
 - `src/components/dashboard/Toast.tsx`
 - `src/components/dashboard/counter/CounterCloseLock.tsx`
 - `src/components/dashboard/counter/CounterOpenGate.tsx`
@@ -83,7 +82,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `op-theme.ts`, `operator-search.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
+- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `operator-search.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
 - [[Money]]: `counter-register.ts`, `ledger-words.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
 - [[Sign-in]]: `actor.ts`, `counter-device.ts`, `counter-session.ts`, `operator-device.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-look.ts`, `course-time.ts`, `window-generation.ts`
@@ -145,4 +144,5 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 <!-- hand -->
 _Hand-written notes for this page go here; the generator keeps them._
+- 2026-12-11 CHARCOAL-ONLY (Cam, "Charcoal only"): the Light look and ThemeSwitch are gone from the rail, the phone More menu and the setup rail; the layout always renders charcoal (an old Light cookie is ignored). Print keeps the plain base tokens.
 <!-- /hand -->
