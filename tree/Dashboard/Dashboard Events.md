@@ -90,4 +90,5 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 <!-- hand -->
 _Hand-written notes for this page go here; the generator keeps them._
+- 2026-12-11: Event setup rebuilt to the approved simpler setup (lanes/dashboard.md item 11): five steps (What it is, Tee sheet, Payments, Players, Terms), live hold from the server, terms from describeEventTerms(), and a done view with the links made. Change details runs the same steps without Players.
 <!-- /hand -->
