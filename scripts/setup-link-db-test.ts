@@ -41,6 +41,9 @@ let sendFails = false;
 require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sendDelay) await new Promise(r => setTimeout(r, sendDelay)); if (sendFails) return { data: null, error: { message: 'Resend down' } }; sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { signAdminToken } from '../src/lib/admin-session';
 import { setupIndex } from '../src/lib/setup-index';
 import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
