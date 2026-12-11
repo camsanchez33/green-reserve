@@ -29,10 +29,20 @@ and tell Cam when you do (Cam 2026-12-09, after the previous Build session ran d
   in the PR body. Baseline: three Build-direct Dashboard jobs, $1.46-$4.55.
 - Obsidian graph groups: order Admin before Golfer (path:Golfer also matches "Admin Golfers").
 
-## In flight
-- #706 agent tree live: merged. `claude/pilot-usage` (usage meter + ledger + this note) rebased onto main and
-  opened as its own PR; merge when green (docs/scripts, no reviewer).
-- #695 Caddie glass composer: ready, HELD for Cam's "ship it".
+## In flight (2026-12-11 17:10 UTC, after the overnight run)
+- Overnight (Cam: "finish all of these through the night", merge reviewed green PRs): merged #708-#715, #718-#726,
+  #729-#740. Workers ran as their own Opus sessions (create_session); a child session can NOT be messaged back
+  (send_message to children fails), so briefs must say "never ask; conservative choice + For Cam; don't merge".
+- HELD for Cam: #717 legal versions (he reviews before publish), #716 Rates and Logo setup mockups (approve),
+  #727 OUTREACH-LOCK (defaults outreach contact OFF with no UI toggle; would stop live outreach; also failing a test),
+  #695 Caddie glass composer.
+- Morning questions for Cam (ask with AskUserQuestion, all at once): merge #727 and turn contact on, or wait for the
+  Admin lane's toggle; the 1% fee on range buckets is OFF (RANGE_BUCKET_FEE_ON) until the Operator Agreement draft
+  and LQ-2 fee copy cover it; event setup For Cam (#732: groups rule, organizer bill at Save, headcount deadline
+  default); the pay link lets its holder test whether an email is on the list (#734 security-auditor LOW); the
+  "For Cam" lists in #709 #718 #720 #722-#726 bodies; approve #716 mockups; review #717.
+- The audit session (session_014ceBnzDnH9xfxDJHKS7Dv5) set itself a Fable re-review at 22:05 UTC.
+- Hourly scheduled check trig_017kzQzZtoajeFyiy8MPYpyF fires into the old Build session; delete it after 22:00 UTC.
 - Older open PRs (#620 #579 #578 #561 #560 #552 #436 #435 and dependabot) are stale or held; don't touch without asking.
 
 ## Waiting on Cam (full list: Notion "Questions waiting on you", 42e19afb447081aa8a68d73f2dd1a7cf)

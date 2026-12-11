@@ -26,3 +26,4 @@ can lose on small jobs, where the brief, the start-up reading and the hand-back 
 | 2026-12-08 | Caddie reply formatting | #690 | Build direct | 19 | 3.79 | 3.37 (Opus) | 1 | 1 (trailing-space fix later) | window overlaps an Opus helper on another job, so this is high |
 | 2026-12-08 | Caddie glass message box | #695 | Build direct | 41 | 4.55 | 4.19 (Opus, Build) | 1 | 1 (white box, then glass) | $3.30 was a cold cache after 8 h idle |
 | 2026-12-11 | Security checker server side | #709 | Build worker session (Opus) | 22 | 12.38 | 12.38 (Opus: main 8.83, final-reviewer 2.47, security-auditor 1.07) | 2 (final-reviewer BLOCK then PASS) | 0 | sign-in, cron and schema; Build share (brief, merge) not metered |
+| 2026-12-11 | Overnight batch (#710-#740, ~25 PRs) | many | Build worker sessions (Opus) | ~720 | ~150 (est.) | all Opus | 1-4 per PR | 0 so far | per-PR usage lines are in each PR body; Fable was at its limit all night |
