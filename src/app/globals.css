@@ -136,25 +136,26 @@ body {
 .admin-look .font-serif { font-family: var(--font-sans); font-weight: 700; letter-spacing: -0.02em; }
 
 /* DASH-D (Cam 2026-11-01/02) set the dashboard's shape: a page with soft-sheet panels, a grouped menu rail
-   (OperatorSidebar's .op-rail, md and up) and a Light/Dark choice per browser (the gr_op_theme cookie, read in
-   dashboard/layout.tsx into data-theme). Scoped to pages that render the rail, so login, reset-password and
-   onboarding keep the site look. A theme is ONLY the token swap below — pages never test the theme; a colour
-   typed as a hex on a dashboard page won't follow it, so use the tokens.
+   (OperatorSidebar's .op-rail, md and up). Scoped to pages that render the rail, so login, reset-password and
+   onboarding keep the site look. The look is ONLY the token swap below — pages never test it; a colour typed as
+   a hex on a dashboard page won't follow it, so use the tokens.
    CHARCOAL-1 (Cam 2026-11-12, ADMIN_REDO_SPEC "Course dashboard look", the approved Home mockup): CHARCOAL
-   GLASS is the default (data-theme="dark"), Light is the switch. Monochrome chrome — links, buttons and charts
+   GLASS is the look (data-theme="dark"). CHARCOAL-ONLY (Cam 2026-12-11, "Charcoal only"): the Light look and its
+   switch are gone; dashboard/layout.tsx always renders data-theme="dark". Monochrome chrome — links, buttons and charts
    white/grey (pine is the chrome colour, so it turns grey) — so colour only means something: ok green = paid /
    ahead, warn amber = to do soon, bad red = a problem. The type is the site's (EB Garamond titles, Libre
-   Franklin), as on the admin. Every text colour clears 4.5:1 on its panel and on the page in its theme
-   (scripts/glass-test.ts models it). */
+   Franklin), as on the admin. Every text colour clears 4.5:1 on its panel and on the page, on screen and in
+   print (scripts/glass-test.ts models it). */
 :root { --op-rail-w: 14.5rem; }
 @media (min-width: 768px) { .op-look:has(.op-rail) { padding-left: var(--op-rail-w); } }
 /* Printing (event pairings, cart signs): the page alone — no rail, no bars, no gap where the rail was. */
 @media print { .op-look:has(.op-rail) { padding-left: 0; } .op-rail, .op-look nav[aria-label="Dashboard"], #op-more { display: none !important; } }
 /* UI-KIT-4 (Cam 2026-11-26, approved v4 mockup lanes/build/ui-kit-v4-mockup.html; docs/DECISIONS.md UI-KIT-4) replaces
-   UI-STYLE's two materials: palette 1A, neutral (R=G=B) in both looks, no shapes or gradients behind the page.
-   LIGHT: a #F2F2F2 page, solid white panels with a #E2E2E2 hairline, a white sidebar, and a dark ribbon (the .op-band).
-   DARK: a #141414 page, solid #262626 panels with a faint white hairline. Glass is only for what floats (dialogs, toasts,
-   menus: --op-glass). Both looks get every change; scripts/glass-test.ts models the contrast from these tokens. */
+   UI-STYLE's two materials: palette 1A, neutral (R=G=B), no shapes or gradients behind the page.
+   BASE (below): the plain tokens printing gets (and that charcoal overrides on screen): a #F2F2F2 page, solid white
+   panels with a #E2E2E2 hairline. Since CHARCOAL-ONLY (2026-12-11) no screen shows them; they stay for print.
+   CHARCOAL (the screen look): a #141414 page, solid #262626 panels with a faint white hairline. Glass is only for what
+   floats (dialogs, toasts, menus: --op-glass). scripts/glass-test.ts models the contrast from these tokens. */
 .op-look:has(.op-rail) {
   --color-page: #F2F2F2; --color-paper: #F7F7F7; --color-card: #FFFFFF; --color-white: #FFFFFF;
   --color-rail: #FFFFFF; --color-rail-line: #E2E2E2;
@@ -179,7 +180,7 @@ body {
   --op-ntl: #6B6E6A; --op-panel-2: #FFFFFF;
   background: var(--color-page); min-height: 100vh; color: var(--color-ink);
 }
-/* A golfer-page preview keeps the site's own colours (pine is green there) in Light too. */
+/* A golfer-page preview keeps the site's own colours (pine is green there), in print too. */
 .op-look:has(.op-rail) .op-keep-light { --op-well: var(--color-page); --color-paid-fill: #CFE8D6; --color-owes-fill: #F7E1B5; --color-bad-fill: #F4CFC6; --color-pine: #173B2A; --color-pine-hover: #0F2C1F; --color-ok: #3D7A55; --color-warn: #9A5B13; --color-bad: #A3452F; --color-ink-muted: #6B706A; --op-panel-solid: #FFFFFF; }
 .op-look:has(.op-rail) .tabular-nums, .op-look:has(.op-rail) table { font-variant-numeric: tabular-nums; }
 /* The logo pair: the pine lockup on a light surface, the cream one on a dark one. */
@@ -235,8 +236,8 @@ body {
 .op-look[data-theme="dark"]:has(.op-rail) .op-keep-light :is(.bg-pine, .bg-ok, .bg-bad, .bg-warn, .bg-ink).text-white { color: #FFFFFF; }
 }
 
-/* UI-KIT-4: the ribbon (.op-band, 48px across the top) is #1E1E1E in BOTH looks, so its own text, lines and fields take
-   light-on-dark tokens. The sidebar below it is a panel: white in Light, #262626 in Dark, on the shared tokens. */
+/* UI-KIT-4: the ribbon (.op-band, 48px across the top) is #1E1E1E, so its own text, lines and fields take
+   light-on-dark tokens. The sidebar below it is a #262626 panel, on the shared tokens. */
 @media screen {
 .op-look:has(.op-rail) .op-band {
   --color-ink: #F2F2F2; --color-ink-soft: #CCCCCC; --color-ink-muted: #B0B0B0; --color-ink-faint: #B0B0B0;
@@ -249,8 +250,8 @@ body {
 .op-look:has(.op-rail) .op-band .op-light-only { display: none; }
 }
 
-/* The material, on screen and rail pages only. One rule for both looks; the tokens above set the colours. UI-KIT-4: panels
-   and tables are SOLID in both looks (10px, a hairline, no shadow); a featured card takes .op-raised; GLASS is only for what
+/* The material, on screen and rail pages only. One rule; the tokens above set the colours. UI-KIT-4: panels
+   and tables are SOLID (10px, a hairline, no shadow); a featured card takes .op-raised; GLASS is only for what
    floats: a pop-up window, a toast, a menu (ui-kit-v4.css). */
 @media screen {
 .op-look:has(.op-rail) { isolation: isolate; }

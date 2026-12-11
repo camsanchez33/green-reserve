@@ -2,7 +2,7 @@
 // dashboard and the admin, with the worker active, after loading signed-in pages and calling the API, the caches
 // must hold only /_next/static/* and gr-offline.html. Also: offline navigation shows the offline page, the worker's
 // scopes are /dashboard and /admin only, the homepage and golfer pages get no manifest and no worker, and the
-// dashboard's theme-color follows the look.
+// dashboard's theme-color is charcoal (CHARCOAL-ONLY).
 // Local throwaway database only (perf-seed's course and operator). Needs the app running:
 //   npx next build && npx next start -p 3100 &   then   TEST_URL=http://localhost:3100 npx tsx scripts/pwa-e2e-test.ts
 // In CI it runs after "Start the app" (tests.yml) with CHROME_PATH pointing at the runner's Chrome.
@@ -138,14 +138,14 @@ async function main() {
       await ctx.close();
     }
 
-    // ---- theme-color follows the look ----
-    for (const [look, colour] of [['dark', '#1D1E1D'], ['light', '#E9EAE6']] as const) {
+    // ---- theme-color is charcoal (CHARCOAL-ONLY, Cam 2026-12-11): an old Light cookie gets charcoal too ----
+    for (const [look, colour] of [['dark', '#1D1E1D'], ['light', '#1D1E1D']] as const) {
       const ctx = await browser.newContext();
       await ctx.addCookies([{ name: 'gr_operator', value: opCookie, url: BASE }, { name: 'gr_op_theme', value: look, url: BASE + '/dashboard' }]);
       const page = await ctx.newPage();
       await page.goto(BASE + '/dashboard/settings', { waitUntil: 'load' });
       const tc = await page.locator('meta[name="theme-color"]').first().getAttribute('content');
-      check(`dashboard theme-color, ${look} look`, tc === colour, tc);
+      check(`dashboard theme-color is charcoal, old ${look} cookie`, tc === colour, tc);
       await ctx.close();
     }
 
