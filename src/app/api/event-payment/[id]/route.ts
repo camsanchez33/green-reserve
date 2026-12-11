@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { bookingLookOf } from '@/lib/booking-look';
 import { prisma } from '@/lib/prisma';
-import { paymentForPayPage, chargeEventPayment, holdProblem } from '@/lib/event-payments';
+import { paymentForPayPage, chargeEventPayment, holdProblem, acceptPaymentTerms } from '@/lib/event-payments';
+import { describeEventTerms, hasTerms, eventTermsLive } from '@/lib/event-terms';
 import { sendSignupConfirmation } from '@/lib/event-signup';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { formatTeeDay } from '@/lib/format';
@@ -25,6 +26,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     signup: !!p.groupKey, holdNote, holdUntil: held?.holdUntil ?? null,
     status: p.status === 'paying' ? 'open' : p.status, eventCancelled: p.event.status !== 'planned',
     label: p.label, amountCents: p.amountCents, feeCents: p.feeCents,
+    // Event terms, once live: shown above Pay, and agreed to before paying (unless already agreed).
+    termsLines: eventTermsLive() && hasTerms(p.event) ? describeEventTerms(p.event) : [], termsAccepted: !!p.termsAcceptedAt,
     eventName: p.event.name, dateLabel: formatTeeDay(p.event.date),
     courseName: c.name, brandColor: c.brandColor, booking_look: bookingLookOf(c), logoUrl: c.logoUrl, photoUrl: c.heroImageUrl,
   });
@@ -36,7 +39,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!(await rateLimit(`event-pay:${clientIp(req)}`, 100, 300)) || !(await rateLimit(`event-pay:payment:${id}`, 5, 600))) {
     return NextResponse.json({ error: 'Too many tries — wait a few minutes, or call the course.' }, { status: 429 });
   }
-  const body = await req.json().catch(() => ({})) as { token?: unknown; paymentMethodId?: unknown; expectedTotalCents?: unknown };
+  const body = await req.json().catch(() => ({})) as { token?: unknown; paymentMethodId?: unknown; expectedTotalCents?: unknown; termsAccepted?: unknown };
+  const termsProblem = await acceptPaymentTerms(id, String(body.token ?? ''), body.termsAccepted);
+  if (termsProblem) return NextResponse.json({ error: termsProblem }, { status: 400 });
   const r = await chargeEventPayment(id, String(body.token ?? ''), String(body.paymentMethodId ?? ''), Number(body.expectedTotalCents));
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   // W2-9d: a sign-up that just paid gets its confirmation (the spot is theirs now).

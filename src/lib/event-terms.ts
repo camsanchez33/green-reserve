@@ -26,6 +26,15 @@ import { formatTeeDay } from './format';
  */
 export const EVENT_TERMS_LIVE = false;
 
+let termsLiveForTests: boolean | null = null;
+/** Whether golfers are asked to agree to an event's terms (EVENT_TERMS_LIVE; a DB test may turn it on for its own run). */
+export const eventTermsLive = () => termsLiveForTests ?? EVENT_TERMS_LIVE;
+/** Tests only: never in production. */
+export function setEventTermsLiveForTests(on: boolean | null) {
+  if (process.env.NODE_ENV === 'production') throw new Error('setEventTermsLiveForTests is for tests only');
+  termsLiveForTests = on;
+}
+
 export const WEATHER_PLANS = ['move', 'cancel'] as const;
 export type WeatherPlan = typeof WEATHER_PLANS[number];
 

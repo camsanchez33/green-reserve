@@ -21,6 +21,7 @@ import { eventFeeFor, settleOpenPayment, HOLD_MINUTES } from './event-payments';
 import { sendEventSignupEmail, isPlaceholderEmail, type SignupEmailVariant } from './email';
 import { formatTeeDay, formatTeeTime } from './format';
 import { isPubliclyBookable } from './booking-open';
+import { describeEventTerms, hasTerms, eventTermsLive } from './event-terms';
 
 export { HOLD_MINUTES };
 export const MAX_GROUP = 4;
@@ -79,13 +80,15 @@ export async function signupPage(eventId: string) {
     id: e.id, name: e.name, kind: e.kind, kindLabel: e.kindLabel, date: e.date, format: e.format, startTime: e.startTime, holes: e.holes,
     pricePerPlayerCents: organizerPays ? 0 : e.pricePerPlayerCents, includes: e.includes, terms: organizerPays ? '' : e.terms,
     payNow, feePerPlayerCents: payNow ? eventFeeFor('player', null) : 0,
+    // Event terms (Cam 2026-12-02): what players agree to before signing up, once the terms are live (lib/event-terms).
+    termsLines: eventTermsLive() && hasTerms(e) ? describeEventTerms(e) : [],
     maxGroup: Math.min(MAX_GROUP, Math.max(1, e.signupMaxGroup)), questions: questionsOf(e.signupQuestions),
     spotsLeft: cap == null ? null : Math.max(0, cap - taken), past: e.date < today,
     course: { name: e.course.name, brandColor: e.course.brandColor, booking_look: bookingLookOf(e.course), logoUrl: e.course.logoUrl, photoUrl: e.course.heroImageUrl },
   };
 }
 
-export type SignupInput = { players?: unknown; answers?: unknown };
+export type SignupInput = { players?: unknown; answers?: unknown; termsAccepted?: unknown };
 export type SignupResult = { status: 'in' | 'waitlist' | 'pay'; payUrl?: string; names: string[]; groupKey: string };
 
 /** A sign-up from the public page. */
@@ -116,6 +119,9 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
     }
     players.push({ name, email, phone, answers });
   }
+  // Event terms: once live, whoever signs up agrees to them first; the agreement is kept with the sign-up (and its payment).
+  if (page.termsLines.length && input.termsAccepted !== true) return fail(400, 'Agree to the terms first.');
+  const accepted = page.termsLines.length ? { termsAcceptedAt: now, termsText: page.termsLines.join('\n') } : {};
   const lead = players[0];
   const groupKey = randomUUID();
   const n = players.length;
@@ -132,7 +138,7 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
     let order = ev.entrants.reduce((m, p) => Math.max(m, p.sortOrder), -1);
     const made = [];
     for (const p of players) {
-      made.push(await tx.courseEventPlayer.create({ data: { eventId, name: p.name, email: p.email, phone: p.phone, status, holdUntil, source: 'signup', groupKey, answers: p.answers, sortOrder: ++order } }));
+      made.push(await tx.courseEventPlayer.create({ data: { eventId, name: p.name, email: p.email, phone: p.phone, status, holdUntil, source: 'signup', groupKey, answers: p.answers, sortOrder: ++order, ...accepted } }));
     }
     if (status !== 'held') return { status };
     // Paying now: one charge for the whole group, on the lead's name.
@@ -141,7 +147,7 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
       data: {
         eventId, courseId: ev.courseId, kind: 'player', label: n === 1 ? `${lead.name} — entry` : `Entry for ${n} players`,
         amountCents: ev.pricePerPlayerCents * n, feeCents: eventFeeFor('player', null) * n, method: 'link', status: 'open', payToken,
-        playerId: made[0].id, groupKey, payerName: lead.name, payerEmail: lead.email, payerPhone: lead.phone, createdBy: 'sign-up page',
+        playerId: made[0].id, groupKey, payerName: lead.name, payerEmail: lead.email, payerPhone: lead.phone, createdBy: 'sign-up page', ...accepted,
       },
     });
     return { status, payId: pay.id, payToken };
