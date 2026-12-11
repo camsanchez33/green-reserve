@@ -57,9 +57,9 @@ function EventsInner() {
 
   const canRun = !access.loaded || access.can('events.manage');
 
-  function saved(eventId: string, held: number, booked: number) {
+  function saved(eventId: string, held: number, booked: number, extra?: string) {
     setMode('view');
-    setNote(`Saved. ${held ? `${held} tee time${held === 1 ? '' : 's'} held.` : ''}${booked ? ` ${booked} booked time${booked === 1 ? ' is' : 's are'} in the way: see On your tee sheet.` : ''}`.trim());
+    setNote(`Saved. ${held ? `${held} tee time${held === 1 ? '' : 's'} held.` : ''}${booked ? ` ${booked} booked time${booked === 1 ? ' is' : 's are'} in the way: see On your tee sheet.` : ''}${extra ? ` ${extra}` : ''}`.trim());
     loadList();
     if (eventId === id) loadDetail(eventId); else router.push(`/dashboard/events?id=${eventId}`);
   }

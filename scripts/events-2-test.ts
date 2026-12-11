@@ -48,6 +48,11 @@ ok('required fields go red under themselves and clear when fixed (no line at the
 ok('an organizer needs a name and an email, so the link can be sent', setup.includes("e.org = 'Their name and an email, so we can send the pay link.'") && setup.includes("e.org = 'Their name and an email, so we can send them the link.'"));
 ok('Back is an arrow; no explainer line under the step bar', setup.includes('aria-label="Back"') && !setup.includes('const WHY'));
 ok('the terms wording comes only from describeEventTerms()', setup.includes('describeEventTerms({') && !setup.includes('Full refund if you cancel'));
+ok('pay at sign-up only for sign-ups with payments on and players paying; otherwise later', setup.includes("const pay = get === 'signup' && payOn && f.payer === 'players' ? 'now' : 'later';") && (setup.match(/signupPay: /g) ?? []).length === 1);
+ok('the players\' pay link only for a list with payments on and players paying, and only once its page is live', setup.includes("if (payOn && f.payer === 'players' && LINK_PAGES_LIVE) {") && setup.includes("act<{ playersPayUrl: string }>(id, 'players_pay_link')"));
+ok('no organizer link or pay link is made while their golfer pages are not built', setup.includes('export const LINK_PAGES_LIVE = false;') && setup.includes("if (get === 'organizer' && LINK_PAGES_LIVE) {"));
+ok('no organizer bill is made at setup (the course sends it from Payments)', !setup.includes('/payments`') && !setup.includes("action: 'link'"));
+ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));
 ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
 ok('an event hold that could not be worked out says why', setup.includes('setPreviewError(r.error)') && setup.includes('{previewError ? <p role="alert"'));
 const list = read('src/components/dashboard/events/EventsList.tsx');

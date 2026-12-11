@@ -74,6 +74,10 @@ const DEF: Record<string, { format?: 'shotgun' | 'tee_times'; payer?: 'organizer
 type Question = { label: string; required: boolean };
 /** A tournament always asks each player's handicap (Cam 2026-12-02); the same id lib/event-organizer uses. */
 const HANDICAP = { id: 'handicap', label: 'Handicap', required: false };
+/** The organizer's page (/events/[id]/organizer) and the players' pay page (/events/[id]/pay) are the Golfer lane's and not
+ *  built yet. Until they are, saving makes neither link (one would open a page that isn't there, and the organizer's
+ *  email would carry it); the choices are still saved and the done view says where to do it meanwhile. Flip when they merge. */
+export const LINK_PAGES_LIVE = false;
 
 /** An event as the form edits it (Change details, and the page's in-place edits). */
 export function toForm(d: EventData): EventForm {
@@ -118,7 +122,7 @@ const groupsOf = (f: EventForm) => f.groups !== '' ? num(f.groups) : Math.ceil(n
 const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-type Field = 'name' | 'repeatUntil' | 'date' | 'startTime' | 'players' | 'price' | 'org' | 'list' | 'refundDays' | 'rainDate';
+type Field = 'name' | 'repeatUntil' | 'date' | 'startTime' | 'players' | 'payer' | 'price' | 'org' | 'list' | 'refundDays' | 'rainDate';
 /** What each step requires, field by field — shown under the field itself. `key` is the step's name. */
 export function fieldErrors(f: EventForm, key: string, x: { get: Get; list: string; file: string }): Partial<Record<Field, string>> {
   const e: Partial<Record<Field, string>> = {};
@@ -133,6 +137,7 @@ export function fieldErrors(f: EventForm, key: string, x: { get: Get; list: stri
     if (!(num(f.players) > 0)) e.players = 'How many players? It sets the groups and the tee times held.';
   }
   if (key === 'Payments' && f.paymentsOn) {
+    if (!f.payer) e.payer = 'Say who pays.';
     if (!(num(f.pricePerPlayer) > 0)) e.price = 'What is the price per player?';
     if (f.payer === 'organizer' && !orgOk) e.org = 'Their name and an email, so we can send the pay link.';
   }
@@ -177,7 +182,8 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
   initial: EventForm; eventId?: string; products: Product[]; nines: NineOpt[]; courseHoles: number;
   /** The course's today (kept for the page's call). */
   today?: string;
-  onSaved: (id: string, held: number, booked: number) => void; onCancel: () => void;
+  /** `extra`: what else the save did that staff must know (pay links cancelled when payments were turned off). */
+  onSaved: (id: string, held: number, booked: number, extra?: string) => void; onCancel: () => void;
 }) {
   const [f, setF] = useState<EventForm>(initial);
   const STEPS = eventId ? ['What it is', 'Tee sheet', 'Payments', 'Terms'] : ['What it is', 'Tee sheet', 'Payments', 'Players', 'Terms'];
@@ -195,6 +201,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
   const [tried, setTried] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const fb = useSaveFeedback();
   const [error, setError] = useState('');
@@ -227,7 +234,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
       setPreviewError(''); setPreview(r.data.preview);
     }, 350);
     return () => { live = false; clearTimeout(t); };
-  }, [key, previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, previewKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scrollTop = () => setTimeout(() => top.current?.closest('[role=dialog]')?.scrollTo?.({ top: 0 }), 0);
 
@@ -271,11 +278,17 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
   async function save() {
     setSaving(true); setError('');
     if (eventId) {
-      const r = await dfetch<{ event: { id: string }; hold?: { held: number; booked: unknown[] } }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ ...body(), action: 'update' }) });
+      const r = await dfetch<{ event: { id: string }; hold?: { held: number; booked: unknown[] }; linksVoided?: number; linkErrors?: string[] }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ ...body(), action: 'update' }) });
       setSaving(false);
       if (!r.ok) { setError(r.error); fb.fail(); return; }
+      // Payments turned off: the server cancels the pay links still out. One it couldn't cancel can still be paid, so the pop-up stays open and says so.
+      const voided = Number(r.data.linksVoided ?? 0), failed = r.data.linkErrors ?? [];
+      if (failed.length) {
+        setError(`Saved, but ${failed.length === 1 ? 'a pay link' : `${failed.length} pay links`} couldn’t be cancelled and can still be paid: ${failed.join(' ')} Cancel ${failed.length === 1 ? 'it' : 'them'} on the event’s Payments tab.`);
+        fb.fail(); return;
+      }
       fb.ok(); await savedPause();
-      onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0);
+      onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0, voided ? `${voided} unpaid pay link${voided === 1 ? '' : 's'} cancelled.` : undefined);
       return;
     }
     const r = await dfetch<{ event: { id: string }; hold: { held: number; booked: unknown[] } }>('/api/operator/events', { method: 'POST', body: JSON.stringify(body()) });
@@ -297,7 +310,10 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
           : { key: 'signup', title: 'Sign-up link', url: '', note: '', error: `The sign-up page isn’t open: ${s.error} Open it on the event’s Sign-up tab.` });
       } else if (!s.ok && qs.length) setError(`Your questions weren’t saved: ${s.error} Add them on the event’s Sign-up tab.`);
     }
-    if (get === 'organizer') {
+    if (get === 'organizer' && !LINK_PAGES_LIVE) {
+      links.push({ key: 'organizer', title: 'Organizer’s link', url: '', note: 'The organizer’s page isn’t ready yet, so no link was made. Until it is, enter the players on the event’s Players tab' + (orgPays ? ' and send the bill from its Payments tab.' : '.') });
+    }
+    if (get === 'organizer' && LINK_PAGES_LIVE) {
       const o = await act<{ organizerUrl: string }>(id, 'organizer_link');
       links.push(o.ok
         ? { key: 'organizer', title: 'Organizer’s link', url: o.data.organizerUrl, email: f.organizerEmail.trim(),
@@ -313,7 +329,10 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
       const text = file ? file.text : list;
       const a = await act<{ event: { entrants: unknown[] } }>(id, 'players_add', { text });
       if (a.ok) placed = a.data.event.entrants.length; else listError = `Your list wasn’t added: ${a.error} Add the players on the event’s Players tab.`;
-      if (payOn && f.payer === 'players') {
+      if (payOn && f.payer === 'players' && !LINK_PAGES_LIVE) {
+        links.push({ key: 'pay', title: 'Pay link for the players', url: '', note: 'The players’ pay page isn’t ready yet, so no link was made. Until it is, send each player their own pay link from the event’s Players tab.' });
+      }
+      if (payOn && f.payer === 'players' && LINK_PAGES_LIVE) {
         const p = await act<{ playersPayUrl: string }>(id, 'players_pay_link');
         links.push(p.ok
           ? { key: 'pay', title: 'Pay link for the players', url: p.data.playersPayUrl, note: `Each player${agree} pays ${usd(num(f.pricePerPlayer))}. Email it to your players yourself.` }
@@ -375,7 +394,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
                     {l.url && (
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className={GHOST} onClick={() => copy(l.key, l.url)}>Copy link</button>
-                        {l.key === 'organizer' && l.email && <button type="button" className={GHOST} disabled={linkState.organizer === 'Sending…'} onClick={emailOrganizer}>Email it to {l.email}</button>}
+                        {l.key === 'organizer' && l.email && !orgPays && <button type="button" className={GHOST} disabled={linkState.organizer === 'Sending…'} onClick={emailOrganizer}>Email it to {l.email}</button>}
                       </div>
                     )}
                   </>}
@@ -485,7 +504,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
               <input type="time" step={60} className={INPUT + ' w-full'} value={f.holdTo || preview?.holdTo || ''} onChange={e => set('holdTo', e.target.value)} /></label>
           </div>
           <Msg k="players" />
-          {previewError ? <p role="alert" className="text-[13.5px] text-bad">{previewError}</p>
+          {previewError ? <p role="alert" className="text-[13.5px] text-bad">{previewError} <button type="button" className="underline font-medium" onClick={() => setRetry(n => n + 1)}>Try again</button></p>
             : preview && num(f.players) > 0 && (
             <div className="flex flex-col gap-2 text-[13.5px] text-ink-soft">
               <p>Holds <b className="font-semibold text-ink tabular-nums">{formatTeeTime(preview.holdFrom)}–{formatTeeTime(preview.holdTo)}</b> · <b className="font-semibold text-ink tabular-nums">{preview.teeTimes} tee time{preview.teeTimes === 1 ? '' : 's'}</b>{weeks > 1 && <> each week for <b className="font-semibold text-ink tabular-nums">{weeks} weeks</b></>}. Golfers can’t book them.</p>
@@ -545,8 +564,9 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
         </Sec>
         {payOn && (
           <Sec title="Who pays?">
-            <Two><Tiles label="Who pays" value={f.payer || 'organizer'} onChange={k => set('payer', k)}
+            <Two><Tiles label="Who pays" value={f.payer} onChange={k => set('payer', k)}
               options={[{ key: 'organizer', title: 'One organizer', line: 'One bill for the whole event.' }, { key: 'players', title: 'Players pay separately', line: 'Each player pays their own.' }]} /></Two>
+            <Msg k="payer" />
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="block"><span className={LABEL}>Price per player</span>
                 <span className="relative block"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted text-sm" aria-hidden="true">$</span>
