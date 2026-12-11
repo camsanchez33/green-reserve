@@ -7,8 +7,10 @@
 // paid is told so, and someone not on the list gets no link and learns
 // nothing about anyone else. Needs a database. Run: npx tsx scripts/event-players-pay-db-test.ts
 import { PrismaClient } from '@prisma/client';
+import { NextRequest } from 'next/server';
+import { POST as playersPayPOST } from '../src/app/api/event-players-pay/[id]/route';
 import { createEvent, updateEvent } from '../src/lib/course-events';
-import { recordCoursePayment } from '../src/lib/event-payments';
+import { recordCoursePayment, createPayLink } from '../src/lib/event-payments';
 import { playersPayLinkFor, playersPayView, playerPayLink } from '../src/lib/event-players-pay';
 
 const prisma = new PrismaClient();
@@ -94,6 +96,48 @@ async function main() {
   const pl2 = await playersPayLinkFor(a.id, ev2.id);
   const g = await playerPayLink(ev2.id, pl2.ok ? tokenOf(pl2.value.url) : '', 'gus@test.local');
   check('a player who paid is told so and gets no link', g.ok && 'paid' in g.value && (await prisma.courseEventPayment.count({ where: { eventId: ev2.id, status: 'open' } })) === 0);
+
+  // Two players on one email (final review 2026-12-11): the first who hasn't paid pays; "paid" only when all have.
+  const { event: ev3 } = await createEvent(a.id, { ...input, name: 'Shared email' }, 'o');
+  const [h1, h2] = [await prisma.courseEventPlayer.create({ data: { eventId: ev3.id, name: 'Hal', email: 'home@test.local', sortOrder: 0 } }),
+    await prisma.courseEventPlayer.create({ data: { eventId: ev3.id, name: 'Hil', email: 'home@test.local', sortOrder: 1 } })];
+  const pl3 = await playersPayLinkFor(a.id, ev3.id);
+  const t3 = pl3.ok ? tokenOf(pl3.value.url) : '';
+  await recordCoursePayment(a.id, ev3.id, { amount: '85', method: 'check', playerId: h1.id }, 'o');
+  const s1 = await playerPayLink(ev3.id, t3, 'home@test.local');
+  const h2link = await prisma.courseEventPayment.findFirst({ where: { eventId: ev3.id, playerId: h2.id, status: 'open' } });
+  check('the second player on a shared email gets their own link when the first has paid', s1.ok && 'payUrl' in s1.value && !!h2link && s1.value.payUrl.includes(h2link.id), JSON.stringify(s1));
+  await prisma.courseEventPayment.update({ where: { id: h2link!.id }, data: { status: 'paid', paidAt: new Date() } });
+  const s2 = await playerPayLink(ev3.id, t3, 'home@test.local');
+  check('…and "paid" only once both have paid', s2.ok && 'paid' in s2.value);
+  const [k1, k2] = [await prisma.courseEventPlayer.create({ data: { eventId: ev3.id, name: 'Kit', email: 'pair@test.local', sortOrder: 2 } }),
+    await prisma.courseEventPlayer.create({ data: { eventId: ev3.id, name: 'Kat', email: 'pair@test.local', sortOrder: 3 } })];
+  const s3 = await playerPayLink(ev3.id, t3, 'pair@test.local');
+  check('with neither paid, the first on the list gets the link (never the second\u2019s)', s3.ok && 'payUrl' in s3.value
+    && (await prisma.courseEventPayment.count({ where: { eventId: ev3.id, playerId: k1.id, status: 'open' } })) === 1
+    && (await prisma.courseEventPayment.count({ where: { eventId: ev3.id, playerId: k2.id } })) === 0);
+
+  // The price changes after a link was handed out: the next look-up gets a link at the new price.
+  const before = await prisma.courseEventPayment.findFirstOrThrow({ where: { eventId: ev3.id, playerId: k1.id, status: 'open' } });
+  await updateEvent(a.id, ev3.id, { ...input, name: 'Shared email', pricePerPlayer: 60 });
+  const s4 = await playerPayLink(ev3.id, t3, 'pair@test.local');
+  const after = await prisma.courseEventPayment.findFirst({ where: { eventId: ev3.id, playerId: k1.id, status: 'open' } });
+  check('a link made here at the old price is cancelled and made again at the new one', s4.ok && !!after && after.amountCents === 6000 && after.id !== before.id
+    && (await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: before.id } })).status === 'void', JSON.stringify(after?.amountCents));
+  // A link staff made for their own amount is handed back as it is.
+  await prisma.courseEventPayment.update({ where: { id: after!.id }, data: { status: 'void' } });
+  const staffLink = await createPayLink(a.id, ev3.id, { playerId: k1.id, amount: '40' }, 'staff@test.local');
+  const s5 = await playerPayLink(ev3.id, t3, 'pair@test.local');
+  check('a link staff made for their own amount stays', staffLink.ok && s5.ok && 'payUrl' in s5.value && s5.value.payUrl.includes(staffLink.value.id));
+
+  // The route: a request without a valid link is refused before it spends the event's shared limit.
+  const post = (id: string, body: unknown) => playersPayPOST(new NextRequest(`http://localhost/api/event-players-pay/${id}`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.7.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }), { params: Promise.resolve({ id }) });
+  const bucket = () => prisma.rateLimit.findUnique({ where: { key: `event-players-pay:event:${ev3.id}` } });
+  check('no token: refused (404) without spending the event\u2019s limit', (await post(ev3.id, { email: 'pair@test.local' })).status === 404 && (await bucket()) === null);
+  const okRes = await post(ev3.id, { token: t3, email: 'pair@test.local' });
+  check('with the link: answered, and the event\u2019s limit spent once', okRes.status === 200 && (await bucket())?.count === 1);
+  await prisma.rateLimit.deleteMany({ where: { key: `event-players-pay:event:${ev3.id}` } });
 
   // Payments turned off: the link stops handing out pay links (and the links out are voided by the update).
   await updateEvent(a.id, ev.id, { ...input, paymentsOn: false });

@@ -19,7 +19,7 @@ import { prisma } from './prisma';
 import { todayIn } from './course-time';
 import { formatTeeDay, formatTeeTime } from './format';
 import { bookingLookOf } from './booking-look';
-import { createPayLink, eventFeeFor, playerPaymentsWhere, playerPayState } from './event-payments';
+import { createPayLink, eventFeeFor, playerPaymentsWhere, playerPayState, settleOpenPayment } from './event-payments';
 import { describeEventTerms, hasTerms, eventTermsLive } from './event-terms';
 import { newOrganizerToken, tokenMatches } from './event-organizer';
 
@@ -58,6 +58,16 @@ export async function playersPayLinkFor(courseId: string, eventId: string, opts:
     return now?.playersPayToken ? { ok: true, value: { url: playersPayUrl(eventId, now.playersPayToken), made: false } } : fail(409, 'Try again.');
   }
   return { ok: true, value: { url: playersPayUrl(e.id, token), made: true } };
+}
+
+/** Who made a link through this page (its createdBy), so only those links are re-made when the price changes. */
+export const PLAYERS_LINK_ACTOR = 'players’ pay link';
+
+/** True when the link is valid (checked before a request may spend the event's shared rate limit). */
+export async function playersPayTokenValid(eventId: string, token: string): Promise<boolean> {
+  if (typeof eventId !== 'string' || !eventId || eventId.length > 64 || !token) return false;
+  const e = await prisma.courseEvent.findUnique({ where: { id: eventId }, select: { playersPayToken: true } });
+  return !!e && tokenMatches(e.playersPayToken, token);
 }
 
 async function eventForToken(eventId: string, token: string) {
@@ -99,16 +109,28 @@ export async function playerPayLink(eventId: string, token: string, emailIn: unk
   if (e.date < todayIn(e.course.timezone)) return fail(409, 'This event has already happened.');
   const email = String(emailIn ?? '').trim().toLowerCase().slice(0, 200);
   if (!EMAIL.test(email)) return fail(400, 'Enter your email.');
-  // Exact match on the list (emails are stored lowercased); the first one on the list if the course entered it twice.
-  const player = await prisma.courseEventPlayer.findFirst({ where: { eventId: e.id, status: 'in', email }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-  if (!player) return fail(404, NOT_FOUND);
-  const theirs = await prisma.courseEventPayment.findMany({ where: playerPaymentsWhere(e.id, player), orderBy: { createdAt: 'desc' },
-    select: { id: true, status: true, amountCents: true, refundedCents: true, payToken: true } });
-  const state = playerPayState(theirs);
-  if (state === 'paid') return { ok: true, value: { paid: true } };
+  // Exact match on the list (emails are stored lowercased). Several players can share an email (a couple, or an
+  // organizer's own email on every player): the first of them, in list order, who hasn't paid is the one paying now
+  // (final review 2026-12-11). Only when every one of them has paid is the answer "paid".
+  const listed = await prisma.courseEventPlayer.findMany({ where: { eventId: e.id, status: 'in', email }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], take: 50 });
+  if (!listed.length) return fail(404, NOT_FOUND);
+  let player: typeof listed[number] | null = null;
+  let theirs: { id: string; status: string; amountCents: number; refundedCents: number; payToken: string; createdBy: string }[] = [];
+  for (const p of listed) {
+    const pays = await prisma.courseEventPayment.findMany({ where: playerPaymentsWhere(e.id, p), orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true, amountCents: true, refundedCents: true, payToken: true, createdBy: true } });
+    if (playerPayState(pays) !== 'paid') { player = p; theirs = pays; break; }
+  }
+  if (!player) return { ok: true, value: { paid: true } };
   const open = theirs.find(p => (p.status === 'open' || p.status === 'paying') && p.payToken);
-  if (open) return { ok: true, value: { payUrl: `${base()}/pay/event/${open.id}?token=${open.payToken}` } };
-  const made = await createPayLink(e.courseId, e.id, { playerId: player.id, amount: (e.pricePerPlayerCents / 100).toFixed(2) }, 'players’ pay link');
+  // A link this page made at an old price is re-made at the price now (a link staff made for their own amount stays).
+  const stale = !!open && open.status === 'open' && open.createdBy === PLAYERS_LINK_ACTOR && open.amountCents !== e.pricePerPlayerCents;
+  if (open && !stale) return { ok: true, value: { payUrl: `${base()}/pay/event/${open.id}?token=${open.payToken}` } };
+  if (open && stale) {
+    const v = await settleOpenPayment(e.courseId, open.id, 'void');
+    if (!v.ok) return fail(409, 'Your pay link is being used right now. Wait a moment and try again.');
+  }
+  const made = await createPayLink(e.courseId, e.id, { playerId: player.id, amount: (e.pricePerPlayerCents / 100).toFixed(2) }, PLAYERS_LINK_ACTOR);
   if (!made.ok) {
     // Two taps at once: the other made the link; hand back that one.
     const again = await prisma.courseEventPayment.findFirst({ where: { ...playerPaymentsWhere(e.id, player), status: { in: ['open', 'paying'] } }, select: { id: true, payToken: true } });
