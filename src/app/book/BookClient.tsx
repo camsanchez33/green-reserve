@@ -15,7 +15,7 @@ import {
 } from '@stripe/react-stripe-js';
 import type { PaymentRequest } from '@stripe/stripe-js';
 import { Loader2 } from 'lucide-react';
-import { ACCESS_FEE_PER_PLAYER, serviceFeeLabel, hoursLabel, shopServiceFeeCents, RANGE_FEE_LABEL, RANGE_TAX_LABEL } from '@/lib/booking-fees';
+import { ACCESS_FEE_PER_PLAYER, serviceFeeLabel, hoursLabel, shopServiceFeeCents, SHOP_FEE_LABEL, RANGE_TAX_LABEL } from '@/lib/booking-fees';
 import { describePolicy, policyFrom, afterCutoffLine, insideWindowLine, policyMoney, holdTodayLine, holdsAtCutoff, type CancelPolicy } from '@/lib/cancel-policy';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { LIKE_UNSAFE_EMAIL } from '@/lib/like-exact';
@@ -359,7 +359,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
             <div className={`${g.li} ${g.sub}`}><span>Green fee</span><span>${confirmedData.greenFeeTotal.toFixed(2)}</span></div>
             {confirmedData.cartFeeTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Cart fee</span><span>${confirmedData.cartFeeTotal.toFixed(2)}</span></div>}
             {confirmedData.rangeBallsTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Range balls</span><span>${confirmedData.rangeBallsTotal.toFixed(2)}</span></div>}
-            {(confirmedData.rangeFeeTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{RANGE_FEE_LABEL}</span><span>${(confirmedData.rangeFeeTotal ?? 0).toFixed(2)}</span></div>}
+            {(confirmedData.rangeFeeTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{SHOP_FEE_LABEL}</span><span>${(confirmedData.rangeFeeTotal ?? 0).toFixed(2)}</span></div>}
             {(confirmedData.rangeTaxTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>${(confirmedData.rangeTaxTotal ?? 0).toFixed(2)}</span></div>}
             {confirmedData.rangeTaxLater && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
             <div className={`${g.li} ${g.sub}`}><span>{serviceFeeLabel(confirmedData.players)}</span><span>${confirmedData.accessFeeTotal.toFixed(2)}</span></div>
@@ -514,7 +514,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
         {promoOff > 0 && <div className={g.li}><span>Code {promo!.code}</span><span>−${promoOff.toFixed(2)}</span></div>}
         {cartTotal > 0 && <div className={g.li}><span>Cart · {perCart ? `${cartsN} cart${cartsN === 1 ? '' : 's'}` : plWord}</span><span>${cartTotal.toFixed(2)}</span></div>}
         {rangeBallsTotal > 0 && <div className={g.li}><span>Range balls</span><span>${rangeBallsTotal.toFixed(2)}</span></div>}
-        {rangeFee > 0 && <div className={g.li}><span>{RANGE_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span></div>}
+        {rangeFee > 0 && <div className={g.li}><span>{SHOP_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span></div>}
         {rangeTaxLine && <div className={g.li}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
         {/* Cam (mockup thread b48b908c): one "Fees" line with an (i); the detail is the LQ-2 golfer-facing name. */}
         <details className={g.feed}>

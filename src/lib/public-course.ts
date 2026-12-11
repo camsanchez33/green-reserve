@@ -11,7 +11,7 @@ import { loginGroups } from '@/lib/member-session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { DEFAULT_PUBLIC_WINDOW_DAYS, DEFAULT_MEMBER_WINDOW_DAYS } from '@/lib/booking-window';
 import { isPubliclyBookable, formatOpensAt } from './booking-open';
-import { shopFeeOn } from './shop-fee';
+import { shopFeeOn, RANGE_BUCKET_FEE_ON } from './shop-fee';
 
 /**
  * The booking page's extra fields (Golfer lane item 1). The payload is the same for every
@@ -80,10 +80,10 @@ export async function loadPublicCourse(slug: string) {
   const extras = await bookingPageExtras(dbCourse);
   const course = normalizeDbCourse({ ...dbCourse, rangeBucketItems: dbCourse.shopItems }, centsToDollarsOr0(cheapestCents), extras);
   // RANGE-TAX (Cam 2026-12-11): what the booking page adds to range buckets, as the register would — GreenReserve's 1%
-  // fee (lib/shop-fee, this course's signed agreement) and whether sales tax applies (the course has it on and Stripe
+  // fee (lib/shop-fee, this course's signed agreement, once RANGE_BUCKET_FEE_ON) and whether sales tax applies (the course has it on and Stripe
   // can quote it; lib/sales-tax quoteShopTax). Only asked when the page sells buckets.
   const sellsBuckets = course.range_buckets.length > 0;
-  const rangeFeeOn = sellsBuckets && await shopFeeOn(dbCourse.id);
+  const rangeFeeOn = RANGE_BUCKET_FEE_ON && sellsBuckets && await shopFeeOn(dbCourse.id);
   const rangeTaxOn = sellsBuckets && dbCourse.shopTaxOn && !!dbCourse.stripeAccountId;
   return JSON.parse(JSON.stringify({ ...course, range_fee_on: rangeFeeOn, range_tax_on: rangeTaxOn, sells_packs: sellsPacks }));
 }

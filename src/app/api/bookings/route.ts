@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
   const doubleTapResponse = async (bookingId: string) => {
     const b = await prisma.booking.findUniqueOrThrow({
       where: { id: bookingId },
-      select: { appliedRate: true, residentPlayers: true, greenFeeTotal: true, promoDiscountCents: true, cartFeeTotal: true, rangeBallsTotal: true, shopFeeCents: true, shopTaxCents: true, accessFeeTotal: true, totalAmount: true, cancellationFeeTotal: true, cancellationHoursAtBooking: true, lateFeeTimingAtBooking: true, players: true, packLineId: true },
+      select: { appliedRate: true, residentPlayers: true, greenFeeTotal: true, promoDiscountCents: true, cartFeeTotal: true, rangeBallsTotal: true, shopFeeCents: true, shopTaxCents: true, shopTaxCalculationId: true, accessFeeTotal: true, totalAmount: true, cancellationFeeTotal: true, cancellationHoursAtBooking: true, lateFeeTimingAtBooking: true, players: true, packLineId: true },
     });
     const hours = b.cancellationHoursAtBooking ?? teeTimeFull.course.cancellationHours;
     console.log(JSON.stringify({ ev: 'booking.double_tap', bookingId, teeTimeId }));
@@ -101,7 +101,8 @@ export async function POST(req: NextRequest) {
       greenFeeTotal: b.greenFeeTotal / 100, promoDiscount: (b.promoDiscountCents ?? 0) / 100,
       cartFeeTotal: b.cartFeeTotal / 100, rangeBallsTotal: b.rangeBallsTotal / 100, accessFeeTotal: b.accessFeeTotal / 100,
       // RANGE-TAX: as the first answer — the fee and tax on the buckets, inside what check-in takes.
-      rangeFeeTotal: b.shopFeeCents / 100, rangeTaxTotal: (b.shopTaxCents ?? 0) / 100, rangeTaxLater: false,
+      rangeFeeTotal: b.shopFeeCents / 100, rangeTaxTotal: (b.shopTaxCents ?? 0) / 100,
+      rangeTaxLater: b.rangeBallsTotal > 0 && teeTimeFull.course.shopTaxOn && !b.shopTaxCalculationId,
       totalAmount: (b.totalAmount + b.shopFeeCents + (b.shopTaxCents ?? 0)) / 100, cancellationFeeTotal: b.cancellationFeeTotal / 100,
       cancellationHours: hours,
       lateFeeTiming: b.lateFeeTimingAtBooking ?? policyFrom(teeTimeFull.course).lateFeeTiming,
@@ -275,11 +276,12 @@ export async function POST(req: NextRequest) {
     asksForBuckets(rangeBucketsRaw) ? await courseBuckets(prisma, teeTimeFull.courseId) : []);
   if (!buckets.ok) return NextResponse.json({ error: buckets.error, code: buckets.code }, { status: buckets.status });
   const rangeBallsTotal = buckets.total;
-  // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets carry
-  // GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee) and sales
-  // tax (lib/round-shop-tax, quoted below once the booking exists), exactly like the same bucket at the register. Both
-  // are taken with the round at check-in or on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
-  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, rangeBallsTotal }) : 0;
+  // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets (every
+  // line here is `taxed`, lib/range-buckets) carry sales tax (lib/round-shop-tax, quoted below once the booking exists)
+  // and GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee; 0 until
+  // RANGE_BUCKET_FEE_ON), exactly like the same bucket at the register. Both are taken with the round at check-in or
+  // on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
+  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, taxedBucketCents: rangeBallsTotal }) : 0;
 
   const accessFeeTotal = ACCESS_FEE_CENTS * players;
   const totalCents     = greenFeeTotal + cartFeeTotal + rangeBallsTotal + accessFeeTotal;

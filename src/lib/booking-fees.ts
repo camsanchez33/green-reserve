@@ -37,8 +37,6 @@ export const SHOP_FEE_PERCENT = 1;
 /** The first Operator Agreement version that names the 1% shop fee. Versions sort as text (YYYY-MM). */
 export const SHOP_FEE_FIRST_VERSION = '2026-12';
 export const SHOP_FEE_LABEL = 'GreenReserve service fee (1% of shop items)';
-/** RANGE-TAX (Cam 2026-12-11): the same 1% on range buckets bought with a tee time, on the booking page. */
-export const RANGE_FEE_LABEL = 'GreenReserve service fee (1% of range balls)';
 /** RANGE-TAX: the booking page's line when the course charges sales tax on range buckets; the figure comes after booking. */
 export const RANGE_TAX_LABEL = 'Sales tax on range balls';
 

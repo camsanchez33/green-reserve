@@ -25,10 +25,11 @@ type Line = { id: string; unitPriceCents: number; quantity: number; taxCategory:
 type Db = { shopItem: Pick<Prisma.TransactionClient['shopItem'], 'findMany'> };
 type TaxedRound = { courseId: string; shopItems: Line[]; rangeBuckets: Prisma.JsonValue | null; rangeBallsSize: string | null; rangeBallsTotal: number };
 
-/** What a round's sales tax is on: its shop items, then its range buckets (a priced line each, by the bucket item's
- *  tax category now; a booking from before the list, one "as booked" line, is 'general'). $0 lines are left out. */
+/** What a round's sales tax is on: its shop items, then its range buckets sold since RANGE-TAX (a priced line each, by
+ *  the bucket item's tax category now). Buckets booked before it, and $0 lines, are left out. */
 export async function roundTaxLines(db: Db, b: TaxedRound): Promise<Line[]> {
-  const buckets = linesOf(b).filter(l => l.unitCents > 0 && l.qty > 0);
+  // Only buckets sold since RANGE-TAX (`taxed`): one booked before it is never re-priced.
+  const buckets = linesOf(b).filter(l => l.taxed && l.unitCents > 0 && l.qty > 0);
   if (!buckets.length) return b.shopItems;
   const ids = buckets.map(l => l.itemId).filter((x): x is string => !!x);
   const cats = new Map((ids.length ? await db.shopItem.findMany({ where: { courseId: b.courseId, id: { in: ids } }, select: { id: true, taxCategory: true } }) : []).map(i => [i.id, i.taxCategory]));
@@ -45,7 +46,7 @@ export function shopTaxKey(lines: Line[]): string {
 const EXPIRY_MARGIN_MS = 24 * 3600 * 1000;
 
 export type EnsureResult = { ok: true; shopTaxCents: number } | { ok: false; error: string };
-export const TAX_UNAVAILABLE = 'Couldn’t work out sales tax on the shop items just now — try again in a minute.';
+export const TAX_UNAVAILABLE = 'Couldn’t work out sales tax just now — try again in a minute.';
 
 /**
  * A charge has started or the round is paid: the tax on it is final. `ownLock`

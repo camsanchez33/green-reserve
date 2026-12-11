@@ -15,15 +15,17 @@ import { createSale, quoteSale, type DiscountInput, type SaleView, TOTAL_CHANGED
 import { recordMove } from './money-ledger';
 import type { EventActor } from './booking-events';
 import { cashRefused } from './takes-cash';
+import { ensureShopTax } from './round-shop-tax';
+import { taxedBucketCents } from './range-buckets';
 
 export const MAX_REGISTER_ROUNDS = 8;
 
 /** Today's groups that still owe at the counter, and the next open tee times for a walk-in. */
 export async function registerRounds(courseId: string, date: string, nowTime: string) {
-  const [owing, open, switches] = await Promise.all([
+  const [owingRead, open, switches] = await Promise.all([
     prisma.booking.findMany({
       where: { courseId, status: 'confirmed', paymentStatus: { notIn: ['paid', 'paid_offline', 'on_account'] }, teeTime: { date } },
-      select: { id: true, golferName: true, players: true, totalAmount: true, accessFeeTotal: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, noShowAt: true, teeTime: { select: { time: true, holes: true } } },
+      select: { id: true, golferName: true, players: true, totalAmount: true, accessFeeTotal: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, rangeBuckets: true, rangeBallsSize: true, noShowAt: true, teeTime: { select: { time: true, holes: true } } },
       orderBy: { teeTime: { time: 'asc' } },
     }),
     prisma.teeTime.findMany({
@@ -33,6 +35,16 @@ export async function registerRounds(courseId: string, date: string, nowTime: st
     }),
     prisma.course.findUnique({ where: { id: courseId }, select: { hasResidentPricing: true } }),
   ]);
+  // RANGE-TAX review: a round with taxable lines (shop items, or buckets sold since RANGE-TAX) is quoted before its
+  // amount is shown, so what staff take is what settleAtCounter records (ensureShopTax quotes only a stale round).
+  const owing = [];
+  for (const b of owingRead) {
+    if (b.shopTotalCents > 0 || taxedBucketCents(b) > 0) {
+      const t = await ensureShopTax(b.id);
+      if (t.ok) { owing.push({ ...b, shopTaxCents: t.shopTaxCents }); continue; }
+    }
+    owing.push(b);
+  }
   return {
     // dueCents: in cash at the counter (no GreenReserve fee); cardCents: on the card reader (R3b — the round's card charge, booking fee included).
     owing: owing.map(b => ({ bookingId: b.id, time: b.teeTime.time, holes: b.teeTime.holes, golferName: b.golferName, players: b.players, dueCents: counterDueCents(b), cardCents: roundChargeCents(b), noShow: !!b.noShowAt })),
