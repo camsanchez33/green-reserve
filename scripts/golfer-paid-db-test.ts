@@ -69,40 +69,53 @@ async function main() {
   await move(course.id, 'round', 'out', 'card', 1000, 30, { bookingId: card.id });
   ok('a refund comes off (the course\'s part)', (await paid()) === 9000 - 970, await paid());
 
-  // A shop line on the round.
-  await move(course.id, 'shop', 'in', 'card', 800, 0, { bookingId: card.id });
-  ok('a shop line on the round counts', (await paid()) === 8030 + 800, await paid());
-
-  // A voided register sale tied to the round: its cash in and out are both left out.
+  // A round rung up on a register sale that was then voided (REGISTER-FIX): its cash in and out are both left out.
+  // (The register writes the round row with the sale's id and the booking's, shop-sales.ts.)
   const sale = await prisma.shopSale.create({ data: { courseId: other.id, status: 'void', totalCents: 600 } });
-  await move(other.id, 'shop', 'in', 'cash', 600, 0, { bookingId: cash.id, saleId: sale.id });
-  ok('a voided sale is not money paid', (await paid()) === 8830, await paid());
+  const voided = await bk(other.id, { golferAccountId: g.id, paymentStatus: 'pending' });
+  await move(other.id, 'round', 'in', 'cash', 600, 0, { bookingId: voided.id, saleId: sale.id });
+  await move(other.id, 'round', 'out', 'cash', 600, 0, { bookingId: voided.id, saleId: sale.id });
+  ok('a voided sale is not money paid', (await paid()) === 8030, await paid());
+  await move(other.id, 'round', 'in', 'cash', 50, 0, { bookingId: voided.id, saleId: sale.id });
+  ok('…not even a lopsided one', (await paid()) === 8030, await paid());
 
   // A hold that is still held (the round not played yet): not paid until kept.
   const held = await bk(course.id, { golferAccountId: g.id, status: 'confirmed', paymentStatus: 'pending', cancellationFeeChargeId: `${TAG}-hold-1`, cancellationFeeTotal: 2000 });
-  await move(course.id, 'hold', 'in', 'card', 2000, 0, { bookingId: held.id, stripeId: `${TAG}-hold-1` });
-  ok('a hold still held does not count', (await paid()) === 8830, await paid());
+  await move(course.id, 'hold', 'in', 'card', 2000, 0, { bookingId: held.id, stripeId: `${TAG}-hold-1`, at: new Date('2026-11-17T15:00:00Z') });
+  ok('a hold still held does not count', (await paid()) === 8030, await paid());
   // The golfer cancels late: the course keeps it.
   await prisma.booking.update({ where: { id: held.id }, data: { status: 'cancelled', cancelledAt: new Date('2026-11-19T15:00:00Z') } });
-  ok('a kept hold counts, as Revenue counts it', (await paid()) === 10830, await paid());
+  ok('a kept hold counts, as Revenue counts it', (await paid()) === 10030, await paid());
 
   // A guest booking under the same email (booked before signing up) is on the record; one under a LIKE-alike is not.
   const guest = await bk(course.id, { golferAccountId: null, golferEmail: email.toUpperCase(), paymentStatus: 'pending' });
   await move(course.id, 'round', 'in', 'cash', 3000, 0, { bookingId: guest.id });
   const alike = await bk(course.id, { golferAccountId: null, golferEmail: email.replace('+', '_'), paymentStatus: 'pending' });
   await move(course.id, 'round', 'in', 'cash', 99900, 0, { bookingId: alike.id });
-  ok('a guest booking under the same email counts (any case)', (await paid()) === 13830, await paid());
+  ok('a guest booking under the same email counts (any case)', (await paid()) === 13030, await paid());
   ok('…and the guest record alone sees only its own', (await golferPaidCents({ accountId: null, email })) === 3000, await golferPaidCents({ accountId: null, email }));
 
   // A test course never counts.
   const tb = await bk(test.id, { golferAccountId: g.id, paymentStatus: 'paid' });
   await move(test.id, 'round', 'in', 'cash', 7000, 0, { bookingId: tb.id });
-  ok('a test course\'s round does not count', (await paid()) === 13830, await paid());
+  ok('a test course\'s round does not count', (await paid()) === 13030, await paid());
 
   // Another golfer's money never counts.
   const someone = await bk(course.id, { golferAccountId: null, golferEmail: `${TAG}+sam@t.local`, paymentStatus: 'pending' });
   await move(course.id, 'round', 'in', 'cash', 5555, 0, { bookingId: someone.id });
-  ok('another golfer\'s money does not count', (await paid()) === 13830, await paid());
+  ok('another golfer\'s money does not count', (await paid()) === 13030, await paid());
+
+  // A split hold (PARTIAL-1): one $20 charge on the booker's booking, a $10 share each. The golfer's part is given
+  // back at check-in; another golfer's part cancels late and is kept. Only the other golfer's record shows it.
+  const sam = `${TAG}+sam@t.local`;
+  const charge = `${TAG}-split-hold`;
+  const booker = await bk(course.id, { golferAccountId: g.id, paymentStatus: 'paid', cancellationFeeChargeId: charge, cancellationFeeTotal: 1000 });
+  const part = await bk(course.id, { golferAccountId: null, golferEmail: sam, status: 'cancelled', cancelledAt: new Date('2026-11-19T15:00:00Z'), paymentStatus: 'pending', cancellationFeeChargeId: charge, cancellationFeeTotal: 1000 });
+  await move(course.id, 'hold', 'in', 'card', 2000, 0, { bookingId: booker.id, stripeId: charge, at: new Date('2026-11-18T15:00:00Z') });
+  await move(course.id, 'hold', 'out', 'card', 1000, 0, { bookingId: booker.id, at: new Date('2026-11-20T13:00:00Z') });
+  ok('a split hold given back on this golfer\'s part adds nothing here', (await paid()) === 13030, await paid());
+  const samPaid = await golferPaidCents({ accountId: null, email: sam });
+  ok('…and the part another golfer kept is on their record', samPaid === 5555 + 1000, samPaid);
 
   // Scale: 20,000 bookings with cash rounds for this golfer, summed in one query.
   const many = await prisma.teeTime.create({ data: { courseId: other.id, date: '2026-11-21', time: '09:00', holes: 18, greenFeeCents: 100, cartFeeCents: 0, playersAvailable: 4, playersBooked: 0, status: 'available' } });
@@ -114,7 +127,7 @@ async function main() {
   }
   const t0 = Date.now();
   const big = await paid();
-  ok(`${N.toLocaleString()} more cash rounds add up`, big === 13830 + N * 100, big);
+  ok(`${N.toLocaleString()} more cash rounds add up`, big === 13030 + N * 100, big);
   ok('…in well under a few seconds', Date.now() - t0 < 5000, Date.now() - t0);
 }
 
