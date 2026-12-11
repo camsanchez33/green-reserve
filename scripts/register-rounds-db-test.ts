@@ -86,7 +86,7 @@ async function cleanup() {
   ok('…nor settled twice from the tee sheet', !twice.ok);
   ok('the register no longer lists it', (await registerRounds(c.id, today, '00:00')).owing.length === 0);
   const route = (await import('fs')).readFileSync('src/app/api/operator/shop-sales/route.ts', 'utf8');
-  ok('rounds can’t go on a pay link, and walk-ins need the walk-in permission', route.includes("if (pay !== 'cash') return NextResponse.json({ error: 'Rounds are paid in cash") && route.includes("requirePermission(g.session, 'sheet.walkin')"));
+  ok('rounds can’t go on a pay link, and walk-ins need the walk-in permission', route.includes("if (pay !== 'cash') return NextResponse.json({ error: await cashOr(g.session.courseId, 'Rounds are paid in cash") && route.includes("requirePermission(g.session, 'sheet.walkin')"));
 
   await cleanup(); await prisma.$disconnect();
   if (failed) { console.error(`${failed} failed`); process.exit(1); }

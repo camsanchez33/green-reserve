@@ -38,7 +38,7 @@ the lane files; merges every PR in dependency order after Cam's review sitting; 
   register carries both where the course has them on. Same list price; the add-ons differ by channel. Decide
   whether that stays.
 - #458 Build follow-ups: the server messages that still suggest "take cash instead" (pay-link limits, reader minimums,
-  a $0 sale) follow `takesCash`; add a test that charge to account still settles with cash off; the #458 migration's
+  a $0 sale) follow `takesCash` and the charge-to-account test: IN PR (branch `build/458-cash-off-messages`), held for Cam; the #458 migration's
   timestamp sorts before `20261117193347_team_roles` (applied fine; note only).
 - Legal list: the Terms must cover a golfer logging in at a course (the first-log-in agree box). Add a version; never
   edit a published file under `legal/`.
@@ -48,7 +48,7 @@ the lane files; merges every PR in dependency order after Cam's review sitting; 
 - LIKE wildcard escape on email matching: in progress (session_014ceBnuw4aR9nRiD5mdt9bL).
 - The admin course page refund button (useCourseDetail.tsx) goes with the /api/admin/refund removal: IN PR (branch `build/remove-admin-refund`), held for Cam.
 - Golfers: "Paid in total" leaves out cash rounds; the list needs a SQL rollup past tens of thousands of bookings; audit-on-open waits for Cam.
-- After #458 (Takes cash): the Dashboard lane updates TakesCashToggle wording and owner-only access, and hides cash buttons when `Course.takesCash` is false. Cash routes answer 409 { error, cashOff: true }. Build rewords the "take cash instead" server messages (shop-sales pay-link limits, card-reader minimum) by takesCash.
+- After #458 (Takes cash): the Dashboard lane updates TakesCashToggle wording and owner-only access, and hides cash buttons when `Course.takesCash` is false. Cash routes answer 409 { error, cashOff: true }. Build rewords the "take cash instead" server messages (shop-sales pay-link limits, card-reader minimum) by takesCash (IN PR, branch `build/458-cash-off-messages`).
 - Golfer lane: the golfer confirmation page shows the new confirmation-email parts (arrival, parking, contact, dress code) from #457.
 - #457 Test reader: one Stripe test-mode run of the $0.00 reader display, before courses rely on it.
 - After launch, if Cam wants them: alert channels and quiet hours in Settings.

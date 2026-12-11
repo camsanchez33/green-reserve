@@ -2,7 +2,7 @@ import { shopPayText, shopReceiptText } from '@/lib/sms-copy';
 import { shortLink } from '@/lib/short-links';
 import { SMS_NO_CONSENT_STAFF } from '@/lib/sms-consent-copy';
 import { requireRegisterOpen } from '@/lib/register-open';
-import { cashRefused } from '@/lib/takes-cash';
+import { cashRefused, cashOr } from '@/lib/takes-cash';
 import { shopReceiptUrl, staffShopReceipt } from '@/lib/shop-receipt';
 import { optInAndConfirm } from '@/lib/sms-consent';
 import { NextRequest, NextResponse } from 'next/server';
@@ -100,8 +100,8 @@ export async function GET(req: NextRequest) {
 /** Text or email an open sale's pay link. Never throws; says what went wrong. */
 async function sendLink(courseId: string, sale: SaleView, payToken: string, via: 'sms' | 'email', courseName: string): Promise<string | null> {
   // Security review: links cost us a text each; a staff login can't send unlimited.
-  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return 'Too many pay links this hour — take cash, or try again later.';
-  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return 'This sale’s link has been sent 5 times this hour — take cash instead.';
+  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return cashOr(courseId, 'Too many pay links this hour — take cash, or try again later.', 'Too many pay links this hour — try again later, or void the sale and ring it up again on the reader.');
+  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return cashOr(courseId, 'This sale’s link has been sent 5 times this hour — take cash instead.', 'This sale’s link has been sent 5 times this hour — try again later, or void it and ring it up again on the reader.');
   const payUrl = `${process.env.NEXT_PUBLIC_URL}/pay/shop/${sale.id}?token=${payToken}`;
   try {
     if (via === 'sms') {
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
   const walkIns = Array.isArray(body.walkIns) ? body.walkIns as Record<string, unknown>[] : [];
   if (bookingIds.length || walkIns.length) {
     if (pay === 'account') return NextResponse.json({ error: 'Put a round on account from its tee time on the tee sheet; the register puts items on account.' }, { status: 400 });
-    if (pay !== 'cash') return NextResponse.json({ error: 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.' }, { status: 400 });
+    if (pay !== 'cash') return NextResponse.json({ error: await cashOr(g.session.courseId, 'Rounds are paid in cash at the register for now — send a pay link from the tee sheet instead.', 'This course doesn’t take cash, so rounds aren’t paid at the register — use the card reader or send a pay link from the tee sheet.') }, { status: 400 });
     { const denied = requirePermission(g.session, 'sheet.counter_payment'); if (denied) return denied; } // a round's payment
     if (walkIns.length) { const denied = requirePermission(g.session, 'sheet.walkin'); if (denied) return denied; }
     { const repeat = await claimOrRepeat(); if (repeat) return repeat; }
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
   const course = await prisma.course.findUnique({ where: { id: g.session.courseId }, select: { name: true, stripeAccountId: true, stripeAccountActive: true } });
   if (!course) return NextResponse.json({ error: 'Course not found.' }, { status: 404 });
   if ((pay === 'link' || pay === 'reader') && (!course.stripeAccountId || !course.stripeAccountActive)) {
-    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}. Cash works now.` }, { status: 409 });
+    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}.${await cashOr(g.session.courseId, ' Cash works now.', '')}` }, { status: 409 });
   }
   if (pay === 'link') {
     // Check the address before anything is created, so a typo doesn't leave an orphan sale.
