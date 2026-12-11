@@ -12,6 +12,7 @@ import {
 } from '@/lib/course-events';
 import { sendEventPairingsEmail, sendEventOrganizerLinkEmail, isPlaceholderEmail } from '@/lib/email';
 import { organizerLinkFor, organizerUrl } from '@/lib/event-organizer';
+import { playersPayLinkFor, playersPayUrl } from '@/lib/event-players-pay';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
 import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
@@ -83,7 +84,8 @@ async function load(courseId: string, id: string) {
   const inScope = inWindow.filter(s => heldBy([asPlanned], s.productId ?? null, s.time, ninesOf(s.productId ?? null)));
   return {
     // The organizer's token goes out only inside its link.
-    event: { ...event, organizerToken: undefined, organizerUrl: event.organizerToken ? organizerUrl(id, event.organizerToken) : null, staffNotes: staffNotesOf(event.staffNotes), payments: event.payments.map(({ payToken, chargeStartedAt, ...p }) => ({ ...p, methodLabel: METHOD_LABEL[p.method] ?? p.method,
+    event: { ...event, organizerToken: undefined, organizerUrl: event.organizerToken ? organizerUrl(id, event.organizerToken) : null,
+      playersPayToken: undefined, playersPayUrl: event.playersPayToken ? playersPayUrl(id, event.playersPayToken) : null, staffNotes: staffNotesOf(event.staffNotes), payments: event.payments.map(({ payToken, chargeStartedAt, ...p }) => ({ ...p, methodLabel: METHOD_LABEL[p.method] ?? p.method,
       stuck: p.status === 'paying' && !!chargeStartedAt && Date.now() - chargeStartedAt.getTime() > STALE_CHARGE_MS,
       payUrl: p.status === 'open' && payToken ? `${process.env.NEXT_PUBLIC_URL}/pay/event/${p.id}?token=${payToken}` : null })) },
     // Only players on the list count toward the money (not the waiting list, or a sign-up still paying).
@@ -201,6 +203,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           }
         }
         return NextResponse.json({ ...(await load(courseId, id)), organizerUrl: r.value.url, emailed });
+      }
+      case 'players_pay_link': {
+        // Event setup, simpler: one link the course sends its own list; each player pays their own entry.
+        // Made the first time; `rotate` makes a new one and stops the old. The course sends it itself.
+        const r = await playersPayLinkFor(courseId, id, { rotate: body.rotate === true });
+        if (!r.ok) return bad(r.error, r.status);
+        return NextResponse.json({ ...(await load(courseId, id)), playersPayUrl: r.value.url });
       }
       case 'rehold': {
         // After the course moves a group out, hold the times that are now free.
