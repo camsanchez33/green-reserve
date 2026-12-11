@@ -84,6 +84,13 @@ export async function organizerLinkFor(courseId: string, eventId: string, opts: 
   return { ok: true, value: { url: organizerUrl(e.id, token), made: true } };
 }
 
+/** True when the link is valid (checked before a request may spend the event's shared rate limit). */
+export async function organizerTokenValid(eventId: string, token: string): Promise<boolean> {
+  if (typeof eventId !== 'string' || !eventId || eventId.length > 64 || !token) return false;
+  const e = await prisma.courseEvent.findUnique({ where: { id: eventId }, select: { organizerToken: true } });
+  return !!e && tokenMatches(e.organizerToken, token);
+}
+
 async function eventForToken(eventId: string, token: string) {
   if (typeof eventId !== 'string' || !eventId || eventId.length > 64) return null;
   const e = await prisma.courseEvent.findUnique({
@@ -103,13 +110,14 @@ export async function organizerView(eventId: string, token: string) {
       select: { id: true, name: true, email: true, phone: true, answers: true, groupNo: true } }),
     prisma.courseEventPlayer.count({ where: { eventId: e.id, status: 'in', source: { not: 'organizer' } } }),
     prisma.courseEventPayment.findMany({ where: { eventId: e.id, courseId: e.courseId }, orderBy: { createdAt: 'asc' },
-      select: { id: true, label: true, amountCents: true, feeCents: true, status: true, refundedCents: true, payToken: true, playerId: true, groupKey: true } }),
+      select: { id: true, kind: true, label: true, amountCents: true, feeCents: true, status: true, refundedCents: true, payToken: true, playerId: true, groupKey: true } }),
     prisma.courseEventPlayer.count({ where: { eventId: e.id, status: 'in' } }),
   ]);
   const today = todayIn(e.course.timezone);
   // The organizer's bill: only when payments are on and the organizer pays. Players' own payments are theirs, not the bill.
   const organizerPays = e.paymentsOn && e.payer === 'organizer';
-  const bill = payments.filter(p => !p.playerId && !p.groupKey);
+  // kind 'player' too: a removed player's payment keeps its kind after its playerId is cleared (final review 2026-12-11).
+  const bill = payments.filter(p => !p.playerId && !p.groupKey && p.kind !== 'player');
   const money = organizerPays ? eventMoney({ ...e, entrants: entrantsIn }, bill) : null;
   const terms = eventTermsLive() && hasTerms(e) ? describeEventTerms(e) : [];
   return {

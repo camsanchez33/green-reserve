@@ -155,6 +155,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       case 'update': {
         const r = await updateEvent(courseId, id, body);
         if (!r) return bad('Event not found', 404);
+        // A new organizer: the old organizer's link stops (it shows their players' details); staff send the new one.
+        if (event.organizerToken && r.event.organizerEmail !== event.organizerEmail) await organizerLinkFor(courseId, id, { rotate: true });
         return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors });
       }
       case 'guarantee': {
@@ -184,11 +186,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       case 'organizer_link': {
         // Event setup, simpler: the organizer's link (made the first time; `rotate` makes a new one and stops the old).
         // `email` sends it to the organizer's email on the event — never to an address typed here.
+        // Checked before a new link is made, so a refused email never leaves staff without the new link.
+        if (body.email === true && (!event.organizerEmail || isPlaceholderEmail(event.organizerEmail))) return bad('Add the organizer\u2019s email to the event first.');
         const r = await organizerLinkFor(courseId, id, { rotate: body.rotate === true });
         if (!r.ok) return bad(r.error, r.status);
         let emailed: string | null = null;
         if (body.email === true) {
-          if (!event.organizerEmail || isPlaceholderEmail(event.organizerEmail)) return bad('Add the organizer\u2019s email to the event first.');
           const course = await prisma.course.findUnique({ where: { id: courseId }, select: { name: true } });
           try {
             await sendEventOrganizerLinkEmail({ courseId, email: event.organizerEmail, name: event.organizerName, courseName: course?.name ?? '', replyTo: g.session.email,

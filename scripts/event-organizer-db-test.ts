@@ -9,9 +9,11 @@
 // terms are live (and asked nowhere while they aren't).
 // Needs a database. Run: npx tsx scripts/event-organizer-db-test.ts
 import { PrismaClient } from '@prisma/client';
+import { NextRequest } from 'next/server';
+import { POST as organizerPOST } from '../src/app/api/event-organizer/[id]/route';
 import { createEvent, cancelEvent } from '../src/lib/course-events';
 import { createPayLink, acceptPaymentTerms } from '../src/lib/event-payments';
-import { organizerLinkFor, organizerView, organizerChange, tokenMatches, MAX_EVENT_PLAYERS } from '../src/lib/event-organizer';
+import { organizerLinkFor, organizerView, organizerChange, organizerTokenValid, tokenMatches, MAX_EVENT_PLAYERS } from '../src/lib/event-organizer';
 import { submitSignup, signupPage } from '../src/lib/event-signup';
 import { setEventTermsLiveForTests, EVENT_TERMS_LIVE } from '../src/lib/event-terms';
 
@@ -99,6 +101,19 @@ async function main() {
   const rm = await organizerChange(ev.id, tok, { action: 'remove', playerId: bo.id });
   check('a player with no money on them is removed', rm.ok && (await prisma.courseEventPlayer.count({ where: { id: bo.id } })) === 0);
   check('the old link changes nothing', !(await organizerChange(ev.id, t1, { action: 'add', players: [{ name: 'Z' }] })).ok);
+
+  // A removed player's payment (its playerId cleared) never counts toward the organizer's bill (final review 2026-12-11).
+  const before = (await organizerView(ev.id, tok))?.pay?.paidCents ?? -1;
+  await prisma.courseEventPayment.create({ data: { eventId: ev.id, courseId: a.id, kind: 'player', label: 'Gone — entry', amountCents: 9000, method: 'cash', status: 'paid', paidAt: new Date(), playerId: null } });
+  check('a removed player\u2019s payment isn\u2019t counted on the organizer\u2019s bill', (await organizerView(ev.id, tok))?.pay?.paidCents === before, String(before));
+
+  // The route: a request without a valid link is refused before it can spend the event's shared limit.
+  const post = (body: unknown) => organizerPOST(new NextRequest(`http://localhost/api/event-organizer/${ev.id}`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.8.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }), { params: Promise.resolve({ id: ev.id }) });
+  check('the token check is right', (await organizerTokenValid(ev.id, tok)) && !(await organizerTokenValid(ev.id, t1)) && !(await organizerTokenValid(ev.id, '')));
+  check('the route refuses a request with no token (404, not 429)', (await post({})).status === 404 && (await post({ token: t1, action: 'add', players: [{ name: 'Z' }] })).status === 404);
+  const okPost = await post({ token: tok, action: 'add', players: [{ name: 'Route Added' }] });
+  check('…and takes one with the link', okPost.status === 200 && (await prisma.courseEventPlayer.count({ where: { eventId: ev.id, name: 'Route Added' } })) === 1);
 
   // The cap.
   const many = Array.from({ length: 200 }, (_, i) => ({ name: `P${i}` }));

@@ -2299,7 +2299,7 @@ model CourseEventPlayer {
   /// Event day (Cam 2026-10-31): when staff checked them in on the day; null = not here yet.
   checkedInAt DateTime?
   holdUntil   DateTime?
-  /// staff | signup
+  /// staff | signup | organizer (entered on the organizer's link)
   source      String               @default("staff")
   /// Players signed up together share a key (they pay and are paired together).
   groupKey    String               @default("")

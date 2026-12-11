@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { organizerView, organizerChange } from '@/lib/event-organizer';
+import { organizerView, organizerChange, organizerTokenValid } from '@/lib/event-organizer';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 
 // Event setup, simpler (Cam 2026-12-02): the organizer's link. Token-gated like
@@ -21,10 +21,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await rateLimit(`event-organizer:post:${clientIp(req)}`, 60, 300)) || !(await rateLimit(`event-organizer:event:${id}`, 300, 3600))) {
+  if (!(await rateLimit(`event-organizer:post:${clientIp(req)}`, 60, 300))) {
     return NextResponse.json({ error: 'Too many changes at once. Wait a few minutes and try again.' }, { status: 429 });
   }
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  // The event's shared limit is spent only by a valid link, so a stranger who knows the event id can't use it up (final review 2026-12-11).
+  if (!(await organizerTokenValid(id, String(body.token ?? '')))) return NextResponse.json({ error: INVALID }, { status: 404 });
+  if (!(await rateLimit(`event-organizer:event:${id}`, 300, 3600))) {
+    return NextResponse.json({ error: 'Too many changes at once. Wait a few minutes and try again.' }, { status: 429 });
+  }
   const r = await organizerChange(id, String(body.token ?? ''), body);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   const view = await organizerView(id, String(body.token ?? ''));
