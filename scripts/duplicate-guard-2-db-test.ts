@@ -43,6 +43,7 @@ const { recordSmsConsent } = require('../src/lib/sms-consent') as typeof import(
 const bookingsRoute = require('../src/app/api/operator/bookings/route');
 const shopRoute = require('../src/app/api/operator/shop-sales/route');
 const adminTeeSheet = require('../src/app/api/admin/tee-sheet/route');
+const adminGolfers = require('../src/app/api/admin/golfers/route');
 
 const TAG = 'dupguard2dbtest';
 let failed = 0;
@@ -67,6 +68,7 @@ async function cleanup() {
   await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.adminAuditLog.deleteMany({ where: { courseId: { in: ids } } }).catch(() => {});
+  await prisma.adminAuditLog.deleteMany({ where: { targetId: { in: bookingIds } } }).catch(() => {});
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -86,18 +88,25 @@ async function cleanup() {
     ok(`round receipt (${via}): the claim is taken before the hourly caps and before anything is sent`, at > 0 && at < cap && at < send);
   }
   {
-    const at = shop.indexOf("claimSendOnce('shop_receipt', id, via, to)");
+    const at = shop.indexOf("claimSendOnce('shop_receipt', id, via,");
     ok('sale receipt: the claim is taken before the hourly caps and before anything is sent', at > 0 && at < shop.indexOf('shop-receipt:course:') && at < shop.indexOf('await sendSms(phone, shopReceiptText(') && at < shop.indexOf('await sendShopReceiptEmail('));
   }
   ok('admin Add booking: refuses a repeat unless allowDuplicate is exactly true', /refuseRepeat: allowDuplicate !== true/.test(admin));
   ok('admin form: sends golferName / golferEmail / golferPhone (the names the route reads)', /golferName: manualForm\.name/.test(form) && /golferEmail: manualForm\.email/.test(form));
+  {
+    const sendTry = shop.indexOf("await sendSms(phone, shopReceiptText(");
+    const urlAt = shop.indexOf('await shopReceiptUrl(g.session.courseId, s.id)');
+    const innerTry = shop.lastIndexOf('try {', sendTry);
+    ok('sale receipt: the receipt link is made before the send’s try (a database error there gives the claim back)', urlAt > 0 && urlAt < innerTry);
+  }
+  ok('admin resend receipt: guarded with the same claim', /claimSendOnce\('receipt', booking\.id, 'email', booking\.golferEmail\)/.test(read('src/app/api/admin/golfers/route.ts')));
   ok('pay links keep their claim key (no change for #700)', payLinkOnceKey('b1', 'sms') === 'send:once:pay_link:sms:b1' && sendOnceKey('pay_link', 'b1', 'email') === 'send:once:pay_link:email:b1');
 
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'Dup2 Owner', email: `${TAG}+a@t.local`, password: 'x', emailVerified: true } });
   const course = await prisma.course.create({ data: { name: 'Dup2 course', slug: `${TAG}-a`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '9', holes: 18, timezone: 'UTC', liveStatus: 'live', active: true } });
   const asOwner = await signToken({ operatorId: op.id, email: op.email, sv: 0 });
-  const adm = await prisma.adminUser.create({ data: { name: `${TAG} admin`, email: `${TAG}+admin@t.local`, passwordHash: 'x', role: 'manager', active: true, areas: ['courses'], areasSetAt: new Date() } });
+  const adm = await prisma.adminUser.create({ data: { name: `${TAG} admin`, email: `${TAG}+admin@t.local`, passwordHash: 'x', role: 'manager', active: true, areas: ['courses', 'golfers'], areasSetAt: new Date() } });
   const asAdmin = await signAdminToken({ adminId: adm.id, email: adm.email, name: adm.name, role: 'manager', mfa: true, sv: 0 });
 
   let n = 0;
@@ -228,9 +237,34 @@ async function cleanup() {
   }
   {
     const s = await sale();
+    const before = sends.length;
+    const a = await saleReceipt(s.id, 'sms', '+12025551450');
+    const b = await saleReceipt(s.id, 'sms', '(202) 555-1450');
+    ok('sale receipt: one number typed two ways is the same destination (the second is just_sent)', a.status === 200 && b.status === 409 && b.json?.code === 'just_sent' && sends.length - before === 1, { a, b });
+  }
+  {
+    const s = await sale();
     const bad = await saleReceipt(s.id, 'email', 'not-an-address');
     const good = await saleReceipt(s.id, 'email', 'not-an-address');
     ok('sale receipt: a bad address is refused 400 and gives its claim back (the same typo gets the same 400, not just_sent)', bad.status === 400 && good.status === 400, { bad, good });
+  }
+
+  // ── admin's Resend receipt ──
+  jar = { admin_session: asAdmin };
+  {
+    const t = await slot();
+    const b = await prisma.booking.create({ data: { teeTimeId: t.id, courseId: course.id, golferName: 'Ada Admin', golferEmail: `${TAG}+ada@example.com`, players: 1, greenFeeTotal: 4000, cartFeeTotal: 0, accessFeeTotal: 0, totalAmount: 4000, status: 'completed', paymentStatus: 'paid', source: 'online', checkInToken: `tok-${TAG}-ada-${Date.now()}` } });
+    const resend = () => call(adminGolfers, '/api/admin/golfers', 'POST', { bookingId: b.id, action: 'resend_receipt' });
+    const before = sends.length;
+    const [x, y] = await Promise.all([resend(), resend()]);
+    const st = [x.status, y.status].sort();
+    ok('admin Resend receipt: a double click sends once, the other is 409 just_sent', st[0] === 200 && st[1] === 409 && [x, y].some(r => r.json?.code === 'just_sent') && sends.length - before === 1, { x, y });
+    await prisma.rateLimit.deleteMany({ where: { key: { contains: b.id } } });
+    refuse = 'definite';
+    const r1 = await resend();
+    refuse = false;
+    const r2 = await resend();
+    ok('admin Resend receipt: a refused send gives its claim back', r1.status === 502 && r2.status === 200, { r1, r2 });
   }
 
   await cleanup();

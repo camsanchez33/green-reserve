@@ -373,7 +373,8 @@ export async function PATCH(req: NextRequest) {
     // DUP-GUARD-2 (Cam 2026-12-11): the same receipt to the same number or address seconds apart is refused before
     // it is counted or sent (lib/send-caps claimSendOnce, the pay links' claim). A send that definitely didn't go gives
     // the claim back; one whose fate is unknown keeps it, so a fast retry can't send twice.
-    const claim = await claimSendOnce('shop_receipt', id, via, to);
+    // A number is claimed as it will be texted (one number typed two ways is one destination).
+    const claim = await claimSendOnce('shop_receipt', id, via, via === 'sms' ? normalizePhone(to) : to);
     if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
     let keep = false;
     try {
@@ -382,15 +383,16 @@ export async function PATCH(req: NextRequest) {
       const v = saleView(s);
       const paidWith = s.status === 'paid_card' ? 'Card' : s.status === 'paid_account' ? 'On account' : 'Cash';
       const paidAt = (s.paidAt ?? s.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: s.course.timezone || 'America/New_York' });
+      // RECEIPT-3 (Cam 2026-11-09: "this is the receipt text, not even a link"): the text is the link; the page is the
+      // receipt. Made before the send's try, so a database error here gives the claim back (nothing was sent).
+      const url = via === 'sms' ? await shopReceiptUrl(g.session.courseId, s.id) : null;
+      if (via === 'sms' && !url) return NextResponse.json({ error: 'The receipt link couldn’t be made — try again.' }, { status: 500 });
       try {
         if (via === 'sms') {
           if (to.replace(/\D/g, '').length < 10) return NextResponse.json({ error: 'Enter a mobile number for the receipt.' }, { status: 400 });
           const phone = normalizePhone(to);
           if (!phone.startsWith('+1')) return NextResponse.json({ error: 'Receipts can only be texted to US and Canadian numbers — email it instead.' }, { status: 400 });
-          // RECEIPT-3 (Cam 2026-11-09: "this is the receipt text, not even a link"): the text is the link; the page is the receipt.
-          const url = await shopReceiptUrl(g.session.courseId, s.id);
-          if (!url) return NextResponse.json({ error: 'The receipt link couldn’t be made — try again.' }, { status: 500 });
-          await sendSms(phone, shopReceiptText(s.course.name, saleCardCents(s), await shortLink('r', url, { courseId: g.session.courseId })), { kind: 'shop_receipt_text', courseId: g.session.courseId });
+          await sendSms(phone, shopReceiptText(s.course.name, saleCardCents(s), await shortLink('r', url!, { courseId: g.session.courseId })), { kind: 'shop_receipt_text', courseId: g.session.courseId });
         } else {
           if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || isPlaceholderEmail(to)) return NextResponse.json({ error: 'Enter an email address for the receipt.' }, { status: 400 });
           await sendShopReceiptEmail({ email: to.toLowerCase(), name: s.customerName, courseName: s.course.name, courseId: g.session.courseId, saleId: s.id, saleNumber: s.number, lines: v.lines,

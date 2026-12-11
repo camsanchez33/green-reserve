@@ -95,7 +95,8 @@ export function useCourseDetail() {
   const [manualError, setManualError] = useState('');
   // DUP-GUARD-2: the server said this looks like the same booking made a moment ago; the button becomes "Add it anyway".
   const [manualDup, setManualDup] = useState(false);
-  useEffect(() => { setManualDup(false); }, [manualSlot]);
+  // Any change to the slot or the form after a duplicate warning asks again ("Add it anyway" is for what was warned about).
+  useEffect(() => { setManualDup(false); }, [manualSlot, manualForm]);
 
   // Money tab
   const [txItems, setTxItems] = useState<TxRow[]>([]);
