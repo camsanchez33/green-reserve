@@ -321,8 +321,9 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   const day = dayKey(now);
   const [byIp, busiest, total, by2fa] = await Promise.all([
     prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { in: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
-    // The busiest addresses on ANY door: their failures are one address's, never part of a spread attack.
-    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
+    // The busiest addresses on the member and golfer doors: those failures are one address's, never a spread attack.
+    // Staff-door failures always count, toward an address incident (hot) or the spread total.
+    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { notIn: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
     prisma.securityEvent.count({ where: failed }),
     prisma.securityEvent.groupBy({ by: ['surface', 'accountId'], where: { kind: 'second_factor_failed', accountId: { not: null }, createdAt: { gte: since, lte: now } }, _count: { _all: true } }),
   ]);

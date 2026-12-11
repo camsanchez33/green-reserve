@@ -300,6 +300,14 @@ async function main() {
   await watch(at(S0 + 2));
   const mixed = await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } });
   check('…even with one busy member-door address alongside', !!mixed, mixed);
+  // …and one junk member-door request per address never hides that address's staff-door guesses (review).
+  await cleanup();
+  for (let a = 0; a < 20; a++) {
+    await many(19, 'signin_failed', 'course', `198.51.100.${a + 120}`, at(S0 - 5));
+    await ev('signin_failed', 'member', `198.51.100.${a + 120}`, at(S0 - 6));
+  }
+  await watch(at(S0 + 3));
+  check('…nor 20 addresses each padding 19 staff-door guesses with one member failure', !!(await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } })));
 
   await cleanup();
   await prisma.$disconnect();
