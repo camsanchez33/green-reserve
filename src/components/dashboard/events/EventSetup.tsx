@@ -317,7 +317,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
           ? { key: 'signup', title: 'Sign-up link', url: s.data.signup.url,
               note: pay === 'now' ? `Players${agreeP} sign up and pay ${usd(num(f.pricePerPlayer))} each. They go onto the event’s list as they come in.` : `Players${agreeP} sign up. They go onto the event’s list as they come in.` }
           : { key: 'signup', title: 'Sign-up link', url: '', note: '', error: `The sign-up page isn’t open: ${s.error} Open it on the event’s Sign-up tab.` });
-      } else if (!s.ok && qs.length) setError(`Your questions weren’t saved: ${s.error} Add them on the event’s Sign-up tab.`);
+      } else if (!s.ok) setError(`${qs.length ? 'Your questions weren’t saved' : 'The Handicap question wasn’t saved'}: ${s.error} Add ${qs.length ? 'them' : 'it'} on the event’s Sign-up tab.`);
     }
     if (get === 'organizer' && !LINK_PAGES_LIVE) {
       links.push({ key: 'organizer', title: 'Organizer’s link', url: '', note: 'The organizer’s page isn’t ready yet, so no link was made. Until it is, enter the players on the event’s Players tab' + (orgPays ? ' and send the bill from its Payments tab.' : '.') });
