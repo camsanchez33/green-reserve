@@ -8,12 +8,13 @@ import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import {
-  updateEvent, cancelEvent, setGuarantee, guaranteeDue, applyHold, unheldTimes, previewEvent, autoPairings, parsePlayers, isDate, EventError, shotgunLabels, groupStartTime, type EventInput,
+  updateEvent, cancelEvent, rainOutEvent, setGuarantee, guaranteeDue, applyHold, unheldTimes, previewEvent, autoPairings, parsePlayers, isDate, EventError, shotgunLabels, groupStartTime, type EventInput,
 } from '@/lib/course-events';
 import { sendEventPairingsEmail, isPlaceholderEmail } from '@/lib/email';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
-import { heldBy, ninesByProduct } from '@/lib/event-hold';
+import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
+import { describeEventTerms, fullRefundUntil, fullRefundDue, hasTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
 import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS } from '@/lib/event-payments';
 import { EVENT_FEE_ON } from '@/lib/booking-fees';
 import { lapseHolds, signupSettings, moveOntoList, questionsOf } from '@/lib/event-signup';
@@ -40,6 +41,13 @@ async function heldTimes(eventId: string) {
   return [...new Set(rows.map(r => r.time))];
 }
 
+/** Every day the event holds (a league's weeks, a rain date) with how many tee times it holds that day. */
+async function heldDaysOf(id: string, event: Parameters<typeof eventDays>[0]) {
+  const counts = await prisma.teeTime.groupBy({ by: ['date'], where: { eventId: id }, _count: { _all: true } });
+  const by = new Map(counts.map(c => [c.date, c._count._all]));
+  return eventDays(event).map(date => ({ date, held: by.get(date) ?? 0, rainDate: date === event.rainDate }));
+}
+
 async function load(courseId: string, id: string) {
   // The event must be this course's before anything below touches it.
   if (!(await prisma.courseEvent.count({ where: { id, courseId } }))) return null;
@@ -63,11 +71,12 @@ async function load(courseId: string, id: string) {
   });
   if (!event) return null;
   const [held, inWindow, course] = await Promise.all([
-    prisma.teeTime.findMany({ where: { eventId: id }, select: { id: true, time: true, product: { select: { label: true } } }, orderBy: { time: 'asc' } }),
-    // Booked times inside the window that the event could not hold (groups to move).
+    // `held` stays the event's own day (group N tees off at the Nth); a league's other weeks and a rain date are in heldDays.
+    prisma.teeTime.findMany({ where: { eventId: id, date: event.date }, select: { id: true, time: true, product: { select: { label: true } } }, orderBy: { time: 'asc' } }),
+    // Booked times inside the window that the event could not hold (groups to move), on every day it holds.
     prisma.teeTime.findMany({
-      where: { courseId, date: event.date, time: { gte: event.holdFrom, lte: event.holdTo }, OR: [{ eventId: null }, { eventId: { not: id } }] },
-      select: { time: true, productId: true, playersBooked: true, eventId: true, bookings: { where: { status: { not: 'cancelled' } }, select: { golferName: true } } },
+      where: { courseId, date: { in: eventDays(event) }, time: { gte: event.holdFrom, lte: event.holdTo }, OR: [{ eventId: null }, { eventId: { not: id } }] },
+      select: { date: true, time: true, productId: true, playersBooked: true, eventId: true, bookings: { where: { status: { not: 'cancelled' } }, select: { golferName: true } } },
       orderBy: { time: 'asc' },
     }),
     prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true, holes: true } }),
@@ -89,10 +98,17 @@ async function load(courseId: string, id: string) {
     courseHoles: course?.holes ?? 18,
     held: held.map(h => ({ id: h.id, time: h.time, round: h.product?.label ?? null })),
     toMove: event.status === 'planned'
-      ? inScope.filter(s => s.playersBooked > 0 || s.bookings.length > 0).map(s => ({ time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }))
+      ? inScope.filter(s => s.playersBooked > 0 || s.bookings.length > 0).map(s => ({ date: s.date, time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }))
       : [],
     blockedOther: inScope.filter(s => s.eventId && s.eventId !== id).length,
     unheld: await unheldTimes({ ...event, courseId }),
+    // Event setup, simpler: every day it holds, and how many times it holds on each.
+    heldDays: await heldDaysOf(id, event),
+    // Terms (Cam 2026-12-02): the wording players read (lib/event-terms, the one place it is built) and what it means today.
+    termsInfo: {
+      lines: describeEventTerms(event), answered: hasTerms(event), live: EVENT_TERMS_LIVE,
+      fullRefundUntil: fullRefundUntil(event), fullRefundToday: fullRefundDue(event, todayIn(course?.timezone)),
+    },
   };
 }
 
@@ -112,6 +128,8 @@ type Body = EventInput & {
   taskId?: string; label?: string; dueDate?: string | null; done?: boolean;
   playerId?: string; playerIds?: unknown; on?: boolean; text?: string; groupNo?: number | null; startHole?: number | null; size?: number;
   email?: unknown; phone?: unknown;
+  /** rainout: the course confirmed it. */
+  confirm?: unknown;
   /** Events lists: a checklist step's how-to; a staff note; an included item by its place in the list. */
   detail?: unknown; noteId?: unknown; topic?: unknown; note?: unknown; index?: unknown; was?: unknown; includes?: unknown;
 };
@@ -150,6 +168,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // Open pay links stop working with the event; money already paid stays (refund it on the event if the course decides to).
         const links = await voidOpenLinks(courseId, id);
         return NextResponse.json({ ...(await load(courseId, id)), released: r?.released ?? 0, linksVoided: links.voided, linkErrors: links.failed });
+      }
+      case 'rainout': {
+        // Terms (Cam 2026-12-02): what the course chose for bad weather is what a rain-out DOES —
+        // the event moves to its rain date, or it is cancelled. Money is never refunded here:
+        // when the terms promise a weather refund, the payments due one are listed for the course to refund.
+        if (body.confirm !== true) return bad('Confirm the rain-out first.');
+        const r = await rainOutEvent(courseId, id);
+        if (!r.ok) return bad(r.error, r.status);
+        const refundsDue = event.paymentsOn && event.weatherRefunds === true
+          ? (await prisma.courseEventPayment.findMany({ where: { eventId: id, courseId, status: 'paid' }, select: { id: true, label: true, payerName: true, amountCents: true, refundedCents: true }, orderBy: { createdAt: 'asc' } }))
+              .filter(p => p.amountCents > p.refundedCents).map(p => ({ id: p.id, label: p.label, payerName: p.payerName, dueCents: p.amountCents - p.refundedCents }))
+          : [];
+        return NextResponse.json({ ...(await load(courseId, id)), rainout: r.value, refundsDue });
       }
       case 'rehold': {
         // After the course moves a group out, hold the times that are now free.
@@ -193,6 +224,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // W2-9d: the public sign-up page — open or closed, pay now or later, group size, the course's questions.
         const r = signupSettings(body as Record<string, unknown>);
         if (!r.ok) return bad(r.error, r.status);
+        if (r.value.signupPay === 'now' && !event.paymentsOn) return bad('Payments are off for this event, so players don\u2019t pay when they sign up. Turn payments on under Change details.', 409);
         if (r.value.signupPay === 'now' && event.payer === 'organizer') return bad('The organizer pays the course for this event, so players don’t pay when they sign up. Change who pays under Change details.', 409);
         if (r.value.signupOpen && r.value.signupPay === 'now') {
           const course = await prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true } });

@@ -191,6 +191,8 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   if (event.status !== 'planned') return fail(409, 'This event was cancelled.');
+  // Event setup, simpler (Cam 2026-12-02): payments are offered, never forced — with them off there are no pay links.
+  if (!event.paymentsOn) return fail(409, 'Payments are off for this event. Turn them on under Change details to send a pay link.');
   const who = await playerOf(eventId, input.playerId);
   if (who.error) return who.error;
   const player = who.player;
