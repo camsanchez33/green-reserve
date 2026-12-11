@@ -24,10 +24,10 @@ const nextServer = require('next/server');
 nextServer.after = (task: unknown) => { void Promise.resolve(typeof task === 'function' ? (task as () => unknown)() : task).catch(() => {}); };
 // No provider is reached. A send "goes" unless `refuse` says how it fails: 'definite' (4xx) or 'ambiguous' (no answer).
 let refuse: false | 'definite' | 'ambiguous' = false;
-const sends: { via: 'email' | 'sms'; to: string }[] = [];
+const sends: { via: 'email' | 'sms'; to: string; html?: string }[] = [];
 const resendPath = require.resolve('resend');
 require.cache[resendPath] = { id: resendPath, filename: resendPath, loaded: true, exports: {
-  Resend: class { emails = { send: async (o: { to: string }) => { sends.push({ via: 'email', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); return refuse === 'definite' ? { data: null, error: { name: 'validation_error', message: 'refused (test)', statusCode: 422 } } : refuse === 'ambiguous' ? { data: null, error: { name: 'application_error', message: 'Unable to fetch data (test)', statusCode: null } } : { data: { id: 'em_test' }, error: null }; } }; },
+  Resend: class { emails = { send: async (o: { to: string; html?: string }) => { sends.push({ via: 'email', to: String(o.to), html: String(o.html ?? '') }); await new Promise(r => setTimeout(r, 30)); return refuse === 'definite' ? { data: null, error: { name: 'validation_error', message: 'refused (test)', statusCode: 422 } } : refuse === 'ambiguous' ? { data: null, error: { name: 'application_error', message: 'Unable to fetch data (test)', statusCode: null } } : { data: { id: 'em_test' }, error: null }; } }; },
 } } as any;
 const twilioPath = require.resolve('twilio');
 const fakeTwilio = () => ({ messages: { create: async (o: { to: string }) => { sends.push({ via: 'sms', to: String(o.to) }); await new Promise(r => setTimeout(r, 30)); if (refuse === 'definite') throw Object.assign(new Error('refused (test)'), { status: 400 }); if (refuse === 'ambiguous') throw new Error('socket hang up (test)'); return { sid: 'SM_test', status: 'queued' }; } } });
@@ -265,6 +265,20 @@ async function cleanup() {
     refuse = false;
     const r2 = await resend();
     ok('admin Resend receipt: a refused send gives its claim back', r1.status === 502 && r2.status === 200, { r1, r2 });
+  }
+
+  // ── admin's Resend confirmation (audit 2026-12-11): the price the golfer's own confirmation gave, range tax included ──
+  {
+    await prisma.course.update({ where: { id: course.id }, data: { shopTaxOn: true } });
+    const bucket = [{ itemId: 'item-test', name: 'Large bucket', balls: 100, unitCents: 1000, qty: 1, taxed: true }];
+    const mk = async (tag: string, shopTaxCents: number, shopTaxCalculationId: string) => prisma.booking.create({ data: { teeTimeId: (await slot()).id, courseId: course.id, golferName: `Rae ${tag}`, golferEmail: `${TAG}+rae-${tag}@example.com`, players: 1,
+      greenFeeTotal: 4000, cartFeeTotal: 0, rangeBallsTotal: 1000, rangeBuckets: bucket, shopTaxCents, shopTaxCalculationId, accessFeeTotal: 0, totalAmount: 5000, status: 'confirmed', source: 'online', checkInToken: `tok-${TAG}-rae-${tag}-${Date.now()}` } });
+    const confirm = async (id: string) => { const before = sends.length; const r = await call(adminGolfers, '/api/admin/golfers', 'POST', { bookingId: id, action: 'resend_confirmation' }); return { r, html: sends.slice(before).map(x => x.html).join('') }; };
+    const quoted = await confirm((await mk('quoted', 80, 'taxcalc_test')).id);
+    ok('admin Resend confirmation: the round plus its range buckets\u2019 tax ($50.80), as the golfer was told', quoted.r.status === 200 && quoted.html.includes('$50.80') && !quoted.html.includes('plus sales tax'), quoted.r);
+    const later = await confirm((await mk('later', 0, '')).id);
+    ok('admin Resend confirmation: an unquoted range tax reads "plus sales tax"', later.r.status === 200 && later.html.includes('$50.00 plus sales tax'), later.r);
+    await prisma.course.update({ where: { id: course.id }, data: { shopTaxOn: false } });
   }
 
   await cleanup();
