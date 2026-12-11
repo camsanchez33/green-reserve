@@ -42,6 +42,9 @@ process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_reader_connect';
 process.env.STRIPE_PLATFORM_WEBHOOK_SECRET = 'whsec_test_reader_platform'; // the "Your account" endpoint (booking-fee refunds, disputes)
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { stripe } from '../src/lib/stripe';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { signAdminToken } from '../src/lib/admin-session';

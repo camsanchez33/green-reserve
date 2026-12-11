@@ -22,7 +22,8 @@ import { prisma } from './prisma';
 import { describePolicy, policyFrom, LATE_FEE_TIMINGS } from './cancel-policy';
 import { facilityLines } from './facilities';
 import { agreementStatus } from './agreement-gate';
-import { isBookableSchedule } from './course-golive';
+import { isBookableSchedule, counterSetupPages, SETUP_FACTS_SELECT } from './course-golive';
+import { counterModeOn } from './counter-mode';
 import { todayIn, US_TIMEZONES } from './course-time';
 import { defaultBookingOpensAt, formatOpensAt } from './booking-open';
 import { bookingLookOf, BOOKING_ACCENT_LABELS } from './booking-look';
@@ -145,6 +146,15 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
     prisma.courseStaff.findMany({ where: { courseId, removedAt: null }, orderBy: { name: 'asc' }, select: { name: true, role: true, active: true } }),
     prisma.courseEvent.count({ where: { courseId, date: { gte: today } } }),
   ]);
+  // COUNTER-ON (Cam 2026-12-11): with counter mode on, steps 4-6 are Done only when the real counters, PINs and
+  // tablets are (lib/course-golive counterSetupPages, the rule Go live reads); the answer stamps meant "answered".
+  const realCounters = counterModeOn()
+    ? await prisma.course.findUnique({ where: { id: courseId }, select: { operatorId: true, counters: SETUP_FACTS_SELECT.counters, counterPeople: SETUP_FACTS_SELECT.counterPeople, staff: SETUP_FACTS_SELECT.staff } })
+    : null;
+  const pages = realCounters ? counterSetupPages(realCounters) : {
+    countersDoneAt: c.setup?.countersDoneAt ?? null, tabsDoneAt: c.setup?.tabsDoneAt ?? null,
+    pinsDoneAt: c.setup?.pinsDoneAt ?? null, devicesDoneAt: c.setup?.devicesDoneAt ?? null,
+  };
   let acct: StripeFacts | undefined;
   if (c.stripeAccountId && opts.stripeAccount) { try { acct = await opts.stripeAccount(c.stripeAccountId); } catch { acct = null; } }
 
@@ -243,7 +253,7 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
       paid: stripeRows({ hasAccount: !!c.stripeAccountId, active: c.stripeAccountActive }, acct),
       // Steps 4 to 6 (SETUP-COUNTERS-FORMS): what they answered, read and worded by lib/setup-counters alone.
       counters: [
-        stamp('Your counters', c.setup?.countersDoneAt),
+        stamp('Your counters', pages.countersDoneAt),
         ...(counters ? [
           { k: 'What they run', v: runsLine(counters) },
           ...(counters.payments ? [{ k: 'Takes', v: PAYMENTS_LABEL[counters.payments] }] : []),
@@ -252,16 +262,16 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
         ] : [{ k: 'Their answers', v: 'Not answered yet' }]),
       ],
       tabs: [
-        stamp('What each counter shows', c.setup?.tabsDoneAt),
+        stamp('What each counter shows', pages.tabsDoneAt),
         ...(counters ? counterTabs(counters, { hasMemberships: c.setup?.hasMemberships ?? null, runsEvents: c.setup?.runsEvents ?? null }).map(t => ({ k: t.counter, v: t.tabs.join(' · ') })) : []),
       ],
       pins: [
-        stamp('Managers and counter PINs', c.setup?.pinsDoneAt),
+        stamp('Managers and counter PINs', pages.pinsDoneAt),
         ...(c.setup?.pinsJustMe ? [{ k: 'Their answer', v: 'Just the owner for now' }] : []),
         { k: 'Team logins', pre: true, v: people.length ? people.map(s => `${s.name} · ${s.role}`).join('\n') : 'None added' },
       ],
       devices: [
-        stamp('Set up your devices', c.setup?.devicesDoneAt),
+        stamp('Set up your devices', pages.devicesDoneAt),
         { k: 'Devices', pre: true, v: devices.length ? devices.map(d => `${d.name} · ${DEVICE_TYPE_LABEL[d.type]} · ${d.installedAt ? 'app installed' : 'app not installed yet'}`).join('\n') : 'None named' },
       ],
       live: [
