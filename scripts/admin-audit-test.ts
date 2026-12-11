@@ -63,8 +63,8 @@ const d = changedFields({ a: 1, b: 2, c: null }, { a: 1, b: 3, c: null });
 check('only changed fields are kept', JSON.stringify(d) === JSON.stringify({ before: { b: 2 }, after: { b: 3 } }));
 
 // The client retry carries the reason in the body, or on the URL when there is none.
-const [u1, i1] = withReason('/api/admin/refund', { method: 'POST', body: JSON.stringify({ bookingId: 'b1' }) }, 'frost');
-check('retry adds the reason to a JSON body', u1 === '/api/admin/refund' && JSON.parse(String(i1?.body)).reason === 'frost' && JSON.parse(String(i1?.body)).bookingId === 'b1');
+const [u1, i1] = withReason('/api/admin/archive-course', { method: 'POST', body: JSON.stringify({ courseId: 'c1' }) }, 'frost');
+check('retry adds the reason to a JSON body', u1 === '/api/admin/archive-course' && JSON.parse(String(i1?.body)).reason === 'frost' && JSON.parse(String(i1?.body)).courseId === 'c1');
 const [u2] = withReason('/api/admin/goals?id=g1', { method: 'DELETE' }, 'set by mistake');
 check('retry adds ?reason= when there is no body', u2 === '/api/admin/goals?id=g1&reason=set+by+mistake', u2);
 for (const a of REASON_ACTIONS) check(`${a} has a plain-words label`, !!ACTION_LABELS[a]);

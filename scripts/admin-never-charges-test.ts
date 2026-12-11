@@ -1,6 +1,7 @@
 // Cam 2026-11-12: "we cant be able to just charge people … it is not allowed or in our responsibility to retry
 // the payment". GreenReserve's admin never charges, retries or cancels a golfer's booking: the round is the
-// course's sale on the course's Stripe account. Refunds stay (they give money back). Reads the sources.
+// course's sale on the course's Stripe account. Nor does it refund one (CLAUDE.md "Admin never … refunds"): the
+// course refunds from its own dashboard, and the old /api/admin/refund route is gone. Reads the sources.
 // Run: npx tsx scripts/admin-never-charges-test.ts
 import { readFileSync, readdirSync, statSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -10,6 +11,14 @@ const check = (label: string, ok: boolean, detail = '') => { console.log(`${ok ?
 const walk = (d: string): string[] => existsSync(d) ? readdirSync(d).flatMap(f => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(p) ? [p] : []; }) : [];
 
 check('the retry-charge route is gone', !existsSync('src/app/api/admin/retry-charge'));
+check('the admin refund route is gone', !existsSync('src/app/api/admin/refund'));
+// No admin or owner route or page calls a refund directly. (Closing or archiving a course with cancelBookings
+// returns a hold already taken through performCancellation(waiveFee); that closure path is a separate question.)
+for (const f of [...walk('src/app/api/admin'), ...walk('src/app/api/cam'), ...walk('src/app/admin'), ...walk('src/app/cam'), ...walk('src/components/admin')]) {
+  const src = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
+  const hit = src.match(/@\/lib\/refund-booking['"]|refundBooking\(|refundOnConnectedAccount|@\/lib\/staff-refund|api\/admin\/refund/);
+  check(`${f} never refunds a golfer`, !hit, hit?.[0]);
+}
 
 // Anything that takes money from a golfer's card, or cancels (which can charge a late fee).
 const CHARGERS = /@\/lib\/checkin-booking|@\/lib\/cancel-booking|performCancellation\(|chargeOnConnectedAccount|chargeOneIntent|paymentIntents\.create|chargeNoShow|chargeAccessFeeSeparately|collectPayment\(|performCheckIn\(|chargeCutoffHold|chargeBookingFee|chargeSale|chargeEventPayment|chargeRenewal|chargeStatement/;

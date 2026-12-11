@@ -59,7 +59,6 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 | `/api/admin/courses` | GET | admin · file | `src/app/api/admin/courses/route.ts` | [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/admin/data-reset` | GET, POST | admin · file | `src/app/api/admin/data-reset/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/admin/messages` | GET, PATCH, POST | admin · file | `src/app/api/admin/messages/route.ts` | [[Build]] [[Email & SMS]] [[Money]] [[Schema]] [[Sign-in]] |
-| `/api/admin/refund` | POST | admin · file | `src/app/api/admin/refund/route.ts` | [[Build]] [[Money]] [[Sign-in]] |
 | `/api/admin/request-re-review` | POST | admin · file | `src/app/api/admin/request-re-review/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/admin/resend-staff-setup` | POST | admin · file | `src/app/api/admin/resend-staff-setup/route.ts` | [[Build]] [[Email & SMS]] [[Schema]] [[Sign-in]] |
 | `/api/admin/schedule` | DELETE, GET, PATCH, POST | admin · file | `src/app/api/admin/schedule/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
@@ -75,7 +74,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `admin-audit.ts`, `admin-course-page.ts`, `admin-course-tabs.ts`, `admin-day.ts`, `admin-fetch.ts`, `agreement-gate.ts`, `agreement-required.ts`, `agreements.ts`, `approval-state.ts`, `call-form-server.ts`, `call-form.ts`, `change-requests.ts`, `course-create.ts`, `course-feed.ts`, `course-golive.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-metrics.ts`, `course-setup.ts`, `course-wire.ts`, `format.ts`, `go-live-preflight.ts`, `inquiry-call.ts`, `inquiry-status.ts`, `lifecycle.ts`, `like-exact.ts`, `onboarding-switch.ts`, `operator-setup.ts`, `private-blob.ts`, `settings-validation.ts`, `setup-answers.ts`, `setup-index.ts`, `setup-link.ts`, `setup-remind.ts`, `setup-steps.ts`, `shop.ts`, `terms.ts`, `thread-signal.ts`, `use-resource.ts`
-- [[Money]]: `course-checkin.ts`, `money-problems.ts`, `money.ts`, `platform-fees.ts`, `refund-booking.ts`, `statement-name-sync.ts`, `stripe.ts`
+- [[Money]]: `course-checkin.ts`, `money-problems.ts`, `money.ts`, `platform-fees.ts`, `statement-name-sync.ts`, `stripe.ts`
 - [[Sign-in]]: `admin-areas.ts`, `admin-session-context.tsx`, `admin-session.ts`, `owner-email-change.ts`, `preview-token.ts`, `security-events.ts`, `step-up-client.ts`, `team-access.ts`
 - [[Booking engine]]: `booking-open.ts`, `cart-pricing.ts`, `claim-tee-time.ts`, `course-closure.ts`, `course-time.ts`, `course-timeline.ts`, `schedule-service.ts`, `sheet-vs-live.ts`, `tee-time-close.ts`, `window-generation.ts`
 - [[Schema]]: `data-reset.ts`, `prisma.ts`, `sample-data.ts`
