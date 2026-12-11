@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { hashToken } from '@/lib/token-hash';
 import { signAdminSetPasswordToken } from '@/lib/admin-session';
 import { sendAdminTwoFactorCode, sendOwnerDeviceApproval, sendOwnerSignInAlert } from '@/lib/email';
-import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { rateLimit, clientIp, evidentiaryIp } from '@/lib/rate-limit';
+import { addressBlocked } from '@/lib/security-checker';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
 import { hasPasskey, authenticationOptions, verifyPasskeySignIn } from '@/lib/owner-passkey';
@@ -209,6 +210,12 @@ export async function POST(req: NextRequest) {
   }
 
   // ── Step 1: verify password, send 2FA code ───────────────────────────
+  // SECURITY-CHECKER: an address the checker blocked gets the same answer as a throttled one. It never blocks an
+  // address that signed in fine in the last 30 days, so the owner's own network is not blocked here.
+  if (await addressBlocked(evidentiaryIp(req))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'owner', detail: 'sign-in, address blocked by the security checker' });
+    return NextResponse.json({ error: 'Too many attempts from your network, try again in a few minutes.' }, { status: 429 });
+  }
   const allowed = await rateLimit(`login:admin:${ip}`, 20, 600);
   if (!allowed) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'owner', detail: 'sign-in' });
