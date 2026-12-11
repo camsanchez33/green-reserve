@@ -2213,6 +2213,27 @@ model CourseEvent {
   kindLabel           String               @default("")
   /// Events lists (Cam 2026-11-17): notes for staff, each its own line: [{ id, topic, note }]. lib/event-lists.ts.
   staffNotes          Json                 @default("[]")
+  /// Event setup, simpler (Cam 2026-12-02, lanes/build.md): payments are offered, never forced.
+  /// false = the course takes no payments through GreenReserve for this event (no pay links, no paying at sign-up).
+  paymentsOn          Boolean              @default(true)
+  /// Tournament: how they play — scramble | best_ball | stroke | stableford | match ('' = not said, or not a tournament).
+  playFormat          String               @default("")
+  /// League: the same window is held every week from `date` to `repeatUntil` (inclusive, YYYY-MM-DD). lib/event-hold eventDays().
+  repeatWeekly        Boolean              @default(false)
+  repeatUntil         String?
+  /// Terms (Cam 2026-12-02: "completely up to course"), as answered; the wording comes only from lib/event-terms describeEventTerms().
+  /// Are there refunds? null = not asked (payments off, or an event from before).
+  refunds             Boolean?
+  /// Full refund until this many days before the event.
+  refundDaysBefore    Int?
+  /// If there is bad weather: move (to rainDate) | cancel ('' = not answered).
+  weatherPlan         String               @default("")
+  /// The rain date (YYYY-MM-DD); its tee times are held too.
+  rainDate            String?
+  /// Are there refunds for bad weather? null = not asked.
+  weatherRefunds      Boolean?
+  /// The course's own note, added under the terms.
+  termsNote           String               @default("")
 
   @@index([courseId, date])
 }

@@ -16,7 +16,9 @@
 import { prisma } from './prisma';
 import { todayIn, addDaysStr } from './course-time';
 import { desiredSlots, generateTeeTimes } from './tee-sheet-engine';
-import { heldBy, ninesByProduct, type HoldEvent } from './event-hold';
+import { heldBy, ninesByProduct, eventDays, MAX_LEAGUE_WEEKS, type HoldEvent, type DaysEvent } from './event-hold';
+import { cleanTerms } from './event-terms';
+import { voidOpenLinks } from './event-payments';
 export { heldBy };
 // The helpers the event pages run in the browser live in a pure file, so those pages don't
 // pull this file's database code into the bundle (security audit 2026-11-24).
@@ -26,6 +28,10 @@ export { DEFAULT_TASKS, shotgunWindow, HEADCOUNT_TASK, shotgunLabels, groupStart
 export const EVENT_KINDS = ['outing', 'tournament', 'league', 'other'] as const;
 export type EventKind = typeof EVENT_KINDS[number];
 export const KIND_LABEL: Record<EventKind, string> = { outing: 'Outing', tournament: 'Tournament', league: 'League night', other: 'Other' };
+
+/** Event setup, simpler (Cam 2026-12-02): a tournament's "How they play". */
+export const PLAY_FORMATS = ['scramble', 'best_ball', 'stroke', 'stableford', 'match'] as const;
+export const PLAY_FORMAT_LABEL: Record<typeof PLAY_FORMATS[number], string> = { scramble: 'Scramble', best_ball: 'Best ball', stroke: 'Stroke play', stableford: 'Stableford', match: 'Match play' };
 
 export const isTime = (t: unknown): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 export const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T12:00:00Z'));
@@ -81,18 +87,19 @@ async function courseNines(courseId: string) {
   return ninesByProduct(await prisma.courseProduct.findMany({ where: { courseId }, select: { id: true, nineIds: true } }));
 }
 
-export type HoldReport = { held: number; booked: { time: string; golfers: string }[] };
+export type HoldReport = { held: number; booked: { date?: string; time: string; golfers: string }[] };
 
 /**
  * Hold the event's window: block every OPEN tee time in it (no players, no
  * bookings, not already blocked) and mark it as the event's. Booked times are
  * left alone and reported so the course can move those groups.
  */
-export async function applyHold(event: HoldEvent & { courseId: string; date: string }): Promise<HoldReport> {
+export async function applyHold(event: HoldEvent & DaysEvent & { courseId: string }): Promise<HoldReport> {
   if (event.status !== 'planned') return { held: 0, booked: [] };
+  // Event setup, simpler: every day it holds — each week of a league, and the rain date.
   const slots = await prisma.teeTime.findMany({
-    where: { courseId: event.courseId, date: event.date, time: { gte: event.holdFrom, lte: event.holdTo } },
-    select: { id: true, time: true, productId: true, status: true, playersBooked: true, eventId: true,
+    where: { courseId: event.courseId, date: { in: eventDays(event) }, time: { gte: event.holdFrom, lte: event.holdTo } },
+    select: { id: true, date: true, time: true, productId: true, status: true, playersBooked: true, eventId: true,
       bookings: { where: { status: { not: 'cancelled' } }, select: { golferName: true } } },
   });
   const ninesOf = await courseNines(event.courseId);
@@ -105,7 +112,7 @@ export async function applyHold(event: HoldEvent & { courseId: string; date: str
     held = r.count;
   }
   const booked = inScope.filter(s => s.playersBooked > 0 || s.bookings.length > 0)
-    .map(s => ({ time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }));
+    .map(s => ({ date: s.date, time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }));
   return { held, booked };
 }
 
@@ -127,13 +134,27 @@ export async function unheldTimes(event: HoldEvent & { courseId: string; date: s
 
 /** Release every tee time the event holds (never one a person blocked by hand). */
 export async function releaseHold(eventId: string, day: { courseId: string; date: string }): Promise<number> {
-  // `day` is the day being released — the event's date BEFORE a move. A held
-  // time on a day the course has since closed stays blocked; it only leaves the event.
-  const closed = !!(await prisma.blackout.findFirst({ where: { courseId: day.courseId, date: day.date }, select: { id: true } }));
-  const r = closed ? { count: 0 } : await prisma.teeTime.updateMany({ where: { eventId, status: 'blocked', playersBooked: 0 }, data: { status: 'available', eventId: null } });
+  // `day` is the event as it was BEFORE a move. A held time on a day the course
+  // has since closed stays blocked; it only leaves the event. Event setup, simpler:
+  // an event may hold several days (a league's weeks, a rain date), so each held
+  // day is checked on its own.
+  const heldDays = (await prisma.teeTime.findMany({ where: { eventId }, select: { date: true }, distinct: ['date'] })).map(r => r.date);
+  const closedDays = heldDays.length
+    ? (await prisma.blackout.findMany({ where: { courseId: day.courseId, date: { in: heldDays } }, select: { date: true } })).map(b => b.date)
+    : [];
+  const r = await prisma.teeTime.updateMany({ where: { eventId, status: 'blocked', playersBooked: 0, ...(closedDays.length ? { date: { notIn: closedDays } } : {}) }, data: { status: 'available', eventId: null } });
   // A held time that somehow carries players keeps its block but loses the link.
   await prisma.teeTime.updateMany({ where: { eventId }, data: { eventId: null } });
   return r.count;
+}
+
+/** Released days go back to what the schedule makes (only days not yet gone). */
+async function regenerateDays(courseId: string, e: DaysEvent) {
+  const today = todayIn((await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } }))?.timezone);
+  // Only days whose tee times are already made: a league's weeks beyond the booking horizon are made later, already right.
+  const future = eventDays(e).filter(d => d >= today);
+  const made = future.length ? new Set((await prisma.teeTime.findMany({ where: { courseId, date: { in: future } }, select: { date: true }, distinct: ['date'] })).map(r => r.date)) : new Set<string>();
+  for (const d of future) if (made.has(d)) await generateTeeTimes(courseId, d);
 }
 
 export type EventInput = {
@@ -148,7 +169,14 @@ export type EventInput = {
   payer?: unknown;
   /** Organizer events: the guaranteed headcount is due this many days before ('' = no deadline). */
   guaranteeDaysBefore?: unknown;
+  /** Event setup, simpler (Cam 2026-12-02): payments offered or not; a tournament's format; a league's weekly repeat; the Terms answers. */
+  paymentsOn?: unknown; playFormat?: unknown; repeatWeekly?: unknown; repeatUntil?: unknown;
+  refunds?: unknown; refundDaysBefore?: unknown; weatherPlan?: unknown; rainDate?: unknown; weatherRefunds?: unknown; termsNote?: unknown;
 };
+
+/** The setup fields an older form may leave out: kept from the stored event when it does. */
+type SetupStored = { paymentsOn: boolean; playFormat: string; repeatWeekly: boolean; repeatUntil: string | null;
+  refunds: boolean | null; refundDaysBefore: number | null; weatherPlan: string; rainDate: string | null; weatherRefunds: boolean | null; termsNote: string; payer: string };
 
 export class EventError extends Error {}
 
@@ -156,7 +184,7 @@ const str = (v: unknown, max: number) => String(v ?? '').replace(/[\r\n]+/g, ' '
 const int = (v: unknown, lo: number, hi: number) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
 
 /** Validate and normalise an event's fields, and work out its hold window. Throws EventError. */
-export async function eventFields(courseId: string, input: EventInput, opts: { allowPast?: boolean } = {}) {
+export async function eventFields(courseId: string, input: EventInput, opts: { allowPast?: boolean; existing?: SetupStored | null } = {}) {
   const name = str(input.name, 120);
   if (!name) throw new EventError('Give the event a name.');
   const kind = (EVENT_KINDS as readonly string[]).includes(String(input.kind)) ? String(input.kind) as EventKind : 'outing';
@@ -209,20 +237,44 @@ export async function eventFields(courseId: string, input: EventInput, opts: { a
     ? [...new Set(input.keepOpen.filter(isTime))].filter(t => t >= window.from && t <= window.to).sort().slice(0, 300) : [];
   const includes = Array.isArray(input.includes) ? input.includes.map(x => str(x, 60)).filter(Boolean).slice(0, 20) : [];
   // Cam 2026-10-24 (after how courses run outings): one organizer paying the course, or each player paying on the sign-up page.
-  const payer = input.payer === 'organizer' || input.payer === 'players' ? input.payer : null;
-  if (!payer) throw new EventError('Say who pays the course: the organizer, or each player.');
+  // Event setup, simpler (Cam 2026-12-02): "Would you like to set up payments for this event?" No = nobody pays through GreenReserve.
+  const ex = opts.existing ?? null;
+  const paymentsOn = input.paymentsOn === undefined ? (ex?.paymentsOn ?? true) : input.paymentsOn !== false;
+  const payer = !paymentsOn
+    ? (input.payer === 'organizer' || input.payer === 'players' ? input.payer : (ex?.payer ?? ''))
+    : input.payer === 'organizer' || input.payer === 'players' ? input.payer : null;
+  if (payer === null) throw new EventError('Say who pays the course: the organizer, or each player.');
   // Only an organizer guarantees a number; players who each pay their own entry don't.
   let guaranteeDaysBefore: number | null = null;
-  if (payer === 'organizer' && input.guaranteeDaysBefore != null && input.guaranteeDaysBefore !== '') {
+  if (paymentsOn && payer === 'organizer' && input.guaranteeDaysBefore != null && input.guaranteeDaysBefore !== '') {
     guaranteeDaysBefore = int(input.guaranteeDaysBefore, 1, 60);
     if (guaranteeDaysBefore === null) throw new EventError('The headcount deadline has to be 1 to 60 days before the event.');
   }
+  // A tournament's "How they play" (optional: the kind sets the starting answer on the form).
+  const pf = input.playFormat === undefined ? (ex?.playFormat ?? '') : String(input.playFormat ?? '');
+  if (kind === 'tournament' && pf && !(PLAY_FORMATS as readonly string[]).includes(pf)) throw new EventError('Pick how they play.');
+  const playFormat = kind === 'tournament' ? pf : '';
+  // A league's "Repeats": every week through "Last week it runs".
+  const rw = input.repeatWeekly === undefined ? (ex?.repeatWeekly ?? false) : input.repeatWeekly === true;
+  const repeatWeekly = kind === 'league' && rw;
+  let repeatUntil: string | null = null;
+  if (repeatWeekly) {
+    const until = input.repeatUntil === undefined ? (ex?.repeatUntil ?? null) : input.repeatUntil;
+    if (!until) throw new EventError('Pick the last week it runs.');
+    if (!isDate(until)) throw new EventError('Pick a real date for the last week it runs.');
+    if (until < addDaysStr(input.date, 7)) throw new EventError('The last week has to be at least a week after the first.');
+    if (until > addDaysStr(input.date, 7 * (MAX_LEAGUE_WEEKS - 1))) throw new EventError(`A league can repeat for up to ${MAX_LEAGUE_WEEKS} weeks.`);
+    repeatUntil = until;
+  }
+  const terms = cleanTerms(input as Record<string, unknown>, { paymentsOn, date: input.date, existing: ex });
+  if (!terms.ok) throw new EventError(terms.error);
   return {
     data: {
       name, kind, kindLabel, date: input.date, format, startTime: input.startTime, holdFrom: window.from, holdTo: window.to, holdToCustom,
       productId, holes, groups, players, shareCourse, holdNineIds, keepOpen,
       organizerName: str(input.organizerName, 120), organizerEmail: email, organizerPhone: str(input.organizerPhone, 40),
       pricePerPlayerCents: Math.round(price * 100), includes, payer, guaranteeDaysBefore,
+      paymentsOn, playFormat, repeatWeekly, repeatUntil, ...terms.value,
       terms: String(input.terms ?? '').trim().slice(0, 4000), notes: String(input.notes ?? '').trim().slice(0, 4000),
     },
     teeTimesFound: found,
@@ -234,13 +286,16 @@ export async function eventFields(courseId: string, input: EventInput, opts: { a
  * schedule makes in it, and the booked ones the course would have to move.
  */
 export async function previewEvent(courseId: string, input: EventInput, excludeEventId?: string) {
-  const { data, teeTimesFound } = await eventFields(courseId, input, { allowPast: !!excludeEventId });
+  const existing = excludeEventId ? await prisma.courseEvent.findFirst({ where: { id: excludeEventId, courseId } }) : null;
+  const { data, teeTimesFound } = await eventFields(courseId, input, { allowPast: !!excludeEventId, existing });
+  // Event setup, simpler: a weekly league holds the same window every week (and a rain date its day too).
+  const days = eventDays(data);
   const [schedules, products, slots] = await Promise.all([
     prisma.teeTimeSchedule.findMany({ where: { courseId, active: true } }),
     prisma.courseProduct.findMany({ where: { courseId }, select: { id: true, holes: true, active: true, nineIds: true } }),
     prisma.teeTime.findMany({
-      where: { courseId, date: data.date, time: { gte: data.holdFrom, lte: data.holdTo } },
-      select: { time: true, productId: true, playersBooked: true, eventId: true,
+      where: { courseId, date: { in: days }, time: { gte: data.holdFrom, lte: data.holdTo } },
+      select: { date: true, time: true, productId: true, playersBooked: true, eventId: true,
         bookings: { where: { status: { not: 'cancelled' } }, select: { golferName: true } } },
     }),
   ]);
@@ -249,15 +304,19 @@ export async function previewEvent(courseId: string, input: EventInput, excludeE
   const ninesOf = ninesByProduct(products);
   const desired = [...desiredSlots(data.date, schedules, products).values()];
   const planned = desired.filter(s => heldBy([probe], s.productId ?? null, s.time, ninesOf(s.productId ?? null))).length;
-  const inScope = slots.filter(s => heldBy([probe], s.productId ?? null, s.time, ninesOf(s.productId ?? null)));
+  const firstDay = slots.filter(s => s.date === data.date);
+  const inScopeAll = slots.filter(s => heldBy([probe], s.productId ?? null, s.time, ninesOf(s.productId ?? null)));
+  const inScope = inScopeAll.filter(s => s.date === data.date);
   // Every time the event could take (before any kept open), for the "keep these open" choice.
   const all = { ...probe, keepOpen: [] };
-  const windowTimes = [...new Set([...desired.map(s => ({ time: s.time, productId: s.productId ?? null })), ...slots.map(s => ({ time: s.time, productId: s.productId ?? null }))]
+  const windowTimes = [...new Set([...desired.map(s => ({ time: s.time, productId: s.productId ?? null })), ...firstDay.map(s => ({ time: s.time, productId: s.productId ?? null }))]
     .filter(s => heldBy([all], s.productId, s.time, ninesOf(s.productId))).map(s => s.time))].sort();
-  const booked = inScope.filter(s => s.playersBooked > 0 || s.bookings.length > 0)
-    .map(s => ({ time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }));
-  const otherEvent = inScope.some(s => s.eventId && s.eventId !== excludeEventId);
-  return { holdFrom: data.holdFrom, holdTo: data.holdTo, teeTimes: Math.max(planned, inScope.length), teeTimesFound, booked, otherEvent, windowTimes };
+  const booked = inScopeAll.filter(s => s.playersBooked > 0 || s.bookings.length > 0)
+    .map(s => ({ date: s.date, time: s.time, golfers: s.bookings.map(b => b.golferName).join(', ') || 'booked' }));
+  const otherEvent = inScopeAll.some(s => s.eventId && s.eventId !== excludeEventId);
+  // `days`: every day it holds ("each week for N weeks" = the league's days; the rain date is listed on its own).
+  const weeks = data.repeatWeekly ? days.filter(d => d !== data.rainDate).length : 1;
+  return { holdFrom: data.holdFrom, holdTo: data.holdTo, teeTimes: Math.max(planned, inScope.length), teeTimesFound, booked, otherEvent, windowTimes, days, weeks, rainDate: data.rainDate };
 }
 
 /** Create the event, its default checklist, and hold its tee times. */
@@ -293,7 +352,7 @@ export async function updateEvent(courseId: string, id: string, input: EventInpu
   const existing = await prisma.courseEvent.findFirst({ where: { id, courseId } });
   if (!existing) return null;
   if (existing.status !== 'planned') throw new EventError('This event was cancelled.');
-  const { data, teeTimesFound } = await eventFields(courseId, input, { allowPast: input.date === existing.date });
+  const { data, teeTimesFound } = await eventFields(courseId, input, { allowPast: input.date === existing.date, existing });
   // Events lists (Cam 2026-11-17): what's included is edited one line at a time and the
   // own kind name may not be on the form, so a field the save leaves out keeps what is stored.
   if (input.includes === undefined) data.includes = existing.includes;
@@ -302,9 +361,11 @@ export async function updateEvent(courseId: string, id: string, input: EventInpu
   if (input.terms === undefined) data.terms = existing.terms;
   const moved = data.date !== existing.date || data.holdFrom !== existing.holdFrom || data.holdTo !== existing.holdTo
     || data.format !== existing.format || data.productId !== existing.productId
-    || data.shareCourse !== existing.shareCourse || data.holdNineIds.join() !== existing.holdNineIds.join() || data.keepOpen.join() !== existing.keepOpen.join();
+    || data.shareCourse !== existing.shareCourse || data.holdNineIds.join() !== existing.holdNineIds.join() || data.keepOpen.join() !== existing.keepOpen.join()
+    || eventDays(data).join() !== eventDays(existing).join();
   // The organizer pays the course: nobody pays on the sign-up page.
-  const event = await prisma.courseEvent.update({ where: { id }, data: { ...data, ...(data.payer === 'organizer' ? { signupPay: 'later' } : {}) } });
+  // With payments off nobody pays when they sign up either.
+  const event = await prisma.courseEvent.update({ where: { id }, data: { ...data, ...(data.payer === 'organizer' || !data.paymentsOn ? { signupPay: 'later' } : {}) } });
   if (data.date !== existing.date) {
     // The checklist moves with the event: every due date shifts by the same number of days.
     const shift = Math.round((Date.parse(data.date + 'T12:00:00Z') - Date.parse(existing.date + 'T12:00:00Z')) / 86_400_000);
@@ -315,13 +376,16 @@ export async function updateEvent(courseId: string, id: string, input: EventInpu
     // A new deadline moves the headcount item with it (unless it's done).
     await prisma.courseEventTask.updateMany({ where: { eventId: id, label: HEADCOUNT_TASK, doneAt: null }, data: { dueDate: dueFor(data.date, data.guaranteeDaysBefore) } });
   }
+  // Payments turned off: links already out stop working, as when the event is cancelled (paid money stays; refund it if the course decides to).
+  let linksVoided = 0; let linkErrors: string[] = [];
+  if (existing.paymentsOn && !data.paymentsOn) { const v = await voidOpenLinks(courseId, id); linksVoided = v.voided; linkErrors = v.failed; }
   if (moved) {
     await releaseHold(id, existing);
-    // Released times go back to what the schedule makes (a time it no longer makes is removed).
-    if (existing.date >= todayIn((await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } }))?.timezone)) await generateTeeTimes(courseId, existing.date);
+    // Released times go back to what the schedule makes (a time it no longer makes is removed), on every day it held.
+    await regenerateDays(courseId, existing);
   }
   const hold = await applyHold(event);
-  return { event, hold, teeTimesFound };
+  return { event, hold, teeTimesFound, linksVoided, linkErrors };
 }
 
 /** Cancel the event and give its tee times back to golfers. */
@@ -330,8 +394,49 @@ export async function cancelEvent(courseId: string, id: string) {
   if (!existing) return null;
   await prisma.courseEvent.update({ where: { id }, data: { status: 'cancelled' } });
   const released = await releaseHold(id, existing);
-  if (existing.date >= todayIn((await prisma.course.findUnique({ where: { id: courseId }, select: { timezone: true } }))?.timezone)) await generateTeeTimes(courseId, existing.date);
+  await regenerateDays(courseId, existing);
   return { released };
+}
+
+/**
+ * A rain-out, as the event's terms say: 'move' moves the event to its rain date
+ * (its hold and checklist move with it, through updateEvent); 'cancel' cancels
+ * it (open pay links stop working). A weekly league isn't rained out here: one
+ * week moves on its own, which the course does by hand for now.
+ */
+export async function rainOutEvent(courseId: string, id: string):
+  Promise<{ ok: true; value: { moved?: string; cancelled?: boolean; released?: number; linksVoided?: number } } | { ok: false; status: number; error: string }> {
+  const event = await prisma.courseEvent.findFirst({ where: { id, courseId } });
+  if (!event) return { ok: false, status: 404, error: 'Event not found' };
+  if (event.status !== 'planned') return { ok: false, status: 409, error: 'This event was cancelled.' };
+  if (!event.weatherPlan) return { ok: false, status: 409, error: 'This event\u2019s terms don\u2019t say what happens in bad weather. Change the date or cancel it instead.' };
+  if (event.repeatWeekly) return { ok: false, status: 409, error: 'A league week is moved or cancelled by hand. Change that week on the tee sheet.' };
+  if (event.weatherPlan === 'cancel') {
+    const r = await cancelEvent(courseId, event.id);
+    const links = await voidOpenLinks(courseId, event.id);
+    return { ok: true, value: { cancelled: true, released: r?.released ?? 0, linksVoided: links.voided } };
+  }
+  if (!event.rainDate) return { ok: false, status: 409, error: 'There is no rain date set. Change the date instead.' };
+  const rainDate = event.rainDate;
+  // The event as it stands, on its rain date. The move uses up the rain date, so the weather answer is cleared (its wording was agreed as it stood).
+  const r = await updateEvent(courseId, event.id, {
+    name: event.name, kind: event.kind, kindLabel: event.kindLabel, date: rainDate, format: event.format, startTime: event.startTime, holes: event.holes,
+    groups: event.groups, players: event.players, productId: event.productId, holdTo: event.holdToCustom ? event.holdTo : '',
+    shareCourse: event.shareCourse, holdNineIds: event.holdNineIds, keepOpen: event.keepOpen,
+    organizerName: event.organizerName, organizerEmail: event.organizerEmail, organizerPhone: event.organizerPhone,
+    pricePerPlayer: event.pricePerPlayerCents / 100, payer: event.payer || (event.paymentsOn ? undefined : ''), guaranteeDaysBefore: event.guaranteeDaysBefore ?? '',
+    weatherPlan: '', rainDate: '', weatherRefunds: '',
+  });
+  if (!r) return { ok: false, status: 404, error: 'Event not found' };
+  return { ok: true, value: { moved: rainDate } };
+}
+
+/** The distinct times the event holds, in order — group N tees off at the Nth (tee-times events). */
+export async function eventHeldTimes(eventId: string, date: string) {
+  // Only the event's own day: a league's later weeks and a rain date hold times too, and they must never
+  // decide which time a group is emailed (final review 2026-12-11).
+  const rows = await prisma.teeTime.findMany({ where: { eventId, date }, select: { time: true }, orderBy: { time: 'asc' } });
+  return [...new Set(rows.map(r => r.time))];
 }
 
 /** Pure: put players into groups of `size` in list order, numbering groups from 1. Shotgun groups start on holes 1, 2, … (then 1B, 2B, …) */
