@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import { logSent, type SendMeta } from '@/lib/sent-messages';
 import { ADMIN_EMAIL, NOREPLY_EMAIL } from '@/lib/contact';
 import { OUTREACH_POSTAL_ADDRESS } from '@/lib/outreach-address';
+import { assertOutreachContactAllowed } from '@/lib/outreach-lock';
 import { type ConfirmationParts } from './confirmation-parts';
 import { type WelcomeInput } from './team-welcome';
 import { prisma } from './prisma';
@@ -997,8 +998,11 @@ export async function sendStatementPaidEmail(data: { name: string; email: string
  * Outreach to a new course (emails redo, Cam 2026-11-19; the Outreach lane sends from here once it is built).
  * From Cam at admin@, so a reply (or "no thanks") reaches him. Refuses to send while OUTREACH_POSTAL_ADDRESS
  * (lib/contact.ts) is empty: outreachEmail() throws before anything reaches Resend.
+ * OUTREACH-LOCK (Cam 2026-12-02): refuses first, with OutreachLockedError, while the owner has not turned contact
+ * with courses on (lib/outreach-lock.ts), whoever calls it.
  */
 export async function sendOutreachEmail(data: { to: string; subject: string; paragraphs: string[]; inquiryId?: string | null; senderName?: string }) {
+  await assertOutreachContactAllowed();
   const e = outreachEmail(data, OUTREACH_POSTAL_ADDRESS);
   const r = await getResend().emails.send({ meta: { kind: 'outreach_email', inquiryId: data.inquiryId ?? null }, from: courseFrom(data.senderName || 'Cam Sanchez', ADMIN_EMAIL), to: data.to, ...mail(e) });
   if (r.error) throw new Error(r.error.message || 'Resend rejected the email');

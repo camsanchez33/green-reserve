@@ -43,6 +43,8 @@ export const KEPT_TABLES = [
   // (scripts/data-reset-db-test.ts checks it). A course check-in call goes with its course (wipeAll).
   'CourseInquiry', 'Call', 'InquiryStatusEvent', 'OutreachTouch', 'ChangeRequest', 'CourseContact',
   'PipelineNote', 'PipelineEmail',
+  // OUTREACH-LOCK: the owner's outreach contact switch is company side.
+  'OutreachContactLock',
 ] as const;
 
 /** Everything courses, golfers and the pipeline made — cleared by the launch wipe. */

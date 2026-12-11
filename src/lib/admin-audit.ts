@@ -38,6 +38,7 @@ export const REASON_ACTIONS = new Set([
 
 /** Plain words for each action, for the reason box and the Audit page. */
 export const ACTION_LABELS: Record<string, string> = {
+  outreach_contact: 'Turn contact with courses on or off',
   refund: 'Refund', retry_charge: 'Retry a charge', cancel_booking: 'Cancel a booking', waive_fee: 'Waive a fee',
   employee_create: 'Add an employee', employee_role: 'Change an employee’s role', employee_areas: 'Change what an employee can open', employee_deactivate: 'Turn off an employee’s access',
   employee_reactivate: 'Turn an employee’s access back on', employee_reset_password: 'Reset an employee’s password',
