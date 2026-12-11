@@ -14,7 +14,7 @@ export async function GET(
 ) {
   const { courseSlug } = await params;
   const back = `${process.env.NEXT_PUBLIC_URL}/courses/${encodeURIComponent(courseSlug)}/member?error=link`;
-  // SEC-3 audit: keep the limit, so the event table cannot be flooded through this path.
+  // SEC-3 audit: the per-connection limit stays (the event table itself is bounded by securityEvent's own caps).
   if (!(await rateLimit(`member-verify-ip:${clientIp(req)}`, 30, 600))) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'member', detail: 'sign-in link (retired)' });
     return NextResponse.redirect(back);
