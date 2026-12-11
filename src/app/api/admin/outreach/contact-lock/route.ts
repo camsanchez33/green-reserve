@@ -1,12 +1,12 @@
 // OUTREACH-LOCK (Cam 2026-12-02, lanes/build.md "Outreach page"): the contact lock beside the Outreach title.
 //   GET  whether outreach may contact courses (and who changed it, when). Pipeline area, viewer+, like the page's data.
 //   PUT  { allowed: true, confirm: 'ALLOW' } turns contact on; { allowed: false } turns it off. Owner only (owner
-//        sign-in with its second factor). Turning it ON also needs a fresh "confirm it's you" that the change uses up
+//        sign-in with its second factor). Turning it ON also needs a fresh "confirm it's you" that the request uses up
 //        (freshStepUpRequired, the same as a company-document delete); turning it OFF never waits on one, so the owner
 //        can always stop outreach at once. Every change writes its audit row in the same transaction (lib/outreach-lock).
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveAdminSession, areaGate, requireOwner, ownerGateError, freshStepUpRequired } from '@/lib/admin-session';
-import { outreachLockState, outreachContactAllowed, setOutreachContact, validateLockChange, type LockInput } from '@/lib/outreach-lock';
+import { outreachLockState, setOutreachContact, validateLockChange, type LockInput } from '@/lib/outreach-lock';
 import { signedOut, outreachRole, readJson } from '../gate';
 
 export async function GET() {
@@ -29,9 +29,10 @@ export async function PUT(req: NextRequest) {
   }
   const v = validateLockChange((await readJson(req)) as LockInput | null);
   if ('error' in v) return NextResponse.json({ error: v.error }, { status: 400 });
-  // Turning it on is the risky direction: a fresh confirm, used up by this change. Asked last, so a refused body
-  // never spends it; skipped when contact is already on (nothing changes, no confirm to spend).
-  if (v.allowed && !(await outreachContactAllowed())) {
+  // Turning it on is the risky direction: a fresh confirm, used up by this request, asked every time (even when
+  // contact already reads as on, so a turn-off landing in between can't be undone without one). Asked last, so a
+  // refused body never spends it.
+  if (v.allowed) {
     const ask = await freshStepUpRequired(session);
     if (ask) return ask;
   }

@@ -1657,8 +1657,8 @@ model Expense {
 }
 
 /// OUTREACH-LOCK (Cam 2026-12-02, "make sure that it can't contact courses until I give it permission"): whether
-/// outreach may reach a course at all. One row, id "outreach"; no row = OFF. Only the owner turns it on (typing ALLOW)
-/// or off, with a fresh second factor; each change writes an AdminAuditLog row in the same transaction.
+/// outreach may reach a course at all. One row, id "outreach"; no row = OFF. Only the owner turns it on (typing ALLOW,
+/// with a fresh second factor) or off (no confirm needed); each change writes an AdminAuditLog row in the same transaction.
 /// lib/outreach-lock.ts. Company side: kept by the launch wipe.
 model OutreachContactLock {
   id        String    @id @default("outreach")

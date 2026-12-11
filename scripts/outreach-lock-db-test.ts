@@ -1,38 +1,91 @@
-// OUTREACH-LOCK (Cam 2026-12-02): contact with courses is off by default; while off, sendOutreachEmail() refuses
-// before anything reaches Resend; only typing ALLOW turns it on; each change writes one audit row in the same
-// transaction; the table is company side (kept by the launch wipe). Needs a database.
-// Run: npx tsx scripts/outreach-lock-db-test.ts
-import { PrismaClient } from '@prisma/client';
+// OUTREACH-LOCK (Cam 2026-12-02): contact with courses is off by default; while off, nothing emails a course that has
+// not engaged with us — sendOutreachEmail(), the call-booked email and the Inquiries page's own emails; only the owner
+// turns it on, typing ALLOW, with a fresh second factor each time; turning it off needs neither; each change writes one
+// audit row in the same transaction; the table is company side (kept by the launch wipe). Resend is stubbed: every
+// email is captured, none leaves. Needs a database. Run: npx tsx scripts/outreach-lock-db-test.ts
+import { NextRequest } from 'next/server';
 
-// The postal address must be set so the only thing that can stop the send is the lock (set before lib/email loads).
+// The postal address must be set so the only thing that can stop an outreach send is the lock (set before lib/email loads).
 process.env.OUTREACH_POSTAL_ADDRESS = '1 Test Way, Testville, NY 10000';
-// The Resend client needs a key to be built; the test only sends to a placeholder inbox, which is never handed to Resend.
-if (!process.env.RESEND_API_KEY) process.env.RESEND_API_KEY = 're_test_not_a_real_key';
+process.env.RESEND_API_KEY = 're_test_not_a_real_key';
+type Sent = { to: string; subject: string };
+const sent: Sent[] = [];
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
+// next/headers only works inside a real request: the route reads this jar instead.
+let jar: Record<string, string> = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
+nextHeaders.cookies = async () => ({
+  get: (n: string) => (jar[n] ? { name: n, value: jar[n] } : undefined),
+  getAll: () => Object.entries(jar).map(([name, value]) => ({ name, value })),
+  has: (n: string) => n in jar,
+  set: () => {},
+});
 
+import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 let failed = 0;
 const check = (label: string, ok: boolean, detail?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${!ok && detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`); if (!ok) failed++; };
-const EMAIL = 'outreachlocktest@test.local';
+const TAG = 'outreachlocktest';
+const INQ = { contactTitle: '', phone: '+19195550153', address: '', zipCode: '', courseType: '', lookingFor: [] as string[], city: 'Testville', state: 'NY', firstName: 'Sam', lastName: 'Reed', contactName: 'Sam Reed' };
+
+async function cleanup() {
+  await prisma.courseInquiry.deleteMany({ where: { courseName: { startsWith: TAG } } });
+  const admins = await prisma.adminUser.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } });
+  await prisma.adminAuditLog.deleteMany({ where: { adminId: { in: admins.map(a => a.id) } } });
+  await prisma.adminUser.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.outreachContactLock.deleteMany({});
+}
 
 async function main() {
-  const { outreachLockState, setOutreachContact, validateLockChange, OutreachLockedError, OUTREACH_LOCK_ID } = await import('../src/lib/outreach-lock');
+  const { outreachLockState, setOutreachContact, validateLockChange, courseEngaged, OutreachLockedError, OUTREACH_LOCK_ID } = await import('../src/lib/outreach-lock');
   const { sendOutreachEmail } = await import('../src/lib/email');
+  const { scheduleCall, sendPathEmail } = await import('../src/lib/course-path-server');
   const { KEPT_TABLES, WIPED_TABLES } = await import('../src/lib/data-reset');
+  const { signAdminToken } = await import('../src/lib/admin-session');
+  const { signOwnerToken } = await import('../src/lib/owner-session');
+  const route = await import('../src/app/api/admin/outreach/contact-lock/route');
 
-  await prisma.outreachContactLock.deleteMany({});
-  await prisma.adminUser.deleteMany({ where: { email: EMAIL } });
-  const admin = await prisma.adminUser.create({ data: { email: EMAIL, name: 'Lock Tester', passwordHash: 'x', role: 'owner' } });
-  const actor = { adminId: admin.id, name: admin.name };
+  await cleanup();
+  const owner = await prisma.adminUser.create({ data: { email: `${TAG}+owner@t.local`, name: 'Lock Owner', passwordHash: 'x', role: 'owner', active: true } });
+  const manager = await prisma.adminUser.create({ data: { email: `${TAG}+mgr@t.local`, name: 'Lock Manager', passwordHash: 'x', role: 'manager', active: true } });
+  const actor = { adminId: owner.id, name: owner.name };
+  const ADMIN = { id: manager.id, name: manager.name };
 
   check('OutreachContactLock is in KEPT_TABLES, not WIPED_TABLES', (KEPT_TABLES as readonly string[]).includes('OutreachContactLock') && !(WIPED_TABLES as readonly string[]).includes('OutreachContactLock'));
 
-  // ── Off by default ──
+  // ── Off by default: sendOutreachEmail ──
   check('no row: contact is off', (await outreachLockState()).allowed === false);
-  const mail = { to: 'someone@noemail.greenreserve.app', subject: 'Hello', paragraphs: ['Hi.'] };
+  const mail = { to: 'gm@course.test', subject: 'Hello', paragraphs: ['Hi.'] };
   let err: unknown = null;
   try { await sendOutreachEmail(mail); } catch (e) { err = e; }
-  check('off: sendOutreachEmail refuses with OutreachLockedError', err instanceof OutreachLockedError, String(err));
-  check('off: nothing was logged as sent', (await prisma.sentMessage.count({ where: { to: mail.to } })) === 0);
+  check('off: sendOutreachEmail refuses with OutreachLockedError and nothing is sent', err instanceof OutreachLockedError && sent.length === 0, String(err));
+
+  // ── Engagement ──
+  const cold = await prisma.courseInquiry.create({ data: { ...INQ, status: 'lead', source: 'Cold outreach', email: 'gm@cold.test', courseName: `${TAG} Cold Pines` } });
+  const formIn = await prisma.courseInquiry.create({ data: { ...INQ, email: 'gm@form.test', courseName: `${TAG} Form Oaks` } });
+  const demo = await prisma.courseInquiry.create({ data: { ...INQ, source: 'Demo booking', email: 'gm@demo.test', courseName: `${TAG} Demo Hills` } });
+  check('engaged: an inquiry form (no source) and a Cal.com booking came to us', (await courseEngaged(formIn.id)) && (await courseEngaged(demo.id)));
+  check('engaged: a course we added (Cold outreach) has not', !(await courseEngaged(cold.id)));
+
+  // ── Off: the Inquiries page's emails to a cold course ──
+  const when = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const booked = await scheduleCall(cold.id, { scheduledAt: when, emailContact: true }, ADMIN.name);
+  check('off: booking a call with a cold lead books it but sends no email, and says why', booked.ok && booked.emailSent === false && /Contact with courses is off/.test(String(booked.emailError)) && sent.length === 0, booked);
+  // Moved along by hand (Talking) with no call: still cold.
+  await prisma.courseInquiry.update({ where: { id: cold.id }, data: { status: 'in_review' } });
+  const wrote = await sendPathEmail(cold.id, { subject: 'Following up', body: 'Hi Sam,' }, ADMIN);
+  check('off: Write to them on a cold course moved to Talking by hand → 409, nothing sent or recorded', !wrote.ok && wrote.status === 409 && sent.length === 0 && (await prisma.pipelineEmail.count({ where: { inquiryId: cold.id } })) === 0, wrote);
+  // A course that came to us is emailed whatever the lock says.
+  const demoBooked = await scheduleCall(demo.id, { scheduledAt: when, emailContact: true }, ADMIN.name);
+  check('off: a course that booked on Cal.com still gets its call email', demoBooked.ok && demoBooked.emailSent === true && sent.some(s => s.to === 'gm@demo.test'), demoBooked);
+  // They replied: engaged.
+  await prisma.outreachTouch.create({ data: { inquiryId: cold.id, at: new Date(), channel: 'email', direction: 'in' } });
+  check('engaged: a reply from them counts', await courseEngaged(cold.id));
+  const wrote2 = await sendPathEmail(cold.id, { subject: 'Following up', body: 'Hi Sam,' }, ADMIN);
+  check('off: once they replied, Write to them goes', wrote2.ok && sent.some(s => s.to === 'gm@cold.test'), wrote2);
 
   // ── The body of a change ──
   check('validate: no allowed → error', 'error' in validateLockChange({}));
@@ -42,22 +95,57 @@ async function main() {
   check('validate: on with ALLOW → ok', JSON.stringify(validateLockChange({ allowed: true, confirm: 'ALLOW' })) === '{"allowed":true}');
   check('validate: off needs no word', JSON.stringify(validateLockChange({ allowed: false })) === '{"allowed":false}');
 
-  // ── On, audited ──
+  // ── The route ──
+  const put = (body: unknown) => route.PUT(new NextRequest('http://localhost/api/admin/outreach/contact-lock', { method: 'PUT', body: JSON.stringify(body) }));
+  jar = {};
+  check('route: GET signed out → 401', (await route.GET()).status === 401);
+  check('route: PUT signed out → 401', (await put({ allowed: false })).status === 401);
+  jar = { admin_session: await signAdminToken({ adminId: manager.id, email: manager.email, name: manager.name, role: 'manager', mfa: true, sv: 0 }) };
+  const mg = await route.GET();
+  check('route: a manager can read the lock (pipeline area)', mg.status === 200 && ((await mg.json()) as { lock: { allowed: boolean } }).lock.allowed === false);
+  check('route: a manager cannot turn it on → 403', (await put({ allowed: true, confirm: 'ALLOW' })).status === 403);
+  check('route: a manager cannot turn it off either → 403', (await put({ allowed: false })).status === 403);
+  // An employee door session claiming owner is not the owner (only gr_owner makes one).
+  jar = { admin_session: await signAdminToken({ adminId: owner.id, email: owner.email, name: owner.name, role: 'owner', mfa: true, sv: 0 }) };
+  check('route: the owner on the employee cookie is no session at all → 401', (await put({ allowed: false })).status === 401);
+  const signedIn = new Date();
+  const s = await prisma.ownerSession.create({ data: { adminId: owner.id, method: 'totp', createdAt: signedIn, stepUpAt: signedIn, expiresAt: new Date(Date.now() + 3600_000) } });
+  jar = { gr_owner: await signOwnerToken(s.id, owner.id, s.expiresAt) };
+  check('route: owner, on without ALLOW → 400', (await put({ allowed: true })).status === 400);
+  const noFresh = await put({ allowed: true, confirm: 'ALLOW' });
+  check('route: owner, on with ALLOW but no fresh confirm → 403 step_up, still off', noFresh.status === 403 && ((await noFresh.json()) as { code?: string }).code === 'step_up' && !(await outreachLockState()).allowed);
+  await prisma.ownerSession.update({ where: { id: s.id }, data: { stepUpAt: new Date(), stepUpFresh: true } });
+  const onRes = await put({ allowed: true, confirm: 'ALLOW' });
+  check('route: owner, on with ALLOW and a fresh confirm → 200, on', onRes.status === 200 && ((await onRes.json()) as { lock: { allowed: boolean } }).lock.allowed === true);
+  check('route: the confirm was used up', !(await prisma.ownerSession.findUniqueOrThrow({ where: { id: s.id } })).stepUpFresh);
+  check('route: on again without a new confirm → 403 (every ON asks)', (await put({ allowed: true, confirm: 'ALLOW' })).status === 403);
+  const offRes = await put({ allowed: false });
+  check('route: owner, off with no confirm → 200, off', offRes.status === 200 && !(await outreachLockState()).allowed);
+  const routeAudits = await prisma.adminAuditLog.count({ where: { adminId: owner.id, action: 'outreach_contact' } });
+  check('route: two changes, two audit rows', routeAudits === 2, routeAudits);
+  await prisma.adminAuditLog.deleteMany({ where: { adminId: owner.id } });
+  await prisma.outreachContactLock.deleteMany({});
+
+  // ── On, audited (the lib) ──
   const on = await setOutreachContact(actor, true);
-  check('on: changed, allowed, who and when', on.changed && on.state.allowed && on.state.changedBy === 'Lock Tester' && !!on.state.changedAt);
-  const audits1 = await prisma.adminAuditLog.findMany({ where: { adminId: admin.id, action: 'outreach_contact' } });
+  check('on: changed, allowed, who and when', on.changed && on.state.allowed && on.state.changedBy === 'Lock Owner' && !!on.state.changedAt);
+  const audits1 = await prisma.adminAuditLog.findMany({ where: { adminId: owner.id, action: 'outreach_contact' } });
   check('on: one audit row, before off and after on', audits1.length === 1 && (audits1[0].before as { allowed: boolean }).allowed === false && (audits1[0].after as { allowed: boolean }).allowed === true && audits1[0].targetId === OUTREACH_LOCK_ID, audits1);
+  sent.length = 0;
   err = null;
   try { await sendOutreachEmail(mail); } catch (e) { err = e; }
-  check('on: sendOutreachEmail goes through (placeholder inbox: skipped, never handed to Resend)', err === null, String(err));
+  check('on: sendOutreachEmail goes through', err === null && sent.some(x => x.to === mail.to), String(err));
+  const cold2 = await prisma.courseInquiry.create({ data: { ...INQ, status: 'lead', source: 'Referral', email: 'gm@cold2.test', courseName: `${TAG} Cold Ridge` } });
+  const booked2 = await scheduleCall(cold2.id, { scheduledAt: when, emailContact: true }, ADMIN.name);
+  check('on: booking a call with a cold lead sends its email', booked2.ok && booked2.emailSent === true, booked2);
 
   const again = await setOutreachContact(actor, true);
-  check('on again: no change, no second audit row', !again.changed && (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'outreach_contact' } })) === 1);
+  check('on again: no change, no second audit row', !again.changed && (await prisma.adminAuditLog.count({ where: { adminId: owner.id, action: 'outreach_contact' } })) === 1);
 
   // ── Off, audited ──
   const off = await setOutreachContact(actor, false);
   check('off: changed and off', off.changed && !off.state.allowed);
-  check('off: second audit row', (await prisma.adminAuditLog.count({ where: { adminId: admin.id, action: 'outreach_contact' } })) === 2);
+  check('off: second audit row', (await prisma.adminAuditLog.count({ where: { adminId: owner.id, action: 'outreach_contact' } })) === 2);
   err = null;
   try { await sendOutreachEmail(mail); } catch (e) { err = e; }
   check('off again: refuses', err instanceof OutreachLockedError);
@@ -67,10 +155,7 @@ async function main() {
   try { await setOutreachContact({ adminId: 'no-such-admin', name: 'Ghost' }, true); } catch { threw = true; }
   check('audit fails (unknown admin): the change throws and contact stays off', threw && (await outreachLockState()).allowed === false);
 
-  await prisma.adminAuditLog.deleteMany({ where: { adminId: admin.id } });
-  await prisma.sentMessage.deleteMany({ where: { to: mail.to } }).catch(() => undefined);
-  await prisma.adminUser.delete({ where: { id: admin.id } });
-  await prisma.outreachContactLock.deleteMany({});
+  await cleanup();
 }
 
 main()

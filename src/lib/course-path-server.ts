@@ -16,6 +16,7 @@
 //   notes         PipelineNote, newest first, above the older CourseInquiry.adminNotes text
 //   timeline      status events, outreach touches, calls, emails and notes, newest first
 // Contact emails and phones, notes, call notes and email bodies go to support+ only (Onboarding's rule).
+import { assertMayEmailCourse, OutreachLockedError } from '@/lib/outreach-lock';
 import { prisma } from './prisma';
 import { LEAD_STATUS, STATUS_LABEL, ACTIVE_STATUSES, CALL_STATUSES, REPLY_EVENT_PREFIX } from './inquiry-status';
 import { describeChangeEvent } from './change-requests';
@@ -374,7 +375,10 @@ export async function scheduleCall(inquiryId: string, body: Record<string, unkno
   await logEvent(inquiryId, inq.status, `Call booked for ${fmtWhen(scheduledAt)} by ${adminName}`);
   let emailSent: boolean | null = null; let emailError: string | null = null;
   if (body.emailContact === true && inq.email && EMAIL_RE.test(inq.email)) {
-    try {
+    // OUTREACH-LOCK: a course that has not engaged with us gets no email while contact is off; the call is still booked.
+    let locked = false;
+    try { await assertMayEmailCourse(inquiryId); } catch (err) { if (!(err instanceof OutreachLockedError)) throw err; locked = true; emailSent = false; emailError = err.message; }
+    if (!locked) try {
       await sendCallScheduledEmail({ contactName: inq.firstName || inq.contactName, email: inq.email, courseName: inq.courseName, scheduledAt, durationMin, direction, phone, agendaLabels: [] });
       emailSent = true;
     } catch (err) { emailSent = false; emailError = err instanceof Error ? err.message : 'send failed'; }
@@ -400,6 +404,8 @@ export async function sendPathEmail(inquiryId: string, body: Record<string, unkn
   if (callId && !(await prisma.call.count({ where: { id: callId, inquiryId } }))) return fail(404, 'That call is not on this course.');
   // One follow-up per call: a second press, or a second tab, never sends it twice.
   if (callId && (await prisma.pipelineEmail.count({ where: { inquiryId, callId } }))) return fail(409, 'The follow-up for that call has already been sent — refresh.');
+  // OUTREACH-LOCK: whatever its status, a course that has not engaged with us is emailed only while contact is on.
+  try { await assertMayEmailCourse(inquiryId); } catch (err) { if (err instanceof OutreachLockedError) return fail(409, err.message); throw err; }
   try {
     await sendPipelineEmail({ inquiryId, to: inq.email, subject: v.subject, body: v.body, adminName: admin.name });
   } catch (err) {

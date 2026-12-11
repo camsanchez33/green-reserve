@@ -4,10 +4,11 @@
 // assistant, a script — is stopped on the server, not by a hidden button. Only the owner turns it on, by typing ALLOW;
 // each change writes its AdminAuditLog row in the same transaction, so the switch never moves without a record.
 //
-// Scope (Build 2026-12-11, conservative, listed for Cam): the lock covers cold outreach, i.e. a course that has not
-// asked to hear from us. A course that talked to us on a call already gets its call confirmation and its after-call
-// follow-up from the Inquiries page (lib/course-path-server.ts sendPathEmail refuses a lead that has not talked);
-// those keep working whatever the lock says.
+// Scope (Build 2026-12-11, conservative, listed for Cam): the lock covers every email to a course that has not engaged
+// with us (courseEngaged below): sendOutreachEmail always, and the Inquiries page's emails (lib/course-path-server.ts:
+// the call-booked email and Write to them / the after-call follow-up) whenever the course has not engaged. A course
+// that came to us by itself (the inquiry form or a Cal.com booking), talked to us on a call, or replied keeps getting
+// those emails whatever the lock says. Moving a course along by hand (Talking, Said yes) is not engagement.
 import { prisma } from '@/lib/prisma';
 import { redact } from '@/lib/admin-audit';
 
@@ -80,4 +81,26 @@ export async function setOutreachContact(admin: { adminId: string; name: string 
     });
     return { state: { allowed: row.allowed, changedAt: row.changedAt ? row.changedAt.toISOString() : null, changedBy: row.changedBy }, changed: true };
   });
+}
+
+/** Where an inquiry came from when the course reached us by itself (lib/inquiry-status INQUIRY_SOURCES; null = the
+ *  inquiry form before sources were recorded). Every other source is a course we added. */
+export const CAME_TO_US_SOURCES = ['Inbound form', 'Demo booking'] as const;
+
+/** True when the course has engaged with us: it came to us by itself, talked to us on a call, or replied. */
+export async function courseEngaged(inquiryId: string): Promise<boolean> {
+  const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiryId }, select: { source: true } });
+  if (!inq) return false;
+  if (inq.source == null || (CAME_TO_US_SOURCES as readonly string[]).includes(inq.source)) return true;
+  const [talked, replied] = await Promise.all([
+    prisma.call.count({ where: { inquiryId, kind: 'discovery', outcome: 'talked' } }),
+    prisma.outreachTouch.count({ where: { inquiryId, direction: 'in' } }),
+  ]);
+  return talked > 0 || replied > 0;
+}
+
+/** Throws OutreachLockedError when the course has not engaged with us and contact is off. */
+export async function assertMayEmailCourse(inquiryId: string): Promise<void> {
+  if (await courseEngaged(inquiryId)) return;
+  await assertOutreachContactAllowed();
 }
