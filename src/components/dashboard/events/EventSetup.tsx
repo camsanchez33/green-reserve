@@ -74,9 +74,8 @@ const DEF: Record<string, { format?: 'shotgun' | 'tee_times'; payer?: 'organizer
 type Question = { label: string; required: boolean };
 /** A tournament always asks each player's handicap (Cam 2026-12-02); the same id lib/event-organizer uses. */
 const HANDICAP = { id: 'handicap', label: 'Handicap', required: false };
-/** The organizer's page (/events/[id]/organizer) and the players' pay page (/events/[id]/pay) are the Golfer lane's and not
- *  built yet. Until they are, saving makes neither link (one would open a page that isn't there, and the organizer's
- *  email would carry it); the choices are still saved and the done view says where to do it meanwhile. Flip when they merge. */
+/** The organizer's page (/events/[id]/organizer) and the players' pay page (/events/[id]/pay) are built, so Save makes
+ *  both links. Kept as a switch so either can be turned off again without unpicking the setup. */
 export const LINK_PAGES_LIVE = true;
 
 /** An event as the form edits it (Change details, and the page's in-place edits). */

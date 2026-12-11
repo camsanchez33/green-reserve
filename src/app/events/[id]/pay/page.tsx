@@ -55,7 +55,7 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
             {view.terms.length > 0 && (
               <div className="mt-3">
                 <p className="text-[13px] font-semibold text-ink">{view.course.name}’s terms</p>
-                <ul className="text-[13px] text-ink-soft space-y-1 mt-1">{view.terms.map((t, i) => <li key={i}>{t}</li>)}</ul>
+                <ul className="text-[13px] text-ink-soft space-y-1 mt-1">{view.terms.map((t, i) => <li key={i} className="whitespace-pre-line">{t}</li>)}</ul>
               </div>
             )}
           </div>

@@ -2,6 +2,7 @@
 // Review has a purpose, and the event's page guides the course from saved to played.
 // Run: npx tsx scripts/events-2-test.ts
 import { readFileSync } from 'fs';
+import { parsePasted } from '../src/app/events/[id]/organizer/OrganizerPanel';
 import { eventNextSteps, type StepsInput } from '../src/lib/event-command';
 
 let failed = 0;
@@ -58,6 +59,11 @@ ok('the organizer and players\' pay links are made now their golfer pages are bu
   ok('the organizer page changes players only through the token-gated route, sending the token', orgPanel.includes('`/api/event-organizer/${eventId}`') && orgPanel.includes('...body, token'));
   ok('the organizer page charges nothing itself: the bill is paid on the existing pay page', !/stripe|paymentMethod/i.test(orgPanel) && orgPanel.includes('l.payUrl'));
   ok('the players\' pay page reads the event only through its token (playersPayView) and never leaks the token as a referrer', pay.includes('await playersPayView(id, token)') && pay.includes("referrer: 'no-referrer'") && !pay.includes('prisma'));
+  {
+    const qs = [{ id: 'handicap', label: 'Handicap', required: false }];
+    const p = parsePasted('Name, Email, Phone, Handicap\n"Smith, John",j@x.com,,12\n\nAl Green\tal@x.com\t5551234567\t9', qs);
+    ok('a pasted list skips the header and blank lines, keeps commas inside quotes, and reads tabs', p.length === 2 && p[0].name === 'Smith, John' && p[0].email === 'j@x.com' && p[0].answers.handicap === '12' && p[1].phone === '5551234567' && p[1].answers.handicap === '9');
+  }
   ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("u.pathname.startsWith('/pay/event/')"));
 }
 ok('no organizer bill is made at setup (the course sends it from Payments)', !setup.includes('/payments`') && !setup.includes("action: 'link'"));

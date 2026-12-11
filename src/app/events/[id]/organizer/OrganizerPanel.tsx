@@ -27,14 +27,28 @@ const GHOST = 'px-3 py-2 rounded-md text-[13px] font-medium bg-card border borde
 const LINK = 'text-[13px] font-medium text-ink underline underline-offset-[3px] disabled:opacity-60';
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const blank = (): Draft => ({ name: '', email: '', phone: '', answers: {} });
+const filled = (d: Draft) => !!(d.name.trim() || d.email.trim() || d.phone.trim() || Object.values(d.answers).some(a => a.trim()));
 const MAX_AT_ONCE = 200;
+
+/** One comma-separated line, keeping commas inside "quotes" ("Smith, John"). */
+function splitCsv(line: string): string[] {
+  const out: string[] = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { if (q && line[i + 1] === '"') { cur += '""'; i++; } else { q = !q; cur += ch; } }
+    else if (ch === ',' && !q) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
 
 /** A pasted list: one player a line, the columns Name, Email, Phone, then the questions in order (tabs or commas). */
 export function parsePasted(text: string, questions: Question[]): Draft[] {
   const rows = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const out: Draft[] = [];
   for (const line of rows) {
-    const cells = (line.includes('\t') ? line.split('\t') : line.split(',')).map(c => c.trim().replace(/^"(.*)"$/, '$1').trim());
+    const cells = (line.includes('\t') ? line.split('\t') : splitCsv(line)).map(c => c.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"').trim());
     if (!out.length && /^name$/i.test(cells[0] ?? '')) continue; // a header row
     const answers: Record<string, string> = {};
     questions.forEach((q, i) => { const a = cells[3 + i]; if (a) answers[q.id] = a; });
@@ -55,6 +69,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
   // Where the last message shows: under the list (edit, remove) or under Add.
   const [at, setAt] = useState<'list' | 'add'>('list');
   const [editing, setEditing] = useState<{ id: string; d: Draft } | null>(null);
+  const [removing, setRemoving] = useState('');
   const closed = view.cancelled || view.past;
   const needsTerms = view.terms.length > 0;
   const qs = view.questions;
@@ -78,7 +93,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
     }
   }
 
-  const toAdd = mode === 'paste' ? parsePasted(pasted, qs) : rows.filter(r => r.name.trim() || r.email.trim() || r.phone.trim());
+  const toAdd = mode === 'paste' ? parsePasted(pasted, qs) : rows.filter(filled);
   async function add(ev: React.FormEvent) {
     ev.preventDefault();
     setAt('add');
@@ -96,10 +111,11 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
   const start = view.format === 'shotgun' ? `${view.holes}-hole shotgun start at ${view.startLabel}` : `Tee times from ${view.startLabel}`;
   const setRow = (i: number, p: Partial<Draft>) => setRows(rs => rs.map((r, j) => j === i ? { ...r, ...p } : r));
 
-  const fields = (d: Draft, set: (p: Partial<Draft>) => void, key: string) => (
+  // A blank extra row is skipped, so only a row with something in it asks for its required answers.
+  const fields = (d: Draft, set: (p: Partial<Draft>) => void, key: string, need = filled(d)) => (
     <div className="space-y-3">
       <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Name</span>
-        <input required maxLength={120} autoComplete="off" className={INPUT} value={d.name} onChange={e => set({ name: e.target.value })} /></label>
+        <input required={need} maxLength={120} autoComplete="off" className={INPUT} value={d.name} onChange={e => set({ name: e.target.value })} /></label>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Email <span className="font-normal text-ink-muted">(optional)</span></span>
           <input type="email" maxLength={200} autoComplete="off" className={INPUT} value={d.email} onChange={e => set({ email: e.target.value })} /></label>
@@ -108,7 +124,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
       </div>
       {qs.map(q => (
         <label key={`${key}-${q.id}`} className="block"><span className="block text-[13px] font-medium text-ink mb-1">{q.label}{!q.required && <span className="font-normal text-ink-muted"> (optional)</span>}</span>
-          <input required={q.required} maxLength={300} autoComplete="off" className={INPUT} value={d.answers[q.id] ?? ''} onChange={e => set({ answers: { ...d.answers, [q.id]: e.target.value } })} /></label>
+          <input required={need && q.required} maxLength={300} autoComplete="off" className={INPUT} value={d.answers[q.id] ?? ''} onChange={e => set({ answers: { ...d.answers, [q.id]: e.target.value } })} /></label>
       ))}
     </div>
   );
@@ -155,7 +171,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
             {view.players.map(p => editing?.id === p.id ? (
               <li key={p.id} className="py-3">
                 <form onSubmit={async e => { e.preventDefault(); if (await send({ action: 'edit', playerId: p.id, player: editing.d }, 'edit')) setEditing(null); }} className="space-y-3">
-                  {fields(editing.d, x => setEditing(s => s && { ...s, d: { ...s.d, ...x } }), `e-${p.id}`)}
+                  {fields(editing.d, x => setEditing(s => s && { ...s, d: { ...s.d, ...x } }), `e-${p.id}`, true)}
                   <div className="flex items-center gap-3">
                     <button type="button" className={LINK} onClick={() => setEditing(null)}>Cancel</button>
                     <span className="flex-1" />
@@ -171,8 +187,13 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
                 </div>
                 {!closed && (
                   <div className="flex gap-3 shrink-0">
-                    <button type="button" className={LINK} disabled={!!busy} onClick={() => { setError(''); setEditing({ id: p.id, d: { name: p.name, email: p.email, phone: p.phone, answers: { ...p.answers } } }); }}>Edit</button>
-                    <button type="button" className={LINK} disabled={!!busy} onClick={() => send({ action: 'remove', playerId: p.id }, 'remove')}>Remove</button>
+                    {removing === p.id ? <>
+                      <button type="button" className={LINK} disabled={!!busy} onClick={() => setRemoving('')}>Keep</button>
+                      <button type="button" className={LINK + ' text-bad'} disabled={!!busy} aria-label={`Yes, remove ${p.name}`} onClick={async () => { await send({ action: 'remove', playerId: p.id }, 'remove'); setRemoving(''); }}>{busy === 'remove' ? 'Removing…' : 'Yes, remove'}</button>
+                    </> : <>
+                      <button type="button" className={LINK} disabled={!!busy} aria-label={`Edit ${p.name}`} onClick={() => { setError(''); setRemoving(''); setEditing({ id: p.id, d: { name: p.name, email: p.email, phone: p.phone, answers: { ...p.answers } } }); }}>Edit</button>
+                      <button type="button" className={LINK} disabled={!!busy} aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p.id)}>Remove</button>
+                    </>}
                   </div>
                 )}
               </li>
@@ -211,7 +232,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
           {needsTerms && (
             <div className="space-y-2">
               <p className="text-[13px] font-semibold text-ink">{view.course.name}’s terms</p>
-              <ul className="text-[13px] text-ink-soft space-y-1">{view.terms.map((t, i) => <li key={i}>{t}</li>)}</ul>
+              <ul className="text-[13px] text-ink-soft space-y-1">{view.terms.map((t, i) => <li key={i} className="whitespace-pre-line">{t}</li>)}</ul>
               <label className="flex items-start gap-2.5 text-[13px] text-ink leading-snug cursor-pointer select-none">
                 <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5 w-4 h-4 shrink-0" style={{ accentColor: 'var(--g-acc)' }} />
                 <span>I agree to these terms for the players I add.</span>
