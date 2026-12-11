@@ -297,8 +297,12 @@ export async function POST(req: NextRequest) {
     // fee are theirs too, so the round's price is shown alone, as before RANGE-TAX.
     const taxedBuckets = taxedBucketCents(booking) > 0;
     const rangeOnly = taxedBuckets && !(booking.shopTotalCents ?? 0);
-    const confirmTotal = booking.totalAmount + (rangeOnly ? (booking.shopFeeCents ?? 0) + (booking.shopTaxCents ?? 0) : 0);
-    const rangeTaxLater = rangeOnly && booking.course.shopTaxOn && !booking.shopTaxCalculationId; // never quoted (ensureShopTax)
+    // A settled round (paid, or no longer confirmed: round-shop-tax's frozen()) keeps the tax it was charged and is
+    // never "plus sales tax". An open one with tax since turned off owes none: check-in quotes it again first.
+    const settled = booking.paidOffline || booking.status !== 'confirmed' || booking.paymentStatus === 'paid' || booking.paymentStatus === 'refunded';
+    const rangeTax = settled || booking.course.shopTaxOn ? (booking.shopTaxCents ?? 0) : 0;
+    const confirmTotal = booking.totalAmount + (rangeOnly ? (booking.shopFeeCents ?? 0) + rangeTax : 0);
+    const rangeTaxLater = rangeOnly && !settled && booking.course.shopTaxOn && !booking.shopTaxCalculationId; // never quoted (ensureShopTax)
     try {
       await sendBookingConfirmation({
         golferName: booking.golferName, golferEmail: booking.golferEmail,

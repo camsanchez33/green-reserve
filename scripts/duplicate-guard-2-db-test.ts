@@ -278,7 +278,14 @@ async function cleanup() {
     ok('admin Resend confirmation: the round plus its range buckets\u2019 tax ($50.80), as the golfer was told', quoted.r.status === 200 && quoted.html.includes('$50.80') && !quoted.html.includes('plus sales tax'), quoted.r);
     const later = await confirm((await mk('later', 0, '')).id);
     ok('admin Resend confirmation: an unquoted range tax reads "plus sales tax"', later.r.status === 200 && later.html.includes('$50.00 plus sales tax'), later.r);
+    const paid = await mk('paid', 0, '');
+    await prisma.booking.update({ where: { id: paid.id }, data: { status: 'completed', paymentStatus: 'paid' } });
+    const paidR = await confirm(paid.id);
+    ok('admin Resend confirmation: a paid round never reads "plus sales tax"', paidR.r.status === 200 && paidR.html.includes('$50.00') && !paidR.html.includes('plus sales tax'), paidR.r);
+    const stale = await mk('stale', 80, 'taxcalc_test');
     await prisma.course.update({ where: { id: course.id }, data: { shopTaxOn: false } });
+    const staleR = await confirm(stale.id);
+    ok('admin Resend confirmation: an open round\u2019s stored tax is dropped once the course turns tax off', staleR.r.status === 200 && staleR.html.includes('$50.00') && !staleR.html.includes('$50.80'), staleR.r);
   }
 
   await cleanup();
