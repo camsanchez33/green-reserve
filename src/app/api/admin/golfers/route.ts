@@ -17,6 +17,7 @@ import { isNoShow, isUpcoming, isNotCheckedIn } from '@/lib/no-show-def';
 import { todayIn } from '@/lib/course-time';
 import { teeTimeInstant } from '@/lib/booking-events';
 import { golferPaidCents } from '@/lib/golfer-paid';
+import { taxedBucketCents } from '@/lib/range-buckets';
 
 // MP-6d: the Golfers record page. Search finds accounts AND guest bookings by
 // name / email / phone; the record is identity + a trust strip (rounds,
@@ -281,7 +282,7 @@ export async function POST(req: NextRequest) {
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
     include: {
-      course: { select: { name: true, slug: true, address: true, cancellationHours: true, ...CONFIRMATION_PART_SELECT } },
+      course: { select: { name: true, slug: true, address: true, cancellationHours: true, shopTaxOn: true, ...CONFIRMATION_PART_SELECT } },
       teeTime: { select: { date: true, time: true, holes: true } },
     },
   });
@@ -291,12 +292,19 @@ export async function POST(req: NextRequest) {
     if (booking.status === 'cancelled') return NextResponse.json({ error: 'This booking is cancelled — there is no confirmation to resend.' }, { status: 409 });
     // MP-6d: this used to fire-and-forget and answer { ok: true } before the
     // send happened — "Sent" was a guess. Awaited; a bounce is a 502.
+    // RANGE-TAX: the same price the golfer's own confirmation gave (api/bookings): the round plus its range buckets'
+    // tax and fee, or "plus sales tax" while the tax isn't quoted yet. Once staff add shop items the round's tax and
+    // fee are theirs too, so the round's price is shown alone, as before RANGE-TAX.
+    const taxedBuckets = taxedBucketCents(booking) > 0;
+    const rangeOnly = taxedBuckets && !(booking.shopTotalCents ?? 0);
+    const confirmTotal = booking.totalAmount + (rangeOnly ? (booking.shopFeeCents ?? 0) + (booking.shopTaxCents ?? 0) : 0);
+    const rangeTaxLater = rangeOnly && booking.course.shopTaxOn && !booking.shopTaxCalculationId; // never quoted (ensureShopTax)
     try {
       await sendBookingConfirmation({
         golferName: booking.golferName, golferEmail: booking.golferEmail,
         courseName: booking.course.name, courseAddress: booking.course.address, courseSlug: booking.course.slug,
         date: booking.teeTime.date, time: booking.teeTime.time, players: booking.players, holes: booking.teeTime.holes,
-        greenFeeTotal: booking.greenFeeTotal, cartFeeTotal: booking.cartFeeTotal, accessFeeTotal: booking.accessFeeTotal, totalAmount: booking.totalAmount,
+        greenFeeTotal: booking.greenFeeTotal, cartFeeTotal: booking.cartFeeTotal, accessFeeTotal: booking.accessFeeTotal, totalAmount: confirmTotal, rangeTaxLater,
         bookingId: booking.id, appliedRate: booking.appliedRate, rangeBallsTotal: booking.rangeBallsTotal,
         cancellationFeeTotal: booking.cancellationFeeTotal, cancellationHours: booking.cancellationHoursAtBooking ?? booking.course.cancellationHours ?? 24, confirmationNote: booking.course.confirmationNote, parts: confirmationPartsOf(booking.course),
         checkInToken: booking.checkInToken ?? undefined, noCard: !booking.stripePaymentMethodId,
