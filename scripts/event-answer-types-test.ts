@@ -25,6 +25,10 @@ ok('Pick one choices are trimmed, blanks and repeats dropped', JSON.stringify(sa
 const tooFew = signupSettings({ signupQuestions: [{ label: 'Flight', type: 'choice', options: ['A'] }] });
 ok('Pick one with fewer than two choices is refused', !tooFew.ok && tooFew.error.includes('two choices'));
 const fine = signupSettings({ signupQuestions: saved });
+const long = signupSettings({ signupQuestions: [{ label: 'Meal', type: 'choice', options: ['A'.repeat(70), 'A'.repeat(70) + 'B', 'C'] }] });
+ok('a choice over 60 characters is refused, never cut', !long.ok && long.error.includes('60 characters'));
+const many = signupSettings({ signupQuestions: [{ label: 'Flight', type: 'choice', options: Array.from({ length: 25 }, (_, i) => `F${i}`) }] });
+ok('more than 20 choices are refused, never dropped', !many.ok && many.error.includes('20 choices'));
 ok('a good set saves', fine.ok && fine.value.signupQuestions.length === 4);
 
 // Answers.
@@ -34,6 +38,8 @@ ok('Yes or no: anything else is refused, naming the question', val(yn, 'maybe') 
 const num: SignupQuestion = { id: 'b', label: 'Age', required: false, type: 'number' };
 ok('A number: plain, signed, decimal and 1,000 are kept as a number', val(num, '42') === '42' && val(num, '+3') === '3' && val(num, '-1.5') === '-1.5' && val(num, '1,000') === '1000');
 ok('A number: words are refused', val(num, 'forty').startsWith('ERR'));
+ok('A number: a comma that is not a thousands separator is refused (1,5 is never 15)', val(num, '1,5').startsWith('ERR') && val(num, '1,0,0').startsWith('ERR'));
+ok('A number: .5 is kept as 0.5; a lone sign or dot is refused', val(num, '.5') === '0.5' && val(num, '-').startsWith('ERR') && val(num, '.').startsWith('ERR'));
 const ch: SignupQuestion = { id: 'c', label: 'Shirt', required: false, type: 'choice', options: ['S', 'M', 'L'] };
 ok('Pick one: matched in any case, kept as the course wrote it', val(ch, 'm') === 'M');
 ok('Pick one: anything else is refused and lists the choices', val(ch, 'XL') === 'ERR Your answer to “Shirt” should be one of: S, M, L.');

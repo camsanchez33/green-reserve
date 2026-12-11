@@ -75,7 +75,9 @@ const DEF: Record<string, { format?: 'shotgun' | 'tee_times'; payer?: 'organizer
 type AnswerType = 'text' | 'yesno' | 'number' | 'choice';
 type Question = { label: string; required: boolean; type: AnswerType; choices: string };
 const ANSWER_TYPES: [AnswerType, string][] = [['text', 'Short answer'], ['yesno', 'Yes or no'], ['number', 'A number'], ['choice', 'Pick one']];
-const choiceList = (s: string) => s.split(/\r?\n|,/).map(x => x.trim()).filter((x, i, a) => x && a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i);
+const choiceList = (s: string) => s.split(/\r?\n/).map(x => x.trim()).filter((x, i, a) => x && a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i);
+/** Why Pick one's choices can't be saved yet ('' = they can), as lib/event-signup checks them. */
+const choiceProblem = (s: string) => { const c = choiceList(s); return c.length < 2 ? 'Add at least two choices, one a line.' : c.length > 20 ? 'Up to 20 choices.' : c.some(x => x.length > 60) ? 'Each choice can be up to 60 characters.' : ''; };
 /** A question as the sign-up settings route takes it. */
 const questionBody = (q: Question) => ({ label: q.label, required: q.required, type: q.type, ...(q.type === 'choice' ? { options: choiceList(q.choices) } : {}) });
 /** A tournament always asks each player's handicap (Cam 2026-12-02); the same id lib/event-organizer uses. */
@@ -617,7 +619,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
               {['Name', 'Email', 'Phone'].map(x => <div key={x} className="flex justify-between gap-3 py-2"><span className="text-ink">{x}</span><span className="text-ink-muted">Always asked</span></div>)}
               {f.kind === 'tournament' && <div className="flex justify-between gap-3 py-2"><span className="text-ink">Handicap</span><span className="text-ink-muted">Asked for tournaments</span></div>}
               {qs.map((x, i) => (
-                <div key={i} className="flex justify-between gap-3 py-2"><span className="text-ink">{x.label}<span className="text-ink-muted"> · {ANSWER_TYPES.find(t => t[0] === x.type)?.[1]}{x.type === 'choice' ? ` (${choiceList(x.choices).join(', ')})` : ''}{x.required ? ' · required' : ''}</span></span>
+                <div key={i} className="flex justify-between gap-3 py-2"><span className="text-ink">{x.label}<span className="text-ink-muted"> · {ANSWER_TYPES.find(t => t[0] === x.type)?.[1]}{x.type === 'choice' ? `: ${choiceList(x.choices).join(' / ')}` : ''}{x.required ? ' · required' : ''}</span></span>
                   <button type="button" className="text-[13px] font-semibold text-bad underline underline-offset-[3px]" onClick={() => setQs(qs.filter((_, j) => j !== i))}>Remove</button></div>
               ))}
             </div>
@@ -631,12 +633,12 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
                   </select></label>
                 {q.type === 'choice' && <label className="block"><span className={LABEL}>Choices, one a line</span>
                   <textarea rows={3} className={INPUT + ' w-full'} value={q.choices} maxLength={1300} onChange={e => setQ({ ...q, choices: e.target.value })} /></label>}
-                {q.type === 'choice' && (choiceList(q.choices).length < 2 || choiceList(q.choices).length > 20) && <p className="text-[13px] text-ink-soft">{choiceList(q.choices).length > 20 ? 'Up to 20 choices.' : 'Add at least two choices.'}</p>}
+                {q.type === 'choice' && choiceProblem(q.choices) && <p className="text-[13px] text-ink-soft">{choiceProblem(q.choices)}</p>}
                 <label className="flex items-center gap-2.5 text-[13.5px] text-ink min-h-[34px]">
                   <input type="checkbox" className="w-[17px] h-[17px] accent-pine" checked={q.required} onChange={e => setQ({ ...q, required: e.target.checked })} />Required</label>
                 <div className="flex items-center gap-3">
                   <button type="button" className={LINK} onClick={() => setQ(null)}>Cancel</button><span className="flex-1" />
-                  <button type="button" className={GHOST} disabled={q.label.trim().length < 2 || qs.length >= 9 || (q.type === 'choice' && (choiceList(q.choices).length < 2 || choiceList(q.choices).length > 20))}
+                  <button type="button" className={GHOST} disabled={q.label.trim().length < 2 || qs.length >= 9 || (q.type === 'choice' && !!choiceProblem(q.choices))}
                     onClick={() => { setQs([...qs, { ...q, label: q.label.trim() }]); setQ(null); }}>Add question</button>
                 </div>
               </div>

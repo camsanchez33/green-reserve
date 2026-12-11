@@ -68,6 +68,14 @@ async function main() {
   check('…and what is owed', v1?.pay?.owedCents === 90 * 72 * 100, String(v1?.pay?.owedCents));
   check('there are no terms to agree to yet', v1?.terms.length === 0);
 
+  // Answer types (Cam 2026-12-02): the organizer's answers are checked by type too, before anything is saved.
+  const typedEv = (await createEvent(a.id, { ...base, name: 'Typed', payer: 'players', date: '2031-08-04' }, 'o')).event;
+  await prisma.courseEvent.update({ where: { id: typedEv.id }, data: { signupQuestions: [{ id: 'age000000001', label: 'Age', required: false, type: 'number' }] } });
+  const typedTok = new URL((await organizerLinkFor(a.id, typedEv.id) as { ok: true; value: { url: string } }).value.url).searchParams.get('token') ?? '';
+  const badNum = await organizerChange(typedEv.id, typedTok, { action: 'add', players: [{ name: 'Al', answers: { age000000001: '1,5' } }] });
+  check('a wrong number from the organizer is refused, naming the player and question', !badNum.ok && /^Player 1: the answer to “Age” should be a number/.test((badNum as { error: string }).error), JSON.stringify(badNum));
+  check('…and nothing was saved', (await prisma.courseEventPlayer.count({ where: { eventId: typedEv.id } })) === 0);
+
   // Adding players.
   check('a player needs a name', !(await organizerChange(ev.id, tok, { action: 'add', players: [{ email: 'x@test.local' }] })).ok);
   check('a bad email is refused, naming the player', (await organizerChange(ev.id, tok, { action: 'add', players: [{ name: 'A' }, { name: 'B', email: 'nope' }] }) as { error?: string }).error?.startsWith('Player 2') === true);

@@ -33,6 +33,7 @@ export const MAX_QUESTIONS = 10;
 export const ANSWER_TYPES = ['text', 'yesno', 'number', 'choice'] as const;
 export type AnswerType = typeof ANSWER_TYPES[number];
 export const MAX_OPTIONS = 20;
+export const MAX_OPTION_LENGTH = 60;
 export type SignupQuestion = { id: string; label: string; required: boolean; type?: AnswerType; options?: string[] };
 const isAnswerType = (v: unknown): v is AnswerType => typeof v === 'string' && (ANSWER_TYPES as readonly string[]).includes(v);
 
@@ -54,7 +55,7 @@ function readType(raw: { type?: unknown; options?: unknown }): Pick<SignupQuesti
 export function cleanOptions(raw: unknown): string[] {
   const out: string[] = [];
   for (const o of Array.isArray(raw) ? raw : []) {
-    const v = String(o ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+    const v = String(o ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_OPTION_LENGTH);
     if (v && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
     if (out.length >= MAX_OPTIONS) break;
   }
@@ -74,9 +75,10 @@ export function cleanAnswer(q: SignupQuestion, raw: unknown, who: string): { val
     return { error: `${who} answer to “${q.label}” should be Yes or No.` };
   }
   if (q.type === 'number') {
-    const n = a.replace(/,/g, '');
-    if (!/^[+-]?\d{1,9}(\.\d{1,3})?$/.test(n)) return { error: `${who} answer to “${q.label}” should be a number.` };
-    return { value: n.replace(/^\+/, '') };
+    // Commas only as thousands separators (1,000); "1,5" is refused, never read as 15.
+    if (!/^[+-]?(\d{1,9}|\d{1,3}(,\d{3}){1,2})?(\.\d{1,3})?$/.test(a) || !/\d/.test(a)) return { error: `${who} answer to “${q.label}” should be a number.` };
+    const n = a.replace(/,/g, '').replace(/^\+/, '');
+    return { value: n.startsWith('.') ? `0${n}` : n.startsWith('-.') ? `-0${n.slice(1)}` : n };
   }
   if (q.type === 'choice') {
     const hit = (q.options ?? []).find(o => o.toLowerCase() === a.toLowerCase());
@@ -246,6 +248,15 @@ export function signupSettings(input: Record<string, unknown>): Result<{ signupO
   const max = Number(input.signupMaxGroup ?? MAX_GROUP);
   if (!Number.isInteger(max) || max < 1 || max > MAX_GROUP) return fail(400, `A group can be 1 to ${MAX_GROUP} players.`);
   if (Array.isArray(input.signupQuestions) && input.signupQuestions.length > MAX_QUESTIONS) return fail(400, `Up to ${MAX_QUESTIONS} questions.`);
+  // A Pick one's choices are refused rather than cut, so staff never offer fewer or shorter choices than they typed.
+  for (const raw of Array.isArray(input.signupQuestions) ? input.signupQuestions : []) {
+    const q = (raw ?? {}) as { label?: unknown; type?: unknown; options?: unknown };
+    if (q.type !== 'choice' || !Array.isArray(q.options)) continue;
+    const label = str(q.label, 120);
+    const given = q.options.map(o => String(o ?? '').replace(/[\r\n]+/g, ' ').trim()).filter(Boolean);
+    if (given.some(o => o.length > MAX_OPTION_LENGTH)) return fail(400, `“${label}”: each choice can be up to ${MAX_OPTION_LENGTH} characters.`);
+    if (new Set(given.map(o => o.toLowerCase())).size > MAX_OPTIONS) return fail(400, `“${label}”: up to ${MAX_OPTIONS} choices.`);
+  }
   const questions = cleanQuestions(input.signupQuestions);
   const short = questions.find(q => q.type === 'choice' && (q.options?.length ?? 0) < 2);
   if (short) return fail(400, `“${short.label}” needs at least two choices.`);
