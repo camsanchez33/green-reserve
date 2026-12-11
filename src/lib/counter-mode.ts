@@ -11,7 +11,8 @@
 // Part 4c: setup's stamps are re-derived from real counters, PINs and tablets while it is on (lib/course-golive
 // counterSetupPages). Before turning it on, read docs/DECISIONS.md "COUNTER-MODE turning on" (the checklist, and the
 // reader switches in lib/reader-switch that go on with it).
-export const COUNTERS_BUILT = false;
+// COUNTER-ON (Cam 2026-12-11, "Turn on, without reader loans"): on. READER_LEND_ON / READER_REQUIRED stay off.
+export const COUNTERS_BUILT = true;
 
 // Tests only: the DB tests turn counter mode on for their own run (never honoured in production).
 let forTests: boolean | null = null;
