@@ -13,7 +13,7 @@ import { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { POST as organizerPOST } from '../src/app/api/event-organizer/[id]/route';
 import { createEvent, cancelEvent, updateEvent } from '../src/lib/course-events';
-import { createPayLink, acceptPaymentTerms } from '../src/lib/event-payments';
+import { createPayLink, acceptPaymentTerms, recordCoursePayment } from '../src/lib/event-payments';
 import { organizerLinkFor, organizerView, organizerChange, organizerTokenValid, tokenMatches, MAX_EVENT_PLAYERS } from '../src/lib/event-organizer';
 import { submitSignup, signupPage } from '../src/lib/event-signup';
 import { setEventTermsLiveForTests, EVENT_TERMS_LIVE } from '../src/lib/event-terms';
@@ -107,6 +107,27 @@ async function main() {
   const link = await createPayLink(a.id, ev.id, { playerId: cy.id, amount: '90' }, 'o');
   const edPaid = await organizerChange(ev.id, tok, { action: 'edit', playerId: cy.id, player: { name: 'Someone Else', email: 'else@test.local' } });
   check('a player with a pay link out isn’t changed by the organizer', link.ok && !edPaid.ok && edPaid.status === 409 && (await prisma.courseEventPlayer.findUniqueOrThrow({ where: { id: cy.id } })).name === cy.name);
+  // Audit 2026-12-11: a link made while the player is being edited carries the player as they are under the row lock,
+  // never a name or email read before it. Deterministic: another transaction holds the player's lock, the link
+  // request reads the player and waits on the lock, then the holder renames them and commits.
+  for (const how of ['link', 'at the course'] as const) {
+    await organizerChange(ev.id, tok, { action: 'add', players: [{ name: 'Race Old', email: 'race-old@test.local' }] });
+    const pl = await prisma.courseEventPlayer.findFirstOrThrow({ where: { eventId: ev.id, name: 'Race Old' } });
+    let made: Promise<{ ok: boolean; value?: { id: string } }> | null = null;
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${pl.id} FOR UPDATE`;
+      made = how === 'link' ? createPayLink(a.id, ev.id, { playerId: pl.id, amount: '90' }, 'o') : recordCoursePayment(a.id, ev.id, { playerId: pl.id, amount: '90', method: 'check' }, 'o');
+      await new Promise(r => setTimeout(r, 700)); // the request has read the player and is waiting on the lock
+      await tx.courseEventPlayer.update({ where: { id: pl.id }, data: { name: 'Race New', email: 'race-new@test.local' } });
+    }, { timeout: 10_000 });
+    const l = await made!;
+    const pay = l.ok && l.value ? await prisma.courseEventPayment.findUnique({ where: { id: l.value.id } }) : null;
+    check(`a payment (${how}) made as the player is renamed carries the new name, not the old`,
+      !!pay && pay.payerName === 'Race New' && pay.label === 'Race New — entry' && (how !== 'link' || pay.payerEmail === 'race-new@test.local'), JSON.stringify(pay));
+    await prisma.moneyMove.deleteMany({ where: { eventPaymentId: pay?.id ?? '-' } }).catch(() => {});
+    await prisma.courseEventPayment.deleteMany({ where: { playerId: pl.id } });
+    await prisma.courseEventPlayer.delete({ where: { id: pl.id } });
+  }
   const rmPaid = await organizerChange(ev.id, tok, { action: 'remove', playerId: cy.id });
   check('a player with a pay link out isn’t removed by the organizer', link.ok && !rmPaid.ok && rmPaid.status === 409 && (await prisma.courseEventPlayer.count({ where: { id: cy.id } })) === 1);
   const rm = await organizerChange(ev.id, tok, { action: 'remove', playerId: bo.id });
