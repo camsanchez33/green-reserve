@@ -371,14 +371,17 @@ export async function scheduleCall(inquiryId: string, body: Record<string, unkno
   const durationMin = Math.max(5, Math.min(240, Number(body.durationMin) || 30));
   const direction = body.direction === 'they_call' ? 'they_call' : 'we_call';
   const phone = String(body.phone ?? inq.phone ?? '').replace(/[^0-9+()\-. x]/g, '').trim().slice(0, 40);
+  // OUTREACH-LOCK: a course that has not engaged with us gets no email while contact is off; the call is still booked.
+  // Decided before the call row is written, so a failed check never leaves a booked call behind a 500.
+  const wantsEmail = body.emailContact === true && !!inq.email && EMAIL_RE.test(inq.email);
+  let lockedOut: string | null = null;
+  if (wantsEmail) try { await assertMayEmailCourse(inquiryId); } catch (err) { if (!(err instanceof OutreachLockedError)) throw err; lockedOut = err.message; }
   const call = await prisma.call.create({ data: { kind: 'discovery', inquiryId, scheduledAt, durationMin, direction, phone, agendaJson: JSON.stringify(AGENDA.map(a => a.key)), createdBy: adminName } });
   await logEvent(inquiryId, inq.status, `Call booked for ${fmtWhen(scheduledAt)} by ${adminName}`);
   let emailSent: boolean | null = null; let emailError: string | null = null;
-  if (body.emailContact === true && inq.email && EMAIL_RE.test(inq.email)) {
-    // OUTREACH-LOCK: a course that has not engaged with us gets no email while contact is off; the call is still booked.
-    let locked = false;
-    try { await assertMayEmailCourse(inquiryId); } catch (err) { if (!(err instanceof OutreachLockedError)) throw err; locked = true; emailSent = false; emailError = err.message; }
-    if (!locked) try {
+  if (wantsEmail && lockedOut) { emailSent = false; emailError = lockedOut; }
+  else if (wantsEmail && inq.email) {
+    try {
       await sendCallScheduledEmail({ contactName: inq.firstName || inq.contactName, email: inq.email, courseName: inq.courseName, scheduledAt, durationMin, direction, phone, agendaLabels: [] });
       emailSent = true;
     } catch (err) { emailSent = false; emailError = err instanceof Error ? err.message : 'send failed'; }

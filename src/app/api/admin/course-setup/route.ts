@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { assertMayEmailCourse, assertMayEmailBuiltCourse, OutreachLockedError } from '@/lib/outreach-lock';
 import { randomBytes } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, requireOwner, stepUpRequired, VIEWER_PLUS, SUPPORT_PLUS, MANAGER_PLUS, areaGate, type AdminSession } from '@/lib/admin-session';
@@ -155,6 +156,11 @@ async function createAndSend(body: Record<string, unknown>, session: AdminSessio
       return NextResponse.json({ error: inquiry.status === LEAD_STATUS ? 'This course is still in outreach. Mark it Said yes first.' : 'This inquiry can’t be set up from where it is now.' }, { status: 409 });
     }
   }
+  // OUTREACH-LOCK: the setup link is an email to the course; a course that never engaged (Said yes by hand) gets it
+  // only while contact is on. Refused before anything is made, so nothing is left half done.
+  if (inquiry && !inquiry.builtCourseId) {
+    try { await assertMayEmailCourse(inquiry.id); } catch (err) { if (err instanceof OutreachLockedError) return NextResponse.json({ error: err.message }, { status: 409 }); throw err; }
+  }
   const courseName = clean(body.courseName, 120) || clean(inquiry?.courseName, 120);
   const city = clean(body.city, 80) || clean(inquiry?.city, 80);
   const state = clean(body.state, 40) || clean(inquiry?.state, 40);
@@ -247,6 +253,8 @@ async function resend(body: Record<string, unknown>, session: AdminSession): Pro
   const staffId = typeof body.staffId === 'string' && body.staffId ? body.staffId : null;
   if (!staffId && !course.operatorId) return NextResponse.json({ error: 'This course has no owner login' }, { status: 400 });
   const recipient = staffId ? { staffId } : { operatorId: course.operatorId! };
+  // OUTREACH-LOCK: a course made from a cold inquiry that never engaged is not emailed while contact is off.
+  try { await assertMayEmailBuiltCourse(course.id); } catch (err) { if (err instanceof OutreachLockedError) return NextResponse.json({ error: err.message }, { status: 409 }); throw err; }
 
   type Step = { kind: 'already'; to: string | null } | { kind: 'link'; link: Awaited<ReturnType<typeof issueSetupLinkV2>> } | { kind: 'refused'; error: string };
   const step: Step = await withSetupLinkLock(course.id, recipient, async tx => {

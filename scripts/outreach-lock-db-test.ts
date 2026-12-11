@@ -126,6 +126,28 @@ async function main() {
   await prisma.adminAuditLog.deleteMany({ where: { adminId: owner.id } });
   await prisma.outreachContactLock.deleteMany({});
 
+  // ── Off: the other ways a cold course could be emailed (manager session) ──
+  jar = { admin_session: await signAdminToken({ adminId: manager.id, email: manager.email, name: manager.name, role: 'manager', mfa: true, sv: 0 }) };
+  const inquiries = await import('../src/app/api/admin/inquiries/route');
+  const post = (body: unknown) => inquiries.POST(new NextRequest('http://localhost/api/admin/inquiries', { method: 'POST', body: JSON.stringify(body) }), undefined as never);
+  for (const src of ['Inbound form', 'Demo booking']) {
+    check(`add a lead: source '${src}' (means it came to us) → 400`, (await post({ action: 'create_lead', courseName: `${TAG} Fake ${src}`, email: 'gm@fake.test', source: src })).status === 400);
+  }
+  const addedRes = await post({ action: 'create_lead', courseName: `${TAG} Added Glen`, email: 'gm@added.test', source: 'Referral', city: 'Glen', state: 'NY' });
+  check('add a lead: a Referral is added, and it is cold', addedRes.status === 200 && !(await courseEngaged(((await addedRes.json()) as { id: string }).id)));
+  // Said yes by hand, then Create course and send setup link: refused before anything is made.
+  const yes = await prisma.courseInquiry.create({ data: { ...INQ, status: 'in_review', source: 'Cold outreach', email: 'gm@yes.test', courseName: `${TAG} Yes Links` } });
+  const setup = await import('../src/app/api/admin/course-setup/route');
+  const { setupV2Switch } = await import('../src/lib/onboarding-switch');
+  if (setupV2Switch.isOn()) {
+    const sres = await setup.POST(new NextRequest('http://localhost/api/admin/course-setup', { method: 'POST', body: JSON.stringify({ action: 'create_and_send', inquiryId: yes.id, courseName: 'Yes Links', city: 'Testville', state: 'NY', ownerName: 'Sam Reed', ownerEmail: 'gm@yes.test' }) }), undefined as never);
+    check('setup link: a cold course Said yes by hand → 409, no course made, nothing sent', sres.status === 409 && !(await prisma.courseInquiry.findUniqueOrThrow({ where: { id: yes.id } })).builtCourseId && !sent.some(x => x.to === 'gm@yes.test'), { status: sres.status, body: await sres.clone().json().catch(() => null) });
+  }
+  // Declined after a hand move: no decline email to a course that never engaged.
+  const dres = await post({ action: 'reject', id: yes.id, reason: 'not_a_fit', payload: { sendEmail: true, reason: 'not_a_fit' } });
+  const djson = (await dres.json().catch(() => ({}))) as { emailSent?: boolean };
+  check('decline: no email to a cold course moved along by hand', !sent.some(x => x.to === 'gm@yes.test') && djson.emailSent !== true, { status: dres.status, djson });
+
   // ── On, audited (the lib) ──
   const on = await setOutreachContact(actor, true);
   check('on: changed, allowed, who and when', on.changed && on.state.allowed && on.state.changedBy === 'Lock Owner' && !!on.state.changedAt);

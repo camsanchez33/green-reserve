@@ -8,7 +8,9 @@
 // with us (courseEngaged below): sendOutreachEmail always, and the Inquiries page's emails (lib/course-path-server.ts:
 // the call-booked email and Write to them / the after-call follow-up) whenever the course has not engaged. A course
 // that came to us by itself (the inquiry form or a Cal.com booking), talked to us on a call, or replied keeps getting
-// those emails whatever the lock says. Moving a course along by hand (Talking, Said yes) is not engagement.
+// those emails whatever the lock says. Moving a course along by hand (Talking, Said yes) is not engagement, so the
+// setup link (api/admin/course-setup create_and_send and Send again) obeys the lock too. A lead added by hand can
+// only carry a source we enter (outreach-server SOURCES_FOR_ADD), never one that means it came to us.
 import { prisma } from '@/lib/prisma';
 import { redact } from '@/lib/admin-audit';
 
@@ -102,5 +104,14 @@ export async function courseEngaged(inquiryId: string): Promise<boolean> {
 /** Throws OutreachLockedError when the course has not engaged with us and contact is off. */
 export async function assertMayEmailCourse(inquiryId: string): Promise<void> {
   if (await courseEngaged(inquiryId)) return;
+  await assertOutreachContactAllowed();
+}
+
+/** A course made from inquiries (CourseInquiry.builtCourseId): emailed while contact is off only if one of those
+ *  inquiries engaged. A course with no inquiry behind it was never in outreach. */
+export async function assertMayEmailBuiltCourse(courseId: string): Promise<void> {
+  const from = await prisma.courseInquiry.findMany({ where: { builtCourseId: courseId }, select: { id: true } });
+  if (from.length === 0) return;
+  for (const i of from) if (await courseEngaged(i.id)) return;
   await assertOutreachContactAllowed();
 }

@@ -166,7 +166,9 @@ async function createLead(n: NewCourse, adminName: string, how: string) {
   });
 }
 
-const SOURCES_FOR_ADD = ['Cold outreach', 'Referral', 'Event or conference', 'Partner', 'Other'];
+/** The sources a course we add by hand can carry. Never 'Inbound form' or 'Demo booking': those mean the course came to
+ *  us (OUTREACH-LOCK lib/outreach-lock courseEngaged), which only the form and the Cal.com webhook may write. */
+export const SOURCES_FOR_ADD = ['Cold outreach', 'Referral', 'Event or conference', 'Partner', 'Other'];
 
 /** "Add to Targets". Name and town are required; a likely duplicate is refused (409) unless confirmDuplicate. */
 export async function addCourse(body: Record<string, unknown>, adminName: string) {
