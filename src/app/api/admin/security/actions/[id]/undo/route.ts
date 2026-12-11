@@ -14,10 +14,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const refused = await undoRefusal(id);
   if (refused) return refused;
   const stepUp = await freshStepUpRequired(session);
-  if (stepUp) {
-    await securityEvent(req, { kind: 'step_up_failed', surface: 'owner', email: session.email, accountId: session.adminId, detail: 'security checker undo, no fresh confirm' });
-    return stepUp;
-  }
+  // stepUpFetch always asks first and gets this 403, so it is not logged as a failure (/api/cam/step-up logs real ones).
+  if (stepUp) return stepUp;
   const r = await undoAction(id, session);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   await auditAdmin(session, { action: 'security_checker_undo', targetType: 'security_action', targetId: id, before: { type: r.type, target: r.target }, after: { undone: true }, detail: r.text });

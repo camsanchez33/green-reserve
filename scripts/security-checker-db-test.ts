@@ -217,12 +217,13 @@ async function main() {
     const t = src(f);
     const [g, r, st, a] = [t.indexOf('checkerSession()'), t.indexOf(refuse), t.indexOf('freshStepUpRequired(session)'), t.indexOf(act)];
     check(`${f.split('/security/')[1]}: owner gate → refusal → fresh step-up → action, in that order`, g > 0 && g < r && r < st && st < a, { g, r, st, a });
-    check('…records the refused step-up, the audit row and the security event', t.includes("kind: 'step_up_failed'") && t.includes('auditAdmin(session') && /kind: 'checker_(undo|decision)'/.test(t));
+    check('…writes the audit row and the security event, and does not log the normal confirm prompt as a failed sign-in', !t.includes("'step_up_failed'") && t.includes('auditAdmin(session') && /kind: 'checker_(undo|decision)'/.test(t));
   }
   for (const f of ['checker/route.ts', 'courses/route.ts', 'incidents/route.ts', 'incidents/[id]/route.ts', 'ask/route.ts']) {
     check(`${f}: owner gate first`, src(`src/app/api/admin/security/${f}`).includes('await checkerSession()'));
   }
-  for (const f of ['src/app/api/admin/login/route.ts', 'src/app/api/auth/login/route.ts', 'src/app/api/cam/login/route.ts']) {
+  check('the owner door (/admin/cam) is never blocked: it has approved devices and a second factor, and the owner could not sign in to Undo', !src('src/app/api/cam/login/route.ts').includes('addressBlocked'));
+  for (const f of ['src/app/api/admin/login/route.ts', 'src/app/api/auth/login/route.ts']) {
     const t = src(f);
     check(`${f.split('/api/')[1]}: a blocked address is refused before the password is looked at`, t.includes('await addressBlocked(evidentiaryIp(req))') && t.indexOf('addressBlocked(') < t.indexOf("rateLimit(`login:"));
   }
@@ -230,6 +231,15 @@ async function main() {
   try { await securityEvent(null, { kind: 'signin_failed', surface: 'admin', email: `${TAG}-probe@x.test` }); } catch { threw = true; }
   check('a failed sign-in outside a request records and never throws (the instant probe needs a request)', !threw);
   check('the instant probe runs through after(), never fire-and-forget', /after\(async \(\) => \{[\s\S]*await probeSpike\(/.test(src('src/lib/security-events.ts')));
+
+  // ── Retention ────────────────────────────────────────────────────────────────────────────────────────────────
+  const oldInc = await prisma.securityIncident.create({ data: { key: 'address:198.51.100.77:2033-01-01', kind: 'address_attack', title: 'old', detectedAt: at(-100 * 24 * 60), lastSeenAt: at(-100 * 24 * 60) } });
+  await prisma.securityAction.create({ data: { incidentId: oldInc.id, type: 'block_address', target: '198.51.100.77', text: 'Blocked 198.51.100.77 from signing in for 24 hours.', until: at(-99 * 24 * 60), createdAt: at(-100 * 24 * 60) } });
+  const { purgeOld } = await import('../src/lib/security-checker');
+  await purgeOld(at(0));
+  const scrubbed = await prisma.securityIncident.findUniqueOrThrow({ where: { id: oldInc.id }, include: { actions: true } });
+  check('after 90 days the address is gone from the incident and its action (SEC-3 keeps addresses 90 days)', !JSON.stringify(scrubbed).includes('198.51.100.77'), scrubbed);
+  check('a spike run’s model calls are capped and the cap fails closed', src('src/lib/security-checker.ts').includes("rateLimit('secsum:spike'") && src('src/lib/rate-limit.ts').includes("key.startsWith('secsum:')"));
 
   // ── Schedule, slots and the optional model ───────────────────────────────────────────────────────────────────
   check('7 AM and 7 PM Eastern are the slots, in winter and summer', slotOf(new Date('2033-01-15T12:02:00Z')) === '2033-01-15 07' && slotOf(new Date('2033-07-15T23:02:00Z')) === '2033-07-15 19' && slotOf(new Date('2033-07-15T12:02:00Z')) === null);

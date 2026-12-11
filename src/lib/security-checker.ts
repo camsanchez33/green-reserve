@@ -49,6 +49,10 @@ export const GOOD_ADDRESS_DAYS = 30;
 export const SLOT_HOURS = [7, 19] as const;
 export const CRON_MINUTE = 2;
 export const KEEP_DAYS = 365;
+/** Addresses and error text on the checker's records are blanked after this many days, as SecurityEvent keeps them (SEC-3). */
+export const ADDRESS_KEEP_DAYS = 90;
+/** Model calls a spike run may make in an hour (scheduled runs are two a day and always ask). */
+export const SPIKE_SUMMARIES_PER_HOUR = 6;
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -314,7 +318,7 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   const hot = byIp.filter(r => r._count._all >= BURST_PER_IP);
   for (const h of hot) {
     const [good, tried] = await Promise.all([
-      prisma.securityEvent.count({ where: { ip: h.ip, kind: 'signin_ok', createdAt: { gte: new Date(now.getTime() - GOOD_ADDRESS_DAYS * DAY), lte: now } } }),
+      prisma.securityEvent.count({ where: { ip: h.ip, kind: 'signin_ok', surface: { in: ['admin', 'owner', 'course'] }, createdAt: { gte: new Date(now.getTime() - GOOD_ADDRESS_DAYS * DAY), lte: now } } }),
       prisma.securityEvent.findMany({ where: { ...failed, ip: h.ip }, select: { email: true, surface: true, accountId: true }, distinct: ['email', 'accountId'], take: 200 }),
     ]);
     const emails = new Set(tried.map(t => t.email).filter(Boolean)).size;
@@ -514,7 +518,11 @@ export async function runSecurityChecker(opts: { now?: Date; mode: 'scheduled' |
   if (!runId) runId = (await prisma.securityCheckRun.create({ data: { trigger, startedAt: now }, select: { id: true } })).id;
 
   const facts = await checkerFacts(now);
-  const { summary, aiAvailable } = await writeSummary(facts, opts.summarize === undefined ? defaultSummarizer() : opts.summarize);
+  // A spike run asks the model at most SPIKE_SUMMARIES_PER_HOUR times an hour (fails closed): an attacker with many
+  // addresses makes many incidents, and must not make as many paid calls. Past the cap the run says AI unavailable.
+  const write = opts.summarize === undefined ? defaultSummarizer() : opts.summarize;
+  const capped = !slot && !!write && opts.summarize === undefined && !(await rateLimit('secsum:spike', SPIKE_SUMMARIES_PER_HOUR, 3600));
+  const { summary, aiAvailable } = await writeSummary(facts, capped ? null : write);
   const waiting = await prisma.securityIncident.count({ where: { proposalText: { not: null }, decision: null } });
   await prisma.securityCheckRun.update({ where: { id: runId }, data: { finishedAt: new Date(), summary, aiAvailable, newIncidents: fresh.length, state: waiting ? 'needs_you' : 'all_clear' } });
   if (slot) await purgeOld(now);
@@ -526,6 +534,12 @@ export async function purgeOld(now: Date): Promise<void> {
   const before = new Date(now.getTime() - KEEP_DAYS * DAY);
   await prisma.securityIncident.deleteMany({ where: { lastSeenAt: { lt: before } } });
   await prisma.securityCheckRun.deleteMany({ where: { startedAt: { lt: before } } });
+  // SEC-3 keeps an address 90 days: after that the checker's records keep what happened, not who or where.
+  const old = new Date(now.getTime() - ADDRESS_KEEP_DAYS * DAY);
+  await prisma.securityAction.updateMany({ where: { type: 'block_address', createdAt: { lt: old }, target: { not: '' } }, data: { target: '', text: `Blocked an address from signing in for ${BLOCK_HOURS} hours.` } });
+  await prisma.securityAction.updateMany({ where: { type: 'open_bug_report', createdAt: { lt: old }, target: { not: '' } }, data: { target: '', text: 'Opened a bug report (its details are removed after 90 days).' } });
+  const keyed = await prisma.securityIncident.findMany({ where: { kind: 'address_attack', detectedAt: { lt: old }, key: { startsWith: 'address:' } }, select: { id: true } });
+  for (const k of keyed) await prisma.securityIncident.update({ where: { id: k.id }, data: { key: `address-old:${k.id}` } });
 }
 
 /**

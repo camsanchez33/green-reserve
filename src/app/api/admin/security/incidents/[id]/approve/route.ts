@@ -14,10 +14,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const refused = await decisionRefusal(id);
   if (refused) return refused;
   const stepUp = await freshStepUpRequired(session);
-  if (stepUp) {
-    await securityEvent(req, { kind: 'step_up_failed', surface: 'owner', email: session.email, accountId: session.adminId, detail: 'security checker approve, no fresh confirm' });
-    return stepUp;
-  }
+  // stepUpFetch always asks first and gets this 403, so it is not logged as a failure (/api/cam/step-up logs real ones).
+  if (stepUp) return stepUp;
   const r = await decideIncident(id, 'approved', session);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   await auditAdmin(session, { action: 'security_fix_approve', targetType: 'security_incident', targetId: id, after: { decision: 'approved' }, detail: r.proposal });
