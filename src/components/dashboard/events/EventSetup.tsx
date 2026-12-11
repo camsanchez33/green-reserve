@@ -77,7 +77,7 @@ const HANDICAP = { id: 'handicap', label: 'Handicap', required: false };
 /** The organizer's page (/events/[id]/organizer) and the players' pay page (/events/[id]/pay) are the Golfer lane's and not
  *  built yet. Until they are, saving makes neither link (one would open a page that isn't there, and the organizer's
  *  email would carry it); the choices are still saved and the done view says where to do it meanwhile. Flip when they merge. */
-export const LINK_PAGES_LIVE = false;
+export const LINK_PAGES_LIVE = true;
 
 /** An event as the form edits it (Change details, and the page's in-place edits). */
 export function toForm(d: EventData): EventForm {

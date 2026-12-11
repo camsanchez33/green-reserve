@@ -50,7 +50,16 @@ ok('Back is an arrow; no explainer line under the step bar', setup.includes('ari
 ok('the terms wording comes only from describeEventTerms()', setup.includes('describeEventTerms({') && !setup.includes('Full refund if you cancel'));
 ok('pay at sign-up only for sign-ups with payments on and players paying; otherwise later', setup.includes("const pay = get === 'signup' && payOn && f.payer === 'players' ? 'now' : 'later';") && (setup.match(/signupPay: /g) ?? []).length === 1);
 ok('the players\' pay link only for a list with payments on and players paying, and only once its page is live', setup.includes("if (payOn && f.payer === 'players' && LINK_PAGES_LIVE) {") && setup.includes("act<{ playersPayUrl: string }>(id, 'players_pay_link')"));
-ok('no organizer link or pay link is made while their golfer pages are not built', setup.includes('export const LINK_PAGES_LIVE = false;') && setup.includes("if (get === 'organizer' && LINK_PAGES_LIVE) {"));
+ok('the organizer and players\' pay links are made now their golfer pages are built', setup.includes('export const LINK_PAGES_LIVE = true;') && setup.includes("if (get === 'organizer' && LINK_PAGES_LIVE) {"));
+{
+  const org = readFileSync('src/app/events/[id]/organizer/page.tsx', 'utf8'), orgPanel = readFileSync('src/app/events/[id]/organizer/OrganizerPanel.tsx', 'utf8');
+  const pay = readFileSync('src/app/events/[id]/pay/page.tsx', 'utf8'), findMe = readFileSync('src/app/events/[id]/pay/FindMe.tsx', 'utf8');
+  ok('the organizer page reads the event only through its token (organizerView) and never leaks the token as a referrer', org.includes('await organizerView(id, token)') && org.includes("referrer: 'no-referrer'") && !org.includes('prisma'));
+  ok('the organizer page changes players only through the token-gated route, sending the token', orgPanel.includes('`/api/event-organizer/${eventId}`') && orgPanel.includes('...body, token'));
+  ok('the organizer page charges nothing itself: the bill is paid on the existing pay page', !/stripe|paymentMethod/i.test(orgPanel) && orgPanel.includes('l.payUrl'));
+  ok('the players\' pay page reads the event only through its token (playersPayView) and never leaks the token as a referrer', pay.includes('await playersPayView(id, token)') && pay.includes("referrer: 'no-referrer'") && !pay.includes('prisma'));
+  ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("u.pathname.startsWith('/pay/event/')"));
+}
 ok('no organizer bill is made at setup (the course sends it from Payments)', !setup.includes('/payments`') && !setup.includes("action: 'link'"));
 ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));
 ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
