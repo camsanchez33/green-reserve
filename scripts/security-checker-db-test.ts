@@ -293,6 +293,13 @@ async function main() {
   for (let i = 0; i < 100; i++) await ev('signin_failed', 'course', `198.51.100.${(i % 100) + 100}`, new Date(at(S0 - 5).getTime() - i * 1000), { email: `${TAG}${i}@x.test` });
   await watch(at(S0 + 1));
   check('100 failures from 100 addresses is a spread attack', !!(await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } })));
+  // …and one busy member-door address alongside never hides it (review: it used to switch the rule off).
+  await cleanup();
+  await many(20, 'signin_failed', 'member', '198.51.100.201', at(S0 - 5));
+  for (let i = 0; i < 100; i++) await ev('signin_failed', 'course', `198.51.100.${(i % 100) + 100}`, new Date(at(S0 - 5).getTime() - i * 1000), { email: `${TAG}${i}@x.test` });
+  await watch(at(S0 + 2));
+  const mixed = await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } });
+  check('…even with one busy member-door address alongside', !!mixed, mixed);
 
   await cleanup();
   await prisma.$disconnect();
