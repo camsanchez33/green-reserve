@@ -319,8 +319,10 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   const since = new Date(now.getTime() - HOUR);
   const failed = { kind: { in: FAILED_KINDS }, createdAt: { gte: since, lte: now } };
   const day = dayKey(now);
-  const [byIp, total, by2fa] = await Promise.all([
+  const [byIp, busiest, total, by2fa] = await Promise.all([
     prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { in: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
+    // The busiest address on ANY door: one address over the line (a member door included) is not a spread attack.
+    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 1 }),
     prisma.securityEvent.count({ where: failed }),
     prisma.securityEvent.groupBy({ by: ['surface', 'accountId'], where: { kind: 'second_factor_failed', accountId: { not: null }, createdAt: { gte: since, lte: now } }, _count: { _all: true } }),
   ]);
@@ -342,7 +344,7 @@ async function signinPlans(now: Date): Promise<Plan[]> {
           affected: emails ? `${plural(emails, 'login')} tried. None got in from that address.` : 'Logins tried from one address.', detected,
           actions: [{ type: 'block_address', ip: h.ip }], proposal: null });
   }
-  if (total >= BURST_TOTAL && !hot.length) {
+  if (total >= BURST_TOTAL && !hot.length && !((busiest[0]?._count._all ?? 0) >= BURST_PER_IP)) {
     out.push({ key: `spread:${day}:${platformHour(now)}`, kind: 'spread_attack', source: 'signins', title: 'Unusual number of failed sign-ins from many addresses', courseId: null,
       affected: 'Spread across many addresses, so no one address was blocked.', detected: `${total} failed sign-ins in an hour, spread across many addresses.`, actions: [], proposal: null });
   }
