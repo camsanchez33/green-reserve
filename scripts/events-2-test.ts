@@ -38,14 +38,18 @@ ok('the Checklist shows the steps from eventNextSteps, then the course\'s own st
 ok('the event is in tabs: Overview · Players · Sign-up · Payments', detail.includes("tabs={[['overview', 'Overview'], ['players', 'Players'], ['signup', 'Sign-up'], ['money', 'Payments']]}"));
 ok('parts stay mounted (hidden), and the Players part still prints from any tab', detail.includes("(tab === 'overview' ? '' : 'hidden')") && detail.includes("(tab === 'money' ? '' : 'hidden')") && detail.includes("<div className={tab === 'players' ? '' : 'hidden print:block'}>"));
 ok('"Everyone paid" counts a player with a link out as not paid (only paid is paid)', detail.includes("unpaid: onList.filter(p => stateOf(p) !== 'paid').length,"));
-ok('Review\'s checklist dates never fall before today (the server clamps them too); editing loads the hold at once', read('src/components/dashboard/events/EventSetup.tsx').includes('due: due && due < today ? today : due') && read('src/components/dashboard/events/EventSetup.tsx').includes('useEffect(() => { if (eventId) loadPreview(); }, []);'));
 ok('"Take payment" on the day view opens the Players tab first', detail.includes("setTab('players'); setOpenPlayer(p.id); setPayFor(p.id);"));
 
 const setup = read('src/components/dashboard/events/EventSetup.tsx');
-ok('each kind carries its own starting answers; a new event takes them', setup.includes("defaults: { format: 'shotgun', payer: 'organizer', guaranteeDaysBefore: '7' }") && setup.includes("defaults: { format: 'tee_times', payer: 'players'") && setup.includes('if (!eventId && k?.defaults)'));
-ok('required fields go red under themselves (no line at the bottom for them)', setup.includes("const IN = (k: Field) => err[k] ? INPUT.replace('border-line', 'border-bad') : INPUT;") && setup.includes('<Msg k="name" />') && setup.includes('<Msg k="payer" />') && !setup.includes('setError(e); setStep(s)'));
-ok('the organizer\'s one bill needs a name and a way to reach them', setup.includes("e.organizerName = 'Who is the bill for?'") && setup.includes('e.organizerContact ='));
-ok('Review: the tee sheet first, details with Change, what is still missing, the checklist with dates', setup.includes('What saving does to the tee sheet') && setup.includes('<ChangeLink to={s} />') && setup.includes('Still to add') && setup.includes('The checklist it starts with'));
+// Event setup, simpler (Cam 2026-12-02; mockup lanes/dashboard/events-setup-mockup.html) replaced the four-step setup and its Review.
+ok('five steps for every kind; Change details runs them without Players', setup.includes("['What it is', 'Tee sheet', 'Payments', 'Players', 'Terms']") && setup.includes("eventId ? ['What it is', 'Tee sheet', 'Payments', 'Terms']"));
+ok('each kind carries its own starting answers; a new event takes them', setup.includes("outing: { format: 'shotgun', payer: 'organizer', get: 'organizer' }") && setup.includes("league: { format: 'tee_times', payer: 'players', get: 'signup', repeatWeekly: true }") && setup.includes('if (!eventId) {'));
+ok('required fields go red under themselves and clear when fixed (no line at the bottom for them)', setup.includes("const err = tried ? errs : {};") && setup.includes('<Msg k="name" />') && setup.includes('<Msg k="players" />') && setup.includes('<Msg k="rainDate" />'));
+ok('an organizer needs a name and an email, so the link can be sent', setup.includes("e.org = 'Their name and an email, so we can send the pay link.'") && setup.includes("e.org = 'Their name and an email, so we can send them the link.'"));
+ok('Back is an arrow; no explainer line under the step bar', setup.includes('aria-label="Back"') && !setup.includes('const WHY'));
+ok('the terms wording comes only from describeEventTerms()', setup.includes('describeEventTerms({') && !setup.includes('Full refund if you cancel'));
+ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
+ok('an event hold that could not be worked out says why', setup.includes('setPreviewError(r.error)') && setup.includes('{previewError ? <p role="alert"'));
 const list = read('src/components/dashboard/events/EventsList.tsx');
 ok('the list reads Coming up (This week, then Later), then Past events folded', list.includes('>Coming up</h2>') && list.includes('>This week</div>') && list.includes('>Later</div>') && list.includes('Past events · {past.length}'));
 

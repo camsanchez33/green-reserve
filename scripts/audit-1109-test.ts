@@ -30,7 +30,7 @@ ok('the last starter-sheet column cannot be unticked (it used to do nothing)', r
 const cx = read('src/components/dashboard/CheckoutExtras.tsx');
 ok('cart numbers say Saving… / Saved, and Next follows what is typed', cx.includes("numsBusy ? 'Saving…' : 'Saved'") && cx.includes("!nums.trim();") && cx.includes('Cart numbers not saved'));
 const es = read('src/components/dashboard/events/EventSetup.tsx');
-ok('an event hold that could not be worked out says why, with Try again', es.includes('setPreviewError(r.error)') && es.includes('Couldn&apos;t work out the hold'));
+ok('an event hold that could not be worked out says why (it is worked out again as the step changes)', es.includes('setPreviewError(r.error)') && es.includes('{previewError ? <p role="alert"'));
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log('audit-1109: all passed');
