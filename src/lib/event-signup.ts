@@ -27,7 +27,64 @@ export { HOLD_MINUTES };
 export const MAX_GROUP = 4;
 export const MAX_QUESTIONS = 10;
 
-export type SignupQuestion = { id: string; label: string; required: boolean };
+// Answer types (Cam 2026-12-02, mockup "Answer type": Short answer / Yes or no / A number / Pick one). Stored in the
+// signupQuestions JSON next to label and required; a question without a type (every one made before this) is a short
+// answer, so nothing stored changes meaning. `options` is only kept on "Pick one".
+export const ANSWER_TYPES = ['text', 'yesno', 'number', 'choice'] as const;
+export type AnswerType = typeof ANSWER_TYPES[number];
+export const MAX_OPTIONS = 20;
+export type SignupQuestion = { id: string; label: string; required: boolean; type?: AnswerType; options?: string[] };
+const isAnswerType = (v: unknown): v is AnswerType => typeof v === 'string' && (ANSWER_TYPES as readonly string[]).includes(v);
+
+/** A question's type and options as stored: text is left off (the old shape), choice keeps its options. */
+function typeOf(raw: { type?: unknown; options?: unknown }): Pick<SignupQuestion, 'type' | 'options'> {
+  const type = isAnswerType(raw.type) ? raw.type : 'text';
+  if (type === 'text') return {};
+  if (type !== 'choice') return { type };
+  return { type, options: cleanOptions(raw.options) };
+}
+
+/** As read for a page: a Pick one left with fewer than two choices (never saved that way) is a short answer, so no answer is refused. */
+function readType(raw: { type?: unknown; options?: unknown }): Pick<SignupQuestion, 'type' | 'options'> {
+  const t = typeOf(raw);
+  return t.type === 'choice' && (t.options?.length ?? 0) < 2 ? {} : t;
+}
+
+/** "Pick one" choices: trimmed, no repeats (ignoring case), each up to 60 characters, at most MAX_OPTIONS. */
+export function cleanOptions(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const o of Array.isArray(raw) ? raw : []) {
+    const v = String(o ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+    if (v && !out.some(x => x.toLowerCase() === v.toLowerCase())) out.push(v);
+    if (out.length >= MAX_OPTIONS) break;
+  }
+  return out;
+}
+
+/**
+ * One answer, checked against its question's type. Returns the answer as kept (Yes / No, a plain number, the option
+ * as the course wrote it) or, for a wrong answer, an error line naming `who` ("Your", "Player 3:"). Empty = ''.
+ */
+export function cleanAnswer(q: SignupQuestion, raw: unknown, who: string): { value: string } | { error: string } {
+  const a = String(raw ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
+  if (!a) return { value: '' };
+  if (q.type === 'yesno') {
+    if (/^(y|yes|true)$/i.test(a)) return { value: 'Yes' };
+    if (/^(n|no|false)$/i.test(a)) return { value: 'No' };
+    return { error: `${who} answer to “${q.label}” should be Yes or No.` };
+  }
+  if (q.type === 'number') {
+    const n = a.replace(/,/g, '');
+    if (!/^[+-]?\d{1,9}(\.\d{1,3})?$/.test(n)) return { error: `${who} answer to “${q.label}” should be a number.` };
+    return { value: n.replace(/^\+/, '') };
+  }
+  if (q.type === 'choice') {
+    const hit = (q.options ?? []).find(o => o.toLowerCase() === a.toLowerCase());
+    if (!hit) return { error: `${who} answer to “${q.label}” should be one of: ${(q.options ?? []).join(', ')}.` };
+    return { value: hit };
+  }
+  return { value: a };
+}
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
 const str = (v: unknown, max: number) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
@@ -37,7 +94,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function questionsOf(raw: unknown): SignupQuestion[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(q => q && typeof q === 'object' && typeof (q as SignupQuestion).id === 'string' && typeof (q as SignupQuestion).label === 'string')
-    .map(q => ({ id: (q as SignupQuestion).id, label: (q as SignupQuestion).label, required: !!(q as SignupQuestion).required }))
+    .map(q => ({ id: (q as SignupQuestion).id, label: (q as SignupQuestion).label, required: !!(q as SignupQuestion).required, ...readType(q as SignupQuestion) }))
     .slice(0, MAX_QUESTIONS);
 }
 
@@ -49,7 +106,7 @@ export function cleanQuestions(raw: unknown): SignupQuestion[] {
     const label = str((q as { label?: unknown })?.label, 120);
     if (!label) continue;
     const given = String((q as { id?: unknown })?.id ?? '');
-    out.push({ id: /^[a-z0-9]{6,24}$/.test(given) ? given : randomBytes(6).toString('hex'), label, required: !!(q as { required?: unknown })?.required });
+    out.push({ id: /^[a-z0-9]{6,24}$/.test(given) ? given : randomBytes(6).toString('hex'), label, required: !!(q as { required?: unknown })?.required, ...typeOf((q ?? {}) as { type?: unknown; options?: unknown }) });
   }
   return out;
 }
@@ -113,9 +170,10 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
     const given = (r?.answers && typeof r.answers === 'object' ? r.answers : {}) as Record<string, unknown>;
     const answers: Record<string, string> = {};
     for (const q of page.questions) {
-      const a = str(given[q.id], 300);
-      if (q.required && !a) return fail(400, `${who} answer to “${q.label}” is missing.`);
-      if (a) answers[q.id] = a;
+      const c = cleanAnswer(q, given[q.id], who);
+      if ('error' in c) return fail(400, c.error);
+      if (q.required && !c.value) return fail(400, `${who} answer to “${q.label}” is missing.`);
+      if (c.value) answers[q.id] = c.value;
     }
     players.push({ name, email, phone, answers });
   }
@@ -188,7 +246,10 @@ export function signupSettings(input: Record<string, unknown>): Result<{ signupO
   const max = Number(input.signupMaxGroup ?? MAX_GROUP);
   if (!Number.isInteger(max) || max < 1 || max > MAX_GROUP) return fail(400, `A group can be 1 to ${MAX_GROUP} players.`);
   if (Array.isArray(input.signupQuestions) && input.signupQuestions.length > MAX_QUESTIONS) return fail(400, `Up to ${MAX_QUESTIONS} questions.`);
-  return { ok: true, value: { signupOpen: !!input.signupOpen, signupPay: input.signupPay === 'now' ? 'now' : 'later', signupMaxGroup: max, signupQuestions: cleanQuestions(input.signupQuestions) } };
+  const questions = cleanQuestions(input.signupQuestions);
+  const short = questions.find(q => q.type === 'choice' && (q.options?.length ?? 0) < 2);
+  if (short) return fail(400, `“${short.label}” needs at least two choices.`);
+  return { ok: true, value: { signupOpen: !!input.signupOpen, signupPay: input.signupPay === 'now' ? 'now' : 'later', signupMaxGroup: max, signupQuestions: questions } };
 }
 
 /**

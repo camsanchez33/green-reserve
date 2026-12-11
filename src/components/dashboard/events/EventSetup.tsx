@@ -70,8 +70,14 @@ const DEF: Record<string, { format?: 'shotgun' | 'tee_times'; payer?: 'organizer
   league: { format: 'tee_times', payer: 'players', get: 'signup', repeatWeekly: true },
   other: {},
 };
-/** The answer types the mockup lists wait on Build (a question is label + required today). */
-type Question = { label: string; required: boolean };
+/** A course's own question (lib/event-signup SignupQuestion without its id): the mockup's four answer types.
+ *  `choices` is what staff type for Pick one, one per line; it is saved as `options`. */
+type AnswerType = 'text' | 'yesno' | 'number' | 'choice';
+type Question = { label: string; required: boolean; type: AnswerType; choices: string };
+const ANSWER_TYPES: [AnswerType, string][] = [['text', 'Short answer'], ['yesno', 'Yes or no'], ['number', 'A number'], ['choice', 'Pick one']];
+const choiceList = (s: string) => s.split(/\r?\n|,/).map(x => x.trim()).filter((x, i, a) => x && a.findIndex(y => y.toLowerCase() === x.toLowerCase()) === i);
+/** A question as the sign-up settings route takes it. */
+const questionBody = (q: Question) => ({ label: q.label, required: q.required, type: q.type, ...(q.type === 'choice' ? { options: choiceList(q.choices) } : {}) });
 /** A tournament always asks each player's handicap (Cam 2026-12-02); the same id lib/event-organizer uses. */
 const HANDICAP = { id: 'handicap', label: 'Handicap', required: false };
 /** The organizer's page (/events/[id]/organizer) and the players' pay page (/events/[id]/pay) are built, so Save makes
@@ -299,7 +305,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
     const agreeP = EVENT_TERMS_LIVE ? ' agree to your terms and' : '';
     // The course's questions (and Handicap for a tournament) are asked on the sign-up page and the organizer's link.
     if (get === 'signup' || (get === 'organizer' && (qs.length || f.kind === 'tournament'))) {
-      const questions = [...(f.kind === 'tournament' ? [HANDICAP] : []), ...qs];
+      const questions = [...(f.kind === 'tournament' ? [HANDICAP] : []), ...qs.map(questionBody)];
       const pay = get === 'signup' && payOn && f.payer === 'players' ? 'now' : 'later';
       const s = await act<{ signup: { url: string } }>(id, 'signup_settings', { signupOpen: get === 'signup', signupPay: pay, signupMaxGroup: 4, signupQuestions: questions });
       if (get === 'signup') {
@@ -611,7 +617,7 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
               {['Name', 'Email', 'Phone'].map(x => <div key={x} className="flex justify-between gap-3 py-2"><span className="text-ink">{x}</span><span className="text-ink-muted">Always asked</span></div>)}
               {f.kind === 'tournament' && <div className="flex justify-between gap-3 py-2"><span className="text-ink">Handicap</span><span className="text-ink-muted">Asked for tournaments</span></div>}
               {qs.map((x, i) => (
-                <div key={i} className="flex justify-between gap-3 py-2"><span className="text-ink">{x.label}{x.required && <span className="text-ink-muted"> · required</span>}</span>
+                <div key={i} className="flex justify-between gap-3 py-2"><span className="text-ink">{x.label}<span className="text-ink-muted"> · {ANSWER_TYPES.find(t => t[0] === x.type)?.[1]}{x.type === 'choice' ? ` (${choiceList(x.choices).join(', ')})` : ''}{x.required ? ' · required' : ''}</span></span>
                   <button type="button" className="text-[13px] font-semibold text-bad underline underline-offset-[3px]" onClick={() => setQs(qs.filter((_, j) => j !== i))}>Remove</button></div>
               ))}
             </div>
@@ -619,15 +625,22 @@ export default function EventSetup({ initial, eventId, products, nines, courseHo
               <div className="flex flex-col gap-3 rounded-[10px] border border-line px-3.5 py-3">
                 <label className="block"><span className={LABEL}>Question</span>
                   <input className={INPUT + ' w-full'} value={q.label} maxLength={120} onChange={e => setQ({ ...q, label: e.target.value })} autoComplete="off" /></label>
+                <label className="block"><span className={LABEL}>Answer type</span>
+                  <select className={INPUT + ' w-full'} value={q.type} onChange={e => setQ({ ...q, type: e.target.value as AnswerType })}>
+                    {ANSWER_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select></label>
+                {q.type === 'choice' && <label className="block"><span className={LABEL}>Choices, one a line</span>
+                  <textarea rows={3} className={INPUT + ' w-full'} value={q.choices} maxLength={1300} onChange={e => setQ({ ...q, choices: e.target.value })} /></label>}
+                {q.type === 'choice' && (choiceList(q.choices).length < 2 || choiceList(q.choices).length > 20) && <p className="text-[13px] text-ink-soft">{choiceList(q.choices).length > 20 ? 'Up to 20 choices.' : 'Add at least two choices.'}</p>}
                 <label className="flex items-center gap-2.5 text-[13.5px] text-ink min-h-[34px]">
                   <input type="checkbox" className="w-[17px] h-[17px] accent-pine" checked={q.required} onChange={e => setQ({ ...q, required: e.target.checked })} />Required</label>
                 <div className="flex items-center gap-3">
                   <button type="button" className={LINK} onClick={() => setQ(null)}>Cancel</button><span className="flex-1" />
-                  <button type="button" className={GHOST} disabled={q.label.trim().length < 2 || qs.length >= 9}
-                    onClick={() => { setQs([...qs, { label: q.label.trim(), required: q.required }]); setQ(null); }}>Add question</button>
+                  <button type="button" className={GHOST} disabled={q.label.trim().length < 2 || qs.length >= 9 || (q.type === 'choice' && (choiceList(q.choices).length < 2 || choiceList(q.choices).length > 20))}
+                    onClick={() => { setQs([...qs, { ...q, label: q.label.trim() }]); setQ(null); }}>Add question</button>
                 </div>
               </div>
-            ) : <button type="button" className={LINK + ' self-start'} onClick={() => setQ({ label: '', required: false })} disabled={qs.length >= 9}>Add a question</button>}
+            ) : <button type="button" className={LINK + ' self-start'} onClick={() => setQ({ label: '', required: false, type: 'text', choices: '' })} disabled={qs.length >= 9}>Add a question</button>}
           </Sec>
         )}
       </>}

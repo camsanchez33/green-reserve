@@ -28,7 +28,7 @@ import { prisma } from './prisma';
 import { todayIn } from './course-time';
 import { formatTeeDay, formatTeeTime } from './format';
 import { bookingLookOf } from './booking-look';
-import { questionsOf, type SignupQuestion } from './event-signup';
+import { questionsOf, cleanAnswer, type SignupQuestion } from './event-signup';
 import { eventMoney, playerPaymentsWhere } from './event-payments';
 import { describeEventTerms, eventTermsText, hasTerms, eventTermsLive } from './event-terms';
 import { PLAY_FORMAT_LABEL, PLAY_FORMATS } from './course-events';
@@ -153,9 +153,10 @@ function cleanPlayer(raw: unknown, questions: SignupQuestion[], who: string): Pl
   const given = (r.answers && typeof r.answers === 'object' ? r.answers : {}) as Record<string, unknown>;
   const answers: Record<string, string> = {};
   for (const q of questions) {
-    const a = str(given[q.id], 300);
-    if (q.required && !a) return `${who}: the answer to “${q.label}” is missing.`;
-    if (a) answers[q.id] = a;
+    const c = cleanAnswer(q, given[q.id], `${who}: the`);
+    if ('error' in c) return c.error;
+    if (q.required && !c.value) return `${who}: the answer to “${q.label}” is missing.`;
+    if (c.value) answers[q.id] = c.value;
   }
   return { name, email, phone, answers };
 }
