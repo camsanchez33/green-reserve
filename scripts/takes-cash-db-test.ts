@@ -73,9 +73,9 @@ async function cleanup() {
 
   // #458 follow-up: a server message that offers cash as the way out goes through cashOr (Course.takesCash), so with
   // cash off it never says "take cash". Every such line in these files must carry the cashOr call.
-  for (const f of ['src/app/api/operator/shop-sales/route.ts', 'src/lib/shop-sales.ts', 'src/lib/card-reader.ts', 'src/lib/reader-rounds.ts', 'src/lib/dues-reader.ts']) {
+  for (const f of ['src/app/api/operator/shop-sales/route.ts', 'src/lib/shop-sales.ts', 'src/lib/card-reader.ts', 'src/lib/reader-rounds.ts', 'src/lib/dues-reader.ts', 'src/lib/membership-dues.ts']) {
     const lines = readFileSync(f, 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l));
-    const offers = lines.filter(l => /take (this one as |it as )?cash|take cash|paid in cash or by card|paid in cash at the register/i.test(l));
+    const offers = lines.filter(l => /take (this one as |it as )?cash|take cash|cash works|only cash|paid in cash or by card|paid in cash at the register/i.test(l));
     const bare = offers.filter(l => !l.includes('cashOr('));
     ok(`${f}: every "take cash" message follows takesCash`, offers.length > 0 && bare.length === 0, bare.map(l => l.trim().slice(0, 120)));
   }
@@ -160,6 +160,9 @@ async function cleanup() {
   // #458 follow-ups: with cash off no server message suggests cash, and charge to account still settles.
   ok('off: courseTakesCash is false and cashOr gives the no-cash words', !(await courseTakesCash(c.id)) && (await cashOr(c.id, 'A', 'B')) === 'B');
   ok('a course that isn’t found is never offered cash', !(await courseTakesCash('no-such-course')));
+  const rr = readFileSync('src/lib/reader-rounds.ts', 'utf8');
+  ok('a round that owes nothing is sent to Check in, not to cash or an account', rr.indexOf("if (amount === 0)") > -1 && rr.indexOf("if (amount === 0)") < rr.indexOf('if (amount < 50)') && rr.includes('Nothing is owed on this round — check them in from the tee sheet.'));
+  ok('off: counter staff taking dues are not told to take cash', await (async () => { const r = await markDuesPaidAtCourse(c.id, m.id, { method: 'check' }, new Date(), { listedPriceOnly: true }); return !r.ok && r.error; })() === 'This course doesn’t take cash — a manager’s PIN can record a check.');
   const tinyOff = await createSale({ courseId: c.id, lines: [{ shopItemId: tee.id, quantity: 1 }], pay: 'reader', soldBy: 'staff' });
   ok('off: a reader sale under $0.50 never says take cash', !tinyOff.ok && tinyOff.status === 400 && !SAYS_CASH.test(tinyOff.error) && tinyOff.error.includes('$0.50'), tinyOff);
   const onAcct = await createSale({ courseId: c.id, lines: [{ shopItemId: item.id, quantity: 1 }], pay: 'account', membershipId: acctMember.id, soldBy: 'staff' });

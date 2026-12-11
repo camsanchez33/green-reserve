@@ -90,6 +90,8 @@ export async function startRoundOnReader(courseId: string, bookingId: string, re
   const money = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, select: MONEY });
   const amount = roundChargeCents(money);
   const fee = roundApplicationFeeCents(money);
+  // Nothing owed (a round pack, a $0 rate): nothing for the reader; plain Check in settles it, cash or not.
+  if (amount === 0) { await release(bookingId, stamp); return fail(400, 'Nothing is owed on this round — check them in from the tee sheet.'); }
   if (amount < 50) { await release(bookingId, stamp); return fail(400, await cashOr(courseId, 'Card payments start at $0.50 — take this one as cash.', 'Card payments start at $0.50, and this course doesn’t take cash — put it on a member’s account.')); }
 
   // Paid by card already (a pay link that went through, a lost confirmation)? Never a second charge.

@@ -100,8 +100,8 @@ export async function GET(req: NextRequest) {
 /** Text or email an open sale's pay link. Never throws; says what went wrong. */
 async function sendLink(courseId: string, sale: SaleView, payToken: string, via: 'sms' | 'email', courseName: string): Promise<string | null> {
   // Security review: links cost us a text each; a staff login can't send unlimited.
-  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return cashOr(courseId, 'Too many pay links this hour — take cash, or try again later.', 'Too many pay links this hour — take a card on the reader, or try again later.');
-  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return cashOr(courseId, 'This sale’s link has been sent 5 times this hour — take cash instead.', 'This sale’s link has been sent 5 times this hour — take a card on the reader, or try again later.');
+  if (!(await rateLimit(`shop-link:course:${courseId}`, 60, 3600))) return cashOr(courseId, 'Too many pay links this hour — take cash, or try again later.', 'Too many pay links this hour — try again later, or void the sale and ring it up again on the reader.');
+  if (!(await rateLimit(`shop-link:sale:${sale.id}`, 5, 3600))) return cashOr(courseId, 'This sale’s link has been sent 5 times this hour — take cash instead.', 'This sale’s link has been sent 5 times this hour — try again later, or void it and ring it up again on the reader.');
   const payUrl = `${process.env.NEXT_PUBLIC_URL}/pay/shop/${sale.id}?token=${payToken}`;
   try {
     if (via === 'sms') {
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
   const course = await prisma.course.findUnique({ where: { id: g.session.courseId }, select: { name: true, stripeAccountId: true, stripeAccountActive: true } });
   if (!course) return NextResponse.json({ error: 'Course not found.' }, { status: 404 });
   if ((pay === 'link' || pay === 'reader') && (!course.stripeAccountId || !course.stripeAccountActive)) {
-    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}. Cash works now.` }, { status: 409 });
+    return NextResponse.json({ error: `Connect Stripe on Money → Payouts before ${pay === 'reader' ? 'taking cards' : 'sending pay links'}.${await cashOr(g.session.courseId, ' Cash works now.', '')}` }, { status: 409 });
   }
   if (pay === 'link') {
     // Check the address before anything is created, so a typo doesn't leave an orphan sale.

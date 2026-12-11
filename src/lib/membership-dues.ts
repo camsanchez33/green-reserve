@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { stripe, membershipFeeCents } from './stripe';
 import { recordMove } from './money-ledger';
-import { cashRefused } from '@/lib/takes-cash';
+import { cashRefused, cashOr } from '@/lib/takes-cash';
 import { paidUntilRenewal } from './membership-renewal';
 
 /** Initiation is only owed on the first payment ever — never by a member who
@@ -81,7 +81,7 @@ export async function markDuesPaidAtCourse(courseId: string, membershipId: strin
   // first payment and owes now — never a typed amount, a check, or a payment that would wake an ended membership.
   const listedOnly = opts.listedPriceOnly === true;
   if (listedOnly) {
-    if ((input.amountCents !== undefined && input.amountCents !== null && input.amountCents !== '') || (input.method !== undefined && input.method !== 'cash')) return fail(403, 'Only cash at the listed price here — a manager’s PIN can take another amount or a check.');
+    if ((input.amountCents !== undefined && input.amountCents !== null && input.amountCents !== '') || (input.method !== undefined && input.method !== 'cash')) return fail(403, await cashOr(courseId, 'Only cash at the listed price here — a manager’s PIN can take another amount or a check.', 'This course doesn’t take cash — a manager’s PIN can record a check.'));
     if (!LISTED_PRICE_STATUSES.includes(membership.status)) return fail(409, 'This membership isn’t active — a manager’s PIN can make it active.');
     if (paidUntilRenewal(membership, membership.tier?.termMonths ?? 12, now.getTime())) return fail(409, 'These dues are already paid — nothing due until renewal.');
     if (amountsDue(membership).duesCents <= 0) return fail(409, 'Nothing is due on this membership.');
