@@ -319,8 +319,11 @@ async function signinPlans(now: Date): Promise<Plan[]> {
   const since = new Date(now.getTime() - HOUR);
   const failed = { kind: { in: FAILED_KINDS }, createdAt: { gte: since, lte: now } };
   const day = dayKey(now);
-  const [byIp, total, by2fa] = await Promise.all([
+  const [byIp, busiest, total, by2fa] = await Promise.all([
     prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { in: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
+    // The busiest addresses on the member and golfer doors: those failures are one address's, never a spread attack.
+    // Staff-door failures always count, toward an address incident (hot) or the spread total.
+    prisma.securityEvent.groupBy({ by: ['ip'], where: { ...failed, surface: { notIn: BLOCKING_SURFACES }, ip: { notIn: NOT_AN_ADDRESS } }, _count: { _all: true }, orderBy: { _count: { ip: 'desc' } }, take: 20 }),
     prisma.securityEvent.count({ where: failed }),
     prisma.securityEvent.groupBy({ by: ['surface', 'accountId'], where: { kind: 'second_factor_failed', accountId: { not: null }, createdAt: { gte: since, lte: now } }, _count: { _all: true } }),
   ]);
@@ -342,9 +345,10 @@ async function signinPlans(now: Date): Promise<Plan[]> {
           affected: emails ? `${plural(emails, 'login')} tried. None got in from that address.` : 'Logins tried from one address.', detected,
           actions: [{ type: 'block_address', ip: h.ip }], proposal: null });
   }
-  if (total >= BURST_TOTAL && !hot.length) {
+  const spread = total - busiest.filter(r => r._count._all >= BURST_PER_IP).reduce((n, r) => n + r._count._all, 0);
+  if (spread >= BURST_TOTAL && !hot.length) {
     out.push({ key: `spread:${day}:${platformHour(now)}`, kind: 'spread_attack', source: 'signins', title: 'Unusual number of failed sign-ins from many addresses', courseId: null,
-      affected: 'Spread across many addresses, so no one address was blocked.', detected: `${total} failed sign-ins in an hour, spread across many addresses.`, actions: [], proposal: null });
+      affected: 'Spread across many addresses, so no one address was blocked.', detected: `${spread} failed sign-ins in an hour, spread across many addresses.`, actions: [], proposal: null });
   }
   for (const g of by2fa) {
     if (g._count._all < SECOND_FACTOR_FAILS || !g.accountId) continue;
