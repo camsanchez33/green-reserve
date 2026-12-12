@@ -215,6 +215,8 @@ Work runs in lanes, one per session, each a head agent with its own cheaper work
 writes drafts under `company/`. Every question from any lane goes to Cam through Build; Cam's answers come back down.
 Ownership, the merge queue, delegation (model + effort per worker) and the local-app setup are in `LANES.md`.
 
+- WORKFLOW-2 answers (Cam 2026-12-12, AskUserQuestion): builder PRs are drafts until the reviewer passes them ("Yes, drafts until reviewed"); the builder edits in its own worktree without per-edit prompts ("Yes, no prompts"; `permissionMode: acceptEdits`); merge Phase 1 ("Yes, merge it").
+
 ## Overseer protocol — who does what (Cam 2026-10-06)
 **SUPERSEDED 2026-12-12 by WORKFLOW-2** (below): the agent table and review routing there replace this one.
 

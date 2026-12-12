@@ -4,6 +4,7 @@ description: Builds ONE GitHub issue in its own git worktree on branch fix/<issu
 model: sonnet
 effort: medium
 isolation: worktree
+permissionMode: acceptEdits
 tools: Read, Edit, Write, Grep, Glob, Bash
 ---
 
