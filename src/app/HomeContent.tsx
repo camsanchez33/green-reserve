@@ -2,12 +2,13 @@ import Image from 'next/image';
 import HomeCloser from '@/components/home/HomeCloser';
 import RevealHeader from '@/components/home/RevealHeader';
 import HomeOverview from '@/components/home/HomeOverview';
+import HomeAsk from '@/components/home/HomeAsk';
 import s from './home.module.css';
 
 // Homepage (Cam 2026-11-27): the hero is the photo, the big logo and the slogan; the slim site header slides in once it has
 // scrolled away; "What's in GreenReserve." shows what is in the app (HomeOverview: the tee sheet row, then a grid);
 // then the shared Book a call block (fees live on /pricing, not here). Copy rules still hold: NO durations,
-// NO contract terms, fee sentences only from legal/LQ-2_FEE_COPY.md. The client pieces are the header's reveal, the Cal.com calendar (CalEmbed) and the Contact us pop-up (ContactDialog).
+// NO contract terms, fee sentences only from legal/LQ-2_FEE_COPY.md. The client pieces are the header's reveal, the Cal.com calendar (CalEmbed), the Contact us pop-up (ContactDialog) and the "Questions?" bot (HomeAsk, ASSIST-5).
 
 export default function HomeContent() {
   return (
@@ -32,6 +33,7 @@ export default function HomeContent() {
       </section>
 
       <HomeCloser />
+      <HomeAsk />
     </div>
   );
 }
