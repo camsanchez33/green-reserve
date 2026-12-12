@@ -74,7 +74,6 @@ function splitWeek(p: CoursePlan): CoursePlan {
 }
 
 type Tab = 'rounds' | 'hours' | 'promos' | 'demand' | 'closed';
-const SETUP_TABS: Tab[] = ['rounds', 'hours', 'closed'];
 
 export type ScheduleSetup = {
   /** The schedule's own save went through (the setup frame then marks Rates and tee times done). */
@@ -253,6 +252,7 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const openDows = savedPlan ? [savedPlan.usual, ...savedPlan.different].filter(d => !d.closed).flatMap(d => daysOf(savedPlan, d)) : [];
   const planTab = tab === 'rounds' || tab === 'hours';
 
+  // The Schedule page's tabs (setup renders setupBody instead).
   const allTabs: [Tab, string][] = [['rounds', 'Bookable rounds'], ['hours', 'Hours and prices'], ['promos', 'Promotions'], ['demand', 'Demand pricing'], ['closed', 'Closed days']];
   // Setup: the cards, in the mockup's order. The answered count: a round on sale, each set of days closed or with its
   // hours, at least one set open, and the schedule saved with nothing unsaved.
@@ -309,10 +309,9 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
         </div>
   );
   const body = (
-        <div className={setup ? 'flex flex-col gap-4 min-w-0' : 'px-4 sm:px-10 py-7 flex flex-col gap-4 min-w-0'}>
-          {!setup && <h1 className="font-serif text-[34px] leading-none text-ink">Schedule</h1>}
-          <SlidingTabs<Tab> value={tab} onChange={setTab} label="Schedule" look="pill" className="self-start"
-            tabs={setup ? allTabs.filter(t => SETUP_TABS.includes(t[0])) : allTabs} />
+        <div className="px-4 sm:px-10 py-7 flex flex-col gap-4 min-w-0">
+          <h1 className="font-serif text-[34px] leading-none text-ink">Schedule</h1>
+          <SlidingTabs<Tab> value={tab} onChange={setTab} label="Schedule" look="pill" className="self-start" tabs={allTabs} />
 
           {planTab && loadError && <LoadError message={loadError} onRetry={loadSchedules} />}
           {planTab && productsError && <LoadError message={`Couldn't load your rounds — ${productsError}`} onRetry={loadProducts} />}
@@ -330,11 +329,11 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
             <HoursPrices plan={plan} edit={edit} rounds={rounds} canEdit={canEdit} perCart={perCart}
               showMember={showMember} showResident={showResident} showAges={showAges} onAddAges={() => setAddAges(true)} />
           )}
-          {tab === 'promos' && !setup && <>
+          {tab === 'promos' && <>
             <Promotions canEdit={canEdit} />
             <LastMinuteDeals canEdit={canEdit} onlyIfOn />
           </>}
-          {tab === 'demand' && !setup && <DemandLocked canEdit={canEdit} />}
+          {tab === 'demand' && <DemandLocked canEdit={canEdit} />}
           {tab === 'closed' && (
             <ClosedDays blackouts={blackouts} error={blackoutError} reload={loadBlackouts} canEdit={canEdit}
               publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
@@ -344,7 +343,7 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
           )}
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (
-            <div className={(setup ? 'sticky bottom-[88px]' : 'sticky bottom-20 md:bottom-3.5') + ' z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink'}>
+            <div className={'sticky bottom-20 md:bottom-3.5 z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink'}>
               <StatusDot status="warn" />
               <span>You have unsaved changes</span>
               <span className="flex-1" />

@@ -81,8 +81,9 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   const [note, setNote] = useState('');
   // Setup: which set of days the note is about (it shows in that card).
   const [noteSet, setNoteSet] = useState<number | null>(null);
-  // The round "on screen" that a new column gives its own price to: none in setup, where every round is on screen.
-  const onScreen = setup ? undefined : round?.key;
+  // The round "on screen" that a new column gives its own price to (TIME-PRICE-ROUNDS). Setup has no round picker, so
+  // it is the first round sold — the old setup editor's default — and every other round starts "Same as before".
+  const onScreen = round?.key;
 
   const dayAt = (p: CoursePlan, i: number) => (i === 0 ? p.usual : p.different[i - 1]);
   const put = (p: CoursePlan, i: number, next: DayPlan): CoursePlan => (i === 0 ? { ...p, usual: next } : { ...p, different: p.different.map((x, j) => (j === i - 1 ? next : x)) });
@@ -311,7 +312,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
       )}
       {colDraft && colSet && (
         <Popup title={colDraft.col === null ? 'Add a time-of-day price' : `Edit ${columnNames(colSet)[colDraft.col]}`} onClose={() => setColDraft(null)}>
-          {colDraft.col === null && <p className="text-[13px] text-ink-soft -mt-2">A different price for part of the day. It shows as its own column in the price table.</p>}
+          {colDraft.col === null && <p className="text-[13px] text-ink-soft -mt-2">{setup ? 'A different price for part of the day. Each round shows a block for it.' : 'A different price for part of the day. It shows as its own column in the price table.'}</p>}
           {colDraft.col === null ? (
             <Block label="Label">
               <Tiles label="Label" value={colDraft.label} onChange={k => setColDraft({ ...colDraft, label: k })}
@@ -330,7 +331,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
             <button type="button" onClick={() => { if (removeColumn(colDraft.i, colDraft.col!)) setColDraft(null); }} className={LINK_BAD}>Remove this price</button>
           )}
           <PopupFoot onCancel={() => setColDraft(null)}>
-            <button type="button" onClick={() => saveColumn(colDraft)} className={PRIMARY}>{colDraft.col === null ? 'Add column' : 'Done'}</button>
+            <button type="button" onClick={() => saveColumn(colDraft)} className={PRIMARY}>{colDraft.col === null ? (setup ? 'Add price' : 'Add column') : 'Done'}</button>
           </PopupFoot>
         </Popup>
       )}
@@ -346,6 +347,10 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
       const starts = [d.first, ...d.changes.map(c => c.at)];
       const sub = (col: number) => (names.length === 1 ? 'All day' : col === 0 ? `Until ${fmtTime(starts[1])}` : `From ${fmtTime(starts[col])}`);
       const title = setName(daysOf(plan, d));
+      const dayList = daysOf(plan, d);
+      const wd = dayList.some(x => x >= 1 && x <= 5), we = dayList.some(x => x === 0 || x === 6);
+      // What a "Same as before" period sells at (its cell carries the earlier price's numbers, syncModes).
+      const samePrice = (c: PriceCell | undefined) => !c ? '' : wd && we ? `${formatMoney(c.weekday)} / ${formatMoney(c.weekend)}` : formatMoney(we ? c.weekend : c.weekday);
       return (
         <SetupCard key={i} title={title} note={daysLong(daysOf(plan, d)) + (showAges && !d.closed ? ' · Senior and junior prices are optional; blank means the full price.' : '')}>
           {i > 0 && (
@@ -402,21 +407,24 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
                           <small className="text-[12px] text-ink-muted tabular-nums shrink-0">{sub(col)}</small>
                         </div>
                       );
+                      // A set with weekdays and weekend days has a weekday box, then a weekend box, for each price.
+                      const both = wd && we ? <em className="self-start not-italic text-[11.5px] text-ink-soft border border-line rounded-full px-2 py-px">Weekday price, then weekend</em> : null;
                       if (!soldIn(col)) return (
                         <div key={col} className="flex flex-col gap-2 border border-line rounded-[12px] px-3 py-2.5">{head}
                           <span className="text-[13px] text-ink-muted">Not sold then ({whenSoldOf(sale).toLowerCase()})</span></div>
                       );
                       const mode = cells[col]?.mode;
-                      // The first column has no earlier price: its choice shows only when the round is not sold then.
-                      const chooser = names.length > 1 || mode === 'off' ? (
+                      // The first column has no earlier price: its choice shows only when the round is not sold then
+                      // (TIME-PRICE-ROUNDS: the owner can't take a sold first column off sale; where it reads back, it can be put on sale).
+                      const chooser = (col > 0 && names.length > 1) || mode === 'off' ? (
                         <Segmented label={`${label}, ${n}`} disabled={!canEdit} value={mode ?? 'own'}
                           options={MODES.filter(o => col > 0 || o[0] !== 'same')}
                           onChange={v => setMode(i, sale.key, col, v === 'own' ? undefined : v)} />
                       ) : null;
                       return (
                         <div key={col} className="flex flex-col gap-2 border border-line rounded-[12px] px-3 py-2.5">
-                          {head}{chooser}
-                          {mode ? <span className="text-[13px] text-ink-muted">{mode === 'same' ? `Same price as ${names[col - 1]}` : 'Golfers can’t book it then'}</span> : <>
+                          {head}{chooser}{!mode && both}
+                          {mode ? <span className="text-[13px] text-ink-muted">{mode === 'same' ? `Same price as ${names[col - 1]}: ${samePrice(cells[col])}` : 'Golfers can’t book it then'}</span> : <>
                             {kinds.map(k => (
                               <div key={k.kind} className="flex items-center justify-between gap-2 text-[13px]"><span className="text-ink-soft">{k.label}</span>{pair(col, k.kind, k.label)}</div>
                             ))}
