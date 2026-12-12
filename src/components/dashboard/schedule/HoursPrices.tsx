@@ -6,13 +6,19 @@
 // plus holds Senior and junior prices. Edits the page's CoursePlan (lib/course-plan); the page saves it.
 // A course whose stored schedule has other sets of days (say Fridays with their own hours) keeps them, listed after
 // Weekends with their own days, so nothing it sells is hidden.
+// `setup` (SETUP-RATES, Cam 2026-12-12; lanes/dashboard/setup-rates-mockup.html): the same plan, edits and pop-ups,
+// drawn as the setup layout's cards — one card per set of days (Closed on these days, first and last tee, minutes
+// apart, the time-of-day prices), every sold round's prices under it one block per time of day, then "More prices"
+// (Senior and junior prices). No round picker there, so a new time-of-day price starts as "Same as before" for every
+// round (no price moves until the owner picks "Its own price"). Member and resident rows never show in setup.
 import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { toast } from '@/components/dashboard/Toast';
 import { formatTeeTime as fmtTime, formatMoney } from '@/lib/format';
 import { columnNames, daysOf, snap, isTime, autoName, syncModes, withMode, addPriceColumn, removePriceColumn, type CoursePlan, type SaleChange, type PriceChange, type DayPlan, type PriceCell } from '@/lib/course-plan';
-import { CardHead, PlusButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
-import type { PageRound } from './BookableRounds';
+import { CardHead, PlusButton, PenButton, ChevIcon, PlusIcon, PenIcon, Segmented, Popup, PopupFoot, Block, Tiles, Switch, Money, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { holesChip, whenSold as whenSoldOf, type PageRound, type NineRow } from './BookableRounds';
+import { SetupCard, QRow } from '@/components/dashboard/setup/SetupRows';
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -28,7 +34,7 @@ export function setName(days: number[]): string {
   if (s === '6,0') return 'Weekends';
   return sortDays(days).map(d => DAY_SHORT[d]).join(', ') || 'No days left';
 }
-function daysLong(days: number[]): string {
+export function daysLong(days: number[]): string {
   const s = sortDays(days).join();
   if (s === '1,2,3,4,5') return 'Monday to Friday';
   if (s === '6,0') return 'Saturday and Sunday';
@@ -53,9 +59,13 @@ const KEYS: Record<Kind, [keyof PriceCell, keyof PriceCell]> = {
 const MODES = [['own', 'Its own price'], ['same', 'Same as before'], ['off', 'Not sold then']] as const;
 type ColDraft = { i: number; col: number | null; label: 'twilight' | 'early' | 'own'; name: string; at: string };
 
-export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, showResident, showAges, onAddAges }: {
+export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, showResident, showAges, onAddAges, setup, nines = [], onHideAges }: {
   plan: CoursePlan; edit: (f: (p: CoursePlan) => CoursePlan) => void; rounds: PageRound[]; canEdit: boolean;
   perCart: boolean; showMember: boolean; showResident: boolean; showAges: boolean; onAddAges: () => void;
+  /** The setup layout (cards, every round's prices in place); see the note at the top. */
+  setup?: boolean; nines?: NineRow[];
+  /** Setup: hide the senior and junior rows again (only offered while no senior or junior price is set). */
+  onHideAges?: () => void;
 }) {
   // Weekdays first, Weekends second, any other stored set after.
   const sets = [plan.usual, ...plan.different].map((d, i) => ({ d, i }))
@@ -69,6 +79,10 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   const [more, setMore] = useState(false);
   const [colDraft, setColDraft] = useState<ColDraft | null>(null);
   const [note, setNote] = useState('');
+  // Setup: which set of days the note is about (it shows in that card).
+  const [noteSet, setNoteSet] = useState<number | null>(null);
+  // The round "on screen" that a new column gives its own price to: none in setup, where every round is on screen.
+  const onScreen = setup ? undefined : round?.key;
 
   const dayAt = (p: CoursePlan, i: number) => (i === 0 ? p.usual : p.different[i - 1]);
   const put = (p: CoursePlan, i: number, next: DayPlan): CoursePlan => (i === 0 ? { ...p, usual: next } : { ...p, different: p.different.map((x, j) => (j === i - 1 ? next : x)) });
@@ -88,13 +102,14 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     const t = snap(d, at);
     if (!isTime(at) || t <= d.first || t > d.last) { toast(`Pick a time after ${fmtTime(d.first)} and no later than ${fmtTime(d.last)}.`, 'warn'); return false; }
     if (d.changes.some(c => c.at === t)) { toast(`A price already starts at ${fmtTime(t)}.`, 'warn'); return false; }
-    const shown = round?.key;
+    const shown = onScreen;
     edit(p => put(p, i, { ...addPriceColumn(dayAt(p, i), t, name, shown).day, ...(firstName !== undefined ? { firstName } : {}) }));
     // The line names only the rounds that really keep an earlier price in the new column. A round not sold in the
     // period it splits stays not sold (its control says so) and is not named.
     const { day, col } = addPriceColumn(d, t, name, shown);
     const keep = sold.filter(r => r.key !== shown && day.prices[r.key]?.[col]?.mode === 'same').map(r => labelOf(r.key));
     setNote(keep.length ? `${listOf(keep)} ${keep.length === 1 ? 'keeps' : 'keep'} ${keep.length === 1 ? 'its' : 'their'} earlier price after ${fmtTime(t)} — change ${keep.length === 1 ? 'it' : 'them'} there` : '');
+    setNoteSet(i);
     return true;
   }
   /** Taking a column out joins its period to the one before, for every round. It never puts a round on sale where
@@ -117,9 +132,10 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
       toast(`${say(on)} would go on sale. Set Same as before there first.`, 'warn');
       return false;
     }
-    const off = out.nowOff.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
-    const repriced = out.newPrice.filter(x => x.key !== round?.key && sold.some(r => r.key === x.key));
+    const off = out.nowOff.filter(x => x.key !== onScreen && sold.some(r => r.key === x.key));
+    const repriced = out.newPrice.filter(x => x.key !== onScreen && sold.some(r => r.key === x.key));
     setNote([off.length ? `${say(off)} ${off.length > 1 ? 'are' : 'is'} no longer sold` : '', ...repriced.map(fee)].filter(Boolean).join('; '));
+    setNoteSet(i);
     edit(p => put(p, i, removePriceColumn(dayAt(p, i), col, p.rounds).day));
     return true;
   }
@@ -143,6 +159,37 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   }
   function removeSet(i: number) { edit(p => ({ ...p, different: p.different.filter((_, k) => k !== i - 1) })); setOpen(0); setNote(''); }
 
+  /** A round's price fields in one set of days: a weekday and/or weekend box per kind, and the walking switch(es).
+   *  Both layouts use these, so every box writes the same PriceCell keys. `who` names the round in setup's labels. */
+  const fieldsFor = (i: number, d: DayPlan, key: string, who = '') => {
+    const names = columnNames(d);
+    const days = daysOf(plan, d);
+    const wd = days.some(x => x >= 1 && x <= 5), we = days.some(x => x === 0 || x === 6);
+    const cells = d.prices[key] ?? [];
+    const pair = (col: number, kind: Kind, label: string) => {
+      const c = cells[col];
+      if (!c) return null;
+      const [a, b] = KEYS[kind];
+      const opt = kind !== 'green' && kind !== 'cart';
+      const one = (k: keyof PriceCell, other: keyof PriceCell, both: boolean, when: string) => (
+        <Money key={String(k)} label={`${who}${label} ${names[col]} ${when}`} disabled={!canEdit} blank={opt}
+          value={(c[k] ?? (kind === 'cart' && k === 'cartWeekend' ? c.cart : null)) as number | null}
+          onChange={v => setCell(i, key, col, { [k]: opt ? v : (v ?? 0), ...(!both ? { [other]: opt ? v : (v ?? 0) } : {}) })} />
+      );
+      return <div className="flex gap-1.5">{wd && one(a, b, we, 'weekday')}{we && one(b, a, wd, 'weekend')}</div>;
+    };
+    const walk = (col: number) => {
+      const c = cells[col];
+      if (!c) return null;
+      const sw = (k: 'walk' | 'walkWeekend', other: 'walk' | 'walkWeekend', both: boolean, when: string) => (
+        <Switch key={k} label={`${who}Walking allowed, ${names[col]}, ${when}`} disabled={!canEdit} checked={(c[k] ?? c.walk) !== false}
+          onChange={v => setCell(i, key, col, { [k]: v, ...(!both ? { [other]: v } : {}) })} />
+      );
+      return <div className="flex gap-3">{wd && sw('walk', 'walkWeekend', we, 'weekday')}{we && sw('walkWeekend', 'walk', wd, 'weekend')}</div>;
+    };
+    return { pair, walk };
+  };
+
   const priceTable = (i: number, d: DayPlan) => {
     if (!round) return <p className="text-[13.5px] text-ink-muted">Put a round on sale in Bookable rounds to price it.</p>;
     const names = columnNames(d);
@@ -155,27 +202,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
     const cells = d.prices[round.key] ?? [];
     /** Prices show only where the round has its own price for that time. */
     const shown = (col: number) => soldIn(col) && !cells[col]?.mode;
-    const pair = (col: number, kind: Kind, label: string) => {
-      const c = cells[col];
-      if (!c) return null;
-      const [a, b] = KEYS[kind];
-      const opt = kind !== 'green' && kind !== 'cart';
-      const one = (k: keyof PriceCell, other: keyof PriceCell, both: boolean, when: string) => (
-        <Money key={String(k)} label={`${label} ${names[col]} ${when}`} disabled={!canEdit} blank={opt}
-          value={(c[k] ?? (kind === 'cart' && k === 'cartWeekend' ? c.cart : null)) as number | null}
-          onChange={v => setCell(i, round.key, col, { [k]: opt ? v : (v ?? 0), ...(!both ? { [other]: opt ? v : (v ?? 0) } : {}) })} />
-      );
-      return <div className="flex gap-1.5">{wd && one(a, b, we, 'weekday')}{we && one(b, a, wd, 'weekend')}</div>;
-    };
-    const walk = (col: number) => {
-      const c = cells[col];
-      if (!c) return null;
-      const sw = (k: 'walk' | 'walkWeekend', other: 'walk' | 'walkWeekend', both: boolean, when: string) => (
-        <Switch key={k} label={`Walking allowed, ${names[col]}, ${when}`} disabled={!canEdit} checked={(c[k] ?? c.walk) !== false}
-          onChange={v => setCell(i, round.key, col, { [k]: v, ...(!both ? { [other]: v } : {}) })} />
-      );
-      return <div className="flex gap-3">{wd && sw('walk', 'walkWeekend', we, 'weekday')}{we && sw('walkWeekend', 'walk', wd, 'weekend')}</div>;
-    };
+    const { pair, walk } = fieldsFor(i, d, round.key);
     const rows: { kind: Kind; label: string }[] = [
       { kind: 'green', label: 'Green fee' }, { kind: 'cart', label: perCart ? 'Cart, per cart (2 riders)' : 'Cart, per rider' },
       ...(showMember ? [{ kind: 'member' as const, label: 'Members' }] : []),
@@ -273,25 +300,7 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
   );
 
   const colSet = colDraft ? dayAt(plan, colDraft.i) : null;
-  return (
-    <Card className="px-1.5 pt-1.5 pb-2.5">
-      <CardHead title="Hours and prices" line="Weekdays and weekends each have their own tee times and prices.">
-        {canEdit && !showAges && <PlusButton label="Add more" onClick={() => setMore(true)} />}
-      </CardHead>
-      {sets.map(({ d, i }) => {
-        const isOpen = open === i;
-        return (
-          <div key={i} className="border-t border-line">
-            <button type="button" onClick={() => { setOpen(isOpen ? null : i); setNote(''); }} aria-expanded={isOpen}
-              className="w-full flex justify-between items-center gap-3 p-3 text-left rounded-[10px] hover:bg-paper">
-              <span className="min-w-0"><b className="block font-semibold text-[14px] text-ink">{setName(daysOf(plan, d))}</b><small className="block text-[12.5px] text-ink-muted mt-0.5 tabular-nums">{setLine(plan, d)}</small></span>
-              <ChevIcon open={isOpen} />
-            </button>
-            {isOpen && body(i, d)}
-          </div>
-        );
-      })}
-
+  const popups = <>
       {more && (
         <Popup title="Add to your prices" onClose={() => setMore(false)}>
           <button type="button" onClick={() => { onAddAges(); setMore(false); }} className="flex gap-2.5 items-start text-left rounded-[12px] border border-line bg-paper hover:border-ink-soft px-3 py-2.5">
@@ -325,6 +334,145 @@ export function HoursPrices({ plan, edit, rounds, canEdit, perCart, showMember, 
           </PopupFoot>
         </Popup>
       )}
+  </>;
+
+  if (setup) {
+    // Senior and junior prices can be hidden again only while none is set anywhere (a hidden price would still sell).
+    const agesSet = [plan.usual, ...plan.different].some(d => Object.values(d.prices).some(cells => cells.some(c =>
+      c.seniorWeekday != null || c.seniorWeekend != null || c.juniorWeekday != null || c.juniorWeekend != null)));
+    const roundOf = (key: string) => rounds.find(r => r.key === key);
+    const setCard = (i: number, d: DayPlan) => {
+      const names = columnNames(d);
+      const starts = [d.first, ...d.changes.map(c => c.at)];
+      const sub = (col: number) => (names.length === 1 ? 'All day' : col === 0 ? `Until ${fmtTime(starts[1])}` : `From ${fmtTime(starts[col])}`);
+      const title = setName(daysOf(plan, d));
+      return (
+        <SetupCard key={i} title={title} note={daysLong(daysOf(plan, d)) + (showAges && !d.closed ? ' · Senior and junior prices are optional; blank means the full price.' : '')}>
+          {i > 0 && (
+            <QRow label="Closed on these days">
+              <Switch label={`Closed on ${title.toLowerCase()}`} checked={d.closed} disabled={!canEdit} onChange={v => setDay(i, { closed: v })} />
+            </QRow>
+          )}
+          {!d.closed && <>
+            <QRow label="First and last tee time" help="Golfers can book from the first to the last.">
+              <input type="time" aria-label={`${title}, first tee`} value={d.first} disabled={!canEdit} onChange={e => setDay(i, { first: e.target.value })} className={FIELD + ' !w-[130px] tabular-nums'} />
+              <span className="text-[13px] text-ink-muted">to</span>
+              <input type="time" aria-label={`${title}, last tee`} value={d.last} disabled={!canEdit} onChange={e => setDay(i, { last: e.target.value })} className={FIELD + ' !w-[130px] tabular-nums'} />
+            </QRow>
+            <QRow label="Minutes apart" labelFor={`setup-gap-${i}`} help="The gap between tee times, all day.">
+              <input id={`setup-gap-${i}`} type="number" inputMode="numeric" min={1} max={60} value={d.interval || ''} disabled={!canEdit} onChange={e => setDay(i, { interval: Number(e.target.value) })} className={FIELD + ' !w-[110px] tabular-nums'} />
+            </QRow>
+            <QRow label="Time-of-day prices" help="A different price for part of the day, like twilight after 3 PM or an early-bird back nine.">
+              <div className="w-full flex flex-col gap-2">
+                {names.map((n, col) => (
+                  <div key={col} className="flex items-center justify-between gap-2 border border-line rounded-[10px] pl-3 pr-1 py-1.5">
+                    <span className="min-w-0"><b className="block text-[13.5px] font-semibold text-ink truncate">{n}</b><small className="block text-[12px] text-ink-muted tabular-nums">{sub(col)}</small></span>
+                    {canEdit && <PenButton label={`Edit ${n}`} onClick={() => setColDraft({ i, col, label: 'own', name: col === 0 ? d.firstName ?? '' : d.changes[col - 1].name ?? '', at: starts[col] })} />}
+                  </div>
+                ))}
+                {canEdit && (
+                  <button type="button" onClick={() => setColDraft({ i, col: null, label: 'twilight', name: '', at: d.first < '15:00' && d.last > '15:00' ? '15:00' : '' })} className={LINK + ' self-start min-h-[44px] md:min-h-0'}>Add a time-of-day price</button>
+                )}
+              </div>
+            </QRow>
+            {note && noteSet === i && <p role="status" className="px-[18px] pb-2 text-[12.5px] text-ink-soft">{note}</p>}
+            {sold.length === 0 && <p className="px-[18px] py-3.5 border-t border-line text-[13.5px] text-ink-muted">Put a round on sale under What golfers can book to price it.</p>}
+            {sold.map(sale => {
+              const pr = roundOf(sale.key);
+              const label = labelOf(sale.key);
+              const { pair, walk } = fieldsFor(i, d, sale.key, `${label}, `);
+              const cells = d.prices[sale.key] ?? [];
+              const from = sale.from ?? d.first, to = sale.to ?? d.last;
+              const soldIn = (col: number) => { const end = starts[col + 1]; return end ? from < end && to >= starts[col] : from <= d.last && to >= starts[col]; };
+              const kinds: { kind: Kind; label: string }[] = [
+                { kind: 'green', label: 'Green fee' }, { kind: 'cart', label: perCart ? 'Cart, per cart (2 riders)' : 'Cart, per rider' },
+                ...(showAges ? [{ kind: 'senior' as const, label: 'Seniors' }, { kind: 'junior' as const, label: 'Juniors' }] : []),
+              ];
+              return (
+                <div key={sale.key} className="px-[18px] py-3.5 border-t border-line">
+                  <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                    <b className="text-[14.5px] font-semibold text-ink">{label}</b>
+                    {pr && <span className="text-[12px] text-ink-soft border border-line rounded-full px-2.5 py-px">{holesChip(pr, nines)}</span>}
+                  </div>
+                  <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">
+                    {names.map((n, col) => {
+                      const head = (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <b className="text-[13.5px] font-semibold text-ink truncate">{n}</b>
+                          <small className="text-[12px] text-ink-muted tabular-nums shrink-0">{sub(col)}</small>
+                        </div>
+                      );
+                      if (!soldIn(col)) return (
+                        <div key={col} className="flex flex-col gap-2 border border-line rounded-[12px] px-3 py-2.5">{head}
+                          <span className="text-[13px] text-ink-muted">Not sold then ({whenSoldOf(sale).toLowerCase()})</span></div>
+                      );
+                      const mode = cells[col]?.mode;
+                      // The first column has no earlier price: its choice shows only when the round is not sold then.
+                      const chooser = names.length > 1 || mode === 'off' ? (
+                        <Segmented label={`${label}, ${n}`} disabled={!canEdit} value={mode ?? 'own'}
+                          options={MODES.filter(o => col > 0 || o[0] !== 'same')}
+                          onChange={v => setMode(i, sale.key, col, v === 'own' ? undefined : v)} />
+                      ) : null;
+                      return (
+                        <div key={col} className="flex flex-col gap-2 border border-line rounded-[12px] px-3 py-2.5">
+                          {head}{chooser}
+                          {mode ? <span className="text-[13px] text-ink-muted">{mode === 'same' ? `Same price as ${names[col - 1]}` : 'Golfers can’t book it then'}</span> : <>
+                            {kinds.map(k => (
+                              <div key={k.kind} className="flex items-center justify-between gap-2 text-[13px]"><span className="text-ink-soft">{k.label}</span>{pair(col, k.kind, k.label)}</div>
+                            ))}
+                            <div className="flex items-center justify-between gap-2 text-[13px]"><span className="text-ink-soft">Walking allowed</span>{walk(col)}</div>
+                          </>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </>}
+          {i > 0 && !isWeekendSet(d) && canEdit && (
+            <div className="px-[18px] py-3.5 border-t border-line">
+              <button type="button" onClick={() => removeSet(i)} className={LINK_BAD}>Give these days the weekday hours and prices</button>
+            </div>
+          )}
+        </SetupCard>
+      );
+    };
+    return (
+      <>
+        {sets.map(({ d, i }) => setCard(i, d))}
+        <SetupCard title="More prices">
+          <QRow label="Senior and junior prices"
+            help={showAges && agesSet ? 'Adds Seniors and Juniors to every price above. Picked at the counter. To turn this off, clear every senior and junior price.' : 'Adds Seniors and Juniors to every price above. Picked at the counter.'}>
+            <Switch label="Senior and junior prices" checked={showAges} disabled={!canEdit || (showAges && (agesSet || !onHideAges))}
+              onChange={v => (v ? onAddAges() : onHideAges?.())} />
+          </QRow>
+        </SetupCard>
+        {popups}
+      </>
+    );
+  }
+
+  return (
+    <Card className="px-1.5 pt-1.5 pb-2.5">
+      <CardHead title="Hours and prices" line="Weekdays and weekends each have their own tee times and prices.">
+        {canEdit && !showAges && <PlusButton label="Add more" onClick={() => setMore(true)} />}
+      </CardHead>
+      {sets.map(({ d, i }) => {
+        const isOpen = open === i;
+        return (
+          <div key={i} className="border-t border-line">
+            <button type="button" onClick={() => { setOpen(isOpen ? null : i); setNote(''); }} aria-expanded={isOpen}
+              className="w-full flex justify-between items-center gap-3 p-3 text-left rounded-[10px] hover:bg-paper">
+              <span className="min-w-0"><b className="block font-semibold text-[14px] text-ink">{setName(daysOf(plan, d))}</b><small className="block text-[12.5px] text-ink-muted mt-0.5 tabular-nums">{setLine(plan, d)}</small></span>
+              <ChevIcon open={isOpen} />
+            </button>
+            {isOpen && body(i, d)}
+          </div>
+        );
+      })}
+
+      {popups}
     </Card>
   );
 }

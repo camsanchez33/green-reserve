@@ -166,4 +166,5 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 <!-- hand -->
 _Hand-written notes for this page go here; the generator keeps them._
+- 2026-12-12 (dashboard-lead): Rates and tee times in setup now draws the approved mockup (`lanes/dashboard/setup-rates-mockup.html`): ScheduleEditor's setup mode renders cards (Your tee sheet, What golfers can book, Weekdays, Weekends, More prices, Closed days) instead of tabs; same plan and saves.
 <!-- /hand -->

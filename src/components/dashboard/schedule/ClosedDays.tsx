@@ -4,6 +4,7 @@
 // booked (they stay booked) — or to open it again. No side list.
 // "Can book now": today through the course's public booking window (Settings), on a day of the week the schedule
 // sells, and not closed. Data: /api/operator/blackouts (lib/blackouts: closing never cancels anyone).
+// `setup` (SETUP-RATES, Cam 2026-12-12): the same calendar and pop-ups under the setup layout's card heading.
 import Link from 'next/link';
 import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
@@ -18,8 +19,8 @@ const HEAD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const addDays = (d: string, n: number) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const long = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDays, openDows }: {
-  blackouts: Blackout[]; error: string; reload: () => Promise<void>; canEdit: boolean;
+export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDays, openDows, setup }: {
+  blackouts: Blackout[]; error: string; reload: () => Promise<void>; canEdit: boolean; setup?: boolean;
   /** Null while Settings hasn't loaded: then no day is called bookable. */
   publicAdvanceDays: number | null; openDows: number[];
 }) {
@@ -73,21 +74,34 @@ export function ClosedDays({ blackouts, error, reload, canEdit, publicAdvanceDay
     setPick(p => p && p.date === day ? null : p); await reload(); // only the day that was saved
   }
 
+  const monthNav = (
+    <span className="flex items-center gap-1 max-md:justify-between">
+      <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">‹</button>
+      <b className="text-[14px] font-semibold text-ink w-36 text-center">{m.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>
+      <button type="button" onClick={() => shift(1)} aria-label="Next month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">›</button>
+    </span>
+  );
   return (
-    <Card className="px-1.5 pt-1.5 pb-2.5">
-      <CardHead stackOnPhone title="Closed days" line={canEdit ? 'Tap a day to close it, or a closed day to open it again.' : undefined}>
-        <span className="flex items-center gap-1 max-md:justify-between">
-          <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">‹</button>
-          <b className="text-[14px] font-semibold text-ink w-36 text-center">{m.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>
-          <button type="button" onClick={() => shift(1)} aria-label="Next month" className="w-8 h-8 rounded-md hover:bg-paper text-ink-soft text-[18px] leading-none">›</button>
-        </span>
-      </CardHead>
-      {error && <div className="px-3 pb-2"><LoadError message={error} onRetry={reload} /></div>}
-      <div className="flex gap-4 px-3 pb-2.5 text-[12.5px] text-ink-muted">
+    <Card className={setup ? 'max-w-[760px] min-w-0 pb-2.5' : 'px-1.5 pt-1.5 pb-2.5'}>
+      {setup ? (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-[18px] pt-4 pb-1.5">
+          <div className="min-w-0">
+            <h2 className="font-serif text-[21px] font-semibold leading-tight text-ink">Closed days</h2>
+            {canEdit && <p className="text-[13.5px] text-ink-muted mt-0.5">Tap a day to close it, or a closed day to open it again. Each saves straight away.</p>}
+          </div>
+          {monthNav}
+        </div>
+      ) : (
+        <CardHead stackOnPhone title="Closed days" line={canEdit ? 'Tap a day to close it, or a closed day to open it again.' : undefined}>
+          {monthNav}
+        </CardHead>
+      )}
+      {error && <div className={setup ? 'px-[18px] pb-2' : 'px-3 pb-2'}><LoadError message={error} onRetry={reload} /></div>}
+      <div className={'flex gap-4 pb-2.5 text-[12.5px] text-ink-muted ' + (setup ? 'px-[18px]' : 'px-3')}>
         <span className="inline-flex gap-1.5 items-center"><i className="w-2.5 h-2.5 rounded-[3px] bg-ok" />Golfers can book now</span>
         <span className="inline-flex gap-1.5 items-center"><i className="w-2.5 h-2.5 rounded-[3px] bg-bad" />Closed</span>
       </div>
-      <div className="grid grid-cols-7 gap-1.5 px-3 pb-2">
+      <div className={'grid grid-cols-7 gap-1.5 pb-2 ' + (setup ? 'px-[18px]' : 'px-3')}>
         {HEAD.map(h => <b key={h} className="text-[12px] font-medium text-ink-muted text-center">{h}</b>)}
         {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
         {Array.from({ length: daysIn }, (_, i) => {

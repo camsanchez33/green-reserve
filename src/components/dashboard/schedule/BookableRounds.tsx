@@ -7,12 +7,16 @@
 // Its own booking rules (fewest and most players, how far ahead the public can book) sit in the same pop-up (Cam
 // 2026-11-16, "when editing it it all is together"; /api/operator/round-rules, owner only, saved straight away).
 // Blank = the course's rule from Settings.
+// `setup` (SETUP-RATES, Cam 2026-12-12 "build the rates one too"; lanes/dashboard/setup-rates-mockup.html): the same
+// rounds and the same pop-up, drawn as the setup layout's card ("What golfers can book", one labelled row per round,
+// "Add a round" at the foot). Nothing it saves changes.
 import { useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { formatTeeTime as fmtTime } from '@/lib/format';
 import type { CoursePlan, RoundSale } from '@/lib/course-plan';
-import { CardHead, PlusButton, PenButton, Popup, PopupFoot, Block, Tiles, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
+import { CardHead, PlusButton, PlusIcon, PenButton, Popup, PopupFoot, Block, Tiles, FIELD, LABEL, LINK, LINK_BAD, PRIMARY } from './ui';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
+import { SetupCard, QRow } from '@/components/dashboard/setup/SetupRows';
 
 export type Product = { id: string; label: string; holes: number; nineIds: string[]; active: boolean };
 export type NineRow = { id: string; name: string; sortOrder: number };
@@ -59,8 +63,8 @@ export function whenSold(s: RoundSale): string {
 type Draft = { key: string | null; label: string; holes: Holes | null; from: string; to: string; min: string; max: string; days: string };
 const str = (n: number | null | undefined) => (n == null ? '' : String(n));
 
-export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, setRound, saveRound, addRound, course, saveRules }: {
-  plan: CoursePlan; rounds: PageRound[]; nines: NineRow[]; canEdit: boolean; canEditRounds: boolean;
+export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, setRound, saveRound, addRound, course, saveRules, setup }: {
+  plan: CoursePlan; rounds: PageRound[]; nines: NineRow[]; canEdit: boolean; canEditRounds: boolean; setup?: boolean;
   course: CourseRules | null; saveRules: (key: string, r: { minPlayers: string; maxPlayers: string; publicAdvanceDays: string }) => Promise<string | null>;
   setRound: (key: string, patch: Partial<RoundSale>) => void;
   saveRound: (key: string, patch: { label?: string; holes?: number; nineIds?: string[] }) => Promise<string | null>;
@@ -126,34 +130,8 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
   }
 
   const editing = draft?.key != null ? rounds.find(x => x.key === draft.key) : null;
-  return (
-    <Card className="px-1.5 pt-1.5 pb-2.5">
-      <CardHead title="Bookable rounds" line="What golfers can book on your tee sheet, and when.">
-        {canEdit && canEditRounds && <PlusButton label="Add a round" onClick={() => open(null)} />}
-      </CardHead>
-      {sold.length === 0 && <p className="px-3 py-3 text-[13.5px] text-ink-muted border-t border-line">No rounds are on sale.</p>}
-      {sold.map(s => {
-        const r = rounds.find(x => x.key === s.key)!;
-        const from = s.from ?? day.first, to = s.to ?? day.last;
-        return (
-          <div key={s.key} className="grid grid-cols-[minmax(0,1fr)_34px] md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_34px] gap-x-4 gap-y-2 items-center p-3 border-t border-line">
-            <div className="min-w-0">
-              <b className="block font-semibold text-[14px] text-ink truncate">{r.label}</b>
-              <span className="inline-block mt-1 text-[12px] text-ink-soft border border-line rounded-full px-2.5 py-px">{holesChip(r, nines)}</span>
-            </div>
-            <div className="col-span-2 row-start-2 md:col-span-1 md:row-start-auto min-w-0">
-              <span className="relative block h-2 rounded bg-paper" aria-hidden="true">
-                <i className="absolute inset-y-0 rounded bg-ok opacity-75" style={{ left: `${at(from)}%`, right: `${100 - at(to)}%` }} />
-              </span>
-              <small className="block mt-1.5 text-[12.5px] text-ink-muted tabular-nums">{whenSold(s)}</small>
-            </div>
-            <div className="md:col-start-3 row-start-1 col-start-2">{canEdit && <PenButton label={`Edit ${r.label}`} onClick={() => open(s.key)} />}</div>
-          </div>
-        );
-      })}
-
-      {draft && (
-        <Popup title={editing ? `Edit ${editing.label}` : 'Add a round'} onClose={() => !busy && setDraft(null)}>
+  const popup = draft && (
+    <Popup title={editing ? `Edit ${editing.label}` : 'Add a round'} onClose={() => !busy && setDraft(null)}>
           <Block label="Name">
             <input value={draft.label} disabled={(draft.key !== null && !draft.key) || !canEditRounds} aria-label="Name" onChange={e => setDraft({ ...draft, label: e.target.value })} className={FIELD} />
           </Block>
@@ -189,7 +167,67 @@ export function BookableRounds({ plan, rounds, nines, canEdit, canEditRounds, se
             <SaveButton holdWhileSaved type="button" onClick={submit} busy={busy} state={fb.state} className={PRIMARY}>{draft.key === null ? 'Add round' : 'Done'}</SaveButton>
           </PopupFoot>
         </Popup>
-      )}
+  );
+  if (!setup) return (
+    <Card className="px-1.5 pt-1.5 pb-2.5">
+      <CardHead title="Bookable rounds" line="What golfers can book on your tee sheet, and when.">
+        {canEdit && canEditRounds && <PlusButton label="Add a round" onClick={() => open(null)} />}
+      </CardHead>
+      {sold.length === 0 && <p className="px-3 py-3 text-[13.5px] text-ink-muted border-t border-line">No rounds are on sale.</p>}
+      {sold.map(s => {
+        const r = rounds.find(x => x.key === s.key)!;
+        const from = s.from ?? day.first, to = s.to ?? day.last;
+        return (
+          <div key={s.key} className="grid grid-cols-[minmax(0,1fr)_34px] md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_34px] gap-x-4 gap-y-2 items-center p-3 border-t border-line">
+            <div className="min-w-0">
+              <b className="block font-semibold text-[14px] text-ink truncate">{r.label}</b>
+              <span className="inline-block mt-1 text-[12px] text-ink-soft border border-line rounded-full px-2.5 py-px">{holesChip(r, nines)}</span>
+            </div>
+            <div className="col-span-2 row-start-2 md:col-span-1 md:row-start-auto min-w-0">
+              <span className="relative block h-2 rounded bg-paper" aria-hidden="true">
+                <i className="absolute inset-y-0 rounded bg-ok opacity-75" style={{ left: `${at(from)}%`, right: `${100 - at(to)}%` }} />
+              </span>
+              <small className="block mt-1.5 text-[12.5px] text-ink-muted tabular-nums">{whenSold(s)}</small>
+            </div>
+            <div className="md:col-start-3 row-start-1 col-start-2">{canEdit && <PenButton label={`Edit ${r.label}`} onClick={() => open(s.key)} />}</div>
+          </div>
+        );
+      })}
+      {popup}
     </Card>
+  );
+
+  // Setup layout: one labelled row per round sold, its time bar and when it's sold (and its own booking rules, when
+  // it has any) on the right, the pencil beside them.
+  const ownRules = (r: PageRound) => r.minPlayers != null || r.maxPlayers != null || r.publicAdvanceDays != null;
+  return (
+    <SetupCard title="What golfers can book"
+      note={`Each round and the hours it’s sold, against your weekday hours.${course ? ` Booking rules left blank use your course’s: ${course.minPlayers}–${course.maxPlayers} players, up to ${course.publicAdvanceDays} days ahead.` : ''}`}>
+      {sold.length === 0 && <p className="px-[18px] py-3.5 border-t border-line text-[13.5px] text-ink-muted">No rounds are on sale.</p>}
+      {sold.map(s => {
+        const r = rounds.find(x => x.key === s.key)!;
+        const from = s.from ?? day.first, to = s.to ?? day.last;
+        return (
+          <QRow key={s.key} label={r.label} help={<span className="inline-block mt-1 text-[12px] text-ink-soft border border-line rounded-full px-2.5 py-px">{holesChip(r, nines)}</span>}>
+            <div className="flex-1 min-w-0">
+              <span className="relative block h-2 rounded bg-paper" aria-hidden="true">
+                <i className="absolute inset-y-0 rounded bg-ok opacity-75" style={{ left: `${at(from)}%`, right: `${100 - at(to)}%` }} />
+              </span>
+              <small className="block mt-1.5 text-[12.5px] text-ink-muted tabular-nums">
+                {whenSold(s)}{course && ownRules(r) ? ` · ${r.minPlayers ?? course.minPlayers}–${r.maxPlayers ?? course.maxPlayers} players, ${r.publicAdvanceDays ?? course.publicAdvanceDays} days ahead` : ''}
+              </small>
+            </div>
+            {canEdit && <PenButton label={`Edit ${r.label}`} onClick={() => open(s.key)} />}
+          </QRow>
+        );
+      })}
+      {canEdit && canEditRounds && (
+        <button type="button" onClick={() => open(null)}
+          className="mx-[18px] mt-1 mb-3.5 flex items-center gap-2 min-h-[44px] px-3.5 rounded-[10px] border-[1.5px] border-dashed border-line text-[13.5px] font-semibold text-ink hover:border-ink-soft">
+          <PlusIcon />Add a round
+        </button>
+      )}
+      {popup}
+    </SetupCard>
   );
 }
