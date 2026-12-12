@@ -1,6 +1,6 @@
 ---
 name: admin-ux-auditor
-description: Audits admin and operator-dashboard pages for the no-silent-failures rule — swallowed catches, missing pending states, unexplained redirects, dead ends, empty states. Use after any run touching src/app/admin or src/app/dashboard. Read-only; reports findings, never edits.
+description: Optional narrow check the reviewer may suggest — audits admin and course-dashboard pages for the no-silent-failures rule (swallowed catches, missing pending states, unexplained redirects, dead ends, empty states). Use on a PR touching src/app/admin or src/app/dashboard. Read-only; reports findings, never edits.
 model: sonnet
 effort: low
 tools: Read, Grep, Glob, Bash

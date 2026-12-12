@@ -5,6 +5,9 @@ model_id: claude-fable-5-2
 owner: build
 tags: [root, orchestrator]
 ---
+
+> **Archived 2026-12-12 (WORKFLOW-2): not regenerated.** This vault describes the retired agent tree; see CLAUDE.md "How work runs".
+
 # GreenReserve
 
 GreenReserve is a golf tee sheet platform: courses list for free, golfers book online. Revenue is a $1.50/player booking fee paid by the golfer; courses keep 100% of green fees; membership dues paid through us carry a 1% fee. Live at greenreserve.app. Stack: Next.js 15, TypeScript, Prisma on Postgres (Neon), Stripe Connect (Express, direct charges on the course's account), Resend, Twilio, Vercel. Cam is the founder and the only one who approves.

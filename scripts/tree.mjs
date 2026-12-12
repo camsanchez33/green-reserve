@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Archived 2026-12-12 (WORKFLOW-2): not regenerated. Do not run; kept for history.
 // scripts/tree.mjs — rebuilds the generated notes of the Obsidian vault in tree/ from docs/codemap.json.
 //
 //   node scripts/tree.mjs            regenerate (runs scripts/codemap.mjs first), then check links and content
