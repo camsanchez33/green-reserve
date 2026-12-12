@@ -21,9 +21,7 @@ back to Cam through the main session. Nothing sends email, merges, deploys, touc
 ## Still to do from the switch
 - Move `RUN_QUEUE.md` and the queue in `lanes/build.md` into GitHub issues (a separate step; not done yet). Until then
   `/gr-next` still reads `STATUS.md` built from `RUN_QUEUE.md`.
-- If the old hourly scheduled check (trig_017kzQzZtoajeFyiy8MPYpyF) still exists, delete it.
-- Open PRs held for Cam as of 2026-12-11 (check `gh pr list` for the current state): #717 legal versions, #716 Rates and
-  Logo setup mockups, #727 OUTREACH-LOCK, #695 Caddie glass composer.
+- Open PRs held for Cam as of 2026-12-12: #716 (setup mockups; both pages since built in #745/#746, so it can be closed), #727 OUTREACH-LOCK, #695 Caddie glass composer.
 
 ## Lessons kept
 - A git worktree shares `.git/config` with the main checkout: `git remote set-url` in a worktree repoints the real
