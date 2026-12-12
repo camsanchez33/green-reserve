@@ -283,7 +283,12 @@ async function cleanup() {
     const b = await due();
     const first = await claimPayLinkSend(b.id, 'email');
     await prisma.rateLimit.update({ where: { key: payLinkOnceKey(b.id, 'email') }, data: { windowStart: new Date(Date.now() - (PAY_LINK_REPEAT_SECONDS + 5) * 1000) } });
+    // In production a takeover comes PAY_LINK_REPEAT_SECONDS after the first claim, so the two never share a
+    // windowStart. Here the expiry is faked, so the second claim could land in the first's millisecond (the column
+    // keeps milliseconds) and the release would rightly match it: wait until the database clock has passed it.
+    while (!(await prisma.$queryRaw<{ past: boolean }[]>`SELECT now()::timestamp(3) > ${first!.windowStart} AS "past"`)[0].past) { /* under a millisecond */ }
     const second = await claimPayLinkSend(b.id, 'email');
+    ok('the takeover claim has its own windowStart (not the first holder\'s millisecond)', !!first && !!second && second.windowStart.getTime() > first.windowStart.getTime(), { first, second });
     await releasePayLinkSend(first!);
     const still = await prisma.rateLimit.findUnique({ where: { key: payLinkOnceKey(b.id, 'email') } });
     ok('an expired claim taken over by another request is not released by the first holder', !!first && !!second && still?.windowStart.getTime() === second!.windowStart.getTime(), { first, second, still });
