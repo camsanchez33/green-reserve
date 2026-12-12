@@ -166,4 +166,5 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 <!-- hand -->
 _Hand-written notes for this page go here; the generator keeps them._
+- 2026-12-12: setup's Logo and photos is now setup rows (`setup/LookPage.tsx`) per `lanes/dashboard/setup-logo-mockup.html` (Cam approved 2026-12-12); saves through Settings' own upload, PhotoGrid, look picker and settings route. Settings unchanged.
 <!-- /hand -->
