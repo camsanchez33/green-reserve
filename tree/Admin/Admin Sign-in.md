@@ -38,7 +38,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Sign-in]]: `admin-password.ts`, `admin-session.ts`, `login-guard.ts`, `owner-session.ts`, `password.ts`, `rate-limit.ts`, `security-events.ts`, `token-hash.ts`
+- [[Sign-in]]: `admin-password.ts`, `admin-session.ts`, `login-guard.ts`, `owner-session.ts`, `password.ts`, `rate-limit.ts`, `security-checker.ts`, `security-events.ts`, `token-hash.ts`
 - [[Schema]]: `prisma.ts`
 - [[Email & SMS]]: `email.ts`
 

@@ -55,6 +55,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/setup/CoursePages.tsx`
 - `src/components/dashboard/setup/DevicesPage.tsx`
 - `src/components/dashboard/setup/HolesRows.tsx`
+- `src/components/dashboard/setup/LookPage.tsx`
 - `src/components/dashboard/setup/OtherPages.tsx`
 - `src/components/dashboard/setup/PinsPage.tsx`
 - `src/components/dashboard/setup/RangeRows.tsx`

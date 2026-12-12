@@ -70,6 +70,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `COUNTER-STAFF-PERMS` — defined under "Postgres on 5499"
 - `DASH-C` — defined under "Staff-page type scale"

@@ -64,6 +64,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 - `AN-1` — defined under "Design system — ONE look for every page"
 - `BI-1` — mentioned under "Cron jobs"
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `POS-7` — mentioned under "Design system — ONE look for every page"
 - `REVENUE-1` — mentioned under "Design system — ONE look for every page"
 - `SEG-1` — defined under "Golfer groups"

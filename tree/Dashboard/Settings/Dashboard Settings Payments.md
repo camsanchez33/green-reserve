@@ -29,7 +29,7 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Settings|Settings]] · Lead: [[dashbo
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-required.ts`, `dashboard-fetch.ts`
+- [[Build]]: `agreement-required.ts`, `dashboard-fetch.ts`, `use-dashboard-access.ts`
 - [[Money]]: `cancel-policy.ts`, `card-reader.ts`, `round-shop-tax.ts`, `sales-tax.ts`, `tax-categories.ts`
 - [[Sign-in]]: `session.ts`
 

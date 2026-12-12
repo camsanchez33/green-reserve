@@ -79,7 +79,9 @@ check('setup mode, CourseArea: basics shows Name and location + Facilities; look
 check('setup mode, PaymentsArea: only Cancellations (no tax, register, links)', payments.includes('{ctx.owner && !setup && (') && payments.includes('{!setup && <Group id="register"') && payments.includes('{!setup && <p className="text-[13px] text-ink-soft">Prices are on'));
 check('setup mode, Cancellations keeps describePolicy()\'s lines live', payments.includes('t.lines.map((l, i) => <li key={i}>{l}</li>)'));
 check('RangeBuckets: the same list in setup and Settings, under "Range buckets you sell", with no switch', buckets.includes('Range buckets you sell') && !buckets.includes('type="checkbox"'));
-check('setup mode, ScheduleEditor: no Promotions or Demand pricing, no member or resident rows', editor.includes("const SETUP_TABS: Tab[] = ['rounds', 'hours', 'closed'];") && editor.includes("{tab === 'promos' && !setup && <>") && editor.includes("{tab === 'demand' && !setup && <DemandLocked") && editor.includes('const showMember = !setup &&') && editor.includes('const showResident = !setup &&'));
+// SETUP-RATES (Cam 2026-12-12): setup renders setupBody (the cards), never the tabbed body; scripts/setup-rates-test.ts pins it.
+const setupBody = editor.slice(editor.indexOf('const setupBody = ('), editor.indexOf('const body = ('));
+check('setup mode, ScheduleEditor: no Promotions or Demand pricing, no member or resident rows', setupBody.length > 0 && !/Promotions|DemandLocked|LastMinuteDeals|SlidingTabs/.test(setupBody) && setupBody.includes('showMember={false} showResident={false}') && editor.includes('{setupBody}</> : (') && editor.includes('const showMember = !setup &&') && editor.includes('const showResident = !setup &&'));
 check('Agreements renders SignAgreements', frame.includes("import SignAgreements from '@/components/dashboard/SignAgreements'") && frame.includes('<SignAgreements onSigned='));
 check('Get paid uses the Stripe connect route with from=setup', other.includes("'/api/operator/stripe/connect?from=setup'"));
 check('the extras page posts its two switches', frame.includes("action: 'extras', hasMemberships: answers.mem, runsEvents: answers.ev"));

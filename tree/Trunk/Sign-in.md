@@ -52,6 +52,7 @@ Sessions, permissions, second factors and the owner door. Build only. Part of [[
 - `src/lib/preview-token.ts`
 - `src/lib/rate-limit.ts`
 - `src/lib/secret-compare.ts`
+- `src/lib/security-checker.ts`
 - `src/lib/security-checklist.ts`
 - `src/lib/security-events.ts`
 - `src/lib/session.ts`

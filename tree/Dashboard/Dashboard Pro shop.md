@@ -57,7 +57,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 - [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `counter-session.ts`, `golfer-otp.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `course-time.ts`, `tee-time-utils.ts`
 - [[Schema]]: `prisma.ts`
-- [[Email & SMS]]: `email.ts`, `sms-consent-copy.ts`, `sms-consent.ts`, `sms-copy.ts`, `twilio.ts`
+- [[Email & SMS]]: `email.ts`, `send-caps.ts`, `sms-consent-copy.ts`, `sms-consent.ts`, `sms-copy.ts`, `twilio.ts`
 
 ## Data its API routes write
 
@@ -69,6 +69,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 - `CASH-1` — defined under "Check-in"
 - `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `CHECKOUT-FS` — defined under "Full-screen checkout"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `DASH-D` — defined under "Design system — ONE look for every page"

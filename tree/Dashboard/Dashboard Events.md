@@ -38,7 +38,6 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/events/EventSignup.tsx`
 - `src/components/dashboard/events/EventsList.tsx`
 - `src/components/dashboard/events/ui.tsx`
-- `src/components/dashboard/members/shared.tsx`
 - `src/components/dashboard/schedule/ui.tsx`
 
 ## API routes it calls
@@ -53,7 +52,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-required.ts`, `course-events.ts`, `dashboard-fetch.ts`, `event-command.ts`, `event-lists.ts`, `event-shared.ts`, `event-signup.ts`, `format.ts`, `short-links.ts`, `use-dashboard-access.ts`
+- [[Build]]: `agreement-required.ts`, `course-events.ts`, `dashboard-fetch.ts`, `event-command.ts`, `event-lists.ts`, `event-organizer.ts`, `event-players-pay.ts`, `event-shared.ts`, `event-signup.ts`, `event-terms.ts`, `event-weekend-rate.ts`, `format.ts`, `short-links.ts`, `use-dashboard-access.ts`
 - [[Money]]: `booking-fees.ts`, `event-hold.ts`, `event-payments.ts`, `register-drawer.ts`
 - [[Sign-in]]: `actor.ts`, `golfer-otp.ts`, `rate-limit.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `course-time.ts`
@@ -68,6 +67,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `EVENTS-1` — defined under "Events command center"
 - `EVENTS-2` — defined under "Events command center"
 - `FOCUS-1` — mentioned under "Design system — ONE look for every page"

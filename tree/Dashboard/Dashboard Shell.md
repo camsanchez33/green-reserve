@@ -57,7 +57,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 | Route | Methods | Who | Source | Shared systems behind it |
 |---|---|---|---|---|
 | `/api/auth/logout` | POST | public · entry | `src/app/api/auth/logout/route.ts` | — |
-| `/api/birdie/chat` | GET, POST, PUT | operator · file | `src/app/api/birdie/chat/route.ts` | [[Booking engine]] [[Caddie]] [[Sign-in]] |
+| `/api/birdie/chat` | GET, POST, PUT | operator · file | `src/app/api/birdie/chat/route.ts` | [[Booking engine]] [[Caddie]] [[Money]] [[Sign-in]] |
 | `/api/counter/activity` | POST | public · public | `src/app/api/counter/activity/route.ts` | [[Sign-in]] |
 | `/api/counter/lock` | POST | public · public | `src/app/api/counter/lock/route.ts` | [[Sign-in]] |
 | `/api/counter/pad` | GET | public · public | `src/app/api/counter/pad/route.ts` | [[Money]] [[Schema]] [[Sign-in]] |
@@ -83,7 +83,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `operator-search.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
-- [[Money]]: `counter-register.ts`, `ledger-words.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
+- [[Money]]: `counter-register.ts`, `ledger-words.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `counter-device.ts`, `counter-session.ts`, `operator-device.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-look.ts`, `course-time.ts`, `window-generation.ts`
 - [[Schema]]: `prisma.ts`
@@ -104,7 +104,9 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `CADDIE-CLEAN` — defined under "Security"
 - `CASH-1` — defined under "Check-in"
 - `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `CHARCOAL-1` — mentioned under "Design system — ONE look for every page"
+- `CHARCOAL-ONLY` — mentioned under "Cam's answers 2026-12-11"
 - `CLUB-3` — mentioned under "Staff-page type scale"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `DASH-C` — defined under "Staff-page type scale"

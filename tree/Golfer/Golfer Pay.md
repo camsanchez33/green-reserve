@@ -39,7 +39,7 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `event-signup.ts`, `format.ts`
+- [[Build]]: `event-signup.ts`, `event-terms.ts`, `format.ts`
 - [[Money]]: `booking-fees.ts`, `event-payments.ts`, `shop-sales.ts`
 - [[Sign-in]]: `rate-limit.ts`
 - [[Booking engine]]: `booking-look.ts`, `round-packs.ts`

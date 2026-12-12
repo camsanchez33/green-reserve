@@ -43,8 +43,8 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `confirmation-parts.ts`, `golfer-record.ts`, `like-exact.ts`, `member-home.ts`, `public-course.ts`, `terms.ts`
-- [[Money]]: `booking-fee.ts`, `booking-fees.ts`, `cancel-policy.ts`, `membership-autorenew.ts`, `money.ts`, `promo-codes.ts`, `stripe.ts`
+- [[Build]]: `confirmation-parts.ts`, `golfer-record.ts`, `like-exact.ts`, `member-home.ts`, `public-course.ts`, `shop.ts`, `terms.ts`
+- [[Money]]: `booking-fee.ts`, `booking-fees.ts`, `cancel-policy.ts`, `membership-autorenew.ts`, `money.ts`, `promo-codes.ts`, `round-shop-tax.ts`, `stripe.ts`
 - [[Sign-in]]: `member-session.ts`, `rate-limit.ts`
 - [[Booking engine]]: `booking-look.ts`, `booking-open.ts`, `booking-rules.ts`, `booking-window.ts`, `cart-pricing.ts`, `claim-tee-time.ts`, `course-time.ts`, `demand-pricing.ts`, `last-minute.ts`, `member-rates.ts`, `pricing-switch.ts`, `public-tee-times.ts`, `range-buckets.ts`, `residents.ts`, `round-packs.ts`, `tee-time-utils.ts`, `tier-rates.ts`, `two-groups.ts`
 - [[Schema]]: `demo-courses.ts`, `prisma.ts`
@@ -67,6 +67,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `PERF-1` — mentioned under "Security"
 - `PERS-1` — defined under "Rules"
 - `RANGE-1` — defined under "Payment flow"
+- `RANGE-TAX` — defined under "Payment flow"
 - `RES-1` — defined under "Payment flow"
 - `SEC-1` — defined under "Security"
 - `SMS-1` — defined under "Booking status flow"

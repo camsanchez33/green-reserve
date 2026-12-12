@@ -82,7 +82,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `analytics.ts`, `approval-state.ts`, `change-requests.ts`, `course-conditions.ts`, `course-events.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `drawer-words.ts`, `format.ts`, `golfer-key.ts`, `like-exact.ts`, `member-account.ts`, `on-course.ts`, `settings-validation.ts`, `setup-landing.ts`, `setup-missing.ts`, `shop-catalog.ts`, `shop-lines.ts`, `shop.ts`, `short-links.ts`, `submit-change-request.ts`, `use-dashboard-access.ts`
+- [[Build]]: `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `analytics.ts`, `approval-state.ts`, `change-requests.ts`, `course-conditions.ts`, `course-events.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `drawer-words.ts`, `event-weekend-rate.ts`, `format.ts`, `golfer-key.ts`, `like-exact.ts`, `member-account.ts`, `on-course.ts`, `settings-validation.ts`, `setup-landing.ts`, `setup-missing.ts`, `shop-catalog.ts`, `shop-lines.ts`, `shop.ts`, `short-links.ts`, `submit-change-request.ts`, `use-dashboard-access.ts`
 - [[Money]]: `access-fee.ts`, `booking-fees.ts`, `cancel-booking.ts`, `cancel-confirm.ts`, `cancel-fee-reason.ts`, `cancel-policy.ts`, `card-reader.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `event-payments.ts`, `member-statements.ts`, `money.ts`, `no-show-fee.ts`, `reader-rounds.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `round-shop-tax.ts`, `setup-stripe-step.ts`, `split-booking-db.ts`, `split-booking.ts`, `staff-refund.ts`, `statement-name-sync.ts`, `stripe-return.ts`, `stripe.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `counter-session.ts`, `golfer-otp.ts`, `preview-token.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-events.ts`, `booking-look.ts`, `booking-residents.ts`, `booking-status.ts`, `calendar-days.ts`, `cart-pricing.ts`, `change-party.ts`, `course-time.ts`, `course-timeline.ts`, `day-fill.ts`, `frost-delay.ts`, `late-add.ts`, `member-rates.ts`, `move-booking.ts`, `pricing-switch.ts`, `range-buckets.ts`, `round-packs-switch.ts`, `round-packs.ts`, `schedule-service.ts`, `schedule-wire.ts`, `starter-sheet.ts`, `tee-rounds.ts`, `tee-time-alerts.ts`, `tee-time-close.ts`, `tee-time-fit.ts`, `tee-time-seats.ts`, `weather-cancel.ts`
@@ -104,6 +104,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `CART-1` — mentioned under "Operator onboarding pipeline"
 - `CART-3` — mentioned under "Payment flow"
 - `CASH-1` — defined under "Check-in"
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `CHECKOUT-FS` — defined under "Full-screen checkout"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `DASH-C` — defined under "Staff-page type scale"

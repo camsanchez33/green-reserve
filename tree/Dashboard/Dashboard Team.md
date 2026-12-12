@@ -44,7 +44,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 | `/api/operator/staff/invite/resend` | POST | operator · NONE FOUND | `src/app/api/operator/staff/invite/resend/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/staff/invite` | POST | operator · NONE FOUND | `src/app/api/operator/staff/invite/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/staff/reset-link` | POST | operator · NONE FOUND | `src/app/api/operator/staff/reset-link/route.ts` | [[Build]] [[Sign-in]] |
-| `/api/operator/staff` | DELETE, GET, PATCH | operator · NONE FOUND | `src/app/api/operator/staff/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
+| `/api/operator/staff` | DELETE, PATCH | operator · NONE FOUND | `src/app/api/operator/staff/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/team/roles` | DELETE, PATCH, POST | operator · NONE FOUND | `src/app/api/operator/team/roles/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/operator/team` | GET | operator · NONE FOUND | `src/app/api/operator/team/route.ts` | [[Build]] [[Sign-in]] |
 
@@ -54,7 +54,6 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 - [[Build]]: `agreement-required.ts`, `counter-admin.ts`, `counter-mode.ts`, `dashboard-fetch.ts`, `format.ts`, `team.ts`, `use-dashboard-access.ts`
 - [[Sign-in]]: `counter-device.ts`, `counter-pin.ts`, `counter-session.ts`, `operator-device.ts`, `session.ts`, `staff-permissions.ts`, `team-access.ts`, `team-route.ts`
-- [[Schema]]: `prisma.ts`
 
 ## Data its API routes write
 
@@ -64,6 +63,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `COUNTER-DEVICES-OWNER` — defined under "Postgres on 5499"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
 - `COUNTER-PINS` — defined under "Operator onboarding pipeline"

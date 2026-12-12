@@ -46,7 +46,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `analytics-terms.ts`, `course-conditions.ts`, `course-goals.ts`, `dashboard-fetch.ts`, `format.ts`, `goal-pace.ts`, `home-board.ts`, `home-today.ts`, `operator-home.ts`, `setup-missing.ts`, `shop.ts`, `short-links.ts`, `use-dashboard-access.ts`
-- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `no-show-fee.ts`, `payouts-read.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `split-booking-db.ts`, `staff-refund.ts`, `takes-cash.ts`
+- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `no-show-fee.ts`, `payouts-read.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `round-shop-tax.ts`, `split-booking-db.ts`, `staff-refund.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `golfer-otp.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-events.ts`, `booking-residents.ts`, `change-party.ts`, `course-time.ts`, `move-booking.ts`, `weather.ts`
 - [[Schema]]: `prisma.ts`
