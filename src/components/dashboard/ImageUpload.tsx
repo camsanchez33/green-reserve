@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { downscaleImage } from '@/lib/image-resize';
 import { uploadWithProgress, uploadErrorText, UploadProgress } from './upload';
 
-export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: string; kind: 'logo' | 'hero'; value: string; onUploaded: (url: string) => void; hint: string }) {
+/** The upload and remove themselves, shared by this block and setup's Logo and photos rows (one copy of the calls). */
+export function useImageUpload(kind: 'logo' | 'hero', onUploaded: (url: string) => void) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -34,6 +35,11 @@ export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: s
     setBusy(false);
   }
 
+  return { busy, err, pct, handleFile, remove };
+}
+
+export function ImageUpload({ label, kind, value, onUploaded, hint }: { label: string; kind: 'logo' | 'hero'; value: string; onUploaded: (url: string) => void; hint: string }) {
+  const { busy, err, pct, handleFile, remove } = useImageUpload(kind, onUploaded);
   return (
     <div>
       <label className="block text-[13px] font-semibold text-ink mb-1.5">{label}</label>

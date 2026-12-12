@@ -21,10 +21,10 @@ import { uploadWithProgress, uploadErrorText, UploadProgress } from '@/component
 import { type Ctx, type Course, Group, Row, Muted, EditPopup, Field, FIELD, TextEdit, LINK, plural } from './ui';
 import { SetupSwitch } from '@/components/dashboard/setup/SetupSwitch';
 
-type Photo = { id: string; url: string; sortOrder: number };
+export type Photo = { id: string; url: string; sortOrder: number };
 const s = (v: unknown) => (v == null ? '' : String(v));
 /** The brand colour picker's default (the course has none yet). */
-const DEFAULT_COLOUR = '#173B2A';
+export const DEFAULT_COLOUR = '#173B2A';
 /** The course's amenities in golfers' words, flat (the row's summary and the description assistant's facts). */
 export const facilityPreview = (f: Course) => amenityGroups(f as FacilityFields, (f.gettingAround as GettingAround) ?? null).flatMap(g => g.items);
 /** The fields the Amenities form saves (lib/facilities amenityPatch). */
@@ -82,7 +82,9 @@ function LookPopup({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   );
 }
 
-function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhotos: (fn: (p: Photo[]) => Photo[]) => void; onClose: () => void }) {
+/** The gallery: each photo with its remove button and an Add photo tile (up to 8). Settings' Photos popup and setup's
+ *  Photos row both show this one grid. `readOnly` shows the photos without the controls. */
+export function PhotoGrid({ photos, setPhotos, readOnly }: { photos: Photo[]; setPhotos: (fn: (p: Photo[]) => Photo[]) => void; readOnly?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -103,17 +105,17 @@ function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhoto
     if (r.ok) setPhotos(ps => ps.filter(p => p.id !== id)); else setErr('Could not remove that photo — try again.');
   }
   return (
-    <EditPopup title="Photos" size="lg" onClose={onClose} hint={`${PAGE_HELP.photos} Each saves on upload.`}>
+    <>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {photos.map(p => (
           <div key={p.id} className="relative aspect-video rounded-md overflow-hidden border border-line">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={p.url} alt="" className="w-full h-full object-cover" />
-            <button type="button" onClick={() => remove(p.id)} aria-label="Remove this photo" title="Remove this photo"
-              className="absolute top-1.5 right-1.5 w-8 h-8 grid place-items-center rounded-md bg-black/60 text-white hover:bg-bad"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+            {!readOnly && <button type="button" onClick={() => remove(p.id)} aria-label="Remove this photo" title="Remove this photo"
+              className="absolute top-1.5 right-1.5 w-8 h-8 grid place-items-center rounded-md bg-black/60 text-white hover:bg-bad"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}
           </div>
         ))}
-        {photos.length < 8 && (
+        {!readOnly && photos.length < 8 && (
           <label className={'aspect-video rounded-md border-2 border-dashed border-line flex items-center justify-center cursor-pointer hover:border-ink-muted ' + (busy ? 'opacity-50 pointer-events-none' : '')}>
             <span className="text-[12.5px] text-ink-muted">{busy ? 'Uploading…' : 'Add photo'}</span>
             <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={e => upload(e.target.files?.[0] ?? null)} />
@@ -123,29 +125,38 @@ function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhoto
       {pct !== null && <UploadProgress pct={pct} />}
       <p className="text-[12px] text-ink-muted">{photos.length} of 8 · JPEG, PNG or WebP · large photos are resized</p>
       {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
+    </>
+  );
+}
+
+function PhotosPopup({ photos, setPhotos, onClose }: { photos: Photo[]; setPhotos: (fn: (p: Photo[]) => Photo[]) => void; onClose: () => void }) {
+  return (
+    <EditPopup title="Photos" size="lg" onClose={onClose} hint={`${PAGE_HELP.photos} Each saves on upload.`}>
+      <div className="flex flex-col gap-3"><PhotoGrid photos={photos} setPhotos={setPhotos} /></div>
     </EditPopup>
   );
+}
+
+/** Cam 2026-10-19: the assistant helps write the description. It gets only the course's own facts and drafts; nothing
+ *  is saved until the owner confirms its card (the page picks the saved text up from APPLIED_EVENT). */
+export function askDescription(f: Course, facilities: string[], current: string) {
+  const facts = [
+    `${s(f.name)}${f.city ? `, ${f.city}, ${f.state}` : ''}`,
+    `${f.type === 'private' ? 'Private' : 'Public'} course${f.holes ? `, ${f.holes} holes` : ''}${f.par ? `, par ${f.par}` : ''}${f.establishedYear ? `, opened ${f.establishedYear}` : ''}`,
+    facilities.length ? `Facilities: ${facilities.join('; ')}` : '',
+  ].filter(Boolean).join('\n');
+  const intro = 'Draft the description for our booking page — 3 to 5 sentences, friendly and plain. Use only these facts, and ask me for anything else you want to say:\n';
+  const cur = current.trim();
+  const room = 1500 - intro.length - facts.length - 25;
+  const line = cur && room > 80 ? `\nCurrent description: ${cur.length > room ? cur.slice(0, room - 1) + '…' : cur}` : '';
+  askBirdie(`${intro}${facts}${line}`.slice(0, 1500));
 }
 
 function DescriptionPopup({ ctx, facilities, onClose }: { ctx: Ctx; facilities: string[]; onClose: () => void }) {
   const f = ctx.form;
   const [v, setV] = useState(s(f.description));
   const birdieOn = useBirdieReady();
-  // Cam 2026-10-19: the assistant helps write it. It gets only the course's own facts and drafts; nothing is saved
-  // until the owner confirms its card (the page picks the saved text up from APPLIED_EVENT).
-  function ask() {
-    const facts = [
-      `${s(f.name)}${f.city ? `, ${f.city}, ${f.state}` : ''}`,
-      `${f.type === 'private' ? 'Private' : 'Public'} course${f.holes ? `, ${f.holes} holes` : ''}${f.par ? `, par ${f.par}` : ''}${f.establishedYear ? `, opened ${f.establishedYear}` : ''}`,
-      facilities.length ? `Facilities: ${facilities.join('; ')}` : '',
-    ].filter(Boolean).join('\n');
-    const intro = 'Draft the description for our booking page — 3 to 5 sentences, friendly and plain. Use only these facts, and ask me for anything else you want to say:\n';
-    const cur = v.trim();
-    const room = 1500 - intro.length - facts.length - 25;
-    const line = cur && room > 80 ? `\nCurrent description: ${cur.length > room ? cur.slice(0, room - 1) + '…' : cur}` : '';
-    askBirdie(`${intro}${facts}${line}`.slice(0, 1500));
-    onClose();
-  }
+  function ask() { askDescription(f, facilities, v); onClose(); }
   return (
     <EditPopup title="Description" hint="The paragraph under your name: history, signature holes, views." onClose={onClose} onSave={() => ctx.save({ description: v })}>
       <Field label="Description"><textarea value={v} onChange={e => setV(e.target.value)} rows={5} className={FIELD + ' resize-y'} autoFocus /></Field>
