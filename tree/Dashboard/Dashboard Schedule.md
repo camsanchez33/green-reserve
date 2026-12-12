@@ -33,6 +33,8 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/schedule/Promotions.tsx`
 - `src/components/dashboard/schedule/ScheduleEditor.tsx`
 - `src/components/dashboard/schedule/ui.tsx`
+- `src/components/dashboard/setup/SetupRows.tsx`
+- `src/components/dashboard/setup/SetupSwitch.tsx`
 
 ## API routes it calls
 

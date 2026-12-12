@@ -29,5 +29,6 @@ Scheduled jobs under `src/app/api/cron/`, listed in `vercel.json`. Charging cron
 - `/api/cron/generate-tee-times` — `src/app/api/cron/generate-tee-times/route.ts`
 - `/api/cron/hourly` — `src/app/api/cron/hourly/route.ts`
 - `/api/cron/monthly-review` — `src/app/api/cron/monthly-review/route.ts`
+- `/api/cron/security-checker` — `src/app/api/cron/security-checker/route.ts`
 - `/api/cron/send-reminders` — `src/app/api/cron/send-reminders/route.ts`
 <!-- /generated -->

@@ -65,7 +65,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 | `/api/admin/nav-badges` | GET | admin · file | `src/app/api/admin/nav-badges/route.ts` | [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/admin/search` | GET | admin · file | `src/app/api/admin/search/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/auth/logout` | POST | public · entry | `src/app/api/auth/logout/route.ts` | — |
-| `/api/birdie/chat` | GET, POST, PUT | operator · file | `src/app/api/birdie/chat/route.ts` | [[Booking engine]] [[Caddie]] [[Sign-in]] |
+| `/api/birdie/chat` | GET, POST, PUT | operator · file | `src/app/api/birdie/chat/route.ts` | [[Booking engine]] [[Caddie]] [[Money]] [[Sign-in]] |
 | `/api/cam/step-up` | GET, POST | admin · file | `src/app/api/cam/step-up/route.ts` | [[Schema]] [[Sign-in]] |
 | `/api/counter/activity` | POST | public · public | `src/app/api/counter/activity/route.ts` | [[Sign-in]] |
 | `/api/counter/lock` | POST | public · public | `src/app/api/counter/lock/route.ts` | [[Sign-in]] |
@@ -92,7 +92,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md`
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `admin-day.ts`, `admin-palette-pages.ts`, `admin-today.ts`, `agreement-gate.ts`, `agreement-required.ts`, `agreement-sign.ts`, `agreements.ts`, `announcement-audience.ts`, `approval-state.ts`, `cash-count.ts`, `change-requests.ts`, `counter-mode.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `dashboard-visits.ts`, `facilities.ts`, `like-exact.ts`, `operator-search.ts`, `problems.ts`, `pwa-shared.ts`, `pwa-splash.ts`, `pwa.ts`, `settings-validation.ts`, `staff-fonts.ts`, `support-chats.ts`, `unsaved-guard.ts`, `use-dashboard-access.ts`
-- [[Money]]: `counter-register.ts`, `ledger-words.ts`, `money-problems.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`
+- [[Money]]: `counter-register.ts`, `ledger-words.ts`, `money-problems.ts`, `register-close-group.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `statement-name-sync.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `admin-areas.ts`, `admin-roles.ts`, `admin-session-context.tsx`, `admin-session.ts`, `counter-device.ts`, `counter-session.ts`, `operator-device.ts`, `owner-door.ts`, `owner-passkey.ts`, `owner-session.ts`, `owner-totp.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `staff-permissions.ts`, `step-up-client.ts`
 - [[Booking engine]]: `booking-look.ts`, `booking-ref.ts`, `course-time.ts`, `window-generation.ts`
 - [[Schema]]: `prisma.ts`, `real-courses.ts`
@@ -115,6 +115,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `CADDIE-CLEAN` — defined under "Security"
 - `CASH-1` — defined under "Check-in"
 - `CASH-OFF-REGISTER` — defined under "Postgres on 5499"
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `CHARCOAL-1` — mentioned under "Design system — ONE look for every page"
 - `CLUB-3` — mentioned under "Staff-page type scale"
 - `COUNTER-MODE` — defined under "Postgres on 5499"

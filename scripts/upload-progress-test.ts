@@ -76,8 +76,8 @@ async function main() {
   ok('the logo and banner hints keep Max 8MB', (area.match(/Max 8MB\. Saves on upload\./g) || []).length === 2);
 
   // The setup page and its preview.
-  const setup = read('src/components/dashboard/settings/BookingPageSetup.tsx');
-  ok('setup rows keep their data-setup keys', ['logo', 'hero', 'gallery', 'description'].every(k => setup.includes(`setup="${k}"`)));
+  const setup = read('src/components/dashboard/setup/LookPage.tsx');
+  ok('setup rows keep their data-setup keys', ['logo', 'hero', 'gallery', 'description'].every(k => setup.includes(`setupKey="${k}"`)) && read('src/components/dashboard/setup/SetupRows.tsx').includes('data-setup={setupKey}'));
   const pv = read('src/components/dashboard/settings/BookingPagePreview.tsx');
   ok('the preview has no dangerouslySetInnerHTML', !pv.includes('dangerouslySetInnerHTML'));
   ok('the preview is inert', pv.includes("setAttribute('inert', '')"));

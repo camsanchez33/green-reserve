@@ -33,7 +33,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `admin-audit.ts`, `admin-fetch.ts`
+- [[Build]]: `admin-audit-search.ts`, `admin-audit.ts`, `admin-fetch.ts`
 - [[Sign-in]]: `admin-session-context.tsx`, `admin-session.ts`
 - [[Schema]]: `prisma.ts`
 

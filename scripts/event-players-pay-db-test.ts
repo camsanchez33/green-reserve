@@ -89,6 +89,25 @@ async function main() {
   const both = await Promise.all([playerPayLink(ev.id, tok, 'eli@test.local'), playerPayLink(ev.id, tok, 'eli@test.local')]);
   const eli = await prisma.courseEventPlayer.findFirstOrThrow({ where: { eventId: ev.id, email: 'eli@test.local' } });
   check('two taps at once make one link', both.every(r => r.ok) && (await prisma.courseEventPayment.count({ where: { eventId: ev.id, playerId: eli.id, status: 'open' } })) === 1);
+  // Audit 2026-12-11: a substitute made while the old player's link is being made. The old email gets nothing and
+  // never sees the new name; the new email then gets the link. Another transaction holds the player's lock, the
+  // page's request finds the player and waits on it, the holder swaps in the substitute and commits.
+  {
+    const sub = await prisma.courseEventPlayer.create({ data: { eventId: ev.id, name: 'Sub Old', email: 'sub-old@test.local', sortOrder: 9 } });
+    let asked: ReturnType<typeof playerPayLink> | null = null;
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${sub.id} FOR UPDATE`;
+      asked = playerPayLink(ev.id, tok, 'sub-old@test.local');
+      await new Promise(r => setTimeout(r, 700)); // the page has found the player and is waiting on the lock
+      await tx.courseEventPlayer.update({ where: { id: sub.id }, data: { name: 'Sub New', email: 'sub-new@test.local' } });
+    }, { timeout: 10_000 });
+    const r = await asked!;
+    check('the old email gets no link once a substitute is swapped in as it asks', !r.ok && (r as { status?: number }).status === 404
+      && (await prisma.courseEventPayment.count({ where: { eventId: ev.id, playerId: sub.id } })) === 0, JSON.stringify(r));
+    const n = await playerPayLink(ev.id, tok, 'sub-new@test.local');
+    const pay = await prisma.courseEventPayment.findFirst({ where: { eventId: ev.id, playerId: sub.id } });
+    check('…and the substitute\u2019s email then gets the link, in their name', n.ok && 'payUrl' in n.value && pay?.payerName === 'Sub New' && pay.payerEmail === 'sub-new@test.local', JSON.stringify(pay));
+  }
   // Paid at the course: the open link is cancelled first by staff; here a player with only a paid payment.
   const { event: ev2 } = await createEvent(a.id, { ...input, name: 'Paid already' }, 'o');
   const gus = await prisma.courseEventPlayer.create({ data: { eventId: ev2.id, name: 'Gus', email: 'gus@test.local' } });

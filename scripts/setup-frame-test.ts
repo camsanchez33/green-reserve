@@ -68,7 +68,7 @@ check('Back is an arrow with a label, not a word', frame.includes('aria-label="B
 
 // ── Step 2 renders the real components in their setup mode ──
 check('Course basics = the setup-only BasicsPage rows (SETUP-LAYOUT)', course.includes("from './BasicsPage'") && course.includes("if (page === 'basics') return <BasicsPage ctx={ctx} />;"));
-check('Logo and photos = CourseArea setup="look"', course.includes('<CourseArea ctx={ctx} setup="look" />'));
+check('Logo and photos = the setup rows (LookPage)', course.includes('<LookPage ctx={ctx} />'));
 check('Cancellations and no-shows = the setup-only CancelPage rows (SETUP-LAYOUT)', course.includes("from './CancelPage'") && course.includes("if (page === 'cancel') return <CancelPage ctx={ctx} />;"));
 check('Rates and tee times = the Schedule editor in setup mode, and nothing else (AMENITIES-2: range balls live under Amenities)', course.includes("from '@/components/dashboard/schedule/ScheduleEditor'") && course.includes("if (page === 'rates') return <ScheduleEditor setup={{ onSaved, onDirty: onScheduleDirty }} />;") && !course.includes('RangeBallsSetup'));
 check('AMENITIES-2: one place for range balls — the RangeBallsSetup card is gone, the buckets sit under Amenities → Driving range', !existsSync('src/components/dashboard/setup/RangeBallsSetup.tsx') && courseArea.includes('<RangeBuckets />'));

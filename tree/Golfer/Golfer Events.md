@@ -4,7 +4,7 @@ leg: Golfer
 lane: golfer
 owner: golfer-lead
 model: opus
-routes: ["/events/[id]"]
+routes: ["/events/[id]", "/events/[id]/organizer", "/events/[id]/pay"]
 tags: ["page", "leg/golfer"]
 generated: true
 ---
@@ -17,12 +17,19 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 | Route | Source | Who can open it | Note |
 |---|---|---|---|
 | `/events/[id]` | `src/app/events/[id]/page.tsx` | public |  |
+| `/events/[id]/organizer` | `src/app/events/[id]/organizer/page.tsx` | public |  |
+| `/events/[id]/pay` | `src/app/events/[id]/pay/page.tsx` | public |  |
 
 ## Source files
 
 - `src/app/events/[id]/SignupForm.tsx`
+- `src/app/events/[id]/organizer/OrganizerPanel.tsx`
+- `src/app/events/[id]/organizer/page.tsx`
 - `src/app/events/[id]/page.tsx`
+- `src/app/events/[id]/pay/FindMe.tsx`
+- `src/app/events/[id]/pay/page.tsx`
 - `src/components/CourseHeaderBar.tsx`
+- `src/components/golfer/AnswerInput.tsx`
 - `src/components/golfer/look.ts`
 - `src/components/golfer/useLookBackground.ts`
 
@@ -30,13 +37,15 @@ Leg: [[Golfer]] · Lead: [[golfer-lead]] · Rules: `lanes/golfer.md`
 
 | Route | Methods | Who | Source | Shared systems behind it |
 |---|---|---|---|---|
+| `/api/event-organizer/[id]` | GET, POST | public · token | `src/app/api/event-organizer/[id]/route.ts` | [[Build]] [[Sign-in]] |
+| `/api/event-players-pay/[id]` | GET, POST | public · token | `src/app/api/event-players-pay/[id]/route.ts` | [[Build]] [[Sign-in]] |
 | `/api/event-signup/[id]` | POST | public · public | `src/app/api/event-signup/[id]/route.ts` | [[Build]] [[Email & SMS]] [[Schema]] [[Sign-in]] |
 
 ## Shared code behind it
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `event-signup.ts`, `format.ts`
+- [[Build]]: `event-organizer.ts`, `event-players-pay.ts`, `event-signup.ts`, `format.ts`
 - [[Sign-in]]: `rate-limit.ts`
 - [[Booking engine]]: `booking-look.ts`
 - [[Schema]]: `prisma.ts`

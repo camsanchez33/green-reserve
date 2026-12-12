@@ -282,6 +282,33 @@ async function main() {
   check('with it: it runs and is logged', ok.status === 200 && body.ok === true && (await prisma.cronRunLog.count({ where: { job: 'security-checker' } })) === logsBefore + 1, body);
   await prisma.cronRunLog.deleteMany({ where: { job: 'security-checker', startedAt: { gte: new Date(Date.now() - 600_000) } } });
 
+  // Spread rule (audit 2026-12-11, after member failures stopped counting toward a block): one address hammering a
+  // member door is still one address, never "spread across many addresses"; failures truly spread are.
+  await cleanup();
+  const S0 = 10 * 24 * 60; // ten days on, clear of everything above
+  await many(100, 'signin_failed', 'member', '198.51.100.201', at(S0 - 5));
+  const one = await watch(at(S0));
+  check('100 member-door failures from one address is not a spread attack', !(await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } })), one);
+  await cleanup();
+  for (let i = 0; i < 100; i++) await ev('signin_failed', 'course', `198.51.100.${(i % 100) + 100}`, new Date(at(S0 - 5).getTime() - i * 1000), { email: `${TAG}${i}@x.test` });
+  await watch(at(S0 + 1));
+  check('100 failures from 100 addresses is a spread attack', !!(await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } })));
+  // …and one busy member-door address alongside never hides it (review: it used to switch the rule off).
+  await cleanup();
+  await many(20, 'signin_failed', 'member', '198.51.100.201', at(S0 - 5));
+  for (let i = 0; i < 100; i++) await ev('signin_failed', 'course', `198.51.100.${(i % 100) + 100}`, new Date(at(S0 - 5).getTime() - i * 1000), { email: `${TAG}${i}@x.test` });
+  await watch(at(S0 + 2));
+  const mixed = await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } });
+  check('…even with one busy member-door address alongside', !!mixed, mixed);
+  // …and one junk member-door request per address never hides that address's staff-door guesses (review).
+  await cleanup();
+  for (let a = 0; a < 20; a++) {
+    await many(19, 'signin_failed', 'course', `198.51.100.${a + 120}`, at(S0 - 5));
+    await ev('signin_failed', 'member', `198.51.100.${a + 120}`, at(S0 - 6));
+  }
+  await watch(at(S0 + 3));
+  check('…nor 20 addresses each padding 19 staff-door guesses with one member failure', !!(await prisma.securityIncident.findFirst({ where: { key: { startsWith: 'spread:' }, detectedAt: { gte: at(S0 - 60) } } })));
+
   await cleanup();
   await prisma.$disconnect();
   if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

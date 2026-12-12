@@ -170,14 +170,23 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   const covered = forGroup ? team : [player];
   const r = await prisma.$transaction(async tx => {
     for (const p of [...covered].sort((a, b) => a.id.localeCompare(b.id))) await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${p.id} FOR UPDATE`;
+    // Their name read again under the lock, so an edit made meanwhile is what the payment carries (audit 2026-12-11).
+    const cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId }, select: { name: true } });
+    if (!cur) return { gone: true as const };
+    const fresh = cur.name === player.name ? data : {
+      ...data,
+      label: str(input.label, 80) || (forGroup ? `${cur.name} — entry for ${team.length}` : `${cur.name} — entry`),
+      payerName: str(input.payerName, 120) || cur.name,
+    };
     for (const p of covered) {
       const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, { id: p.id, groupKey: p.groupKey }), select: { status: true, amountCents: true, refundedCents: true } });
       if (theirs.some(x => x.status === 'paying')) return { stop: 'paying' as const, name: p.name };
       const state = playerPayState(theirs);
       if (state !== 'none') return { stop: state, name: p.name };
     }
-    return { made: await tx.courseEventPayment.create({ data }) };
+    return { made: await tx.courseEventPayment.create({ data: fresh }) };
   });
+  if ('gone' in r) return fail(404, 'That player isn\u2019t on this event any more — refresh the page.');
   if ('stop' in r) {
     if (r.stop === 'paying') return fail(409, `${r.name} is paying their link right now — wait a moment and refresh.`);
     if (r.stop === 'paid') return fail(409, `${r.name} has already paid.`);
@@ -188,7 +197,8 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
 }
 
 /** A pay link for the organizer: any amount the course chooses; a balance confirms the headcount. */
-export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
+/** `expectEmail` (the players' pay page): the player must still have the email typed there once locked, or no link is made (404). */
+export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, opts: { expectEmail?: string } = {}): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   if (event.status !== 'planned') return fail(409, 'This event was cancelled.');
@@ -206,31 +216,40 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
   }
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount (up to $100,000).');
-  const payerEmail = (str(input.payerEmail, 200) || player?.email || '').toLowerCase();
-  if (payerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payerEmail)) return fail(400, 'That email doesn’t look right.');
+  const badEmail = (e: string) => !!e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+  if (badEmail((str(input.payerEmail, 200) || player?.email || '').toLowerCase())) return fail(400, 'That email doesn’t look right.');
   const feeCents = eventFeeFor(kind, headcount);
-  const label = str(input.label, 80) || (player ? `${player.name} — entry` : kind === 'deposit' ? 'Deposit' : kind === 'balance' ? `Balance for ${headcount} player${headcount === 1 ? '' : 's'}` : 'Payment');
   const payToken = randomUUID();
   const p = await prisma.$transaction(async tx => {
+    // The player's name and contact are read again under their row lock, so an edit made while this request was
+    // on its way (staff, or the organizer's link) is what the link carries (audit 2026-12-11).
+    let cur: typeof player = null;
     if (player) {
       // One live link per player. The player's row is locked while we check and
       // create, so two sends at once can't both make a link.
       await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${player.id} FOR UPDATE`;
-      const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, player), select: { status: true, amountCents: true, refundedCents: true } });
+      cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId } });
+      if (!cur) return 'gone' as const;
+      if (opts.expectEmail !== undefined && (cur.email ?? '').toLowerCase() !== opts.expectEmail) return 'gone' as const;
+      const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, cur), select: { status: true, amountCents: true, refundedCents: true } });
       const state = playerPayState(theirs);
-      if (state !== 'none') return state;
+      if (state !== 'none') return { stop: state, name: cur.name };
     }
+    const payerEmail = (str(input.payerEmail, 200) || cur?.email || '').toLowerCase();
+    if (badEmail(payerEmail)) return 'bad_email' as const;
+    const label = str(input.label, 80) || (cur ? `${cur.name} — entry` : kind === 'deposit' ? 'Deposit' : kind === 'balance' ? `Balance for ${headcount} player${headcount === 1 ? '' : 's'}` : 'Payment');
     if (headcount != null) await tx.courseEvent.update({ where: { id: eventId }, data: { finalHeadcount: headcount } });
     return tx.courseEventPayment.create({
       data: {
-        eventId, courseId, kind, label, amountCents, feeCents, method: 'link', status: 'open', payToken, headcount, playerId: player?.id ?? null,
-        payerName: str(input.payerName, 120) || player?.name || '', payerEmail, payerPhone: str(input.payerPhone, 40) || player?.phone || '', note: str(input.note, 300), createdBy: actor,
+        eventId, courseId, kind, label, amountCents, feeCents, method: 'link', status: 'open', payToken, headcount, playerId: cur?.id ?? null,
+        payerName: str(input.payerName, 120) || cur?.name || '', payerEmail, payerPhone: str(input.payerPhone, 40) || cur?.phone || '', note: str(input.note, 300), createdBy: actor,
       },
     });
   });
-  if (p === 'paid') return fail(409, `${player!.name} has already paid.`);
-  if (p === 'sent') return fail(409, `${player!.name} already has a pay link — send it again instead.`);
-  return { ok: true, value: { id: p.id, payToken, amountCents, feeCents, label } };
+  if (p === 'gone') return fail(404, 'That player isn\u2019t on this event any more — refresh the page.');
+  if (p === 'bad_email') return fail(400, 'That email doesn’t look right.');
+  if ('stop' in p) return fail(409, p.stop === 'paid' ? `${p.name} has already paid.` : `${p.name} already has a pay link — send it again instead.`);
+  return { ok: true, value: { id: p.id, payToken, amountCents, feeCents, label: p.label } };
 }
 
 export const whyNotOpen = (status: string) =>

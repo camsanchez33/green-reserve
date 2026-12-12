@@ -50,6 +50,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `LEGAL-1211` — mentioned under "Cam's answers 2026-12-11"
 - `LEGAL-PLAIN` — defined under "Payment flow"
 - `SHOP-FEE-1` — defined under "Payment flow"
 - `SMS-1` — defined under "Booking status flow"

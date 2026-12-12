@@ -163,7 +163,7 @@ export default function SetupFrame() {
       return;
     }
     setBusy(true);
-    if ((page === 'basics' || page === 'cancel') && !(await gate.current.settle())) { setBusy(false); setErr('Fix the highlighted answer first.'); fb.fail(); return; }
+    if ((page === 'basics' || page === 'cancel' || page === 'look') && !(await gate.current.settle())) { setBusy(false); setErr('Fix the highlighted answer first.'); fb.fail(); return; }
     // Continue on Cancellations is the owner's acceptance of describePolicy()'s wording; a manager reads it and moves
     // on (so does a manager without schedule.edit on Rates). Logo and photos' page_done always stamps.
     const e = await continuePage(page, { save: pageSave.current ?? undefined, markDone: id => (stampsPage(id) ? markDone(id) : Promise.resolve(null)) });

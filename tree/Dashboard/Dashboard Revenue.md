@@ -58,7 +58,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `agreement-required.ts`, `analytics-page.ts`, `analytics.ts`, `approval-state.ts`, `change-requests.ts`, `course-wire.ts`, `dashboard-fetch.ts`, `format.ts`, `operator-home.ts`, `settings-validation.ts`, `shop.ts`, `short-links.ts`, `use-dashboard-access.ts`
-- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `ledger-view.ts`, `no-show-fee.ts`, `payouts-read.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `revenue-extras.ts`, `split-booking-db.ts`, `staff-refund.ts`, `stripe.ts`, `takes-cash.ts`
+- [[Money]]: `access-fee.ts`, `cancel-booking.ts`, `cancel-fee-reason.ts`, `checkin-booking.ts`, `checkout-extras.ts`, `counter-pay.ts`, `ledger-view.ts`, `no-show-fee.ts`, `payouts-read.ts`, `register-close.ts`, `register-drawer.ts`, `register-open.ts`, `register.ts`, `revenue-extras.ts`, `round-shop-tax.ts`, `split-booking-db.ts`, `staff-refund.ts`, `stripe.ts`, `takes-cash.ts`
 - [[Sign-in]]: `actor.ts`, `counter-approval.ts`, `golfer-otp.ts`, `session.ts`, `staff-permissions.ts`
 - [[Booking engine]]: `booking-events.ts`, `booking-look.ts`, `booking-residents.ts`, `change-party.ts`, `course-time.ts`, `move-booking.ts`
 - [[Schema]]: `prisma.ts`
@@ -72,6 +72,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `HOLD-AFTER-NOSHOW` — defined under "Booking status flow"
 - `HOLDS-NOT-REVENUE` — defined under "Money ledger"
 - `RANGE-1` — defined under "Payment flow"

@@ -35,12 +35,12 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `admin-audit.ts`, `admin-fetch.ts`, `confirmation-parts.ts`, `format.ts`, `like-exact.ts`, `shop.ts`
+- [[Build]]: `admin-audit.ts`, `admin-fetch.ts`, `confirmation-parts.ts`, `format.ts`, `golfer-paid.ts`, `like-exact.ts`, `shop.ts`
 - [[Money]]: `money-problems.ts`, `no-show-def.ts`
 - [[Sign-in]]: `admin-areas.ts`, `admin-session-context.tsx`, `admin-session.ts`
-- [[Booking engine]]: `booking-events.ts`, `booking-ref.ts`, `course-time.ts`
+- [[Booking engine]]: `booking-events.ts`, `booking-ref.ts`, `course-time.ts`, `range-buckets.ts`
 - [[Schema]]: `prisma.ts`, `real-courses.ts`
-- [[Email & SMS]]: `email.ts`
+- [[Email & SMS]]: `email.ts`, `send-caps.ts`
 
 ## Data its API routes write
 

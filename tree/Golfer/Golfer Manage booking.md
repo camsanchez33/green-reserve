@@ -60,6 +60,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `BOOKING-LOOK-1` — defined under "Postgres on 5499"
 - `FOCUS-1` — mentioned under "Design system — ONE look for every page"
 - `PERS-1` — defined under "Rules"
+- `RANGE-TAX` — defined under "Payment flow"
 
 ## Who does the work
 

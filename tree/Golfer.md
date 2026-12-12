@@ -30,7 +30,7 @@ Every price, fee and charge: that is [[Build]]'s ([[Money]], [[Booking engine]])
 - [[Golfer Booking page|Booking page]] — `/courses/[slug]`, `/courses/[slug]/info`
 - [[Golfer Check-in|Check-in]] — `/checkin/[bookingId]`, `/checkin/* (layout)` · **money**
 - [[Golfer Course group page|Course group page]] — `/g/[slug]`
-- [[Golfer Events|Events]] — `/events/[id]`
+- [[Golfer Events|Events]] — `/events/[id]`, `/events/[id]/organizer`, `/events/[id]/pay`
 - [[Golfer Log in|Log in]] — `/courses/[slug]/account`, `/courses/[slug]/account/accept-invite`, `/courses/[slug]/login`, `/courses/[slug]/member` · **sign-in**
 - [[Golfer Manage booking|Manage booking]] — `/manage/[bookingId]` · **money**
 - [[Golfer Membership|Membership]] — `/membership/[id]` · **money**

@@ -63,7 +63,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 | `/api/admin/resend-staff-setup` | POST | admin · file | `src/app/api/admin/resend-staff-setup/route.ts` | [[Build]] [[Email & SMS]] [[Schema]] [[Sign-in]] |
 | `/api/admin/schedule` | DELETE, GET, PATCH, POST | admin · file | `src/app/api/admin/schedule/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/admin/send-golive-reminder` | POST | admin · file | `src/app/api/admin/send-golive-reminder/route.ts` | [[Booking engine]] [[Build]] [[Email & SMS]] [[Schema]] [[Sign-in]] |
-| `/api/admin/tee-sheet` | GET, PATCH, POST | admin · file | `src/app/api/admin/tee-sheet/route.ts` | [[Booking engine]] [[Build]] [[Schema]] [[Sign-in]] |
+| `/api/admin/tee-sheet` | GET, PATCH, POST | admin · file | `src/app/api/admin/tee-sheet/route.ts` | [[Booking engine]] [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/admin/test-course` | GET, PATCH, POST, PUT | admin · file | `src/app/api/admin/test-course/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
 | `/api/admin/transactions` | GET | admin · file | `src/app/api/admin/transactions/route.ts` | [[Booking engine]] [[Build]] [[Money]] [[Schema]] [[Sign-in]] |
 | `/api/admin/verify-operator` | POST | admin · file | `src/app/api/admin/verify-operator/route.ts` | [[Build]] [[Schema]] [[Sign-in]] |
@@ -74,7 +74,7 @@ Leg: [[Admin]] · Lead: [[admin-lead]] · Rules: `lanes/admin.md` · Mockup: `la
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `admin-audit.ts`, `admin-course-page.ts`, `admin-course-tabs.ts`, `admin-day.ts`, `admin-fetch.ts`, `agreement-gate.ts`, `agreement-required.ts`, `agreements.ts`, `approval-state.ts`, `call-form-server.ts`, `call-form.ts`, `change-requests.ts`, `course-create.ts`, `course-feed.ts`, `course-golive.ts`, `course-identity-db.ts`, `course-identity.ts`, `course-metrics.ts`, `course-setup.ts`, `course-wire.ts`, `format.ts`, `go-live-preflight.ts`, `inquiry-call.ts`, `inquiry-status.ts`, `lifecycle.ts`, `like-exact.ts`, `onboarding-switch.ts`, `operator-setup.ts`, `private-blob.ts`, `settings-validation.ts`, `setup-answers.ts`, `setup-index.ts`, `setup-link.ts`, `setup-remind.ts`, `setup-steps.ts`, `shop.ts`, `terms.ts`, `thread-signal.ts`, `use-resource.ts`
-- [[Money]]: `course-checkin.ts`, `money-problems.ts`, `money.ts`, `platform-fees.ts`, `statement-name-sync.ts`, `stripe.ts`
+- [[Money]]: `counter-pay.ts`, `course-checkin.ts`, `money-problems.ts`, `money.ts`, `platform-fees.ts`, `statement-name-sync.ts`, `stripe.ts`
 - [[Sign-in]]: `admin-areas.ts`, `admin-session-context.tsx`, `admin-session.ts`, `owner-email-change.ts`, `preview-token.ts`, `security-events.ts`, `step-up-client.ts`, `team-access.ts`
 - [[Booking engine]]: `booking-open.ts`, `cart-pricing.ts`, `claim-tee-time.ts`, `course-closure.ts`, `course-time.ts`, `course-timeline.ts`, `schedule-service.ts`, `sheet-vs-live.ts`, `tee-time-close.ts`, `window-generation.ts`
 - [[Schema]]: `data-reset.ts`, `prisma.ts`, `sample-data.ts`
@@ -91,6 +91,7 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 - `ADMIN-REDO` — defined under "Staff-page type scale"
 - `AW-11` — defined under "Admin areas"
 - `COUNTER-MODE` — defined under "Postgres on 5499"
+- `DUP-GUARD-2` — defined under "Check-in"
 - `MONEY-VIEW-1` — defined under "Postgres on 5499"
 - `OPENS-LATER` — defined under "Operator onboarding pipeline"
 - `READER-LEND` — defined under "Operator onboarding pipeline"

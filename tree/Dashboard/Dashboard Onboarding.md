@@ -55,6 +55,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md` ·
 - `src/components/dashboard/setup/CoursePages.tsx`
 - `src/components/dashboard/setup/DevicesPage.tsx`
 - `src/components/dashboard/setup/HolesRows.tsx`
+- `src/components/dashboard/setup/LookPage.tsx`
 - `src/components/dashboard/setup/OtherPages.tsx`
 - `src/components/dashboard/setup/PinsPage.tsx`
 - `src/components/dashboard/setup/RangeRows.tsx`
@@ -166,5 +167,5 @@ _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID the
 
 <!-- hand -->
 _Hand-written notes for this page go here; the generator keeps them._
-- 2026-12-12 (dashboard-lead): Rates and tee times in setup now draws the approved mockup (`lanes/dashboard/setup-rates-mockup.html`): ScheduleEditor's setup mode renders cards (Your tee sheet, What golfers can book, Weekdays, Weekends, More prices, Closed days) instead of tabs; same plan and saves.
+- 2026-12-12: setup's Logo and photos is now setup rows (`setup/LookPage.tsx`) per `lanes/dashboard/setup-logo-mockup.html` (Cam approved 2026-12-12); saves through Settings' own upload, PhotoGrid, look picker and settings route. Settings unchanged.
 <!-- /hand -->

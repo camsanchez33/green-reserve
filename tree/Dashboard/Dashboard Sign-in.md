@@ -51,7 +51,7 @@ Leg: [[Dashboard]] · Lead: [[dashboard-lead]] · Rules: `lanes/dashboard.md`
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
 - [[Build]]: `agreement-required.ts`, `approval-state.ts`, `change-requests.ts`, `course-wire.ts`, `operator-setup.ts`, `settings-validation.ts`, `setup-landing.ts`, `setup-link.ts`
-- [[Sign-in]]: `auth.ts`, `login-guard.ts`, `operator-device.ts`, `password.ts`, `rate-limit.ts`, `security-events.ts`, `session.ts`, `token-hash.ts`, `two-factor.ts`
+- [[Sign-in]]: `auth.ts`, `login-guard.ts`, `operator-device.ts`, `password.ts`, `rate-limit.ts`, `security-checker.ts`, `security-events.ts`, `session.ts`, `token-hash.ts`, `two-factor.ts`
 - [[Booking engine]]: `booking-look.ts`
 - [[Schema]]: `prisma.ts`
 - [[Email & SMS]]: `contact.ts`, `email.ts`

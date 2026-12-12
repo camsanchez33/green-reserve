@@ -27,7 +27,7 @@ Leg: [[Dashboard]] · Part of: [[Dashboard Revenue|Revenue]] · Lead: [[dashboar
 
 _Libs the page and its API routes import, by trunk note. Changing any of them is Build's work._
 
-- [[Build]]: `dashboard-fetch.ts`
+- [[Build]]: `dashboard-fetch.ts`, `use-dashboard-access.ts`
 - [[Money]]: `ledger-labels.ts`, `ledger-view.ts`, `revenue-extras.ts`
 - [[Sign-in]]: `session.ts`
 - [[Booking engine]]: `course-time.ts`
@@ -41,6 +41,7 @@ _Libs the page and its API routes import, by trunk note. Changing any of them is
 
 _IDs found in its code that are recorded in `docs/DECISIONS.md` (grep the ID there). See [[Decisions]]._
 
+- `CASH-OFF-WORDS` — mentioned under "Cam's answers 2026-12-11"
 - `EARNED-1` — defined under "Money ledger"
 - `HOLDS-NOT-REVENUE` — defined under "Money ledger"
 - `RANGE-1` — defined under "Payment flow"
