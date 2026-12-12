@@ -1,9 +1,12 @@
 ---
-description: Dispatch all four read-only auditors in parallel over a run's diff, collate their findings, and turn survivors into queue items. Reviews only — never fixes.
+description: Dispatch the read-only auditors (design-auditor, security, admin-ux-auditor, spec-conformance) in parallel over a run's diff, collate their findings, and turn survivors into queue items. Reviews only — never fixes.
 argument-hint: <queue item just built, optionally a commit range>
 ---
 
 # GR Review — $ARGUMENTS
+
+A wide audit over a run's diff. The per-PR gate is `reviewer` (WORKFLOW-2); this
+command is for a broader sweep when Cam asks for one.
 
 You are the reviewer, not the fixer. Nothing in this command edits code. Output is a
 decision list for Cam.
@@ -23,7 +26,7 @@ Launch only the auditors whose surface actually changed. Launching all four over
 irrelevant diff wastes context and produces noise findings.
 
 - UI files changed → `design-auditor`
-- API or auth/session/stripe lib files changed → `security-auditor`
+- API, webhook or auth/session/stripe lib files changed → `security`
 - `src/app/admin` or `src/app/dashboard` pages changed → `admin-ux-auditor`
 - always → `spec-conformance`
 

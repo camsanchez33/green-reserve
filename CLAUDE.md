@@ -7,8 +7,17 @@ GreenReserve is a golf tee sheet platform: courses list for free, golfers book o
 
 **Stack:** Next.js 15 (App Router), TypeScript, Prisma on Postgres (Neon), Stripe Connect (Express, direct charges on the course's account), Resend (email), Twilio (SMS), Vercel.
 
-## How work runs — READ `LANES.md`, then your lane file
-One Build session (the coordinator) plans, owns all shared code (`src/lib`, `src/app/api`, `prisma`, `globals.css`, CI, `.claude/`), and merges every PR. Page lanes (Dashboard, Admin, Homepage, Golfer) each read ONLY `lanes/<lane>.md` for their pages, look and approved decisions. Before changing behaviour in an area, grep `docs/DECISIONS.md` for that area. Questions to Cam go through Build.
+## How work runs (WORKFLOW-2, Cam 2026-12-12)
+Cam's main session is where he thinks, walks through the app and decides. It delegates by task type to in-session subagents; a subagent can't ask Cam, so its questions come back in its report and the main session asks him. Each walkthrough fix: GitHub issue first → `builder` on its own `fix/<issue>-<slug>` branch in a worktree → `reviewer` (+ `security` / `ui-final` when relevant) → PR with the Vercel preview link to Cam → merge only on Cam's yes (the PR closes its issue) → when a walkthrough's fixes are all merged, a re-walk checklist. Nothing sends email, merges to main, deploys to production, touches money or deletes data without Cam's yes. GitHub issues are the to-do list (labels `walkthrough`, `needs-cam`, `queued`, plus an area: `dashboard`, `admin`, `golfer`, `homepage`, `build`). Notion keeps company, call and meeting notes and Cam's Questions page; no repo content goes to Notion. `lanes/<area>.md` stay as each page area's spec and approved decisions; before changing behaviour in an area, grep `docs/DECISIONS.md` for it.
+
+| Task | Agent | Model · effort |
+|---|---|---|
+| Think, plan, decide, talk to Cam | main session | session model |
+| Lookups: where is X, who calls or writes Y | `lookup` | Sonnet · low |
+| Build one issue | `builder` | Sonnet · medium; Opus · high for bookings, payments, sign-in, migrations, schema |
+| Review every PR (batch mode per walkthrough) | `reviewer` | Opus · high; Fable for money, sign-in, migrations, schema |
+| Auth, tenant isolation, payments, webhooks, secrets | `security` | Opus · high |
+| Big UI changes against the approved mockup | `ui-final` | Fable · high |
 
 ## Where things are
 `docs/CODEMAP.md` (and `docs/codemap.json`) maps every route with its auth, every lib with its exports and importers, every model with its writers. It is generated, not committed: a SessionStart hook runs `node scripts/codemap.mjs`, but a copy on disk can be stale, so run it again before relying on the map after code changes (it takes ~2 s). Read the map before grepping or opening files.
@@ -20,12 +29,12 @@ One Build session (the coordinator) plans, owns all shared code (`src/lib`, `src
 - **Schema:** real Prisma migrations only, additive (new tables, nullable or defaulted columns), tested from scratch on a local Postgres; never `db push`, `migrate reset` or direct writes on prod. A backfill needs Cam. Merging to main runs `migrate deploy` on prod; after it, `/api/health` must return `{"ok":true,"db":"up"}`.
 - **Never fire-and-forget in a route** (await it or use `after()`); send email only through `getResend()`; addresses only from `src/lib/contact.ts`; texts only to numbers that agreed (`sendSms()`). Golfer-facing policy wording only from `describePolicy()`. A new cron uses `cronRoute()` and goes in `vercel.json`.
 - **Build validation:** TypeScript errors don't fail the Vercel build, only SWC parse errors do. Before pushing: `npx tsc --noEmit` and `node scripts/parse-check.js <files>` (the edit hook covers Edit/Write, not Bash edits).
-- **Review before every push** by an agent that didn't write it: `final-reviewer` for anything touching money, sign-in, `src/lib`, `src/app/api`, `prisma`, crons, pay pages or config; `light-reviewer` for UI, copy or tests only; none for docs or generated files. BLOCK → fix → re-review.
-- **Commits and PRs:** never push to main; one PR per job; PRs are held for Cam unless he says merge. Commit doc edits (`*.md`, `lanes/`, `company/`, `.claude/`, `scripts/*.mjs`, `legal/`) as "queue/spec update", but never edit a published agreement file under `legal/` (its hash is the signature record; add a new version); never discard code you didn't write; ask.
+- **Review before any PR goes to Cam** (the builder opens it as a draft), by an agent that didn't write it: `reviewer` on every code PR, run with model fable when it touches money, sign-in, migrations or schema; plus `security` on anything touching auth, payments or webhooks; none for docs or generated files. BLOCK → fix → re-review.
+- **Commits and PRs:** never push to main; one PR per issue (`Closes #<n>`); PRs are held for Cam and merged only on his yes. Commit doc edits (`*.md`, `lanes/`, `company/`, `.claude/`, `scripts/*.mjs`, `legal/`) as "queue/spec update", but never edit a published agreement file under `legal/` (its hash is the signature record; add a new version); never discard code you didn't write; ask.
 - **Never** paste secrets or customer data anywhere (chat, specs, Control Room). `AUDIT_MASTER.md` is gitignored and private.
 
 ## Look (every page)
-Course dashboard: charcoal glass only (CHARCOAL-ONLY, Cam 2026-12-11; the Light look and LIGHT-PARITY are retired). Admin: dark green glass only. Fonts: EB Garamond for headlines only, Libre Franklin for everything else. Colour only where it means something: green paid/good, amber soon/close, red problem/unpaid, blue rain. No subheadings above headings, one Filter button instead of chip rows, search bars without placeholder words, `<StatusDot>` not pills, no emojis or decorative icons, no gradients behind pages, no `rounded-xl/2xl/3xl`, `font-black`, `tracking-widest`. Pages and tokens: `lanes/<lane>.md` and `docs/DECISIONS.md` → "Design system".
+Course dashboard: charcoal glass only (CHARCOAL-ONLY, Cam 2026-12-11; the Light look and LIGHT-PARITY are retired). Admin: dark green glass only. Fonts: EB Garamond for headlines only, Libre Franklin for everything else. Colour only where it means something: green paid/good, amber soon/close, red problem/unpaid, blue rain. No subheadings above headings, one Filter button instead of chip rows, search bars without placeholder words, `<StatusDot>` not pills, no emojis or decorative icons, no gradients behind pages, no `rounded-xl/2xl/3xl`, `font-black`, `tracking-widest`. Pages and tokens: `lanes/<area>.md` and `docs/DECISIONS.md` → "Design system".
 
 ## Session policy (per surface)
 

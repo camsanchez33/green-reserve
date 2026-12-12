@@ -1,3 +1,8 @@
+> **Retired by WORKFLOW-2 (Cam 2026-12-12).** The lanes-as-sessions model below (a Build coordinator, one
+> session per lane, leg leads, `tree/`) no longer runs. Work now runs from Cam's main session with in-session
+> agents (CLAUDE.md "How work runs"; `docs/DECISIONS.md` WORKFLOW-2). `lanes/*.md` are kept as each page area's
+> spec and approved decisions, and "Running the app locally" at the bottom still holds. The rest is history.
+
 # Lanes — how GreenReserve work runs (Cam 2026-11-14, replacing the 2026-11-10 version)
 
 Cam's goal: an AI development operation that is effective and cheap. One coordinator, a few lanes with hard file

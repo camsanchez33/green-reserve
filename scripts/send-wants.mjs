@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Archived 2026-12-12 (WORKFLOW-2): retired with tree/Wants.md. Do not run; kept for history.
 // scripts/send-wants.mjs — sends what Cam typed in the Obsidian vault (tree/) to Build. (Cam 2026-12-09, AGENT-TREE.)
 //
 //   node scripts/send-wants.mjs            send
