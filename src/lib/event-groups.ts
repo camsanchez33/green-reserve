@@ -8,8 +8,13 @@
 // - New players are placed as they come in (placeNewPlayers): with the people they asked for when there's room in
 //   that group, else together in the first group with room for all of them, else a new group. Players placed this way
 //   may be moved again to keep a request together; a player staff placed by hand (`groupManual`) never is.
-// - Staff move players between groups by hand (moveInGroups); the move is kept.
-// - No group ever holds more than the event's `groupSize` (2–5): not by placement, not by a move staff make.
+// - Staff move players between groups by hand (moveInGroups); the move is kept. "Clear groups" counts as taking
+//   everyone out by hand, so placement doesn't fill the groups again behind staff.
+// - No group ever holds more than the event's `groupSize` (2–5): not by placement, and no move by hand makes a group
+//   over the size bigger than it was (a group already over it, from before a smaller size was picked, is left as it is).
+// - Placement never stands in the way of what brought the player in (a payment above all): it waits at most 2 seconds
+//   for the event's lock, is tried again, and a player it missed is placed by the next placement on the event (or when
+//   staff open it). Every path that locks the event and a player takes the event first, so it can't deadlock.
 import { prisma } from './prisma';
 
 export const GROUP_SIZES = [2, 3, 4, 5] as const;
@@ -138,21 +143,45 @@ export function placePlayers(players: GroupPlayer[], opts: { size: number; shotg
     .map(p => ({ id: p.id, groupNo: cur.get(p.id)!.groupNo!, startHole: cur.get(p.id)!.startHole }));
 }
 
-const PLAYER_FIELDS = { id: true, name: true, email: true, groupKey: true, playWith: true, groupNo: true, startHole: true, groupManual: true } as const;
+const PLAYER_FIELDS = { id: true, name: true, email: true, groupKey: true, playWith: true, groupNo: true, startHole: true, groupManual: true, createdAt: true } as const;
+
+/** The migration that started placing players (#751). Players on a list before it are never placed by themselves. */
+const GROUPS_MIGRATION = '20261213120000_event_group_requests';
+let placingSinceAt: Date | null = null;
+/**
+ * When placement began on this database. A player on the list since then, not in a group and not taken out by hand,
+ * is one a placement missed (it failed, or timed out), so the next placement on the event places them too. Players on
+ * a list from before are left as staff had them (no backfill). Unknown (no such migration): nobody is picked up.
+ */
+async function placingSince(): Promise<Date> {
+  if (!placingSinceAt) {
+    const r = await prisma.$queryRaw<{ at: Date | null }[]>`SELECT finished_at AS at FROM "_prisma_migrations" WHERE migration_name = ${GROUPS_MIGRATION} AND finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at LIMIT 1`.catch(() => []);
+    if (r[0]?.at) placingSinceAt = r[0].at;
+  }
+  return placingSinceAt ?? new Date(8.64e15);
+}
+
+/** The most placement waits for the event's lock before giving up (and being tried again later). */
+export const PLACE_LOCK_TIMEOUT = '2s';
 
 /**
  * Place players into the event's groups as they come in (sign-up, the organizer's page, a pasted list, moved onto
  * the list, a sign-up's payment going through). Under the event's row lock, so two at once can't both take a group's
- * last spot. Only players on the list ('in') are placed. Returns how many players were placed or moved.
+ * last spot; it waits at most PLACE_LOCK_TIMEOUT for it. Only players on the list ('in') are placed: the ones given,
+ * plus any a placement missed earlier (placingSince). Returns how many players were placed or moved.
  */
-export async function placeNewPlayers(eventId: string, only?: string[]): Promise<number> {
-  if (only && !only.length) return 0;
+export async function placeNewPlayers(eventId: string, only: string[] = []): Promise<number> {
+  const since = await placingSince();
+  const missed = await prisma.courseEventPlayer.count({ where: { eventId, status: 'in', groupNo: null, groupManual: false, createdAt: { gte: since } } });
+  if (!only.length && !missed) return 0;
   return prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${PLACE_LOCK_TIMEOUT}'`);
     await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR UPDATE`;
     const ev = await tx.courseEvent.findUnique({ where: { id: eventId }, select: { status: true, format: true, holes: true, groupSize: true, course: { select: { holes: true } } } });
     if (!ev || ev.status !== 'planned') return 0;
     const players = await tx.courseEventPlayer.findMany({ where: { eventId, status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: PLAYER_FIELDS });
-    const plan = placePlayers(players, { size: ev.groupSize, shotgun: ev.format === 'shotgun', holes: Math.min(ev.holes, ev.course.holes || ev.holes), only: only ? new Set(only) : undefined });
+    const want = new Set([...only, ...players.filter(p => p.groupNo == null && !p.groupManual && p.createdAt >= since).map(p => p.id)]);
+    const plan = placePlayers(players, { size: ev.groupSize, shotgun: ev.format === 'shotgun', holes: Math.min(ev.holes, ev.course.holes || ev.holes), only: want });
     // One write per group (a 500-player list is a few dozen writes, not 500).
     const byGroup = new Map<string, string[]>();
     for (const p of plan) { const k = `${p.groupNo}|${p.startHole ?? ''}`; byGroup.set(k, [...(byGroup.get(k) ?? []), p.id]); }
@@ -164,18 +193,32 @@ export async function placeNewPlayers(eventId: string, only?: string[]): Promise
   }, { timeout: 20_000 });
 }
 
-/** placeNewPlayers for a route or a sign-up: a failure is logged and never undoes the add (staff see them ungrouped). */
-export async function placeNewPlayersSafe(eventId: string, only?: string[]): Promise<void> {
-  try { await placeNewPlayers(eventId, only); }
-  catch (err) { console.error(JSON.stringify({ ev: 'event_groups.place.fail', eventId, error: err instanceof Error ? err.message : String(err) })); }
+/**
+ * placeNewPlayers for a route, a sign-up or a payment: never throws, never undoes what brought the players in. Tried
+ * `attempts` times (a lock it waited too long for, or any other failure); if it still fails it is logged, the players
+ * show as not in a group yet, and the next placement on the event (or staff opening it) places them. A payment going
+ * through tries once, so the payer never waits on it. True = placed.
+ */
+export async function placeNewPlayersSafe(eventId: string, only: string[] = [], opts: { attempts?: number } = {}): Promise<boolean> {
+  const attempts = Math.max(1, opts.attempts ?? 3);
+  for (let i = 1; i <= attempts; i++) {
+    try { await placeNewPlayers(eventId, only); return true; }
+    catch (err) {
+      console.error(JSON.stringify({ ev: 'event_groups.place.fail', eventId, attempt: i, of: attempts, error: err instanceof Error ? err.message : String(err) }));
+      if (i < attempts) await new Promise(r => setTimeout(r, 100 * i + Math.floor(Math.random() * 100)));
+    }
+  }
+  return false;
 }
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 
 /**
- * Staff move players by hand (the Players tab's group pop-up): each to a group (or out of groups), with a shotgun
- * group's starting hole. All the moves land together or none do, and only if no group they go into ends up over the
- * event's group size. A player moved is marked placed by hand, so placement never moves (or regroups) them again.
+ * Staff move players by hand (the Players tab's group pop-up, or an ungrouped player's group): each to a group (or out
+ * of groups), with a shotgun group's starting hole. All the moves land together or none do, so two full groups can
+ * swap players in one save. Refused only when a group would end up over the event's group size AND bigger than it was
+ * (a group already over it, from before a smaller size was picked, can still swap or lose players; nobody is moved to
+ * fix it). A player moved is marked placed by hand, so placement never moves (or regroups) them again.
  */
 export async function moveInGroups(courseId: string, eventId: string, raw: unknown): Promise<Result<{ moved: number }>> {
   const list = Array.isArray(raw) ? raw.slice(0, 250) : [];
@@ -195,6 +238,8 @@ export async function moveInGroups(courseId: string, eventId: string, raw: unkno
     if (!ev) return { stop: 404, error: 'Event not found' };
     const players = await tx.courseEventPlayer.findMany({ where: { eventId, status: 'in' }, select: { id: true, name: true, groupNo: true, startHole: true } });
     const byId = new Map(players.map(p => [p.id, p]));
+    const before = new Map<number, number>();
+    for (const p of players) if (p.groupNo != null) before.set(p.groupNo, (before.get(p.groupNo) ?? 0) + 1);
     const after = new Map(players.map(p => [p.id, p.groupNo]));
     const into = new Set<number>();
     for (const m of moves) {
@@ -206,7 +251,7 @@ export async function moveInGroups(courseId: string, eventId: string, raw: unkno
     const size = groupSizeOf(ev.groupSize);
     for (const g of [...into].sort((a, b) => a - b)) {
       const count = [...after.values()].filter(x => x === g).length;
-      if (count > size) return { stop: 409, error: `Group ${g} would have ${count} players. A group holds ${size}; move someone out of it first.` };
+      if (count > size && count > (before.get(g) ?? 0)) return { stop: 409, error: `Group ${g} would have ${count} players. A group holds ${size}; move someone out of it first.` };
     }
     let moved = 0;
     for (const m of moves) {

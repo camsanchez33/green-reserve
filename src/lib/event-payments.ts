@@ -130,10 +130,11 @@ async function confirmGroupOf(paymentId: string) {
   const p = await prisma.courseEventPayment.findUnique({ where: { id: paymentId }, select: { groupKey: true, status: true } });
   if (!p?.groupKey || p.status !== 'paid') return;
   await prisma.courseEventPlayer.updateMany({ where: { groupKey: p.groupKey, status: { in: ['held', 'lapsed'] } }, data: { status: 'in', holdUntil: null } });
-  // #751: on the list now, so into a group. Never stands in the way of the payment (a failure is logged; staff see them ungrouped).
+  // #751: on the list now, so into a group. Never stands in the way of the payment: one try that waits at most 2 seconds
+  // for the event; if it fails it is logged, and the next placement on the event (or staff opening it) places them.
   try {
     const placed = await prisma.courseEventPlayer.findMany({ where: { groupKey: p.groupKey, status: 'in', groupNo: null }, select: { id: true, eventId: true } });
-    if (placed.length) await placeNewPlayersSafe(placed[0].eventId, placed.map(x => x.id));
+    if (placed.length) await placeNewPlayersSafe(placed[0].eventId, placed.map(x => x.id), { attempts: 1 });
   } catch (err) {
     console.error(JSON.stringify({ ev: 'event_groups.place_paid.fail', paymentId, error: err instanceof Error ? err.message : String(err) }));
   }
@@ -199,6 +200,8 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   // For a whole sign-up, every player in it is checked the same way (locked in id order).
   const covered = forGroup ? team : [player];
   const r = await prisma.$transaction(async tx => {
+    // The event first, then its players (#751): the order placement and staff moves take them in, so none can deadlock.
+    await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR SHARE`;
     for (const p of [...covered].sort((a, b) => a.id.localeCompare(b.id))) await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${p.id} FOR UPDATE`;
     // Their name read again under the lock, so an edit made meanwhile is what the payment carries (audit 2026-12-11).
     const cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId }, select: { name: true } });
@@ -265,7 +268,10 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
     let cur: typeof player = null;
     if (player) {
       // One live link per player. The player's row is locked while we check and
-      // create, so two sends at once can't both make a link.
+      // create, so two sends at once can't both make a link. The event is taken first (#751), the order placement
+      // and staff moves take them in: the payment row needs the event (its key) anyway, so the other way round two
+      // could each wait on the other.
+      await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR SHARE`;
       await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${player.id} FOR UPDATE`;
       cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId } });
       if (!cur) return 'gone' as const;

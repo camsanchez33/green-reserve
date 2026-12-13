@@ -2,7 +2,10 @@
 // can also manually adjust"), against a real database and the real routes: players are placed into groups as they
 // come in from the sign-up page, the organizer's page and a pasted list, with the people they named under "Plays
 // with"; staff move players by hand on the Players tab (the event route's group_moves / player_set), a move by hand
-// is kept when later sign-ups come in, and no group ever goes over the event's group size. Nothing is emailed
+// is kept when later sign-ups come in, and no group ever goes over the event's group size (a group already over it is
+// left as it is, but never made bigger). An ungrouped player can be put in a group; Clear groups keeps them out. A
+// payment and its ledger entry stand when placement can't get the event's lock (it waits 2 seconds); the players it
+// missed are placed the next time. Placement and players' pay links at once never deadlock. Nothing is emailed
 // (Resend is stubbed). Needs a database. Run: npx tsx scripts/event-groups-db-test.ts
 import { NextRequest } from 'next/server';
 
@@ -30,7 +33,8 @@ import { currentVersion } from '../src/lib/agreements';
 import { createEvent } from '../src/lib/course-events';
 import { submitSignup } from '../src/lib/event-signup';
 import { organizerLinkFor, organizerChange } from '../src/lib/event-organizer';
-import { placeNewPlayers } from '../src/lib/event-groups';
+import { placeNewPlayers, placeNewPlayersSafe } from '../src/lib/event-groups';
+import { settleOpenPayment, createPayLink } from '../src/lib/event-payments';
 import { PATCH as eventPATCH } from '../src/app/api/operator/events/[id]/route';
 
 const TAG = 'evgroupsdbtest';
@@ -44,6 +48,7 @@ async function cleanup() {
   const courses = await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } });
   const courseId = { in: courses.map(c => c.id) };
   await prisma.agreementAcceptance.deleteMany({ where: { courseId } });
+  await prisma.moneyMove.deleteMany({ where: { courseId } });
   await prisma.teeTime.deleteMany({ where: { courseId } });
   await prisma.courseEvent.deleteMany({ where: { courseId } });
   await prisma.course.deleteMany({ where: { slug: { startsWith: TAG } } });
@@ -143,6 +148,75 @@ async function main() {
   check('…a size outside 2 to 5 is refused', (await patch(le.id, { action: 'pairings_auto', size: 9 })).status === 400);
   await patch(le.id, { action: 'players_add', text: 'Ike Nine' });
   check('…and new players are placed in groups of 3 after', (await maxInGroup(le.id)) <= 3 && (await byName(le.id)).get('Ike Nine')!.groupNo != null);
+
+  // ── A group already over the size (from before a smaller size was picked): left alone, never made bigger ──
+  const { event: ov } = await createEvent(a.id, { ...base, name: 'Over size' }, 'o');
+  const mkIn = (eventId: string, names: string[], groupNo: number | null, from: number) => prisma.courseEventPlayer.createMany({ data: names.map((name, i) => ({ eventId, name, status: 'in', groupNo, startHole: groupNo, groupManual: groupNo != null, sortOrder: from + i })) });
+  await mkIn(ov.id, ['O1', 'O2', 'O3', 'O4', 'O5'], 3, 0);
+  await mkIn(ov.id, ['F1', 'F2', 'F3', 'F4'], 4, 10);
+  await mkIn(ov.id, ['U1'], null, 20);
+  await prisma.courseEventPlayer.updateMany({ where: { eventId: ov.id, name: 'U1' }, data: { groupManual: true } });
+  m = await byName(ov.id);
+  const ovSwap = await patch(ov.id, { action: 'group_moves', moves: [{ playerId: m.get('O1')!.id, groupNo: 4, startHole: 4 }, { playerId: m.get('F1')!.id, groupNo: 3, startHole: 3 }] });
+  check('a group of 5 (size 4) can still swap a player with a full group', ovSwap.status === 200 && (await byName(ov.id)).get('F1')!.groupNo === 3, ovSwap.body.error);
+  const ovOut = await patch(ov.id, { action: 'group_moves', moves: [{ playerId: m.get('O2')!.id, groupNo: null, startHole: null }] });
+  check('…and lose one (now 4)', ovOut.status === 200 && (await byName(ov.id)).get('O2')!.groupNo === null, ovOut.body.error);
+  await prisma.courseEventPlayer.updateMany({ where: { eventId: ov.id, name: 'O2' }, data: { groupNo: 3, startHole: 3 } });
+  const ovIn = await patch(ov.id, { action: 'player_set', playerId: m.get('U1')!.id, groupNo: 3, startHole: 3 });
+  check('…but nobody can be added to it: refused, saying why', ovIn.status === 409 && /Group 3 would have 6 players/.test(String(ovIn.body.error)) && (await byName(ov.id)).get('U1')!.groupNo === null, ovIn);
+  await patch(ov.id, { action: 'players_add', text: 'New One' });
+  check('…and placement doesn’t fix it by moving anyone (no backfill), nor add to it', (await prisma.courseEventPlayer.count({ where: { eventId: ov.id, groupNo: 3 } })) === 5 && (await byName(ov.id)).get('New One')!.groupNo !== 3);
+
+  // ── An ungrouped player put in a group by hand; Clear groups keeps them out ──
+  const { event: cg } = await createEvent(a.id, { ...base, name: 'Clear' }, 'o');
+  await patch(cg.id, { action: 'players_add', text: 'C1\nC2\nC3\nC4\nC5' });
+  const cleared = await patch(cg.id, { action: 'pairings_clear' });
+  m = await byName(cg.id);
+  check('Clear groups empties them, and opening the event doesn’t fill them again', cleared.status === 200 && [...m.values()].every(p => p.groupNo === null && p.groupManual), [...m.values()].map(p => [p.name, p.groupNo]));
+  await patch(cg.id, { action: 'players_add', text: 'C6' });
+  m = await byName(cg.id);
+  check('…a later arrival starts group 1 again, the cleared players stay out', m.get('C6')!.groupNo === 1 && ['C1', 'C2', 'C3', 'C4', 'C5'].every(n => m.get(n)!.groupNo === null));
+  const put = await patch(cg.id, { action: 'player_set', playerId: m.get('C2')!.id, groupNo: 1, startHole: 1 });
+  check('an ungrouped player is put in a group from their pop-up (player_set), kept by hand', put.status === 200 && (await byName(cg.id)).get('C2')!.groupNo === 1 && (await byName(cg.id)).get('C2')!.groupManual, put.body.error);
+
+  // ── A payment while placement can't get the event: the payment and its ledger entry stand ──
+  const { event: pe } = await createEvent(a.id, { ...base, name: 'Pay path', paymentsOn: true, payer: 'players', pricePerPlayer: 50 }, 'o');
+  const until = new Date(Date.now() + 30 * 60_000);
+  await prisma.courseEventPlayer.createMany({ data: [{ eventId: pe.id, name: 'Pay One', status: 'held', holdUntil: until, groupKey: 'gk-pay', source: 'signup', sortOrder: 0 }, { eventId: pe.id, name: 'Pay Two', status: 'held', holdUntil: until, groupKey: 'gk-pay', source: 'signup', sortOrder: 1 }] });
+  const pay = await prisma.courseEventPayment.create({ data: { eventId: pe.id, courseId: a.id, kind: 'player', label: 'Entry for 2', amountCents: 10000, method: 'link', status: 'open', payToken: 'tok-pay', groupKey: 'gk-pay', createdBy: 'signup' } });
+  let release!: () => void;
+  const holding = new Promise<void>(r => { release = r; });
+  let locked!: () => void;
+  const isLocked = new Promise<void>(r => { locked = r; });
+  const blocker = prisma.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${pe.id} FOR UPDATE`; locked(); await holding; }, { timeout: 20_000 });
+  await isLocked;
+  const t0 = Date.now();
+  const settled = await settleOpenPayment(a.id, pay.id, { method: 'check' });
+  const waited = Date.now() - t0;
+  release(); await blocker;
+  const pp = await prisma.courseEventPlayer.findMany({ where: { eventId: pe.id }, orderBy: { sortOrder: 'asc' } });
+  check('a payment goes through while placement can’t get the event’s lock: paid, on the ledger once', settled.ok && (await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: pay.id } })).status === 'paid'
+    && (await prisma.moneyMove.count({ where: { eventPaymentId: pay.id } })) === 1, settled);
+  check('…the players are on the list, not in a group yet, and the payer waited ~2 seconds, not longer', pp.every(p => p.status === 'in' && p.groupNo === null) && waited >= 1500 && waited < 6000, { waited, pp: pp.map(p => [p.status, p.groupNo]) });
+  const healed = await placeNewPlayersSafe(pe.id);
+  const pp2 = await prisma.courseEventPlayer.findMany({ where: { eventId: pe.id } });
+  check('…and the next placement on the event (or staff opening it) puts them in a group together', healed && pp2.every(p => p.groupNo === 1), pp2.map(p => p.groupNo));
+
+  // ── Players' pay links and placement at once: never a deadlock ──
+  const { event: dl } = await createEvent(a.id, { ...base, name: 'Deadlock', paymentsOn: true, payer: 'players', pricePerPlayer: 40 }, 'o');
+  await prisma.courseEventPlayer.createMany({ data: Array.from({ length: 24 }, (_, i) => ({ eventId: dl.id, name: `D${i}`, email: `d${i}@example.com`, status: 'in', sortOrder: i })) });
+  const dls = await prisma.courseEventPlayer.findMany({ where: { eventId: dl.id }, orderBy: { sortOrder: 'asc' } });
+  const errors: string[] = [];
+  for (const p of dls) {
+    await prisma.courseEventPlayer.update({ where: { id: p.id }, data: { groupNo: null, startHole: null } });
+    const [l, pl] = await Promise.all([
+      createPayLink(a.id, dl.id, { playerId: p.id, amount: '40' }, 'staff').catch(e => ({ ok: false as const, error: String(e) })),
+      placeNewPlayers(dl.id, [p.id]).then(() => '').catch(e => String(e)),
+    ]);
+    if (!l.ok) errors.push(`link: ${'error' in l ? l.error : ''}`);
+    if (pl) errors.push(`place: ${pl}`);
+  }
+  check('24 pay links made while placement runs on the same players: no deadlock, nothing refused', errors.length === 0 && (await prisma.courseEventPayment.count({ where: { eventId: dl.id, status: 'open' } })) === 24, errors.slice(0, 3));
 
   // ── Tenant isolation ──
   jar = { gr_operator: await signToken({ operatorId: opB.id, email: opB.email, sv: 0 }) };

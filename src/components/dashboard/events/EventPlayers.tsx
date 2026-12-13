@@ -8,7 +8,9 @@
 //   paying for their whole sign-up; a link already out is the one that gets closed, never a second charge.
 // - The organizer's bill (EVENTS-1): which players it covers so far.
 // - Groups (#751, Cam 2026-12-13): players are placed as they come in, with the people they named (lib/event-groups);
-//   staff move them by hand here, all of a group's moves saved at once, and no group goes over the event's group size.
+//   staff move them by hand here, all of a group's moves saved at once (players brought in from other groups too, so
+//   two full groups can swap), an ungrouped player put in a group from their own pop-up, and no group goes over the
+//   event's group size.
 // Printing: the pairings sheet or a cart sign per group prints from any tab (the page keeps this part mounted).
 import { useEffect, useState } from 'react';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -54,7 +56,8 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
   const [pairing, setPairing] = useState<number | null>(null);
-  const [group, setGroup] = useState<{ g: number; hole: string; moves: Record<string, string> } | null>(null);
+  // `extra`: players brought into this group's pop-up from another group or from no group (a swap is two moves in one save).
+  const [group, setGroup] = useState<{ g: number; hole: string; moves: Record<string, string>; extra: string[] } | null>(null);
   const [swap, setSwap] = useState<{ name: string; email: string; phone: string } | null>(null);
   // team: a captain paying for their whole sign-up (Revamp 3 fix 10).
   const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no Cash choice when the course doesn't take cash
@@ -76,6 +79,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const closePlayer = () => { setOpenPlayer(null); setSwap(null); setPaidHere(null); };
   const groupNos = sortedGroups.map(([g]) => g);
   const nextGroup = (groupNos.length ? Math.max(...groupNos) : 0) + 1;
+  /** A group's starting hole as the sheet shows it (its first player's); null = none or a new group. */
+  const holeOf = (g: number) => sortedGroups.find(([x]) => x === g)?.[1][0]?.startHole ?? null;
+  /** The players in a group's pop-up: its own, then the ones brought in. */
+  const inPopup = (gr: { g: number; extra: string[] }) => [...(sortedGroups.find(([g]) => g === gr.g)?.[1] ?? []), ...gr.extra.map(id => onList.find(p => p.id === id)).filter((p): p is EventPlayer => !!p)];
 
   const status = (p: EventPlayer) => {
     if (coveredIds) return coveredIds.has(p.id) ? <StatusDot status="ok" label={T.covered.label} /> : <StatusDot status="warn" label={T.notCovered.label} />;
@@ -84,7 +91,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
     return st === 'paid' ? <StatusDot status="ok" label="Paid" /> : st === 'paying' ? <StatusDot status="warn" label="Paying now" /> : st === 'sent' ? <StatusDot status="warn" label="Link sent" /> : <StatusDot status="warn" label="Not paid" />;
   };
   const playerBtn = (p: EventPlayer) => (
-    <button key={p.id} type="button" id={`player-${p.id}`} onClick={() => { setOpenPlayer(p.id); setSwap(null); setPaidHere(null); }}
+    <button key={p.id} type="button" id={`player-${p.id}`} onClick={() => { setError(''); setOpenPlayer(p.id); setSwap(null); setPaidHere(null); }}
       className="w-full flex items-center justify-between gap-2 text-left px-3 py-2 min-h-[38px] border-t border-line text-[13.5px] text-ink hover:bg-paper">
       <span className="truncate">{p.name}</span><span className="text-[12.5px] shrink-0">{status(p)}</span>
     </button>
@@ -92,13 +99,13 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
 
   async function saveGroup() {
     if (!group) return;
-    const members = sortedGroups.find(([g]) => g === group.g)?.[1] ?? [];
+    const members = inPopup(group);
     const hole = group.hole === '' ? null : Number(group.hole);
     // #751: every move in the pop-up lands together (or none does), so a group is never left over its size half-way.
     const moves = members.map(p => {
       const to = group.moves[p.id] === '' ? null : Number(group.moves[p.id] ?? p.groupNo);
       // A player joining another group takes that group's hole, as placement does.
-      const startHole = to === group.g ? (shotgun ? hole : p.startHole) : to == null ? null : (sortedGroups.find(([g]) => g === to)?.[1][0]?.startHole ?? p.startHole);
+      const startHole = to === group.g ? (shotgun ? hole : p.startHole) : to == null ? null : (holeOf(to) ?? p.startHole);
       return { playerId: p.id, groupNo: to, startHole, same: to === p.groupNo && startHole === p.startHole };
     }).filter(m => !m.same).map(({ same: _same, ...m }) => m);
     if (moves.length && !(await act('set:' + group.g, { action: 'group_moves', moves }))) { fb.fail(); return; }
@@ -158,7 +165,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                   <b className="text-[13.5px] font-semibold text-ink">{shotgun && ps[0]?.startHole ? `Hole ${start.split('hole ')[1] ?? ps[0].startHole}` : shotgun ? formatTeeTime(e.startTime) : start}</b>
                   <span className="text-[12.5px] text-ink-muted">Group {g}</span>
                   <span className="flex-1" />
-                  {live && <span className="print:hidden"><PenButton label={`Edit group ${g}`} onClick={() => { setError(''); setGroup({ g, hole: ps[0]?.startHole != null ? String(ps[0].startHole) : '', moves: {} }); }} /></span>}
+                  {live && <span className="print:hidden"><PenButton label={`Edit group ${g}`} onClick={() => { setError(''); setGroup({ g, hole: ps[0]?.startHole != null ? String(ps[0].startHole) : '', moves: {}, extra: [] }); }} /></span>}
                 </div>
                 <div className="print:hidden">{shown.map(playerBtn)}</div>
                 <ul className="hidden print:block px-3 pb-2 text-[13.5px] text-ink">{ps.map(p => <li key={p.id}>{p.name}</li>)}</ul>
@@ -208,7 +215,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
       )}
 
       {group && (() => {
-        const members = sortedGroups.find(([g]) => g === group.g)?.[1] ?? [];
+        const members = inPopup(group);
+        // Anyone else on the list can be brought in: from another group (a swap) or from no group.
+        const others = onList.filter(p => p.groupNo !== group.g && !group.extra.includes(p.id))
+          .sort((a, b) => (a.groupNo ?? 1e9) - (b.groupNo ?? 1e9) || a.name.localeCompare(b.name));
         return (
           <Popup title={`Group ${group.g}`} onClose={() => setGroup(null)}>
             {shotgun && (
@@ -226,6 +236,14 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                   </select>
                 </div>
               ))}
+              {others.length > 0 && (
+                <label className={LABEL}>Bring in a player
+                  <select className={FIELD} value="" onChange={ev => { const id = ev.target.value; if (id) setGroup({ ...group, extra: [...group.extra, id], moves: { ...group.moves, [id]: String(group.g) } }); }}>
+                    <option value="" />
+                    {others.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupNo != null ? `Group ${p.groupNo}` : 'No group'}</option>)}
+                  </select>
+                </label>
+              )}
             </Block>
             {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
             <PopupFoot onCancel={() => setGroup(null)}>
@@ -267,6 +285,18 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 {answers.map(x => <KV key={x.id} k={x.label}>{p.answers[x.id]}</KV>)}
                 <KV k="Group">{p.groupNo != null ? `Group ${p.groupNo} · ${startOf(p.groupNo, p.startHole)}${p.groupManual ? ' · by hand' : ''}` : 'Not in a group yet'}</KV>
                 {p.playWith && <KV k="Plays with">{p.playWith}</KV>}
+                {live && p.groupNo == null && (
+                  <label className={LABEL + ' max-w-[240px] pt-2'}>Put in a group
+                    <select className={FIELD} value="" disabled={!!busy} onChange={ev => {
+                      const to = Number(ev.target.value);
+                      if (to) act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole: holeOf(to) }, () => `${p.name} is in group ${to}.`);
+                    }}>
+                      <option value="" />
+                      {[...groupNos, nextGroup].map(n => <option key={n} value={String(n)}>{n === nextGroup ? `New group ${n}` : `Group ${n}`}</option>)}
+                    </select>
+                  </label>
+                )}
+                {error && <p role="alert" className="text-[13px] text-bad pt-2">{error}</p>}
                 {coveredIds && <KV k="Organizer’s bill">{coveredIds.has(p.id) ? 'Covers this player' : 'Doesn’t reach this player yet'}</KV>}
                 {playersPay && <KV k="Payment">{status(p)}</KV>}
               </div>

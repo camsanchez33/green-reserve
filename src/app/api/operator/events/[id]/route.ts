@@ -54,6 +54,8 @@ async function load(courseId: string, id: string) {
   await reconcileStuckPayments(courseId, id).catch(err => console.error(JSON.stringify({ ev: 'event_payment.reconcile.fail', eventId: id, error: err instanceof Error ? err.message : String(err) })));
   // W2-9d: sign-ups whose 30-minute hold ran out unpaid give their spots back.
   await lapseHolds(courseId, id).catch(err => console.error(JSON.stringify({ ev: 'event_signup.lapse.fail', eventId: id, error: err instanceof Error ? err.message : String(err) })));
+  // #751: players a placement missed (it timed out behind a payment, say) go into their groups now. One try; never throws.
+  await placeNewPlayersSafe(id, [], { attempts: 1 });
   const event = await prisma.courseEvent.findFirst({
     where: { id, courseId },
     include: {
@@ -370,7 +372,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         break;
       }
       case 'pairings_clear':
-        await prisma.courseEventPlayer.updateMany({ where: { eventId: id }, data: { groupNo: null, startHole: null, groupManual: false } });
+        // Taken out by hand (#751): placement leaves them out until staff pair them again; later arrivals start from group 1.
+        await prisma.courseEventPlayer.updateMany({ where: { eventId: id }, data: { groupNo: null, startHole: null, groupManual: true } });
         break;
 
       case 'pairings_send': {
