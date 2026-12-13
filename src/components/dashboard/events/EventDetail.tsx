@@ -35,10 +35,14 @@ export type EventPlayer = {
   status: string; holdUntil: string | null; source: string; groupKey: string; answers: Record<string, string>;
   /** Event day: when they were checked in; null = not here yet. */
   checkedInAt?: string | null;
+  /** #751: who they asked to play with (names or emails), and whether staff placed them by hand. */
+  playWith?: string; groupManual?: boolean;
 };
 export type EventFull = {
   id: string; name: string; kind: string; date: string; format: string; startTime: string; holdFrom: string; holdTo: string; holdToCustom: boolean; shareCourse: boolean; holdNineIds: string[]; keepOpen: string[];
   productId: string | null; holes: number; groups: number; players: number;
+  /** #751: most players in a group (2–5). */
+  groupSize?: number;
   organizerName: string; organizerEmail: string; organizerPhone: string; pricePerPlayerCents: number; includes: string[];
   terms: string; notes: string; status: string; tasks: EventTask[]; entrants: EventPlayer[]; payments: EventPayment[];
   signupOpen: boolean; signupPay: string; signupMaxGroup: number; signupQuestions: SignupQuestion[];
@@ -313,7 +317,7 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
 
           {/* Printing (pairings or cart signs) prints this part from any tab. */}
           <div className={tab === 'players' ? '' : 'hidden print:block'}>
-            <EventPlayers data={data} live={live} busy={busy} act={act} payAct={payAct} canRecord={canRecord} setError={setError}
+            <EventPlayers data={data} live={live} busy={busy} act={act} payAct={payAct} canRecord={canRecord} setError={setError} error={error}
               onList={onList} sortedGroups={sortedGroups} ungrouped={ungrouped} startOf={startOf} stateOf={stateOf} theirs={theirs}
               coveredIds={orgPays && e.pricePerPlayerCents > 0 ? coveredIds : null} printWhat={printWhat} printNow={printNow}
               openPlayer={openPlayer} setOpenPlayer={setOpenPlayer} payFor={payFor} clearPayFor={() => setPayFor(null)} />

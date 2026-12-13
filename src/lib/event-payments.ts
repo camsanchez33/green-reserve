@@ -28,6 +28,7 @@ import { ACCESS_FEE_CENTS, EVENT_FEE_ON } from './booking-fees';
 import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
 import { eventTermsText, hasTerms, eventTermsLive } from './event-terms';
+import { placeNewPlayersSafe } from './event-groups';
 
 /** LEDGER-1: a payment taken at the course is cash, or another way the course took it (a check, its own card machine). */
 const ledgerMethod = (m: string) => (m === 'cash' ? 'cash' : 'other') as 'cash' | 'other';
@@ -128,6 +129,13 @@ async function confirmGroupOf(paymentId: string) {
   const p = await prisma.courseEventPayment.findUnique({ where: { id: paymentId }, select: { groupKey: true, status: true } });
   if (!p?.groupKey || p.status !== 'paid') return;
   await prisma.courseEventPlayer.updateMany({ where: { groupKey: p.groupKey, status: { in: ['held', 'lapsed'] } }, data: { status: 'in', holdUntil: null } });
+  // #751: on the list now, so into a group. Never stands in the way of the payment (a failure is logged; staff see them ungrouped).
+  try {
+    const placed = await prisma.courseEventPlayer.findMany({ where: { groupKey: p.groupKey, status: 'in', groupNo: null }, select: { id: true, eventId: true } });
+    if (placed.length) await placeNewPlayersSafe(placed[0].eventId, placed.map(x => x.id));
+  } catch (err) {
+    console.error(JSON.stringify({ ev: 'event_groups.place_paid.fail', paymentId, error: err instanceof Error ? err.message : String(err) }));
+  }
 }
 
 /** Pure: where one player's own payments stand. */

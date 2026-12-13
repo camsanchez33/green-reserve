@@ -22,6 +22,7 @@ import { sendEventSignupEmail, isPlaceholderEmail, type SignupEmailVariant } fro
 import { formatTeeDay, formatTeeTime } from './format';
 import { isPubliclyBookable } from './booking-open';
 import { describeEventTerms, hasTerms, eventTermsLive } from './event-terms';
+import { cleanPlayWith, placeNewPlayersSafe } from './event-groups';
 
 export { HOLD_MINUTES };
 export const MAX_GROUP = 4;
@@ -158,7 +159,7 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
   const raw = Array.isArray(input.players) ? input.players : [];
   if (raw.length < 1) return fail(400, 'Add at least one player.');
   if (raw.length > page.maxGroup) return fail(400, `Up to ${page.maxGroup} players can sign up together.`);
-  const players: { name: string; email: string; phone: string; answers: Record<string, string> }[] = [];
+  const players: { name: string; email: string; phone: string; answers: Record<string, string>; playWith: string }[] = [];
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i] as Record<string, unknown>;
     const who = i === 0 ? 'Your' : `Player ${i + 1}’s`;
@@ -177,7 +178,8 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
       if (q.required && !c.value) return fail(400, `${who} answer to “${q.label}” is missing.`);
       if (c.value) answers[q.id] = c.value;
     }
-    players.push({ name, email, phone, answers });
+    // #751: who they want in their group besides the people signing up with them (names or emails).
+    players.push({ name, email, phone, answers, playWith: cleanPlayWith(r?.playWith) });
   }
   // Event terms: once live, whoever signs up agrees to them first; the agreement is kept with the sign-up (and its payment).
   if (page.termsLines.length && input.termsAccepted !== true) return fail(400, 'Agree to the terms first.');
@@ -198,9 +200,9 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
     let order = ev.entrants.reduce((m, p) => Math.max(m, p.sortOrder), -1);
     const made = [];
     for (const p of players) {
-      made.push(await tx.courseEventPlayer.create({ data: { eventId, name: p.name, email: p.email, phone: p.phone, status, holdUntil, source: 'signup', groupKey, answers: p.answers, sortOrder: ++order, ...accepted } }));
+      made.push(await tx.courseEventPlayer.create({ data: { eventId, name: p.name, email: p.email, phone: p.phone, playWith: p.playWith, status, holdUntil, source: 'signup', groupKey, answers: p.answers, sortOrder: ++order, ...accepted } }));
     }
-    if (status !== 'held') return { status };
+    if (status !== 'held') return { status, ids: made.map(m => m.id) };
     // Paying now: one charge for the whole group, on the lead's name.
     const payToken = randomUUID();
     const pay = await tx.courseEventPayment.create({
@@ -213,6 +215,8 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
     return { status, payId: pay.id, payToken };
   });
   if ('closed' in out) return fail(409, 'Sign-ups for this event just closed.');
+  // #751: on the list now: into a group with each other and anyone they named. (Paying now: when they've paid.)
+  if (out.status === 'in') await placeNewPlayersSafe(eventId, out.ids);
   const names = players.map(p => p.name);
   if (out.status !== 'held') {
     // On the list or the waiting list: tell them now. (Paying now: the email goes when they've paid.)

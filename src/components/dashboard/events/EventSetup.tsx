@@ -15,7 +15,9 @@
 // 'signup_settings', 'organizer_link', 'players_pay_link' and 'players_add', and the payments route's 'setup_bill' (Cam
 // 2026-12-13 "Bill at Save", #751: the organizer's one bill is made at Save and kept up to date by Change details,
 // server side, never twice). The terms' wording comes only from
-// lib/event-terms describeEventTerms(). The groups rule waits on Cam, so it is not asked here.
+// lib/event-terms describeEventTerms(). Groups (#751, Cam 2026-12-13): players go into groups as they come in, with the
+// people they name under "Plays with" (lib/event-groups), so setup asks nothing about them; staff move them on the
+// event's Players tab.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { INPUT } from '@/components/ui/field';
 import { Popup, Tiles, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
@@ -441,7 +443,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
               {done.placed != null && <div className="flex justify-between gap-3 px-3.5 py-2.5 tabular-nums"><span className="text-ink">Players from your list</span><span className="text-ink-soft">{done.placed} added</span></div>}
             </div>
             {done.booked > 0 && <p className="text-[13.5px] text-ink border-l-[3px] border-warn pl-3">{done.booked} booked time{done.booked === 1 ? ' is' : 's are'} in the way. Move {done.booked === 1 ? 'it' : 'them'} on the tee sheet, then hold the open times on the event.</p>}
-            {done.placed != null && done.placed > 0 && <p className="text-[13.5px] text-ink-soft">Put them in groups on the event’s Players tab.</p>}
+            {done.placed != null && done.placed > 0 && <p className="text-[13.5px] text-ink-soft">They’re in groups now. Move anyone on the event’s Players tab.</p>}
             {done.listError && <p role="alert" className="text-[13.5px] text-bad">{done.listError}</p>}
           </Sec>
           {done.links.length > 0 && (
@@ -668,6 +670,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
               {fileError && <p role="alert" className="text-[12.5px] font-medium text-bad">{fileError}</p>}
               <label className="block"><span className={LABEL}>Or paste the players, one on each line (name, email, phone)</span>
                 <textarea rows={5} className={IN('list')} value={list} onChange={e => setList(e.target.value)} aria-invalid={!!err.list} /></label>
+              <p className="text-[12.5px] text-ink-muted">A header row with a Plays with column keeps people together.</p>
             </>}
             <Msg k="list" />
           </Sec>

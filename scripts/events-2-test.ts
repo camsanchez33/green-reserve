@@ -74,7 +74,8 @@ ok('…Change details brings it up to date, and stays open saying why if it coul
 ok('…a bill that wasn\'t made says why in the done view (no silent failure)', setup.includes('error: `The organizer’s bill wasn’t made: ${billError}`'));
 ok('…the organizer\'s link is emailed ("Pay and enter players") only once there is a bill to pay', setup.includes("(!orgPays || done.billMade)"));
 ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));
-ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
+// #751 (Cam 2026-12-13): groups come from who players name, placed as they come in; setup asks nothing about them.
+ok('setup asks no groups question (players are placed as they come in, #751)', !setup.includes('How the groups are made') && setup.includes('They’re in groups now.'));
 ok('an event hold that could not be worked out says why', setup.includes('setPreviewError(r.error)') && setup.includes('{previewError ? <p role="alert"'));
 const list = read('src/components/dashboard/events/EventsList.tsx');
 ok('the list reads Coming up (This week, then Later), then Past events folded', list.includes('>Coming up</h2>') && list.includes('>This week</div>') && list.includes('>Later</div>') && list.includes('Past events · {past.length}'));

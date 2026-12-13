@@ -7,6 +7,8 @@
 // - Paying (W2-9c): a player's own pay link, or "Paid at the course" (needs "Mark paid at the counter"), a captain
 //   paying for their whole sign-up; a link already out is the one that gets closed, never a second charge.
 // - The organizer's bill (EVENTS-1): which players it covers so far.
+// - Groups (#751, Cam 2026-12-13): players are placed as they come in, with the people they named (lib/event-groups);
+//   staff move them by hand here, all of a group's moves saved at once, and no group goes over the event's group size.
 // Printing: the pairings sheet or a cart sign per group prints from any tab (the page keeps this part mounted).
 import { useEffect, useState } from 'react';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -25,8 +27,10 @@ type PayState = 'paid' | 'paying' | 'sent' | 'none';
 const NO_EMAIL = '@noemail.greenreserve.app';
 const hasEmail = (p: EventPlayer) => !!p.email && !p.email.endsWith(NO_EMAIL);
 
-export default function EventPlayers({ data, live, busy, act, payAct, canRecord, setError, onList, sortedGroups, ungrouped, startOf, stateOf, theirs, coveredIds, printWhat, printNow, openPlayer, setOpenPlayer, payFor, clearPayFor }: {
+export default function EventPlayers({ data, live, busy, act, payAct, canRecord, setError, error = '', onList, sortedGroups, ungrouped, startOf, stateOf, theirs, coveredIds, printWhat, printNow, openPlayer, setOpenPlayer, payFor, clearPayFor }: {
   data: EventData; live: boolean; busy: string; act: Act; payAct: PayAct; canRecord: boolean; setError: (s: string) => void;
+  /** The page's last error, shown inside the group pop-up (a refused move says why there, not behind it). */
+  error?: string;
   onList: EventPlayer[]; sortedGroups: [number, EventPlayer[]][]; ungrouped: EventPlayer[];
   startOf: (g: number, hole: number | null) => string; stateOf: (p: EventPlayer) => PayState; theirs: (p: EventPlayer) => EventData['event']['payments'];
   /** Organizer events with a price: the players the organizer's money covers so far; null = not shown. */
@@ -90,12 +94,14 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
     if (!group) return;
     const members = sortedGroups.find(([g]) => g === group.g)?.[1] ?? [];
     const hole = group.hole === '' ? null : Number(group.hole);
-    for (const p of members) {
+    // #751: every move in the pop-up lands together (or none does), so a group is never left over its size half-way.
+    const moves = members.map(p => {
       const to = group.moves[p.id] === '' ? null : Number(group.moves[p.id] ?? p.groupNo);
-      const startHole = to === group.g ? (shotgun ? hole : p.startHole) : p.startHole;
-      if (to === p.groupNo && startHole === p.startHole) continue;
-      if (!(await act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole }))) { fb.fail(); return; }
-    }
+      // A player joining another group takes that group's hole, as placement does.
+      const startHole = to === group.g ? (shotgun ? hole : p.startHole) : to == null ? null : (sortedGroups.find(([g]) => g === to)?.[1][0]?.startHole ?? p.startHole);
+      return { playerId: p.id, groupNo: to, startHole, same: to === p.groupNo && startHole === p.startHole };
+    }).filter(m => !m.same).map(({ same: _same, ...m }) => m);
+    if (moves.length && !(await act('set:' + group.g, { action: 'group_moves', moves }))) { fb.fail(); return; }
     fb.ok();
     if (await fb.pause()) setGroup(null);
   }
@@ -108,7 +114,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
           <input aria-label="Search players" value={q} onChange={ev => setQ(ev.target.value)} className="w-full bg-transparent border-0 outline-none py-[9px] text-[13.5px] text-ink" />
         </label>
         <span className="flex-1" />
-        {live && onList.length > 0 && <button type="button" className={TOOL} disabled={!!busy} onClick={() => setPairing(4)}><GroupIcon /><span className="max-md:hidden">Pair in list order</span><span className="md:hidden sr-only">Pair in list order</span></button>}
+        {live && onList.length > 0 && <button type="button" className={TOOL} disabled={!!busy} onClick={() => setPairing(e.groupSize ?? 4)}><GroupIcon /><span className="max-md:hidden">Pair in list order</span><span className="md:hidden sr-only">Pair in list order</span></button>}
         {live && sortedGroups.length > 0 && (
           <button type="button" className={TOOL} disabled={!!busy} onClick={() => act('send', { action: 'pairings_send' }, r => {
             const sent = Number(r.sent ?? 0); const failed = (r.failed as string[] | undefined) ?? []; const none = Number(r.noEmail ?? 0); const notSent = (r.notSent as string[] | undefined) ?? [];
@@ -152,7 +158,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                   <b className="text-[13.5px] font-semibold text-ink">{shotgun && ps[0]?.startHole ? `Hole ${start.split('hole ')[1] ?? ps[0].startHole}` : shotgun ? formatTeeTime(e.startTime) : start}</b>
                   <span className="text-[12.5px] text-ink-muted">Group {g}</span>
                   <span className="flex-1" />
-                  {live && <span className="print:hidden"><PenButton label={`Edit group ${g}`} onClick={() => setGroup({ g, hole: ps[0]?.startHole != null ? String(ps[0].startHole) : '', moves: {} })} /></span>}
+                  {live && <span className="print:hidden"><PenButton label={`Edit group ${g}`} onClick={() => { setError(''); setGroup({ g, hole: ps[0]?.startHole != null ? String(ps[0].startHole) : '', moves: {} }); }} /></span>}
                 </div>
                 <div className="print:hidden">{shown.map(playerBtn)}</div>
                 <ul className="hidden print:block px-3 pb-2 text-[13.5px] text-ink">{ps.map(p => <li key={p.id}>{p.name}</li>)}</ul>
@@ -178,7 +184,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
           <label className={LABEL}>One per line: name, email, phone
             <textarea rows={6} className={FIELD} value={adding} onChange={ev => setAdding(ev.target.value)} />
           </label>
-          <p className="text-[12.5px] text-ink-muted">Only the name is needed. They go on the list in this order.</p>
+          <p className="text-[12.5px] text-ink-muted">Only the name is needed. A header row with a Plays with column keeps people together.</p>
           <PopupFoot onCancel={() => setAdding(null)}>
             <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy === 'players_add'} state={fb.state} disabled={!!busy || !adding.trim()} onClick={() => confirmIn(act('players_add', { action: 'players_add', text: adding }), () => setAdding(null))}>
               Add players
@@ -189,12 +195,12 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
 
       {pairing !== null && (
         <Popup title="Pair in list order" onClose={() => setPairing(null)}>
-          <p className="text-[13.5px] text-ink-soft">Groups the players in list order. People who signed up together stay together.{sortedGroups.length ? ' The groups you have now are replaced.' : ''}</p>
+          <p className="text-[13.5px] text-ink-soft">Groups the players in list order. People who asked to play together stay together.{sortedGroups.length ? ' The groups you have now are replaced.' : ''}</p>
           <label className={LABEL + ' max-w-[200px]'}>Players in a group
             <select className={FIELD} value={pairing} onChange={ev => setPairing(Number(ev.target.value))}>{[2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}</select>
           </label>
           <PopupFoot onCancel={() => setPairing(null)}>
-            <button type="button" className={PRIMARY} disabled={!!busy} onClick={async () => { if (await act('auto', { action: 'pairings_auto', size: pairing }, () => 'Grouped in list order; sign-ups stay together.')) setPairing(null); }}>
+            <button type="button" className={PRIMARY} disabled={!!busy} onClick={async () => { if (await act('auto', { action: 'pairings_auto', size: pairing }, () => 'Grouped in list order; requests stay together.')) setPairing(null); }}>
               {busy === 'auto' ? 'Pairing…' : 'Pair them'}
             </button>
           </PopupFoot>
@@ -221,6 +227,7 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 </div>
               ))}
             </Block>
+            {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
             <PopupFoot onCancel={() => setGroup(null)}>
               <SaveButton holdWhileSaved type="button" className={PRIMARY} busy={busy.startsWith('set:')} state={fb.state} disabled={!!busy} onClick={saveGroup}>Save pairing</SaveButton>
             </PopupFoot>
@@ -258,7 +265,8 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 <KV k="Email">{hasEmail(p) ? p.email : '—'}</KV>
                 <KV k="Phone">{p.phone || '—'}</KV>
                 {answers.map(x => <KV key={x.id} k={x.label}>{p.answers[x.id]}</KV>)}
-                <KV k="Group">{p.groupNo != null ? `Group ${p.groupNo} · ${startOf(p.groupNo, p.startHole)}` : 'Not in a group yet'}</KV>
+                <KV k="Group">{p.groupNo != null ? `Group ${p.groupNo} · ${startOf(p.groupNo, p.startHole)}${p.groupManual ? ' · by hand' : ''}` : 'Not in a group yet'}</KV>
+                {p.playWith && <KV k="Plays with">{p.playWith}</KV>}
                 {coveredIds && <KV k="Organizer’s bill">{coveredIds.has(p.id) ? 'Covers this player' : 'Doesn’t reach this player yet'}</KV>}
                 {playersPay && <KV k="Payment">{status(p)}</KV>}
               </div>

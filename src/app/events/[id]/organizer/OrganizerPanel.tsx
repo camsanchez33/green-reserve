@@ -3,13 +3,15 @@
 // course's bill on the existing pay page (when the organizer pays), and enters their players: typed one by one or
 // pasted as a list. They can change or remove only the players they entered; the server
 // (lib/event-organizer organizerChange) decides what is allowed and sends back the page as it is now.
+// #751 (Cam 2026-12-13): each player can name who they play with ("Plays with", also the list's last column); players
+// who name each other go in one group as they are added (lib/event-groups). The course can change the groups.
 import { useState } from 'react';
 import { INPUT as FIELD } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { AnswerInput, type AnswerQuestion } from '@/components/golfer/AnswerInput';
 
 type Question = AnswerQuestion;
-type Player = { id: string; name: string; email: string; phone: string; answers: Record<string, string>; groupNo: number | null };
+type Player = { id: string; name: string; email: string; phone: string; answers: Record<string, string>; groupNo: number | null; playWith?: string };
 export type OrganizerViewJson = {
   id: string; name: string; kind: string; dateLabel: string; startLabel: string; format: string; holes: number; playFormat: string | null;
   cancelled: boolean; past: boolean;
@@ -18,7 +20,7 @@ export type OrganizerViewJson = {
   pay: { owedCents: number; paidCents: number; links: { label: string; totalCents: number; payUrl: string }[] } | null;
   terms: string[];
 };
-type Draft = { name: string; email: string; phone: string; answers: Record<string, string> };
+type Draft = { name: string; email: string; phone: string; answers: Record<string, string>; playWith: string };
 
 const INPUT = `${FIELD} w-full`;
 const CARD_L = 'bg-card rounded-lg shadow-card';
@@ -27,8 +29,8 @@ const BTN = 'px-4 py-3 rounded-md font-medium text-sm flex items-center justify-
 const GHOST = 'px-3 py-2 rounded-md text-[13px] font-medium bg-card border border-line text-ink hover:bg-paper disabled:opacity-60';
 const LINK = 'text-[13px] font-medium text-ink underline underline-offset-[3px] disabled:opacity-60';
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const blank = (): Draft => ({ name: '', email: '', phone: '', answers: {} });
-const filled = (d: Draft) => !!(d.name.trim() || d.email.trim() || d.phone.trim() || Object.values(d.answers).some(a => a.trim()));
+const blank = (): Draft => ({ name: '', email: '', phone: '', answers: {}, playWith: '' });
+const filled = (d: Draft) => !!(d.name.trim() || d.email.trim() || d.phone.trim() || d.playWith.trim() || Object.values(d.answers).some(a => a.trim()));
 const MAX_AT_ONCE = 200;
 
 /** One comma-separated line, keeping commas inside "quotes" ("Smith, John"). */
@@ -44,7 +46,7 @@ function splitCsv(line: string): string[] {
   return out;
 }
 
-/** A pasted list: one player a line, the columns Name, Email, Phone, then the questions in order (tabs or commas). */
+/** A pasted list: one player a line, the columns Name, Email, Phone, the questions in order, then Plays with (tabs or commas). */
 export function parsePasted(text: string, questions: Question[]): Draft[] {
   const rows = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const out: Draft[] = [];
@@ -53,7 +55,9 @@ export function parsePasted(text: string, questions: Question[]): Draft[] {
     if (!out.length && /^name$/i.test(cells[0] ?? '')) continue; // a header row
     const answers: Record<string, string> = {};
     questions.forEach((q, i) => { const a = cells[3 + i]; if (a) answers[q.id] = a; });
-    out.push({ name: cells[0] ?? '', email: cells[1] ?? '', phone: cells[2] ?? '', answers });
+    // Plays with is the last column; names in it can be split by commas without quotes, so the rest of the line is it.
+    const playWith = cells.slice(3 + questions.length).filter(Boolean).join(', ');
+    out.push({ name: cells[0] ?? '', email: cells[1] ?? '', phone: cells[2] ?? '', answers, playWith });
   }
   return out;
 }
@@ -127,6 +131,8 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
         <label key={`${key}-${q.id}`} className="block"><span className="block text-[13px] font-medium text-ink mb-1">{q.label}{!q.required && <span className="font-normal text-ink-muted"> (optional)</span>}</span>
           <AnswerInput q={q} required={need && q.required} className={INPUT} value={d.answers[q.id] ?? ''} onChange={v => set({ answers: { ...d.answers, [q.id]: v } })} /></label>
       ))}
+      <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Plays with <span className="font-normal text-ink-muted">(optional)</span></span>
+        <input maxLength={300} autoComplete="off" className={INPUT} value={d.playWith} onChange={e => set({ playWith: e.target.value })} /></label>
     </div>
   );
 
@@ -184,7 +190,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
               <li key={p.id} className="flex items-start justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <p className="text-ink font-medium">{p.name}{p.groupNo ? <span className="font-normal text-ink-soft"> · Group {p.groupNo}</span> : null}</p>
-                  <p className="text-[13px] text-ink-soft break-words">{[p.email, p.phone, ...qs.map(q => p.answers[q.id] ? `${q.label}: ${p.answers[q.id]}` : '')].filter(Boolean).join(' · ') || 'No details'}</p>
+                  <p className="text-[13px] text-ink-soft break-words">{[p.email, p.phone, ...qs.map(q => p.answers[q.id] ? `${q.label}: ${p.answers[q.id]}` : ''), p.playWith ? `Plays with: ${p.playWith}` : ''].filter(Boolean).join(' · ') || 'No details'}</p>
                 </div>
                 {!closed && (
                   <div className="flex gap-3 shrink-0">
@@ -192,7 +198,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
                       <button type="button" className={LINK} disabled={!!busy} onClick={() => setRemoving('')}>Keep</button>
                       <button type="button" className={LINK.replace('text-ink', 'text-bad')} disabled={!!busy} aria-label={`Yes, remove ${p.name}`} onClick={async () => { await send({ action: 'remove', playerId: p.id }, 'remove'); setRemoving(''); }}>{busy === 'remove' ? 'Removing…' : 'Yes, remove'}</button>
                     </> : <>
-                      <button type="button" className={LINK} disabled={!!busy} aria-label={`Edit ${p.name}`} onClick={() => { setError(''); setRemoving(''); setEditing({ id: p.id, d: { name: p.name, email: p.email, phone: p.phone, answers: { ...p.answers } } }); }}>Edit</button>
+                      <button type="button" className={LINK} disabled={!!busy} aria-label={`Edit ${p.name}`} onClick={() => { setError(''); setRemoving(''); setEditing({ id: p.id, d: { name: p.name, email: p.email, phone: p.phone, answers: { ...p.answers }, playWith: p.playWith ?? '' } }); }}>Edit</button>
                       <button type="button" className={LINK} disabled={!!busy} aria-label={`Remove ${p.name}`} onClick={() => setRemoving(p.id)}>Remove</button>
                     </>}
                   </div>
@@ -225,7 +231,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
             </>
           ) : (
             <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Your list</span>
-              <span className="block text-[13px] text-ink-soft mb-2">One player a line: {['Name', 'Email', 'Phone', ...qs.map(q => q.label)].join(', ')}. Copy the rows from a spreadsheet, or separate them with commas.</span>
+              <span className="block text-[13px] text-ink-soft mb-2">One player a line: {['Name', 'Email', 'Phone', ...qs.map(q => q.label), 'Plays with'].join(', ')}. Copy the rows from a spreadsheet, or separate them with commas.</span>
               <textarea rows={8} className={`${INPUT} font-mono text-[13px]`} value={pasted} onChange={e => setPasted(e.target.value)} />
               {pasted.trim() && <span className="block text-[13px] text-ink-soft mt-1 tabular-nums">{toAdd.length} player{toAdd.length === 1 ? '' : 's'} found</span>}
             </label>
@@ -244,7 +250,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
           <button type="submit" disabled={!!busy || (needsTerms && !agreed)} className={`${BTN} w-full`} style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}>
             {busy === 'add' ? 'Adding…' : `Add ${toAdd.length > 1 ? `${toAdd.length} players` : 'player'}`}
           </button>
-          <p className="text-[13px] text-ink-soft">{view.course.name} puts the players in groups. Questions? {view.course.phone ? `Call ${view.course.name} at ${view.course.phone}.` : `Ask ${view.course.name}.`}</p>
+          <p className="text-[13px] text-ink-soft">Players who name each other under Plays with go in one group. {view.course.name} can change the groups. Questions? {view.course.phone ? `Call ${view.course.name} at ${view.course.phone}.` : `Ask ${view.course.name}.`}</p>
         </form>
       )}
     </>
