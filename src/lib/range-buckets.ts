@@ -110,7 +110,7 @@ const lineFor = (it: BucketItem, unitCents: number, qty: number, feeOn: boolean)
  */
 export function shownFeeError(shown: unknown, feeCents: number): { status: number; code: string; error: string } | null {
   if (shown !== undefined && shown !== null && !isInt(shown, 0, 1_000_000)) return { status: 400, code: 'range', error: 'Range balls weren’t understood — refresh the page.' };
-  if ((shown ?? 0) !== feeCents) return { status: 409, code: 'range', error: 'The price of your range balls changed — refresh the page.' };
+  if ((shown ?? 0) !== feeCents) return { status: 409, code: 'range', error: 'The total for your range balls changed. Refresh the page to see it.' };
   return null;
 }
 
@@ -119,7 +119,7 @@ export function shownFeeError(shown: unknown, feeCents: number): { status: numbe
  * the list price now. Anything not on the list is refused (409 'range') — never booked without what the golfer picked —
  * and so is a bucket whose shown price (unitCents) differs from the price it would be charged (409 'range').
  */
-export function priceOnline(request: unknown, list: BucketItem[], feeOn = false): LinesResult {
+export function priceOnline(request: unknown, list: BucketItem[], feeOn: boolean): LinesResult {
   if (request === undefined || request === null) return { ok: true, lines: [], total: 0 };
   if (!Array.isArray(request) || request.length > 20) return no(400, 'range', 'Range balls weren’t understood — refresh the page.');
   const byId = new Map(list.filter(i => i.active && i.rangeBalls != null).map(i => [i.id, i]));
@@ -153,7 +153,7 @@ export function priceOnline(request: unknown, list: BucketItem[], feeOn = false)
  * RANGE-FEE-ON: a new bucket carries the fee when `feeOn` (shopFeeOn now); a bucket already on the booking keeps the
  * stamp it was sold with, more of it too (never a fee on a line sold without one).
  */
-export function applyChange(current: BucketLine[], change: unknown, list: BucketItem[], free: boolean, feeOn = false): LinesResult {
+export function applyChange(current: BucketLine[], change: unknown, list: BucketItem[], free: boolean, feeOn: boolean): LinesResult {
   if (!change || typeof change !== 'object' || Array.isArray(change)) return no(400, 'range', 'Range balls weren’t understood — refresh.');
   const active = new Map(list.filter(i => i.active && i.rangeBalls != null).map(i => [i.id, i]));
   const next = current.map(l => ({ ...l }));
@@ -192,7 +192,7 @@ export function onlineBuckets(
   course: { hasDrivingRange: boolean; sellRangeOnline: boolean; rangeBallsFree: boolean },
   body: { rangeBallsSize?: unknown; rangeBuckets?: unknown },
   list: BucketItem[],
-  feeOn = false,
+  feeOn: boolean,
 ): LinesResult {
   if (body.rangeBallsSize !== undefined && body.rangeBallsSize !== null && String(body.rangeBallsSize) !== '') {
     return no(409, 'stale_page', 'This page is out of date — refresh it and pick your range balls again.');

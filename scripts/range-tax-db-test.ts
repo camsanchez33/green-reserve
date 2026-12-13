@@ -15,7 +15,8 @@
 //   - RANGE-FEE-ON (#749 security review): a bucket carries the fee only when it was sold with the fee on (its line
 //     stamped `feeOn`): a booking made while the fee was off keeps no fee on its buckets after the course turns it on,
 //     while a shop item or a bucket staff add then does; a swap at the same total re-totals the fee; the booking route
-//     refuses (409) a fee that differs from the one the page showed;
+//     refuses (409) a fee that differs from the one the page showed, and end to end a no-card booking through the real
+//     route books with the fee it showed (lines stamped, shopFeeCents stored) and books nothing on a wrong or missing one;
 //   - revenue: the tax on a round's buckets is Range money, not pro shop.
 // Run: npx tsx scripts/range-tax-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { readFileSync } from 'fs';
@@ -25,6 +26,8 @@ import { NextRequest } from 'next/server';
 const nextHeaders = require('next/headers');
 nextHeaders.cookies = async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} });
 nextHeaders.headers = async () => new Headers({ 'user-agent': 'range-tax-test' });
+// The booking route sends its confirmation emails: with no Resend key they fail (caught, logged) and nothing goes out.
+delete process.env.RESEND_API_KEY;
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { roundChargeCents, roundShopFeeCents, retotal, addItemToBooking } from '../src/lib/shop';
@@ -240,6 +243,30 @@ async function cleanup() {
     ok('booking route, on: the fee the page showed ($0.24) passes the fee check', passed(onRight), onRight);
     const onBad = await post('24' as unknown as number);
     ok('booking route: a shown fee that isn’t whole cents is refused (400)', onBad.status === 400 && onBad.body.code === 'range', onBad);
+
+    // End to end (#749 review): a no-card booking (the course asks for no card) through the real POST /api/bookings
+    // with the fee on. The right fee books, its lines stamped and the fee stored; a wrong or missing one books nothing.
+    let e2eN = 0;
+    const book = async (shown: number | undefined) => {
+      const tt = await prisma.teeTime.create({ data: { courseId: c.id, date: addDaysStr(todayIn('UTC'), 3), time: `11:${String(e2eN).padStart(2, '0')}`, holes: 18, greenFeeCents: 5000, cartFeeCents: 0 } });
+      const res = await bookingPOST(new NextRequest('http://localhost/api/bookings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.51' },
+        body: JSON.stringify({ teeTimeId: tt.id, players: 2, golferName: 'Pat Golfer', golferEmail: `${TAG}-e2e${e2eN++}@g.local`, termsAccepted: true, cartSelected: false,
+          rangeBuckets: [{ id: small.id, qty: 1, unitCents: 800 }, { id: big.id, qty: 1, unitCents: 1600 }], ...(shown === undefined ? {} : { rangeFeeCents: shown }) }) }));
+      return { tt, status: res.status, body: await res.json() as { bookingId?: string; rangeFeeTotal?: number; error?: string; code?: string } };
+    };
+    const e2eWrong = await book(23), e2eMissing = await book(undefined);
+    const refusedMsg = 'The total for your range balls changed. Refresh the page to see it.';
+    ok('booking route end to end, on: a wrong or missing fee is refused (409 range, "the total … changed") and books nothing',
+      [e2eWrong, e2eMissing].every(r => r.status === 409 && r.body.code === 'range' && r.body.error === refusedMsg)
+      && (await prisma.booking.count({ where: { teeTimeId: { in: [e2eWrong.tt.id, e2eMissing.tt.id] } } })) === 0, { e2eWrong, e2eMissing });
+    const e2eRight = await book(24);
+    const e2eRow = e2eRight.body.bookingId ? await prisma.booking.findUnique({ where: { id: e2eRight.body.bookingId } }) : null;
+    ok('booking route end to end, on: the fee the page showed ($0.24) books with no card, its lines stamped taxed + feeOn, shopFeeCents 24',
+      e2eRight.status === 200 && !!e2eRow && e2eRow.teeTimeId === e2eRight.tt.id && !e2eRow.stripePaymentMethodId
+      && e2eRow.shopFeeCents === 24 && e2eRow.rangeBallsTotal === 2400 && e2eRight.body.rangeFeeTotal === 0.24
+      && Array.isArray(e2eRow.rangeBuckets) && (e2eRow.rangeBuckets as { taxed?: boolean; feeOn?: boolean }[]).length === 2
+      && (e2eRow.rangeBuckets as { taxed?: boolean; feeOn?: boolean }[]).every(l => l.taxed === true && l.feeOn === true),
+      { status: e2eRight.status, body: e2eRight.body, fee: e2eRow?.shopFeeCents, pay: e2eRow?.paymentStatus, lines: e2eRow?.rangeBuckets });
 
     // RANGE-FEE-ON (#749 security review): the booking made while the fee was off never picks it up on its buckets
     // (the golfer wasn't shown it); what staff add now — a shop item, a new bucket — carries it.
