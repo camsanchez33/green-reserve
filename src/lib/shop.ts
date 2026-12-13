@@ -16,7 +16,7 @@ import { prisma } from './prisma';
 import { notifyLowStock } from './low-stock';
 import type { Prisma } from '@prisma/client';
 import { feeCoveredCents, roundChargeCents, shopServiceFeeCents } from './booking-fees';
-import { shopFeeOn, RANGE_BUCKET_FEE_ON } from './shop-fee';
+import { shopFeeOn } from './shop-fee';
 import { taxedBucketCents } from './range-buckets';
 
 export const MAX_ITEM_PRICE_CENTS = 1_000_000; // $10,000 — a typo guard, not a business rule
@@ -86,12 +86,13 @@ export async function takeStock(tx: Prisma.TransactionClient, shopItemId: string
 
 /**
  * SHOP-FEE-1 + RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"): GreenReserve's 1% fee on a round, the ONE rule for
- * every writer of Booking.shopFeeCents. Its base is the shop items on the round AND (once RANGE_BUCKET_FEE_ON, lib/shop-fee)
- * the round's buckets sold since RANGE-TAX (taxedBucketCents), as a bucket rung up at the register carries the fee on a
- * card payment (lib/shop-sales shopFeeBaseCents). Card only: paid at the counter, settleAtCounter zeroes it.
+ * every writer of Booking.shopFeeCents. Its base is the shop items on the round AND the round's buckets sold since
+ * RANGE-TAX (taxedBucketCents), as a bucket rung up at the register carries the fee on a card payment (lib/shop-sales
+ * shopFeeBaseCents). Charged only where shopFeeOn (the course accepted a published Operator Agreement version naming
+ * the fee, which also covers buckets bought with a round, #749). Card only: paid at the counter, settleAtCounter zeroes it.
  */
-export async function roundShopFeeCents(courseId: string, b: { shopTotalCents: number; taxedBucketCents: number }, db: Parameters<typeof shopFeeOn>[1] = prisma, bucketFeeOn: boolean = RANGE_BUCKET_FEE_ON): Promise<number> {
-  const base = b.shopTotalCents + (bucketFeeOn ? Math.max(0, Math.round(b.taxedBucketCents)) : 0);
+export async function roundShopFeeCents(courseId: string, b: { shopTotalCents: number; taxedBucketCents: number }, db: Parameters<typeof shopFeeOn>[1] = prisma): Promise<number> {
+  const base = b.shopTotalCents + Math.max(0, Math.round(b.taxedBucketCents));
   return shopFeeFor(base, base > 0 && await shopFeeOn(courseId, db));
 }
 

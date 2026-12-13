@@ -7,19 +7,22 @@
 //     quoted again, a checkout bucket change re-quotes;
 //   - roundShopFeeCents: 1% of items + buckets when the course signed for the fee, 0 otherwise; checkout changes
 //     re-total it; the online booking route charges it and quotes the tax;
+//   - #749: the bucket fee has no switch of its own: at a real course, the booking page's fee flag and a round's fee
+//     are off until the course accepts a published, in-effect Operator Agreement version naming the fee, then on;
 //   - revenue: the tax on a round's buckets is Range money, not pro shop.
 // Run: npx tsx scripts/range-tax-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { readFileSync } from 'fs';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
-import { roundChargeCents, roundShopFeeCents } from '../src/lib/shop';
+import { roundChargeCents, roundShopFeeCents, retotal } from '../src/lib/shop';
 import { ensureShopTax, roundTaxLines } from '../src/lib/round-shop-tax';
 import { setCheckoutExtras } from '../src/lib/checkout-extras';
 import { splitOf } from '../src/lib/revenue-extras';
 import { registerRounds } from '../src/lib/register';
 import { settleAtCounter } from '../src/lib/counter-pay';
-import { RANGE_BUCKET_FEE_ON } from '../src/lib/shop-fee';
 import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION } from '../src/lib/booking-fees';
+import { loadPublicCourse } from '../src/lib/public-course';
+import { loadDocument } from '../src/lib/agreements';
 
 const TAG = 'rangetaxdb';
 let failed = 0;
@@ -37,7 +40,9 @@ tax.calculations.create = async (p: { line_items: Line[] }) => {
   return { id: `taxcalc_rt_${createCalls}`, tax_amount_exclusive: t, expires_at: Math.floor(Date.now() / 1000) + 90 * 86400 };
 };
 
+let publishedHere = false; // the fee version row this test made (never one it didn't)
 async function cleanup() {
+  if (publishedHere) { await prisma.agreementVersion.deleteMany({ where: { document: 'operator_agreement', version: SHOP_FEE_FIRST_VERSION } }); publishedHere = false; }
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
   await prisma.moneyMove.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
@@ -59,18 +64,17 @@ async function cleanup() {
   ok('checkout: a bucket change re-totals the fee (retotal)', /if \(rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
   ok('booking page: the fee and the tax line show with the buckets', /SHOP_FEE_LABEL/.test(client) && /RANGE_TAX_LABEL/.test(client) && /rangeBallsTotal \+ rangeFee \+ accessTotal/.test(client));
 
-  // ── roundShopFeeCents: on only for a course that signed for it (stubbed agreement rows) ──
+  // ── roundShopFeeCents: on only for a course that signed for it (stubbed agreement rows); #749: no switch of its own ──
   const signedDb = {
     agreementAcceptance: { findMany: async () => [{ version: SHOP_FEE_FIRST_VERSION, textHash: 'h' }] },
     agreementVersion: { findMany: async () => [{ version: SHOP_FEE_FIRST_VERSION, textHash: 'h' }] },
   } as unknown as Parameters<typeof roundShopFeeCents>[2];
   const unsignedDb = { agreementAcceptance: { findMany: async () => [] }, agreementVersion: { findMany: async () => [] } } as unknown as Parameters<typeof roundShopFeeCents>[2];
-  ok('the bucket fee is OFF until the Operator Agreement covers buckets (RANGE_BUCKET_FEE_ON)', RANGE_BUCKET_FEE_ON === false);
-  ok('switch off: a signed course pays the fee on its items only ($54.00 + $24.00 buckets → $0.54)', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, signedDb)) === 54);
-  ok('switch on: 1% of the buckets ($24.00 → $0.24)', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 2400 }, signedDb, true)) === 24);
-  ok('switch on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, signedDb, true)) === shopServiceFeeCents(7800));
-  ok('switch on, course hasn’t signed for the fee: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 2400 }, unsignedDb, true)) === 0);
-  ok('no buckets, no items: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 0 }, signedDb, true)) === 0);
+  ok('on: a course that signed for the fee pays 1% of its buckets ($24.00 → $0.24)', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 2400 }, signedDb)) === 24);
+  ok('on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, signedDb)) === shopServiceFeeCents(7800));
+  ok('off: a course that hasn’t signed for the fee pays none on buckets or items', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, unsignedDb)) === 0);
+  ok('no buckets, no items: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 0 }, signedDb)) === 0);
+  ok('the booking page’s fee flag follows the course’s signed agreement only (no separate switch)', /const rangeFeeOn = sellsBuckets && await shopFeeOn\(dbCourse\.id\);/.test(readFileSync('src/lib/public-course.ts', 'utf8')));
 
   await cleanup();
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
@@ -146,6 +150,31 @@ async function cleanup() {
     const b = await round({ rangeBallsTotal: 800, totalAmount: 11100, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true }] });
     const t = await ensureShopTax(b.id);
     ok('a course with sales tax off: no tax on buckets', t.ok && t.shopTaxCents === 0, t);
+  }
+
+  // ── #749: off, then on, at a real course: the booking page's fee flag and a round's fee on its buckets ──
+  {
+    const v = SHOP_FEE_FIRST_VERSION, doc = loadDocument('operator_agreement', v);
+    if (await prisma.agreementVersion.findUnique({ where: { document_version: { document: 'operator_agreement', version: v } } })) {
+      throw new Error(`Operator Agreement ${v} is already published in this database — run this test on a throwaway local database.`);
+    }
+    ok('the fee version covers range-ball buckets bought with a round', /range-ball buckets bought with it/.test(doc.markdown));
+    await prisma.course.update({ where: { id: c.id }, data: { active: true, liveStatus: 'live' } });
+    const b = await round({ rangeBallsTotal: 2400, totalAmount: 12700, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true }, { itemId: big.id, name: 'Jumbo', balls: 120, unitCents: 1600, qty: 1, taxed: true }] });
+    const off = await loadPublicCourse(c.slug);
+    ok('off: not signed — the booking page adds no fee to its buckets', !!off && off.range_buckets.length > 0 && off.range_fee_on === false, off?.range_fee_on);
+    await prisma.$transaction(tx => retotal(tx, c.id, b.id));
+    ok('off: not signed — the round’s buckets carry no fee', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 0);
+    await prisma.agreementAcceptance.create({ data: { courseId: c.id, document: 'operator_agreement', version: v, textHash: doc.hash, signerName: 'Pat', signerTitle: 'GM', signerEmail: `${TAG}@t.local`, authorityAttested: true } });
+    ok('off: signed, but the version is not published', (await loadPublicCourse(c.slug))?.range_fee_on === false);
+    await prisma.agreementVersion.create({ data: { document: 'operator_agreement', version: v, textHash: doc.hash, effectiveAt: new Date(Date.now() - 60_000) } });
+    publishedHere = true;
+    const on = await loadPublicCourse(c.slug);
+    ok('on: signed and published — the booking page adds the fee to its buckets', on?.range_fee_on === true, on?.range_fee_on);
+    await prisma.$transaction(tx => retotal(tx, c.id, b.id));
+    ok('on: the round’s buckets carry 1% ($24.00 → $0.24)', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 24);
+    await prisma.agreementVersion.deleteMany({ where: { document: 'operator_agreement', version: v } });
+    publishedHere = false;
   }
 
   // ── Revenue: the tax on a round's buckets is Range money ──

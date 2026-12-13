@@ -279,7 +279,7 @@ export async function POST(req: NextRequest) {
   // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets (every
   // line here is `taxed`, lib/range-buckets) carry sales tax (lib/round-shop-tax, quoted below once the booking exists)
   // and GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee; 0 until
-  // RANGE_BUCKET_FEE_ON), exactly like the same bucket at the register. Both are taken with the round at check-in or
+  // the course accepts the published agreement version naming it, #749), exactly like the same bucket at the register. Both are taken with the round at check-in or
   // on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
   const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, taxedBucketCents: rangeBallsTotal }) : 0;
 
