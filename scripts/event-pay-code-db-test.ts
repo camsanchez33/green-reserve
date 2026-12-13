@@ -269,39 +269,50 @@ async function main() {
     check(`…past ${PAY_CODE_LIMITS.triesPerLink[0]} the link is refused (429), whatever the address`, (await pay(`other@${TAG}.test`, '123456')).status === 429);
     check('…and another event’s link is not', (await pay(listed, '123456', tok2, ev2.id)).status === 400);
   }
-  // Sends per address, for the day (#755 review): at most 20 emails a day to one address, not 5 an hour all day.
+  // Sends per address and connection, for the day (#755 review): one connection can't keep emailing an address all
+  // day, and a stranger's connection can't lock the real player out for a day (Cam 2026-12-13).
   await clearLimits();
   {
-    const [dayN] = PAY_CODE_LIMITS.sendPerAddressDay;
-    // Fill the day one hour at a time: the hour's bucket is cleared, the day's is kept.
+    const [dayN] = PAY_CODE_LIMITS.sendPerAddressIpDay;
+    const them = freshIp(), player = freshIp();
+    // Fill the day from one connection, an hour at a time: the hour's buckets are cleared, the day's is kept.
+    const fill = async (email: string, ip: string) => {
+      const out = [];
+      for (let i = 0; i < dayN + 1; i++) {
+        if (i % PAY_CODE_LIMITS.sendPerAddress[0] === 0) await prisma.rateLimit.deleteMany({ where: { key: { in: [PAY_CODE_KEYS.sendPerAddress(ev.id, email), PAY_CODE_KEYS.sendPerIp(ip)] } } });
+        const a = await ask(email, tok, ev.id, ip);
+        await a.deliver?.();
+        out.push(a);
+      }
+      return out;
+    };
     sent.length = 0;
-    const answers = [];
-    for (let i = 0; i < dayN + 1; i++) {
-      if (i % PAY_CODE_LIMITS.sendPerAddress[0] === 0) await prisma.rateLimit.deleteMany({ where: { key: PAY_CODE_KEYS.sendPerAddress(ev.id, listed) } });
-      const a = await ask(listed);
-      await a.deliver?.();
-      answers.push(a);
-    }
+    const answers = await fill(listed, them);
     const over = answers[answers.length - 1];
-    check(`sends per address per day: the first ${dayN} are sent`, answers.slice(0, -1).every(a => a.status === 200 && !!a.deliver) && sent.length === dayN, sent.length);
-    check(`…the ${dayN + 1}th in a day is refused out loud (429, "today"), and nothing is made or emailed`, over.status === 429 && over.deliver === null && same(over.body, TOO_MANY_FOR_ADDRESS_TODAY)
+    check(`sends per address and connection per day: the first ${dayN} from one connection are sent`, answers.slice(0, -1).every(a => a.status === 200 && !!a.deliver) && sent.length === dayN, sent.length);
+    check(`…the ${dayN + 1}th from that connection in a day is refused out loud (429, "today"), and nothing is made or emailed`, over.status === 429 && over.deliver === null && same(over.body, TOO_MANY_FOR_ADDRESS_TODAY)
       && /^Too many codes for this address today\. Try again tomorrow, or call the course\.$/.test(String(over.body.error)) && sent.length === dayN, over);
-    check('…and it is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed, detail: 'event pay code (per address, daily)' } })) >= 1);
-    const xs = [];
-    for (let i = 0; i < dayN + 1; i++) {
-      if (i % PAY_CODE_LIMITS.sendPerAddress[0] === 0) await prisma.rateLimit.deleteMany({ where: { key: PAY_CODE_KEYS.sendPerAddress(ev.id, unlisted) } });
-      xs.push(await ask(unlisted));
-    }
-    check('…exactly the same for an address not on the list', xs.slice(0, -1).every(x => x.status === 200 && same(x.body, CODE_SENT)) && xs[xs.length - 1].status === 429 && same(xs[xs.length - 1].body, over.body));
-    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed) } });
-    check('…the day’s count is a day long', PAY_CODE_LIMITS.sendPerAddressDay[1] === 86400 && !!day);
-    check('…and the other event’s link still sends to it', (await ask(listed, tok2, ev2.id)).status === 200);
+    check('…and it is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed, detail: 'event pay code (per address and connection, daily)' } })) >= 1);
+    const mine = await ask(listed, tok, ev.id, player);
+    await mine.deliver?.();
+    check(`…a stranger's ${dayN + 1} sends from one connection don't stop the real player on another connection: their code is sent`, mine.status === 200 && same(mine.body, CODE_SENT) && sent.length === dayN + 1 && sent[sent.length - 1].email === listed, mine);
+    check('…the other event’s link still sends to it, even from that connection', (await ask(listed, tok2, ev2.id, them)).status === 200);
+    const them2 = freshIp(), player2 = freshIp();
+    const xs = await fill(unlisted, them2);
+    check('…exactly the same for an address not on the list', xs.slice(0, -1).every(x => x.status === 200 && same(x.body, CODE_SENT)) && xs[xs.length - 1].status === 429 && same(xs[xs.length - 1].body, over.body), xs[xs.length - 1]);
+    const yours = await ask(unlisted, tok, ev.id, player2);
+    check('…including another connection still being answered', yours.status === 200 && same(yours.body, mine.body), yours);
+    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressIpDay(ev.id, listed, them) } });
+    check('…the key is per event, address and connection, a day long', PAY_CODE_KEYS.sendPerAddressIpDay(ev.id, listed, them) === `send:event-pay-code:addr-ip-day:${ev.id}:${listed}:${them}`
+      && PAY_CODE_LIMITS.sendPerAddressIpDay[1] === 86400 && !!day, day);
+    check('…and no daily count is kept per address alone', (await prisma.rateLimit.count({ where: { key: { startsWith: `send:event-pay-code:addr-day:${ev.id}:` } } })) === 0);
   }
   await clearLimits();
   {
     // Sends the hour refused don't spend the day.
-    for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 3; i++) await ask(listed);
-    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed) } });
+    const ip = freshIp();
+    for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 3; i++) await ask(listed, tok, ev.id, ip);
+    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressIpDay(ev.id, listed, ip) } });
     check('sends the hour refused don’t count toward the day', day?.count === PAY_CODE_LIMITS.sendPerAddress[0], day?.count);
   }
   // Tries per address and connection, for the day (#755 review): guessing from one connection is bounded, and that
@@ -342,9 +353,9 @@ async function main() {
   // Every cap, and only these: six hourly-or-shorter ones, and the two daily ones (#755 review), each answered plainly.
   const capNames = Object.keys(PAY_CODE_LIMITS).sort();
   const daily = Object.entries(PAY_CODE_LIMITS).filter(([, [, w]]) => w > 3600).map(([n]) => n).sort();
-  check('the caps are the six hourly-or-shorter ones and the two daily ones (20 sends per address, 25 tries per address and connection)',
-    same(capNames, ['sendPerAddress', 'sendPerAddressDay', 'sendPerIp', 'sendPerLink', 'triesPerAddress', 'triesPerAddressIpDay', 'triesPerIp', 'triesPerLink'])
-    && same(daily, ['sendPerAddressDay', 'triesPerAddressIpDay']) && PAY_CODE_LIMITS.sendPerAddressDay[0] === 20 && PAY_CODE_LIMITS.triesPerAddressIpDay[0] === 25
+  check('the caps are the six hourly-or-shorter ones and the two daily ones (20 sends and 25 tries, each per address and connection)',
+    same(capNames, ['sendPerAddress', 'sendPerAddressIpDay', 'sendPerIp', 'sendPerLink', 'triesPerAddress', 'triesPerAddressIpDay', 'triesPerIp', 'triesPerLink'])
+    && same(daily, ['sendPerAddressIpDay', 'triesPerAddressIpDay']) && PAY_CODE_LIMITS.sendPerAddressIpDay[0] === 20 && PAY_CODE_LIMITS.triesPerAddressIpDay[0] === 25
     && same(Object.keys(PAY_CODE_KEYS).sort(), capNames), capNames);
   const libSrc = readFileSync('src/lib/event-players-pay.ts', 'utf8');
   check('…and the doors use every one of them, through its key', capNames.every(n => libSrc.includes(`cap(PAY_CODE_KEYS.${n}(`) && libSrc.includes(`PAY_CODE_LIMITS.${n})`)) && !/cap\(`/.test(libSrc));
@@ -358,7 +369,7 @@ async function main() {
     try {
       const keys: Record<keyof typeof PAY_CODE_KEYS, string> = {
         sendPerIp: PAY_CODE_KEYS.sendPerIp('10.75.9.9'), sendPerLink: PAY_CODE_KEYS.sendPerLink(ev.id), sendPerAddress: PAY_CODE_KEYS.sendPerAddress(ev.id, listed),
-        sendPerAddressDay: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed),
+        sendPerAddressIpDay: PAY_CODE_KEYS.sendPerAddressIpDay(ev.id, listed, '10.75.9.9'),
         triesPerIp: PAY_CODE_KEYS.triesPerIp('10.75.9.9'), triesPerLink: PAY_CODE_KEYS.triesPerLink(ev.id), triesPerAddress: PAY_CODE_KEYS.triesPerAddress(ev.id, listed),
         triesPerAddressIpDay: PAY_CODE_KEYS.triesPerAddressIpDay(ev.id, listed, '10.75.9.9'),
       };
