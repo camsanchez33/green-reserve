@@ -12,7 +12,9 @@
 //
 // After Save the pop-up shows what happened on the tee sheet and the links made, each with Copy link and, with an
 // organizer, "Email it to <address>". Only the routes Build made for this: the event POST/PATCH ('update'),
-// 'signup_settings', 'organizer_link', 'players_pay_link' and 'players_add'. The terms' wording comes only from
+// 'signup_settings', 'organizer_link', 'players_pay_link' and 'players_add', and the payments route's 'setup_bill' (Cam
+// 2026-12-13 "Bill at Save", #751: the organizer's one bill is made at Save and kept up to date by Change details,
+// server side, never twice). The terms' wording comes only from
 // lib/event-terms describeEventTerms(). The groups rule waits on Cam, so it is not asked here.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { INPUT } from '@/components/ui/field';
@@ -188,12 +190,30 @@ function Sec({ title, children }: { title: string; children: ReactNode }) {
 const Two = ({ children }: { children: ReactNode }) => <div className="[&_[role=radiogroup]]:sm:grid-cols-2">{children}</div>;
 const Col = ({ children }: { children: ReactNode }) => <div className="[&_[role=radiogroup]]:sm:grid-cols-1">{children}</div>;
 
-/** A link made by saving, as the done view shows it. */
-type MadeLink = { key: string; title: string; url: string; note: string; email?: string; error?: string };
+/** A link made by saving, as the done view shows it. `paymentId`: the organizer's bill, emailed through the Payments route. */
+type MadeLink = { key: string; title: string; url: string; note: string; email?: string; error?: string; paymentId?: string };
 type Done = {
   id: string; held: number; booked: number; holdFrom: string; holdTo: string; date: string; weeks: number;
   placed: number | null; listError: string; links: MadeLink[];
+  /** The organizer's bill exists, so their link's email ("Pay and enter players") has something to pay. */
+  billMade: boolean;
 };
+/** The organizer's bill as the payments route's 'setup_bill' returns it (lib/event-payments organizerBillAtSave). */
+type SetupBill = {
+  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none'; why: '' | 'paid' | 'staff'; leftCents: number;
+  bill: { id: string; label: string; amountCents: number; feeCents: number; status: string; payUrl: string | null } | null;
+};
+/** "Bill at Save" (Cam 2026-12-13, #751): make the organizer's bill, or bring it up to date. Never a second one. */
+const billFor = (id: string) => dfetch<SetupBill>(`/api/operator/events/${id}/payments`, { method: 'POST', body: JSON.stringify({ action: 'setup_bill' }) });
+/** What a Change details save did to the bill, for the page's note ('' = nothing to say). */
+function billNote(b: SetupBill): string {
+  const total = b.bill ? usd((b.bill.amountCents + b.bill.feeCents) / 100) : '';
+  if (b.state === 'made') return `The organizer’s bill was made: ${total}.`;
+  if (b.state === 'remade') return `The organizer’s bill is now ${total}; the old link was cancelled.`;
+  if (b.state === 'cancelled') return 'The organizer’s unpaid bill was cancelled.';
+  if (b.state === 'kept' && b.why === 'paid' && b.leftCents > 0) return `The bill is paid. Send the other ${usd(b.leftCents / 100)} from Payments.`;
+  return '';
+}
 
 export default function EventSetup({ initial, eventId, products, nines, weekendRates = [], courseHoles, onSaved, onCancel }: {
   initial: EventForm; eventId?: string; products: Product[]; nines: NineOpt[]; weekendRates?: WeekendRate[]; courseHoles: number;
@@ -304,8 +324,18 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
         setError(`Saved, but ${failed.length === 1 ? 'a pay link' : `${failed.length} pay links`} couldn’t be cancelled and can still be paid: ${failed.join(' ')} Cancel ${failed.length === 1 ? 'it' : 'them'} on the event’s Payments tab.`);
         fb.fail(); return;
       }
+      // "Bill at Save" (#751): the organizer's bill follows the new price, headcount or organizer, or is cancelled when it
+      // no longer applies. A paid bill is kept. If it couldn't be brought up to date the pop-up stays open and says why.
+      let billed = '';
+      if ((payOn && f.payer === 'organizer') || (initial.paymentsOn && initial.payer === 'organizer')) {
+        setSaving(true);
+        const b = await billFor(eventId);
+        setSaving(false);
+        if (!b.ok) { setError(`Saved, but the organizer’s bill wasn’t updated: ${b.error}`); fb.fail(); return; }
+        billed = billNote(b.data);
+      }
       fb.ok(); await savedPause();
-      onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0, voided ? `${voided} unpaid pay link${voided === 1 ? '' : 's'} cancelled.` : undefined);
+      onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0, [voided ? `${voided} unpaid pay link${voided === 1 ? '' : 's'} cancelled.` : '', billed].filter(Boolean).join(' ') || undefined);
       return;
     }
     const r = await dfetch<{ event: { id: string }; hold: { held: number; booked: unknown[] } }>('/api/operator/events', { method: 'POST', body: JSON.stringify(body()) });
@@ -315,6 +345,17 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
     const name = f.organizerName.trim();
     const agree = EVENT_TERMS_LIVE ? ' agrees to your terms,' : '';
     const agreeP = EVENT_TERMS_LIVE ? ' agree to your terms and' : '';
+    // A list goes on first, so the organizer's bill counts the players on it (as the Payments tab does).
+    let placed: number | null = null, listError = '';
+    if (get === 'list') {
+      const text = file ? file.text : list;
+      const a = await act<{ event: { entrants: unknown[] } }>(id, 'players_add', { text });
+      if (a.ok) placed = a.data.event.entrants.length; else listError = `Your list wasn’t added: ${a.error} Add the players on the event’s Players tab.`;
+    }
+    // "Bill at Save" (Cam 2026-12-13, #751): the organizer's one bill is made now, by the server (never a second one).
+    let bill: SetupBill | null = null, billError = '';
+    if (orgPays) { const b = await billFor(id); if (b.ok) bill = b.data; else billError = b.error; }
+    const billTotal = bill?.bill ? usd((bill.bill.amountCents + bill.bill.feeCents) / 100) : '';
     // The course's questions (and Handicap for a tournament) are asked on the sign-up page and the organizer's link.
     if (get === 'signup' || (get === 'organizer' && (qs.length || f.kind === 'tournament'))) {
       const questions = [...(f.kind === 'tournament' ? [HANDICAP] : []), ...qs.map(questionBody)];
@@ -334,18 +375,17 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
       const o = await act<{ organizerUrl: string }>(id, 'organizer_link');
       links.push(o.ok
         ? { key: 'organizer', title: 'Organizer’s link', url: o.data.organizerUrl, email: f.organizerEmail.trim(),
-            note: orgPays ? `${name}${agree} pays the bill and fills in the players in one place. Send the bill from the event’s Payments tab.` : `${name} fills in the players in one place.` }
+            note: orgPays && bill?.bill ? `${name}${agree} pays the ${billTotal} bill and fills in the players in one place.` : `${name} fills in the players in one place.` }
         : { key: 'organizer', title: 'Organizer’s link', url: '', note: '', error: `The organizer’s link wasn’t made: ${o.error} Make it on the event’s page.` });
     }
-    if (orgPays && get !== 'organizer') {
-      // The organizer's one bill is sent from the event's Payments tab (deposit, balance or one payment), where the course picks what it is.
-      links.push({ key: 'bill', title: 'Pay link for the organizer', url: '', note: `${name}${agree} pays one bill of ${usd(num(f.pricePerPlayer) * num(f.players))}. Send it from the event’s Payments tab.` });
+    if (orgPays) {
+      // The bill is on the organizer's own page when they have one; otherwise it has its own pay link here.
+      if (billError) links.push({ key: 'bill', title: 'Pay link for the organizer', url: '', note: '', error: `The organizer’s bill wasn’t made: ${billError}` });
+      else if (!bill?.bill) links.push({ key: 'bill', title: 'Pay link for the organizer', url: '', note: 'No bill was made: nothing is owed yet.' });
+      else if (get !== 'organizer') links.push({ key: 'bill', title: 'Pay link for the organizer', url: bill.bill.payUrl ?? '', email: f.organizerEmail.trim(), paymentId: bill.bill.id,
+        note: `${name}${agree} pays one bill of ${billTotal}.` });
     }
-    let placed: number | null = null, listError = '';
     if (get === 'list') {
-      const text = file ? file.text : list;
-      const a = await act<{ event: { entrants: unknown[] } }>(id, 'players_add', { text });
-      if (a.ok) placed = a.data.event.entrants.length; else listError = `Your list wasn’t added: ${a.error} Add the players on the event’s Players tab.`;
       if (payOn && f.payer === 'players' && !LINK_PAGES_LIVE) {
         links.push({ key: 'pay', title: 'Pay link for the players', url: '', note: 'The players’ pay page isn’t ready yet, so no link was made. Until it is, send each player their own pay link from the event’s Players tab.' });
       }
@@ -364,7 +404,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
       id, held: r.data.hold?.held ?? 0, booked: r.data.hold?.booked?.length ?? 0,
       holdFrom: ev.ok ? ev.data.event.holdFrom : preview?.holdFrom ?? '', holdTo: ev.ok ? ev.data.event.holdTo : preview?.holdTo ?? '',
       date: f.date, weeks: ev.ok && ev.data.heldDays ? ev.data.heldDays.filter(d => d.date !== f.rainDate).length : 1,
-      placed, listError, links,
+      placed, listError, links, billMade: !!bill?.bill,
     });
     scrollTop();
   }
@@ -378,6 +418,12 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
     setLinkState(s => ({ ...s, organizer: 'Sending…' }));
     const r = await act<{ emailed?: string | null; emailError?: string }>(done.id, 'organizer_link', { email: true });
     setLinkState(s => ({ ...s, organizer: !r.ok ? r.error : r.data.emailError ? r.data.emailError : 'Emailed' }));
+  }
+  async function emailBill(paymentId: string) {
+    if (!done) return;
+    setLinkState(s => ({ ...s, bill: 'Sending…' }));
+    const r = await dfetch(`/api/operator/events/${done.id}/payments`, { method: 'POST', body: JSON.stringify({ action: 'resend', paymentId, via: 'email' }) });
+    setLinkState(s => ({ ...s, bill: r.ok ? 'Emailed' : r.error }));
   }
   const finish = () => { if (done) onSaved(done.id, done.held, done.booked); };
 
@@ -411,7 +457,8 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
                     {l.url && (
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className={GHOST} onClick={() => copy(l.key, l.url)}>Copy link</button>
-                        {l.key === 'organizer' && l.email && !orgPays && <button type="button" className={GHOST} disabled={linkState.organizer === 'Sending…'} onClick={emailOrganizer}>Email it to {l.email}</button>}
+                        {l.key === 'organizer' && l.email && (!orgPays || done.billMade) && <button type="button" className={GHOST} disabled={linkState.organizer === 'Sending…'} onClick={emailOrganizer}>Email it to {l.email}</button>}
+                        {l.key === 'bill' && l.email && l.paymentId && <button type="button" className={GHOST} disabled={linkState.bill === 'Sending…'} onClick={() => emailBill(l.paymentId!)}>Email it to {l.email}</button>}
                       </div>
                     )}
                   </>}

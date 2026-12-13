@@ -103,6 +103,9 @@ export function playerPaymentsWhere(eventId: string, player: { id: string; group
   return { eventId, OR: [{ playerId: player.id }, ...(player.groupKey ? [{ groupKey: player.groupKey }] : [])] };
 }
 
+/** The organizer's payments (their bill): not a player's own, not a sign-up's. A removed player's payment keeps kind 'player'. */
+export const ORGANIZER_PAYMENT = { playerId: null, groupKey: '', kind: { not: 'player' } };
+
 /** W2-9d: how long a paying-now sign-up keeps its spots while they pay. */
 export const HOLD_MINUTES = 30;
 
@@ -196,9 +199,13 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   return { ok: true, value: { id: r.made.id } };
 }
 
+/** Refused by createPayLink's `organizerBill` option: the organizer already has a bill (open, being paid, or paid). */
+export const BILL_EXISTS = 'The organizer already has a bill on this event.';
+
 /** A pay link for the organizer: any amount the course chooses; a balance confirms the headcount. */
 /** `expectEmail` (the players' pay page): the player must still have the email typed there once locked, or no link is made (404). */
-export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, opts: { expectEmail?: string } = {}): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
+/** `organizerBill` (event setup's bill, #751): made only when the organizer has no live payment yet, checked under the event's lock (409 BILL_EXISTS). */
+export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, opts: { expectEmail?: string; organizerBill?: boolean } = {}): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   if (event.status !== 'planned') return fail(409, 'This event was cancelled.');
@@ -234,6 +241,11 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
       const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, cur), select: { status: true, amountCents: true, refundedCents: true } });
       const state = playerPayState(theirs);
       if (state !== 'none') return { stop: state, name: cur.name };
+    } else {
+      // The organizer's links are made one at a time per event (#751), so setup's bill is checked and made under this
+      // lock and a second save, or a link staff send at the same moment, can never leave the organizer two bills.
+      await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR UPDATE`;
+      if (opts.organizerBill && await tx.courseEventPayment.count({ where: { ...ORGANIZER_PAYMENT, eventId, status: { in: ['open', 'paying', 'paid'] } } })) return 'bill_exists' as const;
     }
     const payerEmail = (str(input.payerEmail, 200) || cur?.email || '').toLowerCase();
     if (badEmail(payerEmail)) return 'bad_email' as const;
@@ -248,6 +260,7 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
   });
   if (p === 'gone') return fail(404, 'That player isn\u2019t on this event any more — refresh the page.');
   if (p === 'bad_email') return fail(400, 'That email doesn’t look right.');
+  if (p === 'bill_exists') return fail(409, BILL_EXISTS);
   if ('stop' in p) return fail(409, p.stop === 'paid' ? `${p.name} has already paid.` : `${p.name} already has a pay link — send it again instead.`);
   return { ok: true, value: { id: p.id, payToken, amountCents, feeCents, label: p.label } };
 }
@@ -299,6 +312,104 @@ export async function voidOpenLinks(courseId: string, eventId: string): Promise<
     catch (err) { failed.push(`${p.label}: ${err instanceof Error ? err.message : 'Stripe error'}`); }
   }
   return { voided, failed };
+}
+
+/** Who made the organizer's bill at setup's Save (its createdBy), so only that bill is ever changed by a later save. */
+export const SETUP_BILL_ACTOR = 'event setup';
+
+export type SetupBill = {
+  /** made = a new bill; remade = the old unpaid one was cancelled and made again; kept = left as it is; cancelled = the old unpaid one was cancelled; none = no bill. */
+  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none';
+  bill: { id: string; label: string; amountCents: number; feeCents: number; headcount: number | null; status: string; payUrl: string | null } | null;
+  /** kept: 'paid' (the organizer paid or is paying it) or 'staff' (the course billed from the Payments tab). */
+  why: '' | 'paid' | 'staff';
+  /** What the price and headcount now come to beyond what's paid, when the bill is kept paid. */
+  leftCents: number;
+};
+
+const payUrlOf = (p: { id: string; payToken: string; status: string }) =>
+  p.status === 'open' && p.payToken ? `${process.env.NEXT_PUBLIC_URL || 'https://greenreserve.app'}/pay/event/${p.id}?token=${p.payToken}` : null;
+
+/**
+ * "Bill at Save" (Cam 2026-12-13, #751): the organizer's one bill, made when setup saves an event the organizer pays
+ * for, and brought up to date when Change details saves it again. One payment for the whole event, worked out as the
+ * Payments tab works out a balance: price × the headcount (the guarantee or the list, else the players expected),
+ * less what's already kept, with GreenReserve's fee from eventFeeFor('balance', headcount). Made only through
+ * createPayLink (paid through the pay page and recordMove()), never charged here.
+ *
+ * Never a second bill: once the course has billed the organizer itself (any live organizer payment setup didn't
+ * make) or the bill is paid or being paid, it is kept as it is. An unpaid setup bill whose amount, headcount or
+ * organizer changed is cancelled and made again; one that no longer applies (players pay, no price) is cancelled.
+ */
+export async function organizerBillAtSave(courseId: string, eventId: string): Promise<Result<SetupBill>> {
+  const e = await prisma.courseEvent.findFirst({ where: { id: eventId, courseId }, include: { course: { select: { stripeAccountId: true, stripeAccountActive: true } } } });
+  if (!e) return fail(404, 'Event not found.');
+  if (e.status !== 'planned') return fail(409, 'This event was cancelled.');
+  const pays = await prisma.courseEventPayment.findMany({ where: { eventId, courseId }, orderBy: { createdAt: 'asc' } });
+  const live = pays.filter(p => !p.playerId && !p.groupKey && p.kind !== 'player' && (p.status === 'open' || p.status === 'paying' || p.status === 'paid'));
+  const ours = live.filter(p => p.createdBy === SETUP_BILL_ACTOR);
+  const theirs = live.filter(p => p.createdBy !== SETUP_BILL_ACTOR);
+  const open = ours.find(p => p.status === 'open') ?? null;
+  const view = (p: typeof pays[number]) => ({ id: p.id, label: p.label, amountCents: p.amountCents, feeCents: p.feeCents, headcount: p.headcount, status: p.status, payUrl: payUrlOf(p) });
+  const none: SetupBill = { state: 'none', bill: null, why: '', leftCents: 0 };
+
+  /** Cancel setup's unpaid bill. A link being paid right now can't be: that is said, never hidden. */
+  const cancelOpen = async (): Promise<string | null> => {
+    if (!open) return null;
+    const v = await settleOpenPayment(courseId, open.id, 'void');
+    if (!v.ok) {
+      // Another save cancelled it a moment ago: that's what we wanted.
+      const now = await prisma.courseEventPayment.findFirst({ where: { id: open.id, courseId }, select: { status: true } });
+      if (now?.status !== 'void') return v.error;
+    }
+    // The headcount that bill confirmed goes with it (unless a bill the course sent itself confirmed one).
+    if (!theirs.some(p => p.kind === 'balance')) await prisma.courseEvent.updateMany({ where: { id: eventId, courseId, finalHeadcount: open.headcount }, data: { finalHeadcount: null } });
+    return null;
+  };
+
+  if (!(e.paymentsOn && e.payer === 'organizer' && e.pricePerPlayerCents > 0)) {
+    // Players pay their own way now, or there's no price: setup's own unpaid bill no longer applies. (Payments off: updateEvent cancelled it.)
+    if (!open) return { ok: true, value: none };
+    const err = await cancelOpen();
+    if (err) return fail(409, `The organizer’s bill couldn’t be cancelled: ${err}`);
+    return { ok: true, value: { ...none, state: 'cancelled' } };
+  }
+  // The course billed the organizer from the Payments tab: that is the bill.
+  if (theirs.length) return { ok: true, value: { ...none, state: 'kept', why: 'staff' } };
+
+  // What the bill comes to, as the Payments tab works out a balance. The headcount setup's own bill confirmed is worked out again.
+  const entrants = await prisma.courseEventPlayer.count({ where: { eventId, status: 'in' } });
+  const money = eventMoney({ ...e, finalHeadcount: null, entrants }, pays);
+  const headcount = money.headcount;
+  const amountCents = Math.max(0, e.pricePerPlayerCents * headcount - money.keptCents);
+  const paid = ours.find(p => p.status === 'paid' || p.status === 'paying');
+  if (paid) return { ok: true, value: { state: 'kept', bill: view(paid), why: 'paid', leftCents: amountCents } };
+
+  const payerName = e.organizerName, payerEmail = e.organizerEmail.toLowerCase(), payerPhone = e.organizerPhone;
+  if (open && open.amountCents === amountCents && open.headcount === headcount && open.payerName === payerName && open.payerEmail === payerEmail && open.payerPhone === payerPhone) {
+    return { ok: true, value: { state: 'kept', bill: view(open), why: '', leftCents: 0 } };
+  }
+  if (headcount < 1 || amountCents <= 0) {
+    const err = await cancelOpen();
+    if (err) return fail(409, `The organizer’s bill couldn’t be changed: ${err}`);
+    return { ok: true, value: { ...none, state: open ? 'cancelled' : 'none' } };
+  }
+  if (amountCents > MAX_EVENT_PAYMENT_CENTS) return fail(400, 'The bill comes to more than $100,000, the most one pay link can take. Send it in parts from the Payments tab.');
+  if (!e.course.stripeAccountId || !e.course.stripeAccountActive) return fail(409, 'Connect Stripe in Settings so the organizer can pay online, then save again or send the bill from the Payments tab.');
+  const err = await cancelOpen();
+  if (err) return fail(409, `The organizer’s bill couldn’t be changed: ${err}`);
+  const made = await createPayLink(courseId, eventId, {
+    kind: 'balance', headcount, amount: (amountCents / 100).toFixed(2), label: `Bill for ${headcount} player${headcount === 1 ? '' : 's'}`,
+    payerName, payerEmail, payerPhone,
+  }, SETUP_BILL_ACTOR, { organizerBill: true });
+  if (!made.ok) {
+    if (made.error !== BILL_EXISTS) return made;
+    // Another save made it a moment ago (or staff sent one): that one is the bill.
+    const now = await prisma.courseEventPayment.findFirst({ where: { ...ORGANIZER_PAYMENT, eventId, courseId, status: { in: ['open', 'paying', 'paid'] } }, orderBy: { createdAt: 'desc' } });
+    return { ok: true, value: { state: 'kept', bill: now && now.createdBy === SETUP_BILL_ACTOR ? view(now) : null, why: now && now.createdBy !== SETUP_BILL_ACTOR ? 'staff' : '', leftCents: 0 } };
+  }
+  const p = await prisma.courseEventPayment.findUniqueOrThrow({ where: { id: made.value.id } });
+  return { ok: true, value: { state: open ? 'remade' : 'made', bill: view(p), why: '', leftCents: 0 } };
 }
 
 /** What the organizer's pay page shows. Null unless the token matches. */

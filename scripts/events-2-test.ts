@@ -66,7 +66,13 @@ ok('the organizer and players\' pay links are made now their golfer pages are bu
   }
   ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("u.pathname.startsWith('/pay/event/')"));
 }
-ok('no organizer bill is made at setup (the course sends it from Payments)', !setup.includes('/payments`') && !setup.includes("action: 'link'"));
+// "Bill at Save" (Cam 2026-12-13, #751): the organizer's bill is made by the server's setup_bill (lib/event-payments
+// organizerBillAtSave, through createPayLink), after the list goes on; never by the client's own pay-link call.
+ok('the organizer\'s bill is made at Save only through the payments route\'s setup_bill, never a pay-link of its own', setup.includes("JSON.stringify({ action: 'setup_bill' })") && !setup.includes("action: 'link'") && setup.includes('if (orgPays) { const b = await billFor(id);'));
+ok('…after the list is added, so it counts the players on it', setup.indexOf("act<{ event: { entrants: unknown[] } }>(id, 'players_add'") < setup.indexOf('if (orgPays) { const b = await billFor(id);'));
+ok('…Change details brings it up to date, and stays open saying why if it couldn\'t', setup.includes('const b = await billFor(eventId);') && setup.includes('the organizer’s bill wasn’t updated'));
+ok('…a bill that wasn\'t made says why in the done view (no silent failure)', setup.includes('error: `The organizer’s bill wasn’t made: ${billError}`'));
+ok('…the organizer\'s link is emailed ("Pay and enter players") only once there is a bill to pay', setup.includes("(!orgPays || done.billMade)"));
 ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));
 ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
 ok('an event hold that could not be worked out says why', setup.includes('setPreviewError(r.error)') && setup.includes('{previewError ? <p role="alert"'));

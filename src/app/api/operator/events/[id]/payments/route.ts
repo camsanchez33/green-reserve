@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
-import { recordCoursePayment, createPayLink, settleOpenPayment, refundPayment, sendRefund } from '@/lib/event-payments';
+import { recordCoursePayment, createPayLink, settleOpenPayment, refundPayment, sendRefund, organizerBillAtSave } from '@/lib/event-payments';
 import { rateLimit } from '@/lib/rate-limit';
 import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
@@ -86,6 +86,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const err = await sendLink(courseId, p, event, event.course.name, via, session.email);
         // The link exists either way; say if it didn't send so staff can copy it instead.
         return NextResponse.json({ ok: true, payUrl, sent: err ? null : via, sendError: err });
+      }
+      case 'setup_bill': {
+        // "Bill at Save" (Cam 2026-12-13, #751): setup's Save (and Change details) makes or brings up to date the
+        // organizer's one bill, through createPayLink. Idempotent: never a second bill. Nothing is sent or charged here.
+        const r = await organizerBillAtSave(courseId, id);
+        if (!r.ok) return bad(r.error, r.status);
+        return NextResponse.json({ ok: true, ...r.value });
       }
       case 'resend': {
         if (!own || own.status !== 'open') return bad('Only an unpaid link can be sent again.', 409);
