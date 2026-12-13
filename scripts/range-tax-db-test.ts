@@ -81,8 +81,8 @@ async function cleanup() {
   const book = readFileSync('src/app/api/bookings/route.ts', 'utf8');
   const extras = readFileSync('src/lib/checkout-extras.ts', 'utf8');
   const client = readFileSync('src/app/book/BookClient.tsx', 'utf8');
-  ok('online booking: the fee on its buckets is roundShopFeeCents over the lines stamped feeOn, stored on the booking', /roundShopFeeCents\(teeTimeFull\.courseId, \{ shopTotalCents: 0, feeBucketCents: feeLinesCents\(buckets\.lines\) \}\)/.test(book) && /shopFeeCents: rangeFeeCents/.test(book));
-  ok('online booking (RANGE-FEE-ON): its lines are stamped with shopFeeOn at the sale', /onlineBuckets\(teeTimeFull\.course, [^;]*asksBuckets && await shopFeeOn\(teeTimeFull\.courseId\)\)/.test(book));
+  ok('online booking: the fee on its buckets is roundShopFeeCents over the lines stamped feeOn, stored on the booking', /roundShopFeeCents\(teeTimeFull\.courseId, \{ shopTotalCents: 0, feeBucketCents: feeLinesCents\(buckets\.lines\), feeOn \}\)/.test(book) && /shopFeeCents: rangeFeeCents/.test(book));
+  ok('online booking (RANGE-FEE-ON): its lines are stamped with shopFeeOn at the sale, read once for the stamp and the fee', /const feeOn = asksBuckets && await shopFeeOn\(teeTimeFull\.courseId\);/.test(book) && /onlineBuckets\(teeTimeFull\.course, [^;]*, feeOn\);/.test(book) && (book.match(/shopFeeOn\(/g) ?? []).length === 1);
   ok('online booking (RANGE-FEE-ON): the page sends the fee it showed', /rangeFeeCents: latest\.current\.rangeFeeCents/.test(client));
   ok('online booking: the buckets’ tax is quoted once the booking exists (ensureShopTax)', /await ensureShopTax\(claimed\.id\)/.test(book));
   ok('checkout: a bucket change re-totals the fee (retotal), a same-total swap too', /if \(!bucketsSame \|\| rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
@@ -111,6 +111,7 @@ async function cleanup() {
   ok('on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, feeBucketCents: 2400 }, signedDb)) === shopServiceFeeCents(7800));
   ok('off: a course that hasn’t signed for the fee pays none on buckets or items', (await roundShopFeeCents('c', { shopTotalCents: 5400, feeBucketCents: 2400 }, unsignedDb)) === 0);
   ok('no buckets, no items: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, feeBucketCents: 0 }, signedDb)) === 0);
+  ok('a pre-read flag decides it without reading again (on with an unsigned db, off with a signed one)', (await roundShopFeeCents('c', { shopTotalCents: 0, feeBucketCents: 2400, feeOn: true }, unsignedDb)) === 24 && (await roundShopFeeCents('c', { shopTotalCents: 0, feeBucketCents: 2400, feeOn: false }, signedDb)) === 0);
   ok('the booking page’s fee flag follows the course’s signed agreement only (no separate switch)', /const rangeFeeOn = sellsBuckets && await shopFeeOn\(dbCourse\.id\);/.test(readFileSync('src/lib/public-course.ts', 'utf8')));
 
   await cleanup();

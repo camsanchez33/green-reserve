@@ -275,9 +275,11 @@ export async function POST(req: NextRequest) {
   // list price now, inside the round's own price as before — only when the course sells them with tee times.
   // RANGE-FEE-ON (#749 security review): each line is stamped with whether the 1% fee is on at this course now; only a
   // stamped line ever carries it (lib/range-buckets feeBucketCents), so a later switch-on never reaches this booking.
+  // shopFeeOn is read ONCE: the same flag stamps the lines and decides the fee compared with the page and stored below.
   const asksBuckets = asksForBuckets(rangeBucketsRaw);
+  const feeOn = asksBuckets && await shopFeeOn(teeTimeFull.courseId);
   const buckets = onlineBuckets(teeTimeFull.course, { rangeBallsSize, rangeBuckets: rangeBucketsRaw },
-    asksBuckets ? await courseBuckets(prisma, teeTimeFull.courseId) : [], asksBuckets && await shopFeeOn(teeTimeFull.courseId));
+    asksBuckets ? await courseBuckets(prisma, teeTimeFull.courseId) : [], feeOn);
   if (!buckets.ok) return NextResponse.json({ error: buckets.error, code: buckets.code }, { status: buckets.status });
   const rangeBallsTotal = buckets.total;
   // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets (every
@@ -285,7 +287,7 @@ export async function POST(req: NextRequest) {
   // and GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee; 0 until
   // the course accepts the published agreement version naming it, #749), exactly like the same bucket at the register. Both are taken with the round at check-in or
   // on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
-  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, feeBucketCents: feeLinesCents(buckets.lines) }) : 0;
+  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, feeBucketCents: feeLinesCents(buckets.lines), feeOn }) : 0;
   // The fee the page showed (rangeFeeCents in the body; none sent = none shown) must be the fee charged, as priceOnline
   // checks each bucket's shown price: a fee that turned on while the page was open is refused, never added silently.
   const feeShownWrong = shownFeeError(rangeFeeShown, rangeFeeCents);

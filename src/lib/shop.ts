@@ -92,9 +92,11 @@ export async function takeStock(tx: Prisma.TransactionClient, shopItemId: string
  * a published Operator Agreement version naming the fee, which also covers buckets bought with a round, #749): a bucket
  * sold before that never picks the fee up later. Card only: paid at the counter, settleAtCounter zeroes it.
  */
-export async function roundShopFeeCents(courseId: string, b: { shopTotalCents: number; feeBucketCents: number }, db: Parameters<typeof shopFeeOn>[1] = prisma): Promise<number> {
+export async function roundShopFeeCents(courseId: string, b: { shopTotalCents: number; feeBucketCents: number; feeOn?: boolean }, db: Parameters<typeof shopFeeOn>[1] = prisma): Promise<number> {
   const base = b.shopTotalCents + Math.max(0, Math.round(b.feeBucketCents));
-  return shopFeeFor(base, base > 0 && await shopFeeOn(courseId, db));
+  // feeOn: shopFeeOn already read by the caller for this same sale (the online booking stamps its lines with it), so
+  // the stamp and the fee come from one read and can't disagree; left out, it is read here.
+  return shopFeeFor(base, base > 0 && (b.feeOn ?? await shopFeeOn(courseId, db)));
 }
 
 /** Re-total a booking's shop lines (and, RANGE-TAX, its fee on the range buckets) onto the booking. Call inside the
