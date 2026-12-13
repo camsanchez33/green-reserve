@@ -2,8 +2,11 @@
 // Event setup, simpler (Cam 2026-12-02): a player on the course's list finds themselves by email and is sent to
 // their own pay link. #750 (Cam 2026-12-13, "Tighten it"): they prove the email first. Send code
 // (/api/event-players-pay/[id]/code) answers the same for every address; the code and the email then go to
-// /api/event-players-pay/[id] (lib/event-players-pay payWithCode), which hands back their own pay link or says
-// they've paid. Nothing is charged here; the pay page that opens next takes the payment.
+// /api/event-players-pay/[id] (lib/event-players-pay payWithCode), which hands back every player on that email with
+// their own pay link or "paid" (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all": one code, so a couple or an
+// organizer pays for everyone on their email). One player to pay goes straight to their page; several are listed,
+// each page opening in a new tab so the list stays. Over a cap the send is refused out loud (429, "Too many codes for
+// this address"), shown in place of the "on its way" note. Nothing is charged here; the pay page takes the payment.
 import { useRef, useState } from 'react';
 import { INPUT as FIELD } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -15,6 +18,16 @@ const ERR = 'text-sm text-bad bg-bad/5 border border-bad/20 rounded-md px-3 py-2
 const BTN = 'w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-70';
 const BTN_STYLE = { backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' };
 
+type Player = { name: string; payPath?: string; paid?: boolean; error?: string };
+/** Only our own pay page: the server builds these URLs, but never follow anything else. */
+function payPathOf(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  try {
+    const u = new URL(url, window.location.origin);
+    return u.origin === window.location.origin && u.pathname.startsWith('/pay/event/') ? `${u.pathname}${u.search}` : undefined;
+  } catch { return undefined; }
+}
+
 export default function FindMe({ eventId, token, courseName, coursePhone }: { eventId: string; token: string; courseName: string; coursePhone: string | null }) {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
@@ -23,7 +36,7 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
   const [error, setError] = useState('');
   const [codeErr, setCodeErr] = useState('');
   const [note, setNote] = useState('');
-  const [paid, setPaid] = useState(false);
+  const [players, setPlayers] = useState<Player[] | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const verifying = useRef(false);
@@ -36,6 +49,7 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
     try {
       const res = await fetch(`/api/event-players-pay/${eventId}/code`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email: v }) });
       const data = await res.json().catch(() => ({}));
+      // Over a cap (429) the server says so plainly; that shows here, never the "on its way" note.
       if (!res.ok) { setError(data.error || 'That didn’t go through. Try again.'); return; }
       setStep('code'); setCode(''); setCodeErr('');
       if (again) setNote('If that email is on the list, a new code is on its way.');
@@ -63,22 +77,46 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
         setError(data.error || 'That didn’t go through. Send a new code and try again.');
         return;
       }
-      if (data.paid) { setPaid(true); return; }
-      // Only our own pay page: the server builds this URL, but never follow anything else.
-      if (typeof data.payUrl === 'string') {
-        const u = new URL(data.payUrl, window.location.origin);
-        if (u.pathname.startsWith('/pay/event/')) { leaving = true; window.location.href = `${u.pathname}${u.search}`; return; }
-      }
+      const list: Player[] = Array.isArray(data.players)
+        ? data.players.map((p: { name?: unknown; payUrl?: unknown; paid?: unknown; error?: unknown }) => ({
+          name: String(p.name ?? ''), payPath: payPathOf(p.payUrl), paid: p.paid === true, error: typeof p.error === 'string' ? p.error : undefined,
+        }))
+        : [];
+      // One player to pay: straight to their page, as before.
+      if (list.length === 1 && list[0].payPath) { leaving = true; window.location.href = list[0].payPath; return; }
+      if (list.length && list.every(p => p.paid || p.payPath || p.error)) { setPlayers(list); return; }
       setError('That didn’t go through. Send a new code and try again, or ask the course.');
     } catch {
       setError('Network error. Check your connection and try again.');
     } finally { setBusy(''); if (!leaving) verifying.current = false; }
   }
 
-  if (paid) return (
+  if (players && players.every(p => p.paid)) return (
     <div className={`${CARD_L} p-5`}>
-      <h2 className="font-serif text-[22px] font-semibold text-ink flex items-center gap-2"><StatusDot status="ok" />You’ve paid</h2>
-      <p className="text-sm text-ink mt-2">{courseName} has your payment for this event. There’s nothing more to do.</p>
+      <h2 className="font-serif text-[22px] font-semibold text-ink flex items-center gap-2"><StatusDot status="ok" />{players.length === 1 ? 'You’ve paid' : 'Everyone has paid'}</h2>
+      <p className="text-sm text-ink mt-2">{players.length === 1 ? `${courseName} has your payment for this event.` : `${courseName} has a payment for every player on ${email.trim()}.`} There’s nothing more to do.</p>
+    </div>
+  );
+
+  if (players) return (
+    <div className={`${CARD_L} p-5`}>
+      <h2 className="font-serif text-[22px] font-semibold text-ink">Pay for each player</h2>
+      <p className="text-[13.5px] text-ink-soft mt-1">These players are on the list under {email.trim()}. Each pays on their own page, which opens in a new tab.</p>
+      <ul className="divide-y divide-line-soft mt-3 text-[14px]">
+        {players.map((p, i) => (
+          <li key={i} className="flex items-center justify-between gap-3 py-2.5">
+            <span className="text-ink min-w-0 truncate">{p.name}</span>
+            {p.paid ? <StatusDot status="ok" label="Paid" />
+              : p.payPath ? <a href={p.payPath} target="_blank" rel="noopener noreferrer" className="shrink-0 px-4 py-2 rounded-md font-medium text-sm hover:opacity-90" style={BTN_STYLE}>Pay</a>
+              : <span className="text-[13px] text-bad text-right">{p.error || 'Not ready. Send a new code and try again.'}</span>}
+          </li>
+        ))}
+      </ul>
+      {players.some(p => p.error) && (
+        <p className="text-[13px] text-ink-soft mt-3">
+          <button type="button" className="underline hover:text-ink disabled:opacity-70" disabled={!!busy} onClick={() => { setPlayers(null); sendCode(true); }}>Send a new code</button>
+        </p>
+      )}
     </div>
   );
 

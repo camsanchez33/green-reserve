@@ -7,8 +7,12 @@
 //     never-asked email; "you've paid" is only told after a right code
 //   - expiry (10 minutes), single use (again, and two taps at once), a new code ends the last, 5 wrong tries end it
 //   - only an HMAC is stored, bound to the event: a code for one event is nothing on another
-//   - rate limits: per connection, per link and per address for sends and tries; the per-address caps answer as a
-//     send / as a wrong code; the send caps fail closed; a bad link spends no event limit
+//   - one right code covers every player on that email (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all"): each
+//     with their own pay link or "paid"
+//   - rate limits, every one: per connection, per link and per address for sends and tries; over a per-address cap
+//     the answer is a plain 429 (the same for an address on the list and off it); no daily caps; every cap fails
+//     closed; a bad link spends no event limit
+//   - security events: a right code is 'signin_ok', a wrong one 'signin_failed' (golfer)
 //   - the routes: the send's lookup and email run in after(); the old one-step lookup (email only) gives no link
 // No email is sent: the sender is a stand-in that records what would go. Needs a database.
 // Run: npx tsx scripts/event-pay-code-db-test.ts
@@ -18,7 +22,9 @@ import { NextRequest } from 'next/server';
 import { POST as payPOST } from '../src/app/api/event-players-pay/[id]/route';
 import { createEvent } from '../src/lib/course-events';
 import { recordCoursePayment } from '../src/lib/event-payments';
-import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, CODE_SENT, BAD_CODE } from '../src/lib/event-players-pay';
+import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, PAY_CODE_KEYS, CODE_SENT, BAD_CODE, TOO_MANY_FOR_ADDRESS } from '../src/lib/event-players-pay';
+import { rateLimit } from '../src/lib/rate-limit';
+import { prisma as appPrisma } from '../src/lib/prisma';
 import { issueEventPayCode, useEventPayCode, purgeOldEventPayCodes, EVENT_CODE_TTL_MS, EVENT_CODE_MAX_TRIES } from '../src/lib/event-pay-code';
 
 const prisma = new PrismaClient();
@@ -26,6 +32,10 @@ const TAG = 'evpaycodetest';
 let failed = 0;
 const check = (label: string, ok: boolean, detail?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${!ok && detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`); if (!ok) failed++; };
 const tokenOf = (url: string) => new URL(url).searchParams.get('token') ?? '';
+type Found = { name: string; payUrl?: string; paid?: true; error?: string };
+/** The players a right code hands back. */
+const found = (r: { body: Record<string, unknown> }) => (Array.isArray(r.body.players) ? r.body.players as Found[] : []);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const other = (c: string) => (c === '000000' ? '000001' : '000000');
 
 // What would have been emailed. Nothing reaches Resend.
@@ -102,21 +112,60 @@ async function main() {
   const old2 = await payPOST(new NextRequest(`http://localhost/api/event-players-pay/${ev.id}`, { method: 'POST', body: JSON.stringify({ token: tok, email: unlisted }), headers: { 'content-type': 'application/json', 'x-forwarded-for': freshIp() } }), { params: Promise.resolve({ id: ev.id }) });
   const [o1, o2] = [await old1.json(), await old2.json()];
   check('the old one-step lookup (email, no code) gives no link and the same answer either way', old1.status === 400 && old2.status === 400 && JSON.stringify(o1) === JSON.stringify(o2) && !('payUrl' in o1), [o1, o2]);
-  const failsLogged = await prisma.securityEvent.count({ where: { kind: 'second_factor_failed', surface: 'golfer', email: { in: [listed, unlisted] } } });
-  check('wrong codes are security events (golfer)', failsLogged >= 2, failsLogged);
+  const failsLogged = await prisma.securityEvent.count({ where: { kind: 'signin_failed', surface: 'golfer', detail: 'event pay code wrong or expired', email: { in: [listed, unlisted] } } });
+  check('wrong codes are signin_failed security events (golfer)', failsLogged >= 2, failsLogged);
+  check('…and no right-code event yet', (await prisma.securityEvent.count({ where: { kind: 'signin_ok', surface: 'golfer', email: listed } })) === 0);
 
   // ── A right code ──
   await clearLimits();
   const right = await pay(` ${listed.toUpperCase()} `, listedCode);
   const ann = await prisma.courseEventPlayer.findFirstOrThrow({ where: { eventId: ev.id, email: listed } });
   const annLink = await prisma.courseEventPayment.findFirst({ where: { eventId: ev.id, playerId: ann.id, status: 'open' } });
-  check('a right code opens the player’s own pay link, for the event’s price', right.status === 200 && typeof right.body.payUrl === 'string' && !!annLink && (right.body.payUrl as string).includes(annLink.id) && annLink.amountCents === 8500, right);
+  const annFound = found(right);
+  check('a right code opens the player’s own pay link, for the event’s price', right.status === 200 && annFound.length === 1 && annFound[0].name === 'Ann Able'
+    && typeof annFound[0].payUrl === 'string' && !!annLink && annFound[0].payUrl.includes(annLink.id) && annLink.amountCents === 8500, right);
+  check('…and is a signin_ok security event (golfer, "event pay code")', (await prisma.securityEvent.count({ where: { kind: 'signin_ok', surface: 'golfer', email: listed, detail: 'event pay code' } })) === 1);
   const again = await pay(listed, listedCode);
   check('the same code a second time does nothing (single use)', again.status === 400 && JSON.stringify(again.body) === JSON.stringify(BAD_CODE), again);
   const paidCode = await codeFor(paidEmail);
   check('a player who paid is emailed a code like anyone on the list', /^\d{6}$/.test(paidCode));
   const paidRes = await pay(paidEmail, paidCode);
-  check('…and is told they’ve paid only after the right code', paidRes.status === 200 && paidRes.body.paid === true, paidRes);
+  check('…and is told they’ve paid only after the right code', paidRes.status === 200 && same(found(paidRes), [{ name: 'Gus Good', paid: true }]), paidRes);
+
+  // ── One code covers everyone on the email (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all") ──
+  await clearLimits();
+  {
+    const fam = `fam@${TAG}.test`;
+    await prisma.courseEventPlayer.createMany({ data: [
+      { eventId: ev.id, name: 'Fam One', email: fam, sortOrder: 10 },
+      { eventId: ev.id, name: 'Fam Two', email: fam, sortOrder: 11 },
+      { eventId: ev.id, name: 'Fam Three', email: fam, sortOrder: 12 },
+      { eventId: ev.id, name: 'Fam Waits', email: fam, status: 'waitlist', sortOrder: 13 },
+    ] });
+    const [f1, f2, f3] = await Promise.all(['Fam One', 'Fam Two', 'Fam Three'].map(name => prisma.courseEventPlayer.findFirstOrThrow({ where: { eventId: ev.id, name } })));
+    await recordCoursePayment(course.id, ev.id, { amount: '85', method: 'check', playerId: f2.id }, 'o');
+    sent.length = 0;
+    const c = await codeFor(fam);
+    check('several players on one email: one code is emailed, once', sent.length === 1 && sent[0].email === fam && /^\d{6}$/.test(c), sent);
+    const r = await pay(fam, c);
+    const list = found(r);
+    const [l1, l3] = [await prisma.courseEventPayment.findFirst({ where: { eventId: ev.id, playerId: f1.id, status: 'open' } }),
+      await prisma.courseEventPayment.findFirst({ where: { eventId: ev.id, playerId: f3.id, status: 'open' } })];
+    check('…one right code shows every one of them in list order (not the wait-listed one)', r.status === 200 && list.map(p => p.name).join() === 'Fam One,Fam Two,Fam Three', r);
+    check('…each unpaid one with their own pay link, for the event’s price', !!l1 && !!l3 && l1.id !== l3.id && !!list[0].payUrl?.includes(l1.id) && !!list[2].payUrl?.includes(l3.id)
+      && l1.amountCents === 8500 && l3.amountCents === 8500 && l1.payerName === 'Fam One' && l3.payerName === 'Fam Three', [l1, l3]);
+    check('…the one who paid shows paid, with no new link', list[1].paid === true && !list[1].payUrl && (await prisma.courseEventPayment.count({ where: { eventId: ev.id, playerId: f2.id, status: 'open' } })) === 0);
+    check('…and nobody else on the list is in it', !list.some(p => /Ann|Gus|Wait/.test(p.name)));
+    check('…the code is used once for all of them', (await pay(fam, c)).status === 400);
+    await prisma.courseEventPayment.update({ where: { id: l1!.id }, data: { status: 'paid', paidAt: new Date() } });
+    const r2 = await pay(fam, await codeFor(fam));
+    const list2 = found(r2);
+    check('a new code later: the one paid since shows paid, the other gets the same link as before', list2.length === 3 && list2[0].paid === true && list2[1].paid === true
+      && list2[2].payUrl === list[2].payUrl, list2);
+    await prisma.courseEventPayment.update({ where: { id: l3!.id }, data: { status: 'paid', paidAt: new Date() } });
+    const r3 = await pay(fam, await codeFor(fam));
+    check('…and once all have paid, every one shows paid', same(found(r3), [{ name: 'Fam One', paid: true }, { name: 'Fam Two', paid: true }, { name: 'Fam Three', paid: true }]), r3);
+  }
 
   // Two taps at once with one right code: one success.
   {
@@ -167,8 +216,14 @@ async function main() {
     for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 1; i++) answers.push(await ask(listed));
     const over = answers[answers.length - 1];
     check(`sends per address: the first ${PAY_CODE_LIMITS.sendPerAddress[0]} make a code`, answers.slice(0, -1).every(a => !!a.deliver && a.status === 200));
-    check('…the next answers exactly as a send, but nothing is made or emailed', over.status === 200 && JSON.stringify(over.body) === JSON.stringify(CODE_SENT) && over.deliver === null);
-    check('…the same for an address not on the list', await (async () => { const xs = []; for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 1; i++) xs.push(await ask(unlisted)); const x = xs[xs.length - 1]; return x.status === 200 && JSON.stringify(x.body) === JSON.stringify(CODE_SENT) && x.deliver === null; })());
+    check('…the next is refused out loud (429, "Too many codes for this address"), and nothing is made or emailed', over.status === 429 && same(over.body, TOO_MANY_FOR_ADDRESS)
+      && over.deliver === null && /^Too many codes for this address\. Wait an hour, or call the course\.$/.test(String(over.body.error)), over);
+    const xs = [];
+    for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 1; i++) xs.push(await ask(unlisted));
+    check('…exactly the same for an address not on the list (the same count, the same answer)', xs.slice(0, -1).every(x => x.status === 200 && same(x.body, CODE_SENT))
+      && xs[xs.length - 1].status === over.status && same(xs[xs.length - 1].body, over.body) && xs[xs.length - 1].deliver === null);
+    check('…a cap per address per event: the other event’s link still sends', (await ask(listed, tok2, ev2.id)).status === 200);
+    check('…another address on the same link still sends', (await ask(waiting)).status === 200);
     check('…and it is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed } })) >= 1);
   }
   await clearLimits();
@@ -192,8 +247,12 @@ async function main() {
     // The code itself died after 5; a fresh one, issued directly so the send cap isn't in the way, still meets the address cap.
     const c2 = await issueEventPayCode(ev.id, listed);
     const r = await pay(listed, c2);
-    check(`tries per address: past ${PAY_CODE_LIMITS.triesPerAddress[0]} even a right code answers as a wrong one`, r.status === 400 && JSON.stringify(r.body) === JSON.stringify(BAD_CODE), r);
+    check(`tries per address: past ${PAY_CODE_LIMITS.triesPerAddress[0]} an hour even a right code is refused out loud (429)`, r.status === 429 && same(r.body, TOO_MANY_FOR_ADDRESS), r);
     check('…and leaves the code unused', !(await prisma.eventPayCode.findFirstOrThrow({ where: { eventId: ev.id, email: listed }, orderBy: { createdAt: 'desc' } })).usedAt);
+    check('…and is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed, detail: 'event pay code tries (per address)' } })) >= 1);
+    const us = [];
+    for (let i = 0; i < PAY_CODE_LIMITS.triesPerAddress[0] + 1; i++) us.push(await pay(unlisted, '123456'));
+    check('…exactly the same for an address not on the list', us.slice(0, -1).every(u => u.status === 400 && same(u.body, BAD_CODE)) && us[us.length - 1].status === r.status && same(us[us.length - 1].body, r.body));
   }
   await clearLimits();
   {
@@ -204,24 +263,52 @@ async function main() {
   }
   await clearLimits();
   {
-    await prisma.rateLimit.create({ data: { key: `event-players-pay:event:${ev.id}`, count: PAY_CODE_LIMITS.triesPerLink[0], windowStart: new Date() } });
-    check(`tries per link: past ${PAY_CODE_LIMITS.triesPerLink[0]} an hour the link is refused (429)`, (await pay(listed, '123456')).status === 429);
+    await prisma.rateLimit.create({ data: { key: PAY_CODE_KEYS.triesPerLink(ev.id), count: PAY_CODE_LIMITS.triesPerLink[0] - 1, windowStart: new Date() } });
+    check(`tries per link: the ${PAY_CODE_LIMITS.triesPerLink[0]}th try in an hour is still answered`, (await pay(listed, '123456')).status === 400);
+    check(`…past ${PAY_CODE_LIMITS.triesPerLink[0]} the link is refused (429), whatever the address`, (await pay(`other@${TAG}.test`, '123456')).status === 429);
+    check('…and another event’s link is not', (await pay(listed, '123456', tok2, ev2.id)).status === 400);
   }
   await clearLimits();
   {
-    const bucket = () => prisma.rateLimit.findUnique({ where: { key: `event-players-pay:event:${ev.id}` } });
+    const bucket = () => prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerLink(ev.id) } });
     const noTok = await pay(listed, '123456', 'wrong-token');
     check('a bad link is refused (404) without spending the event’s limit', noTok.status === 404 && (await bucket()) === null);
     const noTokAsk = await ask(listed, 'wrong-token');
-    check('…and asking for a code with it sends nothing', noTokAsk.status === 404 && noTokAsk.deliver === null && (await prisma.rateLimit.findUnique({ where: { key: `send:event-pay-code:event:${ev.id}` } })) === null);
+    check('…and asking for a code with it sends nothing', noTokAsk.status === 404 && noTokAsk.deliver === null && (await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerLink(ev.id) } })) === null);
     const short = await pay(listed, '12345');
     check('a code that isn’t 6 digits is refused before a try is counted', short.status === 400 && short.body.code === 'bad_code'
-      && !(await prisma.rateLimit.findUnique({ where: { key: `event-players-pay:verify:${ev.id}:${listed}` } })));
+      && !(await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerAddress(ev.id, listed) } })));
     check('a bad email is refused', (await ask('nope')).status === 400 && (await pay('nope', '123456')).status === 400);
   }
-  const rl = readFileSync('src/lib/rate-limit.ts', 'utf8');
-  check('the send caps fail closed (each is an email)', /key\.startsWith\('send:'\)/.test(rl) && Object.keys(PAY_CODE_LIMITS).filter(k => k.startsWith('send')).length === 4
-    && readFileSync('src/lib/event-players-pay.ts', 'utf8').match(/cap\(`send:event-pay-code:/g)?.length === 4);
+  // Every cap, and only these: no daily cap per address (EVENT-PAY-CODE, Cam 2026-12-13: a day-long lock someone else can trip).
+  const capNames = Object.keys(PAY_CODE_LIMITS).sort();
+  check('the caps are the six hourly-or-shorter ones, no daily cap', same(capNames, ['sendPerAddress', 'sendPerIp', 'sendPerLink', 'triesPerAddress', 'triesPerIp', 'triesPerLink'])
+    && Object.values(PAY_CODE_LIMITS).every(([, w]) => w <= 3600) && same(Object.keys(PAY_CODE_KEYS).sort(), capNames));
+  const libSrc = readFileSync('src/lib/event-players-pay.ts', 'utf8');
+  check('…and the doors use every one of them, through its key', capNames.every(n => libSrc.includes(`cap(PAY_CODE_KEYS.${n}(`) && libSrc.includes(`PAY_CODE_LIMITS.${n})`)) && !/cap\(`/.test(libSrc));
+  // Fail closed: with the counter broken (its query throws), every cap refuses, and both doors answer 429.
+  await clearLimits();
+  {
+    const orig = appPrisma.$queryRaw;
+    const quiet = console.error;
+    (appPrisma as unknown as { $queryRaw: unknown }).$queryRaw = () => { throw new Error('counter down (test)'); };
+    console.error = () => {};
+    try {
+      const keys: Record<keyof typeof PAY_CODE_KEYS, string> = {
+        sendPerIp: PAY_CODE_KEYS.sendPerIp('10.75.9.9'), sendPerLink: PAY_CODE_KEYS.sendPerLink(ev.id), sendPerAddress: PAY_CODE_KEYS.sendPerAddress(ev.id, listed),
+        triesPerIp: PAY_CODE_KEYS.triesPerIp('10.75.9.9'), triesPerLink: PAY_CODE_KEYS.triesPerLink(ev.id), triesPerAddress: PAY_CODE_KEYS.triesPerAddress(ev.id, listed),
+      };
+      const refused: string[] = [];
+      for (const n of capNames as (keyof typeof PAY_CODE_KEYS)[]) if (!(await rateLimit(keys[n], PAY_CODE_LIMITS[n][0], PAY_CODE_LIMITS[n][1]))) refused.push(n);
+      check('every cap fails closed when the counter is down', same(refused, capNames), refused);
+      check('…a control key (not money) still fails open', await rateLimit('login:control-test', 1, 60));
+      const a = await ask(listed), p = await pay(listed, '123456');
+      check('…and both doors answer 429, sending nothing', a.status === 429 && a.deliver === null && p.status === 429, [a.status, p.status]);
+    } finally {
+      (appPrisma as unknown as { $queryRaw: unknown }).$queryRaw = orig;
+      console.error = quiet;
+    }
+  }
 
   // ── A new link, payments off ──
   await clearLimits();
@@ -238,6 +325,9 @@ async function main() {
   check('the send route runs the lookup and the email in after(), never before answering', /after\(\(\) => deliver\(\)\.catch\(/.test(codeRoute) && !/await deliver|await r\.deliver/.test(codeRoute));
   const lib = readFileSync('src/lib/event-players-pay.ts', 'utf8');
   check('the send step never reads the list before answering', (() => { const i = lib.indexOf('export async function askPlayerPayCode'); const j = lib.indexOf('const deliver = async', i); return i > 0 && j > i && !lib.slice(i, j).includes('courseEventPlayer'); })());
+  const findMe = readFileSync('src/app/events/[id]/pay/FindMe.tsx', 'utf8');
+  check('the page shows a refused send’s own words (the 429), never the "on its way" note', (() => { const i = findMe.indexOf('async function sendCode'); const bad = findMe.indexOf('if (!res.ok) { setError(data.error', i); const note = findMe.indexOf('a new code is on its way', i); return i > 0 && bad > i && note > bad; })());
+  check('the page lists every player a right code hands back, each pay page in a new tab', /data\.players/.test(findMe) && /target="_blank" rel="noopener noreferrer"/.test(findMe));
   check('the emailed code goes through getResend, from noreply (lib/contact)', /export async function sendEventPayCode[\s\S]{0,400}getResend\(\)\.emails\.send\(\{ meta: \{ kind: 'event_pay_code'[\s\S]{0,120}courseFrom\(ctx\.course\.name, NOREPLY_EMAIL\)/.test(readFileSync('src/lib/email.ts', 'utf8')));
 
   // ── Housekeeping ──
