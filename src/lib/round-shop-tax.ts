@@ -10,11 +10,32 @@
 // tax on/off — and never once a charge has started or the round is paid (the
 // charge and the record must agree). Every screen that shows the round's total
 // and every charge calls it first. Server only.
+//
+// RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's "online buckets carry no tax"): a round's
+// range buckets (Booking.rangeBuckets, part of totalAmount) are taxed here too, as lines of the same quote, each at
+// its bucket item's own tax category — exactly how the register taxes the same bucket (a shop line by its category).
+// roundTaxLines is the one list of what a round's tax is on; the quote, its write and its record all read it.
+import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { quoteShopTax, type TaxLine } from './sales-tax';
 import { stripe } from './stripe';
+import { linesOf } from './range-buckets';
 
 type Line = { id: string; unitPriceCents: number; quantity: number; taxCategory: string };
+type Db = { shopItem: Pick<Prisma.TransactionClient['shopItem'], 'findMany'> };
+type TaxedRound = { courseId: string; shopItems: Line[]; rangeBuckets: Prisma.JsonValue | null; rangeBallsSize: string | null; rangeBallsTotal: number };
+
+/** What a round's sales tax is on: its shop items, then its range buckets sold since RANGE-TAX (a priced line each, by
+ *  the bucket item's tax category now). Buckets booked before it, and $0 lines, are left out. */
+export async function roundTaxLines(db: Db, b: TaxedRound): Promise<Line[]> {
+  // Only buckets sold since RANGE-TAX (`taxed`): one booked before it is never re-priced.
+  const buckets = linesOf(b).filter(l => l.taxed && l.unitCents > 0 && l.qty > 0);
+  if (!buckets.length) return b.shopItems;
+  const ids = buckets.map(l => l.itemId).filter((x): x is string => !!x);
+  const cats = new Map((ids.length ? await db.shopItem.findMany({ where: { courseId: b.courseId, id: { in: ids } }, select: { id: true, taxCategory: true } }) : []).map(i => [i.id, i.taxCategory]));
+  return [...b.shopItems, ...buckets.map(l => ({ id: `range:${l.itemId ?? 'booked'}`, unitPriceCents: l.unitCents, quantity: l.qty, taxCategory: (l.itemId && cats.get(l.itemId)) || 'general' }))];
+}
+const TAXED = { courseId: true, rangeBuckets: true, rangeBallsSize: true, rangeBallsTotal: true, shopItems: { select: { id: true, unitPriceCents: true, quantity: true, taxCategory: true } } } as const;
 
 /** The lines a quote was made for — a quote is current only for exactly these. */
 export function shopTaxKey(lines: Line[]): string {
@@ -25,7 +46,7 @@ export function shopTaxKey(lines: Line[]): string {
 const EXPIRY_MARGIN_MS = 24 * 3600 * 1000;
 
 export type EnsureResult = { ok: true; shopTaxCents: number } | { ok: false; error: string };
-export const TAX_UNAVAILABLE = 'Couldn’t work out sales tax on the shop items just now — try again in a minute.';
+export const TAX_UNAVAILABLE = 'Couldn’t work out sales tax just now — try again in a minute.';
 
 /**
  * A charge has started or the round is paid: the tax on it is final. `ownLock`
@@ -42,6 +63,7 @@ const SELECT = {
   shopTaxCents: true, shopTaxCalculationId: true, shopTaxKey: true, shopTaxExpiresAt: true,
   course: { select: { shopTaxOn: true } },
   shopItems: { select: { id: true, unitPriceCents: true, quantity: true, taxCategory: true } },
+  rangeBuckets: true, rangeBallsSize: true, rangeBallsTotal: true,
 } as const;
 
 /**
@@ -57,7 +79,7 @@ export async function ensureShopTax(bookingId: string, opts?: { ownLock?: Date }
     // A charge that finds another attempt's lock stops rather than charge on a figure it didn't check.
     if (ownLock && b.shopLockedAt && b.shopLockedAt.getTime() !== ownLock.getTime()) return { ok: false, error: 'This round is being charged right now from another screen — wait a moment and refresh.' };
     if (frozen(b, ownLock)) return { ok: true, shopTaxCents: b.shopTaxCents };
-    const lines = b.shopItems;
+    const lines = await roundTaxLines(prisma, b);
     const key = shopTaxKey(lines);
     const want = b.course.shopTaxOn && lines.length > 0;
     if (!want) {
@@ -87,8 +109,8 @@ export async function ensureShopTax(bookingId: string, opts?: { ownLock?: Date }
 async function write(bookingId: string, key: string, data: { shopTaxCents: number; shopTaxCalculationId: string; shopTaxKey: string; shopTaxExpiresAt: Date | null }, ownLock?: Date): Promise<boolean> {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
-    const now = await tx.booking.findUnique({ where: { id: bookingId }, select: { status: true, paymentStatus: true, paidOffline: true, shopLockedAt: true, shopItems: { select: { id: true, unitPriceCents: true, quantity: true, taxCategory: true } } } });
-    if (!now || frozen(now, ownLock) || shopTaxKey(now.shopItems) !== key) return false;
+    const now = await tx.booking.findUnique({ where: { id: bookingId }, select: { status: true, paymentStatus: true, paidOffline: true, shopLockedAt: true, ...TAXED } });
+    if (!now || frozen(now, ownLock) || shopTaxKey(await roundTaxLines(tx, now)) !== key) return false;
     await tx.booking.update({ where: { id: bookingId }, data });
     return true;
   });
@@ -101,12 +123,12 @@ async function write(bookingId: string, key: string, data: { shopTaxCents: numbe
  * hourly cron retries any it missed.
  */
 export async function recordRoundShopTax(bookingId: string): Promise<void> {
-  const b = await prisma.booking.findUnique({ where: { id: bookingId }, select: { status: true, paymentStatus: true, paidOffline: true, shopTaxCents: true, shopTaxCalculationId: true, shopTaxTransactionId: true, shopTaxKey: true, course: { select: { stripeAccountId: true } }, shopItems: { select: { id: true, unitPriceCents: true, quantity: true, taxCategory: true } } } });
+  const b = await prisma.booking.findUnique({ where: { id: bookingId }, select: { status: true, paymentStatus: true, paidOffline: true, shopTaxCents: true, shopTaxCalculationId: true, shopTaxTransactionId: true, shopTaxKey: true, course: { select: { stripeAccountId: true } }, ...TAXED } });
   if (!b || !b.shopTaxCalculationId || b.shopTaxTransactionId || !b.course.stripeAccountId) return;
   // MEM-ACCT: a round put on a member's account is a sale made at check-in, like cash.
   if (!(b.paymentStatus === 'paid' || b.paidOffline || b.paymentStatus === 'on_account')) return;
   // Never record a quote made for different lines (a counter payment while Stripe was down).
-  if (shopTaxKey(b.shopItems) !== b.shopTaxKey) {
+  if (shopTaxKey(await roundTaxLines(prisma, b)) !== b.shopTaxKey) {
     console.error(JSON.stringify({ ev: 'round_shop_tax.record.stale_quote', bookingId }));
     return;
   }
@@ -139,7 +161,8 @@ export async function recordPendingRoundShopTax(limit = 50): Promise<number> {
  */
 export async function refreshOpenRoundShopTax(courseId: string, limit = 200): Promise<void> {
   const open = await prisma.booking.findMany({
-    where: { courseId, status: 'confirmed', shopTotalCents: { gt: 0 }, shopLockedAt: null },
+    // RANGE-TAX: a round with only range buckets is taxed too.
+    where: { courseId, status: 'confirmed', OR: [{ shopTotalCents: { gt: 0 } }, { rangeBallsTotal: { gt: 0 } }], shopLockedAt: null },
     select: { id: true }, take: limit, orderBy: { createdAt: 'asc' },
   });
   for (const b of open) await ensureShopTax(b.id);

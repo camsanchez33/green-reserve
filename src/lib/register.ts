@@ -8,21 +8,24 @@
 import { residentPricingOn } from './pricing-switch';
 import { prisma } from './prisma';
 import { formatTeeTime } from './format';
-import { settleAtCounter, createCounterBooking, counterDueCents, type CounterBookingInput } from './counter-pay';
+import { settleAtCounter, createCounterBooking, counterDueCents, DUPLICATE_BOOKING_MESSAGE, type CounterBookingInput } from './counter-pay';
+import { findCounterRepeat } from './claim-tee-time';
 import { roundChargeCents } from './shop';
 import { createSale, quoteSale, type DiscountInput, type SaleView, TOTAL_CHANGED } from './shop-sales';
 import { recordMove } from './money-ledger';
 import type { EventActor } from './booking-events';
 import { cashRefused } from './takes-cash';
+import { ensureShopTax } from './round-shop-tax';
+import { taxedBucketCents } from './range-buckets';
 
 export const MAX_REGISTER_ROUNDS = 8;
 
 /** Today's groups that still owe at the counter, and the next open tee times for a walk-in. */
 export async function registerRounds(courseId: string, date: string, nowTime: string) {
-  const [owing, open, switches] = await Promise.all([
+  const [owingRead, open, switches] = await Promise.all([
     prisma.booking.findMany({
       where: { courseId, status: 'confirmed', paymentStatus: { notIn: ['paid', 'paid_offline', 'on_account'] }, teeTime: { date } },
-      select: { id: true, golferName: true, players: true, totalAmount: true, accessFeeTotal: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, noShowAt: true, teeTime: { select: { time: true, holes: true } } },
+      select: { id: true, golferName: true, players: true, totalAmount: true, accessFeeTotal: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true, feePaidCents: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true, rangeBuckets: true, rangeBallsSize: true, noShowAt: true, teeTime: { select: { time: true, holes: true } } },
       orderBy: { teeTime: { time: 'asc' } },
     }),
     prisma.teeTime.findMany({
@@ -32,6 +35,16 @@ export async function registerRounds(courseId: string, date: string, nowTime: st
     }),
     prisma.course.findUnique({ where: { id: courseId }, select: { hasResidentPricing: true } }),
   ]);
+  // RANGE-TAX review: a round with taxable lines (shop items, or buckets sold since RANGE-TAX) is quoted before its
+  // amount is shown, so what staff take is what settleAtCounter records (ensureShopTax quotes only a stale round).
+  const owing = [];
+  for (const b of owingRead) {
+    if (b.shopTotalCents > 0 || taxedBucketCents(b) > 0) {
+      const t = await ensureShopTax(b.id);
+      if (t.ok) { owing.push({ ...b, shopTaxCents: t.shopTaxCents }); continue; }
+    }
+    owing.push(b);
+  }
   return {
     // dueCents: in cash at the counter (no GreenReserve fee); cardCents: on the card reader (R3b — the round's card charge, booking fee included).
     owing: owing.map(b => ({ bookingId: b.id, time: b.teeTime.time, holes: b.teeTime.holes, golferName: b.golferName, players: b.players, dueCents: counterDueCents(b), cardCents: roundChargeCents(b), noShow: !!b.noShowAt })),
@@ -61,9 +74,11 @@ export async function ringUpCash(courseId: string, opts: {
   /** CASH-1: a group where only some showed pays for those (bookingId → players who showed). */
   headcounts?: Record<string, number>;
   soldBy: string; actor: EventActor; customerName?: string; customerPhone?: string; customerEmail?: string;
-}): Promise<Result<{ sale: SaleView; skipped: string[]; notes: string[] }> | { ok: false; status: number; error: string; settled: string[] }> {
+  /** COUNTER-MODE part 4b: the register taking the cash (lib/register-drawer; '' = the course's). */
+  drawer?: string;
+}): Promise<Result<{ sale: SaleView; skipped: string[]; notes: string[] }> | { ok: false; status: number; error: string; settled: string[] } | { ok: false; status: 409; error: string; code: 'duplicate_booking' }> {
   // Takes cash off: no cash sale at all — refused before anything is settled.
-  { const off = await cashRefused(courseId); if (off) return { ok: false, status: 409, error: off }; }
+  { const off = await cashRefused(courseId, opts.drawer ?? ''); if (off) return { ok: false, status: 409, error: off }; }
   const bookingIds = [...new Set(opts.bookingIds.filter(x => typeof x === 'string' && x))];
   const walkIns = opts.walkIns ?? [];
   if (bookingIds.length + walkIns.length > MAX_REGISTER_ROUNDS) return { ok: false, status: 400, error: `Up to ${MAX_REGISTER_ROUNDS} rounds in one sale.` };
@@ -82,6 +97,17 @@ export async function ringUpCash(courseId: string, opts: {
   if (groups.length !== bookingIds.length) return { ok: false, status: 404, error: 'One of those groups isn’t on your tee sheet — refresh and try again.' };
   const done = groups.find(g => g.status !== 'confirmed' || g.paymentStatus === 'paid' || g.paymentStatus === 'paid_offline' || g.paymentStatus === 'on_account');
   if (done) return { ok: false, status: 409, error: 'One of those groups has already paid or checked in — refresh and try again.' };
+
+  // DUPLICATE-GUARD (part 4c): a walk-in identical to one booked a moment ago (lib/claim-tee-time findCounterRepeat)
+  // refuses the whole sale before anything is booked or settled, with the tee sheet's words and code, unless staff
+  // chose "Add it anyway". The claim checks it again inside its transaction (refuseRepeat), for two at the same instant.
+  for (const w of walkIns) {
+    if (!w.refuseRepeat) continue;
+    const golferName = String(w.golferName ?? '').trim().slice(0, 120);
+    if (await findCounterRepeat(prisma, { courseId, teeTimeId: w.teeTimeId, golferName, players: w.players, source: w.source ?? 'walk_in' })) {
+      return { ok: false, status: 409, error: DUPLICATE_BOOKING_MESSAGE, code: 'duplicate_booking' };
+    }
+  }
 
   const settled: { bookingId: string; name: string; amountCents: number }[] = [];
   const skipped: string[] = [];
@@ -108,7 +134,7 @@ export async function ringUpCash(courseId: string, opts: {
     courseId, lines: opts.lines, pay: 'cash' as const, soldBy: opts.soldBy, discount: opts.discount, taxCalculationId: opts.taxCalculationId, presetTax,
     // The cash covered what the screen showed; if a round dropped out, the change shown at the counter is what counts.
     cashTenderedCents: skipped.length ? undefined : opts.cashTenderedCents,
-    rounds: settled, customerName: opts.customerName, customerPhone: opts.customerPhone, customerEmail: opts.customerEmail,
+    rounds: settled, customerName: opts.customerName, customerPhone: opts.customerPhone, customerEmail: opts.customerEmail, drawer: opts.drawer ?? '',
   };
   const saleFirst = createSale(saleInput);
   // The rounds are already paid: never leave them without a sale because of the change figure. A cash-handed-over
@@ -122,7 +148,7 @@ export async function ringUpCash(courseId: string, opts: {
     // The rounds are paid (checked in at the counter) even though the items couldn't be recorded.
     console.error(JSON.stringify({ ev: 'register.items_after_rounds.fail', courseId, settled: settled.map(s => s.bookingId), error: sale.error }));
     // LEDGER-1: the rounds' cash was taken even with no sale to carry it.
-    for (const st of settled) await recordMove({ courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: st.amountCents, bookingId: st.bookingId, actor: 'staff', note: `${opts.soldBy} — no sale recorded` });
+    for (const st of settled) await recordMove({ courseId, what: 'round', direction: 'in', method: 'cash', account: 'course', amountCents: st.amountCents, bookingId: st.bookingId, actor: 'staff', note: `${opts.soldBy} — no sale recorded`, drawer: opts.drawer ?? '' });
     return { ok: false, status: sale.status, settled: settled.map(s => s.bookingId), error: `${settled.length ? `The ${settled.length === 1 ? 'round was' : `${settled.length} rounds were`} paid and checked in, but ` : ''}${sale.error.charAt(0).toLowerCase()}${sale.error.slice(1)}` };
   }
   const { payToken: _t, ...view } = sale.value;

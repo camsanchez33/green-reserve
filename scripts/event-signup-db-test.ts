@@ -73,6 +73,17 @@ async function main() {
   const rp = await submitSignup(past.id, { players: [one('Al')] });
   check('a past event refuses sign-ups', !rp.ok && rp.status === 409);
 
+  // ── Answer types (Cam 2026-12-02): a wrong typed answer is refused before anything is saved ──
+  const typed = await mkEvent({ players: 10, signupQuestions: [{ id: 'cart00000001', label: 'Cart?', required: true, type: 'yesno' }, { id: 'meal00000001', label: 'Meal', required: false, type: 'choice', options: ['Steak', 'Fish'] }] });
+  const badType = await submitSignup(typed.id, { players: [one('Tia', 'tia@example.com', { cart00000001: 'maybe' })] });
+  check('a wrong Yes or no answer is refused, naming the question', !badType.ok && badType.status === 400 && /Cart\?/.test(badType.error), badType);
+  const badPick = await submitSignup(typed.id, { players: [one('Tia', 'tia@example.com', { cart00000001: 'yes', meal00000001: 'Pasta' })] });
+  check('an answer not among the choices is refused', !badPick.ok && /Steak, Fish/.test(badPick.error), badPick);
+  check('…and nothing was saved', (await prisma.courseEventPlayer.count({ where: { eventId: typed.id } })) === 0);
+  const goodType = await submitSignup(typed.id, { players: [one('Tia', 'tia@example.com', { cart00000001: 'y', meal00000001: 'fish' })] });
+  const tia = await prisma.courseEventPlayer.findFirst({ where: { eventId: typed.id } });
+  check('a right answer is kept as the course wrote it (Yes, Fish)', goodType.ok && (tia?.answers as Record<string, string>)?.cart00000001 === 'Yes' && (tia?.answers as Record<string, string>)?.meal00000001 === 'Fish', tia?.answers);
+
   // ── Pay later, groups, questions, capacity ──
   const ev = await mkEvent({ players: 4, signupMaxGroup: 3, signupQuestions: [{ id: 'hcp000000001', label: 'Handicap', required: true }, { id: 'shirt0000001', label: 'Shirt', required: false }] });
   const noHcp = await submitSignup(ev.id, { players: [one('Ann')] });

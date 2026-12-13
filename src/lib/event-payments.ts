@@ -27,16 +27,17 @@ import { stripe, refundOnConnectedAccount } from './stripe';
 import { ACCESS_FEE_CENTS, EVENT_FEE_ON } from './booking-fees';
 import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
+import { eventTermsText, hasTerms, eventTermsLive } from './event-terms';
 
 /** LEDGER-1: a payment taken at the course is cash, or another way the course took it (a check, its own card machine). */
 const ledgerMethod = (m: string) => (m === 'cash' ? 'cash' : 'other') as 'cash' | 'other';
 
 /** LEDGER-1: a paid event payment, on the ledger once (a card payment by its PaymentIntent). */
-async function ledgerPaid(paymentId: string, actor: string) {
+async function ledgerPaid(paymentId: string, actor: string, drawer = '') {
   const p = await prisma.courseEventPayment.findUnique({ where: { id: paymentId }, select: { courseId: true, amountCents: true, feeCents: true, method: true, paymentIntentId: true, status: true } });
   if (!p || p.status !== 'paid') return;
   const card = p.method === 'link';
-  await recordMove({ courseId: p.courseId, what: 'event', direction: 'in', method: card ? 'card' : ledgerMethod(p.method), account: 'course', amountCents: card ? p.amountCents + p.feeCents : p.amountCents, platformFeeCents: card ? p.feeCents : 0, stripeId: card ? p.paymentIntentId || null : null, eventPaymentId: paymentId, actor });
+  await recordMove({ courseId: p.courseId, what: 'event', direction: 'in', method: card ? 'card' : ledgerMethod(p.method), account: 'course', amountCents: card ? p.amountCents + p.feeCents : p.amountCents, platformFeeCents: card ? p.feeCents : 0, stripeId: card ? p.paymentIntentId || null : null, eventPaymentId: paymentId, actor, drawer: p.method === 'cash' ? drawer : '' });
 }
 
 export const MAX_EVENT_PAYMENT_CENTS = 10_000_000; // $100,000 — a typo guard
@@ -134,14 +135,15 @@ export function playerPayState(payments: { status: string; amountCents: number; 
 }
 
 /** A payment taken at the course: recorded as paid, nothing charged here. */
-export async function recordCoursePayment(courseId: string, eventId: string, input: Record<string, unknown>, actor: string): Promise<Result<{ id: string }>> {
+/** Part 4b: `drawer` is the register taking cash (lib/register-drawer; '' = the course's). */
+export async function recordCoursePayment(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, drawer = ''): Promise<Result<{ id: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount taken (up to $100,000).');
   const method = (COURSE_METHODS as readonly string[]).includes(String(input.method)) ? String(input.method) : null;
   if (!method) return fail(400, 'Say how it was paid.');
-  if (method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const who = await playerOf(eventId, input.playerId);
   if (who.error) return who.error;
   const player = who.player;
@@ -158,7 +160,7 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   };
   if (!player) {
     const p = await prisma.courseEventPayment.create({ data });
-    await ledgerPaid(p.id, 'staff');
+    await ledgerPaid(p.id, 'staff', drawer);
     return { ok: true, value: { id: p.id } };
   }
   // A player's own payment: under the same lock as sending them a link, and
@@ -168,28 +170,40 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
   const covered = forGroup ? team : [player];
   const r = await prisma.$transaction(async tx => {
     for (const p of [...covered].sort((a, b) => a.id.localeCompare(b.id))) await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${p.id} FOR UPDATE`;
+    // Their name read again under the lock, so an edit made meanwhile is what the payment carries (audit 2026-12-11).
+    const cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId }, select: { name: true } });
+    if (!cur) return { gone: true as const };
+    const fresh = cur.name === player.name ? data : {
+      ...data,
+      label: str(input.label, 80) || (forGroup ? `${cur.name} — entry for ${team.length}` : `${cur.name} — entry`),
+      payerName: str(input.payerName, 120) || cur.name,
+    };
     for (const p of covered) {
       const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, { id: p.id, groupKey: p.groupKey }), select: { status: true, amountCents: true, refundedCents: true } });
       if (theirs.some(x => x.status === 'paying')) return { stop: 'paying' as const, name: p.name };
       const state = playerPayState(theirs);
       if (state !== 'none') return { stop: state, name: p.name };
     }
-    return { made: await tx.courseEventPayment.create({ data }) };
+    return { made: await tx.courseEventPayment.create({ data: fresh }) };
   });
+  if ('gone' in r) return fail(404, 'That player isn\u2019t on this event any more — refresh the page.');
   if ('stop' in r) {
     if (r.stop === 'paying') return fail(409, `${r.name} is paying their link right now — wait a moment and refresh.`);
     if (r.stop === 'paid') return fail(409, `${r.name} has already paid.`);
     return fail(409, `${r.name} has a pay link — mark that link paid instead, so they can\u2019t pay twice.`);
   }
-  await ledgerPaid(r.made.id, 'staff');
+  await ledgerPaid(r.made.id, 'staff', drawer);
   return { ok: true, value: { id: r.made.id } };
 }
 
 /** A pay link for the organizer: any amount the course chooses; a balance confirms the headcount. */
-export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
+/** `expectEmail` (the players' pay page): the player must still have the email typed there once locked, or no link is made (404). */
+export async function createPayLink(courseId: string, eventId: string, input: Record<string, unknown>, actor: string, opts: { expectEmail?: string } = {}): Promise<Result<{ id: string; payToken: string; amountCents: number; feeCents: number; label: string }>> {
   const event = await eventOf(courseId, eventId);
   if (!event) return fail(404, 'Event not found.');
   if (event.status !== 'planned') return fail(409, 'This event was cancelled.');
+  // Event setup, simpler (Cam 2026-12-02): payments are offered, never forced — with them off there are no pay links.
+  if (!event.paymentsOn) return fail(409, 'Payments are off for this event. Turn them on under Change details to send a pay link.');
   const who = await playerOf(eventId, input.playerId);
   if (who.error) return who.error;
   const player = who.player;
@@ -202,31 +216,40 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
   }
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount (up to $100,000).');
-  const payerEmail = (str(input.payerEmail, 200) || player?.email || '').toLowerCase();
-  if (payerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payerEmail)) return fail(400, 'That email doesn’t look right.');
+  const badEmail = (e: string) => !!e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+  if (badEmail((str(input.payerEmail, 200) || player?.email || '').toLowerCase())) return fail(400, 'That email doesn’t look right.');
   const feeCents = eventFeeFor(kind, headcount);
-  const label = str(input.label, 80) || (player ? `${player.name} — entry` : kind === 'deposit' ? 'Deposit' : kind === 'balance' ? `Balance for ${headcount} player${headcount === 1 ? '' : 's'}` : 'Payment');
   const payToken = randomUUID();
   const p = await prisma.$transaction(async tx => {
+    // The player's name and contact are read again under their row lock, so an edit made while this request was
+    // on its way (staff, or the organizer's link) is what the link carries (audit 2026-12-11).
+    let cur: typeof player = null;
     if (player) {
       // One live link per player. The player's row is locked while we check and
       // create, so two sends at once can't both make a link.
       await tx.$queryRaw`SELECT id FROM "CourseEventPlayer" WHERE id = ${player.id} FOR UPDATE`;
-      const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, player), select: { status: true, amountCents: true, refundedCents: true } });
+      cur = await tx.courseEventPlayer.findFirst({ where: { id: player.id, eventId } });
+      if (!cur) return 'gone' as const;
+      if (opts.expectEmail !== undefined && (cur.email ?? '').toLowerCase() !== opts.expectEmail) return 'gone' as const;
+      const theirs = await tx.courseEventPayment.findMany({ where: playerPaymentsWhere(eventId, cur), select: { status: true, amountCents: true, refundedCents: true } });
       const state = playerPayState(theirs);
-      if (state !== 'none') return state;
+      if (state !== 'none') return { stop: state, name: cur.name };
     }
+    const payerEmail = (str(input.payerEmail, 200) || cur?.email || '').toLowerCase();
+    if (badEmail(payerEmail)) return 'bad_email' as const;
+    const label = str(input.label, 80) || (cur ? `${cur.name} — entry` : kind === 'deposit' ? 'Deposit' : kind === 'balance' ? `Balance for ${headcount} player${headcount === 1 ? '' : 's'}` : 'Payment');
     if (headcount != null) await tx.courseEvent.update({ where: { id: eventId }, data: { finalHeadcount: headcount } });
     return tx.courseEventPayment.create({
       data: {
-        eventId, courseId, kind, label, amountCents, feeCents, method: 'link', status: 'open', payToken, headcount, playerId: player?.id ?? null,
-        payerName: str(input.payerName, 120) || player?.name || '', payerEmail, payerPhone: str(input.payerPhone, 40) || player?.phone || '', note: str(input.note, 300), createdBy: actor,
+        eventId, courseId, kind, label, amountCents, feeCents, method: 'link', status: 'open', payToken, headcount, playerId: cur?.id ?? null,
+        payerName: str(input.payerName, 120) || cur?.name || '', payerEmail, payerPhone: str(input.payerPhone, 40) || cur?.phone || '', note: str(input.note, 300), createdBy: actor,
       },
     });
   });
-  if (p === 'paid') return fail(409, `${player!.name} has already paid.`);
-  if (p === 'sent') return fail(409, `${player!.name} already has a pay link — send it again instead.`);
-  return { ok: true, value: { id: p.id, payToken, amountCents, feeCents, label } };
+  if (p === 'gone') return fail(404, 'That player isn\u2019t on this event any more — refresh the page.');
+  if (p === 'bad_email') return fail(400, 'That email doesn’t look right.');
+  if ('stop' in p) return fail(409, p.stop === 'paid' ? `${p.name} has already paid.` : `${p.name} already has a pay link — send it again instead.`);
+  return { ok: true, value: { id: p.id, payToken, amountCents, feeCents, label: p.label } };
 }
 
 export const whyNotOpen = (status: string) =>
@@ -250,9 +273,9 @@ async function stopIntent(courseId: string, paymentId: string): Promise<string |
 }
 
 /** Cancel an open pay link, or record that it was paid another way at the course. */
-export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }): Promise<Result<null>> {
+export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }, drawer = ''): Promise<Result<null>> {
   if (to !== 'void' && !(COURSE_METHODS as readonly string[]).includes(to.method)) return fail(400, 'Say how it was paid.');
-  if (to !== 'void' && to.method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off
+  if (to !== 'void' && to.method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const stop = await stopIntent(courseId, paymentId);
   if (stop) return fail(409, stop);
   const done = await prisma.courseEventPayment.updateMany({
@@ -263,7 +286,7 @@ export async function settleOpenPayment(courseId: string, paymentId: string, to:
     const p = await prisma.courseEventPayment.findFirst({ where: { id: paymentId, courseId }, select: { status: true } });
     return fail(p ? 409 : 404, p ? whyNotOpen(p.status) : 'Payment not found.');
   }
-  if (to !== 'void') { await ledgerPaid(paymentId, 'staff'); await confirmGroupOf(paymentId); }
+  if (to !== 'void') { await ledgerPaid(paymentId, 'staff', drawer); await confirmGroupOf(paymentId); }
   return { ok: true, value: null };
 }
 
@@ -283,10 +306,26 @@ export async function paymentForPayPage(paymentId: string, token: string) {
   if (!token) return null;
   const p = await prisma.courseEventPayment.findUnique({
     where: { id: paymentId },
-    include: { event: { select: { name: true, date: true, status: true, course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
+    include: { event: { select: { name: true, date: true, status: true,
+      // Event terms (lib/event-terms): what the payer agrees to before paying, once the terms are live.
+      paymentsOn: true, refunds: true, refundDaysBefore: true, weatherPlan: true, rainDate: true, weatherRefunds: true, termsNote: true,
+      course: { select: { name: true, brandColor: true, bookingLook: true, bookingAccent: true, logoUrl: true, heroImageUrl: true, stripeAccountId: true, stripeAccountActive: true } } } } },
   });
   if (!p || !p.payToken || p.payToken !== token) return null;
   return p;
+}
+
+/**
+ * Event terms (Cam 2026-12-02): once the terms are live, the payer agrees to
+ * them before paying. The agreement (when, and the wording) is kept on the
+ * payment, conditional on it still being open. Null = fine to charge.
+ */
+export async function acceptPaymentTerms(paymentId: string, token: string, accepted: unknown, now: Date = new Date()): Promise<string | null> {
+  const p = await paymentForPayPage(paymentId, token);
+  if (!p || !eventTermsLive() || !hasTerms(p.event) || p.termsAcceptedAt) return null;
+  if (accepted !== true) return 'Agree to the terms first.';
+  await prisma.courseEventPayment.updateMany({ where: { id: p.id, status: 'open', termsAcceptedAt: null }, data: { termsAcceptedAt: now, termsText: eventTermsText(p.event) } });
+  return null;
 }
 
 /** The organizer pays a link with a card or wallet. See the header for why this can't double-charge. */
@@ -299,6 +338,8 @@ export async function chargeEventPayment(paymentId: string, token: string, payme
   if (held) return fail(409, held);
   if (p.status === 'void') return fail(409, 'The course cancelled this pay link.');
   if (p.event.status !== 'planned') return fail(409, 'This event was cancelled — nothing can be paid toward it.');
+  // Event setup, simpler: with payments off nothing is paid through GreenReserve (a link left open is refused too).
+  if (!p.event.paymentsOn) return fail(409, 'The course isn\u2019t taking payments for this event online. Ask the course how to pay.');
   const course = p.event.course;
   if (!course.stripeAccountId || !course.stripeAccountActive) return fail(409, 'This course can’t take card payments yet — please pay the course directly.');
   const total = p.amountCents + p.feeCents;
@@ -413,11 +454,11 @@ export async function reconcileStuckPayments(courseId: string, eventId: string):
  * one taken at the course is recorded as refunded (the course hands the money
  * back itself). GreenReserve's fee, when there is one, is not refunded here.
  */
-export async function refundPayment(courseId: string, paymentId: string, input: { amount?: unknown; reason?: unknown }, actor: string): Promise<Result<{ status: 'done' | 'pending' }>> {
+export async function refundPayment(courseId: string, paymentId: string, input: { amount?: unknown; reason?: unknown }, actor: string, drawer = ''): Promise<Result<{ status: 'done' | 'pending' }>> {
   const p = await prisma.courseEventPayment.findFirst({ where: { id: paymentId, courseId } });
   if (!p) return fail(404, 'Payment not found.');
   if (p.status !== 'paid') return fail(409, 'Only a paid payment can be refunded.');
-  if (p.method === 'cash') { const off = await cashRefused(courseId); if (off) return fail(409, off); } // Takes cash off: a cash refund is cash out of the drawer
+  if (p.method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off: a cash refund is cash out of the drawer
   const left = p.amountCents - p.refundedCents;
   const amountCents = toCents(input.amount);
   if (!amountCents) return fail(400, 'Enter the amount to refund.');
@@ -431,7 +472,7 @@ export async function refundPayment(courseId: string, paymentId: string, input: 
   if (!refund) return fail(409, 'Someone else just refunded part of this — refresh and try again.');
   if (p.method !== 'link') {
     await prisma.courseEventRefund.update({ where: { id: refund.id }, data: { status: 'done' } });
-    await recordMove({ courseId, what: 'event', direction: 'out', method: ledgerMethod(p.method), account: 'course', amountCents, eventPaymentId: paymentId, actor: 'staff', note: str(input.reason, 300) });
+    await recordMove({ courseId, what: 'event', direction: 'out', method: ledgerMethod(p.method), account: 'course', amountCents, eventPaymentId: paymentId, actor: 'staff', note: str(input.reason, 300), drawer: p.method === 'cash' ? drawer : '' });
     return { ok: true, value: { status: 'done' } };
   }
   return sendRefund(courseId, refund.id);

@@ -42,6 +42,7 @@ type BookingInfo = {
   party?: { residentPlayers: number; residentRateCents: number | null; memberRateCents: number | null; memberCartCents: number | null; publicGreenCents: number; publicCartCents: number; cartSelected?: boolean; cartUnitCents?: number | null; cartRiders?: number | null };
   /** POS-1a: pro-shop items the course added plus GreenReserve's fee on them. */
   shopChargeCents?: number;
+  shopItemsCents?: number;
   cancellationHours: number;
   cancellationFeeTotal: number;
   cancellationFeeCharged: boolean;
@@ -79,11 +80,15 @@ function fmtDate(d: string) {
 }
 function dollars(cents: number) { return `$${(cents / 100).toFixed(2)}`; }
 
-function PriceBreakdown({ greenFeeTotal, cartFeeTotal, rangeBallsTotal, accessFeeTotal, totalAmount, players, shopChargeCents = 0 }: {
+/** RANGE-TAX: the round's shop line is its pro-shop items (with their fee and tax), or, with none, the sales tax on its range balls. */
+const shopChargeLabel = (itemsCents: number) => (itemsCents > 0 ? 'Pro-shop items added by the course, with tax' : 'Sales tax on range balls');
+
+function PriceBreakdown({ greenFeeTotal, cartFeeTotal, rangeBallsTotal, accessFeeTotal, totalAmount, players, shopChargeCents = 0, shopItemsCents = 0 }: {
   greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number;
   accessFeeTotal: number; totalAmount: number; players: number;
   /** POS-1a: pro-shop items the course added plus GreenReserve's fee on them. */
   shopChargeCents?: number;
+  shopItemsCents?: number;
 }) {
   return (
     <div className="space-y-1.5 text-sm">
@@ -91,7 +96,7 @@ function PriceBreakdown({ greenFeeTotal, cartFeeTotal, rangeBallsTotal, accessFe
       {cartFeeTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Cart fee</span><span>{dollars(cartFeeTotal)}</span></div>}
       {rangeBallsTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Range balls</span><span>{dollars(rangeBallsTotal)}</span></div>}
       <div className="flex justify-between gap-3 text-ink-soft"><span>GreenReserve service fee ($1.50 × {players})</span><span className="shrink-0">{dollars(accessFeeTotal)}</span></div>
-      {shopChargeCents > 0 && <div className="flex justify-between text-ink-soft"><span>Pro-shop items added by the course</span><span>{dollars(shopChargeCents)}</span></div>}
+      {shopChargeCents > 0 && <div className="flex justify-between text-ink-soft"><span>{shopChargeLabel(shopItemsCents)}</span><span>{dollars(shopChargeCents)}</span></div>}
       <div className="flex justify-between font-semibold text-ink text-base border-t border-line pt-2">
         <span>Total due at check-in</span><span>{dollars(totalAmount + shopChargeCents)}</span>
       </div>
@@ -428,9 +433,10 @@ function ManagePageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =>
                   {info.cartFeeTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Cart fee</span><span>{dollars(selectedSlot.cartFee * slotCarts)}</span></div>}
                   {info.rangeBallsTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Range balls</span><span>{dollars(info.rangeBallsTotal)}</span></div>}
                   <div className="flex justify-between gap-3 text-ink-soft"><span>GreenReserve service fee ($1.50 × {info.players})</span><span className="shrink-0">{dollars(info.accessFeeTotal)}</span></div>
+                  {(info.shopChargeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>{shopChargeLabel(info.shopItemsCents ?? 0)}</span><span>{dollars(info.shopChargeCents ?? 0)}</span></div>}
                   <div className="flex justify-between font-semibold text-ink border-t border-line pt-2">
                     <span>New total at check-in</span>
-                    <span>{dollars(selectedSlot.greenFee * info.players + (info.cartFeeTotal > 0 ? selectedSlot.cartFee * slotCarts : 0) + info.rangeBallsTotal + info.accessFeeTotal)}</span>
+                    <span>{dollars(selectedSlot.greenFee * info.players + (info.cartFeeTotal > 0 ? selectedSlot.cartFee * slotCarts : 0) + info.rangeBallsTotal + info.accessFeeTotal + (info.shopChargeCents ?? 0))}</span>
                   </div>
                 </div>
                 {swapError && <p className="text-bad text-xs">{swapError}</p>}
@@ -498,7 +504,7 @@ function ManagePageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =>
             {selectedPlayers !== info.players && (
               <div className="bg-paper/70 rounded-md p-4 mb-4 space-y-2">
                 <p className="text-[15px] font-semibold text-ink">Updated pricing</p>
-                <PriceBreakdown greenFeeTotal={newGreen} cartFeeTotal={newCart} rangeBallsTotal={info.rangeBallsTotal} accessFeeTotal={newAccess} totalAmount={newTotal} players={selectedPlayers} />
+                <PriceBreakdown greenFeeTotal={newGreen} cartFeeTotal={newCart} rangeBallsTotal={info.rangeBallsTotal} accessFeeTotal={newAccess} totalAmount={newTotal} players={selectedPlayers} shopChargeCents={info.shopChargeCents} shopItemsCents={info.shopItemsCents} />
                 <p className="text-xs text-ink">
                   {newTotal > info.totalAmount ? `+${dollars(newTotal - info.totalAmount)} vs current` : newTotal < info.totalAmount ? `−${dollars(info.totalAmount - newTotal)} vs current` : 'Same total'}
                 </p>
@@ -546,7 +552,7 @@ function ManagePageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =>
             <div className="flex items-start gap-2.5 text-sm"><span className="text-ink-soft">{info.courseAddress}</span></div>
             {info.coursePhone && <div className="text-sm"><a href={`tel:${info.coursePhone.replace(/[^\d+]/g, '')}`} className="text-ink-soft hover:text-ink underline underline-offset-2">Call the course: {info.coursePhone}</a></div>}
             <div className="border-t border-line pt-3">
-              <PriceBreakdown greenFeeTotal={info.greenFeeTotal} cartFeeTotal={info.cartFeeTotal} rangeBallsTotal={info.rangeBallsTotal} accessFeeTotal={info.accessFeeTotal} totalAmount={info.totalAmount} players={info.players} shopChargeCents={info.shopChargeCents ?? 0} />
+              <PriceBreakdown greenFeeTotal={info.greenFeeTotal} cartFeeTotal={info.cartFeeTotal} rangeBallsTotal={info.rangeBallsTotal} accessFeeTotal={info.accessFeeTotal} totalAmount={info.totalAmount} players={info.players} shopChargeCents={info.shopChargeCents ?? 0} shopItemsCents={info.shopItemsCents ?? 0} />
             </div>
           </div>
 

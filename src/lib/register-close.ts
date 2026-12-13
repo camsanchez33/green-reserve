@@ -28,6 +28,14 @@
 //  • A day nobody opened can be closed out only by a login that can change the starting cash (shop.open_fix), which
 //    the caller checks; close-outs are listed by business day, then time, so a late close of an old day is never "last".
 //  • Card for reference is split: card at the counter (the reader) and card online (pay links, online rounds).
+//
+// COUNTER-MODE part 4b (Cam 2026-12-08: "One drawer per counter"): everything here is per drawer (lib/register-drawer:
+// '' = the course's own register, else a counter's). A drawer's day counts only its own cash: sales and settlements
+// rung up there (ShopSale.drawer), refunds handed back there (ShopSaleRefund.drawer), dues, event and statement cash
+// taken there and older "paid at the counter" rounds (MoneyMove.drawer). Its sessions, close-outs and over/short are
+// its own. Revenue's last close-out sums every drawer's. Card for reference: a counter's own sales and refunds; card
+// rounds (online, or on the reader) stay on the course's register, as before. "Count by bill and coin": a close-out
+// may send its count by bill and coin (lib/cash-count), stored with it; the counted cash is what it adds up to.
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { todayIn, addDaysStr } from './course-time';
@@ -37,6 +45,8 @@ import { roundChargeCents } from './shop';
 import { sessionRows, kindOf } from './register-open';
 import { actorNames, actorDisplay } from './actor';
 import { groupCloses } from './register-close-group';
+import { parseCounts, type CashCounts } from './cash-count';
+import { cashRefused } from './takes-cash';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
@@ -69,8 +79,11 @@ export type CloseView = {
   session: number;
   /** 0 = the session's close-out; above 0 = a recount. Null before it was recorded. */
   closeSeq: number | null;
+  /** Part 4b: the drawer counted ('' = the course's register, else the Counter id), and the count by bill and coin. */
+  drawer: string;
+  counts: CashCounts | null;
 };
-type CloseRow = Omit<CloseView, 'createdAt' | 'session'> & { createdAt: Date; courseId: string; openSeq: number | null };
+type CloseRow = Omit<CloseView, 'createdAt' | 'session' | 'counts'> & { createdAt: Date; courseId: string; openSeq: number | null; counts: Prisma.JsonValue | null };
 type OpenLite = { seq: number; kind: string; createdAt: Date };
 
 /** The session a close-out counts: its recorded openSeq, else the last opening (or reopen) made before it that day, else -1. */
@@ -80,7 +93,8 @@ export function sessionOf(c: { openSeq: number | null; createdAt: Date }, opens:
   for (const o of opens) if (kindOf(o) !== 'fix' && o.createdAt <= c.createdAt) s = o.seq;
   return s;
 }
-const closeView = ({ courseId: _c, openSeq: _o, ...c }: CloseRow, session: number): CloseView => ({ ...c, session, createdAt: c.createdAt.toISOString() });
+const closeView = ({ courseId: _c, openSeq: _o, counts, ...c }: CloseRow, session: number): CloseView =>
+  ({ ...c, session, createdAt: c.createdAt.toISOString(), counts: counts && typeof counts === 'object' && !Array.isArray(counts) ? counts as CashCounts : null });
 
 
 async function courseDay(courseId: string, day?: string) {
@@ -97,33 +111,40 @@ async function courseDay(courseId: string, day?: string) {
   return { ok: true as const, value: { day: d, today, start, end } };
 }
 
-/** What the day's records say: cash in and out, card for reference. */
-export async function daySummary(courseId: string, day?: string): Promise<Result<DaySummary & { today: string }>> {
+/** What the day's records say for one drawer: cash in and out, card for reference. */
+export async function daySummary(courseId: string, day?: string, drawer = ''): Promise<Result<DaySummary & { today: string }>> {
   const cd = await courseDay(courseId, day);
   if (!cd.ok) return cd;
   const { start, end } = cd.value;
   const inDay = { gte: start, lt: end };
   const [cashSales, cardSales, refunds, counterAll, cardRounds, otherMoves] = await Promise.all([
-    prisma.shopSale.findMany({ where: { courseId, status: 'paid_cash', paidAt: inDay }, select: { totalCents: true, roundsCents: true, taxUnavailable: true } }),
-    prisma.shopSale.findMany({ where: { courseId, status: 'paid_card', paidAt: inDay }, select: { totalCents: true, readerId: true } }),
-    prisma.shopSaleRefund.findMany({ where: { courseId, status: 'done', createdAt: inDay }, select: { amountCents: true, method: true, sale: { select: { readerId: true } } } }),
+    prisma.shopSale.findMany({ where: { courseId, drawer, status: 'paid_cash', paidAt: inDay }, select: { totalCents: true, roundsCents: true, taxUnavailable: true } }),
+    prisma.shopSale.findMany({ where: { courseId, drawer, status: 'paid_card', paidAt: inDay }, select: { totalCents: true, readerId: true } }),
+    prisma.shopSaleRefund.findMany({ where: { courseId, drawer, status: 'done', createdAt: inDay }, select: { amountCents: true, method: true, sale: { select: { readerId: true } } } }),
     // Paid at the counter on the tee sheet — not the rounds the register already rang up in cash.
     prisma.booking.findMany({
       where: { courseId, paymentStatus: 'paid_offline', paidAt: inDay },
       select: { id: true, players: true, checkedInPlayers: true, totalAmount: true, accessFeeTotal: true, shopTotalCents: true, shopTaxCents: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, residentPlayers: true, residentRateCents: true, memberRateCents: true, memberCartCents: true, cartRiders: true, cartUnitCents: true },
     }),
-    prisma.booking.findMany({
+    // Card rounds (online, or on the reader) are the course's register's reference, as before part 4b.
+    drawer ? Promise.resolve([]) : prisma.booking.findMany({
       where: { courseId, paymentStatus: { in: ['paid', 'refunded'] }, roundPaymentIntentId: { not: '' }, paidAt: inDay },
       select: { roundPaymentIntentId: true, roundChargedCents: true, totalAmount: true, accessFeeTotal: true, feePaidCents: true, shopTotalCents: true, shopFeeCents: true, shopTaxCents: true },
     }),
     // Cash that never went through the register: dues and event payments.
-    prisma.moneyMove.findMany({ where: { courseId, method: 'cash', what: { in: ['dues', 'event', 'account'] }, at: inDay }, select: { direction: true, amountCents: true } }),
+    prisma.moneyMove.findMany({ where: { courseId, drawer, method: 'cash', what: { in: ['dues', 'event', 'account'] }, at: inDay }, select: { direction: true, amountCents: true } }),
   ]);
   // Rounds the register rang up are already in its cash sales.
   const viaRegister = counterAll.length
     ? new Set((await prisma.shopSaleLine.findMany({ where: { bookingId: { in: counterAll.map(b => b.id) }, sale: { courseId } }, select: { bookingId: true } })).map(l => l.bookingId))
     : new Set<string | null>();
-  const counter = counterAll.filter(b => !viaRegister.has(b.id));
+  // Part 4b: a round paid at the counter with no sale is in the drawer its cash move names (an older record with no
+  // move, or one with drawer '', is the course register's).
+  const counterOwn = counterAll.filter(b => !viaRegister.has(b.id));
+  const movedAt = counterOwn.length
+    ? new Map((await prisma.moneyMove.findMany({ where: { courseId, what: 'round', method: 'cash', direction: 'in', saleId: null, bookingId: { in: counterOwn.map(b => b.id) } }, select: { bookingId: true, drawer: true } })).map(m => [m.bookingId, m.drawer]))
+    : new Map<string | null, string>();
+  const counter = counterOwn.filter(b => (movedAt.get(b.id) ?? '') === drawer);
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const cashRefunds = refunds.filter(r => r.method === 'cash');
   const s = {
@@ -142,7 +163,7 @@ export async function daySummary(courseId: string, day?: string): Promise<Result
     : new Set<string | null>();
   const roundsAtCounter = sum(cardRounds.filter(b => readerPis.has(b.roundPaymentIntentId)).map(roundCents));
   const shopAtCounter = sum(cardSales.filter(x => !!x.readerId).map(x => x.totalCents));
-  const cashMoves = (await prisma.moneyMove.findMany({ where: { courseId, method: 'cash', at: inDay }, orderBy: { at: 'asc' }, take: 500, select: { at: true, what: true, direction: true, amountCents: true, note: true } }))
+  const cashMoves = (await prisma.moneyMove.findMany({ where: { courseId, drawer, method: 'cash', at: inDay }, orderBy: { at: 'asc' }, take: 500, select: { at: true, what: true, direction: true, amountCents: true, note: true } }))
     .map(m => ({ at: m.at.toISOString(), what: m.what, amountCents: (m.direction === 'out' ? -1 : 1) * m.amountCents, note: m.note }));
   const cardRefunds = sum(refunds.filter(r => r.method === 'card').map(r => r.amountCents));
   const counterRefunds = sum(refunds.filter(r => r.method === 'card' && !!r.sale?.readerId).map(r => r.amountCents));
@@ -181,10 +202,10 @@ export type DrawerBase = {
  * of the session that stands (POS-7 — never a number typed here). A session reopened after a close-out the same day
  * counts only the cash taken since that close-out: its float is what the reopen counted.
  */
-export async function drawerBase(courseId: string, day: string): Promise<DrawerBase> {
+export async function drawerBase(courseId: string, day: string, drawer = ''): Promise<DrawerBase> {
   const [opens, closes] = await Promise.all([
-    prisma.registerOpen.findMany({ where: { courseId, day }, orderBy: { seq: 'asc' }, select: { seq: true, kind: true, startingCashCents: true, createdAt: true } }),
-    prisma.registerClose.findMany({ where: { courseId, day }, orderBy: { createdAt: 'asc' }, select: { openSeq: true, createdAt: true, cashSalesCents: true, counterRoundsCents: true, otherCashCents: true, cashRefundsCents: true } }),
+    prisma.registerOpen.findMany({ where: { courseId, drawer, day }, orderBy: { seq: 'asc' }, select: { seq: true, kind: true, startingCashCents: true, createdAt: true } }),
+    prisma.registerClose.findMany({ where: { courseId, drawer, day }, orderBy: { createdAt: 'asc' }, select: { openSeq: true, createdAt: true, cashSalesCents: true, counterRoundsCents: true, otherCashCents: true, cashRefundsCents: true } }),
   ]);
   const countOf = (seq: number) => closes.filter(c => sessionOf(c, opens) === seq).length;
   if (!opens.length) return { floatCents: 0, takenBaseCents: 0, opened: false, openSeq: -1, sessionCloses: countOf(-1) };
@@ -213,19 +234,27 @@ export function blindSummary<T extends DaySummary & { today: string }>(s: T): Pi
  */
 export async function closeDay(
   courseId: string,
-  input: { day?: unknown; openingFloatCents?: unknown; countedCashCents?: unknown; leaveInCents?: unknown; note?: unknown; closes?: unknown },
+  input: { day?: unknown; openingFloatCents?: unknown; countedCashCents?: unknown; leaveInCents?: unknown; note?: unknown; closes?: unknown; counts?: unknown },
   closedBy: string,
-  who: { mayCloseUnopened: boolean },
+  who: { mayCloseUnopened: boolean; drawer?: string },
 ): Promise<Result<CloseView>> {
-  const counted = cents(input.countedCashCents);
-  if (counted === null) return fail(400, 'Enter the cash you counted in the drawer.');
+  const drawer = who.drawer ?? '';
+  // A counter's drawer must be this course's counter, on and taking cash (a card-only counter has nothing to count).
+  if (drawer) { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); }
+  // Part 4b: counted by bill and coin, the counted cash is what the count adds up to (a total sent beside it must agree).
+  const byPiece = parseCounts(input.counts);
+  if (!byPiece.ok) return fail(400, byPiece.error);
+  const typedCount = input.countedCashCents === undefined || input.countedCashCents === null || input.countedCashCents === '' ? null : cents(input.countedCashCents);
+  if (byPiece.totalCents !== null && typedCount !== null && typedCount !== byPiece.totalCents) return fail(400, `The bills and coins add up to $${(byPiece.totalCents / 100).toFixed(2)} — count again.`);
+  const counted = byPiece.totalCents ?? typedCount;
+  if (counted === null || counted > MAX_CENTS) return fail(400, 'Enter the cash you counted in the drawer.');
   const leaveGiven = !(input.leaveInCents === undefined || input.leaveInCents === null || input.leaveInCents === '');
   const leaveTyped = leaveGiven ? cents(input.leaveInCents) : null;
   if (leaveGiven && leaveTyped === null) return fail(400, 'Enter what stays in the drawer for the next opening (0 to take it all out).');
   if (leaveTyped !== null && leaveTyped > counted) return fail(400, 'You can’t leave more than you counted.');
-  const s = await daySummary(courseId, typeof input.day === 'string' ? input.day : undefined);
+  const s = await daySummary(courseId, typeof input.day === 'string' ? input.day : undefined, drawer);
   if (!s.ok) return s;
-  const base = await drawerBase(courseId, s.value.day);
+  const base = await drawerBase(courseId, s.value.day, drawer);
   let float = base.floatCents;
   if (!base.opened) {
     if (!who.mayCloseUnopened) {
@@ -249,12 +278,13 @@ export async function closeDay(
   try {
     const row = await prisma.registerClose.create({
       data: {
-        courseId, day: s.value.day, openingFloatCents: float,
+        courseId, drawer, day: s.value.day, openingFloatCents: float,
         cashSalesCents: s.value.cashSales.cents, counterRoundsCents: s.value.counterRounds.cents, cashRefundsCents: s.value.cashRefunds.cents, otherCashCents: s.value.otherCash.cents,
         expectedCashCents: expected, countedCashCents: counted, differenceCents: counted - expected,
         leaveInCents: leave, depositCents: counted - leave,
         cardCents: s.value.card.cents, note: String(input.note ?? '').trim().slice(0, 500), closedBy: closedBy.slice(0, 200),
         openSeq: base.openSeq, closeSeq: base.sessionCloses,
+        ...(byPiece.counts ? { counts: byPiece.counts } : {}),
       },
     });
     return { ok: true, value: closeView(row, base.openSeq) };
@@ -270,21 +300,24 @@ type DbClose = Prisma.RegisterCloseGetPayload<object>;
 async function viewsOf(courseId: string, rows: DbClose[]): Promise<CloseView[]> {
   const days = [...new Set(rows.map(r => r.day))];
   const [opens, names] = await Promise.all([
-    days.length ? prisma.registerOpen.findMany({ where: { courseId, day: { in: days } }, orderBy: { seq: 'asc' }, select: { day: true, seq: true, kind: true, createdAt: true } }) : Promise.resolve([]),
+    days.length ? prisma.registerOpen.findMany({ where: { courseId, day: { in: days } }, orderBy: { seq: 'asc' }, select: { day: true, drawer: true, seq: true, kind: true, createdAt: true } }) : Promise.resolve([]),
     actorNames(courseId, rows.map(r => r.closedBy)),
   ]);
-  return rows.map(r => ({ ...closeView(r, sessionOf(r, opens.filter(o => o.day === r.day))), closedBy: actorDisplay(names, r.closedBy) }));
+  return rows.map(r => ({ ...closeView(r, sessionOf(r, opens.filter(o => o.day === r.day && o.drawer === r.drawer))), closedBy: actorDisplay(names, r.closedBy) }));
 }
 
-/** The last two weeks' counts, newest business day first, then newest first within the day; each session's latest count stands. */
-export async function recentCloses(courseId: string, limit = 30): Promise<CloseView[]> {
-  const rows = await prisma.registerClose.findMany({ where: { courseId }, orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], take: limit });
+/**
+ * The last two weeks' counts of one drawer, newest business day first, then newest first within the day; each
+ * session's latest count stands. `drawer` null = every drawer of the course (part 4b).
+ */
+export async function recentCloses(courseId: string, limit = 30, drawer: string | null = ''): Promise<CloseView[]> {
+  const rows = await prisma.registerClose.findMany({ where: { courseId, ...(drawer === null ? {} : { drawer }) }, orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], take: limit });
   return viewsOf(courseId, rows);
 }
 
-/** The counts of one session of a day, newest first ([] = not counted yet). */
-export async function sessionCloses(courseId: string, day: string, openSeq: number): Promise<CloseView[]> {
-  const rows = await prisma.registerClose.findMany({ where: { courseId, day }, orderBy: { createdAt: 'desc' } });
+/** The counts of one session of a day in one drawer, newest first ([] = not counted yet). */
+export async function sessionCloses(courseId: string, day: string, openSeq: number, drawer = ''): Promise<CloseView[]> {
+  const rows = await prisma.registerClose.findMany({ where: { courseId, drawer, day }, orderBy: { createdAt: 'desc' } });
   return (await viewsOf(courseId, rows)).filter(c => c.session === openSeq);
 }
 
@@ -294,6 +327,7 @@ export type DayCloseView = { day: string; differenceCents: number; depositCents:
 /**
  * The latest business day's close-out for Revenue (newest DAY, not the newest row: a late close of an old day isn't
  * the last close-out): the day as the sum of its sessions; who closed and when are its latest session's.
+ * Part 4b: every drawer's sessions that day (the course's register and each counter's), summed.
  */
 export async function lastDayClose(courseId: string): Promise<DayCloseView | null> {
   const last = await prisma.registerClose.findFirst({ where: { courseId }, orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], select: { day: true } });

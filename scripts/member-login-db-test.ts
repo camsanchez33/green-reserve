@@ -260,17 +260,15 @@ async function main() {
   const unlisted = await send(`stranger@${TAG}.test`);
   check('send-code answers a listed and an unlisted email identically', listed === unlisted && listed.startsWith('200'), { listed, unlisted });
 
-  // ── verify: the link's email is checked again when opened, and the sign-in is recorded ──
+  // ── verify: the emailed link is retired (LEGAL-1211). A valid link signs no one in, writes a signin_failed event,
+  // and sends the golfer to the log-in page, where the code and the first-log-in agree box are. ──
   const verify = async (email: string) => fetch(`${BASE_URL}/api/member/${a.slug}/verify?token=${encodeURIComponent(await signMemberMagicToken({ courseId: a.id, email }))}`, { redirect: 'manual' });
+  const before = await prisma.securityEvent.count({ where: { kind: 'signin_failed', surface: 'member', detail: { contains: 'retired' } } });
   const ok = await verify(resEmail);
-  check('a resident\'s link signs them in', ok.status >= 300 && ok.status < 400 && (ok.headers.get('set-cookie') ?? '').includes('gr_member=') && !(ok.headers.get('location') ?? '').includes('error'), { status: ok.status, location: ok.headers.get('location') });
-  const okEvent = await prisma.securityEvent.findFirst({ where: { email: resEmail, kind: 'signin_ok', surface: 'member' } });
-  check('…and writes a signin_ok security event', !!okEvent);
-  const no = await verify(oldEmail);
-  check('a link for an email no longer in a group is refused', (no.headers.get('location') ?? '').includes('error=inactive') && !(no.headers.get('set-cookie') ?? '').includes('gr_member=ey'), { location: no.headers.get('location') });
-  const otherCourse = await fetch(`${BASE_URL}/api/member/${b.slug}/verify?token=${encodeURIComponent(await signMemberMagicToken({ courseId: a.id, email: resEmail }))}`, { redirect: 'manual' });
-  check('a link for course A opened at course B is refused', (otherCourse.headers.get('location') ?? '').includes('error=invalid'), { location: otherCourse.headers.get('location') });
-
+  check('a resident\'s valid link no longer signs them in', ok.status >= 300 && ok.status < 400 && !(ok.headers.get('set-cookie') ?? '').includes('gr_member=') && (ok.headers.get('location') ?? '').includes(`/courses/${a.slug}/member?error=link`), { status: ok.status, location: ok.headers.get('location') });
+  check('…and writes a signin_failed security event', (await prisma.securityEvent.count({ where: { kind: 'signin_failed', surface: 'member', detail: { contains: 'retired' } } })) > before);
+  check('…and saves no agreement', (await prisma.memberTermsAgreement.count({ where: { email: resEmail } })) === 0);
+  check('…and no signin_ok for that email', !(await prisma.securityEvent.findFirst({ where: { email: resEmail, kind: 'signin_ok', surface: 'member' } })));
 
   // ── Log in with a code (GOLFER-LOGIN-1) ──
   // Each block uses its own listed email and clears its limiter keys, so a check tests the logic, never the limiter.

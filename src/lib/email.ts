@@ -13,7 +13,7 @@ import {
   cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
   refundEmail, teeTimeAlertEmail, alertConfirmEmail, memberInviteEmail, memberMagicLinkEmail, memberLoginCodeEmail,
   duesPayLinkEmail, duesReceiptEmail, autoRenewOnEmail, autoRenewReminderEmail, autoRenewDeclinedEmail, autoRenewOffEmail,
-  statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail,
+  statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail, eventOrganizerLinkEmail,
   shopPayLinkEmail, shopReceiptEmail, type BuiltEmail,
 } from './email-golfer';
 import {
@@ -79,7 +79,9 @@ function getResend(): Sender {
       if (r.error) {
         console.error(`[email] rejected after ${Date.now() - started}ms to @${domain}: ${r.error.message || r.error.name}`);
         await logSent({ ...meta, channel: 'email', to, status: 'failed', error: r.error.message || r.error.name });
-        throw new Error(`Resend rejected the email: ${r.error.message || r.error.name || 'unknown error'}`);
+        // DUPLICATE-GUARD: Resend's HTTP status rides on the error (null when Resend was never reached or never
+        // answered — the email may or may not have gone), so a caller can tell a definite refusal (lib/send-caps).
+        throw Object.assign(new Error(`Resend rejected the email: ${r.error.message || r.error.name || 'unknown error'}`), { statusCode: (r.error as { statusCode?: number | null }).statusCode ?? null });
       }
       console.log(`[email] accepted by Resend in ${Date.now() - started}ms, id ${r.data?.id ?? '?'}, to @${domain}`);
       await logSent({ ...meta, channel: 'email', to, status: 'sent', providerId: r.data?.id });
@@ -149,6 +151,9 @@ export interface BookingEmailData {
   feePaidAtBooking?: boolean;
   bookingId: string; appliedRate: string;
   rangeBallsTotal?: number; cancellationFeeTotal?: number; cancellationHours?: number;
+  /** RANGE-TAX: GreenReserve's fee and the sales tax on the range buckets (already inside totalAmount); the tax
+   *  couldn't be worked out yet when rangeTaxLater. */
+  rangeFeeCents?: number; rangeTaxCents?: number; rangeTaxLater?: boolean;
   checkInToken?: string;
   noCard?: boolean; // true for no-fee-policy courses where no card was collected
   /** SP-B: describePolicy(policy).lines — the exact terms the golfer booked under. */
@@ -944,6 +949,14 @@ export async function sendEventPayLinkEmail(data: {
 }) {
   const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
   await getResend().emails.send({ meta: { kind: 'event_pay_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventPayLinkEmail(data, ctx.course)) });
+}
+
+/** Event setup, simpler: the organizer's link, emailed to the event's organizer. Replies go to the staff who sent it. */
+export async function sendEventOrganizerLinkEmail(data: {
+  email: string; name: string; courseName: string; replyTo: string; eventName: string; dateLabel: string; url: string; pays: boolean; courseId?: string;
+}) {
+  const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
+  await getResend().emails.send({ meta: { kind: 'event_organizer_link_email', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...(data.replyTo ? { replyTo: data.replyTo } : {}), ...mail(eventOrganizerLinkEmail(data, ctx.course)) });
 }
 
 /** W2-9d: an event sign-up, emailed to whoever signed the group up. */

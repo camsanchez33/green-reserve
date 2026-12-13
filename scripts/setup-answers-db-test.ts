@@ -33,6 +33,9 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 process.env.RESEND_API_KEY ||= 're_test';
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { signAdminToken } from '../src/lib/admin-session';
 import { signOwnerToken } from '../src/lib/owner-session';
 import { previewPath } from '../src/app/admin/onboarding/answers-terms';

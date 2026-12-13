@@ -24,7 +24,7 @@ check('it checks in through the event route', detail.includes("act(key, { action
 // EVENTS-3: the players live in EventPlayers; "Take payment" opens that player on the Players tab at "Paid at the course".
 const players = read('src/components/dashboard/events/EventPlayers.tsx');
 check('"Take payment" opens that player\'s payment on the Players tab', detail.includes("onTakePayment={canRecord ? p => { setTab('players'); setOpenPlayer(p.id); setPayFor(p.id); } : undefined}")
-  && players.includes("setSwap(null); setPaidHere({ amount: price, method: 'cash' }); clearPayFor();") && players.includes('id={`player-${p.id}`}'));
+  && players.includes("setSwap(null); setPaidHere({ amount: price, method: takesCash ? 'cash' : 'check' }); clearPayFor();") && players.includes('id={`player-${p.id}`}'));
 check('printing cart signs hides the pairings sheet', players.includes("printWhat === 'signs' ? '' : 'print:block'") && players.includes('<CartSigns'));
 const day = read('src/components/dashboard/events/EventDay.tsx');
 check('one cart sign per group per page', day.includes('break-after-page') && day.includes('groups.map(([g, ps]) =>'));

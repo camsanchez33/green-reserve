@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hashToken } from '@/lib/token-hash';
 import { signAdminToken, signAdminSetPasswordToken } from '@/lib/admin-session';
-import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { rateLimit, clientIp, evidentiaryIp } from '@/lib/rate-limit';
 import bcrypt from 'bcryptjs';
 import { securityEvent } from '@/lib/security-events';
+import { addressBlocked } from '@/lib/security-checker';
 import { failUnknownLogin, unknownLoginLockedUntil, claimPasswordAttempt, clearPasswordAttempts, dummyPasswordCheck, lockoutMinutes, LOGIN_MAX_ATTEMPTS } from '@/lib/login-guard';
 
 function lockoutResponse(lockoutUntil: Date) {
@@ -14,6 +15,11 @@ function lockoutResponse(lockoutUntil: Date) {
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req);
+  // SECURITY-CHECKER: an address the checker blocked gets the same answer as a throttled one (owner can Undo it).
+  if (await addressBlocked(evidentiaryIp(req))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'admin', detail: 'sign-in, address blocked by the security checker' });
+    return NextResponse.json({ error: 'Too many attempts from your network, try again in a few minutes.' }, { status: 429 });
+  }
   const allowed = await rateLimit(`login:admin:${ip}`, 20, 600);
   if (!allowed) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'admin', detail: 'sign-in' });

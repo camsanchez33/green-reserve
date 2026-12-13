@@ -24,7 +24,7 @@
 //   GAP dates      no date a step or page was finished; no "who" on a sent link (only an admin id).
 import type { GoLiveCheck, GoLiveRowKey, StepKey } from '@/lib/setup-steps';
 import { REMINDER_DAYS, REMINDER_THEN_EVERY_DAYS, reminderDueDay, reminderDueAt, nextCronRun } from '@/lib/reminder-cadence';
-import { COUNTER_ANSWERED, COUNTER_NOT_ANSWERED, REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SentReminderRow, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
+import { COUNTER_ANSWERED, COUNTER_NOT_ANSWERED, counterDoneNote, REMIND_EVERY_MS, day, daysSince, firstName, isReadyToGoLive, type SentReminderRow, type SetupLinkRow, type SetupListRow, type SetupV2Status } from '../setup-v2';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral';
 
@@ -124,7 +124,7 @@ export function stepLines(s: SetupV2Status, o: { owner: string | null; waiting: 
     else if (st.key === 'course') { const n = st.pages.filter(x => x.done).length; note = n === st.pages.length ? `All ${n} pages` : `${n} of ${st.pages.length} pages`; }
     else if (st.key === 'paid') note = done ? 'Can take payments' : o.waiting === 'Stripe' ? 'Stripe is reviewing their details' : 'Stripe isn’t taking payments yet';
     else if (st.key === 'live') note = s.live ? 'Golfers can book' : s.setup.readyAt ? `${firstName(o.owner) || 'The owner'} pressed We’re ready to go live · ${dayTime(s.setup.readyAt)}` : p.canGoLive ? 'Nothing blocking' : `Opens for ${who} when nothing is blocking`;
-    else note = done ? COUNTER_ANSWERED : later ? COUNTER_NOT_ANSWERED : '';
+    else note = done ? counterDoneNote(p) : later ? COUNTER_NOT_ANSWERED : '';
     let word = 'Done'; let tone: Tone = 'ok';
     if (!done) {
       if (st.key === 'live') { word = s.setup.readyAt ? 'Ready to go live' : p.canGoLive ? `Waiting on ${who}` : `${blocking.length} blocking`; tone = s.setup.readyAt ? 'ok' : p.canGoLive ? 'warn' : 'bad'; }

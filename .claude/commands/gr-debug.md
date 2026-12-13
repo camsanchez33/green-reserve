@@ -52,5 +52,8 @@ closes the investigation.
 - **How Cam verifies it on the live site:** URL and exact steps.
 - **Noticed but not fixed:** anything else you saw, as candidate queue items.
 
-Before committing, dispatch `final-reviewer` with the bug and the diff; BLOCK →
-fix → re-review. Commit and push only on PASS, with a message naming the bug.
+Work from a GitHub issue for the bug (open one first if there is none). Commit on a
+`fix/<issue>-<slug>` branch, never `main`. Dispatch `reviewer` with the issue and the
+diff (model fable if it touches money, sign-in, migrations or schema; add `security`
+for auth, payments or webhooks); BLOCK → fix → re-review. On PASS push the branch and
+open a PR `Closes #<issue>`, held for Cam; it merges only on Cam's yes.

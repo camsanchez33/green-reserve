@@ -9,7 +9,8 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   // Audit 2026-11-24 M4: so does the change-password guess cap; M11: so do the golfer send caps (each text is Twilio money).
   // SETUP-LINK-CODE (2026-12-07): so do the setup link's code caps (sends per link and address, tries per address).
   // DEVICE-NAMES (2026-12-07): so do the dashboard device caps (naming, renaming, the ribbon's first-device write).
-  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:') || key.startsWith('device:');
+  // SECURITY-CHECKER (2026-12-11): so do the caps on Ask and on spike-run summaries (each is a paid model call).
+  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:') || key.startsWith('device:') || key.startsWith('secask:') || key.startsWith('secsum:');
   try {
     const rows = await prisma.$queryRaw<{ count: number }[]>`
       INSERT INTO "RateLimit" ("key", "count", "windowStart")

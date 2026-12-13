@@ -57,6 +57,7 @@ export const ACTION_LABELS: Record<string, string> = {
   note_add: 'Add a note', document_add: 'Add a document', company_document_add: 'Add a company document', company_document_replace: 'Replace a company document', company_document_open: 'Open a company document',
   company_document_relabel: 'Change a company document’s label', company_document_rename: 'Rename a company document',
   company_doc_label_add: 'Add a company docs label', company_doc_label_rename: 'Rename a company docs label', company_doc_label_remove: 'Remove a company docs label',
+  security_checker_undo: 'Undo something the security checker did', security_fix_approve: 'Approve a security fix', security_fix_decline: 'Say not now to a security fix',
   revenue_goal: 'Set a monthly revenue goal', expense_add: 'Add an expense', expense_edit: 'Edit an expense', expense_budget: 'Set the monthly expense budget', goal_add: 'Add a goal',
   schedule_add: 'Add a schedule', schedule_edit: 'Edit a schedule', reminders_pause: 'Pause onboarding reminders',
   reminders_resume: 'Resume onboarding reminders', thread_close: 'Close a conversation', thread_reopen: 'Reopen a conversation',
@@ -74,10 +75,11 @@ export const ACTION_LABELS: Record<string, string> = {
   setup_remind: 'Email a course a setup reminder', setup_revoke: 'Cancel a setup link',
   setup_owner_email: 'Correct a course owner’s email before they sign in', owner_sign_in_email: 'Change a course owner’s sign-in email',
   owner_sign_in_email_notice_failed: 'A sign-in email change notice didn’t send',
-  // READER-1 (api/admin/reader-orders)
-  reader_order_ordered: 'Mark a course’s card reader ordered', reader_order_shipped: 'Mark a course’s card reader shipped',
-  reader_order_refunded: 'Mark a course’s card reader order refunded or cancelled',
-  reader_register: 'Register a card reader for a course',
+  // READER-1 / READER-LEND (api/admin/reader-orders): the reader GreenReserve lends a course
+  reader_order_requested: 'Ask for a card reader for a course', reader_order_ordered: 'Mark a course’s card reader ordered',
+  reader_order_shipped: 'Mark a course’s card reader shipped', reader_order_registered: 'Mark a course’s card reader registered',
+  reader_order_cancelled: 'Cancel a course’s card reader request', reader_order_returned: 'Mark a course’s card reader returned',
+  reader_location: 'Make a course’s card reader location', reader_register: 'Register a card reader for a course',
   // reads, recorded (Cam 2026-11-18)
   golfer_view: 'Viewed golfer',
 };

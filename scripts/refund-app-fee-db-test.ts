@@ -30,7 +30,7 @@ import { owedHoldsBeforeCutoff, firstAndInitial } from './owed-holds-report';
 import { openMoneyEventProblems } from '../src/lib/money-problems';
 import { recordMove } from '../src/lib/money-ledger';
 import { checkInReceiptEmail } from '../src/lib/email-golfer';
-import { todayIn } from '../src/lib/course-time';
+import { todayIn, addDaysStr } from '../src/lib/course-time';
 
 const TAG = 'refundappfee';
 let failed = 0;
@@ -170,7 +170,9 @@ async function cleanup() {
   const op = await prisma.courseOperator.create({ data: { name: 'x', email: `${TAG}@t.local`, password: 'x' } });
   const c = await prisma.course.create({ data: { name: 'App Fee GC', slug: `${TAG}-a`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '0', holes: 18, timezone: 'UTC', phone: '(555) 010-2030', stripeAccountId: 'acct_fee', stripeAccountActive: true } });
   const today = todayIn('UTC');
-  const tt = await prisma.teeTime.create({ data: { courseId: c.id, date: today, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 40, playersBooked: 20, status: 'available' } });
+  // Tee times that must still be in the future use tomorrow, so a run after 23:50 UTC (CI near midnight) is not "already gone off".
+  const tomorrow = addDaysStr(today, 1);
+  const tt = await prisma.teeTime.create({ data: { courseId: c.id, date: tomorrow, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 40, playersBooked: 20, status: 'available' } });
   let seq = 0;
   const STAFF = { type: 'staff' as const, id: null };
   /** A booking whose cutoff hold ($10, no application fee) was taken; the round is still to pay. */
@@ -377,7 +379,7 @@ async function cleanup() {
     // TEST-2 and the base filter both hold: a test course and a course with no Stripe account are left out.
     const other = async (slug: string, extra: Record<string, unknown>) => {
       const oc = await prisma.course.create({ data: { name: `Other ${slug}`, slug: `${TAG}-${slug}`, operatorId: op.id, address: '1', city: 'X', state: 'NJ', zipCode: '0', holes: 18, timezone: 'UTC', phone: '', stripeAccountActive: true, ...extra } });
-      const ot = await prisma.teeTime.create({ data: { courseId: oc.id, date: today, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 40, playersBooked: 2, status: 'available' } });
+      const ot = await prisma.teeTime.create({ data: { courseId: oc.id, date: tomorrow, time: '23:50', holes: 18, greenFeeCents: 5000, cartFeeCents: 0, playersAvailable: 40, playersBooked: 2, status: 'available' } });
       return prisma.booking.create({ data: { teeTimeId: ot.id, courseId: oc.id, golferName: 'Tess Test', golferEmail: `${TAG}+${slug}@t.local`, players: 2, greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300,
         status: 'completed', paymentStatus: 'paid', paidAt: new Date(T - 1), checkedInAt: new Date(T - 1), cancellationFeeTotal: 1000, cancellationFeeChargeId: charge(`pi_${TAG}_hold_${slug}`, 1000), cancellationFeeChargedAt: new Date(T - 2 * H) } });
     };

@@ -120,7 +120,7 @@ ok('the bounce is not the dialog spring (UI-KIT-4 keeps --spring for dialogs)', 
 // ── SAVE-1: a sample of wired saves ──
 const WIRED: [string, string][] = [
   ['src/components/dashboard/settings/ui.tsx', "<SaveButton holdWhileSaved type=\"submit\" className={PRIMARY} busy={busy} state={fb.state} disabled={!canSave}>"],
-  ['src/components/dashboard/events/EventSetup.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} className={PRIMARY} busy={saving} state={fb.state}'],
+  ['src/components/dashboard/events/EventSetup.tsx', '<SaveButton holdWhileSaved type="button" onClick={next} className={PRIMARY + \' min-h-[40px]\'} busy={saving} state={fb.state}'],
   ['src/components/dashboard/team/RolePopup.tsx', "<SaveButton holdWhileSaved type=\"submit\" className={PRIMARY} busy={busy === 'save'} state={fb.state}"],
   ['src/components/dashboard/schedule/Promotions.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY}>'],
   ['src/components/dashboard/schedule/ScheduleEditor.tsx', '<SaveButton holdWhileSaved type="button" onClick={save} busy={busy} state={fb.state}'],

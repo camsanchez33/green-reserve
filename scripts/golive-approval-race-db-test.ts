@@ -7,6 +7,9 @@ const sent: Sent[] = [];
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { goLive, askToGoLive } from '../src/lib/course-golive';
 import { archivePair, restorePair } from '../src/lib/lifecycle';
 import { currentVersion } from '../src/lib/agreements';

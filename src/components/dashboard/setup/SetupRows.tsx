@@ -30,14 +30,15 @@ export function SetupCard({ title, note, children }: { title: string; note?: str
   );
 }
 
-/** One question: label (and help) left, control right; `more` opens under it, in place. `unanswered` adds an amber dot. */
-export function QRow({ label, labelFor, help, unanswered, more, error, children }: {
-  label: string; labelFor?: string; help?: ReactNode; unanswered?: boolean; more?: ReactNode; error?: string; children: ReactNode;
+/** One question: label (and help) left, control right; `more` opens under it, in place. `unanswered` adds an amber dot.
+ *  `setupKey` marks the row for Go live's Fix (lib/setup-missing scrolls to [data-setup~=key]). */
+export function QRow({ label, labelFor, help, unanswered, more, error, setupKey, children }: {
+  label: string; labelFor?: string; help?: ReactNode; unanswered?: boolean; more?: ReactNode; error?: string; setupKey?: string; children: ReactNode;
 }) {
   const lab = 'text-[14.5px] font-semibold text-ink';
   const dot = unanswered ? <span className="inline-block ml-2 align-[1px]"><StatusDot status="warn" /><span className="sr-only"> Not answered yet</span></span> : null;
   return (
-    <div className="grid grid-cols-1 min-[821px]:grid-cols-[minmax(0,1fr)_minmax(0,300px)] gap-x-5 gap-y-1.5 px-[18px] py-3.5 border-t border-line first-of-type:border-t-0 items-start">
+    <div data-setup={setupKey} className="grid grid-cols-1 min-[821px]:grid-cols-[minmax(0,1fr)_minmax(0,300px)] gap-x-5 gap-y-1.5 px-[18px] py-3.5 border-t border-line first-of-type:border-t-0 items-start">
       <div className="min-w-0">
         {labelFor ? <label htmlFor={labelFor} className={lab}>{label}{dot}</label> : <span className={lab}>{label}{dot}</span>}
         {help && <div className="text-[13px] text-ink-muted mt-0.5">{help}</div>}

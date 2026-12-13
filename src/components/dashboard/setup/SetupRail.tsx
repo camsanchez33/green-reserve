@@ -1,10 +1,9 @@
 'use client';
 // Onboarding v2: the setup frame's chrome, as the approved mockup draws it — the dashboard shell with the steps where
 // the rail's tabs are. The 48px ribbon (course and "Setup"), the rail ("x of 7 done", its bar, the seven steps with
-// the current step's pages under it, the look switch and Powered by at its foot) and, on a phone, the strip
-// ("Step 2 of 7 · 1 done", All steps). The rail is an .op-rail, so the page wears the dashboard's two looks.
+// the current step's pages under it, Powered by at its foot) and, on a phone, the strip
+// ("Step 2 of 7 · 1 done", All steps). The rail is an .op-rail, so the page wears the dashboard's charcoal look.
 import Image from 'next/image';
-import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import { SETUP_V2_STEPS } from '@/lib/setup-steps';
 import { FRAME_PAGES, pageOf, type FramePage, type FramePageId } from './setup-pages';
 
@@ -73,7 +72,7 @@ export function StepList({ steps, current, onGo, pages = FRAME_PAGES }: { steps?
   );
 }
 
-/** The rail (computer): progress, the steps, the look switch. `done` is absent on the password page. */
+/** The rail (computer): progress and the steps. `done` is absent on the password page. */
 export function SetupRail({ done, total, steps, current, onGo, pages }: { done?: number; total: number; steps?: RailStep[]; current?: FramePageId; onGo?: (step: number, page?: FramePageId) => void; pages?: readonly FramePage[] }) {
   return (
     <aside className="op-rail hidden md:flex fixed inset-y-0 left-0 z-30 w-[var(--op-rail-w)] flex-col gap-4 bg-rail border-r border-rail-line px-3 pt-3 pb-4 overflow-y-auto">
@@ -87,14 +86,13 @@ export function SetupRail({ done, total, steps, current, onGo, pages }: { done?:
         <StepList steps={steps} current={current} onGo={onGo} pages={pages} />
       </nav>
       <div className="mt-auto border-t border-line pt-3 flex flex-col">
-        <div className="px-1"><ThemeSwitch /></div>
         <Powered />
       </div>
     </aside>
   );
 }
 
-/** The phone strip: which step, how many done, and All steps (the step list and the look switch). */
+/** The phone strip: which step, how many done, and All steps (the step list). */
 export function SetupStrip({ label, open, onToggle, children }: { label: React.ReactNode; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
     <div className="md:hidden">
@@ -102,7 +100,7 @@ export function SetupStrip({ label, open, onToggle, children }: { label: React.R
         <span className="min-w-0">{label}</span>
         <button type="button" onClick={onToggle} aria-expanded={open} className={'min-h-[44px] px-1 text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted'}>{open ? 'Close' : 'All steps'}</button>
       </div>
-      {open && <div className="bg-white border-b border-line px-2 pt-1.5 pb-2.5">{children}<div className="px-1 pt-2"><ThemeSwitch /></div></div>}
+      {open && <div className="bg-white border-b border-line px-2 pt-1.5 pb-2.5">{children}</div>}
     </div>
   );
 }

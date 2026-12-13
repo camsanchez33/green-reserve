@@ -24,7 +24,7 @@ import type { ReaderStepView } from './reader-catalog';
 export type FixTarget = PageKey | 'agreements' | 'paid' | 'reader';
 export const FIX_PAGE: Record<GoLiveRowKey, FixTarget> = {
   agreements: 'agreements', stripe: 'paid', basics: 'basics', rates: 'rates', cancel: 'cancel',
-  // READER-1: "Your card reader", the frame's last page of Set up your devices (only while READER_SALES_ON).
+  // READER-1: "Your card reader", the frame's last page of Set up your devices (only while READER_LEND_ON).
   reader: 'reader',
   counters: 'counters', devices: 'devices', logo: 'look', ownerApp: 'devices',
 };
@@ -114,7 +114,7 @@ export type OwnerSetupView = {
   counters: CountersAnswers | null;
   pinsJustMe: boolean;
   devices: SetupDevice[];
-  /** READER-1: the "Your card reader" page (lib/reader-orders readerStepView); null while READER_SALES_ON is off,
+  /** READER-1: the "Your card reader" page (lib/reader-orders readerStepView); null while READER_LEND_ON is off,
    *  and then the frame has no such page. */
   reader: ReaderStepView | null;
   /** The page each Go live row's Fix opens, keyed by the row. */

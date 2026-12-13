@@ -1,7 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
-import { presetFor } from '@/lib/staff-permissions';
-import { resolveMemberPermissions } from '@/lib/team-access';
 import { removePerson, setAccess, setActive, updateDetails } from '@/lib/team';
 import { jsonBody, teamOwner, teamResponse } from '@/lib/team-route';
 
@@ -12,39 +9,8 @@ import { jsonBody, teamOwner, teamResponse } from '@/lib/team-route';
 // StaffPermissionChange per person whose keys change, and securityEvent when
 // sign-in is affected.
 
-// ── The old list (GET), owner only. Its old Add (POST) is gone (audit 2026-11-24 L9); PATCH and DELETE
-// are Team's.
-
-/** The old screen's list: the old shape, people removed on Team left out. */
-export async function GET(req: NextRequest) {
-  const g = await teamOwner(req, { write: false }); if ('error' in g) return g.error;
-  const { courseId } = g.ctx;
-  const staff = await prisma.courseStaff.findMany({
-    where: { courseId, removedAt: null },
-    select: {
-      id: true, courseId: true, name: true, email: true, active: true, createdAt: true, permissions: true, preset: true, permissionsSetAt: true,
-      roleId: true, grantKeys: true, revokeKeys: true, courseRole: { select: { courseId: true, permissions: true } },
-    },
-    orderBy: { createdAt: 'asc' },
-  });
-  const changes = staff.length
-    ? await prisma.staffPermissionChange.findMany({ where: { courseId, staffId: { in: staff.map(s => s.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['staffId'] })
-    : [];
-  const changerIds = [...new Set(changes.map(c => c.changedBy))];
-  const changers = changerIds.length ? await prisma.courseOperator.findMany({ where: { id: { in: changerIds } }, select: { id: true, name: true } }) : [];
-  const nameOf = new Map(changers.map(c => [c.id, c.name]));
-  return NextResponse.json(staff.map(s => {
-    const permissions = resolveMemberPermissions(s);
-    const last = changes.find(c => c.staffId === s.id);
-    return {
-      id: s.id, name: s.name, email: s.email, active: s.active, createdAt: s.createdAt,
-      permissions,
-      // "legacy" = created before SP-A and never edited: today's powers minus the two that move money.
-      preset: s.roleId ? presetFor(permissions) : s.permissionsSetAt ? (s.preset || presetFor(permissions)) : 'legacy',
-      lastChange: last ? { at: last.createdAt, by: nameOf.get(last.changedBy) ?? 'The course owner' } : null,
-    };
-  }));
-}
+// ── The old Settings → Staff list (GET) and its Add (POST) are gone: Team reads GET /api/operator/team, and invites
+// through POST /staff/invite (DECISIONS "Team roles": both old handlers go once StaffPermissions.tsx is deleted).
 
 // Audit 2026-11-24 L9: the old screen's Add (POST, a temporary password shown once) is gone. Nothing
 // calls it since Team's Invite (POST /staff/invite, lib/team.ts invitePerson) replaced it, and it had no

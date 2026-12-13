@@ -11,8 +11,8 @@ export interface Admin {
 
 /** The three roles the owner gives (the mockup's tiles), what each can do. The owner role is shown, never given here. */
 export const ROLES = [
-  { value: 'manager', label: 'Manager', desc: 'Does everything in their areas: changes, refunds, sends.' },
-  { value: 'support', label: 'Support', desc: 'Reads everything in their areas, answers messages, takes problems. No refunds, settings or deletes.' },
+  { value: 'manager', label: 'Manager', desc: 'Does everything in their areas: changes and sends.' },
+  { value: 'support', label: 'Support', desc: 'Reads everything in their areas, answers messages, takes problems. No settings or deletes.' },
   { value: 'viewer', label: 'Viewer', desc: 'Read-only, and only Pipeline and the Courses list.' },
 ] as const;
 

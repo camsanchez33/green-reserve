@@ -6,8 +6,9 @@ import { ALL_KEYS, deniedMessage, type PermissionKey } from './staff-permissions
 import { resolveMemberPermissions } from './team-access';
 import { loginActor } from './actor';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, readCounterSessionToken, sessionMatches } from './counter-session';
-import { readCounterDevice } from './counter-device';
+import { readCounterDevice, type LiveDevice } from './counter-device';
 import { counterStaffPermissions, counterLabel } from './counter-pin';
+import { counterModeOn } from './counter-mode';
 
 export const ACTIVE_COURSE_COOKIE = 'gr_active_course';
 
@@ -55,6 +56,8 @@ export interface CounterInfo {
   pin: 'staff' | 'login' | 'owner';
   /** The counter's tabs (lib/counter-pin COUNTER_TABS). The rail shows only these for a 'staff' PIN. */
   tabs: string[];
+  /** Part 4a: whether this counter takes cash (Counter.takesCash). A card-only counter has no register to open or count. */
+  takesCash: boolean;
 }
 
 /** SP-A: true when the login holds the permission (owners always do). */
@@ -262,6 +265,16 @@ export async function resolveCounterSession(now = new Date()): Promise<ResolvedS
   if (!claims) return null;
   const device = await readCounterDevice(jar.get(COUNTER_DEVICE_COOKIE)?.value, now);
   if (!device || device.id !== claims.deviceId || !sessionMatches(claims.nonce, device.sessionHash)) return null;
+  return counterSessionOf(device, claims.personId, claims.startedAt, now);
+}
+
+/**
+ * The session a person's PIN (typed at `startedAt`) has on this working device, checked as resolveCounterSession does
+ * from the person on (the device and its live session are the caller's to check). Part 4a: the PIN pad's route uses it
+ * for the session it just started, to say whether the register must be opened first.
+ */
+export async function counterSessionOf(device: LiveDevice, personId: string, startedAt: number, now = new Date()): Promise<ResolvedSession | null> {
+  const claims = { personId, startedAt };
   const person = await prisma.counterPerson.findFirst({
     where: { id: claims.personId, courseId: device.courseId, active: true },
     select: { id: true, kind: true, name: true, counterId: true, staffId: true, operatorId: true, pinHash: true, pinSetAt: true, course: { select: { operatorId: true, staffLastSeenAt: true, operator: { select: { name: true } } } } },
@@ -285,7 +298,7 @@ export async function resolveCounterSession(now = new Date()): Promise<ResolvedS
     pin = 'owner';
     actorName = person.course.operator?.name?.trim() || person.name;
   } else {
-    permissions = counterStaffPermissions(device.counter.tabs);
+    permissions = counterStaffPermissions(device.counter.tabs, device.counter.takesCash && counterModeOn()) // 4b's own-drawer keys only in counter mode (lib/counter-mode);
     pin = 'staff';
   }
 
@@ -302,7 +315,7 @@ export async function resolveCounterSession(now = new Date()): Promise<ResolvedS
     actorLabel: counterLabel(person.id),
     counter: {
       deviceId: device.id, counterId: device.counterId, counterName: device.counter.name, deviceName: device.name,
-      personId: person.id, pin, tabs: [...device.counter.tabs],
+      personId: person.id, pin, tabs: [...device.counter.tabs], takesCash: device.counter.takesCash,
     },
   };
 }

@@ -262,7 +262,7 @@ async function oldSetup(inq: OldInquiry, course: PathCourse, full: boolean, now:
   const lastMove = (to: string) => [...events].reverse().find(e => e.fromStatus !== e.toStatus && e.toStatus === to)?.createdAt ?? null;
   const lastMark = (test: (a: string) => boolean) => [...events].reverse().find(e => test(e.actorName ?? ''))?.createdAt ?? null;
   let preview = null as null | { sentAt: string | null; decision: 'approved' | 'changes_requested' | null; approvedAt: string | null; changes: { label: string; detail: string | null }[] };
-  let gate = null as null | { stripe: boolean; agreement: boolean; emailConfirmed: boolean; canGoLive: boolean };
+  let gate = null as null | { stripe: boolean; agreement: boolean; reader?: boolean; emailConfirmed: boolean; canGoLive: boolean };
   if (course) {
     preview = {
       sentAt: iso(lastMark(a => a.startsWith('Preview sent'))),
@@ -277,7 +277,8 @@ async function oldSetup(inq: OldInquiry, course: PathCourse, full: boolean, now:
         oldGate(course.id),
         prisma.course.findUnique({ where: { id: course.id }, select: { operator: { select: { emailVerified: true } } } }),
       ]);
-      gate = { stripe: g.stripe, agreement: g.agreement, emailConfirmed: !!op?.operator?.emailVerified, canGoLive: g.stripe && g.agreement };
+      // READER-LEND: `reader` only while a card reader is required (absent otherwise), and then it blocks too.
+      gate = { stripe: g.stripe, agreement: g.agreement, ...(g.reader !== undefined ? { reader: g.reader } : {}), emailConfirmed: !!op?.operator?.emailVerified, canGoLive: g.stripe && g.agreement && g.reader !== false };
     }
   }
   return {

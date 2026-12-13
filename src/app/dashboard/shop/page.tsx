@@ -20,6 +20,8 @@ import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { RegisterClose } from '@/components/dashboard/RegisterClose';
+import { ManagerPinDialog, VoidReasonDialog, needsManagerPin, type ApprovalAsk } from '@/components/dashboard/counter/ManagerPin';
+import { CounterCloseLock } from '@/components/dashboard/counter/CounterCloseLock';
 import { StockTab } from '@/components/dashboard/StockTab';
 import { CalendarDays, Search } from 'lucide-react';
 import { ShopMenu } from '@/components/dashboard/shop/ShopMenu';
@@ -177,6 +179,10 @@ export default function ShopPage() {
   // CASH-OFF-REGISTER (Cam 2026-12-07: "Takes cash OFF means no cash anywhere"): with cash off the shop offers no Cash and
   // no Close out (there is no drawer to count). null until the register's read says (OpenRegister or the Sales read).
   const [takesCash, setTakesCash] = useState<boolean | null>(null);
+  // COUNTER-MODE part 4a: a manager's PIN asked for at a counter tablet, and what to do once it approves.
+  const [approvalAsk, setApprovalAsk] = useState<{ ask: ApprovalAsk; go: (approval: string) => void } | null>(null);
+  // Part 4b (Cam 2026-12-08, "Front desk can void"): at a counter a void asks only why.
+  const [voidAsk, setVoidAsk] = useState<Sale | null>(null);
   const [regReadFailed, setRegReadFailed] = useState(false); // the register's state couldn't be read (OpenRegister says why)
   // A sale refused because the register was closed meanwhile (another login closed out): read it again, so the
   // Open/Reopen card replaces the cart instead of every retry failing the same way.
@@ -349,11 +355,27 @@ export default function ShopPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  async function ringUp() {
-    setBusy('sale'); setError(''); setNote(''); setJustPaid(null);
+  // COUNTER-MODE part 4c: one key per checkout (lib/register-submit). The same key goes with every send of the same
+  // checkout, so a double tap or a retry after a dropped connection rings it up once and gets the first sale back; a
+  // new key comes with a changed cart, way to pay or account member, after a sale, and after a 4xx answer (refused:
+  // nothing rung up, or "check Sales"). A dropped connection (0) or a 5xx keeps the key: the sale may have been saved
+  // before the error, so the cashier's retry must hit submit_busy / submit_unknown, never ring it up twice.
+  const newSubmitKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
+  const submitKey = useRef('');
+  useEffect(() => { submitKey.current = newSubmitKey(); }, [cartKey, pay, accountMember?.id]);
+  // DUPLICATE-GUARD: the server's "same booking made a moment ago" for a walk-in rung up here, with "Add it anyway".
+  const [dupAsk, setDupAsk] = useState(false);
+
+  // The Charge button passes its click event: only an explicit true ("Add it anyway") resends with allowDuplicate.
+  async function ringUp(dup?: unknown) {
+    const allowDuplicate = dup === true;
+    setBusy('sale'); setError(''); setNote(''); setJustPaid(null); setDupAsk(false);
+    if (!submitKey.current) submitKey.current = newSubmitKey();
     const r = await dfetch<{ sale: Sale; sent?: boolean; sendError?: string; readerError?: string; skipped?: string[]; notes?: string[] }>('/api/operator/shop-sales', {
       method: 'POST',
       body: JSON.stringify({
+        submitKey: pay === 'cash' || pay === 'account' ? submitKey.current : undefined,
+        ...(allowDuplicate ? { allowDuplicate: true } : {}),
         lines: salePayload, discount: itemsEmpty ? undefined : discountPayload,
         pay: pay === 'cash' || pay === 'reader' || pay === 'account' ? pay : 'link', membershipId: pay === 'account' ? accountMember?.id : undefined, via: pay === 'email' ? 'email' : 'sms', readerId: pay === 'reader' ? readerId : undefined, taxCalculationId: priced?.taxCalculationId || undefined,
         cashTenderedCents: pay === 'cash' && tenderedCents && !cashNoQuote ? tenderedCents : undefined,
@@ -365,7 +387,12 @@ export default function ShopPage() {
     });
     setBusy('');
     if (!r.ok) {
-      setError(r.error);
+      // Only a 4xx (refused) frees the next tap to be a new sale; 0 and 5xx keep the key (the sale may be saved).
+      const keyed = pay === 'cash' || pay === 'account';
+      if (r.status >= 400 && r.status < 500 && r.code !== 'submit_busy') submitKey.current = newSubmitKey();
+      if (r.code === 'duplicate_booking') setDupAsk(true);
+      // dfetch's generic 5xx line says nothing was changed; for a cash or account sale that may not be true.
+      setError(keyed && r.status >= 500 ? 'This sale may have gone through — check Sales before ringing it up again.' : r.error);
       // The tax changed since the total was shown: work the total out again.
       if (r.status === 409 && /sales tax changed/.test(r.error)) { setQuoteTry(n => n + 1); setStep(null); }
       return;
@@ -374,7 +401,7 @@ export default function ShopPage() {
     if (r.data.skipped?.length) setError(`Not rung up: ${r.data.skipped.join(' ')} The total shown is what was taken.`);
     if (r.data.notes?.length) setNote(r.data.notes.join(' '));
     if (pay === 'reader') setOnReader({ sale: r.data.sale, readerId, state: r.data.readerError ? 'error' : 'waiting', message: r.data.readerError ?? '' });
-    else if (r.data.sendError) { setError(`Sale saved, but ${r.data.sendError.charAt(0).toLowerCase()}${r.data.sendError.slice(1)} Send it again from Sales, or take cash.`); setStep(null); }
+    else if (r.data.sendError) { setError(`Sale saved, but ${r.data.sendError.charAt(0).toLowerCase()}${r.data.sendError.slice(1)} Send it again from Sales${cashOn ? ', or take cash' : ''}.`); setStep(null); }
     else if (pay === 'cash' || pay === 'account') { setJustPaid(r.data.sale); setJustNoQuote(cashNoQuote); setReceipt({ id: r.data.sale.id, via: 'email', to: r.data.sale.customerEmail || '' }); setStep('done'); }
     else { setLinkSent(`Pay link ${pay === 'sms' ? 'texted' : 'emailed'}. It shows under Sales once paid.`); setStep('done'); }
     load();
@@ -437,13 +464,18 @@ export default function ShopPage() {
     load();
   }
 
-  async function doRefund(sale: Sale) {
+  async function doRefund(sale: Sale, approval?: string) {
     if (!refund) return;
-    setBusy('refund' + sale.id); setError(''); setNote('');
     const lines = Object.entries(refund.returns ?? {}).map(([lineId, q]) => ({ lineId, quantity: Number(q) })).filter(l => l.quantity > 0);
+    // COUNTER-MODE part 4a: at a counter, a return or refund this PIN can't do itself waits for a manager's PIN.
+    if (!approval && needsManagerPin(access, 'shop.refund', lines.length > 0)) {
+      setApprovalAsk({ ask: { action: 'shop.refund', saleId: sale.id, ...(lines.length ? { lines } : { amountCents: toCents(refund.amount) }), restock: refund.restock }, go: a => doRefund(sale, a) });
+      return;
+    }
+    setBusy('refund' + sale.id); setError(''); setNote('');
     const r = await dfetch<{ status: 'done' | 'pending' }>('/api/operator/shop-sales', { method: 'PATCH', body: JSON.stringify(lines.length
-      ? { id: sale.id, action: 'refund', lines, reason: refund.reason, restock: refund.restock }
-      : { id: sale.id, action: 'refund', amountCents: toCents(refund.amount), reason: refund.reason, restock: refund.restock }) });
+      ? { id: sale.id, action: 'refund', lines, reason: refund.reason, restock: refund.restock, approval }
+      : { id: sale.id, action: 'refund', amountCents: toCents(refund.amount), reason: refund.reason, restock: refund.restock, approval }) });
     setBusy('');
     if (!r.ok) { setError(r.error); load(); return; }
     setRefund(null);
@@ -460,12 +492,15 @@ export default function ShopPage() {
     load();
   }
 
-  async function act(sale: Sale, action: 'void' | 'paid_cash' | 'resend' | 'void_cash', via?: 'sms' | 'email') {
+  async function act(sale: Sale, action: 'void' | 'paid_cash' | 'resend' | 'void_cash', via?: 'sms' | 'email', why?: string) {
     if (action === 'void' && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.link ? ' The pay link stops working.' : ''}`)) return;
-    if (action === 'void_cash' && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.status === 'paid_cash' ? ' Hand the cash back.' : ''}`)) return;
+    // COUNTER-MODE part 4b (Cam 2026-12-08, "Front desk can void"; the counter mockup's Void): at a counter the pop-up
+    // asks "Why is it being voided?" and is the confirmation; no manager's PIN.
+    if (action === 'void_cash' && why === undefined && access.counter) { setVoidAsk(sale); return; }
+    if (action === 'void_cash' && why === undefined && !confirm(`Void this ${usd(sale.totalCents)} sale?${sale.status === 'paid_cash' ? ' Hand the cash back.' : ''}`)) return;
     if (onReader?.sale.id === sale.id) setOnReader(null);
     setBusy(sale.id); setError(''); setNote('');
-    const r = await dfetch('/api/operator/shop-sales', { method: 'PATCH', body: JSON.stringify({ id: sale.id, action, via }) });
+    const r = await dfetch('/api/operator/shop-sales', { method: 'PATCH', body: JSON.stringify({ id: sale.id, action, via, ...(why ? { reason: why } : {}) }) });
     setBusy('');
     if (!r.ok) { setError(r.error); load(); return; }
     setNote(action === 'void' || action === 'void_cash' ? 'Sale voided.' : action === 'paid_cash' ? 'Recorded as paid in cash.' : 'Pay link sent again.');
@@ -477,10 +512,18 @@ export default function ShopPage() {
   const canRefund = access.can('money.refund');
   // Launch walk (Cam 2026-10-31): "Return items" takes items back; a typed amount needs Issue refunds.
   const canReturn = canRefund || access.can('shop.return');
+  // COUNTER-MODE part 4a: at a counter tablet a return or refund this PIN can't do itself asks a manager's PIN (the server decides).
+  const canRefundHere = canRefund || !!access.counter;
+  const canReturnHere = canReturn || !!access.counter;
+  // A card-only counter (or a course that takes no cash) has nothing to count: Close for the day just locks the tablet.
+  const counterNoCash = !!access.counter && (!access.counter.takesCash || takesCash === false);
   // Recording cash is the counter-payment power, as on the tee sheet.
   const canCash = access.can('sheet.counter_payment');
+  // Part 4b (Cam 2026-12-08, "Yes, cash for its own sales"): a cash counter showing the Register takes cash for its own
+  // items too (the server decides; rounds stay the counter-payment power).
+  const shopCashHere = !!access.counter && access.counter.takesCash && access.counter.tabs.includes('shop') && access.can('shop.sell');
   // Cash itself (not On account, which is the same power) also needs the course to take cash.
-  const cashOn = canCash && takesCash !== false;
+  const cashOn = (canCash || shopCashHere) && takesCash !== false;
   const payChoices = (['reader', 'cash', 'account', 'sms', 'email'] as const)
     .filter(k => (k !== 'cash' || cashOn) && (k !== 'reader' || readers.length > 0) && (k !== 'account' || (canCash && accountsOn)));
   // MEM-ACCT 1b: "On account" shows only when some tier has member accounts on.
@@ -506,7 +549,9 @@ export default function ShopPage() {
   useEffect(() => { if (access.loaded && !cashOn) setPay(p => (p === 'cash' ? (readers.length ? 'reader' : 'sms') : p)); }, [access.loaded, cashOn, readers.length]);
   useEffect(() => { if (pay === 'reader' && !readers.length) setPay(cashOn ? 'cash' : 'sms'); }, [pay, readers.length, cashOn]);
   // Cash turned off with Close out showing: back to the Register (nothing to count).
-  useEffect(() => { if (takesCash === false && view === 'close') setView('register'); }, [takesCash, view]);
+  // Part 4b: a counter tablet keeps its Close out tab either way (Close for the day locks it, CounterCloseLock).
+  const atCounter = !!access.counter;
+  useEffect(() => { if (takesCash === false && view === 'close' && !atCounter) setView('register'); }, [takesCash, view, atCounter]);
   const readerName = (id: string) => readers.find(x => x.id === id)?.label ?? 'the card reader';
   const needContact = pay === 'sms' ? customer.phone.replace(/\D/g, '').length < 10 : pay === 'email' ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim()) : false;
   // Accuracy (figures audit 2026-11-08): the shop's "today" is what the shop sold — green fees taken in cash on the
@@ -540,7 +585,7 @@ export default function ShopPage() {
               <SlidingTabs look="line" label="Pro shop" value={view} onChange={k => { if (k !== view) { setError(''); setNote(''); } setView(k); }}
                 tabs={[['register', 'Register'], ['sales', 'Sales'],
                   ...((access.can('shop.sell') || access.can('shop.catalog')) ? [['stock', 'Stock'] as const] : []),
-                  ...(access.can('shop.close') && takesCash !== false ? [['close', 'Close out'] as const] : [])] as [typeof view, string][]} />
+                  ...(access.can('shop.close') && (takesCash !== false || !!access.counter) ? [['close', 'Close out'] as const] : [])] as [typeof view, string][]} />
             </div>
 
             {loadError && (
@@ -554,7 +599,7 @@ export default function ShopPage() {
                 (a pay link that didn't send, a scan that matched nothing, "Took cash instead") show up here instead. */}
             {(view !== 'register' || !saleOpen) && (error || note) && (
               <div className="mt-4" aria-live="polite">
-                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}</p>}
+                {error && <p className="bg-bad/5 border border-bad/20 rounded-md px-4 py-3 text-[13px] text-bad" role="alert">{error}{dupAsk && <> <button type="button" onClick={() => ringUp(true)} disabled={busy === 'sale'} className="text-pine font-medium hover:underline disabled:opacity-50">Add it anyway</button></>}</p>}
                 {note && <p className="text-[13px] text-ok flex items-center gap-1.5"><StatusDot status="ok" />{note}</p>}
               </div>
             )}
@@ -715,7 +760,7 @@ export default function ShopPage() {
                         {priced && (priced.cardFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(priced.cardFeeCents ?? 0)}</dd></div>}
                       </dl>
                     )}
-                    {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — cash or on account only. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
+                    {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — {cashOn ? 'cash or on account only' : 'on account only'}. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
                     {quoteError && <p className="text-[13px] text-bad mb-2" role="alert">{quoteError} <button type="button" onClick={() => { setQuoteError(''); setQuoteTry(n => n + 1); }} className="underline font-medium">Try again</button></p>}
                     <button type="button" onClick={() => { setError(''); setNote(''); setStep('pay'); }} disabled={empty || (!priced && !(quoteDown && cashOn)) || payChoices.length === 0}
                       className="w-full min-h-[56px] bg-pine hover:bg-pine-hover text-white font-semibold rounded-[7px] text-[17px] disabled:opacity-50">{chargeLabel}</button>
@@ -997,7 +1042,8 @@ export default function ShopPage() {
               ))}
               <div className="mt-4 flex flex-col gap-2">
                 {isPaid(s) && <button type="button" onClick={() => { setReceipt(receipt?.id === s.id ? null : { id: s.id, via: s.customerEmail || !s.customerPhone ? 'email' : 'sms', to: s.customerEmail || s.customerPhone }); setRefund(null); setError(''); }} disabled={!!busy} className={BTN + 'bg-pine hover:bg-pine-hover text-white'}>Receipt</button>}
-                {isPaid(s) && (canRefund || (canReturn && s.lines.some(l => !l.round && l.quantity > l.returnedQty))) && left > 0 && <button type="button" onClick={() => { setRefund(refund?.id === s.id ? null : { id: s.id, amount: (left / 100).toFixed(2), reason: '', restock: false, confirm: false }); setReceipt(null); setError(''); }} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>Refund</button>}
+                {/* CASH-OFF-WORDS: a cash sale's refund is cash out of a drawer the course no longer has (the server refuses it), so no Refund and no "Hand the cash back". */}
+                {isPaid(s) && !(s.status === 'paid_cash' && takesCash === false) && (canRefundHere || (canReturnHere && s.lines.some(l => !l.round && l.quantity > l.returnedQty))) && left > 0 && <button type="button" onClick={() => { setRefund(refund?.id === s.id ? null : { id: s.id, amount: (left / 100).toFixed(2), reason: '', restock: false, confirm: false }); setReceipt(null); setError(''); }} disabled={!!busy} className={BTN + 'border border-line text-ink hover:bg-page'}>Refund</button>}
                 {/* Dead end 23: a cash sale rung up by mistake, the same day (the server also checks the close-out). */}
                 {(s.status === 'paid_account' || (s.status === 'paid_cash' && regStatus === 'open' && takesCash !== false)) && !s.roundsCents && s.refundedCents === 0 && paidToday(s.paidAt) && <button type="button" onClick={() => act(s, 'void_cash')} disabled={!!busy} className={BTN + 'border border-line text-bad hover:bg-page'}>Void</button>}
                 {s.status === 'open' && (
@@ -1015,14 +1061,14 @@ export default function ShopPage() {
               )}
               {refund?.id === s.id && (
                 <div className="mt-3 bg-page rounded-[10px] p-3 space-y-2">
-                  <div className={canRefund ? 'grid grid-cols-[110px_1fr] gap-2' : ''}>
-                    {canRefund && <label className="block"><span className="block text-[12.5px] font-medium text-ink mb-1">Amount</span>
+                  <div className={canRefundHere ? 'grid grid-cols-[110px_1fr] gap-2' : ''}>
+                    {canRefundHere && <label className="block"><span className="block text-[12.5px] font-medium text-ink mb-1">Amount</span>
                       <div className="relative"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
                         <input value={refund.amount} onChange={e => setRefund({ ...refund, amount: e.target.value, confirm: false, restock: toCents(e.target.value) === itemsCents && s.refundedCents === 0 ? refund.restock : false })} inputMode="decimal" className={INPUT + ' w-full pl-6'} /></div></label>}
                     <label className="block"><span className="block text-[12.5px] font-medium text-ink mb-1">Reason <span className="font-normal text-ink-muted">(for your records)</span></span>
                       <input value={refund.reason} onChange={e => setRefund({ ...refund, reason: e.target.value })} maxLength={300} className={INPUT + ' w-full'} /></label>
                   </div>
-                  {canRefund && s.refundedCents === 0 && toCents(refund.amount) === itemsCents && s.lines.some(l => !/ round · /.test(l.name)) && (
+                  {canRefundHere && s.refundedCents === 0 && toCents(refund.amount) === itemsCents && s.lines.some(l => !/ round · /.test(l.name)) && (
                     <label className="flex items-center gap-2 text-[13px] text-ink"><input type="checkbox" checked={refund.restock} onChange={e => setRefund({ ...refund, restock: e.target.checked })} className="accent-pine" />Put the items back on the shelf</label>
                   )}
                   {s.lines.some(l => !l.round && l.quantity > l.returnedQty) && (
@@ -1040,7 +1086,7 @@ export default function ShopPage() {
                   <p className="text-[12.5px] text-ink-soft">{s.status === 'paid_card' ? 'To their card, for good.' : s.status === 'paid_account' ? 'To their account.' : 'Hand the cash back.'} Up to {usd(left)} can be refunded{s.roundsCents ? ' — green fees are refunded from the booking on the tee sheet' : ''}.</p>
                   <div className="flex gap-2">
                     {(() => { const byItem = Object.values(refund.returns ?? {}).some(q => Number(q) > 0); return !refund.confirm
-                      ? <button onClick={() => setRefund({ ...refund, confirm: true })} disabled={!byItem && (!canRefund || !toCents(refund.amount))} className="px-3 py-2 rounded-md text-[13px] font-medium bg-white border border-line text-ink hover:bg-paper disabled:opacity-50">{byItem ? 'Return these items' : `Refund $${refund.amount || '0'}`}</button>
+                      ? <button onClick={() => setRefund({ ...refund, confirm: true })} disabled={!byItem && (!canRefundHere || !toCents(refund.amount))} className="px-3 py-2 rounded-md text-[13px] font-medium bg-white border border-line text-ink hover:bg-paper disabled:opacity-50">{byItem ? 'Return these items' : `Refund $${refund.amount || '0'}`}</button>
                       : <button onClick={() => doRefund(s)} disabled={!!busy} className="px-3 py-2 rounded-md text-[13px] font-medium bg-bad text-white disabled:opacity-50">{busy === 'refund' + s.id ? 'Refunding…' : byItem ? 'Yes, refund their share and restock' : `Yes, refund $${refund.amount}`}</button>; })()}
                     <button onClick={() => setRefund(null)} className="px-3 py-2 rounded-md text-[13px] font-medium bg-white border border-line text-ink hover:bg-paper">Close</button>
                   </div>
@@ -1054,7 +1100,11 @@ export default function ShopPage() {
                 are added and changed — the register only sells them. Round packs are turned off (lib/round-packs-switch). */}
             {view === 'stock' && (access.can('shop.sell') || access.can('shop.catalog')) && <div className="mt-5"><StockTab refreshKey={loads} onChanged={load} /></div>}
             {/* POS-3 R4: count the drawer at the end of the day (blind until saved). */}
-            {view === 'close' && access.can('shop.close') && takesCash !== false && <RegisterClose page />}
+            {view === 'close' && access.can('shop.close') && takesCash !== false && !counterNoCash && <RegisterClose page />}
+            {/* COUNTER-MODE part 4a (the counter mockup): a card-only counter closes for the day by locking. */}
+            {view === 'close' && access.can('shop.close') && counterNoCash && <CounterCloseLock cardOnly />}
+            {approvalAsk && <ManagerPinDialog ask={approvalAsk.ask} onClose={() => setApprovalAsk(null)} onApproved={a => { const go = approvalAsk.go; setApprovalAsk(null); go(a); }} />}
+            {voidAsk && <VoidReasonDialog amountCents={voidAsk.totalCents} cash={voidAsk.status === 'paid_cash'} onClose={() => setVoidAsk(null)} onVoid={why => { const s = voidAsk; setVoidAsk(null); act(s, 'void_cash', undefined, why); }} />}
           </div>
         )}
       </main>

@@ -144,10 +144,11 @@ export async function autoChargeStatement(s: Awaited<ReturnType<typeof autoCharg
 }
 
 /** Staff: a statement paid at the shop (cash or check). */
-export async function markStatementPaidOffline(courseId: string, statementId: string, method: unknown, now = new Date()) {
+/** Part 4b: `drawer` is the register taking cash (lib/register-drawer; '' = the course's). */
+export async function markStatementPaidOffline(courseId: string, statementId: string, method: unknown, now = new Date(), drawer = '') {
   const how = method === 'check' ? 'check' : method === 'cash' || method === undefined ? 'cash' : null;
   if (!how) return { ok: false as const, status: 400, error: 'Say whether it was cash or a check.' };
-  if (how === 'cash') { const off = await cashRefused(courseId); if (off) return { ok: false as const, status: 409, error: off }; } // Takes cash off
+  if (how === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return { ok: false as const, status: 409, error: off }; } // Takes cash off
   const st = await prisma.memberStatement.findFirst({ where: { id: statementId, courseId }, select: { id: true, totalCents: true, feeCents: true, membershipId: true, period: true, status: true, chargeStartedAt: true, paymentIntentId: true, course: { select: { stripeAccountId: true } } } });
   if (!st) return { ok: false as const, status: 404, error: 'That statement isn’t on this course.' };
   // Claim it first (one payment at a time), so a card payment in flight is never stopped mid-way.
@@ -174,7 +175,7 @@ export async function markStatementPaidOffline(courseId: string, statementId: st
   }
   const done = await prisma.memberStatement.updateMany({ where: { id: st.id, status: 'open', chargeStartedAt: now }, data: { status: 'paid_offline', paidAt: now, chargeStartedAt: null, autoRetryAt: null } });
   if (!done.count) return { ok: false as const, status: 409, error: 'That statement just changed — refresh and look again.' };
-  await recordMove({ courseId, what: 'account', direction: 'in', method: how === 'cash' ? 'cash' : 'other', account: 'course', amountCents: st.totalCents, membershipId: st.membershipId, actor: 'staff', note: `Statement ${st.period}, ${how} at the course` });
+  await recordMove({ courseId, what: 'account', direction: 'in', method: how === 'cash' ? 'cash' : 'other', account: 'course', amountCents: st.totalCents, membershipId: st.membershipId, actor: 'staff', note: `Statement ${st.period}, ${how} at the course`, drawer: how === 'cash' ? drawer : '' });
   return { ok: true as const };
 }
 

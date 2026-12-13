@@ -19,18 +19,27 @@
 //  • While the register isn't open, nothing is charged at it: register sales, cash on the tee sheet and rounds on the
 //    card reader are refused (requireRegisterOpen). Online payments never touch the drawer and are never refused.
 // The day is the course's own (its timezone).
+//
+// COUNTER-MODE part 4b (Cam 2026-12-08: "One drawer per counter"): every function here works on ONE drawer
+// (lib/register-drawer: '' = the course's own register, else a counter's), and each drawer's loop is its own: its
+// openings, its sessions, what its last close-out left. "Count by bill and coin": an opening may send the count of
+// each bill and coin (lib/cash-count); the locked starting cash is then what the count adds up to, and the count is
+// stored with the opening.
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { actorNames, actorDisplay } from './actor'; // names for the people on the register's records
 import { todayIn } from './course-time';
 import { cashRefused, CASH_OFF } from './takes-cash';
+import { parseCounts, type CashCounts } from './cash-count';
+import { COURSE_REGISTER, type RegisterAt } from './register-drawer';
+import { drawerLockKey } from './drawer-state';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
 const MAX_CENTS = 10_000_000; // $100,000 — a typo guard
 
 export type OpenKind = 'open' | 'fix' | 'reopen';
-export type OpenRow = { startingCashCents: number; reason: string; openedBy: string; createdAt: string; kind: OpenKind; leftCents: number | null };
+export type OpenRow = { startingCashCents: number; reason: string; openedBy: string; createdAt: string; kind: OpenKind; leftCents: number | null; counts: CashCounts | null };
 /** What the last close-out left for the next opening. */
 export type Handoff = { day: string; leaveInCents: number; depositCents: number | null; note: string; closedBy: string; at: string };
 export type RegisterStatus = 'not_open' | 'open' | 'closed';
@@ -44,7 +53,7 @@ export type OpenView = {
   notClosed: string | null;
 };
 
-type DbOpen = { seq: number; startingCashCents: number; reason: string; openedBy: string; createdAt: Date; kind: string; leftCents: number | null };
+type DbOpen = { seq: number; startingCashCents: number; reason: string; openedBy: string; createdAt: Date; kind: string; leftCents: number | null; counts?: Prisma.JsonValue | null };
 /** Rows from before DRAWER-1 carry kind 'open' on every seq: a later seq was a correction. */
 export function kindOf(r: { seq: number; kind: string }): OpenKind {
   if (r.kind === 'reopen') return 'reopen';
@@ -52,7 +61,8 @@ export function kindOf(r: { seq: number; kind: string }): OpenKind {
   return 'open';
 }
 const row = (r: DbOpen): OpenRow =>
-  ({ startingCashCents: r.startingCashCents, reason: r.reason, openedBy: r.openedBy, createdAt: r.createdAt.toISOString(), kind: kindOf(r), leftCents: r.leftCents });
+  ({ startingCashCents: r.startingCashCents, reason: r.reason, openedBy: r.openedBy, createdAt: r.createdAt.toISOString(), kind: kindOf(r), leftCents: r.leftCents,
+    counts: r.counts && typeof r.counts === 'object' && !Array.isArray(r.counts) ? r.counts as CashCounts : null });
 
 /** The rows of the session that stands on a day: from its last opening (or reopen) on. Oldest first in, oldest first out. */
 export function sessionRows<T extends { seq: number; kind: string }>(rows: T[]): T[] {
@@ -67,22 +77,22 @@ async function courseToday(courseId: string): Promise<string | null> {
   return c ? todayIn(c.timezone) : null;
 }
 
-/** Today's register: open, closed (closed out since it was opened) or not opened yet — with what was left for it. */
-export async function registerOpenFor(courseId: string, day?: string): Promise<Result<OpenView>> {
+/** Today's register (one drawer): open, closed (closed out since it was opened) or not opened yet — with what was left for it. */
+export async function registerOpenFor(courseId: string, day?: string, drawer = ''): Promise<Result<OpenView>> {
   const d = day ?? (await courseToday(courseId));
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail(404, 'Course not found.');
   const pick = { day: true, leaveInCents: true, depositCents: true, note: true, closedBy: true, createdAt: true } as const;
   const [rows, closeOfDay, lastOpening] = await Promise.all([
-    prisma.registerOpen.findMany({ where: { courseId, day: d }, orderBy: { seq: 'asc' } }),
+    prisma.registerOpen.findMany({ where: { courseId, drawer, day: d }, orderBy: { seq: 'asc' } }),
     // This day's own latest close-out — closing out an older day late never touches today's status.
-    prisma.registerClose.findFirst({ where: { courseId, day: d }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    prisma.registerClose.findFirst({ where: { courseId, drawer, day: d }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
     // The latest opening or reopen on any day (corrections open nothing).
-    prisma.registerOpen.findFirst({ where: { courseId, OR: [{ seq: 0 }, { kind: 'reopen' }] }, orderBy: { createdAt: 'desc' }, select: { day: true, createdAt: true } }),
+    prisma.registerOpen.findFirst({ where: { courseId, drawer, OR: [{ seq: 0 }, { kind: 'reopen' }] }, orderBy: { createdAt: 'desc' }, select: { day: true, createdAt: true } }),
   ]);
   // What was left for the next opening: the latest close-out of the last opened day (or later), made after that
   // opening. A late close-out of an older day isn't it. No opening on record: the latest close-out.
   const lastClose = await prisma.registerClose.findFirst({
-    where: lastOpening ? { courseId, day: { gte: lastOpening.day }, createdAt: { gt: lastOpening.createdAt } } : { courseId },
+    where: lastOpening ? { courseId, drawer, day: { gte: lastOpening.day }, createdAt: { gt: lastOpening.createdAt } } : { courseId, drawer },
     // Business day first, then time (REGISTER-FIX): a late close-out of an older day is never the latest.
     orderBy: [{ day: 'desc' }, { createdAt: 'desc' }], select: pick,
   });
@@ -101,13 +111,18 @@ export async function registerOpenFor(courseId: string, day?: string): Promise<R
   return { ok: true, value: { day: d, status, current, history, handoff, notClosed } };
 }
 
-/** DRAWER-1: null when the register is open today; otherwise why nothing can be charged (or handed back) at it yet. */
-export async function requireRegisterOpen(courseId: string, what: 'payments' | 'refunds' = 'payments'): Promise<string | null> {
+/**
+ * DRAWER-1: null when the register is open today; otherwise why nothing can be charged (or handed back) at it yet.
+ * Part 4b: the register `at` is the session's (lib/register-drawer registerAt): a counter's own drawer, or the course's.
+ * A card-only counter has no drawer, so it is never held up here (its cash paths refuse on their own, lib/takes-cash).
+ */
+export async function requireRegisterOpen(courseId: string, what: 'payments' | 'refunds' = 'payments', at: RegisterAt = COURSE_REGISTER): Promise<string | null> {
   // Takes cash off (Cam 2026-11-17, approved; the Settings copy: "no cash buttons anywhere; card and pay
   // links only"): no drawer to open, so a card at the counter isn't held up by one. Every cash path
   // refuses on its own (lib/takes-cash).
   if ((await cashRefused(courseId)) === CASH_OFF) return null; // only a real "off" lifts it; a missing course falls through to the error below
-  const v = await registerOpenFor(courseId);
+  if (!at.takesCash) return null;
+  const v = await registerOpenFor(courseId, undefined, at.drawer);
   if (!v.ok) return v.error;
   if (v.value.status === 'open') return null;
   const doing = what === 'refunds' ? 'giving refunds' : 'taking payments';
@@ -124,10 +139,17 @@ const cents = (v: unknown) => {
  * cash with a reason. The caller checks the permission: shop.open to open or reopen, shop.open_fix to change it after.
  * Opening counts the drawer: a count that isn't what the last close-out left needs a reason.
  */
-export async function openRegister(courseId: string, input: { startingCashCents?: unknown; reason?: unknown }, by: string, mode: 'open' | 'fix'): Promise<Result<OpenView>> {
-  const amount = cents(input.startingCashCents);
-  if (amount === null) return fail(400, 'Enter the cash in the drawer as an amount (0 if it is empty).');
-  const now = await registerOpenFor(courseId);
+export async function openRegister(courseId: string, input: { startingCashCents?: unknown; reason?: unknown; counts?: unknown }, by: string, mode: 'open' | 'fix', drawer = ''): Promise<Result<OpenView>> {
+  // Part 4b: counted by bill and coin, the starting cash is what the count adds up to (a typed total beside it must agree).
+  const counted = parseCounts(input.counts);
+  if (!counted.ok) return fail(400, counted.error);
+  const typed = input.startingCashCents === undefined || input.startingCashCents === null || input.startingCashCents === '' ? null : cents(input.startingCashCents);
+  if (counted.totalCents !== null && typed !== null && typed !== counted.totalCents) return fail(400, `The bills and coins add up to $${(counted.totalCents / 100).toFixed(2)} — count again.`);
+  const amount = counted.totalCents ?? typed;
+  if (amount === null || amount > MAX_CENTS) return fail(400, 'Enter the cash in the drawer as an amount (0 if it is empty).');
+  // A counter's drawer must be this course's counter, on and taking cash (the caller passes the session's own).
+  if (drawer) { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); }
+  const now = await registerOpenFor(courseId, undefined, drawer);
   if (!now.ok) return now;
   const { day, status, handoff } = now.value;
   const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 300) : '';
@@ -145,15 +167,28 @@ export async function openRegister(courseId: string, input: { startingCashCents?
     kind = status === 'closed' ? 'reopen' : 'open';
     if (handoff && amount !== handoff.leaveInCents && !reason) return fail(400, `The drawer should have the $${(handoff.leaveInCents / 100).toFixed(2)} left at close-out — say why it doesn't.`);
   }
+  const data = {
+    courseId, drawer, day, seq: nextSeq, startingCashCents: amount, reason, openedBy: by.slice(0, 200), kind,
+    leftCents: kind === 'fix' ? null : handoff?.leaveInCents ?? null,
+    ...(counted.counts ? { counts: counted.counts } : {}),
+  };
   try {
-    await prisma.registerOpen.create({ data: {
-      courseId, day, seq: nextSeq, startingCashCents: amount, reason, openedBy: by.slice(0, 200), kind,
-      leftCents: kind === 'fix' ? null : handoff?.leaveInCents ?? null,
-    } });
+    if (!drawer) await prisma.registerOpen.create({ data });
+    else {
+      // Part 4b final review (2026-12-09): a counter's drawer opens under the lock its archiving takes (lib/counter-pin
+      // archiveCounter), and only while the counter is still live, so a counter is never archived with its drawer open.
+      const live = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${drawerLockKey(courseId, drawer)}))`;
+        if (!(await tx.counter.findFirst({ where: { id: drawer, courseId, archivedAt: null, takesCash: true }, select: { id: true } }))) return false;
+        await tx.registerOpen.create({ data });
+        return true;
+      });
+      if (!live) return fail(409, 'This counter isn’t set up any more — ask the owner.');
+    }
   } catch (e) {
     // Two at once: the unique (course, day, seq) lets exactly one through.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return fail(409, mode === 'open' ? 'Someone just opened the register — refresh to see it.' : 'The starting cash just changed — refresh and try again.');
     throw e;
   }
-  return registerOpenFor(courseId, day);
+  return registerOpenFor(courseId, day, drawer);
 }

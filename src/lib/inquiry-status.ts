@@ -334,11 +334,12 @@ export type QueueInput = {
   oldGate?: OldGate | null;
 };
 
-/** goLive()'s two absolutes for a course with no CourseSetup row (lib/old-golive reads them). */
-export type OldGate = { stripe: boolean; agreement: boolean; live?: boolean };
+/** goLive()'s two absolutes for a course with no CourseSetup row (lib/old-golive reads them), and READER-LEND's card
+ *  reader: `reader` is absent while no reader is required (READER_REQUIRED off, or a test course). */
+export type OldGate = { stripe: boolean; agreement: boolean; live?: boolean; reader?: boolean };
 /** What an old-era course still waits on to go live, in words ("Stripe and the agreement"), or null when nothing. */
 export function oldGateWaiting(g: OldGate): string | null {
-  const w = [!g.stripe ? 'Stripe' : '', !g.agreement ? 'the agreement' : ''].filter(Boolean);
+  const w = [!g.stripe ? 'Stripe' : '', !g.agreement ? 'the agreement' : '', g.reader === false ? 'the card reader' : ''].filter(Boolean);
   return w.length ? w.join(' and ') : null;
 }
 

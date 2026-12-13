@@ -131,23 +131,28 @@ async function passwordFingerprint(hash: string): Promise<string> {
   return Array.from(new Uint8Array(digest).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** `ttl`: '1h' for a reset; Team's invite link uses 48h (lib/team-welcome INVITE_LINK_TTL). Either way it dies once a password is set. */
-export async function signStaffResetToken(staff: { id: string; password: string }, ttl: '1h' | '48h' = '1h') {
-  return new SignJWT({ staffId: staff.id, pf: await passwordFingerprint(staff.password), type: 'staff_reset' })
+/** `ttl`: '1h' for a reset; Team's invite link uses 48h (lib/team-welcome INVITE_LINK_TTL). Either way it dies once a password is set.
+ *  It also carries the person's sessionVersion, so Disable and Remove (which bump it) kill it for good: turning someone back on
+ *  never revives a link sent before (Team security audit 2026-12-11). */
+export async function signStaffResetToken(staff: { id: string; password: string; sessionVersion: number }, ttl: '1h' | '48h' = '1h') {
+  return new SignJWT({ staffId: staff.id, pf: await passwordFingerprint(staff.password), sv: staff.sessionVersion, type: 'staff_reset' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(ttl)
     .sign(secret);
 }
 
-/** The staffId if the link is genuine, unexpired and the password has not changed since it was sent. */
-export async function verifyStaffResetToken(token: string, currentHash: (staffId: string) => Promise<string | null>): Promise<string | null> {
+/** The staffId if the link is genuine, unexpired, the password has not changed since it was sent, and the person has not been
+ *  disabled or removed since (sessionVersion). A link from before the version was carried (none in it, at most 48 hours old)
+ *  is checked by the password alone, as before. */
+export async function verifyStaffResetToken(token: string, current: (staffId: string) => Promise<{ password: string; sessionVersion: number } | null>): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] });
-    const p = payload as { staffId?: string; pf?: string; type?: string };
+    const p = payload as { staffId?: string; pf?: string; sv?: unknown; type?: string };
     if (p.type !== 'staff_reset' || !p.staffId || !p.pf) return null;
-    const hash = await currentHash(p.staffId);
-    if (!hash || (await passwordFingerprint(hash)) !== p.pf) return null;
+    const row = await current(p.staffId);
+    if (!row || (await passwordFingerprint(row.password)) !== p.pf) return null;
+    if (p.sv !== undefined && p.sv !== row.sessionVersion) return null;
     return p.staffId;
   } catch { return null; }
 }

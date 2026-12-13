@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { ChangeAccount } from '@/components/dashboard/ChangeAccount';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 const usd = (c: number) => `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
 
@@ -36,6 +37,7 @@ type View = { balanceCents: number; unbilledCents: number; limitCents: number | 
 const monthOf = (p: string) => { const [y, m] = p.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 
 export function MemberAccount({ id, canCredit, canEdit, canMove = false }: { id: string; canCredit: boolean; canEdit: boolean; canMove?: boolean }) {
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no "Paid cash" when the course doesn't take cash
   const [view, setView] = useState<View | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -90,7 +92,7 @@ export function MemberAccount({ id, canCredit, canEdit, canMove = false }: { id:
                         <StatusDot status={st.status !== 'open' ? 'ok' : late || st.autoFailedAt ? 'bad' : 'warn'} label={st.status === 'paid' ? 'Paid by card' : st.status === 'paid_offline' ? 'Paid at the course' : late ? 'Past due' : st.autoFailedAt ? 'Card declined' : 'Not paid yet'} />
                         {st.status === 'open' && canEdit && (
                           <span className="ml-auto flex gap-3">
-                            <button onClick={() => act(st.id, 'mark_paid', 'cash')} disabled={busy} className="text-pine font-medium hover:underline disabled:opacity-50">Paid cash</button>
+                            {takesCash && <button onClick={() => act(st.id, 'mark_paid', 'cash')} disabled={busy} className="text-pine font-medium hover:underline disabled:opacity-50">Paid cash</button>}
                             <button onClick={() => act(st.id, 'mark_paid', 'check')} disabled={busy} className="text-pine font-medium hover:underline disabled:opacity-50">Paid by check</button>
                             <button onClick={() => act(st.id, 'email_statement')} disabled={busy} className="text-ink-soft hover:text-ink disabled:opacity-50">Email again</button>
                           </span>

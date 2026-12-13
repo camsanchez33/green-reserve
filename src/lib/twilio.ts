@@ -9,6 +9,8 @@ import { SMS_NO_CONSENT } from './sms-consent-copy';
 /** SMS-1: thrown when a number hasn't agreed to texts. Staff routes turn it into "read them the script". */
 export class SmsNoConsentError extends Error {
   readonly needsConsent = true;
+  /** DUPLICATE-GUARD (lib/send-caps sendDefinitelyRefused): refused before Twilio was asked — nothing went. */
+  readonly notSent = true;
   constructor() { super(SMS_NO_CONSENT); this.name = 'SmsNoConsentError'; }
 }
 
@@ -78,17 +80,17 @@ export async function sendSms(to: string, body: string, meta: SendMeta & { conse
   meta = sendMeta;
   const from = process.env.TWILIO_FROM_NUMBER;
   if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN || !from) {
-    throw new Error('Text messages are not set up (Twilio)');
+    throw Object.assign(new Error('Text messages are not set up (Twilio)'), { notSent: true });
   }
   // AUDIT-1: never a number outside the US and Canada (toll fraud).
   if (!isNorthAmericanNumber(to)) {
     await logSent({ ...meta, channel: 'sms', to, status: 'skipped', error: 'not a US or Canadian number' });
-    throw new Error('Texts only go to US and Canadian numbers — email them instead.');
+    throw Object.assign(new Error('Texts only go to US and Canadian numbers — email them instead.'), { notSent: true });
   }
   // Cam 2026-10-28: 555-0100–0199 is the fictional block (sample data) — never texted.
   if (isFictionalNumber(to)) {
     await logSent({ ...meta, channel: 'sms', to, status: 'skipped', error: 'fictional number' });
-    throw new Error('That is a sample phone number (555-01xx) — no text was sent.');
+    throw Object.assign(new Error('That is a sample phone number (555-01xx) — no text was sent.'), { notSent: true });
   }
   // SMS-1 (Twilio A2P 10DLC): only a number that said yes — on a web form or out loud to staff.
   if (!(await hasSmsConsent(to, consentScope))) {
@@ -104,7 +106,7 @@ export async function sendSms(to: string, body: string, meta: SendMeta & { conse
     // 21610: the number replied STOP (Twilio blocks it) — record the opt-out so we stop asking.
     if ((err as { code?: number })?.code === 21610) {
       await recordSmsConsent(to, 'opt_out', { method: 'carrier' });
-      throw new Error('This number replied STOP to our texts — email them instead.');
+      throw Object.assign(new Error('This number replied STOP to our texts — email them instead.'), { notSent: true });
     }
     throw err;
   }

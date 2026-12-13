@@ -333,6 +333,7 @@ model Course {
   counters                   Counter[]
   counterPeople              CounterPerson[]
   counterDevices             CounterDevice[]
+  counterApprovals           CounterApproval[]
   /// DEVICE-NAMES: the computers and tablets signed in to this course's dashboard, each with its name.
   operatorDevices            OperatorDevice[]
 
@@ -2017,6 +2018,12 @@ model ShopSale {
   voidedAt          DateTime?
   /// PRICE-4: why the sale was voided, for the customer's pay page ("" = the pro shop voided it).
   voidNote          String           @default("")
+  /// COUNTER-MODE part 4b: who voided a paid sale (their actor label, lib/actor) and why, as typed ('' before 4b).
+  voidedBy          String           @default("")
+  voidReason        String           @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) a sale was rung up or settled at (its cash is that drawer's): '' = the
+  /// course's own register (email logins, courses without counters), else the Counter id (lib/register-drawer).
+  drawer            String           @default("")
   /// PRICE-4: the round-pack terms the customer agreed to on the pay page, and when ("" = none).
   termsAgreed       String           @default("")
   termsAgreedAt     DateTime?
@@ -2206,6 +2213,33 @@ model CourseEvent {
   kindLabel           String               @default("")
   /// Events lists (Cam 2026-11-17): notes for staff, each its own line: [{ id, topic, note }]. lib/event-lists.ts.
   staffNotes          Json                 @default("[]")
+  /// Event setup, simpler (Cam 2026-12-02, lanes/build.md): payments are offered, never forced.
+  /// false = the course takes no payments through GreenReserve for this event (no pay links, no paying at sign-up).
+  paymentsOn          Boolean              @default(true)
+  /// Tournament: how they play — scramble | best_ball | stroke | stableford | match ('' = not said, or not a tournament).
+  playFormat          String               @default("")
+  /// League: the same window is held every week from `date` to `repeatUntil` (inclusive, YYYY-MM-DD). lib/event-hold eventDays().
+  repeatWeekly        Boolean              @default(false)
+  repeatUntil         String?
+  /// Terms (Cam 2026-12-02: "completely up to course"), as answered; the wording comes only from lib/event-terms describeEventTerms().
+  /// Are there refunds? null = not asked (payments off, or an event from before).
+  refunds             Boolean?
+  /// Full refund until this many days before the event.
+  refundDaysBefore    Int?
+  /// If there is bad weather: move (to rainDate) | cancel ('' = not answered).
+  weatherPlan         String               @default("")
+  /// The rain date (YYYY-MM-DD); its tee times are held too.
+  rainDate            String?
+  /// Are there refunds for bad weather? null = not asked.
+  weatherRefunds      Boolean?
+  /// The course's own note, added under the terms.
+  termsNote           String               @default("")
+  /// Event setup, simpler: the organizer's link (/events/[id]/organizer?token=…) — one page where the organizer
+  /// pays the bill and enters every player. '' = no link made yet. lib/event-organizer.ts.
+  organizerToken      String               @default("")
+  /// Event setup, simpler: the players' pay link (/events/[id]/pay?token=…) — one link the course sends to its own list;
+  /// each player finds themselves by email and pays their own entry. '' = no link made yet. lib/event-players-pay.ts.
+  playersPayToken     String               @default("")
 
   @@index([courseId, date])
 }
@@ -2268,7 +2302,7 @@ model CourseEventPlayer {
   /// Event day (Cam 2026-10-31): when staff checked them in on the day; null = not here yet.
   checkedInAt DateTime?
   holdUntil   DateTime?
-  /// staff | signup
+  /// staff | signup | organizer (entered on the organizer's link)
   source      String               @default("staff")
   /// Players signed up together share a key (they pay and are paired together).
   groupKey    String               @default("")
@@ -2276,6 +2310,10 @@ model CourseEventPlayer {
   answers     Json                 @default("{}")
   sortOrder   Int                  @default(0)
   createdAt   DateTime             @default(now())
+  /// Event terms (Cam 2026-12-02): when the person who put this player on the list agreed to the event's terms,
+  /// and the wording they agreed to (lib/event-terms eventTermsText). null = not asked.
+  termsAcceptedAt DateTime?
+  termsText       String           @default("")
 
   @@index([eventId])
 }
@@ -2323,6 +2361,9 @@ model CourseEventPayment {
   refundedCents   Int                 @default(0)
   createdBy       String              @default("")
   createdAt       DateTime            @default(now())
+  /// Event terms (Cam 2026-12-02): when the payer agreed to the event's terms on the pay page, and the wording. null = not asked.
+  termsAcceptedAt DateTime?
+  termsText       String              @default("")
   refunds         CourseEventRefund[]
 
   @@index([eventId])
@@ -2371,6 +2412,9 @@ model ShopSaleRefund {
   returnedLines  Json?
   error          String   @default("")
   createdBy      String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) the refund was handed back at (a cash refund comes out of that drawer): '' = the
+  /// course's own register (email logins, courses without counters), else the Counter id (lib/register-drawer).
+  drawer         String   @default("")
   createdAt      DateTime @default(now())
 
   @@index([saleId])
@@ -2418,7 +2462,14 @@ model RegisterClose {
   closeSeq           Int?
   createdAt          DateTime @default(now())
 
-  @@unique([courseId, day, openSeq, closeSeq])
+  /// COUNTER-MODE part 4b: the drawer counted ('' = the course's register, else the Counter id). Each drawer has its
+  /// own sessions and close-outs.
+  drawer             String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "Count by bill and coin"): the count by bill and coin (lib/cash-count keys);
+  /// countedCashCents is its total. Null when only a total was sent.
+  counts             Json?
+
+  @@unique([courseId, drawer, day, openSeq, closeSeq])
   @@index([courseId, day])
 }
 
@@ -2445,7 +2496,14 @@ model RegisterOpen {
   leftCents         Int?
   createdAt         DateTime @default(now())
 
-  @@unique([courseId, day, seq])
+  /// COUNTER-MODE part 4b: the drawer opened ('' = the course's register, else the Counter id). Each drawer opens on
+  /// its own: seq is per course, drawer and day.
+  drawer            String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "Count by bill and coin"): the opening count by bill and coin
+  /// (lib/cash-count keys); startingCashCents is its total. Null on a typed amount or a correction.
+  counts            Json?
+
+  @@unique([courseId, drawer, day, seq])
 }
 
 /// GOLFER-LOGIN-1 (Cam 2026-11-18): the 6-digit code a golfer types to log in to one course (gr_member).
@@ -2575,6 +2633,9 @@ model MoneyMove {
   /// 'golfer' | 'staff' | 'admin' | 'cron' | 'stripe' | 'system'
   actor            String   @default("system")
   note             String   @default("")
+  /// COUNTER-MODE part 4b (Cam 2026-12-08, "One drawer per counter"): the register (drawer) cash moved in or out of:
+  /// '' = the course's own register, else the Counter id. Only cash is counted by drawer; course reports sum them all.
+  drawer           String   @default("")
   createdAt        DateTime @default(now())
 
   @@index([courseId, at])
@@ -2978,15 +3039,15 @@ model SetupLink {
   @@index([courseId])
 }
 
-/// READER-1 (Cam 2026-12-07: "The reader is a big part of set up so it needs to be there"): a card reader a course
-/// bought from GreenReserve in setup (lib/reader-orders). GreenReserve is the seller: the course pays on
-/// GreenReserve's own Stripe account (a Checkout Session, never the course's connected account, no application fee),
-/// then admin orders the reader in Stripe's Dashboard shop, ships it to shipTo* and it is registered to the course's
-/// Terminal location. status: pending (Checkout open, nothing paid) | paid | ordered | shipped | registered |
-/// cancelled (a Checkout that was never paid) | refunded (paid, then refunded or called off; admin's mark, or
-/// Stripe's charge.refunded). openKey is the courseId while the order is open (pending to
-/// shipped) and null once it is registered, cancelled or refunded; it is unique, so a course has one open order at a time.
-/// amountCents is what the course paid in all, taxCents the sales tax inside it (0 while READER_TAX_ON is off).
+/// READER-1 (Cam 2026-12-07), then READER-LEND (Cam 2026-12-08): a card reader GreenReserve LENDS a course for free.
+/// The owner (or admin, for a course set up the old way) asks for one in setup; GreenReserve buys it from Stripe's
+/// Dashboard shop, ships it to shipTo* registered to the course's Terminal location, and owns it; if the course
+/// leaves GreenReserve it sends it back. No payment from the course. status: requested | ordered | shipped |
+/// registered (at the course, on loan) | cancelled (called off before it shipped) | returned (sent back). openKey is
+/// the courseId while the request is open (requested to shipped) and null once it is registered, cancelled or
+/// returned; it is unique, so a course has one open request at a time. READER-1's sale columns (priceCents,
+/// amountCents, taxCents, checkoutSessionId, paymentIntentId, paidAt) and statuses (pending, paid, refunded) are no
+/// longer written; priceCents is written 0.
 model ReaderOrder {
   id              String    @id @default(cuid())
   courseId        String
@@ -3006,7 +3067,7 @@ model ReaderOrder {
   shipZip         String
   checkoutSessionId String? @unique
   paymentIntentId String?   @unique
-  /// The owner (CourseOperator id) who started the purchase.
+  /// Who asked for the reader: the owner's CourseOperator id, or "admin:<AdminUser id>" when admin asked for it.
   orderedById     String    @default("")
   /// Stripe's hardware order number, typed by admin when the reader is ordered (optional).
   stripeOrderNumber String  @default("")
@@ -3021,6 +3082,8 @@ model ReaderOrder {
   shippedAt       DateTime?
   registeredAt    DateTime?
   cancelledAt     DateTime?
+  /// READER-LEND: the course left GreenReserve and sent the reader back (admin's audited Mark returned).
+  returnedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -3121,9 +3184,51 @@ model CounterDevice {
   /// null when it is locked. Cleared by Lock and the idle lock, replaced by the next right PIN.
   sessionHash     String?
   pinMisses       CounterPinMiss[]
+  approvals       CounterApproval[]
 
   @@index([courseId])
   @@index([counterId])
+}
+
+/// COUNTER-MODE part 4a: a manager's PIN approving ONE action a counter session can't do itself (a shop return or a
+/// refund, a void of a paid sale), typed on the same tablet without opening a session for the manager
+/// (lib/counter-approval). It is bound to the device, the person whose session asked, the action, the sale and the
+/// exact terms (amount, items, restock), lasts 2 minutes and is used once (usedAt set atomically). Only the SHA-256 of
+/// its random token is stored. The row is also the record of who rang it (requestedBy) and who approved it
+/// (approvedBy), as `counter:<id>` actor labels (lib/actor).
+model CounterApproval {
+  id            String        @id @default(cuid())
+  courseId      String
+  course        Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  deviceId      String
+  device        CounterDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  counterId     String
+  /// The CounterPerson whose session asked (who rings it up), and its actor label.
+  requestedById String
+  requestedBy   String
+  /// The CounterPerson whose PIN approved it, its actor label, and the login that PIN carries ('staff:<id>' | 'owner:<id>').
+  approvedById  String
+  approvedBy    String
+  approverLogin String
+  /// 'shop.refund' | 'shop.void_cash'.
+  action        String
+  /// The ShopSale it is for.
+  targetId      String
+  /// Exactly what was approved (canonical JSON: the amount, or the items and their counts, and restock).
+  terms         String
+  amountCents   Int?
+  /// Why, as typed at the counter (a void's "Why is it being voided?").
+  reason        String        @default("")
+  tokenHash     String        @unique
+  createdAt     DateTime      @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  /// What it was used for: the ShopSaleRefund id of a refund, the sale id of a void ('' until used, or when it failed).
+  resultId      String        @default("")
+
+  @@index([courseId, createdAt])
+  @@index([targetId])
+  @@index([deviceId])
 }
 
 /// COUNTER-MODE part 2: one wrong PIN typed on a counter device. The pad's lock and the device's removal are worked
@@ -3162,4 +3267,92 @@ model OperatorDevice {
   revokedBy  String    @default("")
 
   @@index([courseId, revokedAt])
+}
+
+/// SECURITY-CHECKER (Cam 2026-11-17 approved the Security mockup; "yeah go" 2026-12-11; lanes/admin.md "Security").
+/// One run of the admin security checker (lib/security-checker): the 7 AM / 7 PM Eastern runs and the early runs a
+/// spike sets off. An hourly watch that finds nothing new writes no row. Kept a year with the incidents.
+model SecurityCheckRun {
+  id           String    @id @default(cuid())
+  /// 'scheduled' | 'spike:signins' | 'spike:owner_device' | 'spike:errors'
+  trigger      String
+  /// Scheduled runs only: the Eastern slot it covers ('2026-12-11 07'). Unique, so each slot runs once.
+  slot         String?   @unique
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  /// 'all_clear' | 'needs_you', as it stood when the run finished.
+  state        String    @default("all_clear")
+  /// The model's plain-English summary; '' when there is no key, the call failed or the text was refused.
+  summary      String    @default("")
+  aiAvailable  Boolean   @default(false)
+  newIncidents Int       @default(0)
+  error        String    @default("")
+
+  @@index([startedAt])
+}
+
+/// SECURITY-CHECKER: one thing the checker noticed (Incidents tab). `key` makes a finding one incident however many
+/// runs see it. Words only in title/affected; the address or account it is about is on its actions.
+model SecurityIncident {
+  id             String                 @id @default(cuid())
+  key            String                 @unique
+  /// 'address_attack' | 'spread_attack' | 'account_attack' | 'owner_device' | 'site_error'
+  kind           String
+  title          String
+  /// The real course it is about, when it is about one (a test course is never named).
+  courseId       String?
+  /// 'fixed' | 'watching' | 'needs_you'
+  status         String                 @default("watching")
+  /// 'auto' | 'open' | 'none' | 'you'
+  fixed          String                 @default("open")
+  affected       String                 @default("")
+  detectedAt     DateTime               @default(now())
+  lastSeenAt     DateTime               @default(now())
+  /// An "Approve fix" item: what a person would do, and the button. Never done by the checker.
+  proposalText   String?
+  proposalButton String?
+  /// 'approved' | 'declined' — recorded for a person to act on; nothing changes on its own.
+  decision       String?
+  decidedAt      DateTime?
+  decidedById    String?
+  steps          SecurityIncidentStep[]
+  actions        SecurityAction[]
+
+  @@index([detectedAt])
+  @@index([courseId, detectedAt])
+}
+
+/// SECURITY-CHECKER: the incident's timeline (detected → what the checker did → result, and each Undo or decision).
+model SecurityIncidentStep {
+  id         String           @id @default(cuid())
+  incidentId String
+  incident   SecurityIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  at         DateTime         @default(now())
+  step       String
+  text       String
+
+  @@index([incidentId, at])
+}
+
+/// SECURITY-CHECKER: one safe, reversible step the checker took on its own, from the allowlist in
+/// lib/security-checker (block_address | lock_account | open_bug_report). This row is the action's audit record;
+/// an Undo stamps undoneAt (and an admin audit row). Only an owner with a fresh second factor can undo.
+model SecurityAction {
+  id         String           @id @default(cuid())
+  incidentId String
+  incident   SecurityIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type       String
+  /// block_address: the address; lock_account: 'admin:<id>' | 'operator:<id>' | 'staff:<id>'; open_bug_report: the Sentry issue id.
+  target     String
+  text       String
+  /// When a block or lock ends on its own.
+  until      DateTime?
+  /// lock_account: the lockoutUntil it replaced (ISO or null), so Undo puts it back.
+  before     Json?
+  createdAt  DateTime         @default(now())
+  undoneAt   DateTime?
+  undoneById String?
+
+  @@index([type, target])
+  @@index([createdAt])
 }

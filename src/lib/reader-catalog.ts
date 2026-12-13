@@ -1,9 +1,10 @@
-// READER-1 (Cam 2026-12-07): the two card readers GreenReserve sells in setup, and every word the owner reads
-// about them. Pure and client-safe (the setup page imports it): no database, no Stripe, no secrets.
+// READER-1 (Cam 2026-12-07) and READER-LEND (Cam 2026-12-08): the two card readers GreenReserve lends a course in
+// setup, and every word the owner reads about them. Pure and client-safe (the setup page imports it): no database,
+// no Stripe, no secrets.
 //
 // Only these two. Both are Stripe smart readers, which the server-driven register (POS-3, lib/card-reader) can
 // drive. The M2 is a Bluetooth reader that needs Stripe's SDK in an app, so it can't work here and is not offered.
-// The price is GreenReserve's price to the course, charged on GreenReserve's own Stripe account.
+// No price: GreenReserve buys the reader from Stripe and lends it free; the course never pays for it.
 
 export type ReaderModel = 's700' | 's710';
 export const READER_MODELS: readonly ReaderModel[] = ['s700', 's710'];
@@ -11,9 +12,8 @@ export const isReaderModel = (v: unknown): v is ReaderModel => typeof v === 'str
 
 export type ReaderInfo = {
   model: ReaderModel;
-  /** The name on the card, on the Checkout page and in admin's list. */
+  /** The name on the card and in admin's list. */
   name: string;
-  priceCents: number;
   /** How it reaches the internet, in a few words. */
   connects: string;
   /** Who it is the better pick for, in plain words. */
@@ -22,26 +22,24 @@ export type ReaderInfo = {
 
 export const READERS: Record<ReaderModel, ReaderInfo> = {
   s700: {
-    model: 's700', name: 'Stripe Reader S700', priceCents: 29_900,
+    model: 's700', name: 'Stripe Reader S700',
     connects: 'Wi-Fi',
     betterFor: 'Pro shops with good Wi-Fi at the counter.',
   },
   s710: {
-    model: 's710', name: 'Stripe Reader S710', priceCents: 29_900,
+    model: 's710', name: 'Stripe Reader S710',
     connects: 'Wi-Fi and built-in cellular',
     betterFor: 'Counters where the Wi-Fi is weak or there is none. It is the same reader with its own cellular connection.',
   },
 };
 
-export const readerPrice = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
-
-/** The order's life, in order. 'pending' = Checkout open and nothing paid; 'cancelled' = a Checkout never paid;
- *  'refunded' = paid, then refunded or called off. */
-export type ReaderOrderStatus = 'pending' | 'paid' | 'ordered' | 'shipped' | 'registered' | 'cancelled' | 'refunded';
-/** An order that still holds the course's one open slot. */
-export const OPEN_ORDER_STATUSES: readonly ReaderOrderStatus[] = ['pending', 'paid', 'ordered', 'shipped'];
-/** Paid for and not registered yet: GreenReserve owes the course a reader. */
-export const OWED_ORDER_STATUSES: readonly ReaderOrderStatus[] = ['paid', 'ordered', 'shipped'];
+/** The request's life, in order. 'requested' = the owner (or admin) asked for one and GreenReserve has not
+ *  ordered it from Stripe yet; 'registered' = it is at the course, on the course's Stripe account, on loan;
+ *  'cancelled' = the request was called off before it shipped; 'returned' = the course left and sent it back.
+ *  READER-1's 'pending', 'paid' and 'refunded' belonged to the sale and are never written now. */
+export type ReaderOrderStatus = 'requested' | 'ordered' | 'shipped' | 'registered' | 'cancelled' | 'returned';
+/** A request that still holds the course's one open slot (ReaderOrder.openKey): GreenReserve owes it a reader. */
+export const OPEN_ORDER_STATUSES: readonly ReaderOrderStatus[] = ['requested', 'ordered', 'shipped'];
 
 export type ShipTo = { name: string; line1: string; line2: string; city: string; state: string; zip: string };
 export const shipToLine = (s: ShipTo) => [s.name, s.line1, s.line2, `${s.city}, ${s.state} ${s.zip}`].map(p => p.trim()).filter(Boolean).join(', ');
@@ -73,33 +71,25 @@ export type ReaderStepView = {
   ready: boolean;
   /** The course has at least one reader registered on its Stripe account. */
   hasReader: boolean;
-  /** Paid for, or a reader is already registered: Continue may move on. */
+  /** Requested, or a reader is already registered: Continue may move on. */
   passed: boolean;
-  /** Stripe is connected, so a reader can be registered (and bought). */
+  /** Stripe is connected, so a reader can be registered to the course (and sent to it). */
   stripeReady: boolean;
-  /** The open or latest order, or null. */
-  /** `unsure`: a pending order whose payment Stripe could not confirm either way just now (never say "nothing was charged"). */
-  order: { id: string; model: ReaderModel; status: ReaderOrderStatus; unsure?: boolean; amountCents: number; taxCents: number; shipTo: ShipTo; paidAt: string | null; shippedAt: string | null } | null;
+  /** The open or latest request (not a cancelled or returned one), or null. */
+  order: { id: string; model: ReaderModel; status: ReaderOrderStatus; shipTo: ShipTo; requestedAt: string; shippedAt: string | null } | null;
   /** The address the form starts from: the course's own. */
   defaultShipTo: ShipTo;
-  /** Sales tax is added at checkout (READER_TAX_ON). */
-  taxOn: boolean;
 };
 
 /** Every sentence of the owner's page (kept here so the page stays short: scripts/words-guard). */
 export const READER_SAY = {
-  intro: 'Every course takes cards at the counter with a Stripe reader. Pick one and we’ll order it, ship it to you and set it up for your course.',
-  yours: 'The reader is yours. If you ever leave GreenReserve, you keep it.',
+  intro: 'Every course takes cards at the counter with a Stripe reader. Pick one and we’ll send it to you, set up for your course.',
+  lent: 'GreenReserve lends you the reader for free. It stays ours, and if you ever leave GreenReserve, you send it back.',
   shipTitle: 'Where should we send it?',
-  shipNote: 'We ship to your course unless you change it.',
+  shipNote: 'We send it to your course unless you change it.',
   needStripe: 'Connect Stripe on Get paid first. Your reader is set up on your own Stripe account.',
-  ownerOnly: 'The course owner orders the reader from their own login.',
-  taxNote: 'Sales tax is added at checkout.',
-  paidTo: 'Paid to GreenReserve by card, on Stripe’s secure page.',
-  pending: 'Your payment didn’t finish. Nothing was charged. You can pay again below.',
-  unsure: 'We’re checking your payment with Stripe. Refresh this page in a minute before paying again.',
-  notOpen: 'Card reader orders aren’t open yet. GreenReserve is finishing its setup; try again soon.',
-  paid: 'Paid. We’re ordering your reader now.',
+  ownerOnly: 'The course owner asks for the reader from their own login.',
+  requested: 'Requested. We’re ordering your reader now.',
   ordered: 'Your reader is ordered. It ships in 3 to 7 days.',
   shipped: 'Your reader is on its way. When it arrives, plug it in and connect it to the internet.',
   wait: 'Your reader ships in 3 to 7 days. You can go live once it’s plugged in and online.',
@@ -107,6 +97,4 @@ export const READER_SAY = {
   ready: 'Your reader is connected and online.',
   offline: 'Your reader is connected. Turn it on and connect it to the internet once so we can see it online.',
   haveOne: 'Already have a Stripe reader?',
-  cancelled: 'Stripe’s page was closed before paying. Nothing was charged.',
-  checking: 'Checking your payment…',
 } as const;

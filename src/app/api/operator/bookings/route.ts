@@ -1,5 +1,5 @@
 import { payLinkText, roundReceiptText } from '@/lib/sms-copy';
-import { golferSendAllowed, SEND_CAP_MESSAGE } from '@/lib/send-caps';
+import { golferSendAllowed, SEND_CAP_MESSAGE, claimPayLinkSend, releasePayLinkSend, claimSendOnce, releaseSendOnce, JUST_SENT_RECEIPT_MESSAGE, sendDefinitelyRefused, JUST_SENT_MESSAGE } from '@/lib/send-caps';
 import { hasSmsConsent } from '@/lib/sms-consent';
 import { isNorthAmericanNumber, isFictionalNumber, smsConfigured } from '@/lib/twilio';
 import { shortLink } from '@/lib/short-links';
@@ -8,6 +8,7 @@ import { requireRegisterOpen } from '@/lib/register-open';
 import { cashRefused } from '@/lib/takes-cash';
 import { optInAndConfirm } from '@/lib/sms-consent';
 import { setCheckoutExtras } from '@/lib/checkout-extras';
+import { ensureShopTax } from '@/lib/round-shop-tax';
 import { roundChargeCents } from '@/lib/shop';
 import { splitBooking } from '@/lib/split-booking-db';
 import { NextRequest, NextResponse } from 'next/server';
@@ -33,6 +34,8 @@ import { formatTeeTime } from '@/lib/format';
 import { createCounterBooking, settleAtCounter } from '@/lib/counter-pay';
 import { ringUpCash } from '@/lib/register';
 import { noFeeReason, type CancelRecord } from '@/lib/cancel-fee-reason';
+import { registerFor } from '@/lib/register-drawer';
+import { BOOKING_ROUTE_ACTION, needsBookingApproval, useBookingApproval, recordApprovalResult, APPROVAL_NEEDED } from '@/lib/counter-approval';
 
 /** Why sendSms() would refuse this number (AUDIT-1: US and Canada only; never the 555-01xx sample block), or null. */
 function untextableNumber(to: string, what: string, instead: string): string | null {
@@ -122,7 +125,7 @@ export async function PATCH(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { id, action, paymentMethodId, checkedInPlayers: cipRaw, waiveFee: waiveRaw, via: viaRaw, newTeeTimeId, reprice, dryRun, residentPlayers, cashTenderedCents, amountCents, reason, newPlayers, membershipId, smsConsent, splitPlayers, splitName, splitPhone, thenCash, riders, balls, buckets, to: toRawIn } = await req.json();
+  const { id, action, paymentMethodId, checkedInPlayers: cipRaw, waiveFee: waiveRaw, via: viaRaw, newTeeTimeId, reprice, dryRun, residentPlayers, cashTenderedCents, amountCents, reason, newPlayers, membershipId, smsConsent, splitPlayers, splitName, splitPhone, thenCash, riders, balls, buckets, to: toRawIn, approval } = await req.json();
   const waiveFee = action === 'cancel' && waiveRaw === true;
   // SD-5: partial party — how many actually showed (1 .. players-1); absent = all.
   const cip = cipRaw == null ? undefined : Number(cipRaw);
@@ -145,9 +148,27 @@ export async function PATCH(req: NextRequest) {
     // SPLIT-1: paying separately changes the group's price at the counter, like a party-size change.
     split: 'sheet.counter_payment' };
   const deniedAction = requirePermission(session, NEEDS[action]);
-  if (deniedAction) return deniedAction;
   // SP-A: cancelling WITHOUT the late fee refunds a hold already taken — its own permission.
-  if (waiveFee) { const d = requirePermission(session, 'sheet.waive_fee'); if (d) return d; }
+  const deniedWaive = waiveFee ? requirePermission(session, 'sheet.waive_fee') : null;
+  // COUNTER-MODE part 4b (Cam 2026-12-08, "Yes, manager PIN"): at a counter that shows the tee sheet, a session without
+  // the key(s) for cancel, no-show, undo no-show, a round refund or giving a late fee back may do it with a manager's
+  // PIN: `approval` is the token POST /api/counter/approve gave for exactly this booking, action and terms, used once
+  // right before the action (lib/counter-approval useBookingApproval). Without one: 403 { approvalNeeded: true }. Every
+  // email login is checked exactly as before (requirePermission above); the money moves through the same code.
+  const approvalAction = deniedAction || deniedWaive ? BOOKING_ROUTE_ACTION[action] : undefined;
+  const viaApproval = !!approvalAction && needsBookingApproval(session, approvalAction, waiveFee);
+  if ((deniedAction || deniedWaive) && !viaApproval) return (deniedAction ?? deniedWaive)!;
+  if (viaApproval && typeof approval !== 'string') return NextResponse.json({ error: APPROVAL_NEEDED, approvalNeeded: true }, { status: 403 });
+  let approvalId: string | null = null;
+  /** Part 4b: use the manager's approval now (right before the action); a NextResponse when it doesn't hold. */
+  const useApprovalNow = async (): Promise<NextResponse | null> => {
+    if (!viaApproval || !approvalAction) return null;
+    const a = await useBookingApproval(session, approval, approvalAction, id, { amountCents, waiveFee });
+    if (!a.ok) return NextResponse.json({ error: a.error, approvalNeeded: true }, { status: a.status });
+    approvalId = a.approvalId;
+    return null;
+  };
+  const approvalDone = async () => { if (approvalId) await recordApprovalResult(approvalId, id); };
 
   const booking = await prisma.booking.findUnique({ where: { id }, select: { courseId: true, status: true, paymentStatus: true, noShowAt: true, players: true, cancellationFeeChargeId: true, teeTime: { select: { date: true, time: true } }, course: { select: { timezone: true, stripeAccountId: true } }, totalAmount: true, checkedInPlayers: true } });
   if (!booking || booking.courseId !== session.courseId) {
@@ -181,12 +202,12 @@ export async function PATCH(req: NextRequest) {
   if (action === 'split') {
     // DRAWER-1: split + cash needs the register open — refuse before splitting anything.
     // Takes cash off: refused before splitting — a split can refund a hold share by card, so it must not run for cash that will be refused.
-    if (thenCash === true) { const off = await cashRefused(session.courseId); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
-    if (thenCash === true) { const closed = await requireRegisterOpen(session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    if (thenCash === true) { const off = await cashRefused(session.courseId, (await registerFor(session)).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
+    if (thenCash === true) { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     const r = await splitBooking(session.courseId, id, Number(splitPlayers), { name: typeof splitName === 'string' ? splitName : '', phone: typeof splitPhone === 'string' ? splitPhone : '', actor: staff });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (thenCash !== true) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, fee: r.note });
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.actorLabel, actor: staff });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [r.newBookingId], walkIns: [], cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: (await registerFor(session)).drawer });
     // The split stands either way; a refused cash sale leaves the new group on the sheet, owing.
     if (!cash.ok) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.error, fee: r.note });
     if (cash.value.skipped.length) return NextResponse.json({ success: true, newBookingId: r.newBookingId, leaveCents: r.leaveCents, keepCents: r.keepCents, cashError: cash.value.skipped.join(' '), fee: r.note });
@@ -216,15 +237,20 @@ export async function PATCH(req: NextRequest) {
     }
   }
   if (action === 'refund_round' || action === 'waive_late_fee') {
+    { const no = await useApprovalNow(); if (no) return no; }
     const r = action === 'refund_round'
       ? await refundRound(session.courseId, id, { amountCents, reason, actorName, actor: staff })
       : await waiveLateFee(session.courseId, id, { reason, actorName, actor: staff });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    await approvalDone();
     return NextResponse.json(r);
   }
   if (action === 'set_extras') {
     const r = await setCheckoutExtras(session.courseId, id, { riders, balls, buckets }, staff);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    // RANGE-TAX: the round's buckets are taxed with its items — quote now so the sheet shows what checkout will take
+    // (a quote Stripe can't give now is made again before any charge).
+    if (buckets !== undefined) await ensureShopTax(id);
     return NextResponse.json(r);
   }
   if (action === 'set_residents') {
@@ -295,27 +321,56 @@ export async function PATCH(req: NextRequest) {
       // No consent yet and none given now: the "ask them" answer, before a send is counted (so the retry with
       // consent isn't counted twice).
       if (smsConsent !== 'verbal' && !(await hasSmsConsent(to))) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-      // Audit 2026-11-24 M11: capped per booking, per number and per course (lib/send-caps).
-      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
-      const url = `${process.env.NEXT_PUBLIC_URL}/checkin/${id}?token=${token}`;
-      // SMS-1: staff read the script and the golfer said yes — record it (verbal) before the link goes.
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+      // DUPLICATE-GUARD (Build 2026-12-08): the same pay link texted seconds ago is refused before anything is
+      // counted, recorded or sent. A text that definitely didn't go gives the claim back (finally, below); one whose
+      // fate is unknown (a timeout, a dropped connection) keeps it, so a fast retry can't text twice.
+      const claim = await claimPayLinkSend(id, 'sms');
+      if (!claim) return NextResponse.json({ error: JUST_SENT_MESSAGE, code: 'just_sent' }, { status: 409 });
+      let keep = false;
       try {
-        // Every non-code text carries the opt-out line (legal rewrite 2026-10-19).
-        await sendSms(to, payLinkText(b.course.name, formatTeeTime(b.teeTime.time), await shortLink('p', url, { courseId: session.courseId }), roundChargeCents(b)), { kind: 'pay_link_text', bookingId: id });
-      } catch (err) {
-        if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-        return NextResponse.json({ error: `The text didn’t send (${err instanceof Error ? err.message : 'SMS error'}) — try email, or take payment at the counter.` }, { status: 502 });
+        // Audit 2026-11-24 M11: capped per booking, per number and per course (lib/send-caps).
+        if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+        const url = `${process.env.NEXT_PUBLIC_URL}/checkin/${id}?token=${token}`;
+        // SMS-1: staff read the script and the golfer said yes — record it (verbal) before the link goes.
+        if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+        const link = await shortLink('p', url, { courseId: session.courseId });
+        try {
+          // Every non-code text carries the opt-out line (legal rewrite 2026-10-19).
+          await sendSms(to, payLinkText(b.course.name, formatTeeTime(b.teeTime.time), link, roundChargeCents(b)), { kind: 'pay_link_text', bookingId: id });
+        } catch (err) {
+          keep = !sendDefinitelyRefused(err);
+          if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
+          const why = err instanceof Error ? err.message : 'SMS error';
+          return NextResponse.json({ error: keep
+            ? `We couldn’t confirm the text went (${why}). Wait two minutes before sending it again, or take payment at the counter.`
+            : `The text didn’t send (${why}) — try email, or take payment at the counter.` }, { status: 502 });
+        }
+        keep = true;
+      } finally {
+        if (!keep) await releasePayLinkSend(claim);
       }
       return NextResponse.json({ success: true, sentTo: `${to.slice(0, -4).replace(/\d/g, '•')}${to.slice(-4)}` });
     }
     if (!b.checkInToken) return NextResponse.json({ error: 'This booking has no pay link — check them in at the counter.' }, { status: 409 });
     if (!b.golferEmail || isPlaceholderEmail(b.golferEmail)) return NextResponse.json({ error: 'There’s no email on this booking to send the link to — check them in at the counter.' }, { status: 409 });
-    if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'email', to: b.golferEmail }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+    // DUPLICATE-GUARD: as the text above — the same pay link emailed seconds ago is refused before anything goes.
+    const claim = await claimPayLinkSend(id, 'email');
+    if (!claim) return NextResponse.json({ error: JUST_SENT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let keep = false;
     try {
-      await sendCheckInAvailableEmail({ golferName: b.golferName, golferEmail: b.golferEmail, courseName: b.course.name, date: b.teeTime.date, time: b.teeTime.time, bookingId: id, checkInToken: b.checkInToken });
-    } catch (err) {
-      return NextResponse.json({ error: `The pay link didn’t send (${err instanceof Error ? err.message : 'email error'}) — try again or check them in at the counter.` }, { status: 502 });
+      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'pay_link', via: 'email', to: b.golferEmail }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+      try {
+        await sendCheckInAvailableEmail({ golferName: b.golferName, golferEmail: b.golferEmail, courseName: b.course.name, date: b.teeTime.date, time: b.teeTime.time, bookingId: id, checkInToken: b.checkInToken });
+      } catch (err) {
+        keep = !sendDefinitelyRefused(err);
+        const why = err instanceof Error ? err.message : 'email error';
+        return NextResponse.json({ error: keep
+          ? `We couldn’t confirm the pay link went (${why}). Wait two minutes before sending it again, or check them in at the counter.`
+          : `The pay link didn’t send (${why}) — try again or check them in at the counter.` }, { status: 502 });
+      }
+      keep = true;
+    } finally {
+      if (!keep) await releasePayLinkSend(claim);
     }
     return NextResponse.json({ success: true, sentTo: b.golferEmail });
   }
@@ -342,24 +397,51 @@ export async function PATCH(req: NextRequest) {
       const badNumber = untextableNumber(to, 'Receipts', 'email it instead or print it');
       if (badNumber) return NextResponse.json({ error: badNumber }, { status: 400 });
       if (smsConsent !== 'verbal' && !(await hasSmsConsent(to))) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-      // Audit 2026-11-24 M11: checked before the verbal consent is recorded, so a refused send records nothing.
-      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
-      if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+      // DUP-GUARD-2 (Cam 2026-12-11): the same receipt texted to the same number seconds ago is refused before anything
+      // is counted, recorded or sent, as the pay link above (lib/send-caps claimSendOnce).
+      const claim = await claimSendOnce('receipt', id, 'sms', to);
+      if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+      let keep = false;
       try {
-        await sendSms(to, roundReceiptText(b.course.name, await shortLink('r', url, { courseId: session.courseId }), b.roundChargedCents), { kind: 'round_receipt_text', bookingId: id });
-      } catch (err) {
-        if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
-        return NextResponse.json({ error: `The text didn’t send (${err instanceof Error ? err.message : 'SMS error'}) — try email or print it.` }, { status: 502 });
+        // Audit 2026-11-24 M11: checked before the verbal consent is recorded, so a refused send records nothing.
+        if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'sms', to }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+        if (smsConsent === 'verbal') await optInAndConfirm(to, { method: 'verbal', courseId: session.courseId, bookingId: id, recordedBy: recorderOf(session) });
+        try {
+          await sendSms(to, roundReceiptText(b.course.name, await shortLink('r', url, { courseId: session.courseId }), b.roundChargedCents), { kind: 'round_receipt_text', bookingId: id });
+        } catch (err) {
+          keep = !sendDefinitelyRefused(err);
+          if (err instanceof SmsNoConsentError) return NextResponse.json({ error: SMS_NO_CONSENT_STAFF, needsConsent: true }, { status: 409 });
+          const why = err instanceof Error ? err.message : 'SMS error';
+          return NextResponse.json({ error: keep
+            ? `We couldn’t confirm the text went (${why}). Wait two minutes before sending it again, or print it.`
+            : `The text didn’t send (${why}) — try email or print it.` }, { status: 502 });
+        }
+        keep = true;
+      } finally {
+        if (!keep) await releaseSendOnce(claim);
       }
       return NextResponse.json({ success: true, sentTo: `${to.slice(0, -4).replace(/\d/g, '•')}${to.slice(-4)}` });
     }
     const email = (toRaw || b.golferEmail || '').toLowerCase();
     if (!email || isPlaceholderEmail(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'Enter an email for the receipt.' }, { status: 400 });
-    if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'email', to: email }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+    // DUP-GUARD-2: as the text above — the same receipt emailed to the same address seconds ago is refused.
+    const claim = await claimSendOnce('receipt', id, 'email', email);
+    if (!claim) return NextResponse.json({ error: JUST_SENT_RECEIPT_MESSAGE, code: 'just_sent' }, { status: 409 });
+    let keep = false;
     try {
-      await sendRoundReceiptLinkEmail({ golferName: b.golferName, to: email, courseName: b.course.name, date: b.teeTime.date, time: formatTeeTime(b.teeTime.time), bookingId: id, checkInToken: token });
-    } catch (err) {
-      return NextResponse.json({ error: `The receipt didn’t send (${err instanceof Error ? err.message : 'email error'}) — try again or print it.` }, { status: 502 });
+      if (!(await golferSendAllowed({ courseId: session.courseId, bookingId: id, kind: 'receipt', via: 'email', to: email }))) return NextResponse.json({ error: SEND_CAP_MESSAGE }, { status: 429 });
+      try {
+        await sendRoundReceiptLinkEmail({ golferName: b.golferName, to: email, courseName: b.course.name, date: b.teeTime.date, time: formatTeeTime(b.teeTime.time), bookingId: id, checkInToken: token });
+      } catch (err) {
+        keep = !sendDefinitelyRefused(err);
+        const why = err instanceof Error ? err.message : 'email error';
+        return NextResponse.json({ error: keep
+          ? `We couldn’t confirm the receipt went (${why}). Wait two minutes before sending it again, or print it.`
+          : `The receipt didn’t send (${why}) — try again or print it.` }, { status: 502 });
+      }
+      keep = true;
+    } finally {
+      if (!keep) await releaseSendOnce(claim);
     }
     return NextResponse.json({ success: true, sentTo: email });
   }
@@ -373,7 +455,9 @@ export async function PATCH(req: NextRequest) {
     }
     // NS-EOD: the mark only flags the booking; any no-show charge is taken at
     // the course's midnight if they still haven't checked in (lib/no-show-fee).
+    { const no = await useApprovalNow(); if (no) return no; }
     await markNoShow(id, staff, { actorName });
+    await approvalDone();
     // Tee audit 27: a past day's midnight has gone — the hourly run takes the charge on its next pass.
     // Tee audit 27: today → at midnight; a past day → the next hourly run; older than that run scans → never.
     const outcome = noShowMarkOutcome(booking.teeTime.date, booking.course.timezone, new Date());
@@ -387,6 +471,7 @@ export async function PATCH(req: NextRequest) {
     // G14 (review ledger): only a confirmed booking flagged a no-show has
     // no-show charges to give back — never a cancelled one's kept fees.
     if (booking.status !== 'confirmed' || !booking.noShowAt) return NextResponse.json({ error: 'This booking isn’t marked a no-show.' }, { status: 409 });
+    { const no = await useApprovalNow(); if (no) return no; }
     await prisma.$transaction(async (tx) => {
       await tx.booking.update({ where: { id }, data: { noShowAt: null } });
       // Only a real reversal is an event — clearing a mark that was never set is not.
@@ -396,6 +481,7 @@ export async function PATCH(req: NextRequest) {
     const r = await refundSeparateAccessFee(id, 'no-show marked in error (no-show undone)', 'operator', actorName);
     const c = await refundNoShowFee(id, actorName); // SP-B: the course's no-show fee too
     const notes = [r.ok ? null : `The booking fee could not be refunded (${r.error}) — GreenReserve will follow up.`, c.ok ? null : `The no-show fee could not be refunded (${c.error}) — refund it from Stripe.`].filter(Boolean);
+    await approvalDone();
     return NextResponse.json({ success: true, ...(notes.length ? { fee: notes.join(' ') } : {}) });
   }
   if (action === 'charge_account') {
@@ -408,23 +494,26 @@ export async function PATCH(req: NextRequest) {
   }
   if (action === 'take_cash' || action === 'paid_offline') {
     // DRAWER-1 (Cam 2026-11-09): no cash goes in a drawer that isn't open.
-    { const closed = await requireRegisterOpen(session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+    // Part 4b: the session's own register (a counter's drawer, or the course's).
+    { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
     // CASH-1 (Cam 2026-10-25: "can't just be paid at counter — it's either paid online
     // or rung up in store"): cash for a group is a register cash sale of its round —
     // checked in, paid, one receipt, and the close-out counts it exactly.
     const r = await ringUpCash(session.courseId, {
       lines: [], bookingIds: [id], walkIns: [], headcounts: cip !== undefined ? { [id]: cip } : undefined,
-      cashTenderedCents, soldBy: session.actorLabel, actor: staff,
+      cashTenderedCents, soldBy: session.actorLabel, actor: staff, drawer: (await registerFor(session)).drawer,
     });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.value.skipped.length) return NextResponse.json({ error: r.value.skipped.join(' ') }, { status: 409 });
     return NextResponse.json({ success: true, saleId: r.value.sale.id, totalCents: r.value.sale.totalCents, cashTenderedCents: r.value.sale.cashTenderedCents, fee: r.value.notes.join(' ') || null });
   }
 
+  if (action === 'cancel') { const no = await useApprovalNow(); if (no) return no; }
   const result = action === 'cancel'
     ? await performCancellation(id, staff, waiveFee ? { waiveFee: true } : {})
     : await performCheckIn(id, staff, { ...(paymentMethodId ? { externalPaymentMethodId: paymentMethodId } : {}), ...(cip !== undefined ? { checkedInPlayers: cip } : {}) });
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status });
+  if (action === 'cancel') await approvalDone();
   return NextResponse.json(result);
 }
 
@@ -448,21 +537,25 @@ export async function POST(req: NextRequest) {
   const players = Number(body.players);
   // DRAWER-1: "paying cash now" needs the register open — refuse before the booking is made.
   // Takes cash off: likewise refused before the booking is made.
-  if (checkInNow) { const off = await cashRefused(session.courseId); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
-  if (checkInNow) { const closed = await requireRegisterOpen(session.courseId); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
+  if (checkInNow) { const off = await cashRefused(session.courseId, (await registerFor(session)).drawer); if (off) return NextResponse.json({ error: off, cashOff: true }, { status: 409 }); }
+  if (checkInNow) { const closed = await requireRegisterOpen(session.courseId, 'payments', (await registerFor(session))); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
   // One place for a counter booking (lib/counter-pay) — the register calls it too.
   const made = await createCounterBooking(session.courseId, {
     teeTimeId: String(body.teeTimeId ?? ''), golferName, golferEmail, golferPhone: String(body.golferPhone ?? ''),
     players, cartSelected: body.cartSelected === true, source: body.source === 'phone' ? 'phone' : 'walk_in', late: body.late === true,
     rate: typeof body.rate === 'string' ? body.rate : undefined,
     promoCode: typeof body.promoCode === 'string' ? body.promoCode : undefined,
+    // DUPLICATE-GUARD (Build 2026-12-08): the same booking made in the last two minutes is refused (409
+    // duplicate_booking) unless staff chose "Add it anyway" (allowDuplicate: two real groups can share a name).
+    // An assistant confirm card can never carry allowDuplicate (lib/birdie/proposal-types BODY_RULES).
+    refuseRepeat: body.allowDuplicate !== true,
   }, eventActor(session));
-  if (!made.ok) return NextResponse.json({ error: made.error }, { status: made.status });
+  if (!made.ok) return NextResponse.json({ error: made.error, ...(made.code ? { code: made.code } : {}) }, { status: made.status });
   // SMS-1: the golfer said yes to texts when staff read them the script.
   if (body.smsConsent === 'verbal' && String(body.golferPhone ?? '').trim()) await optInAndConfirm(String(body.golferPhone), { method: 'verbal', courseId: session.courseId, bookingId: made.id, recordedBy: recorderOf(session) });
   // CASH-1: "paying cash now" — the booking is made, then its round is rung up in cash.
   if (checkInNow) {
-    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session) });
+    const cash = await ringUpCash(session.courseId, { lines: [], bookingIds: [made.id], walkIns: [], soldBy: session.actorLabel, actor: eventActor(session), drawer: (await registerFor(session)).drawer });
     if (!cash.ok || cash.value.skipped.length) {
       const failed = !cash.ok ? cash.error : cash.value.skipped.join(' ');
       return NextResponse.json({ success: true, bookingId: made.id, emailSent: null, cashError: `The group is booked, but the cash wasn’t recorded: ${failed} Take cash from their card on the tee sheet.` }, { status: 207 });

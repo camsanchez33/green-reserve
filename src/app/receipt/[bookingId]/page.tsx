@@ -240,7 +240,7 @@ function ReceiptPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
                 )}
                 {(data.shopTaxCents ?? 0) > 0 && (
                   <div className="flex justify-between gap-3 px-4 py-3">
-                    <span className="text-ink-soft">Sales tax on shop items</span>
+                    <span className="text-ink-soft">Sales tax</span>
                     <span className="shrink-0 font-medium text-ink">{dollars(data.shopTaxCents ?? 0)}</span>
                   </div>
                 )}

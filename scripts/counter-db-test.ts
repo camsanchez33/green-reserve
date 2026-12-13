@@ -6,6 +6,7 @@
 // written for every outcome with no PIN, hash or token in them.
 // Needs a database. Run: npx tsx scripts/counter-db-test.ts
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { createCounter, archiveCounter, addCounterPerson, resetCounterPin, deactivateCounterPerson, enterCounterPin, hashPin, isWeakPin, PIN_WRONG, LOCK_MINUTES } from '../src/lib/counter-pin';
 import { pairCounterDevice, validateCounterDevice, revokeCounterDevice, LAST_USED_EVERY_MS } from '../src/lib/counter-device';
 import { actorNames, actorDisplay } from '../src/lib/actor';
@@ -56,6 +57,7 @@ function must<T>(r: { ok: true } & T | { ok: false; status: number; error: strin
 }
 
 async function main() {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const started = new Date();
   const A = await seed('a');

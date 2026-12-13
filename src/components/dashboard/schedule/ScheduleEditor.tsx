@@ -15,6 +15,10 @@
 // (/dashboard/setup, Rates and tee times), which passes `setup`: Bookable rounds, Hours and prices and Closed days only
 // (no Promotions or Demand pricing), no member or resident rows (those rates live under Memberships), no page title
 // (the frame has its own), and onSaved after the schedule's own save succeeds, so the frame can mark the page done.
+// SETUP-RATES (Cam 2026-12-12, "build the rates one too"; spec lanes/dashboard/setup-rates-mockup.html): in setup the
+// sliding tabs give way to the setup layout's cards, in order — Your tee sheet (setLine, stores nothing), What golfers
+// can book, Weekdays, Weekends (and any other stored set of days), More prices, Closed days. Same state, same plan,
+// same saves (the pill, the preview, PUT /api/operator/schedule); only the layout differs.
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
@@ -26,12 +30,13 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
 import { LastMinuteDeals } from '@/components/dashboard/LastMinuteDeals';
 import { BookableRounds, type NineRow, type PageRound, type Rules, type CourseRules } from '@/components/dashboard/schedule/BookableRounds';
-import { HoursPrices, isWeekendSet } from '@/components/dashboard/schedule/HoursPrices';
+import { HoursPrices, isWeekendSet, setLine } from '@/components/dashboard/schedule/HoursPrices';
+import { PageCount } from '@/components/dashboard/setup/SetupRows';
 import { Promotions } from '@/components/dashboard/schedule/Promotions';
 import { DemandLocked } from '@/components/dashboard/schedule/DemandLocked';
 import { ClosedDays, type Blackout } from '@/components/dashboard/schedule/ClosedDays';
 import { Popup, PopupFoot, LINK, PRIMARY } from '@/components/dashboard/schedule/ui';
-import { readPlanKept, checkPlan, normalizePlan, daysOf, emptyCell, setRoundSale, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
+import { readPlanKept, checkPlan, normalizePlan, daysOf, emptyCell, setRoundSale, isTime, type CoursePlan, type PriceCell, type RoundSale } from '@/lib/course-plan';
 import { ScheduleBodySkeleton } from '@/components/dashboard/PageSkeletons';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
@@ -69,7 +74,6 @@ function splitWeek(p: CoursePlan): CoursePlan {
 }
 
 type Tab = 'rounds' | 'hours' | 'promos' | 'demand' | 'closed';
-const SETUP_TABS: Tab[] = ['rounds', 'hours', 'closed'];
 
 export type ScheduleSetup = {
   /** The schedule's own save went through (the setup frame then marks Rates and tee times done). */
@@ -180,7 +184,8 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const showResident = !setup && (hasResident || rows.some(s => s.residentRateWeekday != null));
   // Revamp 3 dead end 20: senior and junior prices (picked at the counter) once the course adds them.
   const [addAges, setAddAges] = useState(false);
-  const showAges = addAges || rows.some(s => s.seniorRateWeekday != null || s.juniorRateWeekday != null);
+  const storedAges = rows.some(s => s.seniorRateWeekday != null || s.juniorRateWeekday != null);
+  const showAges = addAges || storedAges;
 
   const edit = (f: (p: CoursePlan) => CoursePlan) => setPlan(p => (p ? f(p) : p));
   const setRound = (key: string, patch: Partial<RoundSale>) => edit(p => setRoundSale(p, key, patch, defaultCell));
@@ -247,12 +252,66 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
   const openDows = savedPlan ? [savedPlan.usual, ...savedPlan.different].filter(d => !d.closed).flatMap(d => daysOf(savedPlan, d)) : [];
   const planTab = tab === 'rounds' || tab === 'hours';
 
+  // The Schedule page's tabs (setup renders setupBody instead).
   const allTabs: [Tab, string][] = [['rounds', 'Bookable rounds'], ['hours', 'Hours and prices'], ['promos', 'Promotions'], ['demand', 'Demand pricing'], ['closed', 'Closed days']];
+  // Setup: the cards, in the mockup's order. The answered count: a round on sale, each set of days closed or with its
+  // hours, at least one set open, and the schedule saved with nothing unsaved.
+  const sets = plan ? [plan.usual, ...plan.different] : [];
+  const sortedSets = plan ? sets.map((d, i) => ({ d, i })).sort((a, b) => (a.i === 0 ? -1 : b.i === 0 ? 1 : isWeekendSet(a.d) ? -1 : isWeekendSet(b.d) ? 1 : a.i - b.i)) : [];
+  const answers = plan ? [
+    plan.rounds.some(r => r.on && rounds.some(x => x.key === r.key)),
+    ...sets.map(d => d.closed || (isTime(d.first) && isTime(d.last) && d.interval > 0)),
+    sets.some(d => !d.closed),
+    rows.length > 0 && !dirty,
+  ] : [];
+  const setupBody = (
+        <div className="flex flex-col gap-4 min-w-0">
+          <p className="max-w-[760px] text-[14px] text-ink-soft -mt-1">What golfers can book, when, and what it costs. Your member and resident rates are set up under Memberships.</p>
+          {plan && <PageCount done={answers.filter(Boolean).length} total={answers.length} />}
+          {loadError && <LoadError message={loadError} onRetry={loadSchedules} />}
+          {productsError && <LoadError message={`Couldn't load your rounds — ${productsError}`} onRetry={loadProducts} />}
+          {settingsError && <LoadError message={`Couldn't load your settings — ${settingsError}`} onRetry={loadSettings} />}
+          {!plan && !loadError && <ScheduleBodySkeleton />}
+          {plan && !loading && rows.length === 0 && !loadError && (
+            <p className="max-w-[760px] bg-warn/5 border border-warn/20 rounded-md px-4 py-3 text-[13.5px] text-ink">No tee times yet. Review and save to put these on your tee sheet.</p>
+          )}
+          {plan && (
+            <div className="max-w-[760px] border border-line rounded-[12px] px-4 py-3 text-[13.5px]">
+              <b className="block font-semibold text-ink mb-1">Your tee sheet</b>
+              <ul className="list-disc pl-[18px] flex flex-col gap-0.5 text-ink-soft tabular-nums">
+                {sortedSets.map(({ d, i }) => <li key={i}>{setLine(plan, d)}</li>)}
+              </ul>
+            </div>
+          )}
+          {plan && (
+            <BookableRounds setup plan={plan} rounds={rounds} nines={nines} canEdit={canEdit} canEditRounds={canEditRounds}
+              setRound={setRound} saveRound={saveRound} addRound={addRound} course={courseRules} saveRules={saveRules} />
+          )}
+          {plan && (
+            <HoursPrices setup nines={nines} plan={plan} edit={edit} rounds={rounds} canEdit={canEdit} perCart={perCart}
+              showMember={false} showResident={false} showAges={showAges} onAddAges={() => setAddAges(true)}
+              onHideAges={storedAges ? undefined : () => setAddAges(false)} />
+          )}
+          <ClosedDays setup blackouts={blackouts} error={blackoutError} reload={loadBlackouts} canEdit={canEdit}
+            publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
+          {plan && setAside && !loadError && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-ink"><StatusDot status="warn" />Some times were changed outside this page; check which times are sold and their prices before saving.</p>
+          )}
+          {dirty && canEdit && (
+            <div className="sticky bottom-[88px] z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink">
+              <StatusDot status="warn" />
+              <span>You have unsaved changes</span>
+              <span className="flex-1" />
+              <button type="button" onClick={() => setPlan(saved ? JSON.parse(saved) : plan)} disabled={!saved} className={LINK}>Undo</button>
+              <button type="button" onClick={review} className={PRIMARY + ' rounded-full'}>Review and save</button>
+            </div>
+          )}
+        </div>
+  );
   const body = (
-        <div className={setup ? 'flex flex-col gap-4 min-w-0' : 'px-4 sm:px-10 py-7 flex flex-col gap-4 min-w-0'}>
-          {!setup && <h1 className="font-serif text-[34px] leading-none text-ink">Schedule</h1>}
-          <SlidingTabs<Tab> value={tab} onChange={setTab} label="Schedule" look="pill" className="self-start"
-            tabs={setup ? allTabs.filter(t => SETUP_TABS.includes(t[0])) : allTabs} />
+        <div className="px-4 sm:px-10 py-7 flex flex-col gap-4 min-w-0">
+          <h1 className="font-serif text-[34px] leading-none text-ink">Schedule</h1>
+          <SlidingTabs<Tab> value={tab} onChange={setTab} label="Schedule" look="pill" className="self-start" tabs={allTabs} />
 
           {planTab && loadError && <LoadError message={loadError} onRetry={loadSchedules} />}
           {planTab && productsError && <LoadError message={`Couldn't load your rounds — ${productsError}`} onRetry={loadProducts} />}
@@ -270,11 +329,11 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
             <HoursPrices plan={plan} edit={edit} rounds={rounds} canEdit={canEdit} perCart={perCart}
               showMember={showMember} showResident={showResident} showAges={showAges} onAddAges={() => setAddAges(true)} />
           )}
-          {tab === 'promos' && !setup && <>
+          {tab === 'promos' && <>
             <Promotions canEdit={canEdit} />
             <LastMinuteDeals canEdit={canEdit} onlyIfOn />
           </>}
-          {tab === 'demand' && !setup && <DemandLocked canEdit={canEdit} />}
+          {tab === 'demand' && <DemandLocked canEdit={canEdit} />}
           {tab === 'closed' && (
             <ClosedDays blackouts={blackouts} error={blackoutError} reload={loadBlackouts} canEdit={canEdit}
               publicAdvanceDays={publicAdvanceDays} openDows={openDows} />
@@ -284,7 +343,7 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
           )}
           {/* Unsaved changes: a slim pill, one save for the whole plan, with a preview first. */}
           {dirty && canEdit && planTab && (
-            <div className={(setup ? 'sticky bottom-[88px]' : 'sticky bottom-20 md:bottom-3.5') + ' z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink'}>
+            <div className={'sticky bottom-20 md:bottom-3.5 z-30 self-center w-full max-w-[520px] flex items-center gap-3.5 pl-4 pr-2 py-2 rounded-full bg-white shadow-card border border-line text-[13.5px] text-ink'}>
               <StatusDot status="warn" />
               <span>You have unsaved changes</span>
               <span className="flex-1" />
@@ -297,7 +356,7 @@ export default function ScheduleEditor({ setup }: { setup?: ScheduleSetup } = {}
 
   return (
     <div className={setup ? 'contents' : 'flex flex-col flex-1 min-h-0 md:overflow-hidden'}>
-      {setup ? <><StaffNotice what="the schedule" view="schedule.view" edit="schedule.edit" />{body}</> : (
+      {setup ? <><StaffNotice what="the schedule" view="schedule.view" edit="schedule.edit" />{setupBody}</> : (
         <main className="flex-1 md:overflow-y-auto pb-24 md:pb-0">
           <StaffNotice what="the schedule" view="schedule.view" edit="schedule.edit" />
           {body}

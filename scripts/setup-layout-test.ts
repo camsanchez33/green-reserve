@@ -59,7 +59,17 @@ ok('rows stack on a phone', set('SetupRows.tsx').includes('grid-cols-1 min-[821p
 // The wiring setup-frame-test.ts used to pin (Course basics = CourseArea, Cancellations = PaymentsArea) is now:
 const pages = set('CoursePages.tsx');
 ok('Course basics and Cancellations are the setup rows', pages.includes('<BasicsPage ctx={ctx} />') && pages.includes('<CancelPage ctx={ctx} />') && !pages.includes('PaymentsArea'));
-ok('Logo and photos still the real CourseArea look', pages.includes('<CourseArea ctx={ctx} setup="look" />'));
+ok('Logo and photos is the setup rows (LookPage), no popups', pages.includes('<LookPage ctx={ctx} />') && !pages.includes('<CourseArea'));
+// Logo and photos (Cam 2026-12-12): every field the old page set, saved the same way as Settings.
+const look = set('LookPage.tsx');
+ok('look: logo and banner use ImageUpload\'s own upload (POST/DELETE /api/operator/upload)', look.includes("useImageUpload(kind") && look.includes('kind="logo" field="logoUrl"') && look.includes('kind="hero" field="heroImageUrl"') && r(d + 'ImageUpload.tsx').includes("uploadWithProgress('/api/operator/upload'"));
+ok('look: the gallery is Settings\' PhotoGrid', look.includes('<PhotoGrid ') && st('CourseArea.tsx').includes('export function PhotoGrid'));
+ok('look: look and colour save through BookingLookInline', look.includes('<BookingLookInline ctx={ctx} bare />'));
+ok('look: description, website and dress code send Settings\' bodies', look.includes('({ description: v })') && look.includes('({ website: v })') && look.includes('({ dresscode: dressLines(v) })'));
+ok('look: text saves run through the gate, and Continue settles it on this page', look.includes('gate.run(key, () => ctx.save(body(v)))') && set('SetupFrame.tsx').includes("page === 'look') && !(await gate.current.settle())"));
+ok('look: a box put back to what is stored clears its failure', look.includes('if (same(v, stored)) { setV(stored); gate.mark(key, false); setErr(\'\'); return; }'));
+ok('look: read-only logins see no controls', look.includes('readOnly={disabled}') && look.includes('{!disabled && <>'));
+ok('look: Go live Fix targets kept', ['logo', 'hero', 'gallery', 'description'].every(k => look.includes(`setupKey="${k}"`)));
 
 // Review fixes: no silent failures, Continue waits for saves, counts from real answers
 const rows = set('SetupRows.tsx'), frame = set('SetupFrame.tsx');

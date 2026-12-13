@@ -56,6 +56,8 @@ export const WIPED_TABLES = [
   // COUNTER-MODE part 2: a course's counters, counter PINs and paired counter devices are the course's own setup
   // (a test course's reset keeps them, like its staff); the launch wipe clears them with the course.
   'Counter', 'CounterPerson', 'CounterDevice', 'CounterPinMiss',
+  // COUNTER-MODE part 4a: a manager's PIN approvals at a counter are activity (a test course's reset clears them).
+  'CounterApproval',
   // golfers and activity
   'GolferAccount', 'CourseResident', 'CourseMembership', 'MemberLoginCode', 'MemberTermsAgreement', 'TeeTime', 'Booking', 'TeeTimeAlert', 'PaymentEvent',
   'BookingEvent', 'BookingShopItem', 'SentMessage', 'SmsConsent', 'ShortLink', 'ShopSale', 'ShopSaleCounter', 'ShopSaleLine', 'ShopSaleRefund', 'RegisterClose', 'RegisterOpen', 'MoneyMove', 'ShopStockReceipt', 'PromoCode', 'RoundPack', 'DemandPrice', 'MemberCharge', 'MemberStatement', 'MonthlyReview',
@@ -67,6 +69,8 @@ export const WIPED_TABLES = [
   'RateLimit',
   // SEC-3: sign-ins before launch are test traffic.
   'SecurityEvent',
+  // SECURITY-CHECKER (2026-12-11): what the checker noticed and did is about that same traffic.
+  'SecurityCheckRun', 'SecurityIncident', 'SecurityIncidentStep', 'SecurityAction',
 ] as const;
 
 export type TableCounts = Record<string, number>;
@@ -265,6 +269,8 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
     prisma.memberLoginCode.deleteMany({ where: { courseId } }),
     prisma.memberTermsAgreement.deleteMany({ where: { courseId } }),
     prisma.shopSale.deleteMany({ where: { courseId } }),
+    // COUNTER-MODE part 4a: the manager-PIN approvals for those sales.
+    prisma.counterApproval.deleteMany({ where: { courseId } }),
     // PRO-SHOP sale numbers: like new — its next sale is #1 again. In the transaction, so a failed reset keeps the count.
     prisma.shopSaleCounter.deleteMany({ where: { courseId } }),
     prisma.registerClose.deleteMany({ where: { courseId } }),

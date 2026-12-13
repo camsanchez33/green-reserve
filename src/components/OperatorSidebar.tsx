@@ -15,13 +15,18 @@ import AgreementNotice from '@/components/dashboard/AgreementNotice';
 import { recordTabVisit } from '@/lib/dashboard-visits';
 import { Toaster, toast } from '@/components/dashboard/Toast';
 import OperatorSearch from '@/components/dashboard/OperatorSearch';
-import ThemeSwitch from '@/components/dashboard/ThemeSwitch';
 import InstallApp from '@/components/pwa/InstallApp';
 import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
 import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
 import { Scrim } from '@/components/ui/Scrim';
 import { DeviceNameStep } from '@/components/dashboard/DeviceNameStep';
+import { CounterOpenGate } from '@/components/dashboard/counter/CounterOpenGate';
+import dynamic from 'next/dynamic';
+import { Modal } from '@/components/ui/Modal';
+// COUNTER-MODE part 4b: the close-out for a cash counter without the Register tab (loaded on use; it imports lockCounter
+// from this file, so it is never a static import here).
+const RegisterClose = dynamic(() => import('@/components/dashboard/RegisterClose').then(m => m.RegisterClose), { ssr: false });
 
 /** COUNTER-MODE part 3: the Lock button's padlock (the mockup's), the rail icons' size and stroke. */
 const LockIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
@@ -245,6 +250,10 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   const mobileItems = navItems.filter(n => mobileKeys.includes(n.key) && !n.soon);
   const moreItems = navItems.filter(n => !mobileKeys.includes(n.key) && !n.soon && visible(n.key));
   const [moreOpen, setMoreOpen] = useState(false);
+  // Part 4b (final review 2026-12-08): a cash counter whose PIN closes out its drawer but has no Register tab (a tee-sheet
+  // or members desk) closes out from the rail's foot.
+  const [closeOut, setCloseOut] = useState(false);
+  const railCloseOut = !!counter && counter.takesCash && access.takesCash && access.can('shop.close') && !visible('shop'); // CASH-OFF-WORDS: no drawer to close when the course doesn't take cash
   useEffect(() => { setMoreOpen(false); }, [pathname]);
 
   // A tap: ask the unsaved-changes guard first, then light the tab and go.
@@ -297,6 +306,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
     <AgreementNotice />
     <Toaster />
     {device?.needsName && <DeviceNameStep suggestion={device.suggestion} onDone={deviceDone} />}
+    {/* COUNTER-MODE part 4a: a cash counter's first PIN of the day opens the register before anything else. */}
+    {counter && <CounterOpenGate counter={counter} canOpen={access.can('shop.open')} onLock={lock} />}
     {renamingDevice && device?.name && <DeviceNameStep suggestion={device.suggestion} current={device.name} onDone={deviceDone} />}
     {/* UI-STYLE (Cam 2026-11-26): no search in the sidebar. On a computer the golfer search sits in a header band at the top
         of EVERY dashboard page, in the sidebar's own colour (globals.css .op-band). It is in the page's flow above <main>, so
@@ -398,9 +409,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
             )}
           </button>
         ))}
-        {/* PWA install (Cam 2026-11-24): beside the look switch; shown only when this browser can install. */}
+        {/* PWA install (Cam 2026-11-24): shown only when this browser can install. */}
         <InstallApp buttonClassName="w-full text-left px-5 py-3.5 text-[14px] border-b border-line-soft text-ink" textClassName="px-5 py-3 text-[13px] text-ink-muted border-b border-line-soft" />
-        <div className="px-4 py-3"><ThemeSwitch /></div>
       </div>
     )}
 
@@ -475,6 +485,10 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
         {slug && !counter && (
           <a href={'/courses/' + slug} target="_blank" rel="noopener" className="op-tab flex items-center gap-2.5 px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><ExternalLink className="w-4 h-4"/></span>Your booking page<span className="sr-only"> (opens in a new tab)</span></a>
         )}
+        {railCloseOut && (
+          <button onClick={() => setCloseOut(true)} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><ShoppingBag className="w-4 h-4"/></span>Close out</button>
+        )}
+        {closeOut && <Modal title="Close out the register" onClose={() => setCloseOut(false)} size="lg"><RegisterClose page /></Modal>}
         {counter ? (
           <button onClick={lock} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><LockIcon /></span>Lock</button>
         ) : (
@@ -483,7 +497,6 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
             <InstallApp buttonClassName="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium" textClassName="px-2.5 py-2 text-[12px] leading-snug text-ink-muted" />
           </>
         )}
-        <div className="px-1 pt-2"><ThemeSwitch /></div>
         {/* LOGO-2 (Cam 2026-10-20): "Powered by" and the GreenReserve lockup stay with the course's name. */}
         {/* CHARCOAL-1 (Cam 2026-11-12, the approved Home): "Powered by GreenReserve", GreenReserve in our green. */}
         <span className="flex items-center gap-1.5 px-2.5 pt-2 text-[12px] text-ink-muted whitespace-nowrap">Powered by <span role="img" aria-label="GreenReserve" className="gr-wm" /></span>
@@ -498,11 +511,12 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
  * clears its cookie; whatever the answer, this tablet goes back to its PIN pad, which locks again on arrival if this
  * request never got through. Nothing read for the person who just locked is kept.
  */
-async function lockCounter(reason: 'button' | 'idle') {
+// Part 4a: 'closed' is "Lock this counter" after Close for the day; the pad then says "Closed for today".
+export async function lockCounter(reason: 'button' | 'idle' | 'closed') {
   try { await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }); } catch { /* the PIN pad locks again */ }
   saveIdentity(null);
   clearSharedReads();
-  window.location.assign('/dashboard/counter');
+  window.location.assign(reason === 'closed' ? '/dashboard/counter?closed=1' : '/dashboard/counter');
 }
 
 /**

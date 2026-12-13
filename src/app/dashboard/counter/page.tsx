@@ -5,10 +5,13 @@
 // PINs exist; a lock says "Too many wrong PINs. Try again later.", and a moment's clash with another try just "Try
 // again." A device that no longer works says so. Arriving here with a session still open (a Lock that never reached the
 // server) locks it: this page means locked. Public in middleware; GET /api/counter/pad decides what it shows.
+// Part 4a (the counter mockup): after Close for the day ("Lock this counter") the pad says "Closed for today" and
+// "Online bookings keep running." (`?closed=1` from the lock, or the pad's closedToday while today's register stays
+// closed out); the keys still work for the next PIN.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const LEN = 6;
-type Pad = { state: 'loading' } | { state: 'unpaired'; gone: boolean } | { state: 'pad'; course: string; counter: string };
+type Pad = { state: 'loading' } | { state: 'unpaired'; gone: boolean } | { state: 'pad'; course: string; counter: string; closed: boolean };
 
 function initials(name: string): string {
   const words = name.split(/\s+/).filter(w => /^[A-Za-z0-9]/.test(w) && !/^(the|golf|club|course|country|cc|gc|of|and|&)$/i.test(w));
@@ -30,9 +33,10 @@ export default function CounterPadPage() {
         if (!live) return;
         if (!d?.paired) { setPad({ state: 'unpaired', gone: d?.gone === true }); return; }
         if (d.unlocked) await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'button' }) }).catch(() => {});
-        if (live) setPad({ state: 'pad', course: String(d.course ?? ''), counter: String(d.counter ?? '') });
+        const closed = d.closedToday === true || new URLSearchParams(window.location.search).get('closed') === '1';
+        if (live) setPad({ state: 'pad', course: String(d.course ?? ''), counter: String(d.counter ?? ''), closed });
       })
-      .catch(() => { if (live) setPad({ state: 'pad', course: '', counter: '' }); });
+      .catch(() => { if (live) setPad({ state: 'pad', course: '', counter: '', closed: false }); });
     return () => { live = false; };
   }, []);
 
@@ -100,7 +104,8 @@ export default function CounterPadPage() {
             <span className="truncate">{[pad.course, pad.counter].filter(Boolean).join(' · ')}</span>
           </span>
         )}
-        <h1 className="font-serif text-[34px] font-semibold leading-[1.05] text-ink">Enter your PIN</h1>
+        <h1 className="font-serif text-[34px] font-semibold leading-[1.05] text-ink">{pad.closed ? 'Closed for today' : 'Enter your PIN'}</h1>
+        {pad.closed && <p className="-mt-1.5 text-[14px] text-ink-soft">Online bookings keep running.</p>}
         <div className="flex gap-3.5 justify-center" aria-label={`${pin.length} of ${LEN} digits entered`} role="status">
           {Array.from({ length: LEN }, (_, i) => (
             <i key={i} className={'w-[13px] h-[13px] rounded-full border-[1.5px] ' + (i < pin.length ? 'bg-ink border-ink' : 'border-ink-muted')} />

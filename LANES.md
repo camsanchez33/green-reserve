@@ -1,8 +1,17 @@
+> **Retired by WORKFLOW-2 (Cam 2026-12-12).** The lanes-as-sessions model below (a Build coordinator, one
+> session per lane, leg leads, `tree/`) no longer runs. Work now runs from Cam's main session with in-session
+> agents (CLAUDE.md "How work runs"; `docs/DECISIONS.md` WORKFLOW-2). `lanes/*.md` are kept as each page area's
+> spec and approved decisions, and "Running the app locally" at the bottom still holds. The rest is history.
+
 # Lanes — how GreenReserve work runs (Cam 2026-11-14, replacing the 2026-11-10 version)
 
 Cam's goal: an AI development operation that is effective and cheap. One coordinator, a few lanes with hard file
 boundaries, cheap agents for cheap work, and a small number of PRs waiting on Cam at any time. The full history of
 how this was set up is in `docs/DECISIONS.md` (appendix "LANES.md as it stood on 2026-11-10").
+Map: `tree/` is an Obsidian vault of the legs, their pages, the shared trunk and the agents (AGENT-TREE, Cam 2026-12-09:
+a Fable root, an Opus lead per leg running as its own session, all four legs live since 2026-12-10; start at `tree/GreenReserve.md`,
+rebuild with `node scripts/tree.mjs`; Cam's requests go in `tree/Wants.md` and arrive as `cam-wants/*` branches from `scripts/send-wants.mjs`, or in chat).
+The `tree/` notes are committed (the one exception to "generated files are never committed").
 
 ## The lanes
 | Lane | Reads | Owns (writes) | Never touches |

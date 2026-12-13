@@ -47,6 +47,9 @@ process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 import { goLive } from '../src/lib/course-golive';
 import { sendSetupReminder } from '../src/lib/setup-remind';
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { stripe } from '../src/lib/stripe';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { setupV2Switch } from '../src/lib/onboarding-switch';

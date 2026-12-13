@@ -6,13 +6,15 @@
 //
 // Never throws. `error` is always a sentence a person at a counter can act on:
 // the server's own message when it sent one, otherwise a fixed line per status.
+import { DRAWER_NOT_PICKED } from './drawer-words';
 
 /** Fired on window when a route refuses a payment because the register isn't open (detail: the server's sentence). */
 export const REGISTER_CLOSED_EVENT = 'gr:register-closed';
 
 export type DFetchResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; data: null; error: string };
+  // `code`: the server's machine-readable reason when it sent one (DUPLICATE-GUARD: 'duplicate_booking', 'just_sent').
+  | { ok: false; status: number; data: null; error: string; code?: string };
 
 export async function dfetch<T = unknown>(input: string, init?: RequestInit): Promise<DFetchResult<T>> {
   try {
@@ -30,7 +32,8 @@ export async function dfetch<T = unknown>(input: string, init?: RequestInit): Pr
       }
       // DRAWER-1: a payment refused because the register isn't open — pages show a lasting notice with the way to
       // open it (RegisterClosedNotice), on top of the usual error where the button was.
-      if (res.status === 409 && body?.registerClosed === true && typeof window !== 'undefined') {
+      // Part 4b (second review): "pick your drawer" shows the same notice, which offers the pick.
+      if (res.status === 409 && (body?.registerClosed === true || body?.error === DRAWER_NOT_PICKED) && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(REGISTER_CLOSED_EVENT, { detail: typeof body.error === 'string' ? body.error : '' }));
       }
       const server = typeof body?.error === 'string' && body.error.trim() ? body.error.trim() : '';
@@ -39,7 +42,7 @@ export async function dfetch<T = unknown>(input: string, init?: RequestInit): Pr
           : res.status === 403 ? 'You do not have access to do that.'
           : res.status === 404 ? 'That no longer exists — refresh the page.'
           : `Something went wrong (${res.status}). Nothing was changed — try again.`);
-      return { ok: false, status: res.status, data: null, error };
+      return { ok: false, status: res.status, data: null, error, ...(typeof body?.code === 'string' ? { code: body.code } : {}) };
     }
     // A 2xx with no JSON body is fine for mutations; callers that need data check for null.
     const data = await res.json().catch(() => null);

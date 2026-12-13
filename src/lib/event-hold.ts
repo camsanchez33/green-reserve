@@ -33,3 +33,39 @@ export function ninesByProduct(products: { id: string; nineIds: string[] }[]): (
   const m = new Map(products.map(p => [p.id, p.nineIds]));
   return id => (id ? m.get(id) ?? null : null);
 }
+
+/** Event setup, simpler (Cam 2026-12-02): a weekly league runs at most a year. */
+export const MAX_LEAGUE_WEEKS = 52;
+
+export type DaysEvent = { date: string; repeatWeekly?: boolean; repeatUntil?: string | null; weatherPlan?: string; rainDate?: string | null };
+
+const plusDays = (date: string, n: number) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+
+/**
+ * Every day an event holds its window, in order: its date; for a weekly league
+ * the same weekday each week through `repeatUntil` (at most MAX_LEAGUE_WEEKS);
+ * and the rain date when bad weather moves it (its tee times are held too).
+ */
+export function eventDays(e: DaysEvent): string[] {
+  const out = [e.date];
+  if (e.repeatWeekly && e.repeatUntil && e.repeatUntil > e.date) {
+    for (let w = 1; w < MAX_LEAGUE_WEEKS; w++) {
+      const d = plusDays(e.date, 7 * w);
+      if (d > e.repeatUntil) break;
+      out.push(d);
+    }
+  }
+  if (e.weatherPlan === 'move' && e.rainDate && !out.includes(e.rainDate)) out.push(e.rainDate);
+  return out.sort();
+}
+
+/** The Prisma filter for planned events that may hold a time on `date` (narrowed by eventDays after the read). */
+export function eventsOnDayWhere(courseId: string, date: string) {
+  return {
+    courseId, status: 'planned',
+    OR: [{ date }, { rainDate: date }, { repeatWeekly: true, date: { lte: date }, repeatUntil: { gte: date } }],
+  };
+}

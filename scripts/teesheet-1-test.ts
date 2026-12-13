@@ -18,7 +18,7 @@ check('the rate is no longer in the header', !page.includes('commonRate'));
 check('the time panel always shows its rate', page.includes("{roundName(panelSlot)} · ${panelSlot.greenFee.toFixed(2)} a player"));
 check('Find golfer sits in the sheet bar with a refresh icon', page.includes('id="sheet-search"') && page.includes('aria-label="Refresh the sheet"'));
 check('no Refresh text button in the header', !/>\s*Refresh\s*</.test(page));
-check('mark no-show is reachable from the time panel', page.includes("bookingLifecycle(b, 'no_show')") && page.includes("noShowReady && access.can('sheet.no_show') && (\n              <button onClick={() => bookingLifecycle(b, 'no_show')") && page.includes('mins(nowHM) - mins(tt.time) >= 10'));
+check('mark no-show is reachable from the time panel', page.includes("bookingLifecycle(b, 'no_show')") && page.includes("noShowReady && mayDoOnSheet(access, 'booking.no_show') && (\n              <button onClick={() => bookingLifecycle(b, 'no_show')") && page.includes('mins(nowHM) - mins(tt.time) >= 10'));
 check('a late group stays on the late list until it is checked in or marked a no-show (Cam 2026-11-08: no local hide)', page.includes(".filter(b => b.status === 'confirmed' && !b.noShowAt)") && !page.includes('setStillComing'));
 // DENSE-4 (Cam 2026-10-27): seat rows replaced the board — the key shows the money edge and the checked-in / member fills the rows use.
 // FILL-1 (Cam 2026-11-06, "fully filled"): the cell's colour is the money; In / M / R say who they are.
@@ -40,7 +40,7 @@ check('today\'s gone times move to a collapsed Past tee times section (not while
 // TT-CARD (Cam 2026-11-12, the approved time card): the card no longer offers the late walk-in button; the form's
 // late path (sent as late, LATE-ADD's allowLate) stays for when it comes back.
 check('a gone time offers no new players on the card; the late path stays', page.includes("selectedDate === today() && !lateForAdding(panelSlot.time, nowHM)))") && !page.includes('Add a walk-in who already played') && page.includes("...(late ? { late: true } : {})"));
-check('only a staff walk-in marked late skips the cut-off', src('src/lib/counter-pay.ts').includes("{ allowLate: input.late === true && source === 'walk_in' && actor.type === 'staff' }") && claim.includes('if (!opts.allowLate && teeAt'));
+check('only a staff walk-in marked late skips the cut-off', src('src/lib/counter-pay.ts').includes("{ allowLate: input.late === true && source === 'walk_in' && actor.type === 'staff', refuseRepeat: input.refuseRepeat === true }") && claim.includes('if (!opts.allowLate && teeAt'));
 check('the sheet re-reads the clock every minute', page.includes('setInterval(() => setClockTick(t => t + 1), 60_000)'));
 const demo = src('src/components/home/tee-film-engine.ts');
 check('the homepage demo mirrors: players and checked in, no rate, key above', demo.includes('<small>Players</small>') && demo.includes('<small>Checked in</small>') && !demo.includes('{HOLES} holes'));

@@ -88,9 +88,17 @@ async function cleanup() {
       greenFeeTotal: 10000, cartFeeTotal: 0, accessFeeTotal: 300, totalAmount: 10300, roundChargedCents: 10300, status: 'completed', paymentStatus: 'paid', checkedInAt: new Date(),
       roundPaymentIntentId: `pi_${TAG}_round_${n}`, cancellationFeeTotal: 2000, cancellationFeeChargeId: `pi_${TAG}_hold_${n}`, cancellationFeeChargedAt: new Date() } });
   };
+  // GOLFER-PAID (a, b and d): the ledger rows the charge paths write for that booking (the hold at booking, the round at check-in);
+  // the admin golfer record's "Paid in total" reads the ledger.
+  const bookPaid = async (n: string) => {
+    const bk = await book(n);
+    await recordMove({ courseId: c.id, what: 'hold', direction: 'in', method: 'card', account: 'course', amountCents: 2000, platformFeeCents: 0, stripeId: bk.cancellationFeeChargeId, bookingId: bk.id, actor: 'golfer' });
+    await recordMove({ courseId: c.id, what: 'round', direction: 'in', method: 'card', account: 'course', amountCents: 10300, platformFeeCents: 300, stripeId: bk.roundPaymentIntentId, bookingId: bk.id, actor: 'staff' });
+    return bk;
+  };
 
   // The hold given back at check-in: the product refunds it, then the webhook ledgers Stripe's copy.
-  const a = await book('a');
+  const a = await bookPaid('a');
   let res = await deliver('evt_hold_a', a.cancellationFeeChargeId, `re_${TAG}_hold_a`, 2000, 2000);
   let rows = await prisma.paymentEvent.findMany({ where: { bookingId: a.id } });
   ok('the webhook records a hold refund as hold_refunded, not a round refund', res.status === 200 && rows.length === 1 && rows[0].kind === 'hold_refunded' && rows[0].amountCents === 2000, rows);
@@ -104,13 +112,13 @@ async function cleanup() {
   ok('refund-booking still refunds the whole round after a hold refund ($103, not $83)', full.ok && full.amountCents === 10300 && calls.at(-1)?.amount === 10300 && calls.at(-1)?.pi === a.roundPaymentIntentId, { full, call: calls.at(-1) });
 
   // staff-refund: the course's whole $100 share is still there to refund.
-  const b = await book('b');
+  const b = await bookPaid('b');
   await deliver('evt_hold_b', b.cancellationFeeChargeId, `re_${TAG}_hold_b`, 2000, 2000);
   const share = await refundRound(c.id, b.id, { reason: 'Two holes closed', actorName: 'desk', actor: { type: 'staff', id: null } });
   ok('staff-refund still gives back the course\'s whole $100 share after a hold refund', share.ok && (share as { amountCents: number }).amountCents === 10000, share);
 
   // The admin golfer record: the hold refund doesn't lower what was collected on the round.
-  const d = await book('d');
+  const d = await bookPaid('d');
   await deliver('evt_hold_d', d.cancellationFeeChargeId, `re_${TAG}_hold_d`, 2000, 2000);
   // …and a second card-reader payment on it, given back in full (reader-rounds), isn't a round refund either.
   await prisma.paymentEvent.create({ data: { bookingId: d.id, kind: 'duplicate_refunded', amountCents: 10300, stripeId: `re_${TAG}_dup_d`, actor: 'system', detail: 'Card reader payment refunded' } });
@@ -120,8 +128,10 @@ async function cleanup() {
   const gj = ((await g.json()) as { golfer?: { trust: { lifetimeCollected: number; refunded: number }; bookings: { id: string; refundedTotal: number }[] } }).golfer ?? null;
   const dRow = gj?.bookings.find(x => x.id === d.id);
   ok('admin golfers: a hold refund leaves the round\'s refunded total at $0', g.status === 200 && dRow?.refundedTotal === 0, { status: g.status, dRow });
-  // a: $103 refunded in full; b: $100 refunded; d: nothing refunded → collected = 0 + 3 + 103.
-  ok('admin golfers: "collected" counts only round refunds ($106), not the hold refund', gj?.trust.lifetimeCollected === 106 && gj?.trust.refunded === 203, gj?.trust);
+  // GOLFER-PAID: "Paid in total" is the ledger as Revenue counts it, the course's part (GreenReserve's $3 aside).
+  // a: $100 in, $100 back; b: $100 in, its $100 share back; d: $100 in, nothing back. Holds given back at check-in were
+  // never kept, so they are not paid → $100. The hold refund doesn't lower it.
+  ok('admin golfers: "Paid in total" is the course\'s round money ($100), the hold refund not taken off', gj?.trust.lifetimeCollected === 100 && gj?.trust.refunded === 203, gj?.trust);
 
   // A card-reader payment that went through on a round cancelled meanwhile, given back in full — written exactly as
   // reader-rounds writes it: the charge in, the refund out (its GreenReserve fee back), and a duplicate_refunded row.

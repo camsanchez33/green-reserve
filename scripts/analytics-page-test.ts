@@ -35,7 +35,7 @@ ok('the Revenue tile exists only with the ledger', parts['Head.tsx'].includes("i
 ok('no computeAnalytics money sum anywhere on the page', !/collectedCents|expectedCents|impactCents|spendCents|cancellations\.lostCents|outstandingCents|greenCents|perRoundCents/.test(code));
 ok('…the one value that is not money moved (unsold spots at posted prices) is on the Tee sheet tab only, for money logins', (code.match(/unfilled\.lostCents/g) || []).length === 1 && parts['Tabs.tsx'].includes("money && { label: 'Value of unsold spots'"));
 ok('shop revenue is the report’s ledger figure, money logins only', parts['ShopTab.tsx'].includes('const shopCents = money && r.ledgerSalesCents != null ? r.ledgerSalesCents : null;'));
-ok('Where they paid and Card or cash only with the ledger’s paid split', parts['Tabs.tsx'].includes('{P && <Block title="Where they paid">') && parts['Tabs.tsx'].includes('{P && <Block title="Card or cash">'));
+ok('Where they paid and Card or cash only with the ledger’s paid split', parts['Tabs.tsx'].includes('{P && <Block title="Where they paid">') && parts['Tabs.tsx'].includes('{P && (takesCash || P.cashCents !== 0) && <Block title="Card or cash">') /* CASH-OFF-WORDS */);
 ok('lost is red with a minus, recovered green with a plus; no-show money is "value lost", never revenue', parts['data.ts'].includes('export const lost = (c: number) => `−$') && parts['data.ts'].includes('export const gained = (c: number) => `+$') && parts['parts.tsx'].includes("lost: 'text-bad', gained: 'text-ok'") && parts['Tabs.tsx'].includes("label: 'Value lost to no-shows'"));
 
 // Build's routes: hidden until they answer (a 404 is "not there yet"; any other failure shows Retry).

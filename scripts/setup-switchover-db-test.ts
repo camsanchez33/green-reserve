@@ -40,6 +40,9 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-switchover-01234
 process.env.CRON_SECRET = process.env.CRON_SECRET || 'test-cron-secret-switchover';
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { OLD_LINK_OWNER_MESSAGE } from '../src/lib/operator-setup';
 import { signPendingTwoFactorToken, signToken, signStaffToken } from '../src/lib/auth';
 import { signAdminToken } from '../src/lib/admin-session';

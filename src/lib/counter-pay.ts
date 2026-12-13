@@ -118,7 +118,9 @@ export async function settleAtCounter(courseId: string, bookingId: string, opts:
   // W2-7 B2: bring the shop items' sales tax up to date before the counter
   // closes the round. Cash is never blocked (PAY-2): if Stripe can't be
   // reached, the round still closes and the tax stays as last quoted.
-  await ensureShopTax(bookingId);
+  // RANGE-TAX review: what is taken here (cash, or a member's account) includes exactly the tax being recorded.
+  const taxed = await ensureShopTax(bookingId);
+  if (taxed.ok) booking.shopTaxCents = taxed.shopTaxCents;
   const evBase = { bookingId, courseId, actor: opts.actor, teeTimeAt: teeTimeInstant(booking.course.timezone, booking.teeTime.date, booking.teeTime.time) };
   // MEM-ACCT: on a member's account instead of cash — the line is written in the same transaction,
   // so a refused charge (past the limit, not an active member) leaves the group unsettled.
@@ -220,10 +222,18 @@ export type CounterBookingInput = {
    * Absent = standard. PRICE-3: `pack:<lineId>` = rounds from the golfer's round pack.
    */
   rate?: string;
+  /**
+   * DUPLICATE-GUARD (Build 2026-12-08): refuse an identical booking made in the last two minutes (same tee time,
+   * name, party and source, still live — lib/claim-tee-time findCounterRepeat) with code 'duplicate_booking'. The
+   * tee sheet's add-booking route and (part 4c) the register's walk-ins set it unless staff chose "Add it anyway".
+   */
+  refuseRepeat?: boolean;
 };
+/** DUPLICATE-GUARD: what staff read when an identical booking was just made. */
+export const DUPLICATE_BOOKING_MESSAGE = 'This looks like the same booking made a moment ago.';
 export async function createCounterBooking(courseId: string, input: CounterBookingInput, actor: EventActor):
   Promise<{ ok: true; id: string; checkInToken: string | null; appliedRate: string; greenFeeTotal: number; cartFeeTotal: number; totalAmount: number; teeTime: { date: string; time: string; holes: number }; course: { name: string; address: string | null; city: string | null; state: string | null; slug: string; cancellationHours: number; confirmationNote: string | null; confirmationParts: ConfirmationParts } }
-  | { ok: false; status: number; error: string }> {
+  | { ok: false; status: number; error: string; code?: 'duplicate_booking' }> {
   const golferName = String(input.golferName ?? '').trim().slice(0, 120);
   const golferEmail = String(input.golferEmail ?? '').trim().toLowerCase().slice(0, 200);
   const golferPhone = String(input.golferPhone ?? '').trim().slice(0, 40);
@@ -332,7 +342,7 @@ export async function createCounterBooking(courseId: string, input: CounterBooki
       status: 'confirmed',
       source,
       cancellationHoursAtBooking: teeTime.course.cancellationHours,
-    }, actor, { allowLate: input.late === true && source === 'walk_in' && actor.type === 'staff' });
+    }, actor, { allowLate: input.late === true && source === 'walk_in' && actor.type === 'staff', refuseRepeat: input.refuseRepeat === true });
     const c = teeTime.course;
     return { ok: true, id: claimed.id, checkInToken: claimed.checkInToken, appliedRate, greenFeeTotal, cartFeeTotal, totalAmount,
       teeTime: { date: teeTime.date, time: teeTime.time, holes: teeTime.holes },
@@ -345,6 +355,7 @@ export async function createCounterBooking(courseId: string, input: CounterBooki
       if (err.code === 'BLOCKED') return { ok: false, status: 409, error: 'This tee time is blocked.' };
       if (err.code === 'PAST') return { ok: false, status: 409, error: LATE_ADD_MESSAGE };
       if (err.code === 'PROMO_USED') return { ok: false, status: 409, error: PROMO_USED };
+      if (err.code === 'DUPLICATE') return { ok: false, status: 409, error: DUPLICATE_BOOKING_MESSAGE, code: 'duplicate_booking' };
       if (err.code === 'FULL' || err.code === 'CONFLICT') return { ok: false, status: 409, error: 'That time just filled up.' };
       if (err.code === 'SPOTS') return { ok: false, status: 409, error: `Only ${err.spotsLeft} spot${err.spotsLeft === 1 ? '' : 's'} left.` };
     }

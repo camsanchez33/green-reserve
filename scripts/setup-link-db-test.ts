@@ -41,6 +41,9 @@ let sendFails = false;
 require('resend').Resend = class { emails = { send: async (o: Sent) => { if (sendDelay) await new Promise(r => setTimeout(r, sendDelay)); if (sendFails) return { data: null, error: { message: 'Resend down' } }; sent.push(o); return { data: { id: 'stub' }, error: null }; } }; };
 
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
+// COUNTER-ON (2026-12-11): written for counter mode off (steps 4-6 as answers); pinned off for this run.
+setCounterModeForTests(false);
 import { signAdminToken } from '../src/lib/admin-session';
 import { setupIndex } from '../src/lib/setup-index';
 import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
@@ -509,7 +512,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('R7: changing it in Settings revokes it too', cp.status === 200 && !(await redeemSetupLink(req(), r7tok2)).ok, cp.status);
   const r7staff = await prisma.courseStaff.create({ data: { courseId: r7c.id, email: MAIL('rstaff'), password: await bcrypt.hash('x', 4), name: 'Rae Staff' } });
   const r7stok = await tokOf(r7c.id, { staffId: r7staff.id });
-  const staffReset = await signStaffResetToken({ id: r7staff.id, password: r7staff.password });
+  const staffReset = await signStaffResetToken({ id: r7staff.id, password: r7staff.password, sessionVersion: r7staff.sessionVersion });
   const sr = await resetPost({ token: staffReset, password: PW });
   ok('R7: a staff reset-password revokes their unused setup link', sr.status === 200 && !(await redeemSetupLink(req(), r7stok)).ok, sr.status);
   jar = { admin_session: await signAdminToken({ adminId: admin.id, email: admin.email, name: admin.name, role: 'manager', mfa: true, sv: 0 }) };

@@ -93,22 +93,13 @@ export function useCourseDetail() {
   const [manualSaving, setManualSaving] = useState(false);
 
   const [manualError, setManualError] = useState('');
+  // DUP-GUARD-2: the server said this looks like the same booking made a moment ago; the button becomes "Add it anyway".
+  const [manualDup, setManualDup] = useState(false);
+  // Any change to the slot or the form after a duplicate warning asks again ("Add it anyway" is for what was warned about).
+  useEffect(() => { setManualDup(false); }, [manualSlot, manualForm]);
 
   // Money tab
   const [txItems, setTxItems] = useState<TxRow[]>([]);
-
-  // MP-6b: refund a paid round from here. There was no refund anywhere.
-  const [refundTarget, setRefundTarget] = useState<TxRow | null>(null);
-
-  const [refundAmount, setRefundAmount] = useState('');
-
-  const [refundReason, setRefundReason] = useState('');
-
-  const [refundBusy, setRefundBusy] = useState(false);
-
-  const [refundError, setRefundError] = useState('');
-
-  const [refundNote, setRefundNote] = useState('');
 
   const [txLoading, setTxLoading] = useState(false);
 
@@ -727,12 +718,17 @@ export function useCourseDetail() {
     setSlotBusy(null);
   }
 
-  async function addManualBooking() {
+  // The button passes its click event: only an explicit true ("Add it anyway") resends with allowDuplicate.
+  async function addManualBooking(anyway?: unknown) {
     if (!manualSlot) return;
-    setManualSaving(true); setManualError('');
+    setManualSaving(true); setManualError(''); setManualDup(false);
     try {
+      // The route reads golferName / golferEmail / golferPhone (the form's own names never reached it).
       const r = await stepUpFetch('/api/admin/tee-sheet', {
-        method: 'POST', headers: H(), body: JSON.stringify({ teeTimeId: manualSlot, ...manualForm }),
+        method: 'POST', headers: H(), body: JSON.stringify({
+          teeTimeId: manualSlot, golferName: manualForm.name.trim(), golferEmail: manualForm.email.trim(), golferPhone: manualForm.phone.trim(), players: manualForm.players,
+          ...(anyway === true ? { allowDuplicate: true } : {}),
+        }),
       });
       if (r.ok) {
         setManualSlot(null);
@@ -741,6 +737,7 @@ export function useCourseDetail() {
       } else {
         const d = await r.json().catch(() => ({}));
         setManualError(d.error || 'Could not add the booking — nothing was changed.');
+        setManualDup(d.code === 'duplicate_booking');
       }
     } catch {
       setManualError('Network error — nothing was booked.');
@@ -764,29 +761,6 @@ export function useCourseDetail() {
       setMsgError('Network error — the message was not sent.');
     }
     setMsgSending(false);
-  }
-
-  async function submitRefund() {
-    if (!refundTarget) return;
-    const dollars = refundAmount.trim() === '' ? null : Number(refundAmount);
-    if (dollars !== null && (!Number.isFinite(dollars) || dollars <= 0)) { setRefundError('Enter an amount in dollars, or leave it blank for a full refund.'); return; }
-    if (!refundReason.trim()) { setRefundError('A reason is required — the golfer sees it in their email.'); return; }
-    setRefundBusy(true); setRefundError('');
-    try {
-      const r = await stepUpFetch('/api/admin/refund', {
-        method: 'POST', headers: H(),
-        body: JSON.stringify({ bookingId: refundTarget.id, amountCents: dollars === null ? undefined : Math.round(dollars * 100), reason: refundReason.trim() }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setRefundError(d.error || `Refund failed (${r.status}). Nothing was refunded.`); return; }
-      setRefundNote(`Refunded ${fmtMoney(d.amountCents / 100)} to ${refundTarget.golferName}${d.full ? '' : ' (partial)'}${d.emailSent ? ' — they have been emailed.' : ' — the email did NOT send; tell them yourself.'}`);
-      setRefundTarget(null); setRefundAmount(''); setRefundReason('');
-      loadTransactions(txPage, txFrom, txTo, txSearch);
-    } catch {
-      setRefundError('Network error — the refund may or may not have gone through. Check Stripe before retrying.');
-    } finally {
-      setRefundBusy(false);
-    }
   }
 
   // Review (no-silent-failures): these three used to fetch without a
@@ -902,21 +876,10 @@ export function useCourseDetail() {
     manualSaving,
     setManualSaving,
     manualError,
+    manualDup,
     setManualError,
     txItems,
     setTxItems,
-    refundTarget,
-    setRefundTarget,
-    refundAmount,
-    setRefundAmount,
-    refundReason,
-    setRefundReason,
-    refundBusy,
-    setRefundBusy,
-    refundError,
-    setRefundError,
-    refundNote,
-    setRefundNote,
     txLoading,
     setTxLoading,
     txError,
@@ -1036,7 +999,6 @@ export function useCourseDetail() {
     blockSlot,
     addManualBooking,
     sendCourseMessage,
-    submitRefund,
     resendSetup,
     sendCoursePreview,
     requestReReview,

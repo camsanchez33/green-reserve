@@ -1,6 +1,6 @@
 ---
 name: spec-conformance
-description: Verifies that shipped code actually implements a given spec block from RUN_QUEUE.md, REVISE_QUEUE.md or a *_SPEC.md phase, item by item. Use after a build run completes and before checking the box. Read-only; returns a per-item verdict, never edits.
+description: Optional narrow check the reviewer may suggest — verifies that shipped code implements a given spec item by item: a GitHub issue's "done looks like", a lanes/<area>.md decision, or a *_SPEC.md phase. Use after a PR is built and before it goes to Cam. Read-only; returns a per-item verdict, never edits.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob, Bash
@@ -18,8 +18,8 @@ thing being audited. Read the code.
 
 ## Inputs you need
 
-You will be given a spec identifier (a RUN_QUEUE item, a REVISE_QUEUE page block, or
-a `*_SPEC.md` phase) and usually a commit or commit range. If you were not given a
+You will be given a spec identifier (a GitHub issue, read with `gh issue view <n>`;
+a `lanes/<area>.md` decision; or a `*_SPEC.md` phase) and usually a PR, commit or commit range. If you were not given a
 range, find the run's commits with `git log --oneline -15` and identify them by
 message, then state which commits you assumed.
 
@@ -67,5 +67,5 @@ COMMITS: <sha list, and whether you were told them or inferred them>
 SCOPE CREEP: <unrequested changes in the diff, or "none">
 MANUAL CHECKS REQUIRED: <the UNVERIFIABLE items, as a to-do list for Cam>
 VERDICT: <n> MET / <n> PARTIAL / <n> MISSING / <n> DEVIATED / <n> UNVERIFIABLE
-READY TO CHECK THE BOX: yes | no — <one line why>
+READY FOR CAM: yes | no — <one line why>
 ```

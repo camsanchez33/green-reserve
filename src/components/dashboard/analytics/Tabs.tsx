@@ -112,6 +112,7 @@ export function teeSheetCsv(d: Data): (string | number | null)[][] {
 
 // ── Bookings ────────────────────────────────────────────────────────────────
 export function BookingsTab({ d, ledger }: { d: Data; ledger: Ledger | null }) {
+  const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no "Card or cash" split unless real cash moved
   const b = d.behavior, L = b.lead, c = b.channel;
   const lead: [string, number][] = [['Same day', L.sameDay], ['1–2 days', L.d1to2], ['3–7 days', L.d3to7], ['8+ days', L.d8to14 + L.d15plus]];
   const most = Math.max(1, ...lead.map(x => x[1]));
@@ -127,7 +128,7 @@ export function BookingsTab({ d, ledger }: { d: Data; ledger: Ledger | null }) {
     <Pair>
       <Block title="How golfers booked"><Split label="How golfers booked" parts={[['Online', c.online ?? 0], ['Walked in', c.walk_in ?? 0], ['By phone', c.phone ?? 0]]} /></Block>
       {P && <Block title="Where they paid"><Split label="Where they paid" parts={[['Online', P.onlineCents], ['At the course', P.readerCents + P.cashCents + P.otherCents]]} /></Block>}
-      {P && <Block title="Card or cash"><Split label="Card or cash" parts={[['Card', P.onlineCents + P.readerCents], ['Cash', P.cashCents], ...(P.otherCents > 0 ? [['Other', P.otherCents] as [string, number]] : [])]} /></Block>}
+      {P && (takesCash || P.cashCents !== 0) && <Block title="Card or cash"><Split label="Card or cash" parts={[['Card', P.onlineCents + P.readerCents], ['Cash', P.cashCents], ...(P.otherCents > 0 ? [['Other', P.otherCents] as [string, number]] : [])]} /></Block>}
       <Block title="Cart or walking"><Split label="Cart or walking" parts={[['Cart', cart.cartRounds], ['Walking', Math.max(0, cart.rounds - cart.cartRounds)]]} /></Block>
       <Block title="How far ahead they booked">
         {b.bookings ? <div className="flex flex-col gap-2">{lead.map(([l, v]) => <BarRow key={l} label={l} value={v} max={most} right={pct((v / b.bookings) * 100)} />)}</div> : <Note>No bookings in these dates.</Note>}

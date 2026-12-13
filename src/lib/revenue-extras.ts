@@ -20,6 +20,7 @@
 //    makes the difference and why (a refund made in Stripe directly, one side missing it,
 //    a different amount, or the same payment recorded on the next or previous day).
 import { prisma } from './prisma';
+import { taxedBucketCents } from './range-buckets';
 import { addDaysStr, todayIn } from './course-time';
 import { walkUpNet } from './analytics';
 import { ON_REAL_COURSE } from './real-courses';
@@ -106,6 +107,9 @@ export type KeptRow = { at: Date; what: 'hold_kept'; direction: 'in' | 'out'; me
 export type Held = { takenCents: number; heldCents: number; givenBackCents: number; keptCents: number };
 export const NO_HOLDS: Held = { takenCents: 0, heldCents: 0, givenBackCents: 0, keptCents: 0 };
 
+/** Pure: a dispute won back — the webhook's mirrorMove in row keyed "<dispute>:reinstated". */
+const isReinstated = (m: HoldMove) => m.direction === 'in' && !!m.stripeId && m.stripeId.endsWith(':reinstated');
+
 /**
  * Pure: holds on the Revenue basis. `moves` are every hold row of the bookings concerned (any date), `bookings`
  * those bookings and every booking sharing their charge; `inRange` says whether an instant falls in the dates.
@@ -150,7 +154,7 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
     const ins = ms.filter(m => m.direction === 'in'), outs = ms.filter(m => m.direction !== 'in');
     const method = ins[0]?.method ?? 'card';
     const alone = members.length <= 1;
-    let keptAll = 0, refundedAfter = 0, reinstated = 0;
+    let keptAll = 0, refundedAfter = 0;
     // Charge-level walk (third final review 2026-12-08): the charge's rows and its parts' kept moments in time order.
     //   remaining = money in on the charge less money out so far (whoever's booking a row is under);
     //   cap       = the shares of the parts kept so far, less what of it went back after;
@@ -185,7 +189,6 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
             // kept (and the cap the refund lowered) — it is no new hold taken; any more is kept now, on this row's day.
             const restore = Math.min(Math.max(0, v(e.row)), refundedOut);
             refundedOut -= restore; cap += restore;
-            if (restore > 0 && inRange(e.at)) reinstated += restore;
             const target = Math.max(0, Math.min(cap, remaining));
             const rise = target - keptNow;
             if (rise <= 0) continue;
@@ -214,11 +217,17 @@ export function holdsOf(allMoves: HoldMove[], bookings: Map<string, HoldBooking>
         if (inRange(e.at)) kept.push({ at: e.at, what: 'hold_kept', direction: 'in', method, amountCents: rise, platformFeeCents: 0, bookingId: b.id, saleId: null });
       }
     }
-    const taken = sum(ins.filter(m => inRange(m.at))) - reinstated;
+    // The held line (follow-up to the final review 2026-12-08): a lost dispute won back (Stripe's reinstatement,
+    // mirrored as an in row keyed "<dispute>:reinstated") is money returning on the charge, never a new hold taken.
+    // The part of it that restored kept money already came off refundedAfter in the walk; the rest undoes money out
+    // that was never kept, so it comes off what was given back. Only the key says so: a booking whose whole hold went
+    // back on a split can be charged a new hold later (lib/split-booking-db), and that in row is a hold taken.
+    const returning = ins.filter(isReinstated);
+    const taken = sum(ins.filter(m => !isReinstated(m) && inRange(m.at)));
     if (taken <= 0) continue;
     held.takenCents += taken;
     const keptPart = Math.min(taken, keptAll);
-    const back = Math.min(taken - keptPart, Math.max(0, sum(outs) - refundedAfter));
+    const back = Math.min(taken - keptPart, Math.max(0, sum(outs) - sum(returning) - refundedAfter));
     held.keptCents += keptPart;
     held.givenBackCents += back;
     held.heldCents += taken - keptPart - back;
@@ -476,7 +485,7 @@ export function allOf(rows: AllRow[], range: { from: string; to: string }, today
 }
 
 type Move = { what: string; direction: string; amountCents: number; platformFeeCents: number; bookingId: string | null; saleId: string | null };
-type BookingParts = { greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; shopTaxCents: number | null; shopItems: { unitPriceCents: number; quantity: number; taxCategory: string; shopItem: { category: string; rangeBalls?: number | null } | null }[] };
+type BookingParts = { greenFeeTotal: number; cartFeeTotal: number; rangeBallsTotal: number; rangeBuckets?: unknown; rangeBallsSize?: string | null; shopTaxCents: number | null; shopItems: { unitPriceCents: number; quantity: number; taxCategory: string; shopItem: { category: string; rangeBalls?: number | null } | null }[] };
 type SaleParts = { taxCents: number; lines: { unitPriceCents: number; quantity: number; returnedQty: number; bookingId: string | null; shopItem: { category: string; taxCategory: string; rangeBalls?: number | null } | null }[] };
 
 /**
@@ -495,8 +504,12 @@ export function splitOf(m: Move, booking: BookingParts | undefined, sale: SalePa
     const fnb = booking.shopItems.filter(i => !isRange(i) && isFnb(i.taxCategory, i.shopItem?.category)).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const rng = booking.shopItems.filter(isRange).reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
     const tax = booking.shopTaxCents ?? 0;
-    const taxF = items > 0 ? Math.round(tax * fnb / items) : 0;
-    const taxR = items > 0 ? Math.round(tax * rng / items) : 0;
+    // RANGE-TAX (Cam 2026-12-11): the round's own buckets sold since RANGE-TAX are taxed with its items, so they share
+    // it (buckets booked before it carry none, so a past round splits as it always did).
+    const bucketsTaxed = taxedBucketCents(booking);
+    const taxed = items + bucketsTaxed;
+    const taxF = taxed > 0 ? Math.round(tax * fnb / taxed) : 0;
+    const taxR = taxed > 0 ? Math.round(tax * (rng + bucketsTaxed) / taxed) : 0;
     const p = splitBy(v, { teeCents: booking.greenFeeTotal, rangeCents: booking.rangeBallsTotal + rng + taxR, cartCents: booking.cartFeeTotal, fnbCents: fnb + taxF, shopCents: items - fnb - rng + (tax - taxF - taxR) });
     return p.teeCents + p.rangeCents + p.cartCents + p.fnbCents + p.shopCents === v ? p : { teeCents: v };
   }
@@ -548,7 +561,7 @@ export async function allSegments(courseId: string, tz: string, range: { from: s
   // In chunks: Postgres takes at most 32,767 bound values per statement (a busy course over a long range).
   const pieces = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / 10_000) }, (_, i) => xs.slice(i * 10_000, i * 10_000 + 10_000));
   const [bookings, sales] = await Promise.all([
-    Promise.all(pieces(bookingIds).map(ids => prisma.booking.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, shopTaxCents: true, shopItems: { select: { unitPriceCents: true, quantity: true, taxCategory: true, shopItem: { select: { category: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
+    Promise.all(pieces(bookingIds).map(ids => prisma.booking.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, greenFeeTotal: true, cartFeeTotal: true, rangeBallsTotal: true, rangeBuckets: true, rangeBallsSize: true, shopTaxCents: true, shopItems: { select: { unitPriceCents: true, quantity: true, taxCategory: true, shopItem: { select: { category: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
     Promise.all(pieces(saleIds).map(ids => prisma.shopSale.findMany({ where: { courseId, id: { in: ids } }, select: { id: true, taxCents: true, lines: { select: { unitPriceCents: true, quantity: true, returnedQty: true, bookingId: true, shopItem: { select: { category: true, taxCategory: true, rangeBalls: true } } } } } }))).then(x => x.flat()),
   ]);
   const B = new Map(bookings.map(b => [b.id, b])), S = new Map(sales.map(x => [x.id, x]));

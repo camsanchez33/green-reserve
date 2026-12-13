@@ -18,7 +18,9 @@ check('Legacy staff (never set) don\'t get it', !LEGACY_KEYS.includes('shop.retu
 const route = read('src/app/api/operator/shop-sales/route.ts');
 check('the route: a return by item takes Return items or Issue refunds; a typed amount needs Issue refunds', route.includes("const denied = byItem && can(g.session, 'shop.return') ? null : requirePermission(g.session, 'money.refund');") && route.includes('const byItem = Array.isArray(body.lines) && body.lines.length > 0;'));
 const page = read('src/app/dashboard/shop/page.tsx');
-check('the register shows the item list without the amount to a returns-only login', page.includes("const canReturn = canRefund || access.can('shop.return');") && page.includes('{canRefund && <label className="block"><span className="block text-[12.5px] font-medium text-ink mb-1">Amount</span>') && page.includes('disabled={!byItem && (!canRefund || !toCents(refund.amount))}'));
+check('the register shows the item list without the amount to a returns-only login', page.includes("const canReturn = canRefund || access.can('shop.return');") && page.includes('{canRefundHere && <label className="block"><span className="block text-[12.5px] font-medium text-ink mb-1">Amount</span>') && page.includes('disabled={!byItem && (!canRefundHere || !toCents(refund.amount))}')
+  // COUNTER-MODE part 4a: "Here" adds only a counter tablet (where a manager's PIN approves the amount); an email login is unchanged.
+  && page.includes('const canRefundHere = canRefund || !!access.counter;'));
 
 const book = read('src/app/book/BookClient.tsx');
 check('the card-course terms no longer say paying at the counter charges the booking fee', !book.includes('or if you pay at the counter instead of checking in') && book.includes('When a fee above is charged, the $'));

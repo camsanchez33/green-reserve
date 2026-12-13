@@ -80,7 +80,7 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
      - **Staff** move to a new Team page under Business; its mockup is coming. Until Team is built, keep the existing staff screen reachable, never lose it.
      - **Per-round rules** are on Schedule.
      - **Member and resident price switches** are not on this page (Memberships owns rates). Removing the switches themselves is a separate Build decision; ask Cam.
-7. **Course alert — APPROVED, build after the Dashboard lane's open PRs** (Cam 2026-11-17, "course alert is good when those comments are fixed"). Mockup `lanes/dashboard/alert-mockup.html` (https://claude.ai/artifact/Agm6uJR2Z7ARcqRUkFyr6y) and its threads are the spec. Course alert becomes a page.
+7. **Course alert — STAYS A POP-UP (Cam 2026-12-10: "not a page tho just a pop up"). Do NOT build the page below; it is kept only as the record of what was approved 2026-11-17.** Was: APPROVED, build after the Dashboard lane's open PRs (Cam 2026-11-17, "course alert is good when those comments are fixed"). Mockup `lanes/dashboard/alert-mockup.html` (https://claude.ai/artifact/Agm6uJR2Z7ARcqRUkFyr6y) and its threads are the spec. Course alert becomes a page.
    - **Left column.** The live alert, with a preview of what golfers see. Editing opens a popup without quick starts. It can tell golfers booked today: email to everyone, and text only to golfers who agreed (sendSms).
    - **Right column: course conditions, in depth.** Course status, carts, greens, pins, range, wetness, temporary rules. Each shows who updated it and when, and the course can add its own conditions and delete any.
    - **Bad weather.** "Delayed start" (was Frost delay) asks why: frost, fog, wet course or other. "Close for weather" is a four-step walkthrough that previews every group's new time, or what each group gets back under the cancellation policy, before anything moves. Close needs a checkbox before the final button.
@@ -119,6 +119,17 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
     counter mode (SETUP-COUNTERS-FORMS, Cam 2026-12-07, `docs/DECISIONS.md`): `src/components/dashboard/setup/`
     `CountersPage`, `PinsPage`, `DevicesPage`. No row there may read a bare "Can wait". On Go live the two counter rows
     read "Answered" (never Ready) until counter mode is built.
+    Counter mode part 4a (Build 2026-12-08, `docs/DECISIONS.md` COUNTER-MODE part 4a): the manager-PIN pop-up, the
+    first-PIN "Open the register" pop-up and Close for the day's "Lock this counter" are in `src/components/dashboard/counter/`;
+    keep them in both looks when the Register is redone.
+    Part 4b (Cam 2026-12-08, `docs/DECISIONS.md` COUNTER-MODE part 4b): opening and closing the register count by bill
+    and coin in one shared grid (`src/components/dashboard/register/CashCount.tsx`, the close-out's approved look); a
+    void at a counter asks only why (`VoidReasonDialog`); the tee sheet asks a manager's PIN for cancel, no-show, undo
+    no-show and (counter only, Edit group) Refund. Keep them in both looks.
+    Part 4c (Build 2026-12-09, `docs/DECISIONS.md` COUNTER-MODE part 4c): Memberships takes dues by card ("Card", Stripe's
+    own field) and on the reader ("Card reader") from the member card and Not paid yet (`members/DuesPay.tsx`); the
+    register sends one key per checkout so it rings up once; with counter mode on, setup steps 4 to 6 point to Team →
+    Counters. Keep them in both looks.
 
 ## Small follow-ups (do with the next PR that touches the file)
 - **Join online is gone (GOLFER-SIGNIN-RETIRED, Cam via Build 2026-11-18; golfers buy memberships from the course, which adds them).** Golfers can no longer join online, so: remove the "Join online" / "Ask to join" tiles and their hint ("Golfers pay online and are members as soon as it's paid") from `src/components/dashboard/members/MembershipSetup.tsx` and default a new membership to `joinOnline: 'off'`; remove the "Joining" row on `src/app/dashboard/members/page.tsx`. `MembershipTier.joinOnline` stays in the schema. Build then makes `/api/operator/tiers` store `'off'` and drops the dead `joinTier` / `joinableTiers` / `myMembership` helpers in `src/lib/membership-join.ts`.

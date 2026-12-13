@@ -32,6 +32,7 @@ import { isNoShow } from './no-show-def';
 import { isPlaceholderEmail } from './email';
 import { isCaddieTool, type CaddieToolName } from './caddie-guard';
 import { caddieHelp } from './caddie-help';
+import { courseTakesCash, CASH_OFF_ASSISTANT_NOTE } from './takes-cash';
 import type { PermissionKey } from './staff-permissions';
 
 export type CaddieToolContext = ToolContext & {
@@ -320,10 +321,13 @@ async function draftChange(args: Record<string, unknown>, ctx: CaddieToolContext
 
 /** How-to help from the dashboard guide (lib/caddie-help). Reads no course data, so it needs no permission beyond the
  *  login that reached here; the text is the same for every course. */
-function getHelp(args: Record<string, unknown>): CaddieToolOutcome {
+async function getHelp(args: Record<string, unknown>, ctx: CaddieToolContext): Promise<CaddieToolOutcome> {
   const topic = String(args.topic ?? '').trim();
   if (!topic) return err('topic is required: say what the person wants to do, in a few words.');
-  return { content: caddieHelp(topic), isError: false };
+  // CASH-OFF-WORDS (Cam 2026-12-11): the guide is the same for every course, so a course that doesn't take cash gets
+  // the note first and Caddie never relays the guide's register and drawer steps as advice there.
+  const note = (await courseTakesCash(ctx.courseId)) ? '' : `${CASH_OFF_ASSISTANT_NOTE}\n\n`;
+  return { content: note + caddieHelp(topic), isError: false };
 }
 
 /** Runs one tool call for the signed-in login. Unknown names and bad inputs come back as errors; never throws on model input. */
@@ -341,7 +345,7 @@ export async function runCaddieTool(name: unknown, input: unknown, ctx: CaddieTo
     case 'get_course_settings': out = await getCourseSettings(ctx); break;
     case 'get_weather': out = await getWeather(a, ctx); break;
     case 'draft_change': out = await draftChange(a, ctx); break;
-    case 'get_help': out = getHelp(a); break;
+    case 'get_help': out = await getHelp(a, ctx); break;
   }
   return capResult(out);
 }

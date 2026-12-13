@@ -237,12 +237,42 @@ ok('two Stripe movements on one payment add up before comparing', split.length =
   ok('no-show marked, hold charged after: $10 kept at the charge, nothing held', lateCharge.kept.length === 1 && lateCharge.kept[0].direction === 'in' && lateCharge.kept[0].amountCents === 1000
     && lateCharge.kept[0].at.toISOString() === '2026-12-09T12:00:00.000Z' && JSON.stringify(lateCharge.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', lateCharge);
   // Kept on a late cancel, a dispute lost (out), then won (Stripe reinstates it: in).
-  const disp = holdsOf([hm('dp', 'in', '2026-12-08T14:00:00Z'), hm('dp', 'out', '2026-12-09T15:00:00Z'), hm('dp', 'in', '2026-12-10T15:00:00Z')],
+  const disp = holdsOf([hm('dp', 'in', '2026-12-08T14:00:00Z'), hm('dp', 'out', '2026-12-09T15:00:00Z', 1000, 'du_dp:withdrawn'), hm('dp', 'in', '2026-12-10T15:00:00Z', 1000, 'du_dp:reinstated')],
     new Map([['dp', B('dp', { status: 'cancelled', cancelledAt: T('2026-12-08T20:00:00Z') })]]), wide);
   const dIn = disp.kept.filter(r => r.direction === 'in').reduce((n, r) => n + r.amountCents, 0), dOut = disp.kept.filter(r => r.direction === 'out').reduce((n, r) => n + r.amountCents, 0);
   ok('kept, dispute lost, then won: +$10, −$10 at the loss, +$10 at the reinstatement — net $10 kept, nothing held', disp.kept.length === 3 && dIn - dOut === 1000
     && disp.kept[1].direction === 'out' && disp.kept[2].direction === 'in' && disp.kept[2].at.toISOString() === '2026-12-10T15:00:00.000Z'
     && JSON.stringify(disp.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', disp);
+  // The held line with a dispute won back (follow-up to the final review 2026-12-08): the reinstatement (the webhook's
+  // in row keyed "<dispute>:reinstated") is money returning, never a new hold taken.
+  // (a) Dispute lost before the cancel, then won: $10 taken, $10 kept (at the reinstatement, as before), nothing given back.
+  const daRows = [hm('da', 'in', '2026-12-08T14:00:00Z', 1000, 'pi_da'), hm('da', 'out', '2026-12-09T10:00:00Z', 1000, 'du_a:withdrawn'), hm('da', 'in', '2026-12-10T15:00:00Z', 1000, 'du_a:reinstated')];
+  const daB = new Map([['da', B('da', { cancellationFeeChargeId: 'pi_da', status: 'cancelled', cancelledAt: day9('12:00') })]]);
+  const da = holdsOf(daRows, daB, wide), da8 = holdsOf(daRows, daB, dec8);
+  ok('(a) dispute lost before the cancel, then won: taken $10 (not $20), kept $10, nothing given back or held', JSON.stringify(da.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', da);
+  ok('(a) …the day it was charged alone says the same', JSON.stringify(da8.held) === '{"takenCents":1000,"heldCents":0,"givenBackCents":0,"keptCents":1000}', da8);
+  // A live hold, dispute lost and won before the round: still $10 held, nothing given back.
+  const dl = holdsOf([hm('dl', 'in', '2026-12-08T14:00:00Z', 1000, 'pi_dl'), hm('dl', 'out', '2026-12-09T10:00:00Z', 1000, 'du_l:withdrawn'), hm('dl', 'in', '2026-12-09T15:00:00Z', 1000, 'du_l:reinstated')],
+    new Map([['dl', B('dl', { cancellationFeeChargeId: 'pi_dl' })]]), wide);
+  ok('a live hold, dispute lost then won: taken $10, still held $10, no revenue', dl.kept.length === 0 && JSON.stringify(dl.held) === '{"takenCents":1000,"heldCents":1000,"givenBackCents":0,"keptCents":0}', dl);
+  // (b) $60 split three ways ($20 each, booker pb); ab no-shows at 11:00; a dispute over the whole $60 lost at 13:00 (under
+  // the booker), won Dec 10 10:00; pb and bb have not checked in yet: taken $60 (not $100), $20 kept, $40 still held.
+  const gb = (id: string, o: Partial<HoldBooking> = {}) => B(id, { cancellationFeeChargeId: 'pi_gb', cancellationFeeTotal: 2000, ...o });
+  const dbRows = [hm('pb', 'in', '2026-12-08T14:00:00Z', 6000, 'pi_gb'), hm('pb', 'out', '2026-12-09T13:00:00Z', 6000, 'du_b:withdrawn'), hm('pb', 'in', '2026-12-10T10:00:00Z', 6000, 'du_b:reinstated')];
+  const dbB = new Map([['pb', gb('pb')], ['ab', gb('ab', { noShowAt: day9('11:00') })], ['bb', gb('bb')]]);
+  const dbx = holdsOf(dbRows, dbB, wide);
+  ok('(b) dispute over a whole split charge before the others check in: taken $60 (not $100), $20 kept, $40 still held (not $20)',
+    JSON.stringify(dbx.held) === '{"takenCents":6000,"heldCents":4000,"givenBackCents":0,"keptCents":2000}', dbx);
+  // …then pb and bb check in Dec 10 (their $20 each back): $40 given back, nothing held.
+  const dbDone = holdsOf([...dbRows, hm('pb', 'out', '2026-12-10T15:00:00Z', 2000, 're_pb'), hm('bb', 'out', '2026-12-10T16:00:00Z', 2000, 're_bb')],
+    new Map([['pb', gb('pb', { status: 'completed', paymentStatus: 'paid' })], ['ab', gb('ab', { noShowAt: day9('11:00') })], ['bb', gb('bb', { status: 'completed', paymentStatus: 'paid' })]]), wide);
+  ok('(b) …and once the others check in: $40 given back, $20 kept, nothing held', JSON.stringify(dbDone.held) === '{"takenCents":6000,"heldCents":0,"givenBackCents":4000,"keptCents":2000}', dbDone);
+  // Revenue is unchanged by this fix: every case's kept rows (revenue in / refund out, amount, when, whose) are
+  // exactly what they were before it (pinned from the code before the held-line change).
+  const sig = (x: { kept: { direction: string; amountCents: number; at: Date; bookingId: string | null }[] }) => x.kept.map(k => `${k.direction === 'in' ? '+' : '-'}${k.amountCents}@${k.at.toISOString().slice(5, 16)}:${k.bookingId}`).join(' ');
+  const revenueCases: Record<string, { kept: { direction: string; amountCents: number; at: Date; bookingId: string | null }[] }> = { nsWaived, live, back, keptDec9, keptDec8, half, loose, waived, lD8, lD10, noShowSplit, allIn, pNo, mirror, pr1, pr2, lateCharge, disp, da, da8, dl, dbx, dbDone };
+  const REVENUE_BEFORE: Record<string, string> = {'nsWaived': '', 'live': '', 'back': '', 'keptDec9': '+1000@12-09T14:00:n', 'keptDec8': '', 'half': '+1000@12-09T14:00:s', 'loose': '', 'waived': '', 'lD8': '+1000@12-08T20:00:l', 'lD10': '-1000@12-10T16:00:l', 'noShowSplit': '+2000@12-09T18:00:c', 'allIn': '', 'pNo': '+2000@12-09T18:00:p', 'mirror': '+2000@12-09T18:00:c -2000@12-10T16:00:c', 'pr1': '+1000@12-09T20:00:k1', 'pr2': '', 'lateCharge': '+1000@12-09T12:00:lc', 'disp': '+1000@12-08T20:00:dp -1000@12-09T15:00:dp +1000@12-10T15:00:dp', 'da': '+1000@12-10T15:00:da', 'da8': '', 'dl': '', 'dbx': '+2000@12-09T11:00:ab -2000@12-09T13:00:ab +2000@12-10T10:00:ab', 'dbDone': '+2000@12-09T11:00:ab -2000@12-09T13:00:ab +2000@12-10T10:00:ab'};
+  for (const [name, x] of Object.entries(revenueCases)) ok(`Revenue unchanged: ${name}`, sig(x) === REVENUE_BEFORE[name], { now: sig(x), before: REVENUE_BEFORE[name] });
   // allOf: the $140 round + the $10 hold, and a hold given back — neither is revenue or a refund.
   const r = (what: string, direction: string, amountCents: number, split: Record<string, number> = {}) => ({ day: '2026-12-08', minute: 600, method: 'card', direction, amountCents, platformFeeCents: 0, split, what });
   const H = allOf([r('round', 'in', 14000, { teeCents: 14000 }), r('hold', 'in', 1000, { teeCents: 1000 }), r('hold', 'out', 1000)], { from: '2026-12-08', to: '2026-12-08' }, '2026-12-08', 0, live.held);

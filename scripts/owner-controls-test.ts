@@ -35,7 +35,8 @@ ok('the Settings screen never sends them for a staff login, and shows them read-
 
 // Member session
 const member = read('src/lib/member-session.ts');
-const verify = read('src/app/api/member/[courseSlug]/verify/route.ts');
+// LEGAL-1211 (2026-12-11): the emailed link (verify) is retired and sets no cookie; verify-code is the one route that sets gr_member.
+const verify = read('src/app/api/member/[courseSlug]/verify-code/route.ts');
 ok('the member token lasts 7 days, like its cookie', member.includes(".setExpirationTime('7d')") && !member.includes("'90d'") && verify.includes('maxAge: 60 * 60 * 24 * 7'));
 ok('CLAUDE.md says 7 days', read('CLAUDE.md').includes('| Member (per-course) | `gr_member` | 7 days absolute'));
 

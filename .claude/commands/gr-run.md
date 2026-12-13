@@ -5,9 +5,10 @@ argument-hint: <queue item or spec phase, e.g. "REVISE A-07" or "ONBOARDING_V2 V
 
 # GR Run — $ARGUMENTS
 
-This runs in the main thread so Cam can steer mid-run. The overseer owns the build;
-it may hand a mechanical, UI-only sub-part to `builder` per LANES.md and `docs/DECISIONS.md` **Overseer
-protocol**, never the whole build and never money or auth code.
+This runs in the main thread so Cam can steer mid-run. Under WORKFLOW-2 (CLAUDE.md "How
+work runs") the usual path for a fix is a GitHub issue built by the `builder` agent; use
+this command when the main session builds a queue item itself. Money, sign-in and
+schema work stays on the strongest model.
 
 ## 0. Before anything else
 
@@ -22,7 +23,7 @@ discarding work.
 
 Read, in this order:
 
-1. `CLAUDE.md`, `LANES.md` and your lane file in full, then the sections of `docs/DECISIONS.md` your task touches. Everything you need to know about architecture, the design
+1. `CLAUDE.md` and the area's `lanes/<area>.md` in full, then the sections of `docs/DECISIONS.md` your task touches. Everything you need to know about architecture, the design
    system, build validation, shipping rules and known gotchas lives there. **This
    file is the source of truth — nothing in this command restates it, because a copy
    would rot.**
@@ -76,11 +77,12 @@ exists.
   ```
 
   The code map is not committed (it is rebuilt at every session start), so it never conflicts.
-- **Final review.** Dispatch `final-reviewer` with the queue item and the diff
-  (`git diff`). BLOCK → fix → re-review until PASS. Nothing is pushed without a
-  PASS (LANES.md; docs/DECISIONS.md Overseer protocol).
+- **Review.** Dispatch `reviewer` with the item and the diff (`git diff`) — model
+  fable when it touches money, sign-in, migrations or schema — plus `security` for
+  auth, payments or webhooks and `ui-final` for a big UI change. BLOCK → fix →
+  re-review until PASS. Nothing goes to Cam without a PASS.
 - Commit with a message naming the queue item.
-- Push your branch and open the PR (never push to main). Build merges it after Cam's review; Vercel deploys `main` on merge.
+- Push your branch and open the PR (never push to main). It merges only on Cam's yes; Vercel deploys `main` on merge.
 - Update the item in the queue file: append the commit sha, and **leave the box
   unchecked**. A shipped-but-unreviewed item is not a done item, and a checked box
   is the only signal anyone reads. `/gr-review` checks it off when the review passes.

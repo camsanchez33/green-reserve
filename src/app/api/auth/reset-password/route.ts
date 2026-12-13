@@ -20,7 +20,7 @@ const isStaffToken = (t: string) => t.split('.').length === 3;
 
 async function staffFromToken(token: string) {
   const staffId = await verifyStaffResetToken(token, async id =>
-    (await prisma.courseStaff.findUnique({ where: { id }, select: { password: true } }))?.password ?? null);
+    prisma.courseStaff.findUnique({ where: { id }, select: { password: true, sessionVersion: true } }));
   if (!staffId) return null;
   const staff = await prisma.courseStaff.findUnique({ where: { id: staffId } });
   return staff?.active && !staff.removedAt ? staff : null;

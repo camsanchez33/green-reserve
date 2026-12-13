@@ -1,6 +1,6 @@
 import { prisma } from './prisma';
 import type { Prisma } from '@prisma/client';
-import { heldBy, ninesByProduct } from './event-hold';
+import { heldBy, ninesByProduct, eventDays, eventsOnDayWhere } from './event-hold';
 import { todayIn, addDaysStr } from './course-time';
 import { generationHorizonDays } from './booking-window';
 import { teeTimeInstant } from './booking-events';
@@ -161,7 +161,9 @@ export async function generateTeeTimes(courseId: string, dateStr: string): Promi
   const products = await prisma.courseProduct.findMany({ where: { courseId }, select: { id: true, holes: true, active: true, nineIds: true } });
   const desired = desiredSlots(dateStr, schedules, products);
   // W2-9: a time inside a planned event's window is created already held for it.
-  const events = await prisma.courseEvent.findMany({ where: { courseId, date: dateStr, status: 'planned' }, select: { id: true, format: true, holdFrom: true, holdTo: true, productId: true, status: true, shareCourse: true, holdNineIds: true, keepOpen: true } });
+  // Event setup, simpler: also a weekly league's later weeks and a rain date (lib/event-hold eventDays).
+  const events = (await prisma.courseEvent.findMany({ where: eventsOnDayWhere(courseId, dateStr), select: { id: true, format: true, holdFrom: true, holdTo: true, productId: true, status: true, shareCourse: true, holdNineIds: true, keepOpen: true,
+    date: true, repeatWeekly: true, repeatUntil: true, weatherPlan: true, rainDate: true } })).filter(e => eventDays(e).includes(dateStr));
   const ninesOf = ninesByProduct(products);
 
   const existing = await prisma.teeTime.findMany({

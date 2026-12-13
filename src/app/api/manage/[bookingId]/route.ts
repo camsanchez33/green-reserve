@@ -77,6 +77,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ book
     totalAmount: booking.totalAmount,
     // POS-1a: pro-shop items the course added, with GreenReserve's fee on them.
     shopChargeCents: booking.shopTotalCents + booking.shopFeeCents + booking.shopTaxCents,
+    // RANGE-TAX: the items alone, so the page can say whether that line is items or the range balls' tax and fee.
+    shopItemsCents: booking.shopTotalCents,
     cancellationHours: windowHours,
     cancellationFeeTotal: booking.cancellationFeeTotal,
     cancellationFeeCharged: booking.paymentStatus === 'cancellation_fee_charged',

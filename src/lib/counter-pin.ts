@@ -52,6 +52,8 @@ import { validateCounterDevice, systemRevokeDevices, type ValidDevice } from './
 import { hasProShop, hasSnackBar, type CountersAnswers } from './setup-counters';
 import type { ResolvedSession } from './session';
 import { PRESETS, type PermissionKey } from './staff-permissions';
+import { drawerNeedsCloseOut, drawerHoldsAnything, drawerLockKey } from './drawer-state';
+import { counterModeOn } from './counter-mode';
 
 export const PIN_LENGTH = 6;
 export const PIN_TRIES_PER_LOCK = 5;
@@ -180,11 +182,20 @@ export const COUNTER_STAFF_NEVER: PermissionKey[] = ['members.edit', 'shop.retur
 // residents list need a manager's PIN. One showing Events gives Run events. Credits and refunds stay money.refund,
 // which a counter never has.
 const COUNTER_TAB_EXTRA: Partial<Record<CounterTab, PermissionKey[]>> = { members: ['members.view', 'members.counter'], events: ['events.manage'] };
-export function counterStaffPermissions(tabs: readonly string[]): PermissionKey[] {
+// COUNTER-MODE part 4b (final review 2026-12-08): at a counter that TAKES CASH, a staff PIN holding any key that takes
+// cash there (Mark paid at the counter on the tee sheet, Add members and take dues, Sell on the Register) also opens and
+// closes out that counter's drawer (shop.open, shop.close), whatever its tabs: a tee-sheet-only or members-only cash
+// counter otherwise had cash it could never put in an open drawer. Never the other way round: the Register tab never
+// brings sheet.counter_payment (round payments stay with the tee sheet tab; the shop route lets a Register cash counter
+// take cash for its own items, lib/register-drawer mayTakeShopCash).
+const CASH_KEYS: PermissionKey[] = ['sheet.counter_payment', 'members.counter', 'shop.sell'];
+export function counterStaffPermissions(tabs: readonly string[], takesCash = false): PermissionKey[] {
   const frontDesk = PRESETS.find(p => p.key === 'front_desk')!.keys;
   const base = frontDesk.filter(k => !COUNTER_STAFF_NEVER.includes(k) && (k.startsWith('sheet.') ? tabs.includes('teesheet') : k.startsWith('shop.') ? tabs.includes('shop') : false));
   const extra = COUNTER_TABS.filter(t => tabs.includes(t)).flatMap(t => COUNTER_TAB_EXTRA[t] ?? []);
-  return [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
+  const keys = [...new Set([...base, ...extra])].filter(k => !COUNTER_STAFF_NEVER.includes(k));
+  const drawer: PermissionKey[] = takesCash && keys.some(k => CASH_KEYS.includes(k)) ? ['shop.open', 'shop.close'] : [];
+  return [...new Set([...keys, ...drawer])];
 }
 
 // ── Owner actions ─────────────────────────────────────────────────────────────
@@ -209,11 +220,25 @@ export async function createCounter(session: Who, input: Partial<CounterDraft>):
   return { ok: true, counterId: c.id };
 }
 
-/** Archive a counter: its devices are removed and its shared PIN stops at once. Owner only. History stays. */
+/**
+ * Archive a counter: its devices are removed and its shared PIN stops at once. Owner only. History stays.
+ * Part 4b final review (2026-12-09): never while its drawer is open or has a day not closed out (an archived counter's
+ * drawer can't be counted or closed out any more, so the cash in it would be stranded): 409 "Close out its register
+ * first." The check and the archive hold the drawer's lock, which a counter's drawer opening takes too (lib/register-open).
+ */
+export const CLOSE_OUT_FIRST = 'Close out its register first.';
 export async function archiveCounter(req: Request | null, session: Who, counterId: string, now = new Date()): Promise<PinResultOf<{ counterId: string }>> {
   if (!isOwner(session)) return OWNER_ONLY;
-  const r = await prisma.counter.updateMany({ where: { id: String(counterId ?? ''), courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } });
-  if (r.count !== 1) return { ok: false, status: 404, error: 'Counter not found' };
+  const id = String(counterId ?? '');
+  const r = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${drawerLockKey(session.courseId, id)}))`;
+    // Fourth final review (2026-12-09): with counter mode off nobody can reach this drawer to close it out, so an empty
+    // one never blocks archiving (one still holding cash does: turn counter mode on to close it out).
+    if (id && await drawerNeedsCloseOut(session.courseId, id, tx) && (counterModeOn() || await drawerHoldsAnything(session.courseId, id, tx))) return 'open' as const;
+    return (await tx.counter.updateMany({ where: { id, courseId: session.courseId, archivedAt: null }, data: { archivedAt: now } })).count;
+  });
+  if (r === 'open') return { ok: false, status: 409, error: CLOSE_OUT_FIRST };
+  if (r !== 1) return { ok: false, status: 404, error: 'Counter not found' };
   await systemRevokeDevices({ courseId: session.courseId, counterId }, 'counter_archived', now);
   await prisma.counterPerson.updateMany({ where: { courseId: session.courseId, counterId, kind: 'shared', active: true }, data: { active: false, pinHash: null, deactivatedAt: now } });
   await securityEvent(req, { kind: 'access_changed', surface: 'course', accountId: session.actorId, detail: `counter archived: ${counterId}; its devices and shared PIN stopped` });
@@ -392,11 +417,19 @@ async function personFor(db: Prisma.TransactionClient | typeof prisma, device: V
 }
 
 /**
+ * COUNTER-MODE part 4a: a PIN typed to APPROVE something (lib/counter-approval) instead of to open the pad. Counted and
+ * locked exactly like a pad PIN (the same rows, the same lock, the same removal). `accept` decides whether the person
+ * behind a right PIN may approve: a PIN it refuses is answered and COUNTED as a wrong PIN (its miss stays), so the
+ * approval box says no more than the pad does. A right one writes `counter_approved` (with `detail`), not signin_ok.
+ */
+export type PinPurpose = { approve: { accept: (actor: CounterActor) => Promise<boolean>; detail: string } };
+
+/**
  * One PIN typed on a counter device. The course is the DEVICE's, never the request's. Returns who it opened for, or
  * the pad's answer: wrong (with tries left before the next lock), locked (until when), or a device that no longer
  * works (removed, expired, or just removed for too many wrong PINs).
  */
-export async function enterCounterPin(req: Request | null, deviceToken: string | null | undefined, pinRaw: unknown, now = new Date()): Promise<PinEntry> {
+export async function enterCounterPin(req: Request | null, deviceToken: string | null | undefined, pinRaw: unknown, now = new Date(), purpose?: PinPurpose): Promise<PinEntry> {
   const device = await validateCounterDevice(deviceToken, now);
   if (!device) {
     await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: 'counter PIN on a device that is not paired, removed or expired' });
@@ -438,12 +471,16 @@ export async function enterCounterPin(req: Request | null, deviceToken: string |
   if (claim.k === 'removed') return removedAnswer(claim.wrote, claim.count, claim.total);
 
   // 2. Compare, outside any transaction. If this request dies from here on, the try stays counted as wrong.
-  const actor = await personFor(prisma, device, pin);
+  const found = await personFor(prisma, device, pin);
+  // Part 4a: an approval PIN must also be one that may approve this (else it is a wrong PIN, counted as one).
+  const actor = found && (!purpose?.approve || await purpose.approve.accept(found)) ? found : null;
   if (actor) {
     // 3. A right PIN takes its own try back (only that row), and nothing else: earlier wrong PINs still count.
     const gone = await prisma.counterPinMiss.deleteMany({ where: { id: claim.missId } });
     if (gone.count === 1) await prisma.counterDevice.updateMany({ where: { id: device.id, pinWrongTotal: { gt: 0 } }, data: { pinWrongTotal: { decrement: 1 } } });
-    await securityEvent(req, { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
+    await securityEvent(req, purpose?.approve
+      ? { kind: 'counter_approved', surface: 'course', accountId: actor.personId, detail: `counter approval: ${purpose.approve.detail}, device ${device.id}` }
+      : { kind: 'signin_ok', surface: 'course', accountId: actor.personId, detail: `counter PIN, device ${device.id}` });
     return { ok: true, actor };
   }
 
@@ -459,6 +496,6 @@ export async function enterCounterPin(req: Request | null, deviceToken: string |
     await securityEvent(req, { kind: 'locked_out', surface: 'course', detail: `counter PIN pad locked ${after.lockMinutes} min at ${after.count} wrong PINs in 24 hours, device ${device.id}` });
     return { ok: false, reason: 'locked', error: PIN_LOCKED, until: after.lockedUntil };
   }
-  await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: `counter PIN wrong, device ${device.id}` });
+  await securityEvent(req, { kind: 'signin_failed', surface: 'course', detail: purpose?.approve ? `counter approval PIN wrong or not allowed to approve, device ${device.id}` : `counter PIN wrong, device ${device.id}` });
   return { ok: false, reason: 'wrong', error: PIN_WRONG, triesLeft: after.triesLeft };
 }

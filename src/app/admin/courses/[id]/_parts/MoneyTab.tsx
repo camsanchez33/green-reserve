@@ -8,7 +8,7 @@
 // charges (shown only: GreenReserve never charges or retries a golfer's card,
 // Cam 2026-11-12); the transactions follow.
 
-import { X, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { formatDate as fmtDate, formatMoney as fmtMoney, formatTeeTime as fmtTime } from '@/lib/format';
 import { Card } from '@/components/ui/Card';
@@ -16,7 +16,7 @@ import { TX_STATUS, iCls } from './shared';
 import { useCourse } from './context';
 
 export function MoneyTab() {
-  const { detail, txItems, refundNote, setRefundNote, txLoading, txError, txPage, setTxPage, txPages, txTotal, txFrom, setTxFrom, txTo, setTxTo, txSearch, setTxSearch, loadTransactions, openOperate } = useCourse();
+  const { detail, txItems, txLoading, txError, txPage, setTxPage, txPages, txTotal, txFrom, setTxFrom, txTo, setTxTo, txSearch, setTxSearch, loadTransactions, openOperate } = useCourse();
   const m = detail.money;
   // M10 / MONEY-VIEW-1: the server sends no money to a login without the Money area. The tab is hidden then and
   // ?tab=money opens the Timeline (useCourseDetail selectTab), so this tab never renders without it.
@@ -80,12 +80,6 @@ export function MoneyTab() {
 
               {/* Admin never refunds a golfer (CLAUDE.md; Build 2026-11-17): the course is the seller and refunds from its dashboard. */}
               <p className="text-[12.5px] text-ink-muted mb-2">Refunds are done by the course, from its own dashboard.</p>
-              {refundNote && (
-                <div className="mb-4 text-sm font-medium px-4 py-2.5 rounded-md border bg-ok/5 text-ok border-ok/20 flex items-center justify-between gap-3">
-                  <span>{refundNote}</span>
-                  <button onClick={() => setRefundNote('')} className="text-ink-muted hover:text-ink transition-colors"><X className="w-3.5 h-3.5" /></button>
-                </div>
-              )}
 
               {txLoading && <div className="text-center text-ink-muted py-12 text-sm">Loading...</div>}
 

@@ -46,6 +46,10 @@ export type EventFull = {
   payer: string;
   /** Organizer events: the guaranteed headcount (Cam 2026-10-24). */
   guaranteeDaysBefore: number | null; guaranteedPlayers: number | null; guaranteedAt: string | null;
+  /** Event setup, simpler (Cam 2026-12-02; Build #729/#730/#731): payments on/off, a tournament's format, a league's weeks, the Terms answers, the links. */
+  paymentsOn?: boolean; playFormat?: string; repeatWeekly?: boolean; repeatUntil?: string | null;
+  refunds?: boolean | null; refundDaysBefore?: number | null; weatherPlan?: string; rainDate?: string | null; weatherRefunds?: boolean | null; termsNote?: string;
+  organizerUrl?: string | null; playersPayUrl?: string | null;
 };
 export type EventData = {
   event: EventFull; today: string; courseHoles: number; money: Money; feeOn: boolean;

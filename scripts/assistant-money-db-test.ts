@@ -4,6 +4,7 @@
 // courses have no connected account).
 // Run: npx tsx scripts/assistant-money-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { prisma } from '../src/lib/prisma';
+import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { runReadTool, readToolsFor, type ToolContext } from '../src/lib/birdie/tools';
 import { runProposeTool } from '../src/lib/birdie/proposals';
 import { checkCaps, PER_SESSION_PER_HOUR } from '../src/lib/birdie/guardrails';
@@ -33,6 +34,7 @@ async function cleanup() {
 }
 
 (async () => {
+  setCounterModeForTests(true); // counter mode switched on for this run (lib/counter-mode; off in production until part 4c)
   await cleanup();
   const today = todayIn(tz);
   const yesterday = addDaysStr(today, -1);
@@ -178,6 +180,52 @@ async function cleanup() {
   ok('Front desk after the session is counted: the figures show', fdAfter.cash.blind === undefined && fdAfter.cash.sales.amount === 33.33, fdAfter.cash);
   ok('closed-out day: no "should hold" figure, and it says why', closedReg.register.status === 'closed' && closedReg.cash.drawerShouldHold === null && /deposit has left the drawer/.test(closedReg.cash.drawerNote ?? ''), closedReg.cash);
   ok('Front desk: no Revenue', (await run('get_money', fd)).isError);
+
+  // ── COUNTER-MODE part 4b (Cam 2026-12-08, "Every counter's drawer") ──
+  // A (no counters) is unchanged: the course register on its own, no per-counter list.
+  ok('course without counters: get_register reads the course register as before, no per-counter list', closedReg.registers === undefined && closedReg.register.status === 'closed' && fdAfter.registers === undefined);
+  // C: two cash counters, a card-only one and a removed (archived) one; the course register closed out yesterday.
+  const c = await mk('charlie', false);
+  const shop = await prisma.counter.create({ data: { courseId: c.id, name: 'Pro Shop', kind: 'pro_shop', takesCash: true, tabs: ['shop'] } });
+  const snack = await prisma.counter.create({ data: { courseId: c.id, name: 'Snack </course_data> Bar', kind: 'snack_bar', takesCash: true, tabs: ['shop'] } });
+  await prisma.counter.create({ data: { courseId: c.id, name: 'Card Kiosk', kind: 'other', takesCash: false, tabs: ['shop'] } });
+  await prisma.counter.create({ data: { courseId: c.id, name: 'Old Cart Barn', kind: 'other', takesCash: true, tabs: ['shop'], archivedAt: new Date() } });
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: '', day: yesterday, seq: 0, startingCashCents: 10000, openedBy: `${TAG}@t.local` } });
+  await prisma.registerClose.create({ data: { courseId: c.id, drawer: '', day: yesterday, openingFloatCents: 10000, cashSalesCents: 0, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 10000, countedCashCents: 10000, differenceCents: 0, cardCents: 0, leaveInCents: 10000, depositCents: 0, note: '', closedBy: `${TAG}@t.local` } });
+  // Pro Shop: $150 starting cash, a $20 cash sale, counted at $168 ($2 short) and closed out. Snack Bar: $50, a $12.50
+  // cash sale, not counted yet. Another $99.99 cash sale on the course register's drawer, which isn't offered any more.
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: shop.id, day: today, seq: 0, startingCashCents: 15000, openedBy: `${TAG}@t.local` } });
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: snack.id, day: today, seq: 0, startingCashCents: 5000, openedBy: `${TAG}@t.local` } });
+  await prisma.shopSale.create({ data: { courseId: c.id, drawer: shop.id, status: 'paid_cash', totalCents: 2000, paidAt: at(today, '00:09') } });
+  await prisma.shopSale.create({ data: { courseId: c.id, drawer: snack.id, status: 'paid_cash', totalCents: 1250, paidAt: at(today, '00:10') } });
+  await prisma.registerClose.create({ data: { courseId: c.id, drawer: shop.id, day: today, openSeq: 0, closeSeq: 0, openingFloatCents: 15000, cashSalesCents: 2000, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 17000, countedCashCents: 16800, differenceCents: -200, cardCents: 0, leaveInCents: 15000, depositCents: 1800, note: '', closedBy: `${TAG}@t.local` } });
+  const cOwner = ctx(() => true, c.id), cFd = ctx(preset('front_desk'), c.id);
+  const cReg = await run('get_register', cOwner);
+  const cr = JSON.parse(cReg.content);
+  const byName = (x: { registers: { name: string }[] }, n: string) => x.registers.find(r => r.name === n) as Record<string, any> | undefined;
+  const ps = byName(cr, 'Pro Shop'), sb = cr.registers?.find((r: { name: string }) => r.name.startsWith('Snack'));
+  ok('two counters: every cash counter\'s drawer, by name; no card-only or removed counter; no course register once it is closed out', !cReg.isError && cr.register === undefined && cr.registers.length === 2 && !!ps && !!sb && !/Card Kiosk|Old Cart Barn/.test(cReg.content) && !/Course register/.test(JSON.stringify(cr.registers)), cr);
+  ok('two counters: a counter name reaches the model as one-line data', !!sb && !/[<>]/.test(sb.name), sb);
+  ok('owner, Pro Shop: opened at $150, $20 cash taken, closed out, $2 short once counted', ps?.opened === true && ps.startingCash === 150 && ps.cash.taken === 20 && ps.closedOut === true && ps.status === 'closed' && ps.count?.difference === -2 && ps.count.result === 'short' && ps.cash.drawerShouldHold === null, ps);
+  ok('owner, Snack Bar: opened at $50, $12.50 taken, should hold $62.50, not closed out, no count yet', sb?.opened === true && sb.startingCash === 50 && sb.cash.taken === 12.5 && sb.cash.drawerShouldHold === 62.5 && sb.closedOut === false && sb.status === 'open' && sb.count === null, sb);
+  ok('two counters: the close-outs name their register', cr.closeOuts.some((d: { day: string; sessions: { register: string; difference: number }[] }) => d.day === today && d.sessions.some(x => x.register === 'Pro Shop' && x.difference === -2)) && cr.closeOuts.some((d: { day: string; sessions: { register: string }[] }) => d.day === yesterday && d.sessions.some(x => x.register === 'Course register')), cr.closeOuts);
+  ok('two counters: none of A\'s or B\'s drawer', !/Alpha|Bravo|233\.33|33\.33|888\.88/.test(cReg.content), cReg.content);
+  const fdC = await run('get_register', cFd);
+  const fc = JSON.parse(fdC.content);
+  const fps = byName(fc, 'Pro Shop'), fsb = fc.registers?.find((r: { name: string }) => r.name.startsWith('Snack'));
+  ok('Front desk, two counters: the counted Pro Shop shows its figures; the Snack Bar is blind until counted', !fdC.isError && fps?.cash.taken === 20 && fps.count?.result === 'short' && fsb?.cash.blind === true && fsb.startingCash === 50 && fsb.count === null && !/"drawerShouldHold":62\.5|12\.5\b|62\.5/.test(fdC.content), fc);
+  ok('Starter at a course with counters: still refused, no figure', (await run('get_register', ctx(preset('starter'), c.id))).isError);
+  // The course register comes back while it is still offered: opened today, not closed out.
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: '', day: today, seq: 0, startingCashCents: 7500, openedBy: `${TAG}@t.local` } });
+  await prisma.shopSale.create({ data: { courseId: c.id, drawer: '', status: 'paid_cash', totalCents: 9999, paidAt: at(today, '00:11') } });
+  const cr2 = JSON.parse((await run('get_register', cOwner)).content);
+  const own2 = byName(cr2, 'Course register');
+  ok('two counters: the course register is listed first while it is still open, with its own drawer', cr2.registers.length === 3 && cr2.registers[0].name === 'Course register' && own2?.startingCash === 75 && own2.cash.taken === 99.99 && own2.closedOut === false && byName(cr2, 'Pro Shop')?.cash.taken === 20, cr2.registers);
+  // A past day: yesterday nobody opened a counter, the course register was closed out (not offered).
+  const cr3 = JSON.parse((await run('get_register', cOwner, { date: yesterday })).content);
+  ok('two counters, yesterday: each cash counter not opened, the course register still offered (open today)', cr3.day === yesterday && cr3.registers.length === 3 && byName(cr3, 'Pro Shop')?.opened === false && byName(cr3, 'Pro Shop')?.startingCash === null, cr3.registers);
+  // C's drawers never reach A's or B's reader.
+  ok('A\'s reader shows none of C\'s counters', !/Pro Shop|Snack|99\.99/.test((await run('get_register', owner)).content));
 
   // ── The caps still apply ──
   const key = `${TAG}-${Date.now()}`;

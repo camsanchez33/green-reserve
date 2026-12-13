@@ -9,7 +9,6 @@ import { logStripeWebhook } from '@/lib/cron-log';
 import { mirrorMove } from '@/lib/money-ledger';
 import { stampStripeStep } from '@/lib/setup-stripe-step';
 import { syncStatementName } from '@/lib/statement-name-sync';
-import { settleReaderSession, expireReaderSession, closeRefundedReaderOrder } from '@/lib/reader-orders';
 
 // MP-6b: this handled exactly ONE event type (account.updated), so the first
 // chargeback was invisible until the bank letter, and a refund issued from the
@@ -18,16 +17,12 @@ import { settleReaderSession, expireReaderSession, closeRefundedReaderOrder } fr
 // CONNECT webhook ("listen to events on connected accounts") for the charge,
 // refund and dispute events to arrive at all — `event.account` is set on those.
 //
-// READER-1 (Cam 2026-12-07): a course pays GreenReserve for its card reader with a Checkout Session on
-// GreenReserve's OWN account, so its events are platform events: they come from a second Stripe endpoint ("Your
-// account", not Connect) that points at this same URL and has its own signing secret,
-// STRIPE_PLATFORM_WEBHOOK_SECRET. A payload is accepted when either secret verifies it. That endpoint must send:
-//   checkout.session.completed, checkout.session.expired   the order is paid, or its Checkout ran out unpaid
-//   charge.refunded                                         the refund's ledger row (mirrorMove); a full refund closes the order
-//   charge.dispute.funds_withdrawn, charge.dispute.funds_reinstated   a dispute's money out, and back, in the ledger
-// The Checkout events are handled only when they carry no `event.account` (a connected account's Checkout is never
-// a reader order). The refund and dispute cases are the existing ones: mirrorMove finds the reader's charge by its
-// PaymentIntent and writes the row as 'hardware' on GreenReserve's account.
+// A second Stripe endpoint ("Your account", not Connect) may point at this same URL with its own signing secret,
+// STRIPE_PLATFORM_WEBHOOK_SECRET; a payload is accepted when either secret verifies it. GreenReserve's own
+// booking-fee charges are on the platform account (lib/booking-fee, lib/access-fee), so their charge.refunded and
+// charge.dispute.funds_withdrawn / funds_reinstated events arrive only from that endpoint; the cases below handle
+// them as they do the Connect ones. READER-LEND (Cam 2026-12-08): the card reader is lent free, so READER-1's reader
+// Checkout cases are gone; a platform Checkout event is acknowledged and does nothing.
 
 const piOf = (v: string | Stripe.PaymentIntent | null | undefined) => (typeof v === 'string' ? v : v?.id ?? '');
 
@@ -42,7 +37,7 @@ export async function POST(req: NextRequest) {
 
   let event: Stripe.Event | null = null;
   let invalid = 'Unknown error';
-  // The Connect endpoint's secret, then the platform endpoint's (READER-1), when it is set.
+  // The Connect endpoint's secret, then the platform ("Your account") endpoint's, when it is set.
   for (const s of [secret, process.env.STRIPE_PLATFORM_WEBHOOK_SECRET]) {
     if (!s) continue;
     try { event = stripe.webhooks.constructEvent(payload, sig, s); break; } catch (err) { invalid = err instanceof Error ? err.message : 'Unknown error'; }
@@ -81,8 +76,6 @@ export async function POST(req: NextRequest) {
           const ended = await endPacksRefundedOutside(piOf(charge.payment_intent));
           if (ended) console.log(JSON.stringify({ ev: 'round_packs.ended_by_outside_refund', paymentIntentId: piOf(charge.payment_intent), lines: ended }));
         }
-        // READER-1: a card reader's charge (GreenReserve's own account) refunded in full closes its order.
-        if (!event.account && charge.refunded) await closeRefundedReaderOrder(piOf(charge.payment_intent));
         const booking = await bookingForPi(piOf(charge.payment_intent));
         if (!booking) break;
         // FB-3: a refund of GreenReserve's separately-charged fee is a
@@ -163,20 +156,6 @@ export async function POST(req: NextRequest) {
           bookingId: booking.id, kind: 'charge_failed', amountCents: pi.amount, stripeId: marker, actor: 'stripe',
           detail: pi.last_payment_error?.message ?? 'Card declined',
         });
-        break;
-      }
-
-      // READER-1: a course paid GreenReserve for its card reader (GreenReserve's own account only). Settling is
-      // idempotent: the order is claimed once and the ledger row is keyed by the PaymentIntent.
-      case 'checkout.session.completed':
-      case 'checkout.session.async_payment_succeeded': {
-        if (event.account) break;
-        await settleReaderSession(event.data.object as Stripe.Checkout.Session);
-        break;
-      }
-      case 'checkout.session.expired': {
-        if (event.account) break;
-        await expireReaderSession(event.data.object as Stripe.Checkout.Session);
         break;
       }
 
