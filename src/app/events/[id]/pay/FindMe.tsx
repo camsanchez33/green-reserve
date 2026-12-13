@@ -6,13 +6,16 @@
 // their own pay link or "paid" (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all": one code, so a couple or an
 // organizer pays for everyone on their email). One player to pay goes straight to their page; several are listed,
 // each page opening in a new tab so the list stays. Over a cap the send is refused out loud (429, "Too many codes for
-// this address"), shown in place of the "on its way" note. Nothing is charged here; the pay page takes the payment.
-import { useRef, useState } from 'react';
+// this address"), shown in place of the "on its way" note, and the code box still shows (#755 review), so a code
+// already in the inbox can be typed (the tries caps still apply). While several players are listed the summary card
+// leaves out its one-player "You pay" line (PayTotal). Nothing is charged here; the pay page takes the payment.
+import { useEffect, useRef, useState } from 'react';
 import { INPUT as FIELD } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { CodeInput } from '@/components/ui/CodeInput';
 // Only our own pay page, by path: the server builds the URLs from NEXT_PUBLIC_URL, so their origin is not compared.
 import { payPathOf } from '@/lib/event-pay-path';
+import { useSetSeveralPlayers } from './PayTotal';
 
 const CARD_L = 'bg-card rounded-lg shadow-card';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,6 +34,10 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
   const [codeErr, setCodeErr] = useState('');
   const [note, setNote] = useState('');
   const [players, setPlayers] = useState<Player[] | null>(null);
+  // The last send was refused (a 429): the code box shows for a code already sent, without saying one was just sent.
+  const [refused, setRefused] = useState(false);
+  const setSeveral = useSetSeveralPlayers();
+  useEffect(() => { setSeveral(!!players && players.length > 1); }, [players, setSeveral]);
   const codeRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const verifying = useRef(false);
@@ -43,9 +50,16 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
     try {
       const res = await fetch(`/api/event-players-pay/${eventId}/code`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email: v }) });
       const data = await res.json().catch(() => ({}));
-      // Over a cap (429) the server says so plainly; that shows here, never the "on its way" note.
+      // Over a cap (429) the server says so plainly; that shows here, never the "on its way" note. The code box still
+      // shows, keeping anything typed in it, so a code that came earlier can be used (#755 review).
+      if (res.status === 429) {
+        setError(data.error || 'Too many tries. Wait a few minutes, or call the course.');
+        setStep('code'); setRefused(true); setCodeErr('');
+        setTimeout(() => codeRef.current?.focus(), 0);
+        return;
+      }
       if (!res.ok) { setError(data.error || 'That didn’t go through. Try again.'); return; }
-      setStep('code'); setCode(''); setCodeErr('');
+      setStep('code'); setRefused(false); setCode(''); setCodeErr('');
       if (again) setNote('If that email is on the list, a new code is on its way.');
       setTimeout(() => codeRef.current?.focus(), 0);
     } catch {
@@ -134,7 +148,9 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
     <form noValidate onSubmit={e => { e.preventDefault(); verify(); }} className={`${CARD_L} p-5 space-y-4`}>
       <div>
         <h2 className="font-serif text-[22px] font-semibold text-ink">Enter your code</h2>
-        <p className="text-[13.5px] text-ink-soft mt-1" role="status">If <b className="text-ink font-medium">{email.trim()}</b> is on the list for this event, we sent it a 6-digit code. It works for 10 minutes.</p>
+        {refused
+          ? <p className="text-[13.5px] text-ink-soft mt-1" role="status">Already have a code from us for <b className="text-ink font-medium">{email.trim()}</b>? Type it here. A code works for 10 minutes from when we sent it.</p>
+          : <p className="text-[13.5px] text-ink-soft mt-1" role="status">If <b className="text-ink font-medium">{email.trim()}</b> is on the list for this event, we sent it a 6-digit code. It works for 10 minutes.</p>}
       </div>
       <div>
         <label className="block text-[13px] font-medium text-ink mb-1" htmlFor="ep-code">6-digit code</label>
@@ -151,7 +167,7 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
       <p className="text-[13px] text-ink-soft">
         <button type="button" className="underline hover:text-ink disabled:opacity-70" disabled={!!busy} onClick={() => sendCode(true)}>Send a new code</button>
         {' · '}
-        <button type="button" className="underline hover:text-ink" onClick={() => { setStep('email'); setError(''); setNote(''); setCodeErr(''); setTimeout(() => emailRef.current?.focus(), 0); }}>Use a different email</button>
+        <button type="button" className="underline hover:text-ink" onClick={() => { setStep('email'); setRefused(false); setError(''); setNote(''); setCodeErr(''); setTimeout(() => emailRef.current?.focus(), 0); }}>Use a different email</button>
       </p>
       {askCourse}
     </form>

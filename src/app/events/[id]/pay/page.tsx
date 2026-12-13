@@ -9,6 +9,7 @@ import { lookSiteVars, lookBandHex } from '@/components/golfer/look';
 import { LookBackground } from '@/components/golfer/useLookBackground';
 import { playersPayView } from '@/lib/event-players-pay';
 import FindMe from './FindMe';
+import { PayTotalProvider, YouPayLine } from './PayTotal';
 
 export const dynamic = 'force-dynamic';
 // The token is in the URL: never indexed, and never sent on to another site as a referrer.
@@ -42,6 +43,8 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
       <LookBackground course={lc} />
       <main style={lookSiteVars(lc)} className="min-h-screen bg-paper">
         <CourseHeaderBar courseName={view.course.name} accent={lookBandHex(lc)} logoUrl={view.course.logoUrl} photoUrl={view.course.photoUrl} />
+        {/* #755 review: "You pay" is one player's price, so it is left out while several players on one email are listed. */}
+        <PayTotalProvider>
         <div className="max-w-xl mx-auto px-4 py-8 space-y-5">
           <div className={`${CARD_L} p-5`}>
             <h1 className="font-serif text-[30px] font-semibold text-ink leading-tight">{view.name}</h1>
@@ -49,7 +52,7 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
             <ul className="divide-y divide-line-soft mt-4 text-[14px]">
               <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Entry</span><span className="text-ink tabular-nums">{usd(view.priceCents)}</span></li>
               {view.feeCents > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">GreenReserve service fee</span><span className="text-ink tabular-nums">{usd(view.feeCents)}</span></li>}
-              <li className="flex justify-between gap-3 py-2"><span className="text-ink font-semibold">You pay</span><span className="text-ink font-semibold tabular-nums">{usd(view.priceCents + view.feeCents)}</span></li>
+              <YouPayLine label={usd(view.priceCents + view.feeCents)} />
               {view.includes.length > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Included</span><span className="text-ink text-right">{view.includes.join(', ')}</span></li>}
             </ul>
             {view.terms.length > 0 && (
@@ -63,6 +66,7 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
             ? <FindMe eventId={id} token={token} courseName={view.course.name} coursePhone={view.course.phone} />
             : <div className={`${CARD_L} p-5`}><p className="text-sm text-ink">{closedLine}</p></div>}
         </div>
+        </PayTotalProvider>
       </main>
     </>
   );

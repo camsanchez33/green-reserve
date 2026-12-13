@@ -10,9 +10,11 @@
 //   - one right code covers every player on that email (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all"): each
 //     with their own pay link or "paid"
 //   - rate limits, every one: per connection, per link and per address for sends and tries; over a per-address cap
-//     the answer is a plain 429 (the same for an address on the list and off it); two daily caps (#755 review): sends
-//     per address (20) and tries per address and connection (25, which a stranger's connection can't use to lock the
-//     real player out); every cap fails closed; a bad link spends no event limit
+//     the answer is a plain 429 (the same for an address on the list and off it); two daily caps (#755 review), both
+//     per address and connection: sends (20) and tries (25), each checked before its hourly per-address cap, so a
+//     stranger's connection past its day stops spending the real player's hour (one connection holds an address at
+//     most ~4 hours a day on sends, ~2.5 on tries); over a per-link cap the answer says "Wait an hour" (the window);
+//     every cap fails closed; a bad link spends no event limit
 //   - security events: a right code is 'signin_ok', a wrong one 'signin_failed' (golfer)
 //   - the routes: the send's lookup and email run in after(); the old one-step lookup (email only) gives no link
 // No email is sent: the sender is a stand-in that records what would go. Needs a database.
@@ -23,7 +25,7 @@ import { NextRequest } from 'next/server';
 import { POST as payPOST } from '../src/app/api/event-players-pay/[id]/route';
 import { createEvent } from '../src/lib/course-events';
 import { recordCoursePayment } from '../src/lib/event-payments';
-import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, PAY_CODE_KEYS, CODE_SENT, BAD_CODE, TOO_MANY_FOR_ADDRESS, TOO_MANY_FOR_ADDRESS_TODAY } from '../src/lib/event-players-pay';
+import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, PAY_CODE_KEYS, CODE_SENT, BAD_CODE, TOO_MANY_FOR_ADDRESS, TOO_MANY_FOR_ADDRESS_TODAY, TOO_MANY_ON_LINK } from '../src/lib/event-players-pay';
 import { rateLimit } from '../src/lib/rate-limit';
 import { prisma as appPrisma } from '../src/lib/prisma';
 import { issueEventPayCode, useEventPayCode, purgeOldEventPayCodes, EVENT_CODE_TTL_MS, EVENT_CODE_MAX_TRIES } from '../src/lib/event-pay-code';
@@ -239,6 +241,8 @@ async function main() {
     await prisma.rateLimit.create({ data: { key: `send:event-pay-code:event:${ev.id}`, count: PAY_CODE_LIMITS.sendPerLink[0], windowStart: new Date() } });
     const r = await ask(`late@${TAG}.test`);
     check(`sends per link: past ${PAY_CODE_LIMITS.sendPerLink[0]} an hour the link is refused (429), whatever the address`, r.status === 429 && r.deliver === null, r);
+    check('…saying "Wait an hour", true to the link’s hour-long window', same(r.body, TOO_MANY_ON_LINK) && PAY_CODE_LIMITS.sendPerLink[1] === 3600
+      && /^Too many tries on this link\. Wait an hour, or call the course\.$/.test(String(r.body.error)), r.body);
     check('…and another event’s link is not', (await ask(listed, tok2, ev2.id)).status === 200);
   }
   await clearLimits();
@@ -266,7 +270,9 @@ async function main() {
   {
     await prisma.rateLimit.create({ data: { key: PAY_CODE_KEYS.triesPerLink(ev.id), count: PAY_CODE_LIMITS.triesPerLink[0] - 1, windowStart: new Date() } });
     check(`tries per link: the ${PAY_CODE_LIMITS.triesPerLink[0]}th try in an hour is still answered`, (await pay(listed, '123456')).status === 400);
-    check(`…past ${PAY_CODE_LIMITS.triesPerLink[0]} the link is refused (429), whatever the address`, (await pay(`other@${TAG}.test`, '123456')).status === 429);
+    const overLink = await pay(`other@${TAG}.test`, '123456');
+    check(`…past ${PAY_CODE_LIMITS.triesPerLink[0]} the link is refused (429), whatever the address, saying "Wait an hour" (its window)`, overLink.status === 429
+      && same(overLink.body, TOO_MANY_ON_LINK) && PAY_CODE_LIMITS.triesPerLink[1] === 3600, overLink);
     check('…and another event’s link is not', (await pay(listed, '123456', tok2, ev2.id)).status === 400);
   }
   // Sends per address and connection, for the day (#755 review): one connection can't keep emailing an address all
@@ -309,11 +315,39 @@ async function main() {
   }
   await clearLimits();
   {
-    // Sends the hour refused don't spend the day.
+    // The day is checked before the hour (#755 review), so it counts every ask from the connection, the hour's refusals too.
     const ip = freshIp();
-    for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 3; i++) await ask(listed, tok, ev.id, ip);
+    const n = PAY_CODE_LIMITS.sendPerAddress[0] + 3;
+    for (let i = 0; i < n; i++) await ask(listed, tok, ev.id, ip);
     const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressIpDay(ev.id, listed, ip) } });
-    check('sends the hour refused don’t count toward the day', day?.count === PAY_CODE_LIMITS.sendPerAddress[0], day?.count);
+    check('sends the hour refused still count toward that connection’s day (the day is checked first)', day?.count === n, day?.count);
+  }
+  await clearLimits();
+  {
+    // A stranger asks for the real player's address 5 times an hour, every hour, from one connection; the real player
+    // asks once an hour from theirs. Each hour the stranger uses the address's hour first; once the stranger's
+    // connection passes its 20 for the day it is refused before the hour is counted, so the real player gets a code.
+    const [hourN] = PAY_CODE_LIMITS.sendPerAddress, [dayN] = PAY_CODE_LIMITS.sendPerAddressIpDay;
+    const held = dayN / hourN;
+    const them = freshIp(), player = freshIp();
+    // A new hour: the hourly buckets' windows are moved back past an hour; the day's are kept.
+    const nextHour = () => prisma.rateLimit.updateMany({ where: { key: { in: [PAY_CODE_KEYS.sendPerAddress(ev.id, listed), PAY_CODE_KEYS.sendPerIp(them), PAY_CODE_KEYS.sendPerIp(player), PAY_CODE_KEYS.sendPerLink(ev.id)] } },
+      data: { windowStart: new Date(Date.now() - 3601_000) } });
+    sent.length = 0;
+    const hours: { theirs: number[]; mine: number; mineBody: unknown }[] = [];
+    for (let h = 0; h <= held; h++) {
+      await nextHour();
+      const theirs: number[] = [];
+      for (let i = 0; i < hourN; i++) { const a = await ask(listed, tok, ev.id, them); await a.deliver?.(); theirs.push(a.status); }
+      const mine = await ask(listed, tok, ev.id, player);
+      await mine.deliver?.();
+      hours.push({ theirs, mine: mine.status, mineBody: mine.body });
+    }
+    check(`a stranger asking ${hourN} times an hour from one connection holds the address for ${held} hours: the real player is refused out loud each of them`,
+      hours.slice(0, held).every(h => h.theirs.every(s => s === 200) && h.mine === 429 && same(h.mineBody, TOO_MANY_FOR_ADDRESS)), hours);
+    check(`…once the stranger passes ${dayN}, their asks are refused for the day and the real player’s code is sent`,
+      hours[held].theirs.every(s => s === 429) && hours[held].mine === 200 && same(hours[held].mineBody, CODE_SENT)
+      && sent.length === dayN + 1 && sent[sent.length - 1].email === listed, hours[held]);
   }
   // Tries per address and connection, for the day (#755 review): guessing from one connection is bounded, and that
   // connection can't lock the real player out.
@@ -403,6 +437,16 @@ async function main() {
   const findMe = readFileSync('src/app/events/[id]/pay/FindMe.tsx', 'utf8');
   check('the page shows a refused send’s own words (the 429), never the "on its way" note', (() => { const i = findMe.indexOf('async function sendCode'); const bad = findMe.indexOf('if (!res.ok) { setError(data.error', i); const note = findMe.indexOf('a new code is on its way', i); return i > 0 && bad > i && note > bad; })());
   check('the page lists every player a right code hands back, each pay page in a new tab', /data\.players/.test(findMe) && /target="_blank" rel="noopener noreferrer"/.test(findMe));
+  check('a refused send (429) still shows the code box, keeping what was typed, so a code already in the inbox can be used (#755 review)', (() => {
+    const i = findMe.indexOf('async function sendCode'); const b = findMe.indexOf('if (res.status === 429) {', i); const end = findMe.indexOf('return;', b);
+    const branch = b > i && end > b ? findMe.slice(b, end) : '';
+    return branch.includes("setError(data.error") && branch.includes("setStep('code')") && branch.includes('setRefused(true)') && !branch.includes("setCode('')") && b < findMe.indexOf('if (!res.ok)', i);
+  })());
+  check('…and then doesn’t say a code was just sent', /\{refused\s*\?\s*<p[^>]*>Already have a code from us for /.test(findMe));
+  const payPage = readFileSync('src/app/events/[id]/pay/page.tsx', 'utf8'), payTotal = readFileSync('src/app/events/[id]/pay/PayTotal.tsx', 'utf8');
+  check('the summary card’s one-player "You pay" line is left out while several players are listed (#755 review)', payPage.includes('<YouPayLine label={usd(view.priceCents + view.feeCents)} />')
+    && !/>You pay</.test(payPage) && payPage.includes('<PayTotalProvider>') && /if \(several\) return null;/.test(payTotal)
+    && findMe.includes('setSeveral(!!players && players.length > 1)'));
   check('the emailed code goes through getResend, from noreply (lib/contact)', /export async function sendEventPayCode[\s\S]{0,400}getResend\(\)\.emails\.send\(\{ meta: \{ kind: 'event_pay_code'[\s\S]{0,120}courseFrom\(ctx\.course\.name, NOREPLY_EMAIL\)/.test(readFileSync('src/lib/email.ts', 'utf8')));
 
   // ── Housekeeping ──
