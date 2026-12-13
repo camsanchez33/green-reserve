@@ -17,10 +17,13 @@ export const MAX_BUCKET_BALLS = 2000;
 export const BOOKED_KEY = 'booked';
 
 export type BucketItem = { id: string; name: string; rangeBalls: number | null; priceCents: number; active: boolean };
-/** `taxed` (RANGE-TAX, Cam 2026-12-11): a bucket sold since buckets on a round carry sales tax (and the 1% fee, once the
- *  Operator Agreement names it) like the register. A line booked before that has no flag and is never re-priced:
- *  its golfer was told the price without them (RANGE-1, "a later price change never reaches it"). */
-export type BucketLine = { itemId: string | null; name: string; balls: number | null; unitCents: number; qty: number; taxed?: true };
+/** `taxed` (RANGE-TAX, Cam 2026-12-11): a bucket sold since buckets on a round carry sales tax like the register. A line
+ *  booked before that has no flag and is never re-priced: its golfer was told the price without tax (RANGE-1, "a later
+ *  price change never reaches it").
+ *  `feeOn` (RANGE-FEE-ON, #749 security review): the bucket was sold while GreenReserve's 1% fee was on at its course
+ *  (lib/shop-fee shopFeeOn), stamped at the sale like `taxed`. Only a stamped line ever carries the fee: a bucket sold
+ *  while the fee was off never picks it up later when the course turns it on (the golfer wasn't shown it). */
+export type BucketLine = { itemId: string | null; name: string; balls: number | null; unitCents: number; qty: number; taxed?: true; feeOn?: true };
 type BookingBuckets = { rangeBuckets?: unknown; rangeBallsSize?: string | null; rangeBallsTotal: number };
 
 const isInt = (n: unknown, lo: number, hi: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
@@ -34,14 +37,18 @@ export function parseLines(v: unknown): BucketLine[] | null {
     const x = r as Record<string, unknown>;
     if (!(x.itemId === null || typeof x.itemId === 'string') || typeof x.name !== 'string') return null;
     if (!(x.balls === null || isInt(x.balls, 1, MAX_BUCKET_BALLS)) || !isInt(x.unitCents, 0, 1_000_000) || !isInt(x.qty, 1, MAX_BUCKETS)) return null;
-    out.push({ itemId: x.itemId as string | null, name: x.name, balls: x.balls as number | null, unitCents: x.unitCents, qty: x.qty, ...(x.taxed === true && x.itemId !== null ? { taxed: true as const } : {}) });
+    out.push({ itemId: x.itemId as string | null, name: x.name, balls: x.balls as number | null, unitCents: x.unitCents, qty: x.qty, ...(x.taxed === true && x.itemId !== null ? { taxed: true as const } : {}), ...(x.feeOn === true && x.taxed === true && x.itemId !== null ? { feeOn: true as const } : {}) });
   }
   return out;
 }
 
 export const linesTotal = (lines: BucketLine[]) => lines.reduce((s, l) => s + l.unitCents * l.qty, 0);
-/** RANGE-TAX: a booking's buckets that carry tax and the fee (sold since the change), in cents. */
+/** RANGE-TAX: a booking's buckets that carry sales tax (sold since the change), in cents. Never the fee's base. */
 export const taxedBucketCents = (b: BookingBuckets) => linesTotal(linesOf(b).filter(l => l.taxed));
+/** RANGE-FEE-ON: the lines that carry GreenReserve's 1% fee, in cents — only those stamped `feeOn` when sold. */
+export const feeLinesCents = (lines: BucketLine[]) => linesTotal(lines.filter(l => l.taxed && l.feeOn));
+/** RANGE-FEE-ON: a booking's buckets that carry the fee (lib/shop roundShopFeeCents's base), in cents. */
+export const feeBucketCents = (b: BookingBuckets) => feeLinesCents(linesOf(b));
 
 /**
  * Pure: a booking's buckets as lines. A RANGE-1 snapshot that adds up to rangeBallsTotal is read as is; anything
@@ -91,15 +98,28 @@ export const onlineRangeOn = (c: { hasDrivingRange: boolean; sellRangeOnline: bo
 
 export type LinesResult = { ok: true; lines: BucketLine[]; total: number } | { ok: false; status: number; code: string; error: string };
 const no = (status: number, code: string, error: string): LinesResult => ({ ok: false, status, code, error });
-// RANGE-TAX: every bucket sold from now on (online or at checkout) is taxed like the register's.
-const lineFor = (it: BucketItem, unitCents: number, qty: number): BucketLine => ({ itemId: it.id, name: it.name, balls: it.rangeBalls, unitCents, qty, taxed: true });
+// RANGE-TAX: every bucket sold from now on (online or at checkout) is taxed like the register's. RANGE-FEE-ON: and it
+// carries the 1% fee only when the fee is on at its course at the sale (`feeOn`, the caller's shopFeeOn).
+const lineFor = (it: BucketItem, unitCents: number, qty: number, feeOn: boolean): BucketLine =>
+  ({ itemId: it.id, name: it.name, balls: it.rangeBalls, unitCents, qty, taxed: true, ...(feeOn ? { feeOn: true as const } : {}) });
+
+/**
+ * Pure (RANGE-FEE-ON, #749 security review): the 1% fee the booking page showed on its buckets (`shown`, cents) against
+ * the fee the booking would carry (`feeCents`). A page that sent none showed none. Anything else is refused (409
+ * 'range', so the page fetches the course's buckets and fee again): never a fee the golfer wasn't shown.
+ */
+export function shownFeeError(shown: unknown, feeCents: number): { status: number; code: string; error: string } | null {
+  if (shown !== undefined && shown !== null && !isInt(shown, 0, 1_000_000)) return { status: 400, code: 'range', error: 'Range balls weren’t understood — refresh the page.' };
+  if ((shown ?? 0) !== feeCents) return { status: 409, code: 'range', error: 'The price of your range balls changed — refresh the page.' };
+  return null;
+}
 
 /**
  * Pure: an online booking's buckets from what the page sent ([{ id, qty, unitCents? }]) and the course's active list, at
  * the list price now. Anything not on the list is refused (409 'range') — never booked without what the golfer picked —
  * and so is a bucket whose shown price (unitCents) differs from the price it would be charged (409 'range').
  */
-export function priceOnline(request: unknown, list: BucketItem[]): LinesResult {
+export function priceOnline(request: unknown, list: BucketItem[], feeOn = false): LinesResult {
   if (request === undefined || request === null) return { ok: true, lines: [], total: 0 };
   if (!Array.isArray(request) || request.length > 20) return no(400, 'range', 'Range balls weren’t understood — refresh the page.');
   const byId = new Map(list.filter(i => i.active && i.rangeBalls != null).map(i => [i.id, i]));
@@ -122,7 +142,7 @@ export function priceOnline(request: unknown, list: BucketItem[]): LinesResult {
     if (n > MAX_BUCKETS) return no(400, 'range', `Range balls are 0 to ${MAX_BUCKETS} of each bucket.`);
     qty.set(x.id, n);
   }
-  const lines = [...qty.entries()].map(([id, n]) => lineFor(byId.get(id)!, chargedCents(byId.get(id)!), n));
+  const lines = [...qty.entries()].map(([id, n]) => lineFor(byId.get(id)!, chargedCents(byId.get(id)!), n, feeOn));
   return { ok: true, lines, total: linesTotal(lines) };
 }
 
@@ -130,8 +150,10 @@ export function priceOnline(request: unknown, list: BucketItem[]): LinesResult {
  * Pure: a checkout change ({ [itemId | 'booked']: qty }, only the keys that change). A bucket already on the booking
  * keeps its booked price for every one of it (more of it too); a new bucket is at the list price now ($0 while the
  * course's balls come with a round). The "as booked" line of an older booking is kept or taken off whole.
+ * RANGE-FEE-ON: a new bucket carries the fee when `feeOn` (shopFeeOn now); a bucket already on the booking keeps the
+ * stamp it was sold with, more of it too (never a fee on a line sold without one).
  */
-export function applyChange(current: BucketLine[], change: unknown, list: BucketItem[], free: boolean): LinesResult {
+export function applyChange(current: BucketLine[], change: unknown, list: BucketItem[], free: boolean, feeOn = false): LinesResult {
   if (!change || typeof change !== 'object' || Array.isArray(change)) return no(400, 'range', 'Range balls weren’t understood — refresh.');
   const active = new Map(list.filter(i => i.active && i.rangeBalls != null).map(i => [i.id, i]));
   const next = current.map(l => ({ ...l }));
@@ -152,7 +174,7 @@ export function applyChange(current: BucketLine[], change: unknown, list: Bucket
     if (raw === 0) continue;
     const it = active.get(key);
     if (!it) return no(409, 'range', 'That bucket isn’t on your bucket list any more — refresh.');
-    next.push(lineFor(it, free ? 0 : it.priceCents, raw));
+    next.push(lineFor(it, free ? 0 : it.priceCents, raw, feeOn));
   }
   return { ok: true, lines: next, total: linesTotal(next) };
 }
@@ -164,11 +186,13 @@ export const snapshotOf = (lines: BucketLine[]): Prisma.InputJsonValue | null =>
  * Pure: everything an online booking decides about range balls — the page's request, the course's switch and its
  * list — in one place (POST /api/bookings calls only this). A page from before the list (it sends a bucket size) is
  * refused, and so are buckets asked for when the course doesn't sell them online: never booked without them.
+ * `feeOn` (RANGE-FEE-ON): the course's shopFeeOn at this sale, stamped on every line.
  */
 export function onlineBuckets(
   course: { hasDrivingRange: boolean; sellRangeOnline: boolean; rangeBallsFree: boolean },
   body: { rangeBallsSize?: unknown; rangeBuckets?: unknown },
   list: BucketItem[],
+  feeOn = false,
 ): LinesResult {
   if (body.rangeBallsSize !== undefined && body.rangeBallsSize !== null && String(body.rangeBallsSize) !== '') {
     return no(409, 'stale_page', 'This page is out of date — refresh it and pick your range balls again.');
@@ -179,7 +203,7 @@ export function onlineBuckets(
   const wants = raw.some(r => !(r && typeof r === 'object' && (r as { qty?: unknown }).qty === 0));
   if (!wants) return { ok: true, lines: [], total: 0 };
   if (!onlineRangeOn(course)) return no(409, 'range', 'This course doesn’t sell range balls online — refresh the page.');
-  return priceOnline(raw, list);
+  return priceOnline(raw, list, feeOn);
 }
 
 /** Whether a booking request asks for any bucket (so the route reads the list only then). */

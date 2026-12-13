@@ -12,13 +12,25 @@
 //     with it on, the manage page gets the fee apart from the tax (shown under SHOP_FEE_LABEL), a round staff
 //     entered by phone carries it too (Cam 2026-12-13, "Everything should be charged that fee but cash"), and the
 //     counter (cash) zeroes it;
+//   - RANGE-FEE-ON (#749 security review): a bucket carries the fee only when it was sold with the fee on (its line
+//     stamped `feeOn`): a booking made while the fee was off keeps no fee on its buckets after the course turns it on,
+//     while a shop item or a bucket staff add then does; a swap at the same total re-totals the fee; the booking route
+//     refuses (409) a fee that differs from the one the page showed;
 //   - revenue: the tax on a round's buckets is Range money, not pro shop.
 // Run: npx tsx scripts/range-tax-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { readFileSync } from 'fs';
 import { NextRequest } from 'next/server';
+// POST /api/bookings reads the member cookie (next/headers): none here.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.cookies = async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} });
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'range-tax-test' });
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
-import { roundChargeCents, roundShopFeeCents, retotal } from '../src/lib/shop';
+import { roundChargeCents, roundShopFeeCents, retotal, addItemToBooking } from '../src/lib/shop';
+import { courseBuckets, onlineBuckets, snapshotOf } from '../src/lib/range-buckets';
+import { shopFeeOn } from '../src/lib/shop-fee';
+import { POST as bookingPOST } from '../src/app/api/bookings/route';
 import { ensureShopTax, roundTaxLines } from '../src/lib/round-shop-tax';
 import { setCheckoutExtras } from '../src/lib/checkout-extras';
 import { splitOf } from '../src/lib/revenue-extras';
@@ -28,6 +40,7 @@ import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION } from '../src/lib/booking-
 import { loadPublicCourse } from '../src/lib/public-course';
 import { loadDocument } from '../src/lib/agreements';
 import { GET as manageGET } from '../src/app/api/manage/[bookingId]/route';
+import { todayIn, addDaysStr } from '../src/lib/course-time';
 
 const TAG = 'rangetaxdb';
 let failed = 0;
@@ -57,6 +70,7 @@ async function cleanup() {
   await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { startsWith: 'booking:203.0.113.' } }, { key: { startsWith: `booking-email:${TAG}` } }] } });
 }
 
 (async () => {
@@ -64,9 +78,12 @@ async function cleanup() {
   const book = readFileSync('src/app/api/bookings/route.ts', 'utf8');
   const extras = readFileSync('src/lib/checkout-extras.ts', 'utf8');
   const client = readFileSync('src/app/book/BookClient.tsx', 'utf8');
-  ok('online booking: the fee on its buckets is roundShopFeeCents, stored on the booking', /roundShopFeeCents\(teeTimeFull\.courseId, \{ shopTotalCents: 0, taxedBucketCents: rangeBallsTotal \}\)/.test(book) && /shopFeeCents: rangeFeeCents/.test(book));
+  ok('online booking: the fee on its buckets is roundShopFeeCents over the lines stamped feeOn, stored on the booking', /roundShopFeeCents\(teeTimeFull\.courseId, \{ shopTotalCents: 0, feeBucketCents: feeLinesCents\(buckets\.lines\) \}\)/.test(book) && /shopFeeCents: rangeFeeCents/.test(book));
+  ok('online booking (RANGE-FEE-ON): its lines are stamped with shopFeeOn at the sale', /onlineBuckets\(teeTimeFull\.course, [^;]*asksBuckets && await shopFeeOn\(teeTimeFull\.courseId\)\)/.test(book));
+  ok('online booking (RANGE-FEE-ON): the page sends the fee it showed', /rangeFeeCents: latest\.current\.rangeFeeCents/.test(client));
   ok('online booking: the buckets’ tax is quoted once the booking exists (ensureShopTax)', /await ensureShopTax\(claimed\.id\)/.test(book));
-  ok('checkout: a bucket change re-totals the fee (retotal)', /if \(rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
+  ok('checkout: a bucket change re-totals the fee (retotal), a same-total swap too', /if \(!bucketsSame \|\| rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
+  ok('checkout (RANGE-FEE-ON): a bucket added is stamped with shopFeeOn now', /const feeOn = b\.course\.hasDrivingRange && await shopFeeOn\(b\.courseId, tx\)/.test(extras) && /b\.course\.rangeBallsFree, feeOn\)/.test(extras));
   ok('booking page: the fee and the tax line show with the buckets', /SHOP_FEE_LABEL/.test(client) && /RANGE_TAX_LABEL/.test(client) && /rangeBallsTotal \+ rangeFee \+ accessTotal/.test(client));
   const managePage = readFileSync('src/app/manage/[bookingId]/page.tsx', 'utf8');
   ok('manage page (#749 review): the fee shows under SHOP_FEE_LABEL, and the range-balls tax line holds only the tax',
@@ -87,10 +104,10 @@ async function cleanup() {
     agreementVersion: { findMany: async () => [{ version: SHOP_FEE_FIRST_VERSION, textHash: 'h' }] },
   } as unknown as Parameters<typeof roundShopFeeCents>[2];
   const unsignedDb = { agreementAcceptance: { findMany: async () => [] }, agreementVersion: { findMany: async () => [] } } as unknown as Parameters<typeof roundShopFeeCents>[2];
-  ok('on: a course that signed for the fee pays 1% of its buckets ($24.00 → $0.24)', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 2400 }, signedDb)) === 24);
-  ok('on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, signedDb)) === shopServiceFeeCents(7800));
-  ok('off: a course that hasn’t signed for the fee pays none on buckets or items', (await roundShopFeeCents('c', { shopTotalCents: 5400, taxedBucketCents: 2400 }, unsignedDb)) === 0);
-  ok('no buckets, no items: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, taxedBucketCents: 0 }, signedDb)) === 0);
+  ok('on: a course that signed for the fee pays 1% of its buckets ($24.00 → $0.24)', (await roundShopFeeCents('c', { shopTotalCents: 0, feeBucketCents: 2400 }, signedDb)) === 24);
+  ok('on: one fee on items and buckets together ($54.00 + $24.00 → $0.78)', (await roundShopFeeCents('c', { shopTotalCents: 5400, feeBucketCents: 2400 }, signedDb)) === shopServiceFeeCents(7800));
+  ok('off: a course that hasn’t signed for the fee pays none on buckets or items', (await roundShopFeeCents('c', { shopTotalCents: 5400, feeBucketCents: 2400 }, unsignedDb)) === 0);
+  ok('no buckets, no items: 0', (await roundShopFeeCents('c', { shopTotalCents: 0, feeBucketCents: 0 }, signedDb)) === 0);
   ok('the booking page’s fee flag follows the course’s signed agreement only (no separate switch)', /const rangeFeeOn = sellsBuckets && await shopFeeOn\(dbCourse\.id\);/.test(readFileSync('src/lib/public-course.ts', 'utf8')));
 
   await cleanup();
@@ -177,26 +194,82 @@ async function cleanup() {
     }
     ok('the fee version covers range-ball buckets bought with a round', /range-ball buckets bought with it/.test(doc.markdown));
     await prisma.course.update({ where: { id: c.id }, data: { active: true, liveStatus: 'live' } });
-    const b = await round({ rangeBallsTotal: 2400, totalAmount: 12700, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true }, { itemId: big.id, name: 'Jumbo', balls: 120, unitCents: 1600, qty: 1, taxed: true }] });
+    // Sold the way POST /api/bookings sells them: onlineBuckets over the course's list, stamped with shopFeeOn now.
+    const sell = async (want: { id: string; qty: number }[], extra: Record<string, unknown> = {}) => {
+      const course = await prisma.course.findUniqueOrThrow({ where: { id: c.id } });
+      const r = onlineBuckets(course, { rangeBuckets: want }, await courseBuckets(prisma, c.id), await shopFeeOn(c.id));
+      if (!r.ok) throw new Error(r.error);
+      const b = await round({ rangeBallsTotal: r.total, totalAmount: 10300 + r.total, rangeBuckets: snapshotOf(r.lines), ...extra });
+      await prisma.$transaction(tx => retotal(tx, c.id, b.id));
+      return b;
+    };
+    const b = await sell([{ id: small.id, qty: 1 }, { id: big.id, qty: 1 }]);
+    const swap = await sell([{ id: big.id, qty: 1 }]);
     const off = await loadPublicCourse(c.slug);
     ok('off: not signed — the booking page adds no fee to its buckets', !!off && off.range_buckets.length > 0 && off.range_fee_on === false, off?.range_fee_on);
-    await prisma.$transaction(tx => retotal(tx, c.id, b.id));
-    ok('off: not signed — the round’s buckets carry no fee', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 0);
+
+    // The booking route against the fee the page showed (rangeFeeCents). The course asks for a card (a late fee), so a
+    // request that passes the fee check stops at "add a card" — nothing is booked or charged here.
+    const postTime = await prisma.teeTime.create({ data: { courseId: c.id, date: addDaysStr(todayIn('UTC'), 2), time: '10:00', holes: 18, greenFeeCents: 5000, cartFeeCents: 0 } });
+    const post = async (shown: number | undefined) => {
+      await prisma.course.update({ where: { id: c.id }, data: { lateCancellationFeeCents: 1000 } });
+      const res = await bookingPOST(new NextRequest('http://localhost/api/bookings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
+        body: JSON.stringify({ teeTimeId: postTime.id, players: 2, golferName: 'Pat Golfer', golferEmail: `${TAG}-post@g.local`, termsAccepted: true,
+          rangeBuckets: [{ id: small.id, qty: 1, unitCents: 800 }, { id: big.id, qty: 1, unitCents: 1600 }], ...(shown === undefined ? {} : { rangeFeeCents: shown }) }) }));
+      await prisma.course.update({ where: { id: c.id }, data: { lateCancellationFeeCents: 0 } });
+      return { status: res.status, body: await res.json() as { error?: string; code?: string } };
+    };
+    const passed = (r: { status: number; body: { error?: string } }) => r.status === 400 && /add a card/.test(r.body.error ?? '');
+    const offWrong = await post(24);
+    ok('booking route, off: a page that showed a fee the booking wouldn’t carry is refused (409 range)', offWrong.status === 409 && offWrong.body.code === 'range', offWrong);
+    const offNone = await post(undefined), offZero = await post(0);
+    ok('booking route, off: no fee shown (none sent, or 0) passes the fee check', passed(offNone) && passed(offZero), { offNone, offZero });
+    const bRow = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    ok('off: not signed — the round’s buckets carry no fee, and its lines are not stamped feeOn',
+      bRow.shopFeeCents === 0 && Array.isArray(bRow.rangeBuckets) && (bRow.rangeBuckets as { taxed?: boolean; feeOn?: boolean }[]).every(l => l.taxed && l.feeOn === undefined), bRow.rangeBuckets);
     await prisma.agreementAcceptance.create({ data: { courseId: c.id, document: 'operator_agreement', version: v, textHash: doc.hash, signerName: 'Pat', signerTitle: 'GM', signerEmail: `${TAG}@t.local`, authorityAttested: true } });
     ok('off: signed, but the version is not published', (await loadPublicCourse(c.slug))?.range_fee_on === false);
     await prisma.agreementVersion.create({ data: { document: 'operator_agreement', version: v, textHash: doc.hash, effectiveAt: new Date(Date.now() - 60_000) } });
     publishedHere = true;
     const on = await loadPublicCourse(c.slug);
     ok('on: signed and published — the booking page adds the fee to its buckets', on?.range_fee_on === true, on?.range_fee_on);
+    const onNone = await post(undefined), onZero = await post(0), onLow = await post(23);
+    ok('booking route, on: a page that showed no fee (none sent, or 0) or a different one is refused (409 range), nothing booked',
+      [onNone, onZero, onLow].every(r => r.status === 409 && r.body.code === 'range') && (await prisma.booking.count({ where: { teeTimeId: postTime.id } })) === 0, { onNone, onZero, onLow });
+    const onRight = await post(24);
+    ok('booking route, on: the fee the page showed ($0.24) passes the fee check', passed(onRight), onRight);
+    const onBad = await post('24' as unknown as number);
+    ok('booking route: a shown fee that isn’t whole cents is refused (400)', onBad.status === 400 && onBad.body.code === 'range', onBad);
+
+    // RANGE-FEE-ON (#749 security review): the booking made while the fee was off never picks it up on its buckets
+    // (the golfer wasn't shown it); what staff add now — a shop item, a new bucket — carries it.
     await prisma.$transaction(tx => retotal(tx, c.id, b.id));
-    ok('on: the round’s buckets carry 1% ($24.00 → $0.24)', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 24);
+    ok('on: a booking made with the fee off — its buckets still carry no fee', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 0);
+    const glove = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Glove', category: 'Gear', priceCents: 2000, taxCategory: 'general' } });
+    const added = await addItemToBooking(c.id, b.id, glove.id, 1, 'Test');
+    ok('on: …staff add a $20.00 item: the item carries 1% ($0.20), the old buckets still none', added.ok && added.shopFeeCents === 20, added);
+    const mid = await prisma.shopItem.create({ data: { courseId: c.id, name: 'Medium', category: 'Range', rangeBalls: 80, priceCents: 1200, taxCategory: 'general' } });
+    const addB = await setCheckoutExtras(c.id, b.id, { buckets: { [mid.id]: 1 } }, { type: 'staff', id: op.id } as never);
+    const bAfter = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    ok('on: …staff add a $12.00 bucket at checkout: it is stamped and carries 1%, the old ones none ($20.00 + $12.00 → $0.32)',
+      addB.ok && bAfter.shopFeeCents === shopServiceFeeCents(2000 + 1200)
+      && (bAfter.rangeBuckets as { itemId: string; feeOn?: boolean }[]).filter(l => l.feeOn).map(l => l.itemId).join() === mid.id, { addB, fee: bAfter.shopFeeCents, lines: bAfter.rangeBuckets });
+    // Item 3: a swap at the same total (the fee-off Jumbo for two Smalls sold now) re-totals the fee.
+    const swapped = await setCheckoutExtras(c.id, swap.id, { buckets: { [big.id]: 0, [small.id]: 2 } }, { type: 'staff', id: op.id } as never);
+    const swRow = await prisma.booking.findUniqueOrThrow({ where: { id: swap.id } });
+    ok('on: a swap at the same total ($16.00 fee-off Jumbo → 2 × $8.00 Small now) re-totals the fee ($0.16)',
+      swapped.ok && swapped.rangeBallsTotal === 1600 && swRow.rangeBallsTotal === 1600 && swRow.shopFeeCents === 16, { swapped, fee: swRow.shopFeeCents });
+
+    // A booking made with the fee on: its buckets are stamped and carry 1% ($24.00 → $0.24).
+    const b2 = await sell([{ id: small.id, qty: 1 }, { id: big.id, qty: 1 }]);
+    ok('on: a booking made with the fee on — its buckets carry 1% ($24.00 → $0.24)', (await prisma.booking.findUniqueOrThrow({ where: { id: b2.id } })).shopFeeCents === 24);
 
     // The manage page's payload: the fee on its own, apart from the tax ($0.53 + $1.06), never folded into a tax line.
     await prisma.course.update({ where: { id: c.id }, data: { shopTaxOn: true } }); // the block above turned it off
-    await prisma.booking.update({ where: { id: b.id }, data: { checkInToken: `${TAG}-tok-749` } });
-    const quoted = await ensureShopTax(b.id);
+    await prisma.booking.update({ where: { id: b2.id }, data: { checkInToken: `${TAG}-tok-749` } });
+    const quoted = await ensureShopTax(b2.id);
     const ip = '203.0.113.49';
-    const res = await manageGET(new NextRequest(`http://localhost/api/manage/${b.id}?token=${TAG}-tok-749`, { headers: { 'x-forwarded-for': ip } }), { params: Promise.resolve({ bookingId: b.id }) });
+    const res = await manageGET(new NextRequest(`http://localhost/api/manage/${b2.id}?token=${TAG}-tok-749`, { headers: { 'x-forwarded-for': ip } }), { params: Promise.resolve({ bookingId: b2.id }) });
     const m = await res.json();
     await prisma.rateLimit.deleteMany({ where: { key: `manage:get:${ip}` } });
     ok('on: the manage payload sends the fee ($0.24) and the tax ($1.59) separately; the shop line is their sum',
@@ -204,16 +277,16 @@ async function cleanup() {
 
     // Cam 2026-12-13: "Everything should be charged that fee but cash" — a round staff entered by phone (no $1.50)
     // carries the 1% on its buckets when paid by card, like an online one.
-    const phone = await round({ source: 'phone', accessFeeTotal: 0, rangeBallsTotal: 800, totalAmount: 10800, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true }] });
+    const phone = await round({ source: 'phone', accessFeeTotal: 0, rangeBallsTotal: 800, totalAmount: 10800, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true, feeOn: true }] });
     await prisma.$transaction(tx => retotal(tx, c.id, phone.id));
     ok('on: a round staff entered by phone carries no $1.50 but its buckets carry 1% ($8.00 → $0.08)', (await prisma.booking.findUniqueOrThrow({ where: { id: phone.id } })).shopFeeCents === 8);
 
     // The counter at a course with the fee on: the card reader's amount carries the fee, cash at the counter doesn't,
     // and settling there zeroes it on the round.
     const reg = await registerRounds(c.id, '2031-06-01', '00:00');
-    const shown = reg.owing.find(o => o.bookingId === b.id);
-    const settled = await settleAtCounter(c.id, b.id, { actor: { type: 'staff', id: op.id } as never, actorName: 'Test' });
-    const paid = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    const shown = reg.owing.find(o => o.bookingId === b2.id);
+    const settled = await settleAtCounter(c.id, b2.id, { actor: { type: 'staff', id: op.id } as never, actorName: 'Test' });
+    const paid = await prisma.booking.findUniqueOrThrow({ where: { id: b2.id } });
     ok('on: the card reader’s amount includes the fee, the counter’s cash amount does not',
       !!shown && shown.cardCents === 12700 + 24 + 159 && shown.dueCents === 12700 - 300 + 159, shown);
     ok('on: paid at the counter, the round’s fee is zeroed and the counter took no fee',

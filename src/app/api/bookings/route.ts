@@ -29,7 +29,8 @@ import { rulesFor, groupSizeError, walkingAllowedAt } from '@/lib/booking-rules'
 import { DEMO_COURSE_SLUGS } from '@/lib/demo-courses';
 import { termsVersionNow } from '@/lib/terms';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
-import { asksForBuckets, courseBuckets, onlineBuckets, snapshotOf } from '@/lib/range-buckets';
+import { asksForBuckets, courseBuckets, feeLinesCents, onlineBuckets, shownFeeError, snapshotOf } from '@/lib/range-buckets';
+import { shopFeeOn } from '@/lib/shop-fee';
 import { roundShopFeeCents } from '@/lib/shop';
 import { ensureShopTax } from '@/lib/round-shop-tax';
 import { confirmationPartsOf } from '@/lib/confirmation-parts';
@@ -38,7 +39,7 @@ import { isPubliclyBookable } from '@/lib/booking-open';
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { teeTimeId, players: playersRaw, golferName, golferEmail, golferPhone, setupIntentId, cartSelected, rangeBallsSize, rangeBuckets: rangeBucketsRaw, termsAccepted, promoCode, packLineId, smsConsent } = body;
+  const { teeTimeId, players: playersRaw, golferName, golferEmail, golferPhone, setupIntentId, cartSelected, rangeBallsSize, rangeBuckets: rangeBucketsRaw, rangeFeeCents: rangeFeeShown, termsAccepted, promoCode, packLineId, smsConsent } = body;
 
   if (!teeTimeId || !playersRaw || !golferName || !golferEmail)
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -272,8 +273,11 @@ export async function POST(req: NextRequest) {
 
   // RANGE-1 (Cam 2026-11-17/18): range buckets from the course's ONE list (lib/range-buckets onlineBuckets), at the
   // list price now, inside the round's own price as before — only when the course sells them with tee times.
+  // RANGE-FEE-ON (#749 security review): each line is stamped with whether the 1% fee is on at this course now; only a
+  // stamped line ever carries it (lib/range-buckets feeBucketCents), so a later switch-on never reaches this booking.
+  const asksBuckets = asksForBuckets(rangeBucketsRaw);
   const buckets = onlineBuckets(teeTimeFull.course, { rangeBallsSize, rangeBuckets: rangeBucketsRaw },
-    asksForBuckets(rangeBucketsRaw) ? await courseBuckets(prisma, teeTimeFull.courseId) : []);
+    asksBuckets ? await courseBuckets(prisma, teeTimeFull.courseId) : [], asksBuckets && await shopFeeOn(teeTimeFull.courseId));
   if (!buckets.ok) return NextResponse.json({ error: buckets.error, code: buckets.code }, { status: buckets.status });
   const rangeBallsTotal = buckets.total;
   // RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"; supersedes RANGE-1's ride-the-round rule): the buckets (every
@@ -281,7 +285,11 @@ export async function POST(req: NextRequest) {
   // and GreenReserve's 1% fee on a card payment (lib/shop roundShopFeeCents, the one rule for a round's fee; 0 until
   // the course accepts the published agreement version naming it, #749), exactly like the same bucket at the register. Both are taken with the round at check-in or
   // on the pay link; paid at the counter, the fee is 0 (settleAtCounter).
-  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, taxedBucketCents: rangeBallsTotal }) : 0;
+  const rangeFeeCents = rangeBallsTotal > 0 ? await roundShopFeeCents(teeTimeFull.courseId, { shopTotalCents: 0, feeBucketCents: feeLinesCents(buckets.lines) }) : 0;
+  // The fee the page showed (rangeFeeCents in the body; none sent = none shown) must be the fee charged, as priceOnline
+  // checks each bucket's shown price: a fee that turned on while the page was open is refused, never added silently.
+  const feeShownWrong = shownFeeError(rangeFeeShown, rangeFeeCents);
+  if (feeShownWrong) return NextResponse.json({ error: feeShownWrong.error, code: feeShownWrong.code }, { status: feeShownWrong.status });
 
   const accessFeeTotal = ACCESS_FEE_CENTS * players;
   const totalCents     = greenFeeTotal + cartFeeTotal + rangeBallsTotal + accessFeeTotal;

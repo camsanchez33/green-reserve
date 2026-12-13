@@ -1,7 +1,7 @@
 // RANGE-1 (Cam 2026-11-17/18): the course's one bucket list — pure parts (lib/range-buckets). `npx tsx scripts/range-buckets-test.ts`
 import { readFileSync } from 'fs';
 import { normalizeDbCourse } from '../src/lib/normalize-course';
-import { onlineBuckets, applyChange, bucketWords, linesOf, linesTotal, onlineRangeOn, parseLines, priceOnline, type BucketItem } from '../src/lib/range-buckets';
+import { onlineBuckets, applyChange, bucketWords, feeBucketCents, feeLinesCents, linesOf, linesTotal, onlineRangeOn, parseLines, priceOnline, shownFeeError, type BucketItem } from '../src/lib/range-buckets';
 
 let failed = 0;
 const ok = (name: string, cond: boolean, detail?: unknown) => { if (cond) console.log(`  ok  ${name}`); else { failed++; console.error(`  FAIL ${name}`, detail ?? ''); } };
@@ -66,6 +66,23 @@ ok('…a page from before the list (a size) is refused (409 stale_page)', !stale
 ok('…an old page with no balls picked ("") still books', onlineBuckets(ON, { rangeBallsSize: '' }, list).ok);
 ok('…a bad count with the switch off is still refused', !onlineBuckets({ ...ON, sellRangeOnline: false }, { rangeBuckets: [{ id: 's', qty: 'x' }] }, list).ok);
 ok('…not an array is refused', !onlineBuckets(ON, { rangeBuckets: 's' }, list).ok);
+
+// RANGE-FEE-ON (#749 security review): a line carries the 1% fee only when stamped `feeOn` at its sale.
+const ON2 = { hasDrivingRange: true, sellRangeOnline: true, rangeBallsFree: false };
+const soldOn = onlineBuckets(ON2, { rangeBuckets: [{ id: 's', qty: 2 }] }, list, true), soldOff = onlineBuckets(ON2, { rangeBuckets: [{ id: 's', qty: 2 }] }, list);
+ok('fee: sold with the fee on, the lines are stamped and are the fee base; off (or not said), neither',
+  soldOn.ok && soldOn.lines.every(l => l.feeOn === true) && feeLinesCents(soldOn.lines) === 1200 && soldOff.ok && soldOff.lines.every(l => l.feeOn === undefined) && feeLinesCents(soldOff.lines) === 0);
+const offLine = soldOff.ok ? soldOff.lines : [];
+const grown = applyChange(offLine, { s: 3, l: 1 }, list, false, true);
+ok('…at checkout with the fee on: a new bucket is stamped, more of a line sold without it stays unstamped',
+  grown.ok && grown.lines.find(l => l.itemId === 's')?.feeOn === undefined && grown.lines.find(l => l.itemId === 'l')?.feeOn === true && feeLinesCents(grown.lines) === 1400);
+ok('…stored and read back: the stamp survives, only on a taxed catalog line',
+  feeBucketCents({ rangeBuckets: [{ itemId: 's', name: 'Small', balls: 35, unitCents: 600, qty: 1, taxed: true, feeOn: true }, { itemId: 'l', name: 'Large', balls: 100, unitCents: 1400, qty: 1, feeOn: true }], rangeBallsTotal: 2000 }) === 600
+  && parseLines([{ itemId: null, name: 'x', balls: null, unitCents: 500, qty: 1, taxed: true, feeOn: true }])?.[0].feeOn === undefined);
+ok('…the fee the page showed: equal passes; none sent counts as none shown; different or not whole cents refused',
+  shownFeeError(24, 24) === null && shownFeeError(undefined, 0) === null && shownFeeError(null, 0) === null
+  && shownFeeError(undefined, 24)?.status === 409 && shownFeeError(0, 24)?.status === 409 && shownFeeError(24, 0)?.status === 409
+  && shownFeeError('24', 24)?.status === 400 && shownFeeError(2.5, 24)?.status === 400);
 
 // The public course sends the list only when it sells online.
 const items = [{ id: 's', name: 'Small', rangeBalls: 35, priceCents: 600 }];
