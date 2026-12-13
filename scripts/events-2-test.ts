@@ -68,9 +68,10 @@ ok('the organizer and players\' pay links are made now their golfer pages are bu
 }
 // "Bill at Save" (Cam 2026-12-13, #751): the organizer's bill is made by the server's setup_bill (lib/event-payments
 // organizerBillAtSave, through createPayLink), after the list goes on; never by the client's own pay-link call.
-ok('the organizer\'s bill is made at Save only through the payments route\'s setup_bill, never a pay-link of its own', setup.includes("JSON.stringify({ action: 'setup_bill' })") && !setup.includes("action: 'link'") && setup.includes('if (orgPays) { const b = await billFor(id);'));
-ok('…after the list is added, so it counts the players on it', setup.indexOf("act<{ event: { entrants: unknown[] } }>(id, 'players_add'") < setup.indexOf('if (orgPays) { const b = await billFor(id);'));
-ok('…Change details brings it up to date, and stays open saying why if it couldn\'t', setup.includes('const b = await billFor(eventId);') && setup.includes('the organizer’s bill wasn’t updated'));
+ok('the organizer\'s bill is made at Save only through the payments route\'s setup_bill, never a pay-link of its own', setup.includes("JSON.stringify({ action: 'setup_bill', ...plan })") && !setup.includes("action: 'link'") && setup.includes('if (orgPays) { const b = await billFor(id, planBody(f));'));
+ok('…after the list is added, so a list longer than expected is counted', setup.indexOf("act<{ event: { entrants: unknown[] } }>(id, 'players_add'") < setup.indexOf('if (orgPays) { const b = await billFor(id, planBody(f));'));
+ok('…Change details brings it up to date, and stays open saying why if it couldn\'t', setup.includes('const b = await billFor(eventId, planBody(f));') && setup.includes('the organizer’s bill wasn’t updated'));
+ok('…the course chooses one payment or a deposit now (an amount or a percent of the bill) (Cam 2026-12-13)', setup.includes("{ key: 'one', title: 'One payment'") && setup.includes("{ key: 'deposit', title: 'A deposit now'") && setup.includes('<option value="pct">Percent of the bill</option>'));
 ok('…a bill that wasn\'t made says why in the done view (no silent failure)', setup.includes('error: `The organizer’s bill wasn’t made: ${billError}`'));
 ok('…the organizer\'s link is emailed ("Pay and enter players") only once there is a bill to pay', setup.includes("(!orgPays || done.billMade)"));
 ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));

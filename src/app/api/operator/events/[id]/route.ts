@@ -18,7 +18,7 @@ import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
 import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
 import { describeEventTerms, fullRefundUntil, fullRefundDue, hasTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
-import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS } from '@/lib/event-payments';
+import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS, organizerBillAtSave, setupBillNote } from '@/lib/event-payments';
 import { EVENT_FEE_ON } from '@/lib/booking-fees';
 import { lapseHolds, signupSettings, moveOntoList, questionsOf } from '@/lib/event-signup';
 import { staffNotesOf, changeEventLines } from '@/lib/event-lists';
@@ -166,7 +166,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       case 'guarantee': {
         const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.actorLabel);
         if (!r) return bad('Event not found', 404);
-        return NextResponse.json(await load(courseId, id));
+        // #751: setup's bill still waiting follows the guarantee (Cam 2026-12-13: the bill changes when the guarantee
+        // does). One that couldn't be changed is said; the guarantee stands either way.
+        const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { onlyIfOpen: true });
+        const billNote = b.ok ? setupBillNote(b.value) : `The organizer’s bill wasn’t changed to match: ${b.error}`;
+        return NextResponse.json({ ...(await load(courseId, id)), billNote, billError: !b.ok });
       }
       case 'cancel': {
         const r = await cancelEvent(courseId, id);

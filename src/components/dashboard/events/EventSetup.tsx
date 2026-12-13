@@ -13,8 +13,8 @@
 // After Save the pop-up shows what happened on the tee sheet and the links made, each with Copy link and, with an
 // organizer, "Email it to <address>". Only the routes Build made for this: the event POST/PATCH ('update'),
 // 'signup_settings', 'organizer_link', 'players_pay_link' and 'players_add', and the payments route's 'setup_bill' (Cam
-// 2026-12-13 "Bill at Save", #751: the organizer's one bill is made at Save and kept up to date by Change details,
-// server side, never twice). The terms' wording comes only from
+// 2026-12-13 "Bill at Save", #751: the organizer's bill, for the players expected, is made at Save, as one payment or a
+// deposit now, and kept up to date by Change details, server side, never twice). The terms' wording comes only from
 // lib/event-terms describeEventTerms(). Groups (#751, Cam 2026-12-13): players go into groups as they come in, with the
 // people they name under "Plays with" (lib/event-groups), so setup asks nothing about them; staff move them on the
 // event's Players tab.
@@ -27,6 +27,7 @@ import type { EventData } from './EventDetail';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { describeEventTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
+import { isSetupBill } from '@/lib/event-shared';
 
 export type EventForm = {
   name: string; kind: string; date: string; format: 'shotgun' | 'tee_times'; startTime: string; holes: number;
@@ -48,6 +49,11 @@ export type EventForm = {
   /** Terms, as answered ('' = not answered). */
   refunds: '' | 'yes' | 'no'; refundDaysBefore: string; weatherPlan: '' | 'move' | 'cancel'; rainDate: string;
   weatherRefunds: '' | 'yes' | 'no'; termsNote: string;
+  /** #751 (Cam 2026-12-13, "it's up to course how they want the organizer to pay"): the organizer's bill made at Save is
+   *  one payment, or a deposit now (dollars, or a percent of the bill) with the rest sent later from the Payments tab. */
+  billPlan: 'one' | 'deposit'; deposit: string; depositUnit: 'usd' | 'pct';
+  /** The plan can still be chosen: a new event, or setup's bill is still waiting (not paid, and the course didn't bill them itself). */
+  planOpen: boolean;
 };
 type Preview = {
   holdFrom: string; holdTo: string; teeTimes: number; teeTimesFound: number | null;
@@ -104,6 +110,10 @@ export const LINK_PAGES_LIVE = true;
 export function toForm(d: EventData): EventForm {
   const e = d.event;
   const yn = (v: boolean | null | undefined): '' | 'yes' | 'no' => v === true ? 'yes' : v === false ? 'no' : '';
+  // The organizer's bill (#751): setup's, still waiting, keeps its plan; once paid, or billed from Payments, the plan isn't asked.
+  const billed = (e.payments ?? []).filter(p => !p.playerId && !p.groupKey && p.kind !== 'player'
+    && (p.status === 'open' || p.status === 'paying' || (p.status === 'paid' && p.amountCents > p.refundedCents)));
+  const waiting = billed.find(p => isSetupBill(p) && p.status === 'open');
   return {
     name: e.name, kind: e.kind, date: e.date, format: e.format === 'tee_times' ? 'tee_times' : 'shotgun', startTime: e.startTime, holes: e.holes,
     groups: e.groups ? String(e.groups) : '', players: e.players ? String(e.players) : '', productId: e.productId ?? '',
@@ -118,10 +128,12 @@ export function toForm(d: EventData): EventForm {
     refunds: yn(e.refunds), refundDaysBefore: e.refundDaysBefore != null ? String(e.refundDaysBefore) : '',
     weatherPlan: e.weatherPlan === 'move' || e.weatherPlan === 'cancel' ? e.weatherPlan : '', rainDate: e.rainDate ?? '',
     weatherRefunds: yn(e.weatherRefunds), termsNote: e.termsNote ?? '',
+    billPlan: waiting?.kind === 'deposit' ? 'deposit' : 'one', deposit: waiting?.kind === 'deposit' ? (waiting.amountCents / 100).toFixed(2) : '', depositUnit: 'usd',
+    planOpen: !!waiting || billed.length === 0,
   };
 }
 /** The form as the event route takes it. */
-export const formBody = (f: EventForm) => ({
+export const formBody = ({ billPlan: _p, deposit: _d, depositUnit: _u, planOpen: _o, ...f }: EventForm) => ({
   ...f,
   groups: f.groups === '' ? 0 : Number(f.groups), players: f.players === '' ? 0 : Number(f.players),
   productId: f.format === 'tee_times' ? f.productId || null : null,
@@ -134,6 +146,7 @@ export const blankForm = (date: string): EventForm => ({
   organizerName: '', organizerEmail: '', organizerPhone: '', pricePerPlayer: '', includes: [], terms: '', notes: '', payer: 'organizer', guaranteeDaysBefore: '',
   paymentsOn: false, playFormat: '', repeatWeekly: false, repeatUntil: '',
   refunds: 'yes', refundDaysBefore: '7', weatherPlan: 'move', rainDate: '', weatherRefunds: 'yes', termsNote: '',
+  billPlan: 'one', deposit: '', depositUnit: 'usd', planOpen: true,
 });
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -143,7 +156,12 @@ const groupsOf = (f: EventForm) => f.groups !== '' ? num(f.groups) : Math.ceil(n
 const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
-type Field = 'name' | 'repeatUntil' | 'date' | 'startTime' | 'players' | 'payer' | 'price' | 'org' | 'list' | 'refundDays' | 'rainDate';
+type Field = 'name' | 'repeatUntil' | 'date' | 'startTime' | 'players' | 'payer' | 'price' | 'org' | 'deposit' | 'list' | 'refundDays' | 'rainDate';
+/** The deposit as typed, in cents of a bill of `totalCents` (0 = none or not a number). */
+const depositOf = (f: EventForm, totalCents: number) => f.depositUnit === 'pct' ? Math.round(totalCents * num(f.deposit) / 100) : Math.round(num(f.deposit) * 100);
+/** The plan as the payments route's setup_bill takes it (nothing when it can't be chosen: the bill keeps its own). */
+const planBody = (f: EventForm): Record<string, string> => !f.planOpen ? {} : f.billPlan === 'one' ? { plan: 'one' }
+  : { plan: 'deposit', ...(f.depositUnit === 'pct' ? { depositPercent: f.deposit } : { deposit: f.deposit }) };
 /** What each step requires, field by field — shown under the field itself. `key` is the step's name. */
 export function fieldErrors(f: EventForm, key: string, x: { get: Get; list: string; file: string }): Partial<Record<Field, string>> {
   const e: Partial<Record<Field, string>> = {};
@@ -161,6 +179,12 @@ export function fieldErrors(f: EventForm, key: string, x: { get: Get; list: stri
     if (!f.payer) e.payer = 'Say who pays.';
     if (!(num(f.pricePerPlayer) > 0)) e.price = 'What is the price per player?';
     if (f.payer === 'organizer' && !orgOk) e.org = 'Their name and an email, so we can send the pay link.';
+    if (f.payer === 'organizer' && f.planOpen && f.billPlan === 'deposit') {
+      const totalCents = Math.round(num(f.pricePerPlayer) * 100) * num(f.players);
+      if (f.depositUnit === 'pct') { if (!/^\d+$/.test(f.deposit.trim()) || num(f.deposit) < 1 || num(f.deposit) > 99) e.deposit = 'A whole percent from 1 to 99.'; }
+      else if (!(num(f.deposit) > 0)) e.deposit = 'How much is the deposit?';
+      else if (totalCents > 0 && depositOf(f, totalCents) >= totalCents) e.deposit = 'A deposit has to be less than the whole bill. Choose One payment to bill it all now.';
+    }
   }
   if (key === 'Players') {
     if (x.get === 'organizer' && !orgOk) e.org = 'Their name and an email, so we can send them the link.';
@@ -200,22 +224,14 @@ type Done = {
   /** The organizer's bill exists, so their link's email ("Pay and enter players") has something to pay. */
   billMade: boolean;
 };
-/** The organizer's bill as the payments route's 'setup_bill' returns it (lib/event-payments organizerBillAtSave). */
+/** The organizer's bill as the payments route's 'setup_bill' returns it (lib/event-payments organizerBillAtSave), with
+ *  `billNote`, what the save did to it in the page's words (lib/event-payments setupBillNote; '' = nothing to say). */
 type SetupBill = {
-  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none'; why: '' | 'paid' | 'staff'; leftCents: number;
-  bill: { id: string; label: string; amountCents: number; feeCents: number; status: string; payUrl: string | null } | null;
+  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none'; why: '' | 'paid' | 'staff'; leftCents: number; billNote: string;
+  bill: { id: string; kind: string; label: string; amountCents: number; feeCents: number; status: string; payUrl: string | null } | null;
 };
 /** "Bill at Save" (Cam 2026-12-13, #751): make the organizer's bill, or bring it up to date. Never a second one. */
-const billFor = (id: string) => dfetch<SetupBill>(`/api/operator/events/${id}/payments`, { method: 'POST', body: JSON.stringify({ action: 'setup_bill' }) });
-/** What a Change details save did to the bill, for the page's note ('' = nothing to say). */
-function billNote(b: SetupBill): string {
-  const total = b.bill ? usd((b.bill.amountCents + b.bill.feeCents) / 100) : '';
-  if (b.state === 'made') return `The organizer’s bill was made: ${total}.`;
-  if (b.state === 'remade') return `The organizer’s bill is now ${total}; the old link was cancelled.`;
-  if (b.state === 'cancelled') return 'The organizer’s unpaid bill was cancelled.';
-  if (b.state === 'kept' && b.why === 'paid' && b.leftCents > 0) return `The bill is paid. Send the other ${usd(b.leftCents / 100)} from Payments.`;
-  return '';
-}
+const billFor = (id: string, plan: Record<string, string>) => dfetch<SetupBill>(`/api/operator/events/${id}/payments`, { method: 'POST', body: JSON.stringify({ action: 'setup_bill', ...plan }) });
 
 export default function EventSetup({ initial, eventId, products, nines, weekendRates = [], courseHoles, onSaved, onCancel }: {
   initial: EventForm; eventId?: string; products: Product[]; nines: NineOpt[]; weekendRates?: WeekendRate[]; courseHoles: number;
@@ -331,10 +347,10 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
       let billed = '';
       if ((payOn && f.payer === 'organizer') || (initial.paymentsOn && initial.payer === 'organizer')) {
         setSaving(true);
-        const b = await billFor(eventId);
+        const b = await billFor(eventId, planBody(f));
         setSaving(false);
         if (!b.ok) { setError(`Saved, but the organizer’s bill wasn’t updated: ${b.error}`); fb.fail(); return; }
-        billed = billNote(b.data);
+        billed = b.data.billNote;
       }
       fb.ok(); await savedPause();
       onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0, [voided ? `${voided} unpaid pay link${voided === 1 ? '' : 's'} cancelled.` : '', billed].filter(Boolean).join(' ') || undefined);
@@ -356,8 +372,9 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
     }
     // "Bill at Save" (Cam 2026-12-13, #751): the organizer's one bill is made now, by the server (never a second one).
     let bill: SetupBill | null = null, billError = '';
-    if (orgPays) { const b = await billFor(id); if (b.ok) bill = b.data; else billError = b.error; }
+    if (orgPays) { const b = await billFor(id, planBody(f)); if (b.ok) bill = b.data; else billError = b.error; }
     const billTotal = bill?.bill ? usd((bill.bill.amountCents + bill.bill.feeCents) / 100) : '';
+    const isDeposit = bill?.bill?.kind === 'deposit';
     // The course's questions (and Handicap for a tournament) are asked on the sign-up page and the organizer's link.
     if (get === 'signup' || (get === 'organizer' && (qs.length || f.kind === 'tournament'))) {
       const questions = [...(f.kind === 'tournament' ? [HANDICAP] : []), ...qs.map(questionBody)];
@@ -377,7 +394,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
       const o = await act<{ organizerUrl: string }>(id, 'organizer_link');
       links.push(o.ok
         ? { key: 'organizer', title: 'Organizer’s link', url: o.data.organizerUrl, email: f.organizerEmail.trim(),
-            note: orgPays && bill?.bill ? `${name}${agree} pays the ${billTotal} bill and fills in the players in one place.` : `${name} fills in the players in one place.` }
+            note: orgPays && bill?.bill ? `${name}${agree} pays the ${billTotal} ${isDeposit ? 'deposit' : 'bill'} and fills in the players in one place.` : `${name} fills in the players in one place.` }
         : { key: 'organizer', title: 'Organizer’s link', url: '', note: '', error: `The organizer’s link wasn’t made: ${o.error} Make it on the event’s page.` });
     }
     if (orgPays) {
@@ -385,7 +402,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
       if (billError) links.push({ key: 'bill', title: 'Pay link for the organizer', url: '', note: '', error: `The organizer’s bill wasn’t made: ${billError}` });
       else if (!bill?.bill) links.push({ key: 'bill', title: 'Pay link for the organizer', url: '', note: 'No bill was made: nothing is owed yet.' });
       else if (get !== 'organizer') links.push({ key: 'bill', title: 'Pay link for the organizer', url: bill.bill.payUrl ?? '', email: f.organizerEmail.trim(), paymentId: bill.bill.id,
-        note: `${name}${agree} pays one bill of ${billTotal}.` });
+        note: isDeposit ? `${name}${agree} pays a ${billTotal} deposit now. Send the rest later from the event’s Payments tab.` : `${name}${agree} pays one bill of ${billTotal}.` });
     }
     if (get === 'list') {
       if (payOn && f.payer === 'players' && !LINK_PAGES_LIVE) {
@@ -647,6 +664,30 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
         )}
         {orgPays && (
           <Sec title="The organizer">{orgFields}<Msg k="org" /></Sec>
+        )}
+        {orgPays && f.planOpen && (
+          <Sec title="How the organizer pays">
+            <Two><Tiles label="How the organizer pays" value={f.billPlan} onChange={k => set('billPlan', k)}
+              options={[{ key: 'one', title: 'One payment', line: 'The whole bill now.' }, { key: 'deposit', title: 'A deposit now', line: 'The rest later, from the Payments tab.' }]} /></Two>
+            {f.billPlan === 'deposit' && <>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block"><span className={LABEL}>Deposit</span>
+                  <span className="relative block">
+                    {f.depositUnit === 'usd' && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted text-sm" aria-hidden="true">$</span>}
+                    <input inputMode="decimal" className={IN('deposit') + (f.depositUnit === 'usd' ? ' pl-7' : ' pr-8')} value={f.deposit} onChange={e => set('deposit', e.target.value.replace(/[^\d.]/g, '').slice(0, 9))} aria-invalid={!!err.deposit} autoComplete="off" />
+                    {f.depositUnit === 'pct' && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted text-sm" aria-hidden="true">%</span>}
+                  </span></label>
+                <label className="block"><span className={LABEL}>As</span>
+                  <select className={INPUT + ' w-full'} value={f.depositUnit} onChange={e => set('depositUnit', e.target.value === 'pct' ? 'pct' : 'usd')}>
+                    <option value="usd">Dollars</option><option value="pct">Percent of the bill</option>
+                  </select></label>
+              </div>
+              <Msg k="deposit" />
+              {total > 0 && depositOf(f, Math.round(total * 100)) > 0 && depositOf(f, Math.round(total * 100)) < Math.round(total * 100) && (
+                <p className="text-[13.5px] text-ink-soft tabular-nums">{usd(depositOf(f, Math.round(total * 100)) / 100)} now, the other {usd(total - depositOf(f, Math.round(total * 100)) / 100)} later.</p>
+              )}
+            </>}
+          </Sec>
         )}
       </>}
 
