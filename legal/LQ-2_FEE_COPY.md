@@ -73,6 +73,14 @@ whoever booked it, before it was ever shown):
 > walk-up card payment for items is refunded, or the whole payment for your round is refunded, the fee is
 > refunded in the same proportion.
 
+/terms §2, the staff-entered sentence in the first paragraph follows the same switch (RANGE-FEE-ON, Cam
+2026-12-13: staff-entered rounds paid by card carry the 1%, so it may not say they carry no GreenReserve fee
+once the shop fee is in effect). Until v2026-12 is in effect, unchanged:
+> Bookings the course enters for you by phone or at the counter carry no GreenReserve fee.
+
+Once v2026-12 is in effect:
+> Bookings the course enters for you by phone or at the counter carry no booking fee.
+
 ---
 
 ## The copy, surface by surface

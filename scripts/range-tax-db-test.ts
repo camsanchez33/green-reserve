@@ -73,6 +73,13 @@ async function cleanup() {
     /<span>\{SHOP_FEE_LABEL\}<\/span><span className="shrink-0">\{dollars\(shopFeeCents\)\}/.test(managePage)
     && /RANGE_TAX_LABEL\}<\/span><span>\{dollars\(shopTaxCents\)\}/.test(managePage)
     && !/'Sales tax on range balls'/.test(managePage) && !/shopChargeLabel/.test(managePage));
+  // RANGE-FEE-ON (#749 review): staff-entered rounds paid by card carry the 1%, so once the shop fee is in effect
+  // /terms §2 may say only that they carry no booking fee; before it, the sentence stays as it was.
+  const termsPage = readFileSync('src/app/terms/page.tsx', 'utf8');
+  const staffSentences = termsPage.match(/Bookings the course enters for\s+you by phone or at the counter carry no [^.]*\./g) ?? [];
+  ok('/terms (#749 review): the staff-entered sentence follows shopFee (on: "no booking fee"; off: unchanged)',
+    /\{shopFee\s*\?\s*'Bookings the course enters for you by phone or at the counter carry no booking fee\.'\s*:\s*'Bookings the course enters for you by phone or at the counter carry no GreenReserve fee\.'\s*\}/.test(termsPage)
+    && staffSentences.length === 2, staffSentences);
 
   // ── roundShopFeeCents: on only for a course that signed for it (stubbed agreement rows); #749: no switch of its own ──
   const signedDb = {

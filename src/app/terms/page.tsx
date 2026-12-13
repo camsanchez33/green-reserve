@@ -58,8 +58,12 @@ export default async function TermsOfServicePage() {
                   round (at check-in, at the counter by card, or with the pay link the course sends you), usually in the same card
                   payment as your round. It is also charged, on its own, if the course charges a late-cancellation or no-show fee
                   under its posted policy; that charge may show on your statement as a separate &ldquo;BOOKING FEE&rdquo;.
-                  If you pay for your round in cash at the counter, no GreenReserve fee is charged. Bookings the course enters for
-                  you by phone or at the counter carry no GreenReserve fee.
+                  If you pay for your round in cash at the counter, no GreenReserve fee is charged.{' '}
+                  {/* RANGE-FEE-ON (Cam 2026-12-13): once the shop fee is in effect, staff-entered rounds paid by card carry the 1% on
+                      items and range balls, so this sentence names only the booking fee they don't carry. */}
+                  {shopFee
+                    ? 'Bookings the course enters for you by phone or at the counter carry no booking fee.'
+                    : 'Bookings the course enters for you by phone or at the counter carry no GreenReserve fee.'}
                 </p>
                 <p>
                   Items the course&apos;s staff add to your round from its pro shop are priced by the course and are added to the
