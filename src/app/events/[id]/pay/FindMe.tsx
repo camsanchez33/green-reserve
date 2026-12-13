@@ -11,6 +11,8 @@ import { useRef, useState } from 'react';
 import { INPUT as FIELD } from '@/components/ui/field';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { CodeInput } from '@/components/ui/CodeInput';
+// Only our own pay page, by path: the server builds the URLs from NEXT_PUBLIC_URL, so their origin is not compared.
+import { payPathOf } from '@/lib/event-pay-path';
 
 const CARD_L = 'bg-card rounded-lg shadow-card';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,14 +21,6 @@ const BTN = 'w-full py-3.5 rounded-md font-medium text-sm flex items-center just
 const BTN_STYLE = { backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' };
 
 type Player = { name: string; payPath?: string; paid?: boolean; error?: string };
-/** Only our own pay page: the server builds these URLs, but never follow anything else. */
-function payPathOf(url: unknown): string | undefined {
-  if (typeof url !== 'string') return undefined;
-  try {
-    const u = new URL(url, window.location.origin);
-    return u.origin === window.location.origin && u.pathname.startsWith('/pay/event/') ? `${u.pathname}${u.search}` : undefined;
-  } catch { return undefined; }
-}
 
 export default function FindMe({ eventId, token, courseName, coursePhone }: { eventId: string; token: string; courseName: string; coursePhone: string | null }) {
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -79,7 +73,7 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
       }
       const list: Player[] = Array.isArray(data.players)
         ? data.players.map((p: { name?: unknown; payUrl?: unknown; paid?: unknown; error?: unknown }) => ({
-          name: String(p.name ?? ''), payPath: payPathOf(p.payUrl), paid: p.paid === true, error: typeof p.error === 'string' ? p.error : undefined,
+          name: String(p.name ?? ''), payPath: payPathOf(p.payUrl, window.location.origin), paid: p.paid === true, error: typeof p.error === 'string' ? p.error : undefined,
         }))
         : [];
       // One player to pay: straight to their page, as before.

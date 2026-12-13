@@ -10,8 +10,9 @@
 //   - one right code covers every player on that email (EVENT-PAY-CODE, Cam 2026-12-13, "Yes, cover all"): each
 //     with their own pay link or "paid"
 //   - rate limits, every one: per connection, per link and per address for sends and tries; over a per-address cap
-//     the answer is a plain 429 (the same for an address on the list and off it); no daily caps; every cap fails
-//     closed; a bad link spends no event limit
+//     the answer is a plain 429 (the same for an address on the list and off it); two daily caps (#755 review): sends
+//     per address (20) and tries per address and connection (25, which a stranger's connection can't use to lock the
+//     real player out); every cap fails closed; a bad link spends no event limit
 //   - security events: a right code is 'signin_ok', a wrong one 'signin_failed' (golfer)
 //   - the routes: the send's lookup and email run in after(); the old one-step lookup (email only) gives no link
 // No email is sent: the sender is a stand-in that records what would go. Needs a database.
@@ -22,7 +23,7 @@ import { NextRequest } from 'next/server';
 import { POST as payPOST } from '../src/app/api/event-players-pay/[id]/route';
 import { createEvent } from '../src/lib/course-events';
 import { recordCoursePayment } from '../src/lib/event-payments';
-import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, PAY_CODE_KEYS, CODE_SENT, BAD_CODE, TOO_MANY_FOR_ADDRESS } from '../src/lib/event-players-pay';
+import { playersPayLinkFor, askPlayerPayCode, payWithCode, PAY_CODE_LIMITS, PAY_CODE_KEYS, CODE_SENT, BAD_CODE, TOO_MANY_FOR_ADDRESS, TOO_MANY_FOR_ADDRESS_TODAY } from '../src/lib/event-players-pay';
 import { rateLimit } from '../src/lib/rate-limit';
 import { prisma as appPrisma } from '../src/lib/prisma';
 import { issueEventPayCode, useEventPayCode, purgeOldEventPayCodes, EVENT_CODE_TTL_MS, EVENT_CODE_MAX_TRIES } from '../src/lib/event-pay-code';
@@ -268,6 +269,64 @@ async function main() {
     check(`…past ${PAY_CODE_LIMITS.triesPerLink[0]} the link is refused (429), whatever the address`, (await pay(`other@${TAG}.test`, '123456')).status === 429);
     check('…and another event’s link is not', (await pay(listed, '123456', tok2, ev2.id)).status === 400);
   }
+  // Sends per address, for the day (#755 review): at most 20 emails a day to one address, not 5 an hour all day.
+  await clearLimits();
+  {
+    const [dayN] = PAY_CODE_LIMITS.sendPerAddressDay;
+    // Fill the day one hour at a time: the hour's bucket is cleared, the day's is kept.
+    sent.length = 0;
+    const answers = [];
+    for (let i = 0; i < dayN + 1; i++) {
+      if (i % PAY_CODE_LIMITS.sendPerAddress[0] === 0) await prisma.rateLimit.deleteMany({ where: { key: PAY_CODE_KEYS.sendPerAddress(ev.id, listed) } });
+      const a = await ask(listed);
+      await a.deliver?.();
+      answers.push(a);
+    }
+    const over = answers[answers.length - 1];
+    check(`sends per address per day: the first ${dayN} are sent`, answers.slice(0, -1).every(a => a.status === 200 && !!a.deliver) && sent.length === dayN, sent.length);
+    check(`…the ${dayN + 1}th in a day is refused out loud (429, "today"), and nothing is made or emailed`, over.status === 429 && over.deliver === null && same(over.body, TOO_MANY_FOR_ADDRESS_TODAY)
+      && /^Too many codes for this address today\. Try again tomorrow, or call the course\.$/.test(String(over.body.error)) && sent.length === dayN, over);
+    check('…and it is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed, detail: 'event pay code (per address, daily)' } })) >= 1);
+    const xs = [];
+    for (let i = 0; i < dayN + 1; i++) {
+      if (i % PAY_CODE_LIMITS.sendPerAddress[0] === 0) await prisma.rateLimit.deleteMany({ where: { key: PAY_CODE_KEYS.sendPerAddress(ev.id, unlisted) } });
+      xs.push(await ask(unlisted));
+    }
+    check('…exactly the same for an address not on the list', xs.slice(0, -1).every(x => x.status === 200 && same(x.body, CODE_SENT)) && xs[xs.length - 1].status === 429 && same(xs[xs.length - 1].body, over.body));
+    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed) } });
+    check('…the day’s count is a day long', PAY_CODE_LIMITS.sendPerAddressDay[1] === 86400 && !!day);
+    check('…and the other event’s link still sends to it', (await ask(listed, tok2, ev2.id)).status === 200);
+  }
+  await clearLimits();
+  {
+    // Sends the hour refused don't spend the day.
+    for (let i = 0; i < PAY_CODE_LIMITS.sendPerAddress[0] + 3; i++) await ask(listed);
+    const day = await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed) } });
+    check('sends the hour refused don’t count toward the day', day?.count === PAY_CODE_LIMITS.sendPerAddress[0], day?.count);
+  }
+  // Tries per address and connection, for the day (#755 review): guessing from one connection is bounded, and that
+  // connection can't lock the real player out.
+  await clearLimits();
+  {
+    const [dayN] = PAY_CODE_LIMITS.triesPerAddressIpDay;
+    const them = freshIp(), player = freshIp();
+    const c = await codeFor(listed);
+    await prisma.rateLimit.create({ data: { key: PAY_CODE_KEYS.triesPerAddressIpDay(ev.id, listed, them), count: dayN - 1, windowStart: new Date() } });
+    const last = await pay(listed, other(c), tok, ev.id, them);
+    check(`tries per address and connection: the ${dayN}th in a day is still answered`, last.status === 400 && same(last.body, BAD_CODE), last);
+    const hourBefore = (await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerAddress(ev.id, listed) } }))?.count ?? 0;
+    const r = await pay(listed, c, tok, ev.id, them);
+    check(`…past ${dayN} even a right code from that connection is refused out loud (429, "today")`, r.status === 429 && same(r.body, TOO_MANY_FOR_ADDRESS_TODAY), r);
+    check('…without spending the address’s hourly count (the real player’s tries)', ((await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerAddress(ev.id, listed) } }))?.count ?? 0) === hourBefore);
+    check('…and leaves the code unused', !(await prisma.eventPayCode.findFirstOrThrow({ where: { eventId: ev.id, email: listed }, orderBy: { createdAt: 'desc' } })).usedAt);
+    check('…and is a security event', (await prisma.securityEvent.count({ where: { kind: 'rate_limited', surface: 'golfer', email: listed, detail: 'event pay code tries (per address and connection, daily)' } })) >= 1);
+    const mine = await pay(listed, c, tok, ev.id, player);
+    check('…the real player on their own connection still gets in with the right code', mine.status === 200 && found(mine).length === 1, mine);
+    await prisma.rateLimit.create({ data: { key: PAY_CODE_KEYS.triesPerAddressIpDay(ev.id, unlisted, them), count: dayN, windowStart: new Date() } });
+    const u = await pay(unlisted, '123456', tok, ev.id, them);
+    check('…exactly the same for an address not on the list', u.status === r.status && same(u.body, r.body), u);
+    check('…the key is per event, address and connection, a day long', PAY_CODE_KEYS.triesPerAddressIpDay(ev.id, listed, them) === `event-pay-try:addr-ip:${ev.id}:${listed}:${them}` && PAY_CODE_LIMITS.triesPerAddressIpDay[1] === 86400);
+  }
   await clearLimits();
   {
     const bucket = () => prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerLink(ev.id) } });
@@ -280,10 +339,13 @@ async function main() {
       && !(await prisma.rateLimit.findUnique({ where: { key: PAY_CODE_KEYS.triesPerAddress(ev.id, listed) } })));
     check('a bad email is refused', (await ask('nope')).status === 400 && (await pay('nope', '123456')).status === 400);
   }
-  // Every cap, and only these: no daily cap per address (EVENT-PAY-CODE, Cam 2026-12-13: a day-long lock someone else can trip).
+  // Every cap, and only these: six hourly-or-shorter ones, and the two daily ones (#755 review), each answered plainly.
   const capNames = Object.keys(PAY_CODE_LIMITS).sort();
-  check('the caps are the six hourly-or-shorter ones, no daily cap', same(capNames, ['sendPerAddress', 'sendPerIp', 'sendPerLink', 'triesPerAddress', 'triesPerIp', 'triesPerLink'])
-    && Object.values(PAY_CODE_LIMITS).every(([, w]) => w <= 3600) && same(Object.keys(PAY_CODE_KEYS).sort(), capNames));
+  const daily = Object.entries(PAY_CODE_LIMITS).filter(([, [, w]]) => w > 3600).map(([n]) => n).sort();
+  check('the caps are the six hourly-or-shorter ones and the two daily ones (20 sends per address, 25 tries per address and connection)',
+    same(capNames, ['sendPerAddress', 'sendPerAddressDay', 'sendPerIp', 'sendPerLink', 'triesPerAddress', 'triesPerAddressIpDay', 'triesPerIp', 'triesPerLink'])
+    && same(daily, ['sendPerAddressDay', 'triesPerAddressIpDay']) && PAY_CODE_LIMITS.sendPerAddressDay[0] === 20 && PAY_CODE_LIMITS.triesPerAddressIpDay[0] === 25
+    && same(Object.keys(PAY_CODE_KEYS).sort(), capNames), capNames);
   const libSrc = readFileSync('src/lib/event-players-pay.ts', 'utf8');
   check('…and the doors use every one of them, through its key', capNames.every(n => libSrc.includes(`cap(PAY_CODE_KEYS.${n}(`) && libSrc.includes(`PAY_CODE_LIMITS.${n})`)) && !/cap\(`/.test(libSrc));
   // Fail closed: with the counter broken (its query throws), every cap refuses, and both doors answer 429.
@@ -296,7 +358,9 @@ async function main() {
     try {
       const keys: Record<keyof typeof PAY_CODE_KEYS, string> = {
         sendPerIp: PAY_CODE_KEYS.sendPerIp('10.75.9.9'), sendPerLink: PAY_CODE_KEYS.sendPerLink(ev.id), sendPerAddress: PAY_CODE_KEYS.sendPerAddress(ev.id, listed),
+        sendPerAddressDay: PAY_CODE_KEYS.sendPerAddressDay(ev.id, listed),
         triesPerIp: PAY_CODE_KEYS.triesPerIp('10.75.9.9'), triesPerLink: PAY_CODE_KEYS.triesPerLink(ev.id), triesPerAddress: PAY_CODE_KEYS.triesPerAddress(ev.id, listed),
+        triesPerAddressIpDay: PAY_CODE_KEYS.triesPerAddressIpDay(ev.id, listed, '10.75.9.9'),
       };
       const refused: string[] = [];
       for (const n of capNames as (keyof typeof PAY_CODE_KEYS)[]) if (!(await rateLimit(keys[n], PAY_CODE_LIMITS[n][0], PAY_CODE_LIMITS[n][1]))) refused.push(n);

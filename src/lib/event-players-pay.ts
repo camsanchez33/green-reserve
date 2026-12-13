@@ -181,21 +181,27 @@ async function payFor(e: OpenEvent, player: ListedPlayer, email: string): Promis
 
 /**
  * Caps (fixed windows, lib/rate-limit), each [limit, seconds]. EVENT-PAY-CODE (Cam 2026-12-13): every one fails
- * CLOSED (the send keys start 'send:', each is an email; the tries keys start 'event-pay-try:'), and there are no
- * daily caps per address: a day-long lock on an address someone else can trip would shut a real player out.
+ * CLOSED (the send keys start 'send:', each is an email; the tries keys start 'event-pay-try:'). Two are daily
+ * (#755 security review): sends per address, 20 a day, so an address gets at most 20 emails a day instead of 5 an
+ * hour all day; and tries per address AND connection, 25 a day, so guessing from one connection is bounded while a
+ * stranger's connection can't lock the real player out (it is checked before the hourly per-address count, so once
+ * capped that connection stops spending the real player's hour too). Over either, the answer says so plainly
+ * (TOO_MANY_FOR_ADDRESS_TODAY), never a silent lock.
  */
 export const PAY_CODE_LIMITS = {
-  sendPerIp: [10, 600], sendPerLink: [300, 3600], sendPerAddress: [5, 3600],
-  triesPerIp: [20, 600], triesPerLink: [600, 3600], triesPerAddress: [10, 3600],
+  sendPerIp: [10, 600], sendPerLink: [300, 3600], sendPerAddress: [5, 3600], sendPerAddressDay: [20, 86400],
+  triesPerIp: [20, 600], triesPerLink: [600, 3600], triesPerAddress: [10, 3600], triesPerAddressIpDay: [25, 86400],
 } as const satisfies Record<string, readonly [number, number]>;
 /** Each cap's counter (the tests read them, so they check the keys the doors use). */
 export const PAY_CODE_KEYS = {
   sendPerIp: (ip: string) => `send:event-pay-code:ip:${ip}`,
   sendPerLink: (eventId: string) => `send:event-pay-code:event:${eventId}`,
   sendPerAddress: (eventId: string, email: string) => `send:event-pay-code:addr:${eventId}:${email}`,
+  sendPerAddressDay: (eventId: string, email: string) => `send:event-pay-code:addr-day:${eventId}:${email}`,
   triesPerIp: (ip: string) => `event-pay-try:ip:${ip}`,
   triesPerLink: (eventId: string) => `event-pay-try:event:${eventId}`,
   triesPerAddress: (eventId: string, email: string) => `event-pay-try:addr:${eventId}:${email}`,
+  triesPerAddressIpDay: (eventId: string, email: string, ip: string) => `event-pay-try:addr-ip:${eventId}:${email}:${ip}`,
 } as const satisfies Record<keyof typeof PAY_CODE_LIMITS, (...a: string[]) => string>;
 const cap = (key: string, [limit, windowS]: readonly [number, number]) => rateLimit(key, limit, windowS);
 
@@ -203,17 +209,22 @@ export const CODE_SENT = { sent: true } as const;
 export const BAD_CODE = { error: 'That code didn’t work. Check it, or send a new one.', code: 'bad_code' } as const;
 const TOO_MANY = { error: 'Too many tries. Wait a few minutes, or call the course.' };
 /**
- * Over a cap per address (sends or tries). Said plainly (Cam 2026-12-13, security review of #750): the counter runs
- * the same for an address on the list and one that isn't, so the answer says nothing about the list, and a player
- * whose address someone else has been trying knows to wait or call instead of waiting for a code that won't come.
+ * Over a cap per address (sends or tries). Said plainly (Cam 2026-12-13, security review of #750), so a player whose
+ * address someone else has been trying knows to wait or call instead of waiting for a code that won't come. The
+ * counter runs the same for an address on the list and one that isn't, so the answer doesn't say whether the address
+ * is on the list; it can show that the address was used on this event within the hour (within the day, for the daily
+ * caps). That is the accepted trade-off for not failing silently.
  */
 export const TOO_MANY_FOR_ADDRESS = { error: 'Too many codes for this address. Wait an hour, or call the course.', code: 'too_many' } as const;
+/** Over a daily cap (sends per address, or tries per address and connection): the same plain answer, honest about the day. */
+export const TOO_MANY_FOR_ADDRESS_TODAY = { error: 'Too many codes for this address today. Try again tomorrow, or call the course.', code: 'too_many' } as const;
 type Door = { status: number; body: Record<string, unknown> };
 type CodeSender = (d: { email: string; courseName: string; eventName: string; code: string; courseId?: string }) => Promise<unknown>;
 
 /**
  * Step 1: a player types their email and asks for a code. Every address gets the same answers: CODE_SENT, or over
- * its own cap TOO_MANY_FOR_ADDRESS (counted alike on the list or off it). What differs is only `deliver`, which the
+ * its own caps TOO_MANY_FOR_ADDRESS (the hour) or TOO_MANY_FOR_ADDRESS_TODAY (the day), counted alike on the list or
+ * off it. What differs is only `deliver`, which the
  * route runs with after(), once the answer has gone: it makes a code row for the address and emails the code only
  * when the address is on the list ('in', exact email). The other answers (no link, the event not open, a bad email,
  * a cap per connection or per link) say nothing about any address.
@@ -238,6 +249,11 @@ export async function askPlayerPayCode(req: Request, eventId: string, body: { to
     await securityEvent(req, { kind: 'rate_limited', surface: 'golfer', email, detail: 'event pay code (per address)' });
     return { status: 429, body: TOO_MANY_FOR_ADDRESS, deliver: null };
   }
+  // The day's count only sees sends the hour let through, so it counts codes made, not refusals.
+  if (!(await cap(PAY_CODE_KEYS.sendPerAddressDay(e.id, email), PAY_CODE_LIMITS.sendPerAddressDay))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'golfer', email, detail: 'event pay code (per address, daily)' });
+    return { status: 429, body: TOO_MANY_FOR_ADDRESS_TODAY, deliver: null };
+  }
   const deliver = async () => {
     const code = await issueEventPayCode(e.id, email);
     const listed = await prisma.courseEventPlayer.findFirst({ where: { eventId: e.id, status: 'in', email }, select: { id: true } });
@@ -248,8 +264,9 @@ export async function askPlayerPayCode(req: Request, eventId: string, body: { to
 
 /**
  * Step 2: the email and the code. One answer (BAD_CODE) for every code that isn't right — wrong, expired, used,
- * replaced, out of tries, never sent, or an address not on the list. Over the cap per address, TOO_MANY_FOR_ADDRESS
- * (counted alike on the list or off it). A right code is used up, then the person gets every player on that email
+ * replaced, out of tries, never sent, or an address not on the list. Over the cap per address and connection for the
+ * day, TOO_MANY_FOR_ADDRESS_TODAY; over the cap per address for the hour, TOO_MANY_FOR_ADDRESS (each counted alike on
+ * the list or off it). A right code is used up, then the person gets every player on that email
  * with their own pay link or "paid" (playerPayLink).
  */
 export async function payWithCode(req: Request, eventId: string, body: { token?: unknown; email?: unknown; code?: unknown }): Promise<Door> {
@@ -272,6 +289,11 @@ export async function payWithCode(req: Request, eventId: string, body: { token?:
   // Not six digits: refused before any try is counted.
   const typed = String(body.code ?? '').replace(/\D/g, '');
   if (typed.length !== 6) return { status: 400, body: { error: 'Enter the 6 digits from the email.', code: 'bad_code' } };
+  // Per address and connection, for the day: checked first, so a connection past it stops spending the address's hour.
+  if (!(await cap(PAY_CODE_KEYS.triesPerAddressIpDay(e.id, email, ip), PAY_CODE_LIMITS.triesPerAddressIpDay))) {
+    await securityEvent(req, { kind: 'rate_limited', surface: 'golfer', email, detail: 'event pay code tries (per address and connection, daily)' });
+    return { status: 429, body: TOO_MANY_FOR_ADDRESS_TODAY };
+  }
   // Per address, on top of the code's own 5 tries.
   if (!(await cap(PAY_CODE_KEYS.triesPerAddress(e.id, email), PAY_CODE_LIMITS.triesPerAddress))) {
     await securityEvent(req, { kind: 'rate_limited', surface: 'golfer', email, detail: 'event pay code tries (per address)' });
