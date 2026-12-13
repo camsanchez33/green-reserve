@@ -9,9 +9,13 @@
 //     re-total it; the online booking route charges it and quotes the tax;
 //   - #749: the bucket fee has no switch of its own: at a real course, the booking page's fee flag and a round's fee
 //     are off until the course accepts a published, in-effect Operator Agreement version naming the fee, then on;
+//     with it on, the manage page gets the fee apart from the tax (shown under SHOP_FEE_LABEL), a round staff
+//     entered by phone carries it too (Cam 2026-12-13, "Everything should be charged that fee but cash"), and the
+//     counter (cash) zeroes it;
 //   - revenue: the tax on a round's buckets is Range money, not pro shop.
 // Run: npx tsx scripts/range-tax-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
 import { readFileSync } from 'fs';
+import { NextRequest } from 'next/server';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { roundChargeCents, roundShopFeeCents, retotal } from '../src/lib/shop';
@@ -23,6 +27,7 @@ import { settleAtCounter } from '../src/lib/counter-pay';
 import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION } from '../src/lib/booking-fees';
 import { loadPublicCourse } from '../src/lib/public-course';
 import { loadDocument } from '../src/lib/agreements';
+import { GET as manageGET } from '../src/app/api/manage/[bookingId]/route';
 
 const TAG = 'rangetaxdb';
 let failed = 0;
@@ -63,6 +68,11 @@ async function cleanup() {
   ok('online booking: the buckets’ tax is quoted once the booking exists (ensureShopTax)', /await ensureShopTax\(claimed\.id\)/.test(book));
   ok('checkout: a bucket change re-totals the fee (retotal)', /if \(rangeBallsTotal !== b\.rangeBallsTotal\) await retotal\(tx, b\.courseId, b\.id\)/.test(extras));
   ok('booking page: the fee and the tax line show with the buckets', /SHOP_FEE_LABEL/.test(client) && /RANGE_TAX_LABEL/.test(client) && /rangeBallsTotal \+ rangeFee \+ accessTotal/.test(client));
+  const managePage = readFileSync('src/app/manage/[bookingId]/page.tsx', 'utf8');
+  ok('manage page (#749 review): the fee shows under SHOP_FEE_LABEL, and the range-balls tax line holds only the tax',
+    /<span>\{SHOP_FEE_LABEL\}<\/span><span className="shrink-0">\{dollars\(shopFeeCents\)\}/.test(managePage)
+    && /RANGE_TAX_LABEL\}<\/span><span>\{dollars\(shopTaxCents\)\}/.test(managePage)
+    && !/'Sales tax on range balls'/.test(managePage) && !/shopChargeLabel/.test(managePage));
 
   // ── roundShopFeeCents: on only for a course that signed for it (stubbed agreement rows); #749: no switch of its own ──
   const signedDb = {
@@ -173,6 +183,34 @@ async function cleanup() {
     ok('on: signed and published — the booking page adds the fee to its buckets', on?.range_fee_on === true, on?.range_fee_on);
     await prisma.$transaction(tx => retotal(tx, c.id, b.id));
     ok('on: the round’s buckets carry 1% ($24.00 → $0.24)', (await prisma.booking.findUniqueOrThrow({ where: { id: b.id } })).shopFeeCents === 24);
+
+    // The manage page's payload: the fee on its own, apart from the tax ($0.53 + $1.06), never folded into a tax line.
+    await prisma.course.update({ where: { id: c.id }, data: { shopTaxOn: true } }); // the block above turned it off
+    await prisma.booking.update({ where: { id: b.id }, data: { checkInToken: `${TAG}-tok-749` } });
+    const quoted = await ensureShopTax(b.id);
+    const ip = '203.0.113.49';
+    const res = await manageGET(new NextRequest(`http://localhost/api/manage/${b.id}?token=${TAG}-tok-749`, { headers: { 'x-forwarded-for': ip } }), { params: Promise.resolve({ bookingId: b.id }) });
+    const m = await res.json();
+    await prisma.rateLimit.deleteMany({ where: { key: `manage:get:${ip}` } });
+    ok('on: the manage payload sends the fee ($0.24) and the tax ($1.59) separately; the shop line is their sum',
+      res.ok && quoted.ok && m.shopFeeCents === 24 && m.shopTaxCents === 159 && m.shopItemsCents === 0 && m.shopChargeCents === 24 + 159, m);
+
+    // Cam 2026-12-13: "Everything should be charged that fee but cash" — a round staff entered by phone (no $1.50)
+    // carries the 1% on its buckets when paid by card, like an online one.
+    const phone = await round({ source: 'phone', accessFeeTotal: 0, rangeBallsTotal: 800, totalAmount: 10800, rangeBuckets: [{ itemId: small.id, name: 'Small', balls: 40, unitCents: 800, qty: 1, taxed: true }] });
+    await prisma.$transaction(tx => retotal(tx, c.id, phone.id));
+    ok('on: a round staff entered by phone carries no $1.50 but its buckets carry 1% ($8.00 → $0.08)', (await prisma.booking.findUniqueOrThrow({ where: { id: phone.id } })).shopFeeCents === 8);
+
+    // The counter at a course with the fee on: the card reader's amount carries the fee, cash at the counter doesn't,
+    // and settling there zeroes it on the round.
+    const reg = await registerRounds(c.id, '2031-06-01', '00:00');
+    const shown = reg.owing.find(o => o.bookingId === b.id);
+    const settled = await settleAtCounter(c.id, b.id, { actor: { type: 'staff', id: op.id } as never, actorName: 'Test' });
+    const paid = await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
+    ok('on: the card reader’s amount includes the fee, the counter’s cash amount does not',
+      !!shown && shown.cardCents === 12700 + 24 + 159 && shown.dueCents === 12700 - 300 + 159, shown);
+    ok('on: paid at the counter, the round’s fee is zeroed and the counter took no fee',
+      settled.ok && settled.amountCents === 12700 - 300 + 159 && paid.shopFeeCents === 0 && paid.paymentStatus === 'paid_offline', { settled, fee: paid.shopFeeCents });
     await prisma.agreementVersion.deleteMany({ where: { document: 'operator_agreement', version: v } });
     publishedHere = false;
   }
