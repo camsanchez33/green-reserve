@@ -1,7 +1,7 @@
 // Event setup, simpler (Cam 2026-12-02, lanes/build.md "Event setup, simpler"): the players' pay page.
 // The one link the course sends its players (#731's playersPayUrl) opens here. No account: the token in the
-// link is the key (lib/event-players-pay, constant time). A player types the email the course has for them
-// and is sent to their OWN pay link on the existing event pay page (/pay/event/[id]: a direct charge on the
+// link is the key (lib/event-players-pay, constant time). A player types the email the course has for them,
+// types back the code emailed to it (#750), and is sent to their OWN pay link on the existing event pay page (/pay/event/[id]: a direct charge on the
 // course's Stripe account through recordMove()). This page never charges, adds a player or shows anyone else.
 import type { Metadata } from 'next';
 import { CourseHeaderBar } from '@/components/CourseHeaderBar';

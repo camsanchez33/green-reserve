@@ -154,8 +154,9 @@ async function main() {
     headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.7.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }), { params: Promise.resolve({ id }) });
   const bucket = () => prisma.rateLimit.findUnique({ where: { key: `event-players-pay:event:${ev3.id}` } });
   check('no token: refused (404) without spending the event\u2019s limit', (await post(ev3.id, { email: 'pair@test.local' })).status === 404 && (await bucket()) === null);
+  // #750: an email alone opens nothing any more; a code is needed (scripts/event-pay-code-db-test.ts).
   const okRes = await post(ev3.id, { token: t3, email: 'pair@test.local' });
-  check('with the link: answered, and the event\u2019s limit spent once', okRes.status === 200 && (await bucket())?.count === 1);
+  check('with the link but no code: no pay link, and the event\u2019s limit spent once', okRes.status === 400 && !('payUrl' in (await okRes.json())) && (await bucket())?.count === 1);
   await prisma.rateLimit.deleteMany({ where: { key: `event-players-pay:event:${ev3.id}` } });
 
   // Payments turned off: the link stops handing out pay links (and the links out are voided by the update).
