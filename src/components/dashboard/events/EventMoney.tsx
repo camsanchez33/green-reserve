@@ -111,7 +111,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
 
   async function saveGuarantee(value: string) {
     setBusy('guarantee'); setError(''); setNote('');
-    const r = await dfetch(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ action: 'guarantee', guaranteedPlayers: value }) });
+    const r = await dfetch<{ billNote?: string; billError?: boolean }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ action: 'guarantee', guaranteedPlayers: value }) });
     // SAVE-1: Save (a number) confirms in its button; Clear it (empty) does not.
     if (!r.ok) { setBusy(''); setError(r.error); if (value) fb.fail(); return; }
     await reload();
@@ -119,7 +119,9 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
     let still = true;
     if (value) { fb.ok(); still = await fb.pause(); }
     if (still) setGuaranteeInput(null); // only if the headcount box is still the one that was saved
-    setNote(value ? `Guaranteed headcount saved: ${value}.` : 'Guaranteed headcount cleared.');
+    // #751: setup's bill still waiting follows the guarantee; one that couldn't be changed shows in red.
+    const said = value ? `Guaranteed headcount saved: ${value}.` : 'Guaranteed headcount cleared.';
+    if (r.data.billError) setError(`${said} ${r.data.billNote ?? ''}`); else setNote([said, r.data.billNote].filter(Boolean).join(' '));
   }
 
   async function copy(url: string, id: string) {
@@ -253,7 +255,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
         <Popup title="Record a payment" onClose={() => setMode('')}>
           <form className="flex flex-col gap-4" onSubmit={async e => {
             e.preventDefault();
-            if (await post('record', { action: 'record', ...rec }, () => 'Payment recorded.')) { setMode(''); setRec(r => ({ ...r, amount: '', note: '', label: '' })); }
+            if (await post('record', { action: 'record', ...rec }, d => { if (d.billError) { setError(String(d.billNote)); return 'Payment recorded.'; } return ['Payment recorded.', String(d.billNote ?? '')].filter(Boolean).join(' '); })) { setMode(''); setRec(r => ({ ...r, amount: '', note: '', label: '' })); }
           }}>
             <Block label="What it’s for"><Segmented label="What it’s for" value={rec.kind} options={KINDS} onChange={k => setRec(r => ({ ...r, kind: k }))} /></Block>
             <Block label="How it was paid"><Segmented label="How it was paid" value={rec.method} options={how} onChange={m => setRec(r => ({ ...r, method: m }))} /></Block>

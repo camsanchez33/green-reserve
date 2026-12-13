@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
-import { recordCoursePayment, createPayLink, settleOpenPayment, refundPayment, sendRefund, organizerBillAtSave } from '@/lib/event-payments';
+import { recordCoursePayment, createPayLink, settleOpenPayment, refundPayment, sendRefund, organizerBillAtSave, parseBillPlan, setupBillNote } from '@/lib/event-payments';
 import { rateLimit } from '@/lib/rate-limit';
 import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
@@ -71,7 +71,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (body.method === 'cash') { const closed = await counterDrawerClosed(session); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
         const r = await recordCoursePayment(courseId, id, body, session.actorLabel, (await registerFor(session)).drawer);
         if (!r.ok) return bad(r.error, r.status);
-        return NextResponse.json({ ok: true });
+        // #751: money from the organizer while setup's bill was waiting: that bill was made again for what's left (or
+        // couldn't be, which is said: the payment stands either way).
+        const billNote = r.value.billError ? `Setup’s bill wasn’t made again for what’s left: ${r.value.billError} Send it from this tab.` : r.value.bill ? setupBillNote(r.value.bill) : '';
+        return NextResponse.json({ ok: true, billNote, billError: !!r.value.billError });
       }
       case 'link': {
         if (!event.course.stripeAccountId || !event.course.stripeAccountActive) return bad('Connect Stripe in Settings before sending pay links — or record the payment when it’s taken at the course.', 409);
@@ -89,10 +92,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       case 'setup_bill': {
         // "Bill at Save" (Cam 2026-12-13, #751): setup's Save (and Change details) makes or brings up to date the
-        // organizer's one bill, through createPayLink. Idempotent: never a second bill. Nothing is sent or charged here.
-        const r = await organizerBillAtSave(courseId, id);
+        // organizer's bill (one payment, or a deposit now), through createPayLink. Idempotent: never a second bill.
+        // Nothing is sent or charged here. The bill records who saved.
+        const plan = parseBillPlan(body);
+        if (!plan.ok) return bad(plan.error, plan.status);
+        const r = await organizerBillAtSave(courseId, id, session.actorLabel, { plan: plan.value });
         if (!r.ok) return bad(r.error, r.status);
-        return NextResponse.json({ ok: true, ...r.value });
+        return NextResponse.json({ ok: true, ...r.value, billNote: setupBillNote(r.value) });
       }
       case 'resend': {
         if (!own || own.status !== 'open') return bad('Only an unpaid link can be sent again.', 409);
