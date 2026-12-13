@@ -403,7 +403,7 @@ export default function CaddieWidget() {
           {meta.accepted && <form className="px-3 pt-2 pb-3" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <div className={css.composer}>
               <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_INPUT} disabled={busy} aria-label="Message Caddie" />
-              <button type="submit" disabled={busy || !input.trim()} className={`${css.send} h-8 px-3 mr-1 rounded-md bg-pine hover:bg-pine-hover disabled:opacity-50 text-white text-[13px] font-semibold transition-colors`}>Send</button>
+              <button type="submit" disabled={busy || !input.trim()} className={`${css.send} h-8 px-3 mr-1 rounded-md text-white text-[13px] font-semibold transition-colors`}>Send</button>
             </div>
           </form>}
         </div>
