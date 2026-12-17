@@ -64,7 +64,8 @@ ok('the organizer and players\' pay links are made now their golfer pages are bu
     const p = parsePasted('Name, Email, Phone, Handicap\n"Smith, John",j@x.com,,12\n\nAl Green\tal@x.com\t5551234567\t9', qs);
     ok('a pasted list skips the header and blank lines, keeps commas inside quotes, and reads tabs', p.length === 2 && p[0].name === 'Smith, John' && p[0].email === 'j@x.com' && p[0].answers.handicap === '12' && p[1].phone === '5551234567' && p[1].answers.handicap === '9');
   }
-  ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("u.pathname.startsWith('/pay/event/')"));
+  ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("from '@/lib/event-pay-path'")
+    && readFileSync('src/lib/event-pay-path.ts', 'utf8').includes("u.pathname.startsWith('/pay/event/')"));
 }
 // "Bill at Save" (Cam 2026-12-13, #751): the organizer's bill is made by the server's setup_bill (lib/event-payments
 // organizerBillAtSave, through createPayLink), after the list goes on; never by the client's own pay-link call.

@@ -13,7 +13,8 @@ import { LookFooter } from '@/components/golfer/LookFooter';
 import { lookPicked, lookSiteVars, lookBandHex, type BookingAccent } from '@/components/golfer/look';
 import { useLookBackground } from '@/components/golfer/useLookBackground';
 import { cancelNowWords } from '@/lib/cancel-policy';
-import { SHOP_FEE_LABEL, RANGE_TAX_LABEL } from '@/lib/booking-fees';
+import { RANGE_TAX_LABEL, bookingFeeLabel, feeTaxParts, feeTaxTotal } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 // BOOKING-LOOK-1: the card reads the look's card colour (white on Light, as CARD was).
 const CARD_L = 'bg-card rounded-lg shadow-card';
@@ -87,16 +88,17 @@ function dollars(cents: number) { return `$${(cents / 100).toFixed(2)}`; }
 type ShopParts = { shopItemsCents?: number; shopFeeCents?: number; shopTaxCents?: number };
 
 /**
- * RANGE-TAX + #749: the round's pro-shop items, GreenReserve's 1% fee (on the items and range balls, under the one
- * label, SHOP_FEE_LABEL) and the sales tax, each on its own line. The tax line names range balls only when the round
- * has no items, so it never holds the fee.
+ * RANGE-TAX + #749 + #757: the round's pro-shop items on their own line, then one collapsed "Fees and taxes" row
+ * holding the sales tax, the booking fee and GreenReserve's 1% (on the items and range balls, shown as "Service fee",
+ * SHOP_FEE_LABEL). The tax line names range balls only when the round has no items, so it never holds the fee.
  */
-function ShopLines({ shopItemsCents = 0, shopFeeCents = 0, shopTaxCents = 0 }: ShopParts) {
+function FeeLines({ accessFeeTotal, players, shop = {}, withShop }: { accessFeeTotal: number; players: number; shop?: ShopParts; withShop: boolean }) {
+  const { shopItemsCents = 0, shopFeeCents = 0, shopTaxCents = 0 } = withShop ? shop : {};
+  const f = feeTaxParts({ tax: shopTaxCents, taxLabel: shopItemsCents > 0 ? 'Sales tax' : RANGE_TAX_LABEL, bookingFee: accessFeeTotal, bookingFeeLabel: bookingFeeLabel(players), serviceFee: shopFeeCents });
   return (
     <>
       {shopItemsCents > 0 && <div className="flex justify-between text-ink-soft"><span>Pro-shop items added by the course</span><span>{dollars(shopItemsCents)}</span></div>}
-      {shopFeeCents > 0 && <div className="flex justify-between gap-3 text-ink-soft"><span>{SHOP_FEE_LABEL}</span><span className="shrink-0">{dollars(shopFeeCents)}</span></div>}
-      {shopTaxCents > 0 && <div className="flex justify-between text-ink-soft"><span>{shopItemsCents > 0 ? 'Sales tax' : RANGE_TAX_LABEL}</span><span>{dollars(shopTaxCents)}</span></div>}
+      <FeesAndTaxes rows={f.map(x => ({ label: x.label, value: dollars(x.amount) }))} total={dollars(feeTaxTotal(f))} summaryClassName="text-ink-soft" />
     </>
   );
 }
@@ -113,8 +115,7 @@ function PriceBreakdown({ greenFeeTotal, cartFeeTotal, rangeBallsTotal, accessFe
       <div className="flex justify-between text-ink-soft"><span>Green fee</span><span>{dollars(greenFeeTotal)}</span></div>
       {cartFeeTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Cart fee</span><span>{dollars(cartFeeTotal)}</span></div>}
       {rangeBallsTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Range balls</span><span>{dollars(rangeBallsTotal)}</span></div>}
-      <div className="flex justify-between gap-3 text-ink-soft"><span>GreenReserve service fee ($1.50 × {players})</span><span className="shrink-0">{dollars(accessFeeTotal)}</span></div>
-      {shopChargeCents > 0 && <ShopLines {...shop} />}
+      <FeeLines accessFeeTotal={accessFeeTotal} players={players} shop={shop} withShop={shopChargeCents > 0} />
       <div className="flex justify-between font-semibold text-ink text-base border-t border-line pt-2">
         <span>Total due at check-in</span><span>{dollars(totalAmount + shopChargeCents)}</span>
       </div>
@@ -450,8 +451,7 @@ function ManagePageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =>
                   <div className="flex justify-between text-ink-soft"><span>New green fee</span><span>{dollars(selectedSlot.greenFee * info.players)}</span></div>
                   {info.cartFeeTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Cart fee</span><span>{dollars(selectedSlot.cartFee * slotCarts)}</span></div>}
                   {info.rangeBallsTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Range balls</span><span>{dollars(info.rangeBallsTotal)}</span></div>}
-                  <div className="flex justify-between gap-3 text-ink-soft"><span>GreenReserve service fee ($1.50 × {info.players})</span><span className="shrink-0">{dollars(info.accessFeeTotal)}</span></div>
-                  {(info.shopChargeCents ?? 0) > 0 && <ShopLines shopItemsCents={info.shopItemsCents} shopFeeCents={info.shopFeeCents} shopTaxCents={info.shopTaxCents} />}
+                  <FeeLines accessFeeTotal={info.accessFeeTotal} players={info.players} shop={{ shopItemsCents: info.shopItemsCents, shopFeeCents: info.shopFeeCents, shopTaxCents: info.shopTaxCents }} withShop={(info.shopChargeCents ?? 0) > 0} />
                   <div className="flex justify-between font-semibold text-ink border-t border-line pt-2">
                     <span>New total at check-in</span>
                     <span>{dollars(selectedSlot.greenFee * info.players + (info.cartFeeTotal > 0 ? selectedSlot.cartFee * slotCarts : 0) + info.rangeBallsTotal + info.accessFeeTotal + (info.shopChargeCents ?? 0))}</span>

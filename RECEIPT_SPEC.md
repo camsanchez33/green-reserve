@@ -11,6 +11,9 @@ No schema changes in this spec. Unattended OK. Two phases, commit + push after e
 
 ## Phase R1 — Fee transparency (small)
 
+> Superseded on wording by FEES-DROPDOWN (#757, Cam 2026-12-13, `docs/DECISIONS.md`): golfer totals show one collapsed
+> "Fees and taxes" row holding "Sales tax", "Booking fee ($1.50 × {players})" and "Service fee" (the 1%).
+
 The service fee currently appears as a vague "Fees" line. Rename it everywhere to:
 
     GreenReserve service fee ($1.50 × {players})

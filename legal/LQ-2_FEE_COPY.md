@@ -54,8 +54,12 @@ Allowed, true sentences for it (use these, or ones that say strictly less):
   is added and shown before you pay."
 - "Range balls bought with your round (with your tee time or added by the course's staff) and paid by card
   carry the same GreenReserve service fee of 1%, before sales tax, shown before you pay." (#749)
-- Golfer-facing name, everywhere (pay pages, receipts, the register): "GreenReserve service fee" — the line
-  reads "GreenReserve service fee (1% of shop items)" (`SHOP_FEE_LABEL`). Never "processing fee", "card fee",
+- Golfer-facing name on totals (pay pages, receipts, emails): "Service fee" (`SHOP_FEE_LABEL`), listed with the sales
+  tax and the booking fee under one collapsed "Fees and taxes" row (FEES-DROPDOWN, #757, Cam 2026-12-13: "most places
+  just say service fee"; replaces "GreenReserve service fee (1% of shop items)"). Staff views that explain who gets it
+  (the register) keep "GreenReserve service fee (1% of shop items)" (`SHOP_FEE_STAFF_LABEL`). The $1.50 per player
+  reads "Booking fee ($1.50 × N)" on golfer totals. The sentences above still name GreenReserve where they explain
+  who charges the fee. Never "processing fee", "card fee",
   "convenience fee" or "surcharge" (LQ-19: counsel reads whether a card-only fee is a surcharge first).
 
 Until v2026-12 is in effect, no surface names the shop fee (the /terms sentence is shown only then; the

@@ -11,7 +11,7 @@ import { BOOKING_ACCENT_COLOURS, bookingLookOf, courseColour } from './booking-l
 import {
   bookingConfirmationEmail, bookingModifiedEmail, reminderEmail, cancellationWarningEmail, cancellationEmail,
   cancellationFeeChargedEmail, noShowChargedEmail, payLinkEmail, frostDelayEmail, courseNoticeEmail, roundReceiptLinkEmail, checkInReceiptEmail,
-  refundEmail, teeTimeAlertEmail, alertConfirmEmail, memberInviteEmail, memberMagicLinkEmail, memberLoginCodeEmail,
+  refundEmail, teeTimeAlertEmail, alertConfirmEmail, memberInviteEmail, memberMagicLinkEmail, memberLoginCodeEmail, eventPayCodeEmail,
   duesPayLinkEmail, duesReceiptEmail, autoRenewOnEmail, autoRenewReminderEmail, autoRenewDeclinedEmail, autoRenewOffEmail,
   statementEmail, statementDeclinedEmail, statementPaidEmail, eventSignupEmail, eventPayLinkEmail, eventPairingsEmail, eventOrganizerLinkEmail,
   shopPayLinkEmail, shopReceiptEmail, type BuiltEmail,
@@ -706,6 +706,12 @@ export async function sendMemberMagicLink(data: {
 export async function sendMemberLoginCode(data: { email: string; courseName: string; code: string; courseId?: string }) {
   const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
   await getResend().emails.send({ meta: { kind: 'member_login_code', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...mail(memberLoginCodeEmail(data, ctx.course)) });
+}
+
+/** #750: the code on an event's players' pay link (lib/event-players-pay askPlayerPayCode). Only to an address on the list. */
+export async function sendEventPayCode(data: { email: string; courseName: string; eventName: string; code: string; courseId?: string }) {
+  const ctx = await emailCourse({ courseId: data.courseId }, data.courseName);
+  await getResend().emails.send({ meta: { kind: 'event_pay_code', courseId: data.courseId }, from: courseFrom(ctx.course.name, NOREPLY_EMAIL), to: data.email, ...mail(eventPayCodeEmail(data, ctx.course)) });
 }
 
 // MEM-RENEW (lib/membership-autorenew): the four auto-renew emails — on (the terms they agreed to),

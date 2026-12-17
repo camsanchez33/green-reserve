@@ -13,8 +13,33 @@ export function membershipFeeCents(duesCents: number): number {
   return duesCents > 0 ? Math.round(duesCents * MEMBERSHIP_FEE_RATE) : 0;
 }
 
-export function serviceFeeLabel(players: number): string {
-  return `GreenReserve service fee ($1.50 × ${players})`;
+/**
+ * #757 (Cam 2026-12-13: "it has taxes, and service fees it doesn't need to say green reserve"; "most places just say
+ * service fee"): golfer-facing fee lines no longer name GreenReserve. The $1.50 per player reads "Booking fee", the
+ * 1% reads "Service fee", and both sit with the sales tax under one collapsed "Fees and taxes" row (feeTaxParts,
+ * components/golfer/FeesAndTaxes). Staff and admin money views that explain who gets the money keep naming
+ * GreenReserve (SHOP_FEE_STAFF_LABEL).
+ */
+export const FEES_AND_TAXES_LABEL = 'Fees and taxes';
+export function bookingFeeLabel(players: number): string {
+  return `Booking fee ($1.50 × ${players})`;
+}
+
+/** One line inside "Fees and taxes", in whatever unit the caller uses (cents or dollars). */
+export type FeeTaxPart = { label: string; amount: number };
+/**
+ * The lines under "Fees and taxes", in order: sales tax, the booking fee, the service fee. Zero lines are left out;
+ * a caller with an empty list shows no row at all.
+ */
+export function feeTaxParts(o: { tax?: number; taxLabel?: string; bookingFee?: number; players?: number; bookingFeeLabel?: string; serviceFee?: number }): FeeTaxPart[] {
+  const out: FeeTaxPart[] = [];
+  if ((o.tax ?? 0) > 0) out.push({ label: o.taxLabel ?? 'Sales tax', amount: o.tax! });
+  if ((o.bookingFee ?? 0) > 0) out.push({ label: o.bookingFeeLabel ?? (o.players ? bookingFeeLabel(o.players) : 'Booking fee'), amount: o.bookingFee! });
+  if ((o.serviceFee ?? 0) > 0) out.push({ label: SHOP_FEE_LABEL, amount: o.serviceFee! });
+  return out;
+}
+export function feeTaxTotal(parts: FeeTaxPart[]): number {
+  return parts.reduce((s, p) => s + p.amount, 0);
 }
 
 export function hoursLabel(n: number): string {
@@ -36,7 +61,10 @@ export function hoursLabel(n: number): string {
 export const SHOP_FEE_PERCENT = 1;
 /** The first Operator Agreement version that names the 1% shop fee. Versions sort as text (YYYY-MM). */
 export const SHOP_FEE_FIRST_VERSION = '2026-12';
-export const SHOP_FEE_LABEL = 'GreenReserve service fee (1% of shop items)';
+/** #757: what the golfer sees for the 1% (shop items, range balls, membership dues). Never "processing fee", "card fee", "convenience fee" or "surcharge". */
+export const SHOP_FEE_LABEL = 'Service fee';
+/** #757: staff and admin views that explain who gets the 1% keep GreenReserve's name. */
+export const SHOP_FEE_STAFF_LABEL = 'GreenReserve service fee (1% of shop items)';
 /** RANGE-TAX: the booking page's line when the course charges sales tax on range buckets; the figure comes after booking. */
 export const RANGE_TAX_LABEL = 'Sales tax on range balls';
 
@@ -56,7 +84,7 @@ export function shopServiceFeeCents(itemsCents: number): number {
  * the course never carry it (like paid_offline).
  */
 export const EVENT_FEE_ON = false;
-export const EVENT_FEE_LABEL = 'GreenReserve service fee';
+export const EVENT_FEE_LABEL = 'Booking fee'; // #757: golfer-facing, no GreenReserve name
 
 /**
  * FEE-AT-BOOKING (Cam 2026-10-24: "Yes" — charge GreenReserve's $1.50/player

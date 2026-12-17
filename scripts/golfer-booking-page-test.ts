@@ -54,7 +54,7 @@ check('fields left invalid turn red with a message, and Book goes to the first',
 check('the email rule is the server\'s (two-letter ending, no % or \\)', book.includes('[^\\s@]{2,}$/.test(t) && !LIKE_UNSAFE_EMAIL.test(t)'));
 check('Enter in the promo box applies the code and never books', book.includes("if (e.key === 'Enter') { e.preventDefault(); if (promoInput.trim() && !promoBusy) checkPromo(teeTime.id); }"));
 check('"Have a promo code?" hides when the course says it has no live code', book.includes('course.has_live_promo !== false'));
-check('one Fees line, its detail the LQ-2 name', book.includes('<p>{serviceFeeLabel(players)}</p>'));
+check('one "Fees and taxes" line (#757), the booking fee and the service fee inside', book.includes('<summary className={g.li}><span>{FEES_AND_TAXES_LABEL}') && book.includes('<span>{bookingFeeLabel(players)}</span>') && book.includes('<span>{SHOP_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span>'));
 check('past the cutoff at a hold course: no "$0 now", no free-cancel line, the hold said instead (R-GOLF-009)',
   book.includes('const pastHold = pastCutoff && holdsAtCutoff(') && book.includes("terms.lines.filter(l => !l.startsWith('Free cancellation until') &&")
   && book.includes("const bookWords = holdNow ? 'Book'") && book.includes('Booked now, {holdTodayLine(lateFeeWords)}.'));
