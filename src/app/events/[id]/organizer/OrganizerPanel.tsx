@@ -250,7 +250,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
           <button type="submit" disabled={!!busy || (needsTerms && !agreed)} className={`${BTN} w-full`} style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}>
             {busy === 'add' ? 'Adding…' : `Add ${toAdd.length > 1 ? `${toAdd.length} players` : 'player'}`}
           </button>
-          <p className="text-[13px] text-ink-soft">Players you put together go in one group. {view.course.name} can change the groups. Questions? {view.course.phone ? `Call ${view.course.name} at ${view.course.phone}.` : `Ask ${view.course.name}.`}</p>
+          <p className="text-[13px] text-ink-soft">Players you say are playing together go in one group when there’s room. {view.course.name} can change the groups. Questions? {view.course.phone ? `Call ${view.course.name} at ${view.course.phone}.` : `Ask ${view.course.name}.`}</p>
         </form>
       )}
     </>
