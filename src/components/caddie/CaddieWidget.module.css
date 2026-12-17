@@ -41,7 +41,7 @@
   visibility: hidden;
   pointer-events: none;
 }
-.wrapAway * { animation-play-state: paused; } /* nobody sees him there: no work for a low-end tablet */
+.wrapAway * { animation-play-state: paused !important; } /* nobody sees him there: no work for a low-end tablet */
 
 .panel {
   transform-origin: 100% 100%;

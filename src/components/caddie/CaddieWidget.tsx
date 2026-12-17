@@ -226,7 +226,7 @@ export default function CaddieWidget() {
       if (typeof q !== 'string') return;
       if (leaveTimer.current) clearTimeout(leaveTimer.current);
       // Already open (it stays open across pages): no flight, he is already there. Tucked: he flies from the tab.
-      const from = openRef.current && !leavingRef.current ? undefined : (peekRef.current ?? askRef.current)?.getBoundingClientRect();
+      const from = openRef.current && !leavingRef.current ? undefined : (flyRef.current ?? peekRef.current ?? askRef.current)?.getBoundingClientRect();
       setLeaving(false); setOpen(true); setTucked(false); flyIn(from); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
       if (q.trim()) setInput(q.slice(0, MAX_INPUT));
       setTimeout(() => inputRef.current?.focus(), 0);
@@ -282,6 +282,7 @@ export default function CaddieWidget() {
     // He hops from the header back down to the middle of the now empty chat.
     if (panelRef.current) panelRef.current.style.minHeight = '';
     if (headRef.current && meta?.accepted && !stillMotion()) setFlight({ n: ++flightN.current, from: headRef.current.getBoundingClientRect(), to: 'big' });
+    listRef.current?.scrollTo({ top: 0 }); // the empty chat starts at the top, so the big guy is in view
     sessionRef.current = null; shown.current = new Set(); setTurns([]);
     outcomes.current?.clear(old); setOutcomeTick(n => n + 1);
     if (!old) return;
@@ -295,7 +296,8 @@ export default function CaddieWidget() {
     busyRef.current = true;
     // The first question sends him from the middle of the chat up into the header slot.
     // The panel keeps its height (the empty state goes away), so the header stays put and he goes UP inside the chat.
-    if (bigRef.current && panelRef.current) panelRef.current.style.minHeight = `${panelRef.current.offsetHeight}px`;
+    // Capped by the phone's own panel limit, so a turned phone or a shorter window never pushes the header off screen.
+    if (bigRef.current && panelRef.current) panelRef.current.style.minHeight = `min(${panelRef.current.offsetHeight}px, calc(100dvh - 6.5rem - env(safe-area-inset-bottom)))`;
     if (bigRef.current && !stillMotion()) setFlight({ n: ++flightN.current, from: bigRef.current.getBoundingClientRect(), to: 'head' });
     setInput(''); setTyping(false);
     const answer = emptyAnswer();
