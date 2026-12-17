@@ -94,6 +94,14 @@ async function main() {
   }
   check('12 races of two saves and a check: one bill at most, waiting plus kept never past the total', bad === 0, { bad, worst, TOTAL });
 
+  // A deposit that would cover all that's left is billed as the balance (it finishes the bill, so it carries the fee).
+  const { event: e6 } = await createEvent(a.id, { ...input, name: 'Deposit past what’s left' }, 'o');
+  await organizerBillAtSave(a.id, e6.id, ME, { plan: { kind: 'one' } });
+  await recordCoursePayment(a.id, e6.id, { amount: '5500', method: 'check' }, ME);
+  const dl = await organizerBillAtSave(a.id, e6.id, ME, { plan: { kind: 'deposit', cents: 100000 } });
+  const dlw = await waiting(e6.id);
+  check('a $1,000 deposit when only $620 is left: one balance link for the $620', dl.ok && dlw.length === 1 && dlw[0].kind === 'balance' && dlw[0].amountCents === TOTAL - 550000, { dl, dlw });
+
   // (2) eventMoney bills the players expected when the organizer pays.
   const m = eventMoney({ pricePerPlayerCents: 8500, finalHeadcount: null, players: 72, entrants: 3, payer: 'organizer', guaranteedPlayers: null }, []);
   check('organizer pays, 3 of 72 on the list: owed is for 72 (matches setup’s bill)', m.headcount === 72 && m.owedCents === TOTAL, m);
