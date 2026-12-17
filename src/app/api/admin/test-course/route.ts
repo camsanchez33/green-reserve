@@ -44,7 +44,7 @@ export async function PATCH(req: NextRequest) {
   // The check and the mark run under the claim lock, so a one-year claim can't land between them.
   const held = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
-    if (body.isTest && !prior.isTest && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) return true;
+    if (body.isTest && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) return true;
     await tx.course.update({ where: { id: courseId }, data: { isTest: body.isTest } });
     return false;
   });
@@ -99,6 +99,8 @@ export async function DELETE(req: NextRequest) {
   if (!course) return NextResponse.json({ error: 'That course no longer exists — refresh the page.' }, { status: 404 });
   if (!course.isTest) return NextResponse.json({ error: 'Only a course marked as a test course can be deleted. A real course can be archived instead.' }, { status: 400 });
   if (typeof body?.confirm !== 'string' || body.confirm.trim() !== course.name.trim()) return NextResponse.json({ error: `Type the course's name — ${course.name} — to confirm.` }, { status: 400 });
+  // Checked before the step-up so this refusal doesn't spend it; deleteTestCourse checks again.
+  if (await prisma.launchBonusClaim.count({ where: { courseId } })) return NextResponse.json({ error: 'This course has a launch bonus record, so it can be archived but not deleted.' }, { status: 409 });
   const su = await freshStepUpRequired(session); if (su) return su;
   const result = await deleteTestCourse(courseId, body.confirm, session.name);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });

@@ -6,6 +6,7 @@
 // their section through an edit.
 // Needs a database. Run: npx tsx scripts/contract-plans-db-test.ts
 import { prisma } from '../src/lib/prisma';
+import { deleteTestCourse } from '../src/lib/data-reset';
 import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
@@ -130,6 +131,18 @@ async function main() {
     await prisma.launchBonusClaim.deleteMany({ where: { courseId: r.id } });
   }
   check('a one-year save racing a move off one-year never leaves a non-one-year course holding a slot (20 tries)', bad === 0, { bad });
+  // A freed bonus record still blocks deleting the course (RESTRICT, and deleteTestCourse says so).
+  const fr = await course('freed');
+  await setContractPlan(fr.id, { plan: 'one_year' }, 'tester');
+  const frc = await prisma.launchBonusClaim.findFirst({ where: { courseId: fr.id } });
+  await releaseLaunchBonus(frc!.id, 'tester', 'test');
+  await prisma.course.update({ where: { id: fr.id }, data: { isTest: true } });
+  const del = await deleteTestCourse(fr.id, `Contract freed`, 'tester');
+  check('a test course with a freed bonus record is not deleted (409), record kept', !del.ok && del.status === 409 && !!(await prisma.course.findUnique({ where: { id: fr.id } })) && !!(await prisma.launchBonusClaim.findUnique({ where: { id: frc!.id } })), del);
+  let fkRestrict = false;
+  try { await prisma.course.delete({ where: { id: fr.id } }); } catch { fkRestrict = true; }
+  check('the claim foreign key refuses a raw course delete (RESTRICT)', fkRestrict);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: fr.id } });
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 
