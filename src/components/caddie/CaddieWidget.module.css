@@ -41,6 +41,7 @@
   visibility: hidden;
   pointer-events: none;
 }
+.wrapAway * { animation-play-state: paused; } /* nobody sees him there: no work for a low-end tablet */
 
 .panel {
   transform-origin: 100% 100%;
@@ -77,8 +78,8 @@
 .greet { animation: caddieGreet 320ms ease-out 560ms both; }
 .greetLate { animation-delay: 680ms; }
 @keyframes caddieGreet {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(8px); visibility: hidden; pointer-events: none; }
+  to { opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
 }
 /* Landing back in the corner: one small squash. */
 .landOn { animation: caddieLand 320ms ease-out 1 both; }

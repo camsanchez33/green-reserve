@@ -48,7 +48,6 @@ const emptyAnswer = (): Answer => ({ order: [], texts: {}, cards: [], errors: []
 type Spot = 'big' | 'head' | 'corner';
 type Flight = { n: number; from: DOMRect; to: Spot };
 const FLY_MS: Record<Spot, number> = { big: 640, head: 460, corner: 520 };
-const TYPING_MS = 2500; // typing mood lasts this long after the last key
 const stillMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Where an element sits once laid out. Inside the panel this ignores the panel's grow and shrink (a scale from its
  *  bottom-right corner, which stays put), so a flight can aim at the middle while the panel is still growing. */
@@ -116,7 +115,7 @@ export default function CaddieWidget() {
   const [cheer, setCheer] = useState(false); // the smile and wave after he lands in the panel
   const [landed, setLanded] = useState(false); // the small squash when he lands back in his corner
   const [typing, setTyping] = useState(false);
-  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [greetOn, setGreetOn] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const bigRef = useRef<HTMLSpanElement>(null);
   const headRef = useRef<HTMLSpanElement>(null);
@@ -259,6 +258,7 @@ export default function CaddieWidget() {
     const tilt = flight.to === 'corner' ? 10 : -12;
     const hop = arc.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: `translateY(${-lift}px) rotate(${tilt}deg) scale(0.96, 1.06)`, offset: 0.45 }, { transform: 'translateY(0) rotate(0)' }], { duration: ms, easing: 'ease-in-out' });
     const kind = flight.to;
+    if (kind === 'big') setGreetOn(true);
     move.onfinish = () => {
       setFlight(f => (f && f.n === n ? null : f));
       if (kind === 'corner') {
@@ -270,31 +270,32 @@ export default function CaddieWidget() {
     return () => { move.cancel(); hop.cancel(); };
   }, [flight]);
   useEffect(() => { if (!cheer) return; const t = setTimeout(() => setCheer(false), 1100); return () => clearTimeout(t); }, [cheer]);
+  useEffect(() => { if (!greetOn) return; const t = setTimeout(() => setGreetOn(false), 1100); return () => clearTimeout(t); }, [greetOn]);
   useEffect(() => { if (!landed) return; const t = setTimeout(() => setLanded(false), 360); return () => clearTimeout(t); }, [landed]);
-  useEffect(() => () => { if (typingTimer.current) clearTimeout(typingTimer.current); }, []);
-  const typed = (v: string) => {
-    setInput(v);
-    if (typingTimer.current) clearTimeout(typingTimer.current);
-    setTyping(!!v.trim());
-    if (v.trim()) typingTimer.current = setTimeout(() => setTyping(false), TYPING_MS);
-  };
+  // Typing: he leans in once while the box has focus and holds text, and stays leaned in until it is sent or left.
+  const typed = (v: string) => { setInput(v); setTyping(true); };
 
   /** "+": a new conversation. The old one is deleted at Anthropic first. */
   const fresh = useCallback(async () => {
     if (busy) return;
     const old = sessionRef.current;
+    // He hops from the header back down to the middle of the now empty chat.
+    if (panelRef.current) panelRef.current.style.minHeight = '';
+    if (headRef.current && meta?.accepted && !stillMotion()) setFlight({ n: ++flightN.current, from: headRef.current.getBoundingClientRect(), to: 'big' });
     sessionRef.current = null; shown.current = new Set(); setTurns([]);
     outcomes.current?.clear(old); setOutcomeTick(n => n + 1);
     if (!old) return;
     try { await fetch('/api/operator/caddie', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: old }) }); }
     catch { /* a conversation that couldn't be deleted now is deleted after a day, when the course next starts one */ }
-  }, [busy]);
+  }, [busy, meta?.accepted]);
 
   const ask = useCallback(async (raw: string) => {
     const q = raw.trim().slice(0, MAX_INPUT);
     if (!q || busy || busyRef.current) return;
     busyRef.current = true;
     // The first question sends him from the middle of the chat up into the header slot.
+    // The panel keeps its height (the empty state goes away), so the header stays put and he goes UP inside the chat.
+    if (bigRef.current && panelRef.current) panelRef.current.style.minHeight = `${panelRef.current.offsetHeight}px`;
     if (bigRef.current && !stillMotion()) setFlight({ n: ++flightN.current, from: bigRef.current.getBoundingClientRect(), to: 'head' });
     setInput(''); setTyping(false);
     const answer = emptyAnswer();
@@ -411,6 +412,8 @@ export default function CaddieWidget() {
   // His mood, for the big guy in the middle and the header face (the corner button only breathes and blinks).
   const mood: CaddieMood = busy ? 'thinking' : cheer || react?.kind === 'bounce' ? 'answering' : typing && input.trim() ? 'typing' : 'idle';
   const look = Math.min(input.length, 36) / 36;
+  // The greeting and suggestions fade in only while he is landing in the middle (not on a restored or accepted panel).
+  const greetCls = greetOn ? css.greet : '';
   const away = (spot: Spot) => (flight && (flight.to === spot || (flight.to === 'corner' && spot !== 'corner')) ? { visibility: 'hidden' as const } : undefined);
 
   return (
@@ -468,12 +471,12 @@ export default function CaddieWidget() {
             {meta.accepted && turns.length === 0 && (
               <div className="flex flex-col items-center text-center pt-1">
                 <span ref={bigRef} className="block w-[120px] h-[120px]" style={away('big')}><CaddieFigure mood={mood} look={look} className="w-[120px] h-[120px]" /></span>
-                <div className={`${css.greet} mt-2 text-[15px] leading-snug text-ink`}>{meta.greeting}</div>
-                <div className={`${css.greet} mt-1.5 max-w-[300px] text-[12.5px] leading-relaxed text-ink-soft`}>It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>
+                <div className={`${greetCls} mt-2 text-[15px] leading-snug text-ink`}>{meta.greeting}</div>
+                <div className={`${greetCls} mt-1.5 max-w-[300px] text-[12.5px] leading-relaxed text-ink-soft`}>It reads your course&apos;s live numbers and can draft a change for you to confirm. It never changes anything or moves money by itself.</div>
               </div>
             )}
             {meta.accepted && turns.length === 0 && (
-              <div className={`${css.greet} ${css.greetLate} flex flex-col gap-1.5`}>
+              <div className={`${greetCls} ${css.greetLate} flex flex-col gap-1.5`}>
                 {meta.chips.map(c => (
                   <button key={c} type="button" onClick={() => ask(c)} className={css.suggest}>{c}</button>
                 ))}
@@ -504,7 +507,7 @@ export default function CaddieWidget() {
           </div>
           {meta.accepted && <form className="px-3 pt-2 pb-3" onSubmit={e => { e.preventDefault(); ask(input); }}>
             <div className={css.composer}>
-              <input ref={inputRef} value={input} onChange={e => typed(e.target.value)} onBlur={() => setTyping(false)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_INPUT} disabled={busy} aria-label="Message Caddie" />
+              <input ref={inputRef} value={input} onChange={e => typed(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} className="flex-1 min-w-0 bg-transparent outline-none text-sm text-ink placeholder-ink-faint py-2 pl-3" maxLength={MAX_INPUT} disabled={busy} aria-label="Message Caddie" />
               <button type="submit" disabled={busy || !input.trim()} className={`${css.send} h-8 px-3 mr-1 rounded-md text-white text-[13px] font-semibold transition-colors`}>Send</button>
             </div>
           </form>}
