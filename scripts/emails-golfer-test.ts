@@ -94,6 +94,8 @@ const cases: Case[] = [
     line: 'Log in to Maple Run Golf Course.', button: 'Log in', must: ['This link works for 15 minutes.'] },
   { name: 'member log-in code', e: G.memberLoginCodeEmail({ courseName: course.name, code: '482915' }, course),
     line: 'Your log-in code', must: ['Your Maple Run Golf Course log-in code: 482915', '>482915<', '\n482915\n', 'It works for 10 minutes.'] },
+  { name: 'event pay code (#750)', e: G.eventPayCodeEmail({ courseName: course.name, eventName: 'Turkey Shoot', code: '482915' }, course),
+    line: 'Your code to pay', must: ['Your code to pay for Turkey Shoot: 482915', '>482915<', '\n482915\n', 'It works for 10 minutes.', 'Maple Run Golf Course’s page'] },
   { name: 'dues pay link (fee from LQ-2: 1% of dues)', e: G.duesPayLinkEmail({ courseName: course.name, tierName: 'Full', annualFee: 1200, initiationFee: 0, payLink: 'https://greenreserve.app/membership/m1?token=t' }, course),
     line: 'Maple Run Golf Course set you up as a Full member.', button: 'Pay $1,212.00', must: ['GreenReserve service fee (1% of dues)', '>$12.00<'] },
   { name: 'dues renewal', e: G.duesPayLinkEmail({ courseName: course.name, tierName: 'Full', annualFee: 1200, initiationFee: 100, payLink: 'https://greenreserve.app/m', isRenewal: true }, course),
@@ -153,7 +155,7 @@ const src = readFileSync('src/lib/email.ts', 'utf8');
 const fn = (n: string) => { const i = src.indexOf(`export async function ${n}(`); const j = src.indexOf('\nexport ', i + 1); return src.slice(i, j < 0 ? undefined : j); };
 const GOLFER = ['sendBookingConfirmation', 'sendBookingModifiedEmail', 'sendReminderEmail', 'sendCancellationWarningEmail', 'sendCancellationEmail', 'sendCancellationFeeChargedEmail', 'sendNoShowChargedEmail',
   'sendCheckInAvailableEmail', 'sendFrostDelayEmail', 'sendCourseNoticeEmail', 'sendRoundReceiptLinkEmail', 'sendCheckInReceiptEmail', 'sendRefundEmail', 'sendTeeTimeAlertEmail',
-  'sendAlertConfirmEmail', 'sendMemberInviteEmail', 'sendMemberMagicLink', 'sendMemberLoginCode', 'sendMembershipPaymentLinkEmail', 'sendMembershipReceiptEmail', 'sendAutoRenewOnEmail',
+  'sendAlertConfirmEmail', 'sendMemberInviteEmail', 'sendMemberMagicLink', 'sendMemberLoginCode', 'sendEventPayCode', 'sendMembershipPaymentLinkEmail', 'sendMembershipReceiptEmail', 'sendAutoRenewOnEmail',
   'sendAutoRenewReminderEmail', 'sendAutoRenewDeclinedEmail', 'sendAutoRenewOffEmail', 'sendStatementEmail', 'sendStatementDeclinedEmail', 'sendStatementPaidEmail',
   'sendEventSignupEmail', 'sendEventPayLinkEmail', 'sendEventPairingsEmail', 'sendShopSalePayLinkEmail', 'sendShopReceiptEmail'];
 for (const n of GOLFER) {
