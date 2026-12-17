@@ -177,6 +177,9 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
     payerName: str(input.payerName, 120) || player?.name || '', note: str(input.note, 300), createdBy: actor,
   };
   if (!player) {
+    // A pay link staff sent is checked first, so a refusal leaves setup's bill as it was (checked again under the lock).
+    const staffLink = await prisma.courseEventPayment.findFirst({ where: { ...ORGANIZER_PAYMENT, eventId, courseId, status: { in: ['open', 'paying'] }, NOT: { createdBy: { endsWith: SETUP_BILL_BY } } }, select: { status: true } });
+    if (staffLink) return fail(409, organizerLinkOut(staffLink.status));
     // Setup's bill (#751) is cancelled before the money is recorded, so the organizer can't also pay it by card.
     const setup = await prisma.courseEventPayment.findFirst({ where: { ...ORGANIZER_PAYMENT, eventId, courseId, status: { in: ['open', 'paying'] }, createdBy: { endsWith: SETUP_BILL_BY } } });
     if (setup) {
@@ -186,15 +189,15 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
     // Under the event's lock, as the organizer's links are made: a bill setup made again meanwhile is never left beside it.
     const p = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR UPDATE`;
-      const open = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, status: { in: ['open', 'paying'] } }, select: { createdBy: true } });
+      const open = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, status: { in: ['open', 'paying'] } }, select: { createdBy: true, status: true } });
       if (open.some(isSetupBill)) return 'again' as const;
       // A pay link staff sent the organizer is still out (#751 security review): as for a player, the money is recorded
       // by marking that link paid, so the organizer can't also pay it by card.
-      if (open.length) return 'link' as const;
+      if (open.length) return { link: open[0].status };
       return tx.courseEventPayment.create({ data });
     });
     if (p === 'again') return fail(409, 'The organizer’s bill from setup was just made again — refresh, cancel it, and record the payment.');
-    if (p === 'link') return fail(409, 'The organizer has a pay link waiting — mark that link paid instead, or cancel it first, so they can’t pay twice.');
+    if ('link' in p) return fail(409, organizerLinkOut(p.link));
     await ledgerPaid(p.id, 'staff', drawer);
     if (!setup) return { ok: true, value: { id: p.id } };
     // Setup's bill again, for what's left: the whole of it (one payment), or the deposit less what was just taken.
@@ -247,6 +250,11 @@ export const BILL_EXISTS = 'The organizer already has a bill on this event.';
 export function feeStillDue(feeCents: number, paidBalances: { feeCents: number }[]): number {
   return Math.max(0, feeCents - paidBalances.reduce((n, b) => n + b.feeCents, 0));
 }
+
+/** Refused when money from the organizer is recorded while a pay link staff sent them is out (#751 security review). */
+const organizerLinkOut = (status: string) => status === 'paying'
+  ? 'The organizer is paying their link right now — wait a moment and refresh.'
+  : 'The organizer has a pay link waiting — mark that link paid instead, or cancel it first, so they can’t pay twice.';
 
 /** Refused when staff send the organizer a balance while another balance is still waiting (#751 security review). */
 export const BALANCE_OPEN = 'The organizer already has a balance waiting to be paid. Send that one again, or cancel it first.';
