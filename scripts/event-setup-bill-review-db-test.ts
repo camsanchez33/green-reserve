@@ -29,6 +29,8 @@ import { currentVersion } from '../src/lib/agreements';
 import { createEvent } from '../src/lib/course-events';
 import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT, BALANCE_OPEN } from '../src/lib/event-payments';
 import { PATCH as eventPATCH } from '../src/app/api/operator/events/[id]/route';
+import { POST as paymentsPOST } from '../src/app/api/operator/events/[id]/payments/route';
+import { setupBillCancelled } from '../src/lib/event-shared';
 
 const TAG = 'evbillreviewtest';
 let failed = 0;
@@ -180,6 +182,36 @@ async function main() {
   const ev12 = await prisma.courseEvent.findUniqueOrThrow({ where: { id: e12.id }, include: { payments: true } });
   check('a headcount of 60 confirmed on a balance: setup’s bill is for 60, matching owed', i12.status === 200 && w12.length === 1 && w12[0].amountCents === 60 * 8500 && w12[0].headcount === 60
     && eventMoney({ ...ev12, entrants: 0 }, ev12.payments).owedCents === 60 * 8500, { w12, note: i12.body.billNote });
+
+  // #768 (Cam 2026-12-17, "No, only from the Payments tab"): staff cancel setup's bill, and Change details never makes it again.
+  const pay = async (eventId: string, body: Record<string, unknown>) => {
+    const res = await paymentsPOST(new NextRequest(`http://localhost/api/operator/events/${eventId}/payments`, { method: 'POST', body: JSON.stringify(body) }), { params: Promise.resolve({ id: eventId }) });
+    return { status: res!.status, body: await res!.json() as Record<string, unknown> };
+  };
+  const { event: e13 } = await createEvent(a.id, { ...input, name: 'Staff cancel' }, 'o');
+  const b13 = await organizerBillAtSave(a.id, e13.id, ME, { plan: { kind: 'one' } });
+  const bill13 = (await waiting(e13.id))[0];
+  const v13 = await pay(e13.id, { action: 'void', paymentId: bill13?.id });
+  const all13 = await prisma.courseEventPayment.findMany({ where: { eventId: e13.id }, orderBy: { createdAt: 'asc' } });
+  check('#768 staff cancel setup’s bill on Payments: it is marked as theirs', b13.ok && b13.value.state === 'made' && v13.status === 200 && setupBillCancelled(all13), { b13, v13, all13 });
+  const p13 = await patch(e13.id, { ...input, name: 'Staff cancel', players: 80, action: 'update', plan: 'one' });
+  check('…then Change details with a plan and more players: saved, no bill made', p13.status === 200 && !p13.body.billError && (await waiting(e13.id)).length === 0, p13.body);
+  const p13b = await patch(e13.id, { ...input, name: 'Staff cancel', action: 'update' });
+  check('…and without a plan: still none', p13b.status === 200 && (await waiting(e13.id)).length === 0, p13b.body);
+  const s13 = await pay(e13.id, { action: 'link', kind: 'balance', amount: '6800', headcount: 80 });
+  check('…the Payments tab still sends one', s13.status === 200 && (await waiting(e13.id)).length === 1, s13.body);
+  const { event: e14 } = await createEvent(a.id, { ...input, name: 'Check after cancel' }, 'o');
+  await organizerBillAtSave(a.id, e14.id, ME, { plan: { kind: 'one' } });
+  await pay(e14.id, { action: 'void', paymentId: (await waiting(e14.id))[0]?.id });
+  const r14 = await recordCoursePayment(a.id, e14.id, { amount: '1000', method: 'check', kind: 'deposit' }, ME);
+  const g14 = await organizerBillAtSave(a.id, e14.id, ME, { onlyIfOpen: true });
+  check('…money recorded after the cancel is kept and makes no bill; a guarantee neither', r14.ok && (await keptOf(e14.id)) === 100000 && g14.ok && (await waiting(e14.id)).length === 0, { r14, g14 });
+  // A bill cancelled by a save (not staff) is not "cancelled by staff": a later save may bill again.
+  const { event: e15 } = await createEvent(a.id, { ...input, name: 'Save cancel' }, 'o');
+  await organizerBillAtSave(a.id, e15.id, ME, { plan: { kind: 'one' } });
+  await patch(e15.id, { ...input, name: 'Save cancel', payer: 'players', action: 'update' });
+  const p15 = await patch(e15.id, { ...input, name: 'Save cancel', action: 'update', plan: 'one' });
+  check('a bill a save cancelled (players paid for a while) is made again when the organizer pays again', p15.status === 200 && (await waiting(e15.id)).length === 1, { p15: p15.body, w: await waiting(e15.id) });
 
   // The fee is once per player across the organizer's balances (Cam 2026-12-17: the fee rides on the balance).
   const fee = (h: number) => eventFeeFor('balance', h, true);

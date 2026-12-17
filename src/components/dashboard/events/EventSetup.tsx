@@ -27,7 +27,7 @@ import type { EventData } from './EventDetail';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { describeEventTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
-import { isSetupBill } from '@/lib/event-shared';
+import { isSetupBill, setupBillCancelled } from '@/lib/event-shared';
 
 export type EventForm = {
   name: string; kind: string; date: string; format: 'shotgun' | 'tee_times'; startTime: string; holes: number;
@@ -111,6 +111,7 @@ export function toForm(d: EventData): EventForm {
   const e = d.event;
   const yn = (v: boolean | null | undefined): '' | 'yes' | 'no' => v === true ? 'yes' : v === false ? 'no' : '';
   // The organizer's bill (#751): setup's, still waiting, keeps its plan; once paid, or billed from Payments, the plan isn't asked.
+  // Nor once staff cancelled setup's bill (#768): a new one comes only from the Payments tab.
   const billed = (e.payments ?? []).filter(p => !p.playerId && !p.groupKey && p.kind !== 'player'
     && (p.status === 'open' || p.status === 'paying' || (p.status === 'paid' && p.amountCents > p.refundedCents)));
   const waiting = billed.find(p => isSetupBill(p) && p.status === 'open');
@@ -129,7 +130,7 @@ export function toForm(d: EventData): EventForm {
     weatherPlan: e.weatherPlan === 'move' || e.weatherPlan === 'cancel' ? e.weatherPlan : '', rainDate: e.rainDate ?? '',
     weatherRefunds: yn(e.weatherRefunds), termsNote: e.termsNote ?? '',
     billPlan: waiting?.kind === 'deposit' ? 'deposit' : 'one', deposit: waiting?.kind === 'deposit' ? (waiting.amountCents / 100).toFixed(2) : '', depositUnit: 'usd',
-    planOpen: !!waiting || billed.length === 0,
+    planOpen: !!waiting || (billed.length === 0 && !setupBillCancelled(e.payments ?? [])),
   };
 }
 /** The form as the event route takes it. */
@@ -227,7 +228,7 @@ type Done = {
 /** The organizer's bill as the payments route's 'setup_bill' returns it (lib/event-payments organizerBillAtSave), with
  *  `billNote`, what the save did to it in the page's words (lib/event-payments setupBillNote; '' = nothing to say). */
 type SetupBill = {
-  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none'; why: '' | 'paid' | 'staff'; leftCents: number; billNote: string;
+  state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none'; why: '' | 'paid' | 'staff' | 'cancelled'; leftCents: number; billNote: string;
   bill: { id: string; kind: string; label: string; amountCents: number; feeCents: number; status: string; payUrl: string | null } | null;
 };
 /** "Bill at Save" (Cam 2026-12-13, #751): make the organizer's bill, or bring it up to date. Never a second one. */

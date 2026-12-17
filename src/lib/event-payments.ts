@@ -29,7 +29,7 @@ import { recordMove } from './money-ledger';
 import { cashRefused } from '@/lib/takes-cash';
 import { eventTermsText, hasTerms, eventTermsLive } from './event-terms';
 import { placeNewPlayersSafe } from './event-groups';
-import { isSetupBill, SETUP_BILL_BY, organizerBillHeadcount, depositCentsOf, type BillPlan } from './event-shared';
+import { isSetupBill, SETUP_BILL_BY, setupBillCancelled, organizerBillHeadcount, depositCentsOf, type BillPlan } from './event-shared';
 
 /** LEDGER-1: a payment taken at the course is cash, or another way the course took it (a check, its own card machine). */
 const ledgerMethod = (m: string) => (m === 'cash' ? 'cash' : 'other') as 'cash' | 'other';
@@ -406,14 +406,15 @@ async function stopIntent(courseId: string, paymentId: string): Promise<string |
 }
 
 /** Cancel an open pay link, or record that it was paid another way at the course. */
-export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }, drawer = ''): Promise<Result<null>> {
+/** `voidNote`: a note the cancelled payment keeps (staff cancelling setup's bill: STAFF_VOID_NOTE). */
+export async function settleOpenPayment(courseId: string, paymentId: string, to: 'void' | { method: string }, drawer = '', voidNote = ''): Promise<Result<null>> {
   if (to !== 'void' && !(COURSE_METHODS as readonly string[]).includes(to.method)) return fail(400, 'Say how it was paid.');
   if (to !== 'void' && to.method === 'cash') { const off = await cashRefused(courseId, drawer); if (off) return fail(409, off); } // Takes cash off (part 4b: or a card-only counter)
   const stop = await stopIntent(courseId, paymentId);
   if (stop) return fail(409, stop);
   const done = await prisma.courseEventPayment.updateMany({
     where: { id: paymentId, courseId, status: 'open' },
-    data: to === 'void' ? { status: 'void', voidedAt: new Date() } : { status: 'paid', paidAt: new Date(), method: to.method, feeCents: 0 },
+    data: to === 'void' ? { status: 'void', voidedAt: new Date(), ...(voidNote ? { note: voidNote } : {}) } : { status: 'paid', paidAt: new Date(), method: to.method, feeCents: 0 },
   });
   if (!done.count) {
     const p = await prisma.courseEventPayment.findFirst({ where: { id: paymentId, courseId }, select: { status: true } });
@@ -438,8 +439,8 @@ export type SetupBill = {
   /** made = a new bill; remade = the old unpaid one was cancelled and made again; kept = left as it is; cancelled = the old unpaid one was cancelled; none = no bill. */
   state: 'made' | 'remade' | 'kept' | 'cancelled' | 'none';
   bill: { id: string; kind: string; label: string; amountCents: number; feeCents: number; headcount: number | null; status: string; payUrl: string | null } | null;
-  /** kept: 'paid' (the organizer paid or is paying it) or 'staff' (the course billed from the Payments tab). */
-  why: '' | 'paid' | 'staff';
+  /** kept: 'paid' (the organizer paid or is paying it) or 'staff' (the course billed from the Payments tab); none: 'cancelled' (staff cancelled setup's bill, #768). */
+  why: '' | 'paid' | 'staff' | 'cancelled';
   /** What the price and headcount now come to beyond what's paid, when the bill is kept paid. */
   leftCents: number;
 };
@@ -544,6 +545,9 @@ export async function organizerBillAtSave(courseId: string, eventId: string, act
   // The course billed the organizer from the Payments tab: a link of theirs is waiting, or they took over the billing
   // before setup made one. That is the bill.
   if (theirs.some(p => p.status !== 'paid') || (!opts.owned && !ours.length && theirs.length)) return { ok: true, value: { ...none, state: 'kept', why: 'staff' } };
+  // Staff cancelled setup's bill on the Payments tab (Cam 2026-12-17, #768): a save never makes it again; a new bill
+  // comes only from the Payments tab. (A payment recorded against it — `owned` — still bills what's left.)
+  if (!opts.owned && !ours.length && setupBillCancelled(pays)) return { ok: true, value: { ...none, why: 'cancelled' } };
 
   // What's left is read here for the checks below, and worked out again by createPayLink under the event's lock, so
   // money recorded meanwhile (a check at the same moment as this save) is never billed again.
