@@ -41,7 +41,7 @@ function FeeRow({ ctx, label, fee, basis, dflt, help, timing }: {
           <SubRow label="Charged"><Seg name={`${label} charged`} value={b as 'booking' | 'player'} disabled={!ctx.owner}
             options={[{ key: 'booking', label: 'Per booking' }, { key: 'player', label: 'Per player' }]}
             onChange={v => { setB(v); run(body(true, amt, v, tm)); }} /></SubRow>
-          {timing && <SubRow label="When the fee is taken"><Seg name="When the fee is taken" value={tm} disabled={!ctx.owner}
+          {timing && <SubRow label="When the fee is taken" stack><Seg name="When the fee is taken" value={tm} disabled={!ctx.owner} stack
             options={LATE_FEE_TIMINGS.map(t => ({ key: t.key, label: t.label }))} onChange={v => { setTm(v); run(body(true, amt, b, v)); }} /></SubRow>}
         </>
       ) : undefined}>
