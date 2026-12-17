@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
+import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, stepUpRequired, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
 import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
 import { bonusSlots, releaseLaunchBonus, setContractPlan } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
@@ -13,8 +13,9 @@ import { REAL_COURSE } from '@/lib/real-courses';
 // GET ?courseId=   viewer or above: that course's plan, dates and bonus claim, plus the slots left.
 // POST { action: 'set', courseId, plan, startedAt? }   manager or above: put the course on a plan (lib/contract-plans
 //                  setContractPlan). A one-year contract claims the next bonus slot if one is left (never for a test
-//                  course, at most one per course, ever).
-// POST { action: 'release', claimId, reason }          owner only, with a reason: free a claimed slot (the course
+//                  course, at most one per course, ever), so 'one_year' is the owner's alone, with step-up (security
+//                  review of #786: a manager's slip would hold a $6,000 to $10,000 slot).
+// POST { action: 'release', claimId, reason }          owner only, with step-up and a reason: free a claimed slot (the course
 //                  did not keep its one-year contract). The record stays, marked released.
 // Every write is recorded in the admin audit log. Nothing here moves money: GreenReserve pays a bonus outside the app.
 
@@ -70,10 +71,20 @@ export async function POST(req: NextRequest) {
     if ('res' in g) return g.res;
     const courseId = typeof body.courseId === 'string' ? body.courseId : '';
     if (!isContractPlan(body.plan)) return NextResponse.json({ error: 'Pick a plan.' }, { status: 400 });
+    if (body.plan === 'one_year') {
+      if (!requireOwner(g.session)) return NextResponse.json({ error: 'Only the owner can record a one-year contract, because it claims a launch bonus.' }, { status: 403 });
+      const su = stepUpRequired(g.session);
+      if (su) return su;
+    }
     let startedAt: Date | undefined;
     if (body.startedAt !== undefined && body.startedAt !== null && body.startedAt !== '') {
-      const d = typeof body.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startedAt) ? new Date(`${body.startedAt}T12:00:00Z`) : null;
-      if (!d || Number.isNaN(d.getTime())) return NextResponse.json({ error: 'The start date must be a date.' }, { status: 400 });
+      const raw = typeof body.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startedAt) ? body.startedAt : '';
+      const d = raw ? new Date(`${raw}T12:00:00Z`) : null;
+      // A real calendar day (no Feb 31) from 2026 to a year from today.
+      const latest = new Date(Date.now() + 366 * 86_400_000);
+      if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw || raw < '2026-01-01' || d > latest) {
+        return NextResponse.json({ error: 'The start date must be a real date from 2026 to a year from today.' }, { status: 400 });
+      }
       startedAt = d;
     }
     const before = await prisma.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, contractStartedAt: true } });
@@ -93,6 +104,8 @@ export async function POST(req: NextRequest) {
     const noArea = areaGate(session, 'courses');
     if (noArea) return noArea;
     if (!requireOwner(session)) return NextResponse.json({ error: ownerGateError(session) }, { status: 403 });
+    const su = stepUpRequired(session);
+    if (su) return su;
     const nr = needReason('launch_bonus_release', body);
     if (nr) return nr;
     const claimId = typeof body.claimId === 'string' ? body.claimId : '';

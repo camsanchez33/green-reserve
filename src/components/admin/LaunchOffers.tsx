@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import g from '@/app/admin/admin-glass.module.css';
 import { useAdminSession } from '@/lib/admin-session-context';
+import { stepUpFetch } from '@/lib/step-up-client';
 
 type Tier = { tier: string; label: string; slots: number; amountCents: number; claimed: number; remaining: number };
 type Claim = { id: string; courseId: string; courseName: string; tier: string; slot: number; amountCents: number; claimedAt: string; claimedBy: string; releasedAt: string | null; releasedBy: string; releaseNote: string };
@@ -40,7 +41,7 @@ export function LaunchOffers() {
     if (!reason || !reason.trim()) return;
     setBusy(c.id); setMsg('');
     try {
-      const r = await fetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'release', claimId: c.id, reason }) });
+      const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'release', claimId: c.id, reason }) });
       const b = await r.json().catch(() => ({})) as { error?: string };
       setMsg(r.ok ? 'Slot freed.' : b.error || 'That didn’t save. Try again.');
       if (r.ok) await load();

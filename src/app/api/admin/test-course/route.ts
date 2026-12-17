@@ -39,6 +39,11 @@ export async function PATCH(req: NextRequest) {
   if (!body.isTest && prior.isTest && await hasSampleData(courseId)) {
     return NextResponse.json({ error: 'This course has sample data on it. Reset its activity first, then unmark it.' }, { status: 409 });
   }
+  // LAUNCH-BONUS (security review of #786): a course holding a launch bonus slot is a real signed course; making it a test
+  // course would let it be deleted with its bonus record. Free the slot first (Golf courses → Who claimed).
+  if (body.isTest && !prior.isTest && await prisma.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) {
+    return NextResponse.json({ error: 'This course holds a launch bonus slot. Free the slot before marking it as a test course.' }, { status: 409 });
+  }
   await prisma.course.update({ where: { id: courseId }, data: { isTest: body.isTest } });
   await auditAdmin(session, { action: 'course_test_mark', targetType: 'course', targetId: courseId, courseId, before: { isTest: prior.isTest }, after: { isTest: body.isTest } });
   return NextResponse.json({ success: true, isTest: body.isTest });

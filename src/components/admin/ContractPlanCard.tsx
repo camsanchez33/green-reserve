@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, type ContractPlan } from '@/lib/contract-plan-terms';
 import { useAdminSession } from '@/lib/admin-session-context';
+import { stepUpFetch } from '@/lib/step-up-client';
 
 type Claim = { tier: string; slot: number; amountCents: number; claimedAt: string; releasedAt: string | null };
 type Tier = { tier: string; label: string; remaining: number; slots: number; amountCents: number };
@@ -27,6 +28,8 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const role = useAdminSession().role;
   const canEdit = role === 'owner' || role === 'manager';
+  // A one-year contract claims a launch bonus: the owner's alone (the server says so too).
+  const plans = CONTRACT_PLANS.filter(p => p !== 'one_year' || role === 'owner');
 
   const load = useCallback(async () => {
     setFailed('');
@@ -44,7 +47,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
     if (!plan || busy) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await fetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'set', courseId, plan, startedAt: start }) });
+      const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'set', courseId, plan, startedAt: start }) });
       const b = await r.json().catch(() => ({})) as { error?: string; bonus?: { claimed: boolean; why?: string; amountCents?: number; tier?: string } | null };
       if (!r.ok) setMsg({ ok: false, text: b.error || 'That didn’t save. Try again.' });
       else {
@@ -84,7 +87,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
         <div className="mt-4 space-y-3">
           <fieldset className="space-y-2">
             <legend className="text-[13px] text-ink-soft mb-1">{c.plan === 'trial' ? 'Convert the trial, or change the plan' : 'Record a plan'}</legend>
-            {CONTRACT_PLANS.map(p => (
+            {plans.map(p => (
               <label key={p} className="flex items-start gap-2 text-sm cursor-pointer">
                 <input type="radio" name={`plan-${courseId}`} value={p} checked={plan === p} onChange={() => setPlan(p)} className="mt-1" />
                 <span><span className="text-ink">{PLAN_WORDS[p].label}</span><span className="block text-ink-soft text-[13px]">{PLAN_WORDS[p].line}{p === 'one_year' && !c.isTest && !d.claim ? ` ${left} of 10 slots left.` : ''}</span></span>
