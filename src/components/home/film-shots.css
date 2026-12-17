@@ -24,7 +24,7 @@
 .gr-shots .dev.P .bez { inset: -12px; border-radius: 46px; }
 .gr-shots .dev.crop .bez,
 .gr-shots .dev.crop .base { opacity: 0; }
-.gr-shots .dev.crop .scr { background: transparent; }
+.gr-shots .dev.L.crop .scr { background: transparent; }
 .gr-shots .bez,
 .gr-shots .base { transition: opacity .5s ease; }
 /* Laptop and phone together (a step's `duo`): the phone stands in front. */

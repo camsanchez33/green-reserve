@@ -26,12 +26,12 @@ console.log('film images written to', OUT);
 // SHOTS[...].from has the same rectangles; scripts/feature-films-test.ts checks they match). Each is written as a PNG (what the
 // plain page draws, through next/image) and as a WebP beside the film's pictures.
 const CROPS = {
-  'pro-shop-4-total': ['pro-shop-4', [0, 1760, 1170, 2532]], // the booking-page film's total and Book step
+  'pro-shop-4-total': ['pro-shop-4', [0, 1760, 1170, 2532]], // the old phone total crop; no film uses it since BOOKING-FILM-2
   'payments-1-crop': ['payments-1', [0, 1250, 1170, 2330]],
   'payments-2-card': ['payments-2', [0, 660, 1170, 1245]],
   'payments-2-agree': ['payments-2', [0, 1700, 1170, 2030]],
   'pro-shop-4-crop': ['pro-shop-4', [0, 920, 1170, 1480]],
-  'booking-3-crop': ['booking-3', [0, 562, 2160, 1132]], // the booking-page film's total and Book step, below its Fees row
+  'booking-3-crop': ['booking-3', [0, 562, 2160, 1132]], // the old phone total crop; no film uses it since BOOKING-FILM-2, below its Fees row
 };
 for (const [name, [from, [l, t, r, b]]] of Object.entries(CROPS)) {
   const crop = () => sharp(path.join(SRC, `${from}.png`)).extract({ left: l, top: t, width: r - l, height: b - t });
