@@ -10,7 +10,8 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   // SETUP-LINK-CODE (2026-12-07): so do the setup link's code caps (sends per link and address, tries per address).
   // DEVICE-NAMES (2026-12-07): so do the dashboard device caps (naming, renaming, the ribbon's first-device write).
   // SECURITY-CHECKER (2026-12-11): so do the caps on Ask and on spike-run summaries (each is a paid model call).
-  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:') || key.startsWith('device:') || key.startsWith('secask:') || key.startsWith('secsum:');
+  // EVENT-PAY-CODE (2026-12-13): so do the tries on an event's players' pay link code (its sends are 'send:').
+  const failClosed = key.startsWith('birdie:') || key.startsWith('change-pw:') || key.startsWith('send:') || key.startsWith('setup-code:') || key.startsWith('device:') || key.startsWith('secask:') || key.startsWith('secsum:') || key.startsWith('event-pay-try:');
   try {
     const rows = await prisma.$queryRaw<{ count: number }[]>`
       INSERT INTO "RateLimit" ("key", "count", "windowStart")

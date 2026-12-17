@@ -374,6 +374,19 @@ export function memberLoginCodeEmail(d: { courseName: string; code: string }, co
   });
 }
 
+/** #750: the code a player types on an event's players' pay link before their own pay link opens. */
+export function eventPayCodeEmail(d: { courseName: string; eventName: string; code: string }, course: EmailCourse): BuiltEmail {
+  // Code autofill (Cam 2026-12-05): the code is one unbroken run of digits on its own line, and in the subject.
+  const event = d.eventName.length > 80 ? `${d.eventName.slice(0, 79)}…` : d.eventName;
+  return built(`Your code to pay for ${event}: ${d.code}`, {
+    ...from(course),
+    preheader: 'It works for 10 minutes.',
+    line: 'Your code to pay',
+    code: d.code,
+    paragraphs: [`Enter this code on ${d.courseName}’s page to pay your entry for ${d.eventName}. It works for 10 minutes. If you didn’t ask for it, you can ignore this email.`],
+  });
+}
+
 export type DuesPayLinkData = { courseName: string; tierName: string; annualFee: number; initiationFee: number; payLink: string; isRenewal?: boolean };
 /** Same rule the pay page charges (amountsDue() in api/membership/[id]): dues + GreenReserve's 1%. */
 export function duesPayLinkEmail(d: DuesPayLinkData, course: EmailCourse): BuiltEmail {

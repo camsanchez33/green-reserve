@@ -8,7 +8,7 @@ import { execSync } from 'child_process';
 import { cleanCode, autoSubmitGate, domainBoundLine } from '../src/lib/code-input';
 import { staffCodeText } from '../src/lib/sms-copy';
 import { twoFactorCodeEmail, adminTwoFactorEmail, inquirySigninCodeEmail, setupLinkCodeEmail } from '../src/lib/email-staff';
-import { memberLoginCodeEmail } from '../src/lib/email-golfer';
+import { memberLoginCodeEmail, eventPayCodeEmail } from '../src/lib/email-golfer';
 
 let failed = 0;
 const check = (label: string, ok: boolean, extra?: unknown) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${!ok && extra !== undefined ? `  ${JSON.stringify(extra)}` : ''}`); if (!ok) failed++; };
@@ -36,6 +36,7 @@ const boxes: { file: string; id: string; kind?: string; webOtp?: boolean }[] = [
   { file: 'src/app/courses/[slug]/login/LoginClient.tsx', id: 'li-code' },          // member log-in code on a course page
   { file: 'src/app/for-courses/ForCoursesContent.tsx', id: 'signin-code' },         // "is this your course?" code on the sign-up form
   { file: 'src/components/dashboard/setup/SetupPassword.tsx', id: 'setup-code' },   // the setup link's emailed code (SETUP-LINK-CODE)
+  { file: 'src/app/events/[id]/pay/FindMe.tsx', id: 'ep-code' },                    // the players' pay link's emailed code (#750)
 ];
 for (const b of boxes) {
   const src = read(b.file);
@@ -53,6 +54,7 @@ const guards: [string, string, RegExp][] = [
   ['src/components/admin/OwnerTwoFactorCard.tsx', 'confirming', /if \(!setup \|\| confirming\.current\) return;\s*confirming\.current = true;[\s\S]*?action: 'confirm'/],
   ['src/app/courses/[slug]/login/LoginClient.tsx', 'verifying', /if \(verifying\.current\) return;[\s\S]*?verifying\.current = true;[\s\S]*?verify-code/],
   ['src/app/for-courses/ForCoursesContent.tsx', 'signinChecking', /if \(signinChecking\.current\) return;\s*signinChecking\.current = true;[\s\S]*?signin-verify/],
+  ['src/app/events/[id]/pay/FindMe.tsx', 'verifying', /if \(verifying\.current\) return;[\s\S]*?verifying\.current = true;[\s\S]*?event-players-pay/],
 ];
 for (const [file, ref, re] of guards) {
   const src = read(file);
@@ -110,6 +112,7 @@ const emails = [
   ['sign-up form code', inquirySigninCodeEmail({ courseName: 'Maple Run', code: '482915' })],
   ['setup link code', setupLinkCodeEmail({ code: '482915' })],
   ['member log-in code', memberLoginCodeEmail({ courseName: 'Maple Run', code: '482915' }, { name: 'Maple Run' } as Parameters<typeof memberLoginCodeEmail>[1])],
+  ['event pay code', eventPayCodeEmail({ courseName: 'Maple Run', eventName: 'Turkey Shoot', code: '482915' }, { name: 'Maple Run' } as Parameters<typeof eventPayCodeEmail>[1])],
 ] as const;
 for (const [name, e] of emails) {
   check(`${name} email: the code on its own line in the text part`, e.text.split('\n').includes('482915'));
