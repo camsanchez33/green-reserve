@@ -160,6 +160,9 @@ async function main() {
   check('a second balance while one is waiting: refused, one waiting', b1.ok && !b2.ok && b2.status === 409 && b2.error === BALANCE_OPEN && (await waiting(e10.id)).length === 1, b2);
   const dep = await createPayLink(a.id, e10.id, { kind: 'deposit', amount: '200' }, 'staff@course');
   check('…a deposit beside it is still allowed, as before', dep.ok, dep);
+  const rc = await recordCoursePayment(a.id, e10.id, { amount: '1700', method: 'check', kind: 'balance' }, ME);
+  check('a check recorded while a staff link waits: refused (mark the link paid instead), nothing recorded', !rc.ok && rc.status === 409 && /mark that link paid/.test(rc.error)
+    && (await prisma.courseEventPayment.count({ where: { eventId: e10.id, method: 'check' } })) === 0, rc);
 
   // An edit in place on a course without Stripe, no bill waiting: nothing to say.
   await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: false } });

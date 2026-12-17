@@ -177,10 +177,15 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
     // Under the event's lock, as the organizer's links are made: a bill setup made again meanwhile is never left beside it.
     const p = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${eventId} FOR UPDATE`;
-      const again = await tx.courseEventPayment.count({ where: { ...ORGANIZER_PAYMENT, eventId, status: { in: ['open', 'paying'] }, createdBy: { endsWith: SETUP_BILL_BY } } });
-      return again ? null : tx.courseEventPayment.create({ data });
+      const open = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, status: { in: ['open', 'paying'] } }, select: { createdBy: true } });
+      if (open.some(isSetupBill)) return 'again' as const;
+      // A pay link staff sent the organizer is still out (#751 security review): as for a player, the money is recorded
+      // by marking that link paid, so the organizer can't also pay it by card.
+      if (open.length) return 'link' as const;
+      return tx.courseEventPayment.create({ data });
     });
-    if (!p) return fail(409, 'The organizer’s bill from setup was just made again — refresh, cancel it, and record the payment.');
+    if (p === 'again') return fail(409, 'The organizer’s bill from setup was just made again — refresh, cancel it, and record the payment.');
+    if (p === 'link') return fail(409, 'The organizer has a pay link waiting — mark that link paid instead, or cancel it first, so they can’t pay twice.');
     await ledgerPaid(p.id, 'staff', drawer);
     if (!setup) return { ok: true, value: { id: p.id } };
     // Setup's bill again, for what's left: the whole of it (one payment), or the deposit less what was just taken.
