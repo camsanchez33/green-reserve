@@ -111,12 +111,15 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
         ))}
       </Sheet>
 
-      <Sheet title="Pairing to counters">
-        <div className={ROW}>
-          <span className="min-w-0"><span className={LABEL}>Which device sits at which counter</span><span className={'block mt-0.5 ' + NOTE}>{PAIRING_COMES_LATER}</span></span>
-          <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
-        </div>
-      </Sheet>
+      {/* #778: with counter mode on, the status and counters card above say what is left, not "nothing to do yet". */}
+      {!view.progress.countersBuilt && (
+        <Sheet title="Pairing to counters">
+          <div className={ROW}>
+            <span className="min-w-0"><span className={LABEL}>Which device sits at which counter</span><span className={'block mt-0.5 ' + NOTE}>{PAIRING_COMES_LATER}</span></span>
+            <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }

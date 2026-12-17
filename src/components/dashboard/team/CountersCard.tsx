@@ -4,7 +4,7 @@
 // (COUNTER-PINS); tablets are paired from the tablet itself ("Make this a counter tablet") and removed here
 // (COUNTER-DEVICES-OWNER). The first visit makes the counters from setup's answers when there are none.
 // Data: /api/operator/counters.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
@@ -20,10 +20,12 @@ type Open = null | { kind: 'counter' } | { kind: 'person' } | { kind: 'pair'; co
 
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 min-h-[44px] border-t border-line text-[13.5px] text-ink';
 
-export function CountersCard() {
+/** `onChange`: called after each change made here (setup's frame re-reads its own view, #778). */
+export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
   const access = useDashboardAccess();
   const courseCashOff = access.loaded && !access.takesCash; // CASH-OFF-WORDS: every counter reads "Card only" when the course doesn't take cash
   const [data, setData] = useState<Data | null>(null);
+  const onChangeRef = useRef(onChange); onChangeRef.current = onChange; // the first load can make counters too
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState('');
@@ -32,12 +34,18 @@ export function CountersCard() {
     const r = await dfetch<Data>('/api/operator/counters');
     if (r.ok && Array.isArray(r.data?.counters)) {
       setData(r.data); setError('');
-      if (r.data.madeFromSetup > 0) toast('Counters made from your setup answers.', 'ok');
+      if (r.data.madeFromSetup > 0) { toast('Counters made from your setup answers.', 'ok'); onChangeRef.current?.(); }
       return;
     }
     setError(r.ok ? 'The counters came back empty.' : r.error);
   }, []);
   useEffect(() => { load(); }, [load]);
+  const reload = async () => { await load(); onChange?.(); };
+  // #778: setup's "Open Team → Counters" lands here (/dashboard/team#counters) once the card has loaded.
+  const loaded = !!data;
+  useEffect(() => {
+    if (loaded && window.location.hash === '#counters') document.getElementById('counters')?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
 
   async function run(id: string, body: Record<string, unknown>, ask: string, done: string, name = '') {
     if (busy || !confirm(ask)) return;
@@ -46,14 +54,14 @@ export function CountersCard() {
     setBusy('');
     if (r.error) { toast(r.error); return; }
     if (r.pin) setOpen({ kind: 'pin', name, pin: r.pin }); else toast(done, 'ok');
-    await load();
+    await reload();
   }
   const reset = (id: string, name: string) => run(id, { action: 'reset_pin', personId: id }, `Give ${name} a new PIN? The old one stops at once.`, '', name);
   const remove = (id: string, name: string) => run(id, { action: 'remove_pin', personId: id }, `Take ${name}’s PIN away?`, 'PIN removed.');
   const counterName = (id: string | null) => (id ? data?.counters.find(c => c.id === id)?.name ?? '' : 'Any counter');
 
   return (
-    <Card className="pt-1 pb-1.5">
+    <Card id="counters" className="pt-1 pb-1.5 scroll-mt-4">
       <div className="flex items-center gap-2.5 px-3.5 py-2">
         <b className="text-[14px] font-semibold text-ink">Counters</b>
         <span className="flex-1" />
@@ -110,8 +118,8 @@ export function CountersCard() {
           ))}
         </section>
       )}
-      {open?.kind === 'counter' && <AddCounterPopup onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Counter added.', 'ok'); load(); }} />}
-      {open?.kind === 'person' && data && <AddPersonPopup counters={data.counters} candidates={data.candidates} onClose={() => setOpen(null)} onPin={(name, pin) => { setOpen({ kind: 'pin', name, pin }); load(); }} />}
+      {open?.kind === 'counter' && <AddCounterPopup onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Counter added.', 'ok'); reload(); }} />}
+      {open?.kind === 'person' && data && <AddPersonPopup counters={data.counters} candidates={data.candidates} onClose={() => setOpen(null)} onPin={(name, pin) => { setOpen({ kind: 'pin', name, pin }); reload(); }} />}
       {open?.kind === 'pair' && <PairPopup counter={open.counter} onClose={() => setOpen(null)} />}
       {open?.kind === 'pin' && <PinPopup name={open.name} pin={open.pin} onClose={() => setOpen(null)} />}
     </Card>
