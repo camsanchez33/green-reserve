@@ -197,11 +197,24 @@ export const TABS_COME_LATER = 'We set this from your answers when counter mode 
 export const COUNTERS_ON = {
   saved: 'Saved. Team → Counters makes your counters from these answers the first time you open it.',
   setUp: 'Team → Counters makes your counters from these answers.',
+  // Once counters exist, the answers no longer make or change them (lib/counter-admin countersFromSetupOnce).
+  savedMade: 'Saved. Your counters are already on Team → Counters, so change them there.',
+  setUpMade: 'Your counters are already on Team → Counters. Change them there.',
   tabs: 'Your counters start with these. You can change them on Team → Counters.',
-  note: 'Counter mode is on. This step is done once every counter has a PIN and a paired tablet.',
   open: 'Open Team → Counters',
   ownerOnly: 'The course owner does this on Team → Counters.',
 } as const;
+export type CounterPageKey = 'counters' | 'tabs' | 'pins' | 'devices';
+/** What this page's step needs (lib/course-golive counterSetupPages): step 4 counters and their tabs, step 5 a PIN
+ *  each, step 6 a tablet each. */
+export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
+  counters: 'Counter mode is on. This step is done once your counters are made and each shows at least one tab.',
+  tabs: 'Counter mode is on. This step is done once your counters are made and each shows at least one tab.',
+  pins: 'Counter mode is on. This step is done once every counter has a PIN.',
+  devices: 'Counter mode is on. This step is done once every counter has a paired tablet.',
+};
+/** Which of counterGapRows' rows (by index) this page's step needs. */
+export const COUNTER_STEP_ROWS: Record<CounterPageKey, number[]> = { counters: [0, 1], tabs: [0, 1], pins: [0, 2], devices: [0, 3] };
 type Gaps = { counters: number; noTabs: number; noPin: number; noTablet: number };
 const of = (n: number, total: number, what: string) => (total === 1 ? `Your counter has no ${what} yet.` : n === total ? `None of your ${total} counters has a ${what} yet.` : `${n} of your ${total} counters have no ${what} yet.`);
 /** Each Team → Counters row: its label, whether it is done, and what is missing in the owner's words. */
@@ -214,9 +227,11 @@ export function counterGapRows(g: Gaps): { label: string; done: boolean; line: s
     { label: 'A tablet for each counter', done: !none && g.noTablet === 0, line: none ? 'Comes after your counters' : g.noTablet ? of(g.noTablet, g.counters, 'tablet') : 'Every counter has one' },
   ];
 }
+/** Whether this page's own part on Team → Counters is done (the panel's status). */
+export const counterStepDone = (g: Gaps, page: CounterPageKey) => { const r = counterGapRows(g); return COUNTER_STEP_ROWS[page].every(i => r[i].done); };
 /** Why Continue can't move on from a counter page, in the owner's words (the frame's lockReason). */
-export function counterLockLine(g: Gaps | null | undefined, page: 'counters' | 'tabs' | 'pins' | 'devices'): string {
-  if (!g || g.counters === 0) return 'Make your counters first: open Team → Counters and they are made from your answers.';
+export function counterLockLine(g: Gaps | null | undefined, page: CounterPageKey): string {
+  if (!g || g.counters === 0) return 'Make your counters first, on Team → Counters.';
   if (page === 'tabs' && g.noTabs) return `${of(g.noTabs, g.counters, 'tab')} Choose what each shows on Team → Counters.`;
   if (page === 'pins' && g.noPin) return `${of(g.noPin, g.counters, 'PIN')} Give each one a PIN on Team → Counters.`;
   if (page === 'devices' && g.noTablet) return `${of(g.noTablet, g.counters, 'tablet')} Pair a tablet to each on Team → Counters.`;

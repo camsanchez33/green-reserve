@@ -16,7 +16,7 @@ import { DevicesPage } from './DevicesPage';
 import { LABEL, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import { StateWord } from './OtherPages';
 import { PRIMARY } from '@/components/dashboard/settings/ui';
-import { COUNTERS_ON, counterGapRows } from '@/lib/setup-counters';
+import { COUNTERS_ON, COUNTER_STEP_NOTE, counterGapRows, counterStepDone, type CounterPageKey } from '@/lib/setup-counters';
 import type { FrameView, FramePageId } from './setup-pages';
 
 /** Steps 4-6, by page. COUNTER-MODE part 4c: with counter mode on these steps are done only by real counters, PINs and
@@ -29,7 +29,7 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   if (!view.progress.countersBuilt) return body;
   return (
     <>
-      <OnTeamCounters view={view} owner={owner} accessLoaded={accessLoaded} />
+      <OnTeamCounters page={page as CounterPageKey} view={view} owner={owner} accessLoaded={accessLoaded} />
       {body}
     </>
   );
@@ -37,13 +37,14 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
 
 /** #778 (Beast 2026-12-17: "it says this isnt finished but doesnt give me anything else to do"): with counter mode on,
  *  what is still missing on Team → Counters, row by row, and the way there. */
-function OnTeamCounters({ view, owner, accessLoaded }: { view: FrameView; owner: boolean; accessLoaded: boolean }) {
+function OnTeamCounters({ page, view, owner, accessLoaded }: { page: CounterPageKey; view: FrameView; owner: boolean; accessLoaded: boolean }) {
   const g = view.counterGaps;
   const rows = g ? counterGapRows(g) : [];
-  const allDone = rows.length > 0 && rows.every(r => r.done);
+  // This page's own part decides its status (step 4 counters and tabs, 5 PINs, 6 tablets); the rest is shown for the way ahead.
+  const allDone = !!g && counterStepDone(g, page);
   return (
     <div className="mb-4">
-      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'bad'}>{allDone ? 'Done' : 'Not done yet'}</StateWord> : undefined} note={COUNTERS_ON.note}>
+      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'bad'}>{allDone ? 'Done' : 'Not done yet'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
         {rows.map(r => (
           <div key={r.label} className={ROW}>
             <span className={LABEL}>{r.label}</span>

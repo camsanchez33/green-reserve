@@ -59,6 +59,10 @@ check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).
   check('…step 4 answered, 5 and 6 not: still nothing held up', c456.every(p => pagePassed(mixed, p)) && firstOpenPage(mixed) === 'live' && pageOpen(mixed, 'devices'));
   check('…and they still wait their turn behind step 2 and Get paid', !pageOpen(view({ agreements: 'done', counters: 'done' }, ['counters', 'tabs']), 'counters') && firstOpenPage(view({ agreements: 'done', course: 'done', counters: 'done' }, [...ALL5, 'counters', 'tabs'])) === 'paid');
   check('once counter mode is built (todo, not later) an unanswered page of steps 4–6 does hold Continue', lockReason(view({ ...base, counters: 'todo', pins: 'todo', devices: 'todo' }, ALL5), 'counters') === 'Finish this page first.');
+  // #778: with counter mode on, Continue names what is missing on Team → Counters.
+  const on = (g: FrameView['counterGaps']): FrameView => { const v = view({ ...base, counters: 'done', pins: 'todo', devices: 'todo' }, [...ALL5, 'counters', 'tabs']); return { ...v, progress: { ...v.progress, countersBuilt: true }, counterGaps: g }; };
+  check('#778 counter mode on: Continue on PINs says how many counters have no PIN', lockReason(on({ counters: 3, noTabs: 0, noPin: 2, noTablet: 3 }), 'pins') === '2 of your 3 counters have no PIN yet. Give each one a PIN on Team → Counters.');
+  check('#778 …no counters at all: Continue sends them to make them', lockReason({ ...on({ counters: 0, noTabs: 0, noPin: 0, noTablet: 0 }), pages: Object.fromEntries(ALL5.map(p => [p, true])) }, 'counters') === 'Make your counters first, on Team → Counters.');
 }
 check('a steps 4–6 answer updates the frame\'s ref with its state (the order rule reads the ref)', /setView\(r\.data\); viewRef\.current = r\.data;\s*return null;/.test(frame));
 check('Stripe\'s return (?step=paid) opens Get paid once step 2 is done', startPage(view({ agreements: 'done', course: 'done' }, ALL5), 'paid') === 'paid');
