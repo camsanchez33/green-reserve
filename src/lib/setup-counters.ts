@@ -213,8 +213,8 @@ export type CounterPageKey = 'counters' | 'tabs' | 'pins' | 'devices';
 export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
   counters: 'Your counters are made from your answers. Carry on with setup; you can change them on Team → Counters any time.',
   tabs: 'Your counters are made from your answers. Carry on with setup; you can change them on Team → Counters any time.',
-  pins: 'Give each counter a PIN below. No time now? Press Continue and do it later on Team → Counters.',
-  devices: 'To pair a tablet, sign in on the tablet itself, open Team → Counters there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person.',
+  pins: 'Give each counter a PIN below. No time now? Press Continue and do it later on Team → Counters. It is needed before you go live.',
+  devices: 'To pair a tablet, sign in on the tablet itself, open Team → Counters there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Each counter needs one before you go live.',
 };
 /** Which of counterGapRows' rows (by index) this page's step needs. */
 export const COUNTER_STEP_ROWS: Record<CounterPageKey, number[]> = { counters: [0, 1], tabs: [0, 1], pins: [0, 2], devices: [0, 3] };

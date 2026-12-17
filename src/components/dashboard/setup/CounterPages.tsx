@@ -50,6 +50,7 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
 
 /** #778 (Beast 2026-12-17: "it says this isnt finished but doesnt give me anything else to do"): with counter mode on,
  *  what is still missing on Team → Counters, row by row, and the way there. */
+// Beast 2026-12-17 (decision card): counters, PINs and tablets stay required to go live; setup just doesn't stop on them.
 function OnTeamCounters({ page, view, owner, accessLoaded }: { page: CounterPageKey; view: FrameView; owner: boolean; accessLoaded: boolean }) {
   const g = view.counterGaps;
   const rows = g ? counterGapRows(g) : [];
@@ -57,7 +58,7 @@ function OnTeamCounters({ page, view, owner, accessLoaded }: { page: CounterPage
   const allDone = !!g && counterStepDone(g, page);
   return (
     <div className="mb-4">
-      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'neutral'}>{allDone ? 'Done' : 'Can be done later'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
+      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'neutral'}>{allDone ? 'Done' : 'Needed to go live'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
         {rows.map(r => (
           <div key={r.label} className={ROW}>
             <span className={LABEL}>{r.label}</span>
