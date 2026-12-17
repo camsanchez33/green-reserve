@@ -177,6 +177,10 @@ ok('…kept on one line, up to 300 characters', cleanPlayWith('A\nB\tC').startsW
   // Two who signed up together each name someone: only their own sign-up moves; the two they named are never joined.
   const pair = [pub('t1', { name: 'Tee One' }), pub('pa'), pub('pb'), pub('t2', { name: 'Tee Two' }), pub('w', { groupKey: 'wy', playWith: 'Tee One' }), pub('y', { groupKey: 'wy', playWith: 'Tee Two' })];
   const pp = new Map(autoPairings(pair, 4, false, 18).map(x => [x.id, x.groupNo]));
+  // A chain: Cy names Al, Al names Bo. All three fit in one group, so they're together.
+  const chain = [pub('bo', { name: 'Bo' }), pub('c1'), pub('c2'), pub('c3'), pub('cy', { name: 'Cy', playWith: 'Al' }), pub('al', { name: 'Al', playWith: 'Bo' })];
+  const ch = new Map(autoPairings(chain, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('…a chain (Cy names Al, Al names Bo) ends together when it fits', ch.get('al') === ch.get('bo') && ch.get('cy') === ch.get('al'), [...ch.entries()]);
   ok('…two signed up together naming two different players: those two are never put together through them', pp.get('t1') !== pp.get('t2') && pp.get('w') === pp.get('y'), [...pp.entries()]);
   // The organizer's players match only the organizer's own.
   const o = requestsOf([mk('s', { name: 'Sam', source: 'signup' }), mk('og', { name: 'Ola', playWith: 'Sam', source: 'organizer' }), mk('og2', { name: 'Pia', playWith: 'Ola', source: 'organizer' })]);

@@ -463,14 +463,16 @@ export function autoPairings<P extends { id: string; groupKey?: string; name?: s
   // #751 review: someone who named a player on the public sign-up page (a follow, lib/event-groups followsOf) is laid down
   // with that player's request when the two fit in one group, so they're paired together. Only the follower's own
   // request moves to join them; two people a follower names are never put together through them.
+  const mergedAway = new Set<string>();
   for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
+    // Only the follower's own request moves, with any followers it took in: once it has been laid down beside someone,
+    // it stays there, so a second follow from inside it can never carry that player off to someone else.
+    if (mergedAway.has(w)) continue;
     const from = units.findIndex(u => u.some(m => m.id === w));
-    // Only the follower's own request moves: a unit that already took in someone they didn't sign up with stays put.
-    const own = new Set((requests.get(w) ?? []).map(m => m.id));
-    if (from < 0 || units[from].some(m => !own.has(m.id))) continue;
     for (const t of targets) {
       const to = units.findIndex(u => u.some(m => m.id === t));
       if (from < 0 || to < 0 || from === to || units[to].length + units[from].length > n) continue;
+      for (const m of units[from]) mergedAway.add(m.id);
       units[to] = [...units[to], ...units[from]];
       units.splice(from, 1);
       break;
