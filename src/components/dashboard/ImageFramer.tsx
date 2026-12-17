@@ -136,7 +136,7 @@ export function ImageFramer({ kind, src, start, onCancel, onSave, saving, error 
           aria-label={`Your ${what}. Use the arrow keys to move it and plus or minus to zoom.`}
           tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
-          className={'relative w-full overflow-hidden rounded-lg border border-line-strong touch-none select-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-ink/60 ' + (kind === 'logo' ? 'op-keep-light bg-[#ffffff]' : 'bg-[var(--op-field)]')}
+          className={'relative w-full overflow-hidden rounded-lg border border-line-strong touch-none select-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-ink/60 ' + (kind === 'logo' ? 'op-keep-light bg-white' : 'bg-[var(--op-field)]')}
           style={{ aspectRatio: String(aspect) }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
