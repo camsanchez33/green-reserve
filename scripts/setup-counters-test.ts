@@ -10,7 +10,7 @@ import {
   PAIRING_COMES_LATER, MAX_FLOAT_CENTS, SAY, type SetupDevice,
 } from '../src/lib/setup-counters';
 import { counterSetupGaps, counterSetupPages } from '../src/lib/course-golive';
-import { COUNTERS_ON, counterGapRows, counterLockLine, counterStepDone } from '../src/lib/setup-counters';
+import { COUNTERS_ON, counterGapRows, counterStepDone } from '../src/lib/setup-counters';
 import { setupV2Progress, COUNTER_ROW_ANSWERED, COUNTER_ROW_OPTIONAL, type SetupFields, type SetupSnapshot } from '../src/lib/setup-steps';
 import { stepLines, COUNTER_ANSWERED, COUNTER_NOT_ANSWERED } from '../src/app/admin/onboarding/setup-page';
 import { stepRows } from '../src/app/admin/setup-v2';
@@ -132,7 +132,7 @@ check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcryp
   check('#778 each page\'s status is its own step: step 4 done without PINs, step 5 and 6 not', counterStepDone(tabsNoPins, 'counters') && counterStepDone(tabsNoPins, 'tabs') && !counterStepDone(tabsNoPins, 'pins') && !counterStepDone(tabsNoPins, 'devices') && counterStepDone({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 }, 'pins'));
   check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && !COUNTERS_ON.savedMade.includes('makes'));
   check('#778 all done reads done', counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 0 }).every(r => r.done));
-  check('#778 Continue names the missing thing', counterLockLine(null, 'counters').includes('Team → Counters') && counterLockLine(g, 'pins').startsWith('2 of your 3 counters have no PIN yet.') && counterLockLine(g, 'devices').includes('Pair a tablet'));
+  check('#778 saving the answers makes the counters at once, owner only, with counter mode on', route.includes('if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);'));
   check('#778 the counter pages show the Team → Counters panel and drop "when counter mode turns on" while it is on',
     pages.includes('<OnTeamCounters') && pages.includes('href="/dashboard/team#counters"') && pages.includes('made ? COUNTERS_ON.setUpMade : on ? COUNTERS_ON.setUp : SAY.setUpLater') && pages.includes('!view.progress.countersBuilt && (')
     && !Object.values(COUNTERS_ON).some(w => w.includes('when counter mode turns on')));

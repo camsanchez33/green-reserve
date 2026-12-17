@@ -15,6 +15,7 @@ import { PinsPage } from './PinsPage';
 import { DevicesPage } from './DevicesPage';
 import { LABEL, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import { StateWord } from './OtherPages';
+import { CountersCard } from '@/components/dashboard/team/CountersCard';
 import { PRIMARY } from '@/components/dashboard/settings/ui';
 import { COUNTERS_ON, COUNTER_STEP_NOTE, counterGapRows, counterStepDone, type CounterPageKey } from '@/lib/setup-counters';
 import type { FrameView, FramePageId } from './setup-pages';
@@ -27,6 +28,18 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
     : page === 'pins' ? <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />
     : <DevicesPage view={view} act={act} saveRef={saveRef} />;
   if (!view.progress.countersBuilt) return body;
+  // Beast 2026-12-17 (#778): "make it so it asks the counters pins and tablets section but if they dont have access at
+  // the moment ... it can set up later". The owner gives PINs and sees tablets right here with Team → Counters' own card
+  // (never a copy); Continue always moves on, so anything left waits for later.
+  if ((page === 'pins' || page === 'devices') && accessLoaded && owner) return (
+    <>
+      <div className="mb-4 max-w-[720px] flex flex-col gap-2">
+        <p className="text-[13.5px] leading-snug text-ink-soft">{COUNTER_STEP_NOTE[page]}</p>
+        <CountersCard />
+      </div>
+      {body}
+    </>
+  );
   return (
     <>
       <OnTeamCounters page={page as CounterPageKey} view={view} owner={owner} accessLoaded={accessLoaded} />
@@ -44,7 +57,7 @@ function OnTeamCounters({ page, view, owner, accessLoaded }: { page: CounterPage
   const allDone = !!g && counterStepDone(g, page);
   return (
     <div className="mb-4">
-      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'bad'}>{allDone ? 'Done' : 'Not done yet'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
+      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'neutral'}>{allDone ? 'Done' : 'Can be done later'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
         {rows.map(r => (
           <div key={r.label} className={ROW}>
             <span className={LABEL}>{r.label}</span>

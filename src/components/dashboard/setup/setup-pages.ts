@@ -4,7 +4,7 @@
 // a step that is one fact (Agreements, Get paid, Go live) is one page of its own. The page ids are the API's own
 // (FIX_PAGE in lib/setup-owner, the stripe return's ?step=paid), so a Fix link or Stripe's return lands on its page.
 import { SETUP_V2_STEPS, type GoLiveLine, type PageKey, type StepKey } from '@/lib/setup-steps';
-import { counterLockLine, type CountersAnswers, type SetupDevice } from '@/lib/setup-counters';
+import type { CountersAnswers, SetupDevice } from '@/lib/setup-counters';
 import type { ReaderStepView } from '@/lib/reader-catalog';
 
 export type FramePageId = PageKey | 'agreements' | 'paid' | 'live' | 'reader';
@@ -82,6 +82,9 @@ export const pagesFor = (v: Pick<FrameView, 'reader'>): Pages => framePages(!!v.
 
 export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(s => s.key === step)?.state ?? 'todo';
 
+/** The pages of steps 4-6 (counters, PINs, tablets): never required to move on through setup. */
+export const isCounterPage = (id: FramePageId): boolean => id === 'counters' || id === 'tabs' || id === 'pins' || id === 'devices';
+
 /** Whether one page is done: a page of a step by its own doneAt, a one-fact page by its step. */
 export function pageDone(v: FrameView, id: FramePageId): boolean {
   const p = pageOf(id);
@@ -110,6 +113,9 @@ export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePag
   const st = stepState(v, p.step);
   if (id === 'reader') return passFor(id) || !v.reader?.required || v.reader.passed;
   if (p.step === READER_PAGE.step && v.reader?.required && !v.reader.ready) return true;
+  // Beast 2026-12-17 (#778): "the set up should continue and then they can set up the devices later or if we come in
+  // person". Steps 4-6 never hold Continue, with counter mode on or off; Team → Counters is done whenever they are ready.
+  if (isCounterPage(id)) return true;
   if (st === 'later' || id === 'live' || passFor(id)) return true;
   if (id === 'paid') return st === 'done' || st === 'waiting';
   return pageDone(v, id);
@@ -132,8 +138,6 @@ export function lockReason(v: FrameView, id: FramePageId, passFor?: (id: FramePa
   if (id === 'agreements') return 'Sign the agreements first.';
   if (id === 'paid') return 'Connect with Stripe and send your details first.';
   if (id === 'reader') return 'Ask for your card reader first, or connect one you already have.';
-  // #778: with counter mode on, a counter page waits on Team → Counters, so say what is missing there.
-  if (v.progress.countersBuilt && (id === 'counters' || id === 'tabs' || id === 'pins' || id === 'devices')) return counterLockLine(v.counterGaps, id);
   return 'Finish this page first.';
 }
 

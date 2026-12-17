@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
+import { counterModeOn } from '@/lib/counter-mode';
+import { countersFromSetupOnce } from '@/lib/counter-admin';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, type ResolvedSession } from '@/lib/session';
 import { settingActor } from '@/lib/actor';
@@ -171,6 +173,10 @@ export async function POST(req: NextRequest) {
       } });
       await logChange(tx, courseId, actor, 'setup.counters', countersLine(readCountersAnswers(before.countersAnswers)), countersLine(parsed.value));
     });
+    // Beast 2026-12-17 (#778: "it should just all be right there"): with counter mode on, the owner's answers make the
+    // counters at once (the same one-time make Team → Counters does on first open; never again once any exist).
+    // Counters are the owner's alone (COUNTER-MODE point 5), so a manager's save only records answers.
+    if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);
     return view(session);
   }
 

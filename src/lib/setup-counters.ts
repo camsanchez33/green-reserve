@@ -195,8 +195,8 @@ export const TABS_COME_LATER = 'We set this from your answers when counter mode 
 // steps 4-6 are done by real counters, PINs and tablets made on Team → Counters, so the pages say that, never "when
 // counter mode turns on". Counts are lib/course-golive counterSetupGaps.
 export const COUNTERS_ON = {
-  saved: 'Saved. Team → Counters makes your counters from these answers the first time you open it.',
-  setUp: 'Team → Counters makes your counters from these answers.',
+  saved: 'Saved. Your counters are made from these answers.',
+  setUp: 'Saving makes your counters from these answers.',
   // Once counters exist, the answers no longer make or change them (lib/counter-admin countersFromSetupOnce).
   savedMade: 'Saved. Your counters are already on Team → Counters, so change them there.',
   setUpMade: 'Your counters are already on Team → Counters. Change them there.',
@@ -208,10 +208,10 @@ export type CounterPageKey = 'counters' | 'tabs' | 'pins' | 'devices';
 /** What this page's step needs (lib/course-golive counterSetupPages): step 4 counters and their tabs, step 5 a PIN
  *  each, step 6 a tablet each. */
 export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
-  counters: 'Counter mode is on. This step is done once your counters are made and each shows at least one tab.',
-  tabs: 'Counter mode is on. This step is done once your counters are made and each shows at least one tab.',
-  pins: 'Counter mode is on. This step is done once every counter has a PIN.',
-  devices: 'Counter mode is on. This step is done once every counter has a paired tablet.',
+  counters: 'Your counters are made from your answers. Carry on with setup; you can change them on Team → Counters any time.',
+  tabs: 'Your counters are made from your answers. Carry on with setup; you can change them on Team → Counters any time.',
+  pins: 'Give each counter a PIN below. No time now? Press Continue and do it later on Team → Counters.',
+  devices: 'To pair a tablet, sign in on the tablet itself, open Team → Counters there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person.',
 };
 /** Which of counterGapRows' rows (by index) this page's step needs. */
 export const COUNTER_STEP_ROWS: Record<CounterPageKey, number[]> = { counters: [0, 1], tabs: [0, 1], pins: [0, 2], devices: [0, 3] };
@@ -229,14 +229,6 @@ export function counterGapRows(g: Gaps): { label: string; done: boolean; line: s
 }
 /** Whether this page's own part on Team → Counters is done (the panel's status). */
 export const counterStepDone = (g: Gaps, page: CounterPageKey) => { const r = counterGapRows(g); return COUNTER_STEP_ROWS[page].every(i => r[i].done); };
-/** Why Continue can't move on from a counter page, in the owner's words (the frame's lockReason). */
-export function counterLockLine(g: Gaps | null | undefined, page: CounterPageKey): string {
-  if (!g || g.counters === 0) return 'Make your counters first, on Team → Counters.';
-  if (page === 'tabs' && g.noTabs) return `${of(g.noTabs, g.counters, 'tab')} Choose what each shows on Team → Counters.`;
-  if (page === 'pins' && g.noPin) return `${of(g.noPin, g.counters, 'PIN')} Give each one a PIN on Team → Counters.`;
-  if (page === 'devices' && g.noTablet) return `${of(g.noTablet, g.counters, 'tablet')} Pair a tablet to each on Team → Counters.`;
-  return 'Finish this on Team → Counters first.';
-}
 
 /** The pages' sentences (DENSE: the words live here, the pages carry labels). */
 export const SAY = {
