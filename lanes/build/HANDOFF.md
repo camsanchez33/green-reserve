@@ -1,4 +1,4 @@
-# Current state (2026-12-12, WORKFLOW-2)
+# Current state (2026-12-17, WORKFLOW-2)
 
 The Build coordinator, lane sessions, leg leads, `tree/Wants.md` and the hourly checks are retired
 (`docs/DECISIONS.md` WORKFLOW-2). This file is now a short note on where things stand, not a coordinator handoff.
@@ -18,10 +18,30 @@ back to Cam through the main session. Nothing sends email, merges, deploys, touc
   to Notion.
 - `tree/` and `scripts/tree.mjs` / `scripts/send-wants.mjs` are archived, not regenerated.
 
-## Still to do from the switch
-- Move `RUN_QUEUE.md` and the queue in `lanes/build.md` into GitHub issues (a separate step; not done yet). Until then
-  `/gr-next` still reads `STATUS.md` built from `RUN_QUEUE.md`.
-- Open PRs held for Cam as of 2026-12-12: #716 (setup mockups; both pages since built in #745/#746, so it can be closed), #727 OUTREACH-LOCK, #695 Caddie glass composer.
+## Open work (2026-12-17)
+- #755 pay link code (issue #750), head de7ae10: all review fixes done (send-cap order, code box after a 429,
+  per-link wording, summary card, PR body). Needs one more `reviewer` (fable) + `security` pass, then Cam's yes.
+- #754 bill at Save / #756 groups (issue #751): BLOCK from the last batch review. Fix: (1) organizerBillAtSave reads
+  pays outside the event lock, so a save racing a recorded check can bill past the total: do the read and amount inside
+  createPayLink's event FOR UPDATE (also security MEDIUM); (2) the organizer page says "Still owed" from the list while
+  the bill is for players expected: give eventMoney organizerBillHeadcount when the organizer pays (Cam's rule);
+  (3) PATCH `update` must call organizerBillAtSave server-side (security MEDIUM), not rely on the browser's second call;
+  (4) #756 pairings_auto must lock the event and read players inside the transaction; (5) pairings_clear must only touch
+  status 'in'. Reviewer scripts: /tmp/claude-0/s/711665823403/scratchpad/t/ (may be gone). Then reviewer (fable) +
+  security + ui-final, then Cam.
+- Questions for Cam on #751: should "Plays with" from a public sign-up join a named person's group on one mention, or
+  only when both name each other (and never by typed email)? A deposit carries no $1.50/player fee, and a rest sent as
+  anything but "balance" carries none: intended?
+- #695 Caddie glass composer: reviewer PASS; Cam to confirm the frosted white Send from the phone mockup
+  https://claude.ai/artifact/PeSPywoXetiPB47zvkHMq7, then merge. Then build #752 (living Caddie ball, Cam chose it).
+- #757 receipts "Fees and taxes" dropdown, 1% reads "Service fee" (Cam): build now that #753 is merged.
+- New for Cam's answer 2026-12-17: phone-booked golfers get "a little box that says agree to terms and service before
+  they checkout" on the pay link / check-in pay step: needs an issue and a build.
+- #747 (duplicate-guard flaky test fix) is open from a suggested-task session; check it.
+- Merged 2026-12-17: #753 range bucket fee (fee starts per course on accepting the published 2026-12 agreement version,
+  as built; Cam: "it should just be in the agreement automatically"; only buckets sold while the fee is on carry it).
+- Phase 2 (branch protection, lint, auto PR review) waits on Cam: he said "not yet". Phases 3-6 of his plan not started.
+- RUN_QUEUE.md / lanes/build.md queue still to move into issues.
 
 ## Lessons kept
 - A git worktree shares `.git/config` with the main checkout: `git remote set-url` in a worktree repoints the real
