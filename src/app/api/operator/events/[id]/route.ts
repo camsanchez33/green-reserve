@@ -18,7 +18,7 @@ import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
 import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
 import { describeEventTerms, fullRefundUntil, fullRefundDue, hasTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
-import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS, organizerBillAtSave, setupBillNote } from '@/lib/event-payments';
+import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS, organizerBillAtSave, setupBillNote, parseBillPlan } from '@/lib/event-payments';
 import { EVENT_FEE_ON } from '@/lib/booking-fees';
 import { lapseHolds, signupSettings, moveOntoList, questionsOf } from '@/lib/event-signup';
 import { staffNotesOf, changeEventLines } from '@/lib/event-lists';
@@ -161,9 +161,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     switch (body.action) {
       case 'update': {
+        // The organizer's bill is checked before the event changes, so a plan that can't be read refuses the save.
+        const plan = parseBillPlan(body as Record<string, unknown>);
+        if (!plan.ok) return bad(plan.error, plan.status);
         const r = await updateEvent(courseId, id, body);
         if (!r) return bad('Event not found', 404);
-        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors });
+        // "Bill at Save" (#751): Change details brings the organizer's bill up to date here, on the server, whatever the
+        // browser does next: it follows the new price, headcount or organizer, or is cancelled when it no longer applies.
+        // A paid bill is kept. The save stands either way; a bill that couldn't be brought up to date is said.
+        let billNote = '', billError = false;
+        const after = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { paymentsOn: true, payer: true } });
+        if ((after?.paymentsOn && after.payer === 'organizer') || (event.paymentsOn && event.payer === 'organizer')) {
+          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value });
+          billNote = b.ok ? setupBillNote(b.value) : b.error;
+          billError = !b.ok;
+        }
+        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors, billNote, billError });
       }
       case 'guarantee': {
         const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.actorLabel);
@@ -360,20 +373,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // Every group is made again (moves by hand included), and the size chosen is the event's group size from now on.
         const size = Number(body.size ?? event.groupSize);
         if (!(GROUP_SIZES as readonly number[]).includes(size)) return bad('A group can be 2 to 5 players.');
-        const players = await prisma.courseEventPlayer.findMany({ where: { eventId: id, status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, groupKey: true, name: true, email: true, playWith: true } });
-        if (!players.length) return bad('Add the players first.');
         const course = await prisma.course.findUnique({ where: { id: courseId }, select: { holes: true } });
         const holes = Math.min(event.holes, course?.holes ?? event.holes);
-        const plan = autoPairings(players, groupSizeOf(size), event.format === 'shotgun', holes);
-        await prisma.$transaction([
-          prisma.courseEvent.update({ where: { id }, data: { groupSize: groupSizeOf(size) } }),
-          ...plan.map(p => prisma.courseEventPlayer.update({ where: { id: p.id }, data: { groupNo: p.groupNo, startHole: p.startHole, groupManual: false } })),
-        ]);
+        // Under the event's lock, as placement and moves by hand are (#751 review): the list is read inside it, so a
+        // player who signs up or is placed meanwhile is never left out of, or put twice into, the new groups.
+        const paired = await prisma.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${id} FOR UPDATE`;
+          const players = await tx.courseEventPlayer.findMany({ where: { eventId: id, status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, groupKey: true, name: true, email: true, playWith: true } });
+          if (!players.length) return 0;
+          const plan = autoPairings(players, groupSizeOf(size), event.format === 'shotgun', holes);
+          await tx.courseEvent.update({ where: { id }, data: { groupSize: groupSizeOf(size) } });
+          for (const p of plan) await tx.courseEventPlayer.update({ where: { id: p.id }, data: { groupNo: p.groupNo, startHole: p.startHole, groupManual: false } });
+          return players.length;
+        });
+        if (!paired) return bad('Add the players first.');
         break;
       }
       case 'pairings_clear':
         // Taken out by hand (#751): placement leaves them out until staff pair them again; later arrivals start from group 1.
-        await prisma.courseEventPlayer.updateMany({ where: { eventId: id }, data: { groupNo: null, startHole: null, groupManual: true } });
+        // Only the players on the list (#751 review): a waiting-list, removed or held sign-up keeps its own state. Under the
+        // event's lock, as placement is, so a placement running now can't put players back behind the clear.
+        await prisma.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${id} FOR UPDATE`;
+          await tx.courseEventPlayer.updateMany({ where: { eventId: id, status: 'in' }, data: { groupNo: null, startHole: null, groupManual: true } });
+        });
         break;
 
       case 'pairings_send': {

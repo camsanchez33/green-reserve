@@ -52,8 +52,8 @@ const sameCalls: Array<[string, string[]]> = [
   [PAGES.eventPay, ['fetch(`/api/event-payment/${paymentId}`', 'body: JSON.stringify({ token, paymentMethodId, expectedTotalCents: totalRef.current })', 'fetch(`/api/event-payment/${id}?token=${encodeURIComponent(token)}`)']],
   [PAGES.shopPay, ['fetch(`/api/shop-sale/${id}?token=${encodeURIComponent(token)}`)']],
   [PAGES.statement, ["body: JSON.stringify({ token, paymentMethodId: paymentMethod.id, expectedTotalCents: info.totalCents, saveCard, agree: saveCard })", "body: JSON.stringify({ token, action: 'stop_card' })"]],
-  // #751: the lead's "Who else you want to play with" rides on the first player.
-  [form, ['body: JSON.stringify({ players: players.map((p, i) => i === 0 ? { ...p, playWith } : p), smsConsent: smsOk && players[0].phone.replace(/\\D/g, \'\').length >= 10 })']],
+  // #751 (Cam 2026-12-17): "Who are you playing with?" rides on the player only when they sign up on their own.
+  [form, ['body: JSON.stringify({ players: players.map((p, i) => i === 0 && n === 1 ? { ...p, playWith } : p), smsConsent: smsOk && players[0].phone.replace(/\\D/g, \'\').length >= 10 })']],
   [PAGES.shopReceipt, ["publicShopReceipt(id, typeof token === 'string' ? token : '')"]],
 ];
 for (const [f, calls] of sameCalls) check(`${f}: requests unchanged`, calls.every(x => read(f).includes(x)), calls.filter(x => !read(f).includes(x)));

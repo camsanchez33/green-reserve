@@ -90,7 +90,7 @@ async function main() {
   const s4 = await submitSignup(su.id, { players: [one('Gus Gray')] });
   const s5 = await submitSignup(su.id, { players: [one('Fay Fox')] });
   m = await byName(su.id);
-  check('"Who else you want to play with" is kept with the player', s3.ok && m.get('Eve Ellis')!.playWith === 'Fay Fox');
+  check('"Who are you playing with?" is kept with someone signing up on their own', s3.ok && m.get('Eve Ellis')!.playWith === 'Fay Fox');
   check('a player named by someone who signed up earlier joins them', s4.ok && s5.ok && m.get('Fay Fox')!.groupNo === m.get('Eve Ellis')!.groupNo && m.get('Eve Ellis')!.groupNo === 2, [...m.values()].map(p => [p.name, p.groupNo]));
   check('…group 1 was full, so they started group 2', m.get('Gus Gray')!.groupNo === 2 && (await maxInGroup(su.id)) <= 4);
 
@@ -141,6 +141,10 @@ async function main() {
   m = await byName(le.id);
   check('adding more after a removal places only the new players (and fills the gap)', more.status === 200 && m.get('Gil Seven')!.groupNo != null && (await maxInGroup(le.id)) <= 4 && new Set((await players(le.id)).map(p => p.sortOrder)).size === 7, [...m.values()].map(p => [p.name, p.groupNo, p.sortOrder]));
 
+  // Cam 2026-12-17: only someone signing up on their own is asked; a group signing up together is already one group.
+  const sg = await submitSignup(su.id, { players: [one('Hal Hill', { playWith: 'Ann Able' }), one('Ivy Ink')] });
+  check('a group signing up together: what the lead typed as "playing with" is not kept', sg.ok && (await byName(su.id)).get('Hal Hill')!.playWith === '');
+
   // ── Pair in list order: the size becomes the event's ──
   const pair = await patch(le.id, { action: 'pairings_auto', size: 3 });
   check('Pair in list order sets the event’s group size and keeps requests together', pair.status === 200 && (await prisma.courseEvent.findUniqueOrThrow({ where: { id: le.id } })).groupSize === 3 && (await maxInGroup(le.id)) <= 3
@@ -175,6 +179,21 @@ async function main() {
   check('Clear groups empties them, and opening the event doesn’t fill them again', cleared.status === 200 && [...m.values()].every(p => p.groupNo === null && p.groupManual), [...m.values()].map(p => [p.name, p.groupNo]));
   await patch(cg.id, { action: 'players_add', text: 'C6' });
   m = await byName(cg.id);
+  // #751 review: Clear groups touches only the players on the list; a waiting-list player keeps their own state.
+  const { event: cw } = await createEvent(a.id, { ...base, name: 'Clear only in' }, 'o');
+  await prisma.courseEventPlayer.createMany({ data: [{ eventId: cw.id, name: 'W In', status: 'in', groupNo: 1, startHole: 1, sortOrder: 0 }, { eventId: cw.id, name: 'W Wait', status: 'waitlist', groupNo: 2, startHole: 2, sortOrder: 1 }] });
+  const cwr = await patch(cw.id, { action: 'pairings_clear' });
+  const cwm = await byName(cw.id);
+  check('Clear groups leaves a waiting-list player as they were (only players who are in are cleared)', cwr.status === 200 && cwm.get('W In')!.groupNo === null && cwm.get('W In')!.groupManual
+    && cwm.get('W Wait')!.groupNo === 2 && !cwm.get('W Wait')!.groupManual, [...cwm.values()].map(p => [p.name, p.groupNo, p.groupManual]));
+  // #751 review: Pair in list order reads the list under the event's lock: sign-ups at the same moment are each in one group once.
+  const { event: pr } = await createEvent(a.id, { ...base, name: 'Pair while signing up' }, 'o');
+  await prisma.courseEvent.update({ where: { id: pr.id }, data: { signupOpen: true } });
+  await patch(pr.id, { action: 'players_add', text: 'R1\nR2\nR3\nR4\nR5\nR6\nR7' });
+  const prRes = await Promise.all([patch(pr.id, { action: 'pairings_auto', size: 4 }), submitSignup(pr.id, { players: [one('Rae Late')] }), patch(pr.id, { action: 'pairings_auto', size: 4 })]);
+  await patch(pr.id, { action: 'pairings_auto', size: 4 });
+  check('Pair in list order with a sign-up at the same moment: everyone is in a group, none over 4', prRes[0].status === 200 && (await players(pr.id)).filter(p => p.status === 'in').every(p => p.groupNo != null) && (await maxInGroup(pr.id)) <= 4,
+    (await players(pr.id)).map(p => [p.name, p.groupNo]));
   check('…a later arrival starts group 1 again, the cleared players stay out', m.get('C6')!.groupNo === 1 && ['C1', 'C2', 'C3', 'C4', 'C5'].every(n => m.get(n)!.groupNo === null));
   const put = await patch(cg.id, { action: 'player_set', playerId: m.get('C2')!.id, groupNo: 1, startHole: 1 });
   check('an ungrouped player is put in a group from their pop-up (player_set), kept by hand', put.status === 200 && (await byName(cg.id)).get('C2')!.groupNo === 1 && (await byName(cg.id)).get('C2')!.groupManual, put.body.error);

@@ -178,8 +178,9 @@ export async function submitSignup(eventId: string, input: SignupInput, now: Dat
       if (q.required && !c.value) return fail(400, `${who} answer to “${q.label}” is missing.`);
       if (c.value) answers[q.id] = c.value;
     }
-    // #751: who they want in their group besides the people signing up with them (names or emails).
-    players.push({ name, email, phone, answers, playWith: cleanPlayWith(r?.playWith) });
+    // #751 (Cam 2026-12-17): only someone signing up on their own is asked who they're playing with (names or emails);
+    // a group signing up together is already one group.
+    players.push({ name, email, phone, answers, playWith: raw.length === 1 ? cleanPlayWith(r?.playWith) : '' });
   }
   // Event terms: once live, whoever signs up agrees to them first; the agreement is kept with the sign-up (and its payment).
   if (page.termsLines.length && input.termsAccepted !== true) return fail(400, 'Agree to the terms first.');

@@ -131,7 +131,7 @@ export default function OrganizerPanel({ eventId, token, initial }: { eventId: s
         <label key={`${key}-${q.id}`} className="block"><span className="block text-[13px] font-medium text-ink mb-1">{q.label}{!q.required && <span className="font-normal text-ink-muted"> (optional)</span>}</span>
           <AnswerInput q={q} required={need && q.required} className={INPUT} value={d.answers[q.id] ?? ''} onChange={v => set({ answers: { ...d.answers, [q.id]: v } })} /></label>
       ))}
-      <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Plays with <span className="font-normal text-ink-muted">(optional)</span></span>
+      <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Who are they playing with? <span className="font-normal text-ink-muted">(optional)</span></span>
         <input maxLength={300} autoComplete="off" className={INPUT} value={d.playWith} onChange={e => set({ playWith: e.target.value })} /></label>
     </div>
   );
