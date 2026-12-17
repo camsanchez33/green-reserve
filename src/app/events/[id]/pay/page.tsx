@@ -9,6 +9,8 @@ import { lookSiteVars, lookBandHex } from '@/components/golfer/look';
 import { LookBackground } from '@/components/golfer/useLookBackground';
 import { playersPayView } from '@/lib/event-players-pay';
 import FindMe from './FindMe';
+import { EVENT_FEE_LABEL } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 export const dynamic = 'force-dynamic';
 // The token is in the URL: never indexed, and never sent on to another site as a referrer.
@@ -48,7 +50,7 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
             <p className="text-[14px] text-ink mt-2">{KIND[view.kind] ?? 'Event'} · {view.dateLabel} · from {view.startLabel}</p>
             <ul className="divide-y divide-line-soft mt-4 text-[14px]">
               <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Entry</span><span className="text-ink tabular-nums">{usd(view.priceCents)}</span></li>
-              {view.feeCents > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">GreenReserve service fee</span><span className="text-ink tabular-nums">{usd(view.feeCents)}</span></li>}
+              {view.feeCents > 0 && <li className="py-2"><FeesAndTaxes rows={[{ label: EVENT_FEE_LABEL, value: usd(view.feeCents) }]} total={usd(view.feeCents)} summaryClassName="text-ink-soft" valueClassName="text-ink" /></li>}
               <li className="flex justify-between gap-3 py-2"><span className="text-ink font-semibold">You pay</span><span className="text-ink font-semibold tabular-nums">{usd(view.priceCents + view.feeCents)}</span></li>
               {view.includes.length > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Included</span><span className="text-ink text-right">{view.includes.join(', ')}</span></li>}
             </ul>

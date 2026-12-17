@@ -13,7 +13,8 @@ import { CourseHeaderBar } from '@/components/CourseHeaderBar';
 import { LookFooter } from '@/components/golfer/LookFooter';
 import { lookPicked, lookSiteVars, lookBandHex, lookMode, lookText, type BookingAccent } from '@/components/golfer/look';
 import { useLookBackground } from '@/components/golfer/useLookBackground';
-import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { feeTaxParts, feeTaxTotal } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
 // BOOKING-LOOK-1: the card reads the look's card colour (white on Light, as Card was).
@@ -158,8 +159,8 @@ function PayShopInner({ onLook }: { onLook: (v: CSSProperties | undefined) => vo
               <li key={i} className="flex justify-between gap-3 py-2"><span className="text-ink">{l.name}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</span><span className="tabular-nums text-ink">{usd(l.unitPriceCents * l.quantity)}</span></li>
             ))}
             {!!sale.discountCents && <li className="flex justify-between gap-3 py-2 text-ink-soft"><span>Discount{sale.discountNote ? ` (${sale.discountNote})` : ''}</span><span className="tabular-nums">−{usd(sale.discountCents)}</span></li>}
-            {!!sale.taxCents && <li className="flex justify-between gap-3 py-2 text-ink-soft"><span>Sales tax</span><span className="tabular-nums">{usd(sale.taxCents)}</span></li>}
-            {!!sale.serviceFeeCents && <li className="flex justify-between gap-3 py-2 text-ink-soft"><span>{SHOP_FEE_LABEL}</span><span className="tabular-nums">{usd(sale.serviceFeeCents)}</span></li>}
+            {/* #757: the sales tax and the 1% service fee under one collapsed row. */}
+            {(() => { const f = feeTaxParts({ tax: sale.taxCents ?? 0, serviceFee: sale.serviceFeeCents ?? 0 }); return f.length > 0 && <li className="py-2"><FeesAndTaxes rows={f.map(x => ({ label: x.label, value: usd(x.amount) }))} total={usd(feeTaxTotal(f))} summaryClassName="text-ink-soft" /></li>; })()}
             <li className="flex justify-between gap-3 py-2.5 font-semibold"><span className="text-ink">Total</span><span className="tabular-nums text-ink">{usd(sale.totalCents)}</span></li>
           </ul>
           {done && <p className="text-sm text-ink-soft mt-3">{sale.status === 'paid_cash' ? 'Paid at the pro shop.' : 'Your card has been charged. You can close this page.'}</p>}

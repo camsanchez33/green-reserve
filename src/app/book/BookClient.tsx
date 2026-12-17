@@ -15,7 +15,7 @@ import {
 } from '@stripe/react-stripe-js';
 import type { PaymentRequest } from '@stripe/stripe-js';
 import { Loader2 } from 'lucide-react';
-import { ACCESS_FEE_PER_PLAYER, serviceFeeLabel, hoursLabel, shopServiceFeeCents, SHOP_FEE_LABEL, RANGE_TAX_LABEL } from '@/lib/booking-fees';
+import { ACCESS_FEE_PER_PLAYER, bookingFeeLabel, hoursLabel, shopServiceFeeCents, SHOP_FEE_LABEL, RANGE_TAX_LABEL, FEES_AND_TAXES_LABEL } from '@/lib/booking-fees';
 import { describePolicy, policyFrom, afterCutoffLine, insideWindowLine, policyMoney, holdTodayLine, holdsAtCutoff, type CancelPolicy } from '@/lib/cancel-policy';
 import { teeToUtcMs } from '@/lib/tee-time-utils';
 import { LIKE_UNSAFE_EMAIL } from '@/lib/like-exact';
@@ -366,10 +366,14 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
             <div className={`${g.li} ${g.sub}`}><span>Green fee</span><span>${confirmedData.greenFeeTotal.toFixed(2)}</span></div>
             {confirmedData.cartFeeTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Cart fee</span><span>${confirmedData.cartFeeTotal.toFixed(2)}</span></div>}
             {confirmedData.rangeBallsTotal > 0 && <div className={`${g.li} ${g.sub}`}><span>Range balls</span><span>${confirmedData.rangeBallsTotal.toFixed(2)}</span></div>}
-            {(confirmedData.rangeFeeTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{SHOP_FEE_LABEL}</span><span>${(confirmedData.rangeFeeTotal ?? 0).toFixed(2)}</span></div>}
-            {(confirmedData.rangeTaxTotal ?? 0) > 0 && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>${(confirmedData.rangeTaxTotal ?? 0).toFixed(2)}</span></div>}
-            {confirmedData.rangeTaxLater && <div className={`${g.li} ${g.sub}`}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
-            <div className={`${g.li} ${g.sub}`}><span>{serviceFeeLabel(confirmedData.players)}</span><span>${confirmedData.accessFeeTotal.toFixed(2)}</span></div>
+            {/* #757: the range-ball tax, the booking fee and the 1% service fee under one collapsed row. */}
+            <details className={g.feed}>
+              <summary className={`${g.li} ${g.sub}`}><span>{FEES_AND_TAXES_LABEL} <span className={g.inf} aria-hidden="true">i</span><span className={g.vh}>, show each one</span></span><span>${(confirmedData.accessFeeTotal + (confirmedData.rangeFeeTotal ?? 0) + (confirmedData.rangeTaxTotal ?? 0)).toFixed(2)}</span></summary>
+              {(confirmedData.rangeTaxTotal ?? 0) > 0 && <p className={g.li}><span>{RANGE_TAX_LABEL}</span><span>${(confirmedData.rangeTaxTotal ?? 0).toFixed(2)}</span></p>}
+              {confirmedData.rangeTaxLater && <p className={g.li}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></p>}
+              <p className={g.li}><span>{bookingFeeLabel(confirmedData.players)}</span><span>${confirmedData.accessFeeTotal.toFixed(2)}</span></p>
+              {(confirmedData.rangeFeeTotal ?? 0) > 0 && <p className={g.li}><span>{SHOP_FEE_LABEL}</span><span>${(confirmedData.rangeFeeTotal ?? 0).toFixed(2)}</span></p>}
+            </details>
             <div className={`${g.li} ${g.tot}`}><span>Estimated total at check-in</span><span>${confirmedData.totalAmount.toFixed(2)}</span></div>
           </div>
         </section>
@@ -523,12 +527,13 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
         {promoOff > 0 && <div className={g.li}><span>Code {promo!.code}</span><span>−${promoOff.toFixed(2)}</span></div>}
         {cartTotal > 0 && <div className={g.li}><span>Cart · {perCart ? `${cartsN} cart${cartsN === 1 ? '' : 's'}` : plWord}</span><span>${cartTotal.toFixed(2)}</span></div>}
         {rangeBallsTotal > 0 && <div className={g.li}><span>Range balls</span><span>${rangeBallsTotal.toFixed(2)}</span></div>}
-        {rangeFee > 0 && <div className={g.li}><span>{SHOP_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span></div>}
-        {rangeTaxLine && <div className={g.li}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></div>}
-        {/* Cam (mockup thread b48b908c): one "Fees" line with an (i); the detail is the LQ-2 golfer-facing name. */}
+        {/* Cam (mockup thread b48b908c): one fees line with an (i). #757 (Cam 2026-12-13): it reads "Fees and taxes" and
+            opens to each line: the range-ball tax, the booking fee and the 1% as "Service fee". */}
         <details className={g.feed}>
-          <summary className={g.li}><span>Fees <span className={g.inf} aria-hidden="true">i</span><span className={g.vh}>, show what this is</span></span><span>${accessTotal.toFixed(2)}</span></summary>
-          <p>{serviceFeeLabel(players)}</p>
+          <summary className={g.li}><span>{FEES_AND_TAXES_LABEL} <span className={g.inf} aria-hidden="true">i</span><span className={g.vh}>, show each one</span></span><span>${(accessTotal + rangeFee).toFixed(2)}</span></summary>
+          {rangeTaxLine && <p className={g.li}><span>{RANGE_TAX_LABEL}</span><span>Added when you pay</span></p>}
+          <p className={g.li}><span>{bookingFeeLabel(players)}</span><span>${accessTotal.toFixed(2)}</span></p>
+          {rangeFee > 0 && <p className={g.li}><span>{SHOP_FEE_LABEL}</span><span>${rangeFee.toFixed(2)}</span></p>}
         </details>
         {packs.length > 0 && (
           <label className={g.sms} style={{ margin: '6px 0' }}>

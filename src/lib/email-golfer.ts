@@ -14,10 +14,16 @@
 // Pure: each builder takes the data and the course (looked up by the sender in lib/email.ts)
 // and returns { subject, html, text }. scripts/emails-golfer-test.ts renders every one.
 import { letterEmail, emailSite, emailDate, emailTime, usd, usdDollars, plural, longDate, subjectLine, type EmailCourse, type EmailRow, type EmailNote } from './email-layout';
-import { serviceFeeLabel, SHOP_FEE_LABEL, EVENT_FEE_LABEL, membershipFeeCents } from './booking-fees';
+import { EVENT_FEE_LABEL, FEES_AND_TAXES_LABEL, feeTaxParts, feeTaxTotal, membershipFeeCents, type FeeTaxPart } from './booking-fees';
 import { afterCutoffLine, policyMoney } from './cancel-policy';
 import { confirmationLines, confirmationPartsOf, type ConfirmationParts } from './confirmation-parts';
 import { saleRef } from './sale-ref';
+
+/** #757: one "Fees and taxes" row with its total, then each line under it (a plain list: email has no dropdown). */
+function feeTaxRows(parts: FeeTaxPart[], fmt: (n: number) => string = usd): EmailRow[] {
+  if (!parts.length) return [];
+  return [{ label: FEES_AND_TAXES_LABEL, value: fmt(feeTaxTotal(parts)) }, ...parts.map(p => ({ label: p.label, value: fmt(p.amount), sub: true }))];
+}
 
 export type BuiltEmail = { subject: string; html: string; text: string };
 const built = (subject: string, input: Parameters<typeof letterEmail>[0]): BuiltEmail => ({ subject: subjectLine(subject), ...letterEmail(input) });
@@ -257,10 +263,8 @@ export function checkInReceiptEmail(d: CheckInReceiptData, course: EmailCourse):
     rows.push({ label: 'Green fee', value: usd(d.greenFeeTotal) });
     if (d.cartFeeTotal > 0) rows.push({ label: 'Cart', value: usd(d.cartFeeTotal) });
     if (d.rangeBallsTotal > 0) rows.push({ label: 'Range balls', value: usd(d.rangeBallsTotal) });
-    rows.push({ label: serviceFeeLabel(d.players), value: usd(Math.max(0, d.accessFeeTotal - (d.feePaidAtBookingCents ?? 0))) });
     for (const s of d.shopLines ?? []) rows.push({ label: s.quantity > 1 ? `${s.name} × ${s.quantity}` : s.name, value: usd(s.unitPriceCents * s.quantity) });
-    if (d.shopFeeCents) rows.push({ label: SHOP_FEE_LABEL, value: usd(d.shopFeeCents) });
-    if (d.shopTaxCents) rows.push({ label: 'Sales tax', value: usd(d.shopTaxCents) });
+    rows.push(...feeTaxRows(feeTaxParts({ tax: d.shopTaxCents ?? 0, bookingFee: Math.max(0, d.accessFeeTotal - (d.feePaidAtBookingCents ?? 0)), players: d.players, serviceFee: d.shopFeeCents ?? 0 })));
   }
   rows.push({ label: 'Paid', value: usd(d.totalAmount) });
   const after: string[] = [];
@@ -379,7 +383,7 @@ export function duesPayLinkEmail(d: DuesPayLinkData, course: EmailCourse): Built
   const rows: EmailRow[] = [];
   if (d.initiationFee > 0) rows.push({ label: 'One-time initiation fee', value: usdDollars(d.initiationFee) });
   rows.push({ label: `${d.tierName} dues`, value: usdDollars(d.annualFee) });
-  if (feeCents > 0) rows.push({ label: 'GreenReserve service fee (1% of dues)', value: usd(feeCents) });
+  rows.push(...feeTaxRows(feeTaxParts({ serviceFee: feeCents })));
   rows.push({ label: 'Total', value: usd(totalCents) });
   return built(d.isRenewal ? `Renew your membership – ${d.courseName}` : `Pay your membership dues – ${d.courseName}`, {
     ...from(course),
@@ -396,7 +400,7 @@ export function duesReceiptEmail(d: DuesReceiptData, course: EmailCourse): Built
   const rows: EmailRow[] = [{ label: 'Membership', value: d.tierName }];
   if (d.serviceFee > 0) {
     rows.push({ label: 'Dues', value: usdDollars(d.amountPaid - d.serviceFee) });
-    rows.push({ label: 'GreenReserve service fee (1% of dues)', value: usdDollars(d.serviceFee) });
+    rows.push(...feeTaxRows(feeTaxParts({ serviceFee: d.serviceFee }), usdDollars));
   }
   rows.push({ label: 'Paid', value: usdDollars(d.amountPaid) });
   if (d.expiresAt) rows.push({ label: 'Active through', value: longDate(d.expiresAt) });
@@ -526,7 +530,7 @@ export type EventPayLinkData = { courseName: string; eventName: string; dateLabe
 export function eventPayLinkEmail(d: EventPayLinkData, course: EmailCourse): BuiltEmail {
   const total = d.amountCents + d.feeCents;
   const rows: EmailRow[] = [{ label: 'Event', value: d.eventName }, { label: 'Date', value: d.dateLabel }, { label: d.label, value: usd(d.amountCents) }];
-  if (d.feeCents) rows.push({ label: EVENT_FEE_LABEL, value: usd(d.feeCents) });
+  rows.push(...feeTaxRows(feeTaxParts({ bookingFee: d.feeCents, bookingFeeLabel: EVENT_FEE_LABEL })));
   rows.push({ label: 'Total', value: usd(total) });
   return built(`${d.label} for ${d.eventName} – ${d.courseName}`, {
     ...from(course),
@@ -572,8 +576,7 @@ type ShopLine = { name: string; unitPriceCents: number; quantity: number };
 const shopRows = (lines: ShopLine[], o: { discountCents?: number; discountNote?: string; taxCents?: number; feeCents?: number }): EmailRow[] => {
   const rows: EmailRow[] = lines.map(l => ({ label: l.quantity > 1 ? `${l.name} × ${l.quantity}` : l.name, value: usd(l.unitPriceCents * l.quantity) }));
   if (o.discountCents) rows.push({ label: `Discount${o.discountNote ? ` (${o.discountNote})` : ''}`, value: `−${usd(o.discountCents)}` });
-  if (o.taxCents) rows.push({ label: 'Sales tax', value: usd(o.taxCents) });
-  if (o.feeCents) rows.push({ label: SHOP_FEE_LABEL, value: usd(o.feeCents) });
+  rows.push(...feeTaxRows(feeTaxParts({ tax: o.taxCents ?? 0, serviceFee: o.feeCents ?? 0 })));
   return rows;
 };
 

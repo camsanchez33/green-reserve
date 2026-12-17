@@ -12,7 +12,8 @@ import { LookFooter } from '@/components/golfer/LookFooter';
 import { lookPicked, lookSiteVars, lookBandHex, lookMode, lookText, type BookingAccent } from '@/components/golfer/look';
 import { useLookBackground } from '@/components/golfer/useLookBackground';
 import { CourseHeaderBar } from '@/components/CourseHeaderBar';
-import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { feeTaxParts, feeTaxTotal } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 // BOOKING-LOOK-1: the card reads the look's card colour (white on Light, as CARD was).
 const CARD_L = 'bg-card rounded-lg shadow-card';
@@ -322,13 +323,15 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
         <div className="flex justify-between text-ink-soft"><span>Green fee</span><span>${(info.greenFeeTotal / 100).toFixed(2)}</span></div>
         {cartCents > 0 && <div className="flex justify-between text-ink-soft"><span>Cart fee</span><span>${(cartCents / 100).toFixed(2)}</span></div>}
         {info.rangeBallsTotal > 0 && <div className="flex justify-between text-ink-soft"><span>Range balls</span><span>${(info.rangeBallsTotal / 100).toFixed(2)}</span></div>}
-        {/* Phone and walk-in bookings carry no booking fee: no "$1.50 × 4 … $0.00" line. */}
-        {info.accessFeeTotal > 0 && <div className="flex justify-between gap-3 text-ink-soft"><span>GreenReserve service fee (${(info.accessFeeTotal / info.players / 100).toFixed(2)} × {info.players})</span><span className="shrink-0">${(info.accessFeeTotal / 100).toFixed(2)}</span></div>}
         {(info.shopLines ?? []).map((l, i) => (
           <div key={i} className="flex justify-between text-ink-soft"><span>{l.name}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</span><span>${(l.unitPriceCents * l.quantity / 100).toFixed(2)}</span></div>
         ))}
-        {(info.shopFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>{SHOP_FEE_LABEL}</span><span>${((info.shopFeeCents ?? 0) / 100).toFixed(2)}</span></div>}
-        {(info.shopTaxCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><span>Sales tax</span><span>${((info.shopTaxCents ?? 0) / 100).toFixed(2)}</span></div>}
+        {/* #757: sales tax, the booking fee and the 1% service fee under one collapsed row. Phone and walk-in bookings
+            carry no booking fee, so no "$1.50 × 4 … $0.00" line. */}
+        {(() => {
+          const f = feeTaxParts({ tax: info.shopTaxCents ?? 0, bookingFee: info.accessFeeTotal, bookingFeeLabel: `Booking fee ($${(info.accessFeeTotal / info.players / 100).toFixed(2)} × ${info.players})`, serviceFee: info.shopFeeCents ?? 0 });
+          return <FeesAndTaxes rows={f.map(x => ({ label: x.label, value: `$${(x.amount / 100).toFixed(2)}` }))} total={`$${(feeTaxTotal(f) / 100).toFixed(2)}`} summaryClassName="text-ink-soft" />;
+        })()}
         {info.taxError && <p className="text-[13px] text-warn">{info.taxError} Refresh before you pay.</p>}
         {/* The number they're about to pay is the biggest thing on the card. */}
         <div className="flex justify-between items-baseline border-t border-line pt-3">

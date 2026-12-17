@@ -16,7 +16,7 @@
 // take it → receipt. Tee times are paid on the tee sheet only (Cam: "tee times shouldnt be paid for in pro shop
 // they are paid on tee times"), so the register no longer lists rounds or walk-ins; the server routes are unchanged.
 import SmsConsentAsk from '@/components/dashboard/SmsConsentAsk';
-import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { SHOP_FEE_STAFF_LABEL } from '@/lib/booking-fees';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StaffNotice } from '@/components/dashboard/StaffNotice';
 import { RegisterClose } from '@/components/dashboard/RegisterClose';
@@ -126,7 +126,7 @@ function OrderLines({ rows, subtotal, discountCents, discountNote, taxCents, tot
         {discountCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Discount{discountNote ? ` (${discountNote})` : ''}</dt><dd className="tabular-nums">−{usd(discountCents)}</dd></div>}
         {taxCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Sales tax</dt><dd className="tabular-nums">{usd(taxCents)}</dd></div>}
         <div className="flex items-baseline justify-between pt-2 text-ink"><dt className="text-[16px] font-semibold">Total</dt><dd className="text-[28px] leading-none font-semibold tabular-nums">{total}</dd></div>
-        {feeCents > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(feeCents)}</dd></div>}
+        {feeCents > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_STAFF_LABEL}</dt><dd className="tabular-nums">+{usd(feeCents)}</dd></div>}
       </dl>
     </>
   );
@@ -757,7 +757,7 @@ export default function ShopPage() {
                         {priced && priced.discountCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Discount{discount?.note.trim() ? ` (${discount.note.trim()})` : ''}</dt><dd className="tabular-nums">−{usd(priced.discountCents)}</dd></div>}
                         {priced && priced.taxCents > 0 && <div className="flex justify-between text-ink-soft"><dt>Sales tax</dt><dd className="tabular-nums">{usd(priced.taxCents)}</dd></div>}
                         <div className="flex items-baseline justify-between pt-2 text-ink"><dt className="text-[16px] font-semibold">Total</dt><dd className="text-[24px] font-bold tabular-nums">{cashNoQuote ? <span className="text-ink-muted font-normal text-base">—</span> : priced ? usd(due) : <span className="text-ink-muted font-normal text-sm">Working it out…</span>}</dd></div>
-                        {priced && (priced.cardFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_LABEL}</dt><dd className="tabular-nums">+{usd(priced.cardFeeCents ?? 0)}</dd></div>}
+                        {priced && (priced.cardFeeCents ?? 0) > 0 && <div className="flex justify-between text-ink-soft"><dt>{SHOP_FEE_STAFF_LABEL}</dt><dd className="tabular-nums">+{usd(priced.cardFeeCents ?? 0)}</dd></div>}
                       </dl>
                     )}
                     {noTax && <p className="text-[13px] text-warn mb-2" role="status">No sales tax right now — {cashOn ? 'cash or on account only' : 'on account only'}. <button type="button" onClick={() => setQuoteTry(n => n + 1)} className="underline font-medium">Try again</button></p>}
@@ -1030,7 +1030,7 @@ export default function ShopPage() {
                 ))}
                 {s.discountCents > 0 && <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="text-ink-soft">Discount{s.discountNote ? ` (${s.discountNote})` : ''}</dt><dd className="font-semibold tabular-nums">−{usd(s.discountCents)}</dd></div>}
                 {(s.taxCents > 0 || sub !== s.totalCents) && <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="text-ink-soft">Tax</dt><dd className="font-semibold tabular-nums">{usd(s.taxCents)}</dd></div>}
-                {(s.serviceFeeCents ?? 0) > 0 && <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="text-ink-soft">{SHOP_FEE_LABEL}</dt><dd className="font-semibold tabular-nums">{usd(s.serviceFeeCents ?? 0)}</dd></div>}
+                {(s.serviceFeeCents ?? 0) > 0 && <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="text-ink-soft">{SHOP_FEE_STAFF_LABEL}</dt><dd className="font-semibold tabular-nums">{usd(s.serviceFeeCents ?? 0)}</dd></div>}
                 <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="font-semibold text-ink">Total</dt><dd className="font-semibold tabular-nums">{usd(s.totalCents + (s.serviceFeeCents ?? 0))}</dd></div>
                 {s.refundedCents > 0 && <div className="flex justify-between gap-3 py-2 border-t border-line"><dt className="text-ink-soft">Refunded</dt><dd className="font-semibold tabular-nums">−{usd(s.refundedCents + feeBackOf(s))}</dd></div>}
               </dl>
