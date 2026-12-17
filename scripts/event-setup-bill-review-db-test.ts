@@ -27,7 +27,7 @@ import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
 import { currentVersion } from '../src/lib/agreements';
 import { createEvent } from '../src/lib/course-events';
-import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT, BALANCE_OPEN } from '../src/lib/event-payments';
+import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT, BALANCE_OPEN, STAFF_CANCELLED } from '../src/lib/event-payments';
 import { PATCH as eventPATCH } from '../src/app/api/operator/events/[id]/route';
 import { POST as paymentsPOST } from '../src/app/api/operator/events/[id]/payments/route';
 import { setupBillCancelled } from '../src/lib/event-shared';
@@ -206,6 +206,19 @@ async function main() {
   const r14 = await recordCoursePayment(a.id, e14.id, { amount: '1000', method: 'check', kind: 'deposit' }, ME);
   const g14 = await organizerBillAtSave(a.id, e14.id, ME, { onlyIfOpen: true });
   check('…money recorded after the cancel is kept and makes no bill; a guarantee neither', r14.ok && (await keptOf(e14.id)) === 100000 && g14.ok && (await waiting(e14.id)).length === 0, { r14, g14 });
+  const d13 = await createPayLink(a.id, e14.id, { kind: 'balance' }, `${ME} at setup`, { organizerBill: { kind: 'one' } });
+  check('…setup’s bill made straight through createPayLink is refused under the lock too', !d13.ok && d13.error === STAFF_CANCELLED, d13);
+  // Staff cancel at the same moment as a save with a plan: the bill never comes back, whichever lands first.
+  let raced = 0, back = 0;
+  for (let i = 0; i < 8; i++) {
+    const { event: er } = await createEvent(a.id, { ...input, name: `Race cancel ${i}` }, 'o');
+    await organizerBillAtSave(a.id, er.id, ME, { plan: { kind: 'one' } });
+    const id = (await waiting(er.id))[0]?.id;
+    const [v, s2] = await Promise.all([pay(er.id, { action: 'void', paymentId: id }), patch(er.id, { ...input, name: `Race cancel ${i}`, players: 90, action: 'update', plan: 'one' })]);
+    if (v.status === 200) { raced++; if ((await waiting(er.id)).length) back++; }
+    if (s2.status !== 200) back++;
+  }
+  check('a staff cancel racing a save with a plan never leaves a new setup bill', back === 0, { raced, back });
   // A bill cancelled by a save (not staff) is not "cancelled by staff": a later save may bill again.
   const { event: e15 } = await createEvent(a.id, { ...input, name: 'Save cancel' }, 'o');
   await organizerBillAtSave(a.id, e15.id, ME, { plan: { kind: 'one' } });
