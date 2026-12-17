@@ -297,3 +297,67 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
   ]);
   return { ok: true, cleared };
 }
+
+/**
+ * TEST-DELETE (#772, Cam 2026-12-17: "i need to be able to delete a course from the admin side if they are a
+ * test course because i am testing stuff out"): removes a TEST course for good. The one exception to the
+ * deletion doctrine besides the launch wipe, and only for a course marked isTest; a real course is still
+ * archive-only. In one transaction:
+ *  - its rows in the tables that point at it by a plain courseId column (no foreign key), so nothing is left
+ *    pointing at a course that is gone;
+ *  - its rows in the tables whose foreign key to Course is RESTRICT, children first (bookings before tee times,
+ *    members before tiers, staff before roles); every other course table cascades with the course row, and the
+ *    course's booking-number sequence is dropped by its delete trigger;
+ *  - its login, if that login runs no other course (V9 rule, as deletePair);
+ *  - a linked inquiry is unlinked and archived, as deletePair does (KEEP-OUTREACH keeps the pipeline).
+ * Kept: golfer accounts (shared between courses), the admin audit record, security incidents, and Stripe.
+ */
+export async function deleteTestCourse(courseId: string, confirmName: string, adminName: string): Promise<{ ok: true; name: string; operatorDeleted: boolean; inquiryArchived: boolean } | { ok: false; status: number; error: string }> {
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true, name: true, isTest: true, operatorId: true } });
+  if (!course) return { ok: false, status: 404, error: 'That course no longer exists — refresh the page.' };
+  if (!course.isTest) return { ok: false, status: 400, error: 'Only a course marked as a test course can be deleted. A real course can be archived instead.' };
+  if (!confirmName || confirmName.trim() !== course.name.trim()) return { ok: false, status: 400, error: `Type the course's name — ${course.name} — to confirm.` };
+
+  const otherCourses = course.operatorId ? await prisma.course.count({ where: { operatorId: course.operatorId, id: { not: courseId } } }) : 1;
+  const operatorDeleted = !!course.operatorId && otherCourses === 0;
+  const linked = await prisma.courseInquiry.findMany({ where: { builtCourseId: courseId }, select: { id: true, status: true } });
+  const where = { courseId };
+
+  await prisma.$transaction([
+    ...linked.flatMap(i => [
+      prisma.inquiryStatusEvent.create({ data: { inquiryId: i.id, fromStatus: i.status, toStatus: 'archived', trigger: 'system', actorName: `Test course deleted by ${adminName}` } }),
+      prisma.courseInquiry.update({ where: { id: i.id }, data: { builtCourseId: null, status: 'archived' } }),
+    ]),
+    // A plain courseId column, no foreign key (AdminAuditLog and SecurityIncident are kept on purpose;
+    // CourseEventPayment and ShopSaleRefund go with their event and sale).
+    prisma.adminAlert.deleteMany({ where }),
+    prisma.bookingEvent.deleteMany({ where }),
+    prisma.courseAssistantNote.deleteMany({ where }),
+    prisma.courseBrief.deleteMany({ where }),
+    prisma.courseGoal.deleteMany({ where }),
+    prisma.courseMonthGoal.deleteMany({ where }),
+    prisma.courseSettingChange.deleteMany({ where }),
+    prisma.memberLoginCode.deleteMany({ where }),
+    prisma.memberTermsAgreement.deleteMany({ where }),
+    prisma.sentMessage.deleteMany({ where }),
+    prisma.shiftNote.deleteMany({ where }),
+    prisma.shopSaleCounter.deleteMany({ where }),
+    prisma.shortLink.deleteMany({ where }),
+    prisma.smsConsent.deleteMany({ where }),
+    prisma.staffPermissionChange.deleteMany({ where }),
+    prisma.supportChat.deleteMany({ where }),
+    prisma.teamChange.deleteMany({ where }),
+    // RESTRICT foreign keys to Course, children first. A booking's payment events and shop items cascade.
+    prisma.booking.deleteMany({ where }),
+    prisma.courseMembership.deleteMany({ where }),
+    prisma.membershipTier.deleteMany({ where }),
+    prisma.teeTime.deleteMany({ where }),
+    prisma.teeSet.deleteMany({ where }),
+    prisma.teeTimeSchedule.deleteMany({ where }),
+    prisma.blackout.deleteMany({ where }),
+    prisma.courseStaff.deleteMany({ where }),
+    prisma.course.delete({ where: { id: courseId } }),
+    ...(operatorDeleted && course.operatorId ? [prisma.courseOperator.delete({ where: { id: course.operatorId } })] : []),
+  ]);
+  return { ok: true, name: course.name, operatorDeleted, inquiryArchived: linked.length > 0 };
+}
