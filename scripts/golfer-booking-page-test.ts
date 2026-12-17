@@ -74,7 +74,7 @@ check('range balls: one row per bucket with −/+ (0 to 20), only when the cours
 check('range balls: their own price line, and the request carries rangeBuckets (never the old size)', book.includes('<span>Range balls</span><span>${rangeBallsTotal.toFixed(2)}</span>') && book.includes('        rangeBuckets: latest.current.rangeBuckets,\n') && !book.includes('rangeBallsSize'));
 check('range balls: a 409 code range reloads the bucket list', book.includes("if (res.status === 409 && data.code === 'range') onRangeStale?.();") && book.includes('onRangeStale={reloadBuckets}'));
 
-check('Apple Pay / Google Pay send the current cart and range balls, never a stale render', book.includes('latest.current = { name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets };') && book.includes('cartSelected: latest.current.cartSelected,'));
+check('Apple Pay / Google Pay send the current cart, range balls and the fee shown on them, never a stale render', book.includes('latest.current = { name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets, rangeFeeCents };') && book.includes('cartSelected: latest.current.cartSelected,') && book.includes('rangeFeeCents: latest.current.rangeFeeCents,'));
 // Follow-ups (Build 2026-11-18): a real 404 for an unknown course; the Book page's footer wears the look.
 const coursePageServer = readFileSync('src/app/courses/[slug]/page.tsx', 'utf8');
 check('an unknown course is a real 404', coursePageServer.includes('if (!opening) notFound();') && readFileSync('src/app/courses/[slug]/not-found.tsx', 'utf8').includes('We couldn&apos;t find that course'));

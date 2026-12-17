@@ -18,14 +18,12 @@ import { SHOP_FEE_FIRST_VERSION, shopServiceFeeCents } from './booking-fees';
 
 type Db = Pick<Prisma.TransactionClient, 'agreementAcceptance' | 'agreementVersion'>;
 
-/**
- * RANGE-TAX (Cam 2026-12-11, "Tax and fee at both"): the 1% on range buckets bought with a tee time. OFF until the
- * Operator Agreement version that names the fee also covers buckets on a round: its draft (legal/documents/
- * operator-agreement/2026-12.md) limits the fee to "items your staff add to a round" and says it is "never charged on
- * the round itself", and RANGE-1 puts buckets inside the round's own price. Cam: amend the draft (and LQ-2's fee copy),
- * then turn this on. Buckets rung up at the register carry the fee as shop items, as before.
- */
-export const RANGE_BUCKET_FEE_ON = false;
+// RANGE-TAX (Cam 2026-12-11, "Tax and fee at both") + #749 (Cam 2026-12-13, "Amend draft, then turn on"): the 1% on
+// range buckets bought with a tee time has no switch of its own. It follows shopFeeOn() below, course by course: a
+// course pays it only once it has accepted a published, in-effect Operator Agreement version that names the fee, and
+// every such version also covers buckets bought with a round (the draft legal/documents/operator-agreement/2026-12.md
+// says so; scripts/agreement-versions-test.ts fails if a version namesShopFee accepts leaves them out). Until Cam
+// publishes that version, no course pays it. Buckets rung up at the register carry the fee as shop items, as before.
 
 /** A version names the fee when it is a YYYY-MM version at or after SHOP_FEE_FIRST_VERSION (anything else never does). */
 export const namesShopFee = (version: string) => /^\d{4}-\d{2}$/.test(version) && version >= SHOP_FEE_FIRST_VERSION;

@@ -42,6 +42,13 @@ check('v2026-12-01 body = v2026-11 body without its version history plus exactly
 // course that signs it, so any such file must actually say so; a version without the fee is labelled YYYY-MM-DD.
 for (const v of listVersions('operator_agreement').filter(namesShopFee)) {
   check(`operator agreement ${v} names the shop fee, so it carries the 1% pro-shop fee sentence`, /\*\*1% of each card payment for pro-shop items\*\*/.test(loadDocument('operator_agreement', v).markdown));
+  // #749 (RANGE-TAX): the bucket fee has no switch of its own; it charges wherever the shop fee does (lib/shop-fee
+  // shopFeeOn), so every version that names the fee must also cover range-ball buckets bought with a round.
+  const md = loadDocument('operator_agreement', v).markdown;
+  check(`operator agreement ${v} names the shop fee, so it covers range-ball buckets bought with a round, card only`,
+    /range-ball buckets bought with it/.test(md) && /Range-ball buckets count as pro-shop items for this fee/.test(md)
+    && /Pro-shop items and range-ball buckets paid in cash, at your counter, by check or on a member's account carry no GreenReserve fee/.test(md)
+    && /never charged on the rest of the round \(green fees, carts, or the \$1\.50 per player above\)/.test(md) && !/never charged on the round itself/.test(md));
 }
 check('every operator agreement without the shop fee sentence has a label namesShopFee rejects', listVersions('operator_agreement').every(v => namesShopFee(v) || !/1% of each card payment for pro-shop items/.test(loadDocument('operator_agreement', v).markdown)));
 const bl = loadDocument('brand_license');
