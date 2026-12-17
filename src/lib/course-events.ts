@@ -465,6 +465,9 @@ export function autoPairings<P extends { id: string; groupKey?: string; name?: s
   // request moves to join them; two people a follower names are never put together through them.
   for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
     const from = units.findIndex(u => u.some(m => m.id === w));
+    // Only the follower's own request moves: a unit that already took in someone they didn't sign up with stays put.
+    const own = new Set((requests.get(w) ?? []).map(m => m.id));
+    if (from < 0 || units[from].some(m => !own.has(m.id))) continue;
     for (const t of targets) {
       const to = units.findIndex(u => u.some(m => m.id === t));
       if (from < 0 || to < 0 || from === to || units[to].length + units[from].length > n) continue;

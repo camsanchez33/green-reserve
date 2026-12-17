@@ -174,6 +174,10 @@ ok('…kept on one line, up to 300 characters', cleanPlayWith('A\nB\tC').startsW
   const two = [pub('c', { name: 'Cee' }), pub('x'), pub('y'), pub('z'), pub('d', { name: 'Dee' }), pub('a', { playWith: 'Cee, Dee' })];
   const tw = new Map(autoPairings(two, 4, false, 18).map(x => [x.id, x.groupNo]));
   ok('…naming two people never puts those two together', tw.get('c') !== tw.get('d') && tw.get('a') === tw.get('c'), [...tw.entries()]);
+  // Two who signed up together each name someone: only their own sign-up moves; the two they named are never joined.
+  const pair = [pub('t1', { name: 'Tee One' }), pub('pa'), pub('pb'), pub('t2', { name: 'Tee Two' }), pub('w', { groupKey: 'wy', playWith: 'Tee One' }), pub('y', { groupKey: 'wy', playWith: 'Tee Two' })];
+  const pp = new Map(autoPairings(pair, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('…two signed up together naming two different players: those two are never put together through them', pp.get('t1') !== pp.get('t2') && pp.get('w') === pp.get('y'), [...pp.entries()]);
   // The organizer's players match only the organizer's own.
   const o = requestsOf([mk('s', { name: 'Sam', source: 'signup' }), mk('og', { name: 'Ola', playWith: 'Sam', source: 'organizer' }), mk('og2', { name: 'Pia', playWith: 'Ola', source: 'organizer' })]);
   ok('an organizer’s player naming a public sign-up matches nobody; naming their own works', o.get('og')!.map(p => p.id).join() === 'og,og2' && o.get('s')!.map(p => p.id).join() === 's', [...o.entries()].map(([k, v]) => [k, v.map(p => p.id)]));
