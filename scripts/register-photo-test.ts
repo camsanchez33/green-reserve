@@ -18,7 +18,7 @@ ok('JPEG / PNG / WebP under 8MB only', route.includes("'image/jpeg': 'jpg', 'ima
 ok('no storage token → a 503 that says who to contact', route.includes('BLOB_READ_WRITE_TOKEN') && route.includes('status: 503'));
 ok('the schema column has a default (additive migration)', read('prisma/schema.prisma').includes('photoUrl    String             @default("")') && read('prisma/migrations/20261102110000_shop_item_photo/migration.sql').includes(`ADD COLUMN     "photoUrl" TEXT NOT NULL DEFAULT ''`));
 
-ok('the item list returns the photo', read('src/lib/shop-catalog.ts').includes('photoUrl: true } as const;'));
+ok('the item list returns the photo', /ITEM_SELECT = \{[^}]*photoUrl: true[^}]*\} as const;/.test(read('src/lib/shop-catalog.ts')));
 const shop = read('src/app/dashboard/shop/page.tsx');
 ok('the tile shows the photo, lazily', shop.includes('<img src={it.photoUrl} alt="" loading="lazy"'));
 // Cam 2026-11-12 (approved Register): every tile has the same picture area — the photo, or the item's initials.
