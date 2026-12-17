@@ -136,17 +136,17 @@ export function ImageFramer({ kind, src, start, onCancel, onSave, saving, error 
           aria-label={`Your ${what}. Use the arrow keys to move it and plus or minus to zoom.`}
           tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
-          className={'relative w-full overflow-hidden rounded-lg border border-line-strong touch-none select-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-ink/60 ' + (kind === 'logo' ? 'bg-white' : 'bg-[var(--op-field)]')}
+          className={'relative w-full overflow-hidden rounded-lg border border-line-strong touch-none select-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-2 focus-visible:ring-ink/60 ' + (kind === 'logo' ? 'op-keep-light bg-[#ffffff]' : 'bg-[var(--op-field)]')}
           style={{ aspectRatio: String(aspect) }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {p && <img src={src} alt="" draggable={false} className="absolute max-w-none pointer-events-none"
             style={{ left: p.left, top: p.top, width: p.width, height: p.height }} />}
           {kind === 'hero' && p && <>
-            <div aria-hidden="true" className="absolute inset-x-0 top-[20%] bottom-[20%] border-y border-dashed border-white/80 pointer-events-none">
+            <div aria-hidden="true" className="absolute inset-x-0 top-[20%] bottom-[20%] border-y border-dashed border-[rgb(255_255_255/.8)] pointer-events-none">
               <span className="absolute left-2 top-1 text-[11px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/.7)]">Computer</span>
             </div>
-            <div aria-hidden="true" className="absolute inset-y-0 left-[16.67%] right-[16.67%] border-x border-dashed border-white/80 pointer-events-none">
+            <div aria-hidden="true" className="absolute inset-y-0 left-[16.67%] right-[16.67%] border-x border-dashed border-[rgb(255_255_255/.8)] pointer-events-none">
               <span className="absolute right-2 bottom-1 text-[11px] font-medium text-white [text-shadow:0_1px_2px_rgb(0_0_0/.7)]">Phone</span>
             </div>
           </>}
@@ -156,7 +156,7 @@ export function ImageFramer({ kind, src, start, onCancel, onSave, saving, error 
       <div className="flex items-center gap-3 mt-4">
         <label htmlFor="framer-zoom" className="text-[13px] font-medium text-ink shrink-0">Zoom</label>
         <input id="framer-zoom" type="range" min={1} max={MAX_ZOOM} step={0.01} value={crop.zoom} disabled={!img}
-          onChange={e => zoomTo(Number(e.target.value))} className="flex-1 accent-[var(--brand,#2f6b4a)]" />
+          onChange={e => zoomTo(Number(e.target.value))} className="flex-1 accent-[var(--op-brand)]" />
         <button type="button" onClick={() => set(() => ({ x: 0, y: 0, zoom: 1 }))} disabled={!img}
           className="text-[13px] font-medium text-ink-soft hover:text-ink underline-offset-2 hover:underline disabled:opacity-40 shrink-0">Reset</button>
       </div>

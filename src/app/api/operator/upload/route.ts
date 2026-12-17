@@ -50,7 +50,13 @@ export async function GET(req: NextRequest) {
   const current = course?.[field] || '';
   if (!current) return NextResponse.json({ error: 'Nothing to adjust yet.' }, { status: 404 });
 
-  const newest = (await originalsOf(session.courseId, kind)).sort((a, b) => +new Date(b.uploadedAt) - +new Date(a.uploadedAt))[0];
+  // An original counts only if it is not older than the saved picture (both names carry the same Date.now() when saved together): a
+  // cleanup that once failed must never let Adjust bring back an earlier picture.
+  const stamp = (path: string, after: string) => Number(new RegExp(`${after}(\\d+)`).exec(path)?.[1] ?? 0);
+  const savedAt = stamp(new URL(current, 'https://x').pathname, `/${kind}-`);
+  const newest = (await originalsOf(session.courseId, kind))
+    .filter(b => stamp(b.pathname, '-original-') >= savedAt)
+    .sort((a, b) => stamp(b.pathname, '-original-') - stamp(a.pathname, '-original-'))[0];
   // The saved picture is only fetched when it is in our own Blob store (it always is; this keeps the fetch ours).
   const url = newest?.url ?? (isBlobStoreUrl(current) ? current : '');
   if (!url) return NextResponse.json({ error: 'This picture can’t be adjusted. Choose it again with Replace.' }, { status: 404 });
@@ -99,7 +105,8 @@ export async function POST(req: NextRequest) {
   const field = fieldFor(kind);
   const previous = (await prisma.course.findUnique({ where: { id: session.courseId }, select: { [field]: true } })) as Record<string, string> | null;
 
-  const blob = await put(`courses/${session.courseId}/${kind}-${Date.now()}.${ext}`, file, {
+  const now = Date.now();
+  const blob = await put(`courses/${session.courseId}/${kind}-${now}.${ext}`, file, {
     access: 'public',
   });
 
@@ -117,7 +124,7 @@ export async function POST(req: NextRequest) {
   let kept: string | undefined;
   if (keepOriginal && crop) {
     try {
-      kept = (await put(`${originalPrefix(session.courseId, kind)}${Date.now()}-${encodeCrop(crop)}.${origExt}`, original as File, { access: 'public' })).url;
+      kept = (await put(`${originalPrefix(session.courseId, kind)}${now}-${encodeCrop(crop)}.${origExt}`, original as File, { access: 'public', addRandomSuffix: true })).url;
     } catch { /* the framed picture is saved; Adjust will open it instead */ }
   }
   await dropOriginals(session.courseId, kind, kept);

@@ -13,6 +13,8 @@ import { uploadWithProgress, uploadErrorText, UploadProgress } from './upload';
  *  chosen; the caller renders `framer`. What saves is the framed picture, with the original beside it. */
 /** Framed picture plus original, kept under Vercel's 4.5MB request-body limit. */
 const ORIGINAL_ROOM = 4 * 1024 * 1024;
+const OPEN_FAILED = 'Could not open the picture — try again.';
+const REMOVE_FAILED = 'Could not remove the image — try again.';
 
 export function useImageUpload(kind: 'logo' | 'hero', onUploaded: (url: string) => void) {
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,6 @@ export function useImageUpload(kind: 'logo' | 'hero', onUploaded: (url: string) 
 
   async function handleFile(file: File | null) {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setErr('Only JPEG, PNG or WebP images.'); return; }
     setBusy(true);
     const small = await downscaleImage(file);
     setBusy(false);
@@ -42,22 +43,23 @@ export function useImageUpload(kind: 'logo' | 'hero', onUploaded: (url: string) 
       const res = await fetch(`/api/operator/upload?kind=${kind}`, { cache: 'no-store' });
       if (!res.ok) {
         const j = await res.json().catch(() => null) as { error?: string } | null;
-        setErr(j?.error || 'Could not open the picture — try again.');
+        setErr(j?.error || OPEN_FAILED);
       } else {
         const blob = await res.blob();
         const type = blob.type || 'image/jpeg';
         open(new File([blob], `${kind}.${type.split('/')[1] || 'jpg'}`, { type }), decodeCrop(res.headers.get('X-Crop')) ?? CENTRED);
       }
-    } catch { setErr('Could not open the picture — try again.'); }
+    } catch { setErr(OPEN_FAILED); }
     setBusy(false);
   }
 
   async function save(img: HTMLImageElement, crop: Crop) {
     if (!editing) return;
     const type = outputType(kind, editing.file.type);
+    setBusy(true); setErr('');
     const out = await renderCrop(kind, img, crop, type);
-    if (!out) { setErr('Your browser couldn’t save the picture. Try another browser.'); return; }
-    setBusy(true); setErr(''); setPct(0);
+    if (!out) { setErr('Try another browser.'); setBusy(false); return; }
+    setPct(0);
     const fd = new FormData();
     fd.append('file', new File([out], `${kind}.${type === 'image/png' ? 'png' : 'jpg'}`, { type }));
     fd.append('kind', kind);
@@ -76,8 +78,8 @@ export function useImageUpload(kind: 'logo' | 'hero', onUploaded: (url: string) 
     try {
       const res = await fetch(`/api/operator/upload?kind=${kind}`, { method: 'DELETE' });
       if (res.ok) onUploaded('');
-      else setErr('Could not remove the image — try again.');
-    } catch { setErr('Could not remove the image — try again.'); }
+      else setErr(REMOVE_FAILED);
+    } catch { setErr(REMOVE_FAILED); }
     setBusy(false);
   }
 
