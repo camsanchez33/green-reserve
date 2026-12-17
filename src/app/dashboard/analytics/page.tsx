@@ -2,7 +2,7 @@
 // ANALYTICS-5 (Cam 2026-11-17, "analytics is good to go"; approved mockup lanes/dashboard/analytics-mockup.html,
 // lanes/dashboard.md "Next" 5). A snapshot of the last month, worded in the past tense, with the period beside the
 // title. The header icons (dates, download) are bare. Four numbers on the page against the 30 days before; the one
-// picked is charted. Then the sliding tabs: Tee sheet, Bookings, Golfers, No-shows, Pro shop, Reviews. Each number
+// picked is charted. Then the sliding tabs: Overview (ANALYTICS-6, below), Tee sheet, Bookings, Golfers, No-shows, Pro shop, Reviews. Each number
 // appears in one place; money lives on Revenue, and every money figure here is the ledger's (the Revenue page's own
 // /api/operator/money/sales `all`), never computeAnalytics' money sums, so the two pages can't disagree.
 // Kept from AN-1/AN-3: owner-or-"See analytics" only, a refusal explains itself, a failed load says so with Retry,
@@ -118,6 +118,20 @@ function AnalyticsInner() {
   const onShop = useCallback((r: Shop | null) => { shop.current = r; }, []);
   const overview = useRef<Overview | null>(null);
   const onOverview = useCallback((r: Overview | null) => { overview.current = r; }, []);
+  // Overview's Open links (and "All monthly reviews"): switch tab, then bring the tab bar to the top of the view, the
+  // picked tab into sight inside the strip, and the keyboard to it — on a phone the link is a long way below the bar.
+  const tabsBox = useRef<HTMLDivElement>(null);
+  const jump = useRef(false);
+  const openTab = useCallback((t: Tab) => { jump.current = true; setTab(t); }, []);
+  useEffect(() => {
+    if (!jump.current) return;
+    jump.current = false;
+    const box = tabsBox.current, strip = box?.querySelector<HTMLElement>('[role="tablist"]'), btn = box?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+    if (!box) return;
+    box.scrollIntoView({ block: 'start' });
+    if (strip && btn) strip.scrollLeft = Math.max(0, btn.offsetLeft - (strip.clientWidth - btn.offsetWidth) / 2);
+    btn?.focus({ preventScroll: true });
+  }, [tab]);
   const exportTab = () => {
     if (!data) return;
     const name = `analytics-${TABS.find(t => t[0] === tab)![1].toLowerCase().replace(/[^a-z]+/g, '-')}-${data.range.from}-${data.range.to}`;
@@ -165,9 +179,9 @@ function AnalyticsInner() {
           {d && (
             <div className={'flex flex-col gap-4 ' + (loading ? 'opacity-60 pointer-events-none' : '')}>
               <Head d={d} ledger={ledger} metric={metric} setMetric={setMetric} />
-              <SlidingTabs value={tab} onChange={setTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} />
+              <div ref={tabsBox} className="scroll-mt-3"><SlidingTabs value={tab} onChange={setTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} /></div>
               <div className="flex flex-col gap-7 pt-1">
-                {tab === 'overview' && <OverviewTab range={d.range} onOpen={setTab} onLoad={onOverview} />}
+                {tab === 'overview' && <OverviewTab range={d.range} onOpen={openTab} onLoad={onOverview} />}
                 {tab === 'sheet' && <TeeSheetTab d={d} money={seesMoney} />}
                 {tab === 'book' && <BookingsTab d={d} ledger={ledger} />}
                 {tab === 'golfers' && <GolfersTab d={d} />}

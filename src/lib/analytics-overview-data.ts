@@ -11,10 +11,12 @@ import { computeAnalytics, type Analytics } from './analytics';
 import { noShowReport, shopLedgerCents, stockValue, projections, type NoShowReport } from './analytics-page';
 import { shopReport, type ShopReport } from './shop-report';
 import { monthLabel, type ReviewBody } from './monthly-review';
-import { periodsOf, periodHasData, shapeOverview, type Overview, type OverviewReview, type Range, type RawBlock, type RawRow } from './analytics-overview';
+import { periodsOf, periodCounts, periodHasData, shapeOverview, type Overview, type OverviewReview, type Range, type RawBlock, type RawRow } from './analytics-overview';
 
 type Period = { a: Analytics; ns: NoShowReport | null; shop: ShopReport | null; shopCents: number | null };
-type Spec = Omit<RawRow, 'values'> & { of: (p: Period) => number | null };
+type Spec = Omit<RawRow, 'values'> & { of: (p: Period) => number | null;
+  /** The figure is itself measured against the period before its own, so that one has to count too. */
+  needsBefore?: boolean };
 
 const share = (n: number, d: number) => (d > 0 ? (n / d) * 100 : null);
 /** The ledger's money, or no value when none moved. */
@@ -37,14 +39,13 @@ const BOOK: Spec[] = [
 const GOLFERS: Spec[] = [
   { key: 'golfers', label: 'Golfers who played', unit: 'count', good: 'up', of: p => p.a.customers.identified },
   { key: 'first', label: 'First-timers', unit: 'count', good: 'up', of: p => p.a.customers.newCustomers },
-  { key: 'again', label: 'Played again from the period before', unit: 'pct', good: 'up', of: p => p.a.customers.retentionPct },
+  { key: 'again', label: 'Played again from the period before', unit: 'pct', good: 'up', needsBefore: true, of: p => p.a.customers.retentionPct },
   { key: 'gap', label: 'Days between rounds', unit: 'count', good: 'down', of: p => p.a.customers.avgDaysBetweenVisits },
-  { key: 'quiet', label: 'Regulars gone quiet', unit: 'count', good: 'down', of: p => p.a.customers.goneQuietCount },
 ];
 const NOSHOW: Spec[] = [
   { key: 'rate', label: 'No-show rate', unit: 'pct1', good: 'down', of: p => (p.ns ? p.ns.totals.ratePct : p.a.noShows.ratePct) },
   { key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'down', money: true, of: p => p.ns?.totals.lostValueCents ?? null },
-  { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, of: p => p.ns?.totals.recoveredCents ?? null },
+  { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, of: p => ledger(p.ns?.totals.recoveredCents) },
   { key: 'late', label: 'Lost to late cancels', unit: 'cents', good: 'down', money: true, of: p => p.ns?.totals.lateCancelLostValueCents ?? null },
   { key: 'short', label: 'Groups arriving short', unit: 'count', good: 'down', of: p => p.a.noShows.shortShows.groups },
   { key: 'refilled', label: 'Spots filled again', unit: 'count', good: 'up', of: p => (p.ns ? p.ns.refill.buckets.reduce((n, b) => n + b.refilledSpots, 0) : null) },
@@ -52,8 +53,8 @@ const NOSHOW: Spec[] = [
 const SHOP: Spec[] = [
   { key: 'shop', label: 'Shop revenue', unit: 'cents', good: 'up', money: true, of: p => ledger(p.shopCents) },
   { key: 'transactions', label: 'Transactions', unit: 'count', good: 'up', of: p => p.shop?.totals.transactions ?? null },
-  // The Pro shop tab's own sum: the ledger's shop revenue over the transactions.
-  { key: 'avg', label: 'Average transaction', unit: 'cents2', good: 'up', money: true, of: p => { const c = ledger(p.shopCents), t = p.shop?.totals.transactions; return c != null && t ? c / t : null; } },
+  // The Pro shop tab's own sum, rounded the way that tab writes it (dollars to two places), so the two never differ by a cent.
+  { key: 'avg', label: 'Average transaction', unit: 'cents2', good: 'up', money: true, of: p => { const c = ledger(p.shopCents), t = p.shop?.totals.transactions; return c != null && t ? Math.round(Number((c / t / 100).toFixed(2)) * 100) : null; } },
   { key: 'margin', label: 'Margin', unit: 'pct', good: 'up', money: true, owner: true, of: p => { const t = p.shop?.totals; return t?.costedSalesCents && t.marginCents != null ? (t.marginCents / t.costedSalesCents) * 100 : null; } },
 ];
 
@@ -61,6 +62,8 @@ const SHOP: Spec[] = [
  * The Overview for these dates, already cut to what this login may see. `who.money` is money.payments; `who.cost` is
  * the owner (cost and margin). Returns null when the course is gone.
  */
+const PERIODS_AT_ONCE = 2;
+
 export async function overviewData(courseId: string, range: Range, who: { money: boolean; cost: boolean }, now: Date = new Date()): Promise<Overview | null> {
   const [course, first, latest] = await Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, select: { id: true } }),
@@ -70,32 +73,49 @@ export async function overviewData(courseId: string, range: Range, who: { money:
   ]);
   if (!course) return null;
   const periods = periodsOf(range);
-  const counts = periods.map(p => periodHasData(p, first?.date ?? null));
+  const firstTee = first?.date ?? null;
+  const counts = periodCounts(periods, firstTee);
+  const last = periods.length - 1;
 
-  // One run of each report per period that counts; a period before the first tee time is not read at all.
-  const [loaded, stock, proj] = await Promise.all([
-    Promise.all(periods.map(async (p, i): Promise<Period | null> => {
-      if (!counts[i]) return null;
-      const [a, ns, shop, shopCents] = await Promise.all([
-        computeAnalytics(courseId, p, now),
-        noShowReport(courseId, p, now),
-        shopReport(courseId, p, { cost: who.cost }),
-        who.money ? shopLedgerCents(courseId, p, now) : Promise.resolve(null),
-      ]);
-      return { a, ns, shop, shopCents };
-    })),
+  // One run of each report per period that counts; a period that does not count is not read at all. At most two
+  // periods at a time, newest first, so one call never holds every database connection.
+  const readPeriod = async (p: Range): Promise<Period> => {
+    const [a, ns, shop, shopCents] = await Promise.all([
+      computeAnalytics(courseId, p, now, { pace: false }), // the Overview never reads the booking pace
+      noShowReport(courseId, p, now),
+      shopReport(courseId, p, { cost: who.cost }),
+      who.money ? shopLedgerCents(courseId, p, now) : Promise.resolve(null),
+    ]);
+    return { a, ns, shop, shopCents };
+  };
+  const loaded: (Period | null)[] = periods.map(() => null);
+  const readAll = async () => {
+    const todo = periods.map((_, i) => i).filter(i => counts[i]).reverse();
+    const worker = async () => { for (let i = todo.shift(); i != null; i = todo.shift()) loaded[i] = await readPeriod(periods[i]); };
+    await Promise.all(Array.from({ length: PERIODS_AT_ONCE }, worker));
+  };
+  const [, stock, proj] = await Promise.all([
+    readAll(),
     who.money ? stockValue(courseId, { cost: false }, now) : Promise.resolve(null),
     projections(courseId, now),
   ]);
 
-  const rows = (specs: Spec[]): RawRow[] => specs.map(({ of, ...r }) => ({ ...r, values: loaded.map(p => (p ? of(p) : null)) }));
-  const only = (v: number | null): (number | null)[] => periods.map((_, i) => (i === periods.length - 1 ? v : null));
-  const pair = (next: number | null, last: number | null): (number | null)[] => periods.map((_, i) => (i === periods.length - 1 ? next : i === periods.length - 2 ? last : null));
+  // Whether the period before each period counts (for the oldest, the one before the six).
+  const beforeCounts = periods.map((_, i) => (i > 0 ? counts[i - 1] : periodHasData(periodsOf(periods[0], 2)[0], firstTee, false)));
+  const rows = (specs: Spec[]): RawRow[] => specs.map(({ of, needsBefore, ...r }) => ({ ...r, values: loaded.map((p, i) => (p && (!needsBefore || beforeCounts[i]) ? of(p) : null)) }));
+  const only = (v: number | null): (number | null)[] => periods.map((_, i) => (i === last ? v : null));
+  const pair = (next: number | null, before: number | null): (number | null)[] => periods.map((_, i) => (i === last ? next : i === last - 1 ? before : null));
 
   const raw: RawBlock[] = [
     { key: 'sheet', title: 'Tee sheet', open: 'sheet', rows: rows(SHEET) },
     { key: 'book', title: 'Bookings', open: 'book', rows: rows(BOOK) },
-    { key: 'golfers', title: 'Golfers', open: 'golfers', rows: rows(GOLFERS) },
+    { key: 'golfers', title: 'Golfers', open: 'golfers', rows: [
+      ...rows(GOLFERS),
+      // Gone quiet leaves out anyone with a round booked after the period's last day — as things stand today. For a
+      // past period that is everyone who has since come back, so an earlier figure always reads low and could never
+      // be compared fairly: this period's number only, no period before, no change, no trend.
+      { key: 'quiet', label: 'Regulars gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.goneQuietCount ?? null) },
+    ] },
     { key: 'noshow', title: 'No-shows', open: 'noshow', rows: rows(NOSHOW) },
     { key: 'shop', title: 'Pro shop', open: 'shop', rows: [
       ...rows(SHOP),
@@ -122,11 +142,13 @@ export async function overviewData(courseId: string, range: Range, who: { money:
     ];
     // Nothing offered and nothing booked on either side: no next 30 days to show.
     if (proj.next.offered > 0 || proj.last.offered > 0 || proj.next.players > 0) {
-      blocks.push(...shapeOverview([{ key: 'next', title: 'Next 30 days', open: 'sheet', rows: nextRows.map(r => ({ ...r, values: r.values.slice(-2) })) }], [true, true], who));
+      // The first-tee-time rule holds here too: the last 30 days are a fair "before" only if the course was open for all of them.
+      const lastCounts = !!firstTee && proj.last.from >= firstTee;
+      blocks.push(...shapeOverview([{ key: 'next', title: 'Next 30 days', open: 'sheet', rows: nextRows.map(r => ({ ...r, values: r.values.slice(-2) })) }], [lastCounts, true], who));
     }
   }
 
-  return { range, before: periods[periods.length - 2], blocks, review: reviewOf(latest) };
+  return { range, before: periods[last - 1], blocks, review: reviewOf(latest) };
 }
 
 /** The latest stored review's summary (its verdict), as the Reviews tab shows it. A body that can't be read is no review. */

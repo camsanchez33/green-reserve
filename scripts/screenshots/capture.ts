@@ -153,6 +153,8 @@ async function main() {
     });
     await p.goto(`${BASE}/dashboard/analytics`, { waitUntil: 'load', timeout: 240000 });
     // The Analytics page is the chart-led layout now (no Monthly review card): the top of the page.
+    // ANALYTICS-6: the page opens on Overview; this picture is of the Tee sheet tab.
+    await p.getByRole('tab', { name: 'Tee sheet', exact: true }).click({ timeout: 120000 });
     await p.getByText('Projections').first().waitFor({ timeout: 120000 });
     await clean(p);
     await p.evaluate(() => window.scrollTo(0, 0));

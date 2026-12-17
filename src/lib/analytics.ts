@@ -230,7 +230,9 @@ export async function computeDayMoney(courseId: string, range: Range, now: Date 
 }
 
 /** Compute every section for one range. `now` is injectable for tests. */
-export async function computeAnalytics(courseId: string, range: Range, now: Date = new Date()) {
+/** `opts.pace: false` skips the booking-pace read (utilization.pace comes back empty): for a caller that runs several
+ *  periods and never reads pace (ANALYTICS-6, the Overview). Every other figure is unchanged; the default reads it. */
+export async function computeAnalytics(courseId: string, range: Range, now: Date = new Date(), opts: { pace?: boolean } = {}) {
   const L = await load(courseId, range);
   const { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB } = revenueBasis(L, now);
 
@@ -254,7 +256,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
     // W2-8 (8): days and times the course closed.
     prisma.blackout.findMany({ where: { courseId, date: { gte: range.from, lte: range.to } }, select: { date: true, reason: true } }),
     // W2-8 (5): booking pace — the next 14 days against the same weekday, same days out, over the last four weeks.
-    bookingPace(courseId, today, nowMs),
+    opts.pace === false ? Promise.resolve([] as PaceDay[]) : bookingPace(courseId, today, nowMs),
     // W2-8 (4): walk-up shop sales paid in the range.
     prisma.shopSale.findMany({
       where: { courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { gte: paidFrom, lt: paidBefore } },

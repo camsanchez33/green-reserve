@@ -7,7 +7,11 @@
 //
 // Colour (one rule for the number, its change and its trend line): each row knows whether up or down is good for
 // the course. Better than the period before is green; worse by under 10% of the period-before value is amber; worse
-// by 10% or more is red; unchanged, nothing to compare with, or a number with no good direction is plain.
+// by 10% or more is red; unchanged, nothing to compare with, or a number with no good direction is plain. So is a
+// move of under 1% of the period-before value, either way: the key calls it "No real change".
+//
+// The change is the difference of the two values as counted, rounded to the row's precision — the way the headline
+// tiles above the tabs work it out, so a row and its tile agree.
 
 export type Range = { from: string; to: string };
 /** How a value is written: a count, a whole %, a % to one decimal, a number to one decimal, dollars, dollars and cents. */
@@ -18,8 +22,12 @@ export type BlockKey = 'sheet' | 'book' | 'golfers' | 'noshow' | 'shop' | 'next'
 
 export const TREND_PERIODS = 6;
 export const TREND_MIN = 3;
-/** Worse by this share of the period-before value, or more, is red; under it is amber. */
-export const WORSE_SHARE = 0.1;
+/** Worse by a tenth of the period-before value, or more, is red; under it is amber. */
+export const WORSE_ONE_IN = 10;
+/** A move of under a hundredth of the period-before value is no real change: plain. */
+export const REAL_ONE_IN = 100;
+/** Dates picked longer than this get this period and the period before only: no trend (six such periods is years of reads). */
+export const TREND_MAX_DAYS = 92;
 
 /** A row as the data layer builds it: one value per period, oldest first; the last is the period picked. */
 export type RawRow = {
@@ -49,31 +57,52 @@ export function periodsOf(range: Range, n = TREND_PERIODS): Range[] {
   return Array.from({ length: n }, (_, i) => { const back = (n - 1 - i) * len; return { from: add(range.from, -back), to: add(range.to, -back) }; });
 }
 
-/** A period counts only if the course had a tee time by its last day: never a period before the first tee time. */
-export const periodHasData = (p: Range, firstTeeDate: string | null) => !!firstTeeDate && p.to >= firstTeeDate;
+/**
+ * Whether a period counts. The period picked shows whenever the course had a tee time by its last day. An earlier
+ * period is compared with, and drawn in the trend, only when it lies entirely on or after the first tee date: a
+ * period the course was open for only part of is not a fair "before".
+ */
+export const periodHasData = (p: Range, firstTeeDate: string | null, picked: boolean) => !!firstTeeDate && (picked ? p.to : p.from) >= firstTeeDate;
+
+/** Which of the periods (oldest first, the last one picked) count. Long dates: this period and the one before only. */
+export function periodCounts(periods: Range[], firstTeeDate: string | null): boolean[] {
+  const last = periods.length - 1;
+  const days = Math.round((at(periods[last].to) - at(periods[last].from)) / DAY) + 1;
+  return periods.map((p, i) => (days > TREND_MAX_DAYS && i < last - 1 ? false : periodHasData(p, firstTeeDate, i === last)));
+}
 
 const DECIMALS: Record<Unit, number> = { count: 0, pct: 0, pct1: 1, dec1: 1, cents: -2, cents2: 0 };
-/** A value at the precision it is written at, so the change is the difference of the two numbers shown. */
+/** A value in whole display units: tenths for a one-decimal number, dollars for dollars, cents for dollars and cents. */
+const units = (unit: Unit, v: number) => (DECIMALS[unit] < 0 ? v / 10 ** -DECIMALS[unit] : v * 10 ** DECIMALS[unit]);
+const fromUnits = (unit: Unit, u: number) => (DECIMALS[unit] < 0 ? u * 10 ** -DECIMALS[unit] : u / 10 ** DECIMALS[unit]);
+/** The change in whole display units (3.0% to 3.3% is 3), so the colour rule compares whole numbers. */
+function changeUnits(unit: Unit, now: number, before: number): number {
+  const d = Math.round(units(unit, now) - units(unit, before));
+  return d === 0 ? 0 : d; // never −0
+}
+
+/** A value at the precision it is written at. */
 export function shown(unit: Unit, v: number): number {
   const dec = DECIMALS[unit];
   const r = dec < 0 ? Math.round(v / 10 ** -dec) * 10 ** -dec : Math.round(v * 10 ** dec) / 10 ** dec;
   return r === 0 ? 0 : r; // never −0
 }
 
-/** The change against the period before, in the row's own unit; null when either side is missing. */
+/** The change against the period before: the difference of the two values as counted, rounded to the row's precision; null when either side is missing. */
 export function changeOf(unit: Unit, now: number | null, before: number | null): number | null {
   if (now == null || before == null) return null;
-  const f = 10 ** Math.max(0, DECIMALS[unit]);
-  const d = Math.round((shown(unit, now) - shown(unit, before)) * f) / f;
-  return d === 0 ? 0 : d;
+  return fromUnits(unit, changeUnits(unit, now, before));
 }
 
 /** The colour rule. */
 export function toneOf(row: Pick<OverviewRow, 'unit' | 'good' | 'now' | 'before'>): Tone {
-  const d = changeOf(row.unit, row.now, row.before);
-  if (d == null || d === 0 || row.good === 'none') return 'plain';
+  if (row.now == null || row.before == null || row.good === 'none') return 'plain';
+  const d = changeUnits(row.unit, row.now, row.before);
+  const was = Math.abs(Math.round(units(row.unit, row.before)));
+  // Shows as 0, or under 1% of the period before: no real change.
+  if (d === 0 || Math.abs(d) * REAL_ONE_IN < was) return 'plain';
   if (row.good === 'up' ? d > 0 : d < 0) return 'better';
-  return Math.abs(d) < WORSE_SHARE * Math.abs(shown(row.unit, row.before!)) ? 'little' : 'worse';
+  return Math.abs(d) * WORSE_ONE_IN >= was ? 'worse' : 'little';
 }
 
 /** The trend to draw: the six values with periods that don't count blanked, or null when fewer than three have data. */
@@ -83,7 +112,7 @@ export function trendOf(values: (number | null)[], counts: boolean[]): (number |
 }
 
 /**
- * What the route sends. `counts[i]` says whether period i has data (periodHasData). Money rows only with
+ * What the route sends. `counts[i]` says whether period i counts (periodCounts). Money rows only with
  * `money` (money.payments), cost and margin rows only with `cost` (the owner) — left out whole, never blanked.
  * A row with no number for this period and none for the period before is left out; a block with no rows is left out.
  */
@@ -113,19 +142,21 @@ export function valueText(unit: Unit, v: number | null): string {
   return (s < 0 ? '−' : '') + mag(unit, s);
 }
 
-/** The change with its sign: "+4 pts", "−112", "+$1.31", "0". */
+/** The change with its sign: "+4 pts", "−112", "+$1.31". Unchanged is a bare "0". */
 export function changeText(unit: Unit, d: number | null): string {
   if (d == null) return '—';
+  if (d === 0) return '0';
   const sign = d > 0 ? '+' : d < 0 ? '−' : '';
   if (unit === 'pct' || unit === 'pct1') return `${sign}${unit === 'pct' ? n0(d) : n1(d)} ${Math.abs(d) === 1 ? 'pt' : 'pts'}`;
   return sign + mag(unit, d);
 }
 
-/** The Overview's rows for the CSV download: money in dollars, everything else as it is counted. */
+/** The Overview's rows for the CSV download: money in dollars, everything else as it is counted. The Next 30 days
+ *  rows say what their two columns are: expected, against the last 30 days. */
 export function overviewCsv(blocks: OverviewBlock[]): (string | number | null)[][] {
   const out = (unit: Unit, v: number | null) => (v == null ? null : unit === 'cents' || unit === 'cents2' ? shown(unit, v) / 100 : shown(unit, v));
   return [['Area', 'Number', 'This period', 'Period before', 'Change'], ...blocks.flatMap(b => b.rows.map(r => {
     const d = changeOf(r.unit, r.now, r.before);
-    return [b.title, r.label, out(r.unit, r.now), out(r.unit, r.before), d == null ? null : r.unit === 'cents' || r.unit === 'cents2' ? d / 100 : d];
+    return [b.key === 'next' ? `${b.title} (Expected / Last 30 days)` : b.title, r.label, out(r.unit, r.now), out(r.unit, r.before), d == null ? null : r.unit === 'cents' || r.unit === 'cents2' ? d / 100 : d];
   }))];
 }

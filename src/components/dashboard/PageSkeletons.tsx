@@ -196,7 +196,7 @@ export function MoneyBodySkeleton() {
 
 /* ── Analytics ── */
 
-/** Analytics below its header: the head figures (293px), the six tabs, the tab's figures. */
+/** Analytics below its header: the head figures (293px), the seven tabs (Overview first), the tab's figures. */
 export function AnalyticsBodySkeleton() {
   return (
     <Skeleton label="Loading analytics" className="flex flex-col gap-4">

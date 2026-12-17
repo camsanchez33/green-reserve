@@ -40,6 +40,7 @@ async function cleanup() {
   await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'analytics-overview:' }, OR: ids.map(id => ({ key: { contains: id } })) } });
   await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -131,7 +132,8 @@ async function cleanup() {
     && row(oo.body, 'book.bookings')?.now === o.body.headline.bookings && row(oo.body, 'golfers.golfers')?.now === o.body.customers.identified
     && row(oo.body, 'noshow.rate')?.now === nm.body.totals.ratePct && row(oo.body, 'noshow.lost')?.now === nm.body.totals.lostValueCents && row(oo.body, 'noshow.late')?.now === nm.body.totals.lateCancelLostValueCents,
     rowsOf(oo.body).map(r => [r.id, r.now]));
-  ok('overview: a course a few days old has no period before and no trend lines', rowsOf(oo.body).filter(r => !r.id.startsWith('next.')).every(r => r.before === null && r.trend === null));
+  ok('overview: a course a few days old has no period before and no trend lines on any row, Next 30 days included (its last 30 days start before the first tee time)',
+    rowsOf(oo.body).some(r => r.id.startsWith('next.')) && rowsOf(oo.body).every(r => r.before === null && r.trend === null), rowsOf(oo.body).filter(r => r.before !== null || r.trend !== null));
   ok('overview: no golfer name in the reply', !/Pat Golfer|Lee|Sam|Kim/.test(JSON.stringify(oo.body)));
 
   // A login without analytics.view is still refused.

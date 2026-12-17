@@ -15,9 +15,13 @@ import { type Range } from './data';
 
 type Open = Exclude<BlockKey, 'next'> | 'review';
 const TONE: Record<Tone, string> = { better: 'text-ok', little: 'text-warn', worse: 'text-bad', plain: 'text-ink' };
+/** The verdict in words beside the change, for a reader who can't tell it by colour (never shown). */
+const SAID: Record<Tone, string> = { better: ', better', little: ', a little worse', worse: ', worse', plain: '' };
 const LINK = 'min-h-[32px] text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
-// Name, this period, period before, change, and (from sm up) the trend.
-const GRID = 'grid grid-cols-[minmax(0,1fr)_68px_62px_70px] sm:grid-cols-[minmax(0,1fr)_84px_76px_88px_60px] gap-x-2 sm:gap-x-3 items-center';
+// A real table: the number columns size to what is in them (a seven-figure dollar value never runs into its
+// neighbour on a phone), the name takes what is left with a floor from sm up, and the strip scrolls if it must.
+const NUM = 'pl-2.5 sm:pl-3 py-[7px] text-left align-middle whitespace-nowrap';
+const HEAD = 'pl-2.5 sm:pl-3 py-2.5 text-left align-bottom font-normal text-[12px] leading-[1.3] text-ink-muted';
 
 export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (tab: Open) => void; onLoad?: (r: Overview | null) => void }) {
   const [r, setR] = useState<Overview | null>(null);
@@ -38,12 +42,12 @@ export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (
     {r.blocks.length === 0
       ? <Note>No numbers for these dates.</Note>
       : (
-        <div className="grid lg:grid-cols-2 gap-x-10 gap-y-9">
+        <div className="grid xl:grid-cols-2 gap-x-10 gap-y-9">
           {r.blocks.map(b => <BlockTable key={b.key} b={b} onOpen={onOpen} />)}
         </div>
       )}
     {r.blocks.length > 0 && (
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5" aria-label="What the colours mean">
+      <div role="group" className="flex flex-wrap items-center gap-x-5 gap-y-1.5" aria-label="What the colours mean">
         <StatusDot status="ok" label="Better than the period before" />
         <StatusDot status="warn" label="A little worse" />
         <StatusDot status="bad" label="Worse" plain />
@@ -72,35 +76,39 @@ function BlockTable({ b, onOpen }: { b: OverviewBlock; onOpen: (tab: Open) => vo
         <h3 className="m-0 text-[15px] font-semibold text-ink">{b.title}</h3>
         <button type="button" className={LINK} aria-label={`Open ${next ? 'Tee sheet' : b.title}`} onClick={() => onOpen(b.open)}>Open</button>
       </div>
-      <div role="table" aria-label={b.title}>
-        <div role="row" className={GRID + ' py-2.5 text-[12px] leading-[1.3] text-ink-muted'}>
-          <span role="columnheader" />
-          {head.map(h => <span key={h} role="columnheader">{h}</span>)}
-          <span role="columnheader" className="max-sm:hidden">{trends ? 'Last 6 periods' : ''}</span>
-        </div>
-        {b.rows.map(x => <Row key={x.key} x={x} />)}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-[12.5px] sm:text-[13px] tabular-nums" aria-label={b.title}>
+          <thead>
+            <tr>
+              <th scope="col" className="w-full sm:min-w-[120px]"><span className="sr-only">Number</span></th>
+              {head.map((h, i) => <th key={h} scope="col" className={HEAD + (i === 0 ? ' sm:min-w-[84px]' : i === 1 ? ' sm:min-w-[76px]' : ' sm:min-w-[88px]')}>{h}</th>)}
+              <th scope="col" className={HEAD + ' max-sm:hidden min-w-[72px]'}>{trends ? 'Last 6 periods' : <span className="sr-only">No trend</span>}</th>
+            </tr>
+          </thead>
+          <tbody>{b.rows.map(x => <Row key={x.key} x={x} />)}</tbody>
+        </table>
       </div>
     </section>
   );
 }
 
 function Row({ x }: { x: OverviewRow }) {
-  const tone = TONE[toneOf(x)];
+  const verdict = toneOf(x), tone = TONE[verdict];
   const d = changeOf(x.unit, x.now, x.before);
   return (
-    <div role="row" className={GRID + ' py-[7px] border-t border-line text-[13px] tabular-nums'}>
-      <span role="rowheader" className="pr-1 leading-[1.3] text-ink">{x.label}</span>
-      <b role="cell" className={'text-[14px] font-semibold whitespace-nowrap ' + tone}>{valueText(x.unit, x.now)}</b>
-      <span role="cell" className="whitespace-nowrap text-ink-muted">{valueText(x.unit, x.before)}</span>
-      <span role="cell" className={'font-medium whitespace-nowrap ' + (d == null ? 'text-ink-muted' : tone)}>{changeText(x.unit, d)}</span>
-      <span role="cell" className={'max-sm:hidden ' + tone}>{x.trend && <Trend x={x} />}</span>
-    </div>
+    <tr className="border-t border-line">
+      <th scope="row" className="py-[7px] pr-1 text-left align-middle font-normal leading-[1.3] text-ink sm:min-w-[120px]">{x.label}</th>
+      <td className={NUM + ' text-[13.5px] sm:text-[14px] font-semibold ' + tone}>{valueText(x.unit, x.now)}</td>
+      <td className={NUM + ' text-ink-muted'}>{valueText(x.unit, x.before)}</td>
+      <td className={NUM + ' font-medium ' + (d == null ? 'text-ink-muted' : tone)}>{changeText(x.unit, d)}{SAID[verdict] && <span className="sr-only">{SAID[verdict]}</span>}</td>
+      <td className={NUM + ' max-sm:hidden'}>{x.trend && <Trend x={x} plain={verdict === 'plain'} tone={tone} />}</td>
+    </tr>
   );
 }
 
 const W = 56, H = 18, PAD = 2.5;
-/** The last six periods, oldest first; a period with no number is skipped, never drawn as 0. */
-function Trend({ x }: { x: OverviewRow }) {
+/** The last six periods, oldest first; a period with no number is skipped, never drawn as 0. A plain row's line is muted, its last point in ink. */
+function Trend({ x, plain, tone }: { x: OverviewRow; plain: boolean; tone: string }) {
   const t = x.trend!;
   const pts = t.map((v, i) => ({ v, i })).filter((p): p is { v: number; i: number } => p.v != null);
   const lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
@@ -110,8 +118,8 @@ function Trend({ x }: { x: OverviewRow }) {
   const sy = (v: number) => (hi === lo ? H / 2 : H - PAD - ((v - lo) / (hi - lo)) * (H - 2 * PAD));
   const end = pts[pts.length - 1];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block" role="img" aria-label={`${x.label}, last ${t.length} periods, oldest first: ${t.map(v => valueText(x.unit, v)).join(', ')}`}>
-      <polyline fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" strokeLinecap="round" points={pts.map(p => `${sx(p.i)},${sy(p.v)}`).join(' ')} />
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className={'block ' + tone} role="img" aria-label={`${x.label}, the last ${pts.length} periods with a number, oldest first: ${pts.map(p => valueText(x.unit, p.v)).join(', ')}`}>
+      <polyline fill="none" className={plain ? 'text-ink-muted' : undefined} stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" strokeLinecap="round" points={pts.map(p => `${sx(p.i)},${sy(p.v)}`).join(' ')} />
       <circle cx={sx(end.i)} cy={sy(end.v)} r={1.8} fill="currentColor" />
     </svg>
   );
