@@ -250,8 +250,9 @@ export function setupBillFigures(e: { pricePerPlayerCents: number; players: numb
   const keptCents = pays.filter(p => p.status === 'paid').reduce((n, p) => n + p.amountCents - p.refundedCents, 0);
   const leftCents = Math.max(0, totalCents - keptCents);
   const deposit = depositCentsOf(plan, totalCents);
-  const kind = plan.kind === 'deposit' ? 'deposit' as const : 'balance' as const;
-  return { headcount, totalCents, leftCents, deposit, kind, amountCents: kind === 'deposit' ? Math.min(deposit, leftCents) : leftCents };
+  // A deposit that would cover all that's left is the balance (#751 review): it finishes the bill, so it carries the fee.
+  const kind = plan.kind === 'deposit' && deposit < leftCents ? 'deposit' as const : 'balance' as const;
+  return { headcount, totalCents, leftCents, deposit, kind, amountCents: kind === 'deposit' ? deposit : leftCents };
 }
 
 /** Refused when staff send the organizer a link while setup's bill is still waiting (#751): never two bills at once. */
@@ -272,7 +273,7 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
   const who = await playerOf(eventId, input.playerId);
   if (who.error) return who.error;
   const player = who.player;
-  const kind = player ? 'player' : (PAY_KINDS as readonly string[]).includes(String(input.kind)) && input.kind !== 'player' ? String(input.kind) : 'other';
+  let kind = player ? 'player' : (PAY_KINDS as readonly string[]).includes(String(input.kind)) && input.kind !== 'player' ? String(input.kind) : 'other';
   let headcount: number | null = null;
   if (kind === 'balance' && !opts.organizerBill) {
     const h = Number(input.headcount);
@@ -321,9 +322,17 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
         if (fig.amountCents <= 0) return 'nothing_left' as const;
         if (fig.amountCents > MAX_EVENT_PAYMENT_CENTS) return 'too_big' as const;
         amountCents = fig.amountCents;
+        kind = fig.kind;
         headcount = fig.kind === 'balance' ? fig.headcount : null;
         feeCents = eventFeeFor(kind, headcount);
         billLabel = fig.kind === 'deposit' ? 'Deposit' : `Bill for ${fig.headcount} player${fig.headcount === 1 ? '' : 's'}`;
+      }
+      if (kind === 'balance' && feeCents > 0) {
+        // GreenReserve's fee is per player once (Cam 2026-12-17: the fee rides on the balance): a later balance for more
+        // players carries only the fee for the players not already paid for on an earlier balance.
+        const before = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, kind: 'balance', status: 'paid' }, select: { feeCents: true, amountCents: true, refundedCents: true } });
+        const feePaid = before.filter(b => b.amountCents > b.refundedCents).reduce((n, b) => n + b.feeCents, 0);
+        feeCents = Math.max(0, feeCents - feePaid);
       }
     }
     const payerEmail = (str(input.payerEmail, 200) || cur?.email || '').toLowerCase();
