@@ -15,6 +15,8 @@ export type EvidenceInput = {
   players: number; teeDate: string; teeTime: string;
   createdAt: Date; source: string;
   termsAcceptedAt: Date | null; termsVersion: string | null;
+  /** PHONE-TERMS (#760): a tick stamped at or after check-in was given on the pay page, which names only the Terms and Privacy Policy. */
+  checkedInAt?: Date | null;
   cardSaved: boolean;
   policy: { cancellationHours: number | null; lateFeeTiming: string | null; lateFeeCents: number; noShowFeeCents: number; autoNoShowMinutes: number | null };
   sent: { at: Date; channel: string; kind: string; status: string }[];
@@ -42,7 +44,11 @@ export function evidenceText(e: EvidenceInput): string {
   out.push(`Golfer: ${e.golferName} <${e.golferEmail}>${e.golferPhone ? `, ${e.golferPhone}` : ''}`);
   out.push(`Round: ${e.teeDate} at ${e.teeTime}, ${e.players} player${e.players === 1 ? '' : 's'}, ${e.courseName}`);
   out.push(`Booked: ${at(e.createdAt)} ${e.source === 'online' ? 'by the golfer on greenreserve.app' : `by the course (${e.source.replace('_', ' ')})`}`);
-  out.push(e.termsAcceptedAt
+  // PHONE-TERMS (#760): the pay page's tick is written only after the check-in, so it sorts at or after checkedInAt.
+  const payPageTick = !!(e.termsAcceptedAt && e.checkedInAt && e.termsAcceptedAt.getTime() >= e.checkedInAt.getTime());
+  out.push(payPageTick && e.termsAcceptedAt
+    ? `Terms: the golfer ticked "I agree to the Terms and Privacy Policy" on the pay page before paying, at ${at(e.termsAcceptedAt)}${e.termsVersion ? ` (terms version ${e.termsVersion})` : ''}. No cancellation policy was shown with it.`
+    : e.termsAcceptedAt
     ? `Terms: the golfer ticked "I agree" to the booking terms and the course's cancellation policy at ${at(e.termsAcceptedAt)}${e.termsVersion ? ` (terms version ${e.termsVersion})` : ''}.`
     : 'Terms: no recorded agreement on this booking (booked before agreement was recorded, or by the course).');
   out.push(e.cardSaved ? 'Card: the golfer saved their card at booking, for charges under the policy below.' : 'Card: no card was saved at booking.');
@@ -65,7 +71,7 @@ export function evidenceText(e: EvidenceInput): string {
   if (p.noShowFeeCents > 0 && !sameFee) { out.push(`No-show fee: ${money(p.noShowFeeCents)}.`); any = true; }
   if (p.autoNoShowMinutes !== null) { out.push(`A group not checked in ${p.autoNoShowMinutes} minutes after its tee time is marked a no-show.`); any = true; }
   // NS-MIDNIGHT: terms v2026-12-01 (the Dec 1 version) or later carry the end-of-day rule (lib/terms agreedToDayEndNoShow).
-  if (agreedToDayEndNoShow(e.termsVersion) && (p.noShowFeeCents > 0 || (p.lateFeeCents > 0 && p.lateFeeTiming === 'late_cancel_or_no_show'))) {
+  if (!payPageTick && agreedToDayEndNoShow(e.termsVersion) && (p.noShowFeeCents > 0 || (p.lateFeeCents > 0 && p.lateFeeTiming === 'late_cancel_or_no_show'))) {
     out.push('A group not checked in or paid by the end of its day (midnight at the course) is a no-show and is charged then.'); any = true;
   }
   if (!any) out.push('No fee terms were recorded on this booking.');
@@ -90,7 +96,7 @@ export async function loadEvidence(bookingId: string): Promise<EvidenceInput | n
     where: { id: bookingId },
     select: {
       id: true, golferName: true, golferEmail: true, golferPhone: true, players: true, createdAt: true, source: true,
-      termsAcceptedAt: true, termsVersion: true, stripePaymentMethodId: true,
+      termsAcceptedAt: true, termsVersion: true, checkedInAt: true, stripePaymentMethodId: true,
       cancellationHoursAtBooking: true, lateFeeTimingAtBooking: true, cancellationFeeTotal: true, noShowFeeTotal: true, autoNoShowMinutesAtBooking: true,
       course: { select: { name: true, timezone: true } }, teeTime: { select: { date: true, time: true } },
       paymentEvents: { select: { createdAt: true, kind: true, amountCents: true, detail: true }, orderBy: { createdAt: 'asc' } },
@@ -107,7 +113,7 @@ export async function loadEvidence(bookingId: string): Promise<EvidenceInput | n
     golferName: b.golferName, golferEmail: b.golferEmail, golferPhone: b.golferPhone,
     players: b.players, teeDate: b.teeTime.date, teeTime: b.teeTime.time,
     createdAt: b.createdAt, source: b.source,
-    termsAcceptedAt: b.termsAcceptedAt, termsVersion: b.termsVersion,
+    termsAcceptedAt: b.termsAcceptedAt, termsVersion: b.termsVersion, checkedInAt: b.checkedInAt,
     cardSaved: !!b.stripePaymentMethodId,
     policy: {
       cancellationHours: b.cancellationHoursAtBooking, lateFeeTiming: b.lateFeeTimingAtBooking,

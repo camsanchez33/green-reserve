@@ -7,6 +7,7 @@ import { golferCheckInError } from '@/lib/checkin-errors';
 import { roundChargeCents, roundChargedTotal, shopLinesFor } from '@/lib/shop';
 import { ensureShopTax } from '@/lib/round-shop-tax';
 import { payLinkOpensOn } from '@/lib/course-time';
+import { checkInTermsNeeded, recordCheckInTerms } from '@/lib/checkin-terms';
 
 // Launch walk (Cam 2026-10-31, "pay link opens on the day"): paying here checks the group in, so the
 // link opens from the start of the round's day in the course's time zone — never days ahead.
@@ -87,6 +88,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ book
     // round is not yet paid, and a cart is priced — at the member's tier
     // rate when they have one. Same helper the charge uses.
     cartAddOnCents: await cartAddOnCentsFor(booking),
+    // PHONE-TERMS (#760): a phone or counter round never ticked the terms box; the pay step asks for it.
+    termsNeeded: checkInTermsNeeded(booking),
   });
 }
 
@@ -95,10 +98,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ boo
   if (!(await rateLimit('checkin:post:' + bookingId, 10, 300)) || !(await rateLimit('checkin:post:ip:' + clientIp(req), 100, 300))) {
     return NextResponse.json({ error: 'Too many attempts — wait a few minutes, or check in at the pro shop.' }, { status: 429 });
   }
-  const { token, paymentMethodId, addCart, expectedTotalCents } = await req.json().catch(() => ({ token: null, paymentMethodId: undefined, addCart: false, expectedTotalCents: undefined }));
+  const { token, paymentMethodId, addCart, expectedTotalCents, termsAccepted } = await req.json().catch(() => ({ token: null, paymentMethodId: undefined, addCart: false, expectedTotalCents: undefined, termsAccepted: false }));
   const booking = await authorize(bookingId, token);
   if (!booking) return NextResponse.json({ error: 'Invalid or expired check-in link.' }, { status: 404 });
   if (booking.status === 'confirmed' && opensOn(booking)) return NextResponse.json({ error: 'Check-in opens on the day of your round.' }, { status: 409 });
+  // PHONE-TERMS (#760): the page only hides the pay buttons; the server refuses without the tick.
+  const termsNeeded = checkInTermsNeeded(booking);
+  if (termsNeeded && termsAccepted !== true) {
+    return NextResponse.json({ error: 'Agree to the terms to pay here, or pay at the pro shop.' }, { status: 400 });
+  }
   // B-5: a cart cannot be added online once the round is paid — say so rather
   // than checking in silently without it.
   if (addCart === true && (await cartAddOnCentsFor(booking)) === 0) {
@@ -124,6 +132,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ boo
 
   const result = await performCheckIn(bookingId, { type: 'golfer' }, { externalPaymentMethodId: paymentMethodId || undefined, addCart: addCart === true, expectedTotalCents: expectedRound });
   if ('error' in result) return NextResponse.json({ error: golferCheckInError(result.error ?? 'Check-in failed.') }, { status: result.status });
+  // PHONE-TERMS (#760): recorded only once the pay went through (a declined card records nothing).
+  if (termsNeeded) {
+    // The money has moved by now: a failed write must not turn a paid check-in into an error the golfer retries.
+    try { await recordCheckInTerms(bookingId); } catch (err) { console.error('[checkin] terms record failed', bookingId, err); }
+  }
   return NextResponse.json(result);
 }
 
