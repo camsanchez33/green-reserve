@@ -4,7 +4,7 @@
 // (COUNTER-PINS); tablets are paired from the tablet itself ("Make this a counter tablet") and removed here
 // (COUNTER-DEVICES-OWNER). The first visit makes the counters from setup's answers when there are none.
 // Data: /api/operator/counters.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
@@ -25,6 +25,7 @@ export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
   const access = useDashboardAccess();
   const courseCashOff = access.loaded && !access.takesCash; // CASH-OFF-WORDS: every counter reads "Card only" when the course doesn't take cash
   const [data, setData] = useState<Data | null>(null);
+  const onChangeRef = useRef(onChange); onChangeRef.current = onChange; // the first load can make counters too
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState('');
@@ -33,7 +34,7 @@ export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
     const r = await dfetch<Data>('/api/operator/counters');
     if (r.ok && Array.isArray(r.data?.counters)) {
       setData(r.data); setError('');
-      if (r.data.madeFromSetup > 0) toast('Counters made from your setup answers.', 'ok');
+      if (r.data.madeFromSetup > 0) { toast('Counters made from your setup answers.', 'ok'); onChangeRef.current?.(); }
       return;
     }
     setError(r.ok ? 'The counters came back empty.' : r.error);
