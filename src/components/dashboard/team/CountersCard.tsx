@@ -38,6 +38,11 @@ export function CountersCard() {
     setError(r.ok ? 'The counters came back empty.' : r.error);
   }, []);
   useEffect(() => { load(); }, [load]);
+  // #778: setup's "Open Team → Counters" lands here (/dashboard/team#counters) once the card has loaded.
+  const loaded = !!data;
+  useEffect(() => {
+    if (loaded && window.location.hash === '#counters') document.getElementById('counters')?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
 
   async function run(id: string, body: Record<string, unknown>, ask: string, done: string, name = '') {
     if (busy || !confirm(ask)) return;
@@ -53,7 +58,7 @@ export function CountersCard() {
   const counterName = (id: string | null) => (id ? data?.counters.find(c => c.id === id)?.name ?? '' : 'Any counter');
 
   return (
-    <Card className="pt-1 pb-1.5">
+    <Card id="counters" className="pt-1 pb-1.5 scroll-mt-4">
       <div className="flex items-center gap-2.5 px-3.5 py-2">
         <b className="text-[14px] font-semibold text-ink">Counters</b>
         <span className="flex-1" />

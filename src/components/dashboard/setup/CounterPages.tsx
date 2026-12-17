@@ -13,7 +13,10 @@ import Link from 'next/link';
 import { CountersPage, TabsPage } from './CountersPage';
 import { PinsPage } from './PinsPage';
 import { DevicesPage } from './DevicesPage';
-import type { SaveRef, SetupAct } from './CounterParts';
+import { LABEL, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
+import { StateWord } from './OtherPages';
+import { PRIMARY } from '@/components/dashboard/settings/ui';
+import { COUNTERS_ON, counterGapRows } from '@/lib/setup-counters';
 import type { FrameView, FramePageId } from './setup-pages';
 
 /** Steps 4-6, by page. COUNTER-MODE part 4c: with counter mode on these steps are done only by real counters, PINs and
@@ -26,12 +29,34 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   if (!view.progress.countersBuilt) return body;
   return (
     <>
-      <p className="mb-4 text-[13.5px] text-ink">
-        Counter mode is on. Make your counters, give each one a PIN and pair a tablet to it on{' '}
-        <Link href="/dashboard/team" className="font-medium text-pine hover:underline">Team → Counters</Link>.
-        This step is done once every counter has them.
-      </p>
+      <OnTeamCounters view={view} owner={owner} accessLoaded={accessLoaded} />
       {body}
     </>
+  );
+}
+
+/** #778 (Beast 2026-12-17: "it says this isnt finished but doesnt give me anything else to do"): with counter mode on,
+ *  what is still missing on Team → Counters, row by row, and the way there. */
+function OnTeamCounters({ view, owner, accessLoaded }: { view: FrameView; owner: boolean; accessLoaded: boolean }) {
+  const g = view.counterGaps;
+  const rows = g ? counterGapRows(g) : [];
+  const allDone = rows.length > 0 && rows.every(r => r.done);
+  return (
+    <div className="mb-4">
+      <Sheet title="On Team → Counters" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'bad'}>{allDone ? 'Done' : 'Not done yet'}</StateWord> : undefined} note={COUNTERS_ON.note}>
+        {rows.map(r => (
+          <div key={r.label} className={ROW}>
+            <span className={LABEL}>{r.label}</span>
+            <span className={'text-[13px] sm:text-right ' + (r.done ? 'text-ink' : 'text-ink-soft')}>{r.line}</span>
+          </div>
+        ))}
+        {!allDone && accessLoaded && (
+          <div className="px-4 pt-3 pb-2.5 border-t border-line">
+            {owner ? <Link href="/dashboard/team#counters" className={PRIMARY + ' inline-flex items-center min-h-[44px]'}>{COUNTERS_ON.open}</Link>
+              : <p className="text-[13px] leading-snug text-ink-soft py-2">{COUNTERS_ON.ownerOnly}</p>}
+          </div>
+        )}
+      </Sheet>
+    </div>
   );
 }

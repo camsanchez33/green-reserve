@@ -4,7 +4,7 @@
 // a step that is one fact (Agreements, Get paid, Go live) is one page of its own. The page ids are the API's own
 // (FIX_PAGE in lib/setup-owner, the stripe return's ?step=paid), so a Fix link or Stripe's return lands on its page.
 import { SETUP_V2_STEPS, type GoLiveLine, type PageKey, type StepKey } from '@/lib/setup-steps';
-import type { CountersAnswers, SetupDevice } from '@/lib/setup-counters';
+import { counterLockLine, type CountersAnswers, type SetupDevice } from '@/lib/setup-counters';
 import type { ReaderStepView } from '@/lib/reader-catalog';
 
 export type FramePageId = PageKey | 'agreements' | 'paid' | 'live' | 'reader';
@@ -69,6 +69,8 @@ export type FrameView = {
   devices: SetupDevice[];
   /** READER-1: the "Your card reader" page; null or absent while READER_LEND_ON is off (then there is no such page). */
   reader?: ReaderStepView | null;
+  /** #778: with counter mode on, what is still missing on Team → Counters; null or absent with it off. */
+  counterGaps?: { counters: number; noTabs: number; noPin: number; noTablet: number } | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
   /** The owner pressed We're ready to go live and admin has not set the course live yet. */
@@ -130,6 +132,8 @@ export function lockReason(v: FrameView, id: FramePageId, passFor?: (id: FramePa
   if (id === 'agreements') return 'Sign the agreements first.';
   if (id === 'paid') return 'Connect with Stripe and send your details first.';
   if (id === 'reader') return 'Ask for your card reader first, or connect one you already have.';
+  // #778: with counter mode on, a counter page waits on Team → Counters, so say what is missing there.
+  if (v.progress.countersBuilt && (id === 'counters' || id === 'tabs' || id === 'pins' || id === 'devices')) return counterLockLine(v.counterGaps, id);
   return 'Finish this page first.';
 }
 

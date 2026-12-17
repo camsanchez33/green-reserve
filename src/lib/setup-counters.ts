@@ -191,6 +191,38 @@ export const PINS_COME_LATER = 'GreenReserve gives each person their own 6-digit
 export const PAIRING_COMES_LATER = 'Pairing a device to a counter comes with counter mode. There is nothing to do now.';
 export const TABS_COME_LATER = 'We set this from your answers when counter mode turns on. You can change it then.';
 
+// #778 (Beast 2026-12-17: "it says this isnt finished but doesnt give me anything else to do"): with counter mode on,
+// steps 4-6 are done by real counters, PINs and tablets made on Team → Counters, so the pages say that, never "when
+// counter mode turns on". Counts are lib/course-golive counterSetupGaps.
+export const COUNTERS_ON = {
+  saved: 'Saved. Team → Counters makes your counters from these answers the first time you open it.',
+  setUp: 'Team → Counters makes your counters from these answers.',
+  tabs: 'Your counters start with these. You can change them on Team → Counters.',
+  note: 'Counter mode is on. This step is done once every counter has a PIN and a paired tablet.',
+  open: 'Open Team → Counters',
+  ownerOnly: 'The course owner does this on Team → Counters.',
+} as const;
+type Gaps = { counters: number; noTabs: number; noPin: number; noTablet: number };
+const of = (n: number, total: number, what: string) => (total === 1 ? `Your counter has no ${what} yet.` : n === total ? `None of your ${total} counters has a ${what} yet.` : `${n} of your ${total} counters have no ${what} yet.`);
+/** Each Team → Counters row: its label, whether it is done, and what is missing in the owner's words. */
+export function counterGapRows(g: Gaps): { label: string; done: boolean; line: string }[] {
+  const none = g.counters === 0;
+  return [
+    { label: 'Counters', done: !none, line: none ? 'None yet' : g.counters === 1 ? '1 counter' : `${g.counters} counters` },
+    { label: 'What each counter shows', done: !none && g.noTabs === 0, line: none ? 'Comes with your counters' : g.noTabs ? of(g.noTabs, g.counters, 'tab') : 'Set' },
+    { label: 'A PIN for each counter', done: !none && g.noPin === 0, line: none ? 'Comes after your counters' : g.noPin ? of(g.noPin, g.counters, 'PIN') : 'Every counter has one' },
+    { label: 'A tablet for each counter', done: !none && g.noTablet === 0, line: none ? 'Comes after your counters' : g.noTablet ? of(g.noTablet, g.counters, 'tablet') : 'Every counter has one' },
+  ];
+}
+/** Why Continue can't move on from a counter page, in the owner's words (the frame's lockReason). */
+export function counterLockLine(g: Gaps | null | undefined, page: 'counters' | 'tabs' | 'pins' | 'devices'): string {
+  if (!g || g.counters === 0) return 'Make your counters first: open Team → Counters and they are made from your answers.';
+  if (page === 'tabs' && g.noTabs) return `${of(g.noTabs, g.counters, 'tab')} Choose what each shows on Team → Counters.`;
+  if (page === 'pins' && g.noPin) return `${of(g.noPin, g.counters, 'PIN')} Give each one a PIN on Team → Counters.`;
+  if (page === 'devices' && g.noTablet) return `${of(g.noTablet, g.counters, 'tablet')} Pair a tablet to each on Team → Counters.`;
+  return 'Finish this on Team → Counters first.';
+}
+
 /** The pages' sentences (DENSE: the words live here, the pages carry labels). */
 export const SAY = {
   floatNeeded: 'Enter the cash you leave in each register overnight, like 150. 0 is fine.',
