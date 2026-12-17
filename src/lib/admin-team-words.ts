@@ -49,14 +49,29 @@ export interface AdminSetupParts {
 
 const first = (full: string) => (full || '').trim().split(/\s+/)[0] || '';
 
-/** "Pipeline, Courses and Messages" · "Every area" · "Home and your own profile only". */
+/** What a Viewer login reaches whatever is ticked for it (lib/admin-roles VIEWER_PLUS: Pipeline and the Courses list). */
+export const VIEWER_AREAS: readonly string[] = ['pipeline', 'courses'];
+
+const listed = (labels: string[]) => (labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`);
+
+/**
+ * "Pipeline, Courses and Messages" · "Every area" · "Home and your own profile only". Only what the person can
+ * really open: a Viewer's role stops at Pipeline and the Courses list, so nothing else ticked for them is named
+ * (the email never promises an area the role line beside it rules out).
+ */
 export function areasSentence(role: string, areas: readonly string[] | null): string {
   if (role === 'owner') return 'Everything';
+  if (role === 'viewer') {
+    const open = VIEWER_AREAS.filter(k => areas === null || areas.includes(k)).map(k => (k === 'courses' ? 'the Courses list' : 'Pipeline'));
+    if (open.length === 0) return 'Home and your own profile only';
+    const s = listed(open);
+    return s[0].toUpperCase() + s.slice(1);
+  }
   if (areas === null) return 'Every area your role reaches';
   const labels = ALL_AREAS.filter(k => areas.includes(k) && isAdminArea(k)).map(k => ADMIN_AREAS.find(a => a.key === k)?.label ?? k);
   if (labels.length === 0) return 'Home and your own profile only';
   if (labels.length === ALL_AREAS.length) return 'Every area';
-  return labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  return listed(labels);
 }
 
 /** Where they sign in afterwards, as the email shows it and as its full link. The owner's door is its own. */

@@ -1,13 +1,15 @@
 // Admin Team (#769, Cam 2026-12-17: "they need to be sent a setup email"): adding an admin employee sends a setup
 // email with a one-use 48-hour link and never shows or returns a password; Send again replaces the link; Reset
 // password emails a 1-hour link; expired, used and turned-off links are refused; the Add dialog's preview is the
-// email that is sent. Real database; the routes are called directly. NO email is ever sent: Resend is stubbed at
-// fetch, with a fake key. Run: npx tsx scripts/admin-team-db-test.ts
+// email that is sent. The owner can always end a password: Reset password and Send setup email again replace it
+// in the write that stores the new link (an old temporary password stops at once), a reset works on someone turned
+// off (no email), and the hourly caps hold back the email only. Real database; the routes are called directly.
+// NO email is ever sent: Resend is stubbed at fetch, with a fake key. Passes with or without JWT_SECRET set (every
+// link is signed by the lib itself). Run: npx tsx scripts/admin-team-db-test.ts
 import bcrypt from 'bcryptjs';
-import { decodeJwt, SignJWT } from 'jose';
+import { decodeJwt } from 'jose';
 import { NextRequest } from 'next/server';
 
-process.env.JWT_SECRET ||= 'ci-only-not-a-real-secret-0123456789abcdef';
 process.env.RESEND_API_KEY = 're_test_fake';
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 
@@ -42,9 +44,10 @@ const runAfter = async () => { while (queued.length) await Promise.resolve(queue
 
 import { prisma } from '../src/lib/prisma';
 import { hashToken } from '../src/lib/token-hash';
-import { signAdminToken, resolveAdminSession } from '../src/lib/admin-session';
+import { signAdminToken, signAdminSetPasswordToken, resolveAdminSession } from '../src/lib/admin-session';
 import { signOwnerToken, STEP_UP_MINUTES } from '../src/lib/owner-session';
-import { statusOf, type Admin } from '../src/app/admin/employees/logic';
+import { statusOf, passwordLine, noPassword, type Admin } from '../src/app/admin/employees/logic';
+import { NO_INBOX, ADDS_PER_OWNER_PER_HOUR } from '../src/lib/admin-team';
 import { GET as employeesGet, POST as employeesPost, PATCH as employeesPatch } from '../src/app/api/admin/employees/route';
 import { POST as previewPost } from '../src/app/api/admin/employees/preview/route';
 import { POST as setPassword } from '../src/app/api/admin/set-password/route';
@@ -62,9 +65,13 @@ const near = (d: Date | null, hours: number) => !!d && Math.abs(d.getTime() - (D
 /** A signed link's own expiry (seconds), about this many hours from now. */
 const expNear = (exp: number, hours: number) => near(new Date(exp * 1000), hours);
 
+// The Team caps' own counters (fail-closed 'send:' keys): per person for each kind of link, per owner for adds.
+const CAP_KEYS = [{ key: { startsWith: 'send:admin-setup:' } }, { key: { startsWith: 'send:admin-reset:' } }, { key: { startsWith: 'send:admin-add:' } }];
+const clearCaps = () => prisma.rateLimit.deleteMany({ where: { OR: CAP_KEYS } });
+
 async function cleanup() {
   const admins = (await prisma.adminUser.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(a => a.id);
-  await prisma.rateLimit.deleteMany({ where: { OR: [{ key: { startsWith: 'admin-team:' } }, { key: { contains: '198.51.100.' } }, { key: { contains: TAG } }] } });
+  await prisma.rateLimit.deleteMany({ where: { OR: [...CAP_KEYS, { key: { contains: '198.51.100.' } }, { key: { contains: TAG } }] } });
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { ip: { startsWith: '198.51.100.' } }] } }).catch(() => {});
   await prisma.sentMessage.deleteMany({ where: { to: { startsWith: TAG } } }).catch(() => {});
   await prisma.adminAuditLog.deleteMany({ where: { OR: [{ adminId: { in: admins } }, { targetType: 'admin', targetId: { in: admins } }] } });
@@ -140,12 +147,30 @@ const roster = async () => {
     ['no email', { ...jo, email: '' }, 'Add their name and email.'],
     ['a malformed email', { ...jo, email: 'jo@nowhere' }, 'That email doesn’t look right.'],
     ['no areas ticked', { ...jo, areas: [] }, 'Tick at least one area they can open.'],
+    ['an address with no inbox', { ...jo, email: `${TAG}+walkin@noemail.greenreserve.app` }, NO_INBOX],
+    ['the owner role', { ...jo, role: 'owner' }, 'Pick a role: Manager, Support or Viewer.'],
+    ['a role that does not exist', { ...jo, role: 'admin' }, 'Pick a role: Manager, Support or Viewer.'],
+    ['no role at all', { ...jo, role: undefined }, 'Pick a role: Manager, Support or Viewer.'],
   ] as const) {
     const a = await post({ ...body, reason: 'new support hire' });
     const p = await preview(body);
     ok(`add and preview refuse ${what}`, a.status === 400 && a.json.error === msg && p.status === 400 && p.json.error === msg, [a.json, p.json]);
   }
-  ok('…and nobody was added, nothing sent', (await prisma.adminUser.count({ where: { email: { startsWith: TAG } } })) === 2 && sent.length === 0);
+  ok('…and nobody was added (no owner, no default role), nothing sent', (await prisma.adminUser.count({ where: { email: { startsWith: TAG } } })) === 2 && sent.length === 0);
+  // A Viewer's email never names an area the role line beside it rules out.
+  const pvViewer = await preview({ ...jo, role: 'viewer', areas: ['pipeline', 'money', 'messages'] });
+  ok('preview for a Viewer: the role line, and only what a Viewer can open', pvViewer.status === 200 && String(pvViewer.json.html).includes('Read-only, and only Pipeline and the Courses list.')
+    && !/Money|Messages/.test(String(pvViewer.json.html)), pvViewer.status);
+
+  // ── A cap on adds per owner per hour (counted only for an add that is good to go) ──
+  const addKey = `send:admin-add:${owner.id}`;
+  ok('the refused adds above did not count against the owner’s hourly adds', (await prisma.rateLimit.count({ where: { key: addKey } })) === 0);
+  await prisma.rateLimit.create({ data: { key: addKey, count: ADDS_PER_OWNER_PER_HOUR, windowStart: new Date() } });
+  const tooMany = await post({ ...jo, reason: 'new support hire' });
+  ok('add: over the owner’s hourly cap → 429, nobody added, nothing sent, recorded', tooMany.status === 429 && tooMany.json.error === `You’ve added ${ADDS_PER_OWNER_PER_HOUR} people this hour. Try again later.`
+    && (await prisma.adminUser.count({ where: { email: joEmail } })) === 0 && sent.length === 0
+    && (await events({ accountId: owner.id, kind: 'rate_limited', detail: 'adding admin employees, too many this hour' })) === 1, tooMany.json);
+  await clearCaps();
 
   // ── The owner sees the email before it goes ──
   const pv = await preview(jo);
@@ -223,14 +248,15 @@ const roster = async () => {
   const codes: number[] = [];
   for (let i = 0; i < 5; i++) codes.push((await patch({ id: joId, action: 'setup_email' })).status);
   ok('send again: capped at 5 an hour per person; the sixth sends nothing', codes.join() === '200,200,200,200,429' && sent.length === 6, codes);
+  ok('…and leaves the newest link good (each send before it already ended any older password)', (await check(linkIn(sent[5]))).ok === true);
   ok('…and the cap is recorded', (await events({ accountId: joId, kind: 'rate_limited', detail: 'setup email, too many for this person this hour' })) === 1);
-  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'admin-team:' } } });
+  await clearCaps();
 
   // The email fails: said, recorded, shown, and sendable again.
   failMail = true;
   const bad = await patch({ id: joId, action: 'setup_email' });
   failMail = false;
-  ok('send again: an email that did not send is a 502 that says so', bad.status === 502 && bad.json.error === `The setup email to ${joEmail} did not send. Check the address and send it again.`, bad.json);
+  ok('send again: an email that did not send is a 502 that says so', bad.status === 502 && bad.json.error === `The setup email to ${joEmail} did not send, and any older link or temporary password of theirs no longer works. Check the address and send it again.`, bad.json);
   ok('…recorded', (await events({ accountId: joId, kind: 'access_changed', detail: 'admin setup link made by the owner, the email did not send' })) === 1
     && ((await prisma.adminAuditLog.findFirst({ where: { action: 'employee_setup_email', targetId: joId }, orderBy: { createdAt: 'desc' } }))!.after as { setupEmail?: string }).setupEmail === 'failed');
   ok('…and the roster says the email did not send (red), not Invited', statusOf((await roster()).list.find(a => a.id === joId)!).row === 'Setup email did not send');
@@ -249,8 +275,8 @@ const roster = async () => {
   const jExp = (await roster()).list.find(a => a.id === joId)!;
   ok('roster: Invite expired once the link has run out', statusOf(jExp).row === 'Invite expired' && statusOf(jExp).tone === 'bad', statusOf(jExp));
   // A link whose own 48 hours are up (whatever the row says).
-  const secret = new TextEncoder().encode(process.env.JWT_SECRET);
-  const lapsed = await new SignJWT({ adminId: joId, email: joEmail, kind: 'setup', type: 'admin_set_password' }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(Math.floor(Date.now() / 1000) - 49 * 3600).setExpirationTime(Math.floor(Date.now() / 1000) - 3600).sign(secret);
+  // Signed by the lib itself (whatever secret it loaded), with an expiry already an hour behind.
+  const lapsed = await signAdminSetPasswordToken({ adminId: joId, email: joEmail, kind: 'setup' }, '1 hour ago');
   await prisma.adminUser.update({ where: { id: joId }, data: { setPasswordToken: hashToken(lapsed), setPasswordTokenExpiry: new Date(Date.now() + 3_600_000) } });
   jar = {};
   const lapsedSet = await setPw(lapsed);
@@ -272,7 +298,12 @@ const roster = async () => {
   jar = OWNER;
   const offAgain = await patch({ id: joId, action: 'setup_email' });
   ok('send again while turned off → said plainly, nothing sent', offAgain.status === 409 && offAgain.json.error === 'Jo Park is turned off. Turn them back on first.', offAgain.json);
-  ok('reset while turned off → the same', (await patch({ id: joId, action: 'reset_password', reason: 'testing reset off' })).status === 409);
+  // A reset still works on someone turned off (as before #769): the password ends, nothing is emailed.
+  const nOff = sent.length;
+  const offHash = (await row(joId)).passwordHash;
+  const offReset = await patch({ id: joId, action: 'reset_password', reason: 'testing reset off' });
+  ok('reset while turned off (never set a password): 200, the password is replaced, no email', offReset.status === 200 && offReset.json.sent === 'off' && sent.length === nOff
+    && (await row(joId)).passwordHash !== offHash && (await row(joId)).setPasswordToken === null, offReset.json);
   ok('turn back on: 200', (await patch({ id: joId, active: true, reason: 'testing turn on' })).status === 200);
   jar = {};
   const backOn = await setPw(t4);
@@ -322,9 +353,17 @@ const roster = async () => {
   ok('reset: their open sessions end', (await resolveAdminSession()) === null);
   jar = {};
   ok('reset: the old password no longer signs in', (await login(joEmail, PW)).status === 401);
-  ok('reset: audited and recorded', ((await prisma.adminAuditLog.findFirst({ where: { action: 'employee_reset_password', targetId: joId } }))?.after as { resetEmail?: string })?.resetEmail === 'sent'
-    && (await events({ accountId: joId, kind: 'password_changed', detail: 'made unusable, reset by the owner (reset link emailed)' })) === 1
+  ok('reset: audited and recorded', ((await prisma.adminAuditLog.findFirst({ where: { action: 'employee_reset_password', targetId: joId }, orderBy: { createdAt: 'desc' } }))?.after as { resetEmail?: string })?.resetEmail === 'sent'
+    && (await events({ accountId: joId, kind: 'password_changed', detail: 'made unusable, reset by the owner' })) === 1
     && (await events({ accountId: joId, kind: 'access_changed', detail: 'admin password reset link sent by the owner (1-hour link)' })) === 1);
+  jar = OWNER;
+  const jReset = (await roster()).list.find(a => a.id === joId)!;
+  ok('roster (owner): reset, with until when the reset link works; never a link time on someone who has set a password', jReset.linkExpiresAt === null && jReset.passwordReset?.email === 'sent'
+    && near(new Date(jReset.passwordReset.linkUntil!), 1) && noPassword(jReset) && passwordLine(jReset).startsWith('Reset · their link works until '), jReset);
+  jar = MANAGER;
+  const jMgr = (await roster()).list.find(a => a.id === joId)!;
+  ok('roster (manager): none of that', jMgr.linkExpiresAt === null && !jMgr.passwordReset, jMgr);
+  jar = {};
   const ckR = await check(tR);
   ok('check: a reset link is not greeted as a new person', ckR.ok === true && ckR.kind === 'owner_reset', ckR);
   const usedR = await setPw(tR, PW2);
@@ -333,15 +372,83 @@ const roster = async () => {
     && (await events({ accountId: joId, kind: 'password_changed', detail: 'set from the owner’s reset link' })) === 1, usedR.json);
 
   jar = OWNER;
+  ok('roster: once they set a password the reset no longer stands', !(await roster()).list.find(a => a.id === joId)!.passwordReset);
   failMail = true;
   const resetBad = await patch({ id: joId, action: 'reset_password', reason: 'testing a failed reset email' });
   failMail = false;
   ok('reset: an email that did not send is said, with what did happen', resetBad.status === 502 && /password was reset and they’re signed out, but the email to .* did not send/.test(String(resetBad.json.error)), resetBad.json);
   ok('…and recorded', (await events({ accountId: joId, kind: 'access_changed', detail: 'admin password reset by the owner, the reset email did not send' })) === 1);
+  // The hourly cap holds back the email, never the reset.
   const rc: number[] = [];
-  for (let i = 0; i < 4; i++) rc.push((await patch({ id: joId, action: 'reset_password', reason: 'testing the reset cap' })).status);
-  ok('reset: capped at 5 an hour per person', rc.join() === '200,200,200,429', rc);
-  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'admin-team:' } } });
+  for (let i = 0; i < 3; i++) rc.push((await patch({ id: joId, action: 'reset_password', reason: 'testing the reset cap' })).status);
+  jar = {};
+  ok('(set-up) five resets this hour; they set a password from the fifth link and sign in', rc.join() === '200,200,200' && (await setPw(linkIn(sent[sent.length - 1]), PW)).status === 200);
+  await runAfter();
+  const capLogin = await login(joEmail, PW);
+  const capCookie = cookieOut(capLogin.res, 'admin_session');
+  await prisma.adminUser.update({ where: { id: joId }, data: { failedLoginAttempts: 3, lockoutUntil: new Date(Date.now() + 600_000) } });
+  jar = OWNER;
+  const nCap = sent.length;
+  const capped = await patch({ id: joId, action: 'reset_password', reason: 'testing the reset cap' });
+  const rCap = await row(joId);
+  ok('reset over the cap: no email, and the answer says the reset happened without one', capped.status === 429 && capped.json.reset === true && sent.length === nCap
+    && /password was reset and they’re signed out, but no email was sent/.test(String(capped.json.error)), capped.json);
+  ok('…the password, the lockout and any stored link still end', !(await bcrypt.compare(PW, rCap.passwordHash)) && rCap.failedLoginAttempts === 0 && rCap.lockoutUntil === null && rCap.setPasswordToken === null && rCap.setPasswordTokenExpiry === null && !rCap.mustChangePassword);
+  jar = { admin_session: capCookie! };
+  ok('…and their sessions', !!capCookie && (await resolveAdminSession()) === null);
+  jar = {};
+  const capOld = await login(joEmail, PW);
+  const capNobody = await login(`${TAG}+nobody2@t.local`, PW);
+  ok('…the old password answers exactly like an unknown login', capOld.status === 401 && capOld.text === capNobody.text, [capOld.text, capNobody.text]);
+  jar = OWNER;
+  const jCap = (await roster()).list.find(a => a.id === joId)!;
+  ok('…audited, recorded, and Team says no link has reached them', ((await prisma.adminAuditLog.findFirst({ where: { action: 'employee_reset_password', targetId: joId }, orderBy: { createdAt: 'desc' } }))!.after as { resetEmail?: string }).resetEmail === 'capped'
+    && (await events({ accountId: joId, kind: 'password_changed', detail: 'made unusable, reset by the owner (no email: hourly cap)' })) === 1
+    && (await events({ accountId: joId, kind: 'rate_limited', detail: 'owner reset link, too many for this person this hour' })) === 1
+    && jCap.passwordReset?.email === 'capped' && passwordLine(jCap) === 'Reset · no link has reached them. Reset password sends one.', jCap);
+  await clearCaps();
+
+  // ── A reset works on someone turned off: the password ends, no email; a link goes once they are back on ──
+  const patPw = 'Pat-own-password-55!';
+  const pat = await prisma.adminUser.create({ data: { name: 'Pat Quinn', email: `${TAG}+pat@t.local`, passwordHash: await bcrypt.hash(patPw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true, areas: ['messages'], areasSetAt: new Date() } });
+  jar = {};
+  const patIn = await login(pat.email, patPw);
+  const patCookie = cookieOut(patIn.res, 'admin_session');
+  ok('(set-up) Pat signs in with their own password', patIn.status === 200 && !!patCookie);
+  jar = OWNER;
+  ok('turn Pat off: 200', (await patch({ id: pat.id, active: false, reason: 'left the team' })).status === 200);
+  // A lockout and a stored link still on the row (put there directly: turning off already cleared any link).
+  await prisma.adminUser.update({ where: { id: pat.id }, data: { failedLoginAttempts: 4, lockoutUntil: new Date(Date.now() + 600_000), setPasswordToken: hashToken('a-link-from-before'), setPasswordTokenExpiry: new Date(Date.now() + 3_600_000) } });
+  const patBefore = await row(pat.id);
+  const nPat = sent.length;
+  const patReset = await patch({ id: pat.id, action: 'reset_password', reason: 'left the team, end their password' });
+  const patAfter = await row(pat.id);
+  ok('reset while turned off: 200, and NO email', patReset.status === 200 && patReset.json.sent === 'off' && sent.length === nPat && !/pass|token|\$2[aby]\$/i.test(patReset.text), patReset.text);
+  ok('…the password is replaced by one nobody knows, sessions end, the lockout and any stored link clear', !(await bcrypt.compare(patPw, patAfter.passwordHash)) && /^\$2[aby]\$12\$/.test(patAfter.passwordHash)
+    && patAfter.sessionVersion === patBefore.sessionVersion + 1 && patAfter.failedLoginAttempts === 0 && patAfter.lockoutUntil === null && patAfter.setPasswordToken === null && patAfter.setPasswordTokenExpiry === null
+    && patAfter.passwordChangedAt!.getTime() > patBefore.passwordChangedAt!.getTime() && !patAfter.active && !patAfter.mustChangePassword);
+  ok('…audited with the reason, and recorded as a password change', ((await prisma.adminAuditLog.findFirst({ where: { action: 'employee_reset_password', targetId: pat.id } }))?.after as { resetEmail?: string })?.resetEmail === 'off'
+    && (await events({ accountId: pat.id, kind: 'password_changed', detail: 'made unusable, reset by the owner while turned off (no email)' })) === 1);
+  const patOff = (await roster()).list.find(a => a.id === pat.id)!;
+  ok('…Team says no link is out and how they get one', patOff.passwordReset?.email === 'off' && passwordLine(patOff) === 'Reset · no link is out. After you turn them back on, Reset password sends one.', patOff);
+  ok('turn Pat back on: 200', (await patch({ id: pat.id, active: true, reason: 'back on the team' })).status === 200);
+  jar = {};
+  const patOld = await login(pat.email, patPw);
+  const patNobody = await login(`${TAG}+nobody3@t.local`, patPw);
+  ok('turned back on, the old password is refused, exactly like an unknown login', patOld.status === 401 && patOld.text === patNobody.text, [patOld.text, patNobody.text]);
+  jar = { admin_session: patCookie! };
+  ok('…and the session from before is dead', (await resolveAdminSession()) === null);
+  jar = OWNER;
+  const patOn = (await roster()).list.find(a => a.id === pat.id)!;
+  ok('…Team still says they have no password, and that Reset password sends a link', noPassword(patOn) && passwordLine(patOn) === 'Reset · no link has reached them. Reset password sends one.', patOn);
+  const patLink = await patch({ id: pat.id, action: 'reset_password', reason: 'send them a link now they are back' });
+  const patT = linkIn(sent[sent.length - 1]);
+  jar = {};
+  ok('Reset password then emails them a working link', patLink.status === 200 && patLink.json.sent === 'reset' && sent.length === nPat + 1 && sent[nPat].to === pat.email && (await check(patT)).ok === true
+    && (await setPw(patT, PW2)).status === 200 && (await login(pat.email, PW2)).status === 200);
+  await runAfter();
+  jar = OWNER;
+  ok('…after which Team says nothing more about their password', !noPassword((await roster()).list.find(a => a.id === pat.id)!));
 
   const ownerReset = await patch({ id: (await prisma.adminUser.create({ data: { name: 'Other Owner', email: `${TAG}+owner2@t.local`, passwordHash: hash, passwordChangedAt: new Date(), role: 'owner', active: true } })).id, action: 'reset_password', reason: 'testing owner reset' });
   ok('owners still can’t be reset from here', ownerReset.status === 403);
@@ -363,18 +470,62 @@ const roster = async () => {
   const nI = sent.length;
   const invitedReset = await patch({ id: samId, action: 'reset_password', reason: 'they lost the email' });
   ok('reset on someone who never set a password sends the setup email again instead', invitedReset.status === 200 && invitedReset.json.sent === 'setup' && sent.length === nI + 1 && (decodeJwt(linkIn(sent[nI])) as { kind?: string }).kind === 'setup', invitedReset.json);
+  // Over the cap, Send again changes nothing; a Reset still ends the password and the link, without an email.
+  for (let i = 0; i < 3; i++) await patch({ id: samId, action: 'setup_email' });
+  const samLink = (await row(samId)).setPasswordToken;
+  const samHash = (await row(samId)).passwordHash;
+  const nC = sent.length;
+  const samCapSend = await patch({ id: samId, action: 'setup_email' });
+  ok('send again over the cap: 429, nothing changes', samCapSend.status === 429 && samCapSend.json.reset === undefined && sent.length === nC && (await row(samId)).setPasswordToken === samLink && (await row(samId)).passwordHash === samHash, samCapSend.json);
+  const samCapReset = await patch({ id: samId, action: 'reset_password', reason: 'the wrong person has their email' });
+  ok('reset over the cap on someone who never set a password: no email, but the password and the link end', samCapReset.status === 429 && samCapReset.json.reset === true && sent.length === nC
+    && (await row(samId)).setPasswordToken === null && (await row(samId)).passwordHash !== samHash && (await row(samId)).mustChangePassword
+    && (await events({ accountId: samId, kind: 'password_changed', detail: 'made unusable, reset by the owner (no email: hourly cap)' })) === 1, samCapReset.json);
+  await clearCaps();
 
-  // ── An old temporary password still works (the mustChangePassword sign-in) ──
-  const temp = await prisma.adminUser.create({ data: { name: 'Old Temp', email: `${TAG}+temp@t.local`, passwordHash: await bcrypt.hash('Temp-pass-123456', 4), passwordChangedAt: new Date(), role: 'support', active: true, mustChangePassword: true } });
+  // ── An old temporary password: the sign-in path keeps working until the owner ends it ──
+  const tempPw = 'Temp-pass-123456';
+  const tempUser = async (who: string) => prisma.adminUser.create({ data: { name: `Old ${who}`, email: `${TAG}+${who.toLowerCase()}@t.local`, passwordHash: await bcrypt.hash(tempPw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true, mustChangePassword: true } });
+  const temp = await tempUser('Temp');
   const tRow = (await roster()).list.find(a => a.id === temp.id)!;
   ok('an older login with a temporary password reads as before (not Invited)', statusOf(tRow).row === 'Never signed in' && tRow.setupEmail === null);
   jar = {};
-  const tempLogin = await login(temp.email, 'Temp-pass-123456');
+  const tempLogin = await login(temp.email, tempPw);
   ok('…and still signs in to be sent to set their own', tempLogin.status === 200 && tempLogin.json.mustChangePassword === true && typeof tempLogin.json.setPasswordToken === 'string' && cookieOut(tempLogin.res, 'admin_session') === null, tempLogin.json);
   const tempCheck = await check(String(tempLogin.json.setPasswordToken));
   const tempSet = await setPw(String(tempLogin.json.setPasswordToken));
   ok('…which works as before', tempCheck.ok === true && tempCheck.kind === null && tempSet.status === 200 && (await login(temp.email, PW)).status === 200
     && (await events({ accountId: temp.id, kind: 'password_changed', detail: 'set in place of a temporary password' })) === 1, [tempCheck, tempSet.json]);
+  await runAfter();
+
+  // The owner can end it. Send setup email: the temporary password stops in the write that stores the new link.
+  const nobody = await login(`${TAG}+nobody4@t.local`, tempPw);
+  for (const [who, body, how] of [
+    ['Viasetup', { action: 'setup_email' }, 'Send setup email'],
+    ['Viareset', { action: 'reset_password', reason: 'their temporary password was passed around' }, 'Reset password'],
+  ] as const) {
+    const t = await tempUser(who);
+    // A link they got by signing in with the temporary password a moment ago, and a lockout.
+    const mid = await login(t.email, tempPw);
+    await prisma.adminUser.update({ where: { id: t.id }, data: { failedLoginAttempts: 4, lockoutUntil: new Date(Date.now() + 600_000) } });
+    const before = await row(t.id);
+    jar = OWNER;
+    const n = sent.length;
+    const r = await patch({ id: t.id, ...body });
+    const after = await row(t.id);
+    const tok = linkIn(sent[sent.length - 1]);
+    ok(`${how} on an old temporary password: 200, the setup email goes`, r.status === 200 && r.json.sent === 'setup' && sent.length === n + 1 && sent[n].to === t.email, r.json);
+    ok('…the same write ends the temporary password, with its date, the lockout and their sessions, and stores the new link', !(await bcrypt.compare(tempPw, after.passwordHash)) && /^\$2[aby]\$12\$/.test(after.passwordHash)
+      && after.passwordChangedAt!.getTime() > before.passwordChangedAt!.getTime() && after.failedLoginAttempts === 0 && after.lockoutUntil === null && after.sessionVersion === before.sessionVersion + 1
+      && after.setPasswordToken === hashToken(tok) && near(after.setPasswordTokenExpiry, 48) && after.mustChangePassword);
+    ok('…recorded as a password change', (await events({ accountId: t.id, kind: 'password_changed', detail: 'made unusable by the owner (new setup link)' })) === 1);
+    jar = {};
+    const old = await login(t.email, tempPw);
+    ok('…the temporary password now answers exactly like an unknown login', old.status === 401 && old.text === nobody.text && old.json.mustChangePassword === undefined && old.json.setPasswordToken === undefined, [old.text, nobody.text]);
+    ok('…the link they got by signing in with it is dead; the emailed one works', (await setPw(String(mid.json.setPasswordToken), PW2)).status === 400 && (await check(tok)).ok === true && (await setPw(tok, PW2)).status === 200 && (await login(t.email, PW2)).status === 200);
+    await runAfter();
+    jar = OWNER;
+  }
 
   // ── Forgot password answers the same for anyone ──
   const f1 = await call(adminForgot, 'POST', '/api/admin/forgot-password', { email: `${TAG}+sam@t.local` });

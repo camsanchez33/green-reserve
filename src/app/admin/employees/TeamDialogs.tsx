@@ -231,7 +231,8 @@ export function AddDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
   return (
     <Portal>
       <div className={s.ov}>
-        <Scrim onDismiss={() => { if (!done) onClose(); }} busy={busy} />
+        {/* A click outside never loses what was typed: on the email step it goes back to the fields, as Escape does. */}
+        <Scrim onDismiss={() => { if (done) return; if (review) { setReview(null); setError(''); } else onClose(); }} busy={busy} />
         <div className={`${g.glass} ${s.modal} ${s.wideModal}`} role="dialog" aria-modal="true" aria-labelledby="tm-add-t">
           {body}
         </div>

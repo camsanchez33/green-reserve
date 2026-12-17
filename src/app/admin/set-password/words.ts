@@ -48,7 +48,8 @@ export function deadEnd(why: DeadWhy, kind: LinkKind): DeadEnd {
 
 /** A refusal from the set-password door itself (the link died between opening the page and pressing the button). */
 export function whyRefused(status: number, error: unknown): DeadWhy | null {
-  if (status === 403) return 'off';
+  // Only the door's own "deactivated" answer. Any other 403 (a proxy, a firewall) is not a turned-off login.
+  if (status === 403 && typeof error === 'string' && /deactivated/i.test(error)) return 'off';
   if (error === 'Token expired' || error === 'Invalid or expired token') return 'expired';
   if (error === 'Token already used or invalid') return 'used';
   if (status === 404) return 'bad';

@@ -16,7 +16,7 @@ import { stepUpFetch } from '@/lib/step-up-client';
 import { ALL_AREAS, type AdminArea } from '@/lib/admin-areas';
 import g from '../admin-glass.module.css';
 import s from './team.module.css';
-import { type Admin, type Tone, roleLabel, initials, areasText, statusOf, passwordLine, setupAction, TEAM_WORDS } from './logic';
+import { type Admin, type Tone, roleLabel, initials, areasText, statusOf, passwordLine, noPassword, setupAction, TEAM_WORDS } from './logic';
 import { useConfirm, RoleTiles, AreaTiles, AddDialog } from './TeamDialogs';
 import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
@@ -92,17 +92,18 @@ export default function TeamPage() {
   async function toggleActive(admin: Admin) {
     const ok = admin.active
       ? await ask(`Turn off ${admin.name}?`, 'They’re signed out everywhere and can’t sign in until you turn them back on. Nothing they did is deleted.', 'Turn off')
-      : await ask(`Turn ${admin.name} back on?`, 'They can sign in again with their own password.', 'Turn back on', false);
+      : await ask(`Turn ${admin.name} back on?`, TEAM_WORDS.turnOnAsk(admin), 'Turn back on', false);
     if (!ok) return;
-    if (await patch(admin, '_active', { active: !admin.active })) { say(admin.active ? 'Turned off.' : 'Turned back on.'); load(); }
+    if (await patch(admin, '_active', { active: !admin.active })) { say(admin.active ? 'Turned off.' : TEAM_WORDS.turnedOn(admin)); load(); }
   }
   // #769: both email the person a one-use link; no password is shown. A refusal or an email that didn't go is said
-  // on the person (patch), and the list is read again either way, so the status is the true one.
+  // on the person (patch), and the list is read again either way, so the status is the true one. A reset always ends
+  // the password; for someone turned off no email goes, and the Password line then says how they get a link.
   async function resetPassword(admin: Admin) {
-    const q = TEAM_WORDS.resetAsk(admin.name);
+    const q = admin.active ? TEAM_WORDS.resetAsk(admin.name) : TEAM_WORDS.resetOffAsk(admin.name);
     if (!(await ask(q.title, q.body, q.ok))) return;
     const data = await patch(admin, '_reset', { action: 'reset_password' });
-    if (data) say(data.sent === 'setup' ? TEAM_WORDS.setupSent(admin.email) : TEAM_WORDS.resetSent(admin.email));
+    if (data) say(data.sent === 'setup' ? TEAM_WORDS.setupSent(admin.email) : data.sent === 'off' ? TEAM_WORDS.resetOff(admin.name) : TEAM_WORDS.resetSent(admin.email));
     load();
   }
   async function sendSetup(admin: Admin) {
@@ -128,10 +129,10 @@ export default function TeamPage() {
     // As before: the owner can change anyone but themselves; areas don't apply to an owner.
     const canEdit = isOwner && !me;
     const canAreas = canEdit && a.role !== 'owner';
-    // #769: someone who hasn't set a password yet gets their setup email (again); only a set password can be reset.
-    // Neither is offered for a person who is turned off (their links are refused) or for an owner.
+    // #769: someone on who hasn't set a password yet gets their setup email (again); anyone else can be reset,
+    // turned off included (a reset then ends the password and sends nothing). Never an owner.
     const canSetup = canAreas && a.active && a.mustChangePassword;
-    const canReset = canAreas && a.active && !a.mustChangePassword;
+    const canReset = canAreas && !canSetup;
     const st = statusOf(a);
     const locked = !!busy;
     detail = (
@@ -144,7 +145,7 @@ export default function TeamPage() {
           <div><h3 id="tm-person">{a.name}</h3><p>{a.email}</p></div>
         </div>
         <div className={s.kv}><span>Status</span><b><span className={dotClass(st.tone)} aria-hidden="true" />{st.detail}</b></div>
-        {a.mustChangePassword && <div className={s.kv}><span>Password</span><b>{passwordLine(a)}</b></div>}
+        {noPassword(a) && <div className={s.kv}><span>Password</span><b>{passwordLine(a)}</b></div>}
 
         <div className={s.sec}>
           <div className={s.lab}>Role</div>
