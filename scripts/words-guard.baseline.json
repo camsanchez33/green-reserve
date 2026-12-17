@@ -119,7 +119,7 @@
   "src/components/dashboard/events/EventDay.tsx": 19,
   "src/components/dashboard/events/EventDetail.tsx": 617,
   "src/components/dashboard/events/EventMoney.tsx": 436,
-  "src/components/dashboard/events/EventPlayers.tsx": 369,
+  "src/components/dashboard/events/EventPlayers.tsx": 375,
   "src/components/dashboard/events/EventSetup.tsx": 1137,
   "src/components/dashboard/events/EventSignup.tsx": 422,
   "src/components/dashboard/home/HomeBoard.tsx": 130,

@@ -92,8 +92,8 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
       {n < maxGroup && <button type="button" onClick={() => setPlayers(ps => [...ps, blank()])} className="px-3 py-2 rounded-md text-[13px] font-medium bg-card border border-line text-ink hover:bg-paper">Add a player</button>}
       {n === 1 && <div className={`${CARD_L} p-5`}>
         <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Who are you playing with? <span className="font-normal text-ink-muted">(optional)</span></span>
-          <input maxLength={300} autoComplete="off" className={INPUT} value={playWith} onChange={ev => setPlayWith(ev.target.value)} /></label>
-        <p className="text-[12.5px] text-ink-soft mt-1.5">Their names. You go in their group when there’s room.</p>
+          <input maxLength={300} autoComplete="off" aria-describedby="play-with-hint" className={INPUT} value={playWith} onChange={ev => setPlayWith(ev.target.value)} /></label>
+        <p id="play-with-hint" className="text-[12.5px] text-ink-soft mt-1.5">Their names. You go in their group when there’s room.</p>
       </div>}
 
       {wouldWait && <p className="text-sm text-ink border-l-[3px] border-warn pl-3">{spotsLeft === 0 ? 'The event is full.' : `Only ${spotsLeft} spot${spotsLeft === 1 ? ' is' : 's are'} left, so your group of ${n} can’t all fit.`} Signing up puts you on the waiting list{payNow ? ' — nothing is charged' : ''}.</p>}

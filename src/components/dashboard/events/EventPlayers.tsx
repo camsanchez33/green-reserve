@@ -58,6 +58,10 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const [pairing, setPairing] = useState<number | null>(null);
   // `extra`: players brought into this group's pop-up from another group or from no group (a swap is two moves in one save).
   const [group, setGroup] = useState<{ g: number; hole: string; moves: Record<string, string>; extra: string[] } | null>(null);
+  /** "Bring in a player": the one picked, added to the pop-up by its own button (never on an arrow key). */
+  const [bring, setBring] = useState('');
+  /** "Put in a group": the group picked, saved by its own button. */
+  const [putIn, setPutIn] = useState('');
   const [swap, setSwap] = useState<{ name: string; email: string; phone: string } | null>(null);
   // team: a captain paying for their whole sign-up (Revamp 3 fix 10).
   const takesCash = useDashboardAccess().takesCash; // CASH-OFF-WORDS: no Cash choice when the course doesn't take cash
@@ -76,9 +80,13 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
   const editorKey = [adding !== null, group?.g ?? '', openPlayer ?? '', swap !== null].join('|');
   const { reset } = fb;
   useEffect(() => { reset(); }, [editorKey, reset]);
+  useEffect(() => { setBring(''); setPutIn(''); }, [editorKey]);
   const closePlayer = () => { setOpenPlayer(null); setSwap(null); setPaidHere(null); };
   const groupNos = sortedGroups.map(([g]) => g);
   const nextGroup = (groupNos.length ? Math.max(...groupNos) : 0) + 1;
+  const size = e.groupSize ?? 4;
+  /** A group's name in the pickers: "Group 2 · full" once it holds a group's worth (#751 mockup). */
+  const groupLabel = (n: number) => n === nextGroup ? `New group ${n}` : `Group ${n}${onList.filter(p => p.groupNo === n).length >= size ? ' · full' : ''}`;
   /** A group's starting hole as the sheet shows it (its first player's); null = none or a new group. */
   const holeOf = (g: number) => sortedGroups.find(([x]) => x === g)?.[1][0]?.startHole ?? null;
   /** The players in a group's pop-up: its own, then the ones brought in. */
@@ -227,22 +235,26 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
               </label>
             )}
             <Block label="Players">
+              <p className="text-[12.5px] text-ink-muted -mt-1">A group holds {size}.</p>
               {members.map(p => (
                 <div key={p.id} className="flex items-center justify-between gap-3 text-[13.5px]">
-                  <span className="text-ink truncate">{p.name}</span>
+                  <span className="text-ink truncate">{p.name}{group.extra.includes(p.id) && <span className="text-ink-muted"> · from {p.groupNo != null ? `group ${p.groupNo}` : 'no group'}</span>}</span>
                   <select aria-label={`Group for ${p.name}`} className={FIELD_SM} value={group.moves[p.id] ?? String(p.groupNo ?? '')} onChange={ev => setGroup({ ...group, moves: { ...group.moves, [p.id]: ev.target.value } })}>
-                    {[...groupNos, nextGroup].map(n => <option key={n} value={String(n)}>{n === nextGroup ? `New group ${n}` : `Group ${n}`}</option>)}
+                    {[...groupNos, nextGroup].map(n => <option key={n} value={String(n)}>{groupLabel(n)}</option>)}
                     <option value="">No group</option>
                   </select>
                 </div>
               ))}
               {others.length > 0 && (
-                <label className={LABEL}>Bring in a player
-                  <select className={FIELD} value="" onChange={ev => { const id = ev.target.value; if (id) setGroup({ ...group, extra: [...group.extra, id], moves: { ...group.moves, [id]: String(group.g) } }); }}>
-                    <option value="" />
-                    {others.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupNo != null ? `Group ${p.groupNo}` : 'No group'}</option>)}
-                  </select>
-                </label>
+                <div className="flex items-end gap-2">
+                  <label className={LABEL + ' flex-1 min-w-0'}>Bring in a player
+                    <select className={FIELD} value={bring} onChange={ev => setBring(ev.target.value)}>
+                      <option value="" />
+                      {others.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupNo != null ? `Group ${p.groupNo}` : 'No group'}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className={TOOL} disabled={!bring} onClick={() => { setGroup({ ...group, extra: [...group.extra, bring], moves: { ...group.moves, [bring]: String(group.g) } }); setBring(''); }}>Bring in</button>
+                </div>
               )}
             </Block>
             {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
@@ -285,20 +297,23 @@ export default function EventPlayers({ data, live, busy, act, payAct, canRecord,
                 {answers.map(x => <KV key={x.id} k={x.label}>{p.answers[x.id]}</KV>)}
                 <KV k="Group">{p.groupNo != null ? `Group ${p.groupNo} · ${startOf(p.groupNo, p.startHole)}${p.groupManual ? ' · by hand' : ''}` : 'Not in a group yet'}</KV>
                 {p.playWith && <KV k="Plays with">{p.playWith}</KV>}
-                {live && p.groupNo == null && (
-                  <label className={LABEL + ' max-w-[240px] pt-2'}>Put in a group
-                    <select className={FIELD} value="" disabled={!!busy} onChange={ev => {
-                      const to = Number(ev.target.value);
-                      if (to) act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole: holeOf(to) }, () => `${p.name} is in group ${to}.`);
-                    }}>
-                      <option value="" />
-                      {[...groupNos, nextGroup].map(n => <option key={n} value={String(n)}>{n === nextGroup ? `New group ${n}` : `Group ${n}`}</option>)}
-                    </select>
-                  </label>
-                )}
-                {error && <p role="alert" className="text-[13px] text-bad pt-2">{error}</p>}
                 {coveredIds && <KV k="Organizer’s bill">{coveredIds.has(p.id) ? 'Covers this player' : 'Doesn’t reach this player yet'}</KV>}
                 {playersPay && <KV k="Payment">{status(p)}</KV>}
+                {live && p.groupNo == null && (
+                  <div className="flex items-end gap-2 pt-2">
+                    <label className={LABEL + ' max-w-[240px] flex-1'}>Put in a group
+                      <select className={FIELD} value={putIn} onChange={ev => setPutIn(ev.target.value)}>
+                        <option value="" />
+                        {[...groupNos, nextGroup].map(n => <option key={n} value={String(n)}>{groupLabel(n)}</option>)}
+                      </select>
+                    </label>
+                    <SaveButton type="button" className={TOOL} busy={busy === 'set:' + p.id} state={fb.state} disabled={!!busy || !putIn} onClick={async () => {
+                      const to = Number(putIn);
+                      if (await act('set:' + p.id, { action: 'player_set', playerId: p.id, groupNo: to, startHole: holeOf(to) }, () => `${p.name} is in group ${to}.`)) setPutIn('');
+                    }}>Save</SaveButton>
+                  </div>
+                )}
+                {error && <p role="alert" className="text-[13px] text-bad pt-2">{error}</p>}
               </div>
 
               {playersPay && live && st !== 'paid' && st !== 'paying' && (
