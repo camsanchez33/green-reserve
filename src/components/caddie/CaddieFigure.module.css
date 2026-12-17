@@ -1,0 +1,98 @@
+/* CADDIE-ALIVE (#752): the layered mascot. Transform and opacity only; every layer is the full 256px frame, so the
+   transform origins are the part's own spot in that frame (e.g. the left eye's centre is 39.5% 40.2%). */
+.fig { position: relative; display: inline-block; flex: none; }
+.lean, .body, .look, .layer { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.layer { object-fit: contain; pointer-events: none; }
+.lean, .body { transform-origin: 50% 92%; }
+.lean { transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.look { transition: transform 420ms ease-out; }
+
+/* Idle and typing: slow breathing. Typing adds one lean toward the box; no per-key motion. */
+.idle .body, .typing .body { animation: figBreathe 3.4s ease-in-out infinite; }
+.typing .lean { transform: rotate(-6deg) translate(-2%, 1.5%); }
+.thinking .body { animation: figRock 2.6s ease-in-out infinite; }
+.answering .body { animation: figNod 1s ease-out both; }
+
+.eyeL { transform-origin: 39.5% 40.2%; }
+.eyeR { transform-origin: 62.9% 35.2%; }
+.eyeL, .eyeR { animation: figBlink 4.6s ease-in-out infinite; }
+.answering .eyeL, .answering .eyeR { animation: figSquint 1s ease-in-out both; }
+
+.mouth { transform-origin: 54.7% 46.1%; transition: transform 320ms ease-out; }
+.typing .mouth { transform: scale(0.86); }
+.thinking .mouth { transform: scale(0.74, 0.5); }
+.answering .mouth { transform: scale(1.25, 1.35); }
+
+.browL { transform-origin: 35% 25%; transition: transform 320ms ease-out; }
+.browR { transform-origin: 60% 20%; transition: transform 320ms ease-out; }
+.typing .browL, .typing .browR { transform: translateY(0.8%); }
+.thinking .browL { transform: translateY(-1%); }
+.thinking .browR { transform: translateY(-3%) rotate(-5deg); }
+.answering .browL, .answering .browR { transform: translateY(-2%); }
+
+.handR { transform-origin: 82% 44%; transition: transform 400ms ease-out; }
+.idle .handR { animation: figSway 3.4s ease-in-out infinite; }
+.typing .handR { transform: rotate(-9deg); }
+.thinking .handR { animation: figTap 1s ease-in-out infinite; }
+.answering .handR { animation: figWave 1s ease-in-out both; }
+.handL { transform-origin: 18% 62.5%; transition: transform 400ms ease-out; }
+.typing .handL { transform: rotate(6deg); }
+.answering .handL { animation: figLift 1s ease-in-out both; }
+
+/* rest: still, used while he flies between places. Nothing to add. */
+.rest .eyeL, .rest .eyeR { animation: none; }
+
+@keyframes figBreathe {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-1.2%) scale(1.015, 1.025); }
+}
+@keyframes figRock {
+  0%, 50%, 100% { transform: rotate(0) translateX(0); }
+  25% { transform: rotate(-7deg) translateX(-2.5%) scale(1.02, 0.98); }
+  75% { transform: rotate(7deg) translateX(2.5%) scale(1.02, 0.98); }
+}
+@keyframes figNod {
+  0%, 100% { transform: none; }
+  20% { transform: translateY(2.5%) scale(1.02, 0.97); }
+  42% { transform: translateY(-1.5%); }
+  62% { transform: translateY(1.5%) scale(1.01, 0.98); }
+  82% { transform: translateY(-0.5%); }
+}
+@keyframes figBlink {
+  0%, 93%, 100% { transform: scaleY(1); }
+  95.5% { transform: scaleY(0.1); }
+}
+@keyframes figSquint {
+  0%, 100% { transform: scaleY(1); }
+  20%, 72% { transform: scaleY(0.5); }
+}
+@keyframes figSway {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: rotate(-6deg); }
+}
+@keyframes figTap {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(-4deg); }
+}
+@keyframes figWave {
+  0%, 100% { transform: rotate(0); }
+  18% { transform: rotate(-24deg); }
+  38% { transform: rotate(10deg); }
+  58% { transform: rotate(-20deg); }
+  78% { transform: rotate(6deg); }
+}
+@keyframes figLift {
+  0%, 100% { transform: rotate(0); }
+  30%, 70% { transform: rotate(14deg); }
+}
+@keyframes figFade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+/* Reduced motion: he stands still in his usual pose; thinking is a slow fade only. */
+@media (prefers-reduced-motion: reduce) {
+  .fig *, .fig { animation: none !important; transition: none !important; }
+  .lean, .look, .mouth, .browL, .browR, .handL, .handR { transform: none !important; }
+  .thinking .body { animation: figFade 2.4s ease-in-out infinite !important; }
+}
