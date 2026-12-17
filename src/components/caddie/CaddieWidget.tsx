@@ -100,7 +100,7 @@ export default function CaddieWidget() {
   const [fallback, setFallback] = useState(false);
   const [open, setOpen] = useState(false);
   const [tucked, setTucked] = useState(false);
-  /** True for the 220 ms the panel takes to shrink back into the button; prefers-reduced-motion skips it. */
+  /** True while he hops back to his corner and the panel shrinks into him; prefers-reduced-motion skips it. */
   const [leaving, setLeaving] = useState(false);
   const askRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -123,6 +123,8 @@ export default function CaddieWidget() {
   const peekRef = useRef<HTMLButtonElement>(null);
   const flyRef = useRef<HTMLDivElement>(null);
   const arcRef = useRef<HTMLSpanElement>(null);
+  const leavingRef = useRef(false);
+  const openRef = useRef(false);
   const emptyRef = useRef(false); // the chat shows the big guy in the middle (accepted, no turns yet)
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -184,17 +186,22 @@ export default function CaddieWidget() {
     return () => mo.disconnect();
   }, [open, fire]);
 
-  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [turns, open]);
+  // To the newest message; an empty chat stays at the top so the big guy in the middle stays in view (and a flight
+  // aimed at him lands where he is).
+  useEffect(() => { if (turns.length) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [turns, open]);
 
   const close = useCallback(() => {
     try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ }
     if (stillMotion()) { setOpen(false); return; }
-    // He hops back to his corner first; the panel shrinks into him just behind (.panelLeaving waits 140 ms).
-    const src = bigRef.current ?? headRef.current;
+    if (leavingRef.current) return; // already on his way back (Escape twice)
+    // He hops back to his corner first; the panel shrinks into him just behind (.panelLeaving waits 140 ms). Mid-flight
+    // (closing while he is still flying in) he turns back from where he is.
+    const src = flyRef.current ?? bigRef.current ?? headRef.current;
     if (src) setFlight({ n: ++flightN.current, from: src.getBoundingClientRect(), to: 'corner' });
     setLeaving(true);
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    leaveTimer.current = setTimeout(() => { setOpen(false); setLeaving(false); }, FLY_MS.corner);
+    // The landing closes the panel (see the flight effect); this is the fallback when there is no flight.
+    leaveTimer.current = setTimeout(() => { setOpen(false); setLeaving(false); }, src ? FLY_MS.corner + 200 : 320);
   }, []);
   useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
   // Closing hands focus back to him (when he is on screen; a tucked tab has no button to focus).
@@ -219,7 +226,8 @@ export default function CaddieWidget() {
       const q = (e as CustomEvent<{ question?: string }>).detail?.question;
       if (typeof q !== 'string') return;
       if (leaveTimer.current) clearTimeout(leaveTimer.current);
-      const from = askRef.current?.getBoundingClientRect();
+      // Already open (it stays open across pages): no flight, he is already there. Tucked: he flies from the tab.
+      const from = openRef.current && !leavingRef.current ? undefined : (peekRef.current ?? askRef.current)?.getBoundingClientRect();
       setLeaving(false); setOpen(true); setTucked(false); flyIn(from); try { localStorage.setItem(OPEN_KEY, '1'); localStorage.removeItem(TUCK_KEY); } catch { /* ignore */ }
       if (q.trim()) setInput(q.slice(0, MAX_INPUT));
       setTimeout(() => inputRef.current?.focus(), 0);
@@ -252,9 +260,12 @@ export default function CaddieWidget() {
     const hop = arc.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: `translateY(${-lift}px) rotate(${tilt}deg) scale(0.96, 1.06)`, offset: 0.45 }, { transform: 'translateY(0) rotate(0)' }], { duration: ms, easing: 'ease-in-out' });
     const kind = flight.to;
     move.onfinish = () => {
-      if (!alive.current) return;
       setFlight(f => (f && f.n === n ? null : f));
-      if (kind === 'corner') setLanded(true); else setCheer(true); // while busy, thinking wins over the smile
+      if (kind === 'corner') {
+        // He is home: the panel finishes closing now, in the same update, so he is never missing from both places.
+        if (leaveTimer.current) clearTimeout(leaveTimer.current);
+        setOpen(false); setLeaving(false); setLanded(true);
+      } else setCheer(true); // while busy, thinking wins over the smile
     };
     return () => { move.cancel(); hop.cancel(); };
   }, [flight]);
@@ -394,6 +405,8 @@ export default function CaddieWidget() {
   if (fallback) return <BirdieWidget />;
   if (!meta) return null;
   const empty = meta.accepted && turns.length === 0;
+  leavingRef.current = leaving;
+  openRef.current = open;
   emptyRef.current = empty;
   // His mood, for the big guy in the middle and the header face (the corner button only breathes and blinks).
   const mood: CaddieMood = busy ? 'thinking' : cheer || react?.kind === 'bounce' ? 'answering' : typing && input.trim() ? 'typing' : 'idle';
@@ -413,7 +426,7 @@ export default function CaddieWidget() {
         // The wrapper stays mounted (no layout shift, focus can return to him); while the chat is open he is folded away.
         // He is hidden (not shrunk) while the chat is open and until he lands back here, so a flight starts and ends
         // exactly on him.
-        <div className={`${css.wrap} ${open ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-3 z-40 flex items-end`}
+        <div className={`${open ? css.wrapAway : ''} fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-2 md:bottom-5 md:right-3 z-40 flex items-end`}
           aria-hidden={open ? true : undefined} inert={open}>
           <button ref={askRef} type="button" onClick={show} aria-label="Ask Caddie" className={`${css.mascot} text-pine`}>
             <span className={css.bob}><span className={`${css.hello} ${hello ? css.helloOn : ''} ${landed ? css.landOn : ''}`}><CaddieFigure mood="idle" className="w-full h-full" /></span></span>

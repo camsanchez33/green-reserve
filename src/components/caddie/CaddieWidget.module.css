@@ -243,7 +243,6 @@
 .helloOn { animation: caddieHello 900ms ease-in-out 1 both; }
 .face { display: inline-block; transform-origin: 50% 100%; }
 .think { animation: caddieThink 1.4s ease-in-out infinite; }
-.bounce { animation: caddieBounce 520ms ease-out 1 both; }
 .jump { animation: caddieJump 640ms ease-out 1 both; }
 @keyframes caddieHello {
   0% { transform: translateY(0) rotate(0) scale(1, 1); }
@@ -258,12 +257,6 @@
   0%, 100% { transform: rotate(-4deg); }
   50% { transform: rotate(4deg); }
 }
-@keyframes caddieBounce {
-  0% { transform: translateY(0) scale(1, 1); }
-  30% { transform: translateY(-5px) scale(0.97, 1.04); }
-  60% { transform: translateY(0) scale(1.04, 0.95); }
-  100% { transform: translateY(0) scale(1, 1); }
-}
 @keyframes caddieJump {
   0% { transform: translateY(0) scale(1, 1); }
   20% { transform: translateY(0) scale(1.08, 0.88); }
@@ -273,7 +266,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .helloOn, .think, .bounce, .jump, .landOn, .greet { animation: none; }
+  .helloOn, .think, .jump, .landOn, .greet { animation: none; }
   .peekIn { animation: none; transition: none; }
   .dots i { animation: none; opacity: 0.6; }
   .tuck, .iconBtn, .suggest, .composer { transition: none; }
