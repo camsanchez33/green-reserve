@@ -5,7 +5,8 @@ import { ROLES, roleLabel, initials, areasText, toggleArea, whenSignedIn, status
 import { ALL_AREAS } from '../src/lib/admin-areas';
 import { ADMIN_TEAM_ROLES, adminSetupParts, areasSentence, adminSignInPath, SETUP_LINK_HOURS, SETUP_LINK_TTL, RESET_LINK_HOURS, RESET_LINK_TTL } from '../src/lib/admin-team-words';
 import { readCheck, formIntro, deadEnd, whyRefused } from '../src/app/admin/set-password/words';
-import { readNewPerson, emailTaken, NO_INBOX, LINKS_PER_PERSON_PER_HOUR, ADDS_PER_OWNER_PER_HOUR } from '../src/lib/admin-team';
+import { readNewPerson, emailTaken, NO_INBOX, LINKS_PER_PERSON_PER_HOUR, ADDS_PER_OWNER_PER_HOUR, isGivenRole, PICK_A_ROLE } from '../src/lib/admin-team';
+import { removedAdminEmail, isRemovedAdmin, NOT_REMOVED } from '../src/lib/admin-removed';
 import { REASON_ACTIONS, ACTION_LABELS } from '../src/lib/admin-audit';
 
 let failed = 0;
@@ -163,7 +164,7 @@ check('PATCH: the owner still can’t be reset or set up from here', (fnOf('PATC
 // The owner can always end a password; the caps hold back the email only.
 const kill = lib.slice(lib.indexOf('export async function killPassword('), lib.indexOf('const setupInput'));
 check('one write ends a password: the hash, its date, the lockout, the sessions and the stored link, only if the person is as read; then it is recorded',
-  /where: \{ id: p\.id, \.\.\.when \}/.test(kill) && /data: \{ passwordHash, passwordChangedAt, failedLoginAttempts: 0, lockoutUntil: null, sessionVersion: \{ increment: 1 \}, setPasswordToken: link\?\.tokenHash \?\? null, setPasswordTokenExpiry: link\?\.expiry \?\? null \}/.test(kill)
+  /where: \{ id: p\.id, \.\.\.when \}/.test(kill) && /data: \{ passwordHash, passwordChangedAt, failedLoginAttempts: 0, lockoutUntil: null, sessionVersion: \{ increment: 1 \}, setPasswordToken: link\?\.tokenHash \?\? null, setPasswordTokenExpiry: link\?\.expiry \?\? null, \.\.\.also \}/.test(kill)
   && /if \(count === 0\) return null;\s*await passwordChanged\(req, p, how\);/.test(kill));
 const resetPart = route.slice(route.indexOf("if (action === 'reset_password')"), route.indexOf("if (action === 'areas')"));
 const againPart = route.slice(route.indexOf('async function setupEmailAgain('));
@@ -180,8 +181,52 @@ check('GET: a link time only for someone who has not set a password; the reset s
   && /const reset = session\.role === 'owner' \? await resetStates\(/.test(fnOf('GET')) && !/passwordChangedAt: a\.|\.\.\.a,\s*passwordChangedAt/.test(fnOf('GET')));
 check('an address with no inbox is never reported as sent', (lib.match(/if \(isPlaceholderEmail\(p\.email\)\) throw/g) ?? []).length === 2 && /if \(isPlaceholderEmail\(email\)\) return \{ ok: false, error: NO_INBOX \};/.test(lib));
 check('the preview is owner only and saves or sends nothing', /requireRole\(session, OWNER_ONLY\)/.test(preview) && !/\.(create|update|updateMany|delete)\(|sendAdmin|sendSetupEmail/.test(preview));
-check('every link sent or not sent is a security event', (lib.match(/await securityEvent\(req, \{ kind: 'access_changed'/g) ?? []).length === 4);
+check('every link sent or not sent is a security event, and so is a removal (#779)', (lib.match(/await securityEvent\(req, \{ kind: 'access_changed'/g) ?? []).length === 5);
 check('the set-password page asks what the link is before showing a form', /fetch\('\/api\/admin\/set-password\/check'/.test(setPage) && /if \(link\.state === 'dead'\)/.test(setPage) && /formIntro\(link,/.test(setPage));
+
+// ── #779 (Cam 2026-12-17: "need to be able to delete the employees on admin"): Remove, and roles are the three tiles ──
+// (The behaviour itself is in scripts/admin-team-remove-db-test.ts.)
+check('Remove asks by name, in plain words, and says what happened', JSON.stringify(TEAM_WORDS.removeAsk('Jo Park')) === JSON.stringify({ title: 'Remove Jo Park?', body: 'They can’t sign in and leave the list. What they did stays in the audit log.', ok: 'Remove' })
+  && TEAM_WORDS.removed('Jo Park') === 'Jo Park was removed.');
+check('Remove is a reason action with words for the Audit page', REASON_ACTIONS.has('employee_remove') && ACTION_LABELS.employee_remove === 'Remove an employee');
+check('a removed address: <email>#removed:<id>, told apart from a real one, and left out of every list', removedAdminEmail('jo@t.local', 'cabc') === 'jo@t.local#removed:cabc' && isRemovedAdmin({ email: 'jo@t.local#removed:cabc' }) && !isRemovedAdmin({ email: 'jo@t.local' })
+  && JSON.stringify(NOT_REMOVED) === '{"email":{"not":{"contains":"#removed:"}}}');
+check('Add someone never takes an address carrying the removed mark', JSON.stringify(readNewPerson({ name: 'Jo', email: 'jo@t.local#removed:cabc', role: 'support', areas: ['messages'] })) === JSON.stringify({ ok: false, error: 'That email doesn’t look right.' }));
+check('the roles Team gives are the three tiles: never owner, never a default', isGivenRole('manager') && isGivenRole('support') && isGivenRole('viewer') && !isGivenRole('owner') && !isGivenRole('admin') && !isGivenRole('') && !isGivenRole(undefined)
+  && PICK_A_ROLE === 'Pick a role: Manager, Support or Viewer.' && !/safeRole|VALID_ROLES/.test(route + lib));
+check('PATCH: a role that isn’t one of the three is refused with Add someone’s words, before the reason and before anything is read or written',
+  /if \(role !== undefined && !isGivenRole\(role\)\) return NextResponse\.json\(\{ error: PICK_A_ROLE \}, \{ status: 400 \}\);/.test(fnOf('PATCH')) && fnOf('PATCH').indexOf('!isGivenRole(role)') < fnOf('PATCH').indexOf('needReason(')
+  && fnOf('PATCH').indexOf('!isGivenRole(role)') < fnOf('PATCH').indexOf('prisma.') && /if \(role !== undefined\) data\.role = role;/.test(fnOf('PATCH')) && /if \(!isGivenRole\(b\.role\)\) return \{ ok: false, error: PICK_A_ROLE \};/.test(lib));
+const del = fnOf('DELETE');
+check('DELETE: owner only, then step-up, before anything is read', /requireRole\(session, OWNER_ONLY\)[\s\S]*?stepUpRequired\(session\)[\s\S]*?await bodyWithReason\(req\)/.test(del));
+check('DELETE: yourself, someone gone and the owner role are refused before the reason; then the reason; then the one write',
+  del.indexOf('id === session.adminId') > 0 && del.indexOf('id === session.adminId') < del.indexOf('isRemovedAdmin(target)') && del.indexOf('isRemovedAdmin(target)') < del.indexOf("target.role === 'owner'")
+  && del.indexOf("target.role === 'owner'") < del.indexOf("needReason('employee_remove', body)") && del.indexOf("needReason('employee_remove', body)") < del.indexOf('await removeLogin(req, target)'));
+check('DELETE: audited as employee_remove, naming the person as they were; nothing is deleted', /action: 'employee_remove', targetType: 'admin', targetId: id,/.test(del) && /before: \{ name: target\.name, email: target\.email, role: target\.role,/.test(del)
+  && !/\.delete\(|\.deleteMany\(/.test(route + lib));
+const rm = lib.slice(lib.indexOf('export async function removeLogin('), lib.indexOf('const setupInput'));
+check('Remove is ONE write: off, address freed, password, link, lockout and sessions ended; only if the row is as read and not an owner; then recorded',
+  /if \(p\.role === 'owner' \|\| isRemovedAdmin\(p\)\) return null;/.test(rm) && /await killPassword\(req, p, \{ active: p\.active, email: p\.email, role: p\.role \}, null, '[^']+', \{ email: removedAdminEmail\(p\.email, p\.id\), active: false \}\);/.test(rm)
+  && /if \(!at\) return null;\s*await securityEvent\(req, \{ kind: 'access_changed', surface: 'admin', email: p\.email, accountId: p\.id, detail: 'admin login removed by the owner' \}\);/.test(rm)
+  && (lib.match(/killPassword\(/g) ?? []).length === 3 && (route.match(/removedAdminEmail|active: false \}\)/g) ?? []).length === 0);
+check('Team’s list leaves removed logins out; every PATCH action answers for one as for someone who never existed', /where: NOT_REMOVED,/.test(fnOf('GET')) && (fnOf('PATCH').match(/\|\| isRemovedAdmin\((target|prior)\)\) return gone\(\);/g) ?? []).length === 4
+  && !/That employee no longer exists/.test(fnOf('PATCH') + del) && /where: \{ id, email: prior\.email \}, data \}/.test(fnOf('PATCH')));
+const door = (f: string) => readFileSync(f, 'utf8');
+check('sign-in and forgot password read a removed login as no login at all', /const admin = found && !isRemovedAdmin\(found\) \? found : null;/.test(door('src/app/api/admin/login/route.ts')) && /const admin = found && !isRemovedAdmin\(found\) \? found : null;/.test(door('src/app/api/admin/forgot-password/route.ts')));
+check('a set-password link for a removed login answers as for an unknown one, before "deactivated" is ever said', /if \(!admin \|\| isRemovedAdmin\(admin\)\) \{/.test(door('src/app/api/admin/set-password/route.ts'))
+  && door('src/app/api/admin/set-password/route.ts').indexOf('isRemovedAdmin(admin)') < door('src/app/api/admin/set-password/route.ts').indexOf('if (!admin.active)')
+  && /if \(!admin \|\| isRemovedAdmin\(admin\)\) return dead\('bad',/.test(door('src/app/api/admin/set-password/check/route.ts'))
+  && door('src/app/api/admin/set-password/check/route.ts').indexOf('isRemovedAdmin(admin)') < door('src/app/api/admin/set-password/check/route.ts').indexOf('if (!admin.active)'));
+check('removed logins are left out wherever admins are listed or counted', /role: \{ not: 'owner' \}, \.\.\.NOT_REMOVED \}/.test(door('src/lib/security-checklist.ts')) && /where: \{ \.\.\.where, \.\.\.NOT_REMOVED \}/.test(door('src/lib/security-events.ts'))
+  && /active: true,\s*\.\.\.NOT_REMOVED,/.test(door('src/app/api/admin/search/route.ts')));
+check('the Audit page’s person filter keeps a removed person, marked, and never returns an address', /admins: admins\.map\(\(\{ email, \.\.\.a \}\) => \(\{ \.\.\.a, removed: isRemovedAdmin\(\{ email \}\) \}\)\),/.test(door('src/app/api/admin/audit/route.ts'))
+  && /a\.removed \? ' \(removed\)' : a\.active \? '' : ' \(off\)'/.test(door('src/app/admin/audit/page.tsx')));
+check('page: Remove is a DELETE through stepUpFetch (step-up and reason as every change), confirmed first', /stepUpFetch\('\/api\/admin\/employees', \{ method: 'DELETE', headers: \{ 'Content-Type': 'application\/json' \}, body: JSON\.stringify\(\{ id: admin\.id \}\) \}\)/.test(page)
+  && /async function removePerson\(admin: Admin\) \{\s*const q = TEAM_WORDS\.removeAsk\(admin\.name\);\s*if \(!\(await ask\(q\.title, q\.body, q\.ok\)\)\) return;/.test(page));
+check('page: Remove is never offered for the owner role or for yourself, and only to the owner', /const canRemove = canAreas;/.test(page) && /\{canRemove && <button type="button" className=\{`\$\{s\.lnk\} \$\{s\.lnkBad\}`\} onClick=\{\(\) => removePerson\(a\)\}/.test(page)
+  && page.indexOf('{canRemove && <button') > page.indexOf('{isOwner && (\n          <div className={s.acts}>'));
+check('page: a refused or failed Remove is said on the person, and the list is read again either way', /if \(!res\.ok\) \{ setRowError\(r => \(\{ \.\.\.r, \[admin\.id\]: data\.error \|\| 'That didn’t work\. Nobody was removed\. Try again\.' \}\)\); return; \}/.test(page)
+  && /\} finally \{ setBusy\(null\); load\(\); \}/.test(page) && /say\(TEAM_WORDS\.removed\(admin\.name\)\);/.test(page));
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

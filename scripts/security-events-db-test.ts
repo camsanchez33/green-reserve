@@ -186,7 +186,9 @@ async function main() {
   const killPart = teamLib.slice(teamLib.indexOf('export async function killPassword('), teamLib.indexOf('const setupInput'));
   check('the owner’s reset of an employee records the change itself', (resetPart.match(/await killPassword\(req, target, /g) ?? []).length === 2 && /'made unusable, reset by the owner'/.test(resetPart)
     && killPart.indexOf('passwordHash, passwordChangedAt') > -1 && killPart.indexOf('passwordHash, passwordChangedAt') < killPart.indexOf('await passwordChanged(req, p, how)'));
-  check('…and a reset of an account that no longer exists is a plain 404, not a crash', /if \(!target\) return NextResponse\.json\(\{ error: 'That employee no longer exists — refresh the page\.' \}, \{ status: 404 \}\);/.test(resetPart));
+  // #779: one answer (gone) for an account that no longer exists and for one removed from Team.
+  check('…and a reset of an account that no longer exists is a plain 404, not a crash', /if \(!target \|\| isRemovedAdmin\(target\)\) return gone\(\);/.test(resetPart)
+    && /const gone = \(\) => NextResponse\.json\(\{ error: 'That employee no longer exists — refresh the page\.' \}, \{ status: 404 \}\);/.test(emps));
   const setpw = readFileSync('src/app/api/admin/set-password/route.ts', 'utf8');
   check('the owner’s forgot-password reset is emailed once (the owner alert), not also the generic one', /if \(isReset && admin\.role !== 'owner'\)/.test(setpw) && setpw.indexOf('await passwordChanged(') < setpw.indexOf('sendAdminPasswordChangedNotification({'));
 

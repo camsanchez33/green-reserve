@@ -2,6 +2,7 @@
 // checked live, in plain words. 'bad' means a protection is off; 'warn' means
 // it works but is weaker than it should be. Never reveals a secret's value.
 import { prisma } from './prisma';
+import { NOT_REMOVED } from './admin-removed';
 
 export type Check = { key: string; label: string; status: 'ok' | 'warn' | 'bad' | 'neutral'; text: string };
 
@@ -32,7 +33,8 @@ export async function securityChecklist(env: NodeJS.ProcessEnv = process.env, fe
   const [passkeys, devices, employees, headers] = await Promise.all([
     owner ? prisma.ownerPasskey.count({ where: { adminId: owner.id } }) : Promise.resolve(0),
     owner ? prisma.ownerDevice.count({ where: { adminId: owner.id, approvedAt: { not: null }, revokedAt: null } }) : Promise.resolve(0),
-    prisma.adminUser.count({ where: { active: true, role: { not: 'owner' } } }),
+    // #779: a removed login is turned off for good, and is named here so it can never be counted.
+    prisma.adminUser.count({ where: { active: true, role: { not: 'owner' }, ...NOT_REMOVED } }),
     headerCheck(env, fetchImpl),
   ]);
   const codesLeft = owner?.twoFactorRecoveryCodes.length ?? 0;

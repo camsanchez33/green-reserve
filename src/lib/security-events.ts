@@ -12,6 +12,7 @@
 import { after } from 'next/server';
 import { prisma } from './prisma';
 import { evidentiaryIp, rateLimit } from './rate-limit';
+import { NOT_REMOVED } from './admin-removed';
 
 export type SecurityKind = 'signin_failed' | 'signin_ok' | 'locked_out' | 'second_factor_failed' | 'step_up_failed' | 'rate_limited' | 'new_device' | 'password_changed'
   // Team (Cam 2026-11-17): a course owner invited, disabled, re-enabled or removed a staff login, or sent it a reset link.
@@ -190,7 +191,8 @@ export async function securityOverview(now = new Date()) {
 export async function lockedAccountsNow(now = new Date()) {
   const where = { lockoutUntil: { gt: now } };
   const [admins, operators, staff, golfers] = await Promise.all([
-    prisma.adminUser.findMany({ where, select: { email: true, role: true, lockoutUntil: true } }),
+    // #779: a login removed from the admin Team is never listed (its lockout is cleared when it is removed).
+    prisma.adminUser.findMany({ where: { ...where, ...NOT_REMOVED }, select: { email: true, role: true, lockoutUntil: true } }),
     prisma.courseOperator.findMany({ where, select: { email: true, lockoutUntil: true } }),
     prisma.courseStaff.findMany({ where, select: { email: true, lockoutUntil: true } }),
     prisma.golferAccount.findMany({ where, select: { email: true, lockoutUntil: true } }),

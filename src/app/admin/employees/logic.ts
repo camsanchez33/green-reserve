@@ -142,6 +142,9 @@ export const TEAM_WORDS = {
     a.mustChangePassword ? 'Turned back on. Send them the setup email so they can set a password.'
       : a.passwordReset ? 'Turned back on. Use Reset password to send them a link.'
         : 'Turned back on.'),
+  // #779 (Cam 2026-12-17): Remove takes the person off the list for good; the row stays for the audit log.
+  removeAsk: (name: string) => ({ title: `Remove ${name}?`, body: 'They can’t sign in and leave the list. What they did stays in the audit log.', ok: 'Remove' }),
+  removed: (name: string) => `${name} was removed.`,
   reviewTitle: (name: string) => `The email ${name.split(/\s+/)[0]} will get`,
   reviewNote: 'Their own link goes in when it is sent. Nothing is saved or sent until you press Add and send.',
   added: (name: string) => `${name} was added`,
