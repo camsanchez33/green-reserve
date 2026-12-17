@@ -41,12 +41,19 @@ lists fees lists all three:
 - $1.50 per player on each online booking, added to the course's price;
 - 1% of membership dues (and any initiation fee) collected through GreenReserve, added to what the member pays;
 - 1% of each card payment for pro-shop items, on the items before sales tax, added to what the golfer pays.
-  Never on the round; never on cash, "paid at the counter", a member's account or a check.
+  Range-ball buckets bought with a round (online with the tee time, or added at checkout) count as pro-shop
+  items for it (amended 2026-12-13, #749, RANGE-TAX: Cam "Amend draft, then turn on"). It applies on every
+  round paid by card, whatever the channel: rounds staff enter by phone or at the counter carry no $1.50
+  booking fee, but their card-paid items and range balls carry the 1% (Cam 2026-12-13, "Everything should be
+  charged that fee but cash"). Never on the rest of the round (green fees, carts, the $1.50 per player);
+  never on cash, "paid at the counter", a member's account or a check.
 
 Allowed, true sentences for it (use these, or ones that say strictly less):
 - "Pro-shop items paid by card carry a GreenReserve service fee of 1% of the items; cash carries none."
 - "When you pay for pro-shop items by card, a GreenReserve service fee of 1% of the items, before sales tax,
   is added and shown before you pay."
+- "Range balls bought with your round (with your tee time or added by the course's staff) and paid by card
+  carry the same GreenReserve service fee of 1%, before sales tax, shown before you pay." (#749)
 - Golfer-facing name, everywhere (pay pages, receipts, the register): "GreenReserve service fee" — the line
   reads "GreenReserve service fee (1% of shop items)" (`SHOP_FEE_LABEL`). Never "processing fee", "card fee",
   "convenience fee" or "surcharge" (LQ-19: counsel reads whether a card-only fee is a surcharge first).
@@ -55,12 +62,24 @@ Until v2026-12 is in effect, no surface names the shop fee (the /terms sentence 
 "no commission on your green fees" line on /for-courses and in `faq.ts` is true either way and stays). Any
 sentence calling the booking fee and dues fee GreenReserve's "only" fees is banned from that day too.
 
-/terms §2, the sentence added after the membership-fee sentence (shown once v2026-12 is in effect):
-> When you pay for pro-shop items by card (on a pay link, on the course's card reader, or with your round), a
-> **GreenReserve service fee of 1% of the items**, before sales tax, is added and shown before you pay. It is
-> never charged on the round itself, and items paid in cash, at the counter or on a member's account carry no
-> GreenReserve fee. If a walk-up card payment for items is refunded, or the whole payment for your round is
-> refunded, the fee is refunded in the same proportion.
+/terms §2, the sentence added after the membership-fee sentence (shown once v2026-12 is in effect; amended
+2026-12-13, #749, to cover range balls bought with a tee time or added by staff, on any round paid by card
+whoever booked it, before it was ever shown):
+> When you pay by card for pro-shop items (on a pay link, on the course's card reader, or with your round) or
+> for range balls with your round (bought with your tee time or added by the course's staff), a **GreenReserve
+> service fee of 1% of the items**, before sales tax, is added and shown before you pay, whether you booked
+> online or the course booked the round for you. It is never charged on green fees, carts or the booking fee, and
+> items or range balls paid in cash, at the counter or on a member's account carry no GreenReserve fee. If a
+> walk-up card payment for items is refunded, or the whole payment for your round is refunded, the fee is
+> refunded in the same proportion.
+
+/terms §2, the staff-entered sentence in the first paragraph follows the same switch (RANGE-FEE-ON, Cam
+2026-12-13: staff-entered rounds paid by card carry the 1%, so it may not say they carry no GreenReserve fee
+once the shop fee is in effect). Until v2026-12 is in effect, unchanged:
+> Bookings the course enters for you by phone or at the counter carry no GreenReserve fee.
+
+Once v2026-12 is in effect:
+> Bookings the course enters for you by phone or at the counter carry no booking fee.
 
 ---
 
