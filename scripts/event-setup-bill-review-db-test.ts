@@ -168,6 +168,16 @@ async function main() {
   check('an edit in place without Stripe and no bill: saved, no error', i11.status === 200 && !i11.body.billError && !i11.body.billNote, i11.body);
   await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: true } });
 
+  // A headcount confirmed on a balance still wins: setup's bill follows it, as "owed" does.
+  const { event: e12 } = await createEvent(a.id, { ...input, name: 'Confirmed 60' }, 'o');
+  const c60 = await createPayLink(a.id, e12.id, { kind: 'balance', headcount: 60, amount: '5100' }, 'staff@course');
+  await settleOpenPayment(a.id, c60.ok ? c60.value.id : '', 'void');
+  const i12 = await patch(e12.id, { ...input, name: 'Confirmed 60', action: 'update', plan: 'one' });
+  const w12 = await waiting(e12.id);
+  const ev12 = await prisma.courseEvent.findUniqueOrThrow({ where: { id: e12.id }, include: { payments: true } });
+  check('a headcount of 60 confirmed on a balance: setup’s bill is for 60, matching owed', i12.status === 200 && w12.length === 1 && w12[0].amountCents === 60 * 8500 && w12[0].headcount === 60
+    && eventMoney({ ...ev12, entrants: 0 }, ev12.payments).owedCents === 60 * 8500, { w12, note: i12.body.billNote });
+
   // The fee is once per player across the organizer's balances (Cam 2026-12-17: the fee rides on the balance).
   const fee = (h: number) => eventFeeFor('balance', h, true);
   check('fee once: a balance for 80 after one for 72 carries the fee for 8', feeStillDue(fee(80), [{ feeCents: fee(72) }]) === fee(8));
