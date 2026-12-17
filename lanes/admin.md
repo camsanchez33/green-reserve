@@ -40,14 +40,15 @@ Keep every existing behaviour of OwnerPasskeysCard, OwnerDevicesCard, OwnerTwoFa
 
 ## Approved, to build: Settings → Team (Cam 2026-11-16, "approved, build the team page")
 Mockup `lanes/admin/team-mockup.html` (https://claude.ai/artifact/VJUXa2N27e8NDs8sNtpo8j) is the spec. `/admin/employees`, title "Team", the shared top bar, built like My profile's cards. No numbers on top (Cam removed them).
-- One "Team" card listing everyone with an admin login: initials, name, "· you" on your own row, email, role, and status (green when signed in recently, amber "Never signed in", grey "Turned off"). Owners get a bare plus top right to add someone.
+- One "Team" card listing everyone with an admin login: initials, name, "· you" on your own row, email, role, and status (green when signed in recently, amber "Never signed in", grey "Turned off"; since #769 also amber "Invited", red "Invite expired" and red "Setup email did not send", see below). Owners get a bare plus top right to add someone.
 - Clicking a person opens them beside the list:
-  - status, plus "Hasn't set their own password yet" when that applies;
+  - status, plus a Password line while they haven't set their own ("Not set yet · their link works until …", "… their link has expired", or "Hasn't set their own yet" for an older login with a temporary password);
   - Role as three tiles (Manager / Support / Viewer, each with what it can do), changed by tapping one;
   - "Can open" areas as check tiles behind a "Change" link, with Save and Cancel;
-  - links "What they did" (the audit trail), "Reset password", and a red "Turn off" (or "Turn back on"), each confirming first;
-  - a reset shows the one-time password once, with Copy and Dismiss.
-- Add someone (owner only): name, email, role tiles, area check tiles (at least one), then a screen with their one-time password to give them.
+  - links "What they did" (the audit trail), "Reset password" (once they have set a password) or "Send setup email again" (until they have), and a red "Turn off" (or "Turn back on"), each confirming first;
+  - no password is ever shown (#769): a reset emails the person a one-use link and says "Reset link sent to <email>".
+- Add someone (owner only), three steps (#769, Cam 2026-12-17: "they need to be sent a setup email"): name, email, role tiles, area check tiles (at least one) → the setup email exactly as it will be sent (To, From, Subject and the body, drawn by the server) with Back and "Add and send" → "<Name> was added" with "Setup email sent to <email>", or that the email did not send, with Send again.
+- Invited (#769): until the person sets their password from the setup email they read "Invited" with when the email went, "Invite expired" once the 48-hour link has run out (or was cleared by turning them off), and "Setup email did not send" when it didn't. The rules are in `docs/DECISIONS.md` → "Admin Team setup email".
 - A manager sees the list and a person's details read-only. The owner can't change themselves; an owner has no areas.
 - Keep every existing behaviour and API call, step-up included.
 
