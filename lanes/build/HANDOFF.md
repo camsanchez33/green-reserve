@@ -32,8 +32,10 @@ back to Cam through the main session. Nothing sends email, merges, deploys, touc
 - Questions for Cam on #751: should "Plays with" from a public sign-up join a named person's group on one mention, or
   only when both name each other (and never by typed email)? A deposit carries no $1.50/player fee, and a rest sent as
   anything but "balance" carries none: intended?
-- #695 Caddie glass composer: reviewer PASS; Cam to confirm the frosted white Send from the phone mockup
-  https://claude.ai/artifact/PeSPywoXetiPB47zvkHMq7, then merge. Then build #752 (living Caddie ball, Cam chose it).
+- #695 Caddie glass composer: merged 2026-12-17 (Cam: "the caddie mockup is good").
+- #752 living Caddie ball (Cam's pick: direction 1, keep the mascot, moods for idle/typing/thinking/answering; he asked
+  for it "interactive ... with the animations ... like Muse"): NOT built yet. Next: an animated phone mockup artifact
+  (mascot PNG inlined) for Cam to approve, then `builder` on #752, `reviewer`, `ui-final`.
 - #757 receipts "Fees and taxes" dropdown, 1% reads "Service fee" (Cam): build now that #753 is merged.
 - New for Cam's answer 2026-12-17: phone-booked golfers get "a little box that says agree to terms and service before
   they checkout" on the pay link / check-in pay step: needs an issue and a build.
