@@ -22,8 +22,13 @@
 .gr-shots .dev.L .bez { left: -14px; right: -14px; top: -14px; bottom: -22px; border-radius: 16px 16px 5px 5px; }
 .gr-shots .dev.L .base { position: absolute; left: -46px; right: -46px; top: calc(100% + 22px); height: 13px; border-radius: 0 0 16px 16px; background: #1F2421; box-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 22px 40px -10px rgb(0 0 0 / .6); }
 .gr-shots .dev.P .bez { inset: -12px; border-radius: 46px; }
-.gr-shots .dev.crop .bez { opacity: 0; }
-.gr-shots .bez { transition: opacity .5s ease; }
+.gr-shots .dev.crop .bez,
+.gr-shots .dev.crop .base { opacity: 0; }
+.gr-shots .dev.crop .scr { background: transparent; }
+.gr-shots .bez,
+.gr-shots .base { transition: opacity .5s ease; }
+/* Laptop and phone together (a step's `duo`): the phone stands in front. */
+.gr-shots .dev.P { z-index: 2; }
 .gr-shots.mob .bez,
 .gr-shots.mob .base { display: none; }
 .gr-shots .vig { position: absolute; inset: 0; z-index: 2; pointer-events: none; box-shadow: inset 0 0 14vw 3vw rgb(0 0 0 / .62); }

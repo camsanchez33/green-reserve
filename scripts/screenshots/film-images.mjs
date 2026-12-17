@@ -31,6 +31,7 @@ const CROPS = {
   'payments-2-card': ['payments-2', [0, 660, 1170, 1245]],
   'payments-2-agree': ['payments-2', [0, 1700, 1170, 2030]],
   'pro-shop-4-crop': ['pro-shop-4', [0, 920, 1170, 1480]],
+  'booking-3-crop': ['booking-3', [0, 562, 2160, 1132]], // the booking-page film's total and Book step, below its Fees row
 };
 for (const [name, [from, [l, t, r, b]]] of Object.entries(CROPS)) {
   const crop = () => sharp(path.join(SRC, `${from}.png`)).extract({ left: l, top: t, width: r - l, height: b - t });
