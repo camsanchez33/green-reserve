@@ -27,4 +27,4 @@ CREATE UNIQUE INDEX "LaunchBonusClaim_tier_slot_live_key" ON "LaunchBonusClaim"(
 -- Slots stay in range whatever writes the row.
 ALTER TABLE "LaunchBonusClaim" ADD CONSTRAINT "LaunchBonusClaim_slot_range" CHECK (("tier" = 'first' AND "slot" = 1) OR ("tier" = 'next' AND "slot" BETWEEN 1 AND 9));
 
-ALTER TABLE "LaunchBonusClaim" ADD CONSTRAINT "LaunchBonusClaim_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "LaunchBonusClaim" ADD CONSTRAINT "LaunchBonusClaim_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

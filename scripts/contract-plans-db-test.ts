@@ -118,6 +118,21 @@ async function main() {
   await updateItem(shop.id, dog.id, { name: 'Hot dog', category: '', priceCents: 500, section: 'pro_shop' });
   check('an edit can move it', (await prisma.shopItem.findUnique({ where: { id: dog.id } }))?.section === 'pro_shop');
 
+  // ── Re-review of #786: one-year and month-to-month saved on the same course at the same instant ──
+  await cleanup();
+  let bad = 0;
+  for (let i = 0; i < 20; i++) {
+    const r = await course(`race${i}`);
+    await Promise.allSettled([setContractPlan(r.id, { plan: 'one_year' }, 'tester'), setContractPlan(r.id, { plan: i % 2 ? 'trial' : 'month_to_month' }, 'tester')]);
+    const rc = await prisma.course.findUnique({ where: { id: r.id }, select: { contractPlan: true } });
+    const live = await prisma.launchBonusClaim.count({ where: { courseId: r.id, releasedAt: null } });
+    if (rc?.contractPlan !== 'one_year' && live > 0) bad++;
+    await prisma.launchBonusClaim.deleteMany({ where: { courseId: r.id } });
+  }
+  check('a one-year save racing a move off one-year never leaves a non-one-year course holding a slot (20 tries)', bad === 0, { bad });
+  const lone = await course('lone');
+  check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
+
   await cleanup();
   console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans: all passed');
   process.exitCode = failed ? 1 : 0;

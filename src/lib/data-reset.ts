@@ -332,6 +332,8 @@ export async function deleteTestCourse(courseId: string, confirmName: string, ad
   if (!course.isTest) return { ok: false, status: 400, error: 'Only a course marked as a test course can be deleted. A real course can be archived instead.' };
   if (!confirmName || confirmName.trim() !== course.name.trim()) return { ok: false, status: 400, error: `Type the course's name — ${course.name} — to confirm.` };
 
+  // LAUNCH-BONUS: a bonus claim, even a freed one, is the record of a signed contract; its foreign key is RESTRICT.
+  if (await prisma.launchBonusClaim.count({ where: { courseId } })) return { ok: false, status: 409, error: 'This course has a launch bonus record, so it can be archived but not deleted.' };
   const otherCourses = course.operatorId ? await prisma.course.count({ where: { operatorId: course.operatorId, id: { not: courseId } } }) : 1;
   const operatorDeleted = !!course.operatorId && otherCourses === 0;
   const linked = await prisma.courseInquiry.findMany({ where: { builtCourseId: courseId }, select: { id: true, status: true } });

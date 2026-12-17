@@ -51,16 +51,18 @@ async function nextFreeSlot(db: Db): Promise<{ tier: BonusTier; slot: number; am
 
 const isUniqueClash = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
-export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'already_claimed' | 'none_left' | 'not_found' };
+export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' };
 
 /** Inside a transaction: claim the next free slot for a course, if it may have one. */
 async function claimIn(tx: Db, courseId: string, by: string): Promise<BonusOutcome> {
   // Claims queue on one transaction-scoped lock, so courses signing at the same moment take slots in turn instead of
   // racing (the unique index stays the backstop; review of #786 saw a 12-way race exhaust the retries).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
-  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, launchBonus: { select: { id: true } } } });
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, contractPlan: true, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
+  // Only a course on the one-year contract is owed a slot.
+  if (course.contractPlan !== 'one_year') return { claimed: false, why: 'not_one_year' };
   // One per course, ever: a released claim stays on the course (the record), so it does not claim again.
   if (course.launchBonus) return { claimed: false, why: 'already_claimed' };
   const free = await nextFreeSlot(tx);
@@ -118,6 +120,9 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
   };
   // The plan and its bonus claim are one step: a one-year course never ends up without the slot it was owed.
   return withClaimRetry(async tx => {
+    // Every plan change queues on the claim lock first, so a one-year claim and a move off one-year on the same course
+    // can't interleave (re-review of #786: both at once left month-to-month holding a live slot). Re-taken in claimIn; same transaction, so it stacks.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
     // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
     if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });

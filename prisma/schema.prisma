@@ -362,7 +362,7 @@ model Course {
 model LaunchBonusClaim {
   id          String    @id @default(cuid())
   courseId    String    @unique
-  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Restrict)
   /// 'first' | 'next'
   tier        String
   /// 1 for 'first'; 1..9 for 'next'.

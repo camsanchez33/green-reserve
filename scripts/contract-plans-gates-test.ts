@@ -29,7 +29,7 @@ check('claims queue on one advisory lock inside the claim transaction', lib.incl
 check('leaving one-year with a live slot throws HoldsBonusError inside the plan transaction', /plan !== 'one_year' && await tx\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}/.test(lib));
 
 const testCourse = read('src/app/api/admin/test-course/route.ts');
-check('marking a slot-holding course as a test course is a 409', /body\.isTest && !prior\.isTest && await prisma\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}[\s\S]{0,400}status: 409/.test(testCourse) && testCourse.indexOf('launchBonusClaim.findFirst') < testCourse.indexOf('prisma.course.update({ where: { id: courseId }, data: { isTest: body.isTest } })'));
+check('marking a slot-holding course as a test course is a 409, checked and marked under the claim lock', /pg_advisory_xact_lock\(hashtext\('launch_bonus_claim'\)\)`;\s*if \(body\.isTest && !prior\.isTest && await tx\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}[\s\S]{0,200}await tx\.course\.update\(\{ where: \{ id: courseId \}, data: \{ isTest: body\.isTest \} \}\)[\s\S]{0,200}status: 409/.test(testCourse));
 
 const op = read('src/app/api/operator/contract-plan/route.ts');
 check('the owner route: session-scoped, staff refused, slot count only once live', op.includes('where: { id: session.courseId }') && op.includes('if (session.isStaff)') && op.includes('slotsLeft: CONTRACT_PLANS_LIVE ?'));
