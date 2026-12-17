@@ -57,6 +57,10 @@ check('it names the golfer, the round and when they booked', t.includes('Chris A
 check('it records the terms they ticked', t.includes('ticked "I agree"') && t.includes('terms version 2026-10'));
 check('it lists the fee terms stored on the booking', t.includes('Free cancellation until 24 hours') && t.includes('No-show fee: $52.00.') && t.includes('15 minutes after'));
 check('it lists the confirmation, the no-show and the charge', t.includes('Booking confirmation (email), accepted for delivery') && t.includes('Marked no-show (by staff)') && t.includes('fee charged $52.00'));
+// PHONE-TERMS (#760): a tick given on the pay page (stamped after check-in) is described as what it was.
+const payTick = evidenceText({ ...base, source: 'phone', termsVersion: '2026-12-12', checkedInAt: d('2026-12-20T14:01:00Z'), termsAcceptedAt: d('2026-12-20T14:01:01Z') });
+check('a pay-page tick says so and never claims the cancellation policy or the end-of-day rule', payTick.includes('"I agree to the Terms and Privacy Policy" on the pay page before paying') && !payTick.includes("course's cancellation policy at") && !payTick.includes('end of its day'));
+check('an online tick before check-in reads as before', evidenceText({ ...base, checkedInAt: d('2026-10-12T12:40:00Z') }).includes("the booking terms and the course's cancellation policy at"));
 const bare = evidenceText({ ...base, termsAcceptedAt: null, cardSaved: false, policy: { cancellationHours: null, lateFeeTiming: null, lateFeeCents: 0, noShowFeeCents: 0, autoNoShowMinutes: null }, sent: [], events: [], payments: [], dispute: null });
 check('nothing recorded is said plainly, never guessed', bare.includes('no recorded agreement') && bare.includes('No fee terms were recorded') && bare.includes('No card was saved') === false && bare.includes('no card was saved') && (bare.match(/Nothing recorded\./g) ?? []).length === 3);
 

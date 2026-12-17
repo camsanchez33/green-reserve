@@ -197,7 +197,7 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
       <button
         onClick={handleSubmit}
         disabled={loading || !stripe || !ready}
-        className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
         style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}
       >
         {loading ? <><Loader2 size={16} className="animate-spin" /> Charging…</> : `Check in · pay $${(totalAmount / 100).toFixed(2)}`}
@@ -426,7 +426,7 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
               <button
                 onClick={handleSavedCardCheckIn}
                 disabled={checkingIn || (!!info.termsNeeded && !agreed)}
-                className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
                 style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}
               >
                 {checkingIn ? <><Loader2 size={16} className="animate-spin" /> Charging your card…</> : `Check in · pay $${(payTotal / 100).toFixed(2)}`}
