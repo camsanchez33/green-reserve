@@ -213,8 +213,8 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
 
       {/* FOOD-1: where it is sold */}
       <div className="mt-3">
-        <span className={LBL}>Sold at</span>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sold at">
+        <span id="item-sold-at" className={LBL}>Sold at</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="item-sold-at">
           {(Object.entries(SHOP_SECTIONS) as [ShopSection, string][]).map(([k, label]) => (
             <button key={k} type="button" aria-pressed={section === k} onClick={() => { setSection(k); setSectionPicked(true); }}
               className={'text-[13px] rounded-[7px] px-3 min-h-[32px] ' + (section === k ? 'bg-ink text-white font-medium' : 'bg-page text-ink-soft hover:text-ink')}>{label}</button>

@@ -6,7 +6,6 @@
 // choice moves to month-to-month on its own (the hourly cron). Reads and writes /api/admin/contract-plans.
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
-import { Eyebrow } from '@/components/ui/Eyebrow';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, type ContractPlan } from '@/lib/contract-plan-terms';
 import { useAdminSession } from '@/lib/admin-session-context';
@@ -67,8 +66,8 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
   const left = d.tiers.reduce((n, t) => n + t.remaining, 0);
   return (
     <Card className="p-6">
-      <Eyebrow>Contract plan</Eyebrow>
-      <p className="mt-2 text-[15px] text-ink font-medium">{planLabel(c.plan)}</p>
+      <h3 className="text-[13px] font-semibold text-ink">Contract plan</h3>
+      <p className="mt-1 text-[15px] text-ink">{planLabel(c.plan)}</p>
       <p className="text-sm text-ink-soft">
         {c.plan === 'trial' && <>Started {day(c.startedAt)}. The free month ends {day(c.trialEndsAt)}; with no choice made it moves to month-to-month.</>}
         {c.plan === 'one_year' && <>{day(c.startedAt)} to {day(c.contractEndsAt)}.</>}
