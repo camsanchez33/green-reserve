@@ -117,7 +117,7 @@
   "src/components/dashboard/analytics/ShopTab.tsx": 91,
   "src/components/dashboard/analytics/Tabs.tsx": 534,
   "src/components/dashboard/events/EventDay.tsx": 19,
-  "src/components/dashboard/events/EventDetail.tsx": 615,
+  "src/components/dashboard/events/EventDetail.tsx": 617,
   "src/components/dashboard/events/EventMoney.tsx": 436,
   "src/components/dashboard/events/EventPlayers.tsx": 355,
   "src/components/dashboard/events/EventSetup.tsx": 1126,

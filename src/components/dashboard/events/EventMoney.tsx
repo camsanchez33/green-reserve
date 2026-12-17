@@ -174,7 +174,7 @@ export default function EventMoney({ eventId, live, pricePerPlayerCents, organiz
             {guarantee.players != null ? `${guarantee.players} players` : <span className={pastDue ? 'text-warn' : ''}>Not given yet{guarantee.due ? ` · ${pastDue ? 'was due' : 'due'} ${formatTeeDay(guarantee.due)}` : ''}</span>}
           </KV>
           <KV k="On the list">{guarantee.onList}{guarantee.at ? ` · given ${day(guarantee.at)}` : ''}</KV>
-          {pastDue && <p className="px-1 py-1 text-[12.5px] text-ink-soft">Ask the organizer for their number. Until you have it, the bill counts the players on the list, or the number expected while the list is empty.</p>}
+          {pastDue && <p className="px-1 py-1 text-[12.5px] text-ink-soft">Ask the organizer for their number. Until you have it, the bill counts the players expected, or the list once more are on it.</p>}
         </Section>
       )}
 

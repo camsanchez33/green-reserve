@@ -27,7 +27,7 @@ import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
 import { currentVersion } from '../src/lib/agreements';
 import { createEvent } from '../src/lib/course-events';
-import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, NOTHING_LEFT } from '../src/lib/event-payments';
+import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT } from '../src/lib/event-payments';
 import { PATCH as eventPATCH } from '../src/app/api/operator/events/[id]/route';
 
 const TAG = 'evbillreviewtest';
@@ -132,9 +132,33 @@ async function main() {
   check('a course-hosted event saved: no bill, nothing said', u6.status === 200 && (await waiting(e4.id)).length === 0 && !u6.body.billNote, u6.body.billNote);
   await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: false } });
   const { event: e5 } = await createEvent(a.id, { ...input, name: 'No Stripe' }, 'o');
-  const u7 = await patch(e5.id, { ...input, name: 'No Stripe now', action: 'update' });
+  const u7 = await patch(e5.id, { ...input, name: 'No Stripe now', action: 'update', plan: 'one' });
   check('Stripe off: the save stands, the bill error is said', u7.status === 200 && u7.body.billError === true && /Connect Stripe/.test(String(u7.body.billNote))
     && (await prisma.courseEvent.findUniqueOrThrow({ where: { id: e5.id } })).name === 'No Stripe now', u7.body);
+
+  await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: true } });
+
+  // An edit in place (notes, terms, what's included) says nothing about how the organizer pays: it only keeps a waiting
+  // bill up to date, never makes one, and never brings back one staff cancelled.
+  const { event: e7 } = await createEvent(a.id, { ...input, name: 'Cancelled by hand' }, 'o');
+  await organizerBillAtSave(a.id, e7.id, ME, { plan: { kind: 'one' } });
+  const c7 = await settleOpenPayment(a.id, (await waiting(e7.id))[0].id, 'void');
+  const i7 = await patch(e7.id, { ...input, name: 'Cancelled by hand', notes: 'Lunch at noon', action: 'update' });
+  check('staff cancel setup’s bill, then an edit in place: no bill comes back', c7.ok && i7.status === 200 && (await waiting(e7.id)).length === 0 && !i7.body.billNote, i7.body.billNote);
+  const { event: e8 } = await createEvent(a.id, { ...input, name: 'Saved before' }, 'o');
+  const i8 = await patch(e8.id, { ...input, name: 'Saved before', notes: 'x', action: 'update' });
+  check('an event with no bill yet, edited in place: none is made', i8.status === 200 && (await waiting(e8.id)).length === 0, i8.body.billNote);
+  await organizerBillAtSave(a.id, e8.id, ME, { plan: { kind: 'one' } });
+  const i9 = await patch(e8.id, { ...input, name: 'Saved before', players: 80, notes: 'y', action: 'update' });
+  const w9 = await waiting(e8.id);
+  check('…but a waiting bill still follows the edit (80 players expected)', i9.status === 200 && w9.length === 1 && w9[0].amountCents === 80 * 8500, w9);
+
+  // The fee is once per player across the organizer's balances (Cam 2026-12-17: the fee rides on the balance).
+  const fee = (h: number) => eventFeeFor('balance', h, true);
+  check('fee once: a balance for 80 after one for 72 carries the fee for 8', feeStillDue(fee(80), [{ feeCents: fee(72) }]) === fee(8));
+  check('…for 60 after 72: none', feeStillDue(fee(60), [{ feeCents: fee(72) }]) === 0);
+  check('…after one paid another way (no fee on it): the whole fee', feeStillDue(fee(80), [{ feeCents: 0 }]) === fee(80));
+  check('…with no earlier balance: the whole fee', feeStillDue(fee(72), []) === fee(72));
 
   await cleanup();
   await prisma.$disconnect();

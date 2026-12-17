@@ -167,7 +167,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         let billNote = '', billError = false;
         const after = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { paymentsOn: true, payer: true } });
         if ((after?.paymentsOn && after.payer === 'organizer') || (event.paymentsOn && event.payer === 'organizer')) {
-          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value });
+          // A save that says nothing about how the organizer pays (an edit in place: notes, terms, what's included) only
+          // keeps a bill that's waiting up to date; it never makes one, nor brings back one staff cancelled.
+          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value, noNewBill: plan.value == null });
           billNote = b.ok ? setupBillNote(b.value) : b.error;
           billError = !b.ok;
         }
