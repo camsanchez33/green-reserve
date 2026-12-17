@@ -53,13 +53,11 @@ export function LaunchWipeCard() {
   if (!preview) return <p className="text-[13.5px] text-ink-muted">Counting test data…</p>;
 
   const total = Object.values(preview.wiped).reduce((a, b) => a + b, 0);
-  const closes = new Date(preview.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' });
   return (
     <div className="flex flex-col gap-3 text-[14px]">
       <p className="text-ink-soft">
-        Every course, golfer, booking, conversation and announcement on the site is test data until launch. This clears all of it in one go, so the site starts clean.
+        Clears every course, golfer, booking, conversation and announcement on the site.
         Kept: admin logins, goals, expenses, company documents, agreement versions, audit record and outreach from Dec 8. Stripe is not touched — refund any real test charge there.
-        Available until {closes}, then it switches off for good.
       </p>
       {done !== null && <p role="status" className="text-ok"><StatusDot status="ok" label="" /> Cleared {done.toLocaleString()} records.</p>}
       <div className="border border-line rounded-lg divide-y divide-line-soft">
@@ -174,7 +172,7 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
         )}
         {p.isTest && !confirming && (
           <button type="button" onClick={() => { setConfirming('delete'); setError(''); setNote(''); }} disabled={busy}
-            className="border border-bad/40 text-bad hover:bg-bad/5 disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">Delete…</button>
+            className="border border-bad/40 text-bad hover:bg-bad/5 disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">Delete course…</button>
         )}
         <button type="button" onClick={() => mark(!p.isTest)} disabled={busy}
           className="border border-line text-ink hover:bg-paper disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">{p.isTest ? 'Unmark' : 'Mark as test course'}</button>
@@ -184,7 +182,7 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
       {confirming && (
         <div className="bg-paper rounded-md p-3 flex flex-col gap-2">
           <p className="text-ink">
-            {confirming === 'delete' ? <>Deletes it for good. </> : <>Clears {activity.length ? activity.map(([l, n]) => `${n} ${l}`).join(', ') : 'nothing yet — there is no activity'}. Kept: the course and its setup. </>}
+            {confirming === 'delete' ? <>Deletes it for good, with its setup, activity, and its login if it runs no other course. </> : <>Clears {activity.length ? activity.map(([l, n]) => `${n} ${l}`).join(', ') : 'nothing yet — there is no activity'}. Kept: the course and its setup. </>}
             Type <strong>{p.name}</strong> to confirm.
           </p>
           <input value={typed} onChange={e => setTyped(e.target.value)} aria-label="Course name" className={`${INPUT_COMPACT} max-w-xs`} autoComplete="off" />

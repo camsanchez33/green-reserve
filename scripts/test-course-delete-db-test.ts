@@ -59,6 +59,7 @@ async function main() {
     address: '1', city: 'T', state: 'CA', zipCode: '90210', courseType: 'public', lookingFor: [], builtCourseId: test.course.id, status: 'live',
   } });
 
+  const stop = await prisma.smsConsent.create({ data: { phone: '+15550001111', action: 'opt_out', method: 'sms_reply', wording: 'v1', courseId: test.course.id, scope: 'all' } });
   const filled = await fillTestCourse(test.course.id);
   check('the test course is filled with sample data first', filled.ok, filled);
   const before = await rowsPointingAt(test.course.id);
@@ -76,6 +77,7 @@ async function main() {
   check('…its sole-course login goes too', r3.ok && r3.operatorDeleted && !(await prisma.courseOperator.findUnique({ where: { id: test.operatorId } })));
   const inq = await prisma.courseInquiry.findUnique({ where: { id: inquiry.id } });
   check('…its inquiry is kept, unlinked and archived', !!inq && inq.builtCourseId === null && inq.status === 'archived', inq);
+  check('…and keeps its text consent record, a STOP included', !!(await prisma.smsConsent.findUnique({ where: { id: stop.id } })));
   const seq = await prisma.$queryRaw<{ n: bigint }[]>`SELECT COUNT(*)::bigint AS n FROM pg_class WHERE relkind = 'S' AND relname = ${'bookref_' + test.course.id}`;
   check('…and its booking-number sequence is dropped', Number(seq[0]?.n ?? 0) === 0);
 
@@ -86,6 +88,7 @@ async function main() {
 }
 
 async function cleanup() {
+  await prisma.smsConsent.deleteMany({ where: { phone: '+15550001111' } });
   await prisma.courseInquiry.deleteMany({ where: { courseName: { startsWith: TAG } } });
   const courses = await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true, name: true } });
   for (const c of courses) {
