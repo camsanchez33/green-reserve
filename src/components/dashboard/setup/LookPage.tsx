@@ -28,10 +28,11 @@ const NONE = <span className="text-[13.5px] text-ink-muted">Not added</span>;
 /** Logo or banner photo: a thumbnail, Upload or Replace, and Remove. Saves on upload (ImageUpload's own calls). */
 function ImageRow({ ctx, kind, field, label, help, setupKey }: { ctx: Ctx; kind: 'logo' | 'hero'; field: 'logoUrl' | 'heroImageUrl'; label: string; help: string; setupKey: string }) {
   const value = s(ctx.form[field]);
-  const { busy, err, pct, handleFile, remove } = useImageUpload(kind, url => ctx.merge({ [field]: url }));
+  const { busy, err, pct, handleFile, remove, adjust, framer } = useImageUpload(kind, url => ctx.merge({ [field]: url }));
   const disabled = !ctx.canEdit;
   return (
     <QRow label={label} help={`${help} Max 8MB.`} error={err} setupKey={setupKey}>
+      {framer}
       {value
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={value} alt={kind === 'logo' ? 'Your logo' : 'Your banner photo'} className={(kind === 'logo' ? 'w-11 h-11 object-contain bg-white p-0.5' : 'w-20 h-11 object-cover') + ' rounded-[6px] border border-line'} />
@@ -41,6 +42,7 @@ function ImageRow({ ctx, kind, field, label, help, setupKey }: { ctx: Ctx; kind:
           {busy ? (pct !== null ? 'Uploading…' : 'Working…') : value ? 'Replace' : 'Upload'}
           <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={e => { handleFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </label>
+        {value && <button type="button" onClick={adjust} disabled={busy} className={BTN + ' disabled:opacity-50'}>Adjust</button>}
         {value && <button type="button" onClick={remove} disabled={busy} className={LINK + ' min-h-[44px] md:min-h-[40px] disabled:opacity-50'}>Remove</button>}
       </>}
       {pct !== null && <div className="w-full"><UploadProgress pct={pct} /></div>}
