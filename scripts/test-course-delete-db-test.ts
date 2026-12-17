@@ -5,7 +5,7 @@
 // the same login keeps that login; every other course is untouched.
 // Needs a database. Run: npx tsx scripts/test-course-delete-db-test.ts
 import { prisma } from '../src/lib/prisma';
-import { deleteTestCourse } from '../src/lib/data-reset';
+import { deleteTestCourse, COURSE_ID_TABLES, COURSE_ID_KEPT } from '../src/lib/data-reset';
 import { fillTestCourse } from '../src/lib/sample-data';
 
 const TAG = 'tcdeltest';
@@ -32,7 +32,7 @@ async function rowsPointingAt(courseId: string): Promise<Record<string, number>>
     WHERE a.attname = 'courseId' AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace`;
   const out: Record<string, number> = {};
   for (const { t } of tables) {
-    if (t === 'AdminAuditLog' || t === 'SecurityIncident') continue;
+    if ((COURSE_ID_KEPT as readonly string[]).includes(t) && t !== 'CourseEventPayment' && t !== 'ShopSaleRefund') continue;
     // Table names come from the catalogue above, never from a request.
     const r = await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT COUNT(*)::bigint AS n FROM "${t}" WHERE "courseId" = $1`, courseId);
     const n = Number(r[0]?.n ?? 0);
@@ -42,6 +42,14 @@ async function rowsPointingAt(courseId: string): Promise<Record<string, number>>
 }
 
 async function main() {
+  // A table that points at a course by a plain courseId column must be cleared or kept on purpose.
+  const plain = await prisma.$queryRaw<{ t: string }[]>`
+    SELECT c.relname AS t FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+    WHERE a.attname = 'courseId' AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY(k.conkey))`;
+  const listed = new Set<string>([...COURSE_ID_TABLES, ...COURSE_ID_KEPT]);
+  const missing = plain.map(x => x.t).filter(t => !listed.has(t));
+  check('every table with a plain courseId column is in COURSE_ID_TABLES or COURSE_ID_KEPT', missing.length === 0, missing);
   const real = await seedCourse('real', false);
   const test = await seedCourse('test', true);
   const sibling = await seedCourse('sibling', true);

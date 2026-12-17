@@ -13,7 +13,8 @@ import { needReason, reasonOf, auditAdmin } from '@/lib/admin-audit';
 // NOT an action this route accepts anymore (it used to be, owner-only);
 // deletePair() still exists in lifecycle.ts for a deliberate owner-run
 // pre-launch test-data cleanup script, but there is no UI or API path to
-// it from the admin app itself.
+// it from the admin app itself. A course marked as a test is the one
+// exception: TEST-DELETE (#772) deletes it from /api/admin/test-course.
 export async function POST(req: NextRequest) {
   const session = await resolveAdminSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

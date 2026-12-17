@@ -298,6 +298,18 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
   return { ok: true, cleared };
 }
 
+/** TEST-DELETE: every table that points at a course by a plain courseId column (no foreign key), cleared when a
+ *  test course is deleted. scripts/test-course-delete-db-test.ts reads the database and fails when such a table is
+ *  in neither this list nor COURSE_ID_KEPT. */
+export const COURSE_ID_TABLES = [
+  'AdminAlert', 'BookingEvent', 'CourseAssistantNote', 'CourseBrief', 'CourseGoal', 'CourseMonthGoal', 'CourseSettingChange',
+  'MemberLoginCode', 'MemberTermsAgreement', 'SentMessage', 'ShiftNote', 'ShopSaleCounter', 'ShortLink',
+  'StaffPermissionChange', 'SupportChat', 'TeamChange',
+] as const;
+/** Kept when a test course is deleted: the audit record, security incidents, and SmsConsent (append-only consent
+ *  evidence); CourseEventPayment and ShopSaleRefund go with their event and sale (foreign-key cascade). */
+export const COURSE_ID_KEPT = ['AdminAuditLog', 'SecurityIncident', 'SmsConsent', 'CourseEventPayment', 'ShopSaleRefund'] as const;
+
 /**
  * TEST-DELETE (#772, Cam 2026-12-17: "i need to be able to delete a course from the admin side if they are a
  * test course because i am testing stuff out"): removes a TEST course for good. The one exception to the
@@ -310,7 +322,7 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
  *    course's booking-number sequence is dropped by its delete trigger;
  *  - its login, if that login runs no other course (V9 rule, as deletePair);
  *  - a linked inquiry is unlinked and archived, as deletePair does (KEEP-OUTREACH keeps the pipeline).
- * Kept: golfer accounts (shared between courses), the admin audit record, security incidents, and Stripe.
+ * Kept: golfer accounts (shared between courses), COURSE_ID_KEPT, and Stripe.
  */
 export async function deleteTestCourse(courseId: string, confirmName: string, adminName: string): Promise<{ ok: true; name: string; operatorDeleted: boolean; inquiryArchived: boolean } | { ok: false; status: number; error: string }> {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true, name: true, isTest: true, operatorId: true } });
@@ -328,25 +340,8 @@ export async function deleteTestCourse(courseId: string, confirmName: string, ad
       prisma.inquiryStatusEvent.create({ data: { inquiryId: i.id, fromStatus: i.status, toStatus: 'archived', trigger: 'system', actorName: `Test course deleted by ${adminName}` } }),
       prisma.courseInquiry.update({ where: { id: i.id }, data: { builtCourseId: null, status: 'archived' } }),
     ]),
-    // A plain courseId column, no foreign key (AdminAuditLog and SecurityIncident are kept on purpose;
-    // CourseEventPayment and ShopSaleRefund go with their event and sale).
-    prisma.adminAlert.deleteMany({ where }),
-    prisma.bookingEvent.deleteMany({ where }),
-    prisma.courseAssistantNote.deleteMany({ where }),
-    prisma.courseBrief.deleteMany({ where }),
-    prisma.courseGoal.deleteMany({ where }),
-    prisma.courseMonthGoal.deleteMany({ where }),
-    prisma.courseSettingChange.deleteMany({ where }),
-    prisma.memberLoginCode.deleteMany({ where }),
-    prisma.memberTermsAgreement.deleteMany({ where }),
-    prisma.sentMessage.deleteMany({ where }),
-    prisma.shiftNote.deleteMany({ where }),
-    prisma.shopSaleCounter.deleteMany({ where }),
-    prisma.shortLink.deleteMany({ where }),
-    prisma.smsConsent.deleteMany({ where }),
-    prisma.staffPermissionChange.deleteMany({ where }),
-    prisma.supportChat.deleteMany({ where }),
-    prisma.teamChange.deleteMany({ where }),
+    // A plain courseId column, no foreign key (COURSE_ID_TABLES). Names come only from that constant.
+    ...COURSE_ID_TABLES.map(t => prisma.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "courseId" = $1`, courseId)),
     // RESTRICT foreign keys to Course, children first. A booking's payment events and shop items cascade.
     prisma.booking.deleteMany({ where }),
     prisma.courseMembership.deleteMany({ where }),
@@ -356,7 +351,8 @@ export async function deleteTestCourse(courseId: string, confirmName: string, ad
     prisma.teeTimeSchedule.deleteMany({ where }),
     prisma.blackout.deleteMany({ where }),
     prisma.courseStaff.deleteMany({ where }),
-    prisma.course.delete({ where: { id: courseId } }),
+    // Still a test course as it goes: an unmark in the meantime makes this throw and the whole delete roll back.
+    prisma.course.delete({ where: { id: courseId, isTest: true } }),
     ...(operatorDeleted && course.operatorId ? [prisma.courseOperator.delete({ where: { id: course.operatorId } })] : []),
   ]);
   return { ok: true, name: course.name, operatorDeleted, inquiryArchived: linked.length > 0 };
