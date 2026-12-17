@@ -8,7 +8,7 @@ import { attachFilmInput, scrollToCall } from './film-input';
 type Cam = { fx: number; fy: number; s: number; sx: number; sy: number; rx: number; ry: number; o: number; drift: number };
 type Mask = { ml0: number; ml1: number; mr0: number; mr1: number };
 type Dev = { t: 'L' | 'P'; el: HTMLElement; scr: HTMLElement; g: { w: number; h: number; k: number }; cam: Cam; shot: string | null; curEl: HTMLElement; cx: number; cy: number };
-type Cfg = { dev: 'L' | 'P' | null; cam?: Cam; mask: Mask; sx: number };
+type Cfg = { dev: 'L' | 'P' | null; cam?: Cam; also?: Cam; mask: Mask; sx: number };
 type Step = Omit<FilmStep, 'shot'> & { shot: string | null };
 type Scene = { dot: string; steps: Step[] };
 
@@ -138,6 +138,19 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
         return { dev: d.t, cam: { ...cam, o: 1, drift: 1 } as Cam, mask: { ...NONE }, sx: vw / 2 };
       }
       const side = n % 2 === 1 ? 'r' : 'l', pd = 18, mask: Mask = { ...NONE };
+      if (st.duo) {
+        // Laptop and phone together: the laptop fills most of the picture's side, the phone stands in front of its outer corner.
+        const gL = GEO.L, gP = GEO.P;
+        const A2 = mob ? { x0: 14, x1: vw - 14, y0: winTop + 8, y1: winBots[n] - 12 } : (() => { const a = side === 'r' ? aA : aB; return { x0: a.x0, x1: a.x1, y0: LT + 24, y1: vh - LB - 24 }; })();
+        const aw = A2.x1 - A2.x0, ah = A2.y1 - A2.y0, my = (A2.y0 + A2.y1) / 2;
+        const sL = Math.min(aw * .8 / gL.w, ah * (mob ? .74 : .66) / gL.h), sP = Math.min(ah * (mob ? .8 : .62) / gP.h, aw * .27 / gP.w);
+        const wL = gL.w * sL, wP = gP.w * sP, tot = wL + wP * .62, left = (A2.x0 + A2.x1) / 2 - tot / 2;
+        const ry = mob ? 0 : (side === 'r' ? 5 : -5);
+        const camL: Cam = { fx: gL.w / 2, fy: gL.h / 2, s: sL, sx: left + wL / 2, sy: my - ah * .05, rx: 2, ry, o: 1, drift: 1 };
+        const camP: Cam = { fx: gP.w / 2, fy: gP.h / 2, s: sP, sx: left + tot - wP / 2, sy: my + ah * .07, rx: 2, ry, o: 1, drift: 1 };
+        if (!mob) { if (side === 'r') { mask.mr0 = A2.x1 + gap * .3; mask.mr1 = A2.x1 + gap - 8; } else { mask.ml0 = A2.x0 - gap + 8; mask.ml1 = A2.x0 - gap * .3; } }
+        return { dev: 'L', cam: camL, also: camP, mask, sx: (A2.x0 + A2.x1) / 2 };
+      }
       let r = rect(st, d);
       r = { x: r.x - pd, y: r.y - pd, w: r.w + 2 * pd, h: r.h + 2 * pd };
       let A: { x0: number; x1: number; y0: number; y1: number };
@@ -160,8 +173,9 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     const from: Record<string, Cam> = {}, to: Record<string, Cam> = {}, mode: Record<string, string | null> = {};
     Object.keys(devs).forEach(t => {
       const c = devs[t].cam;
-      if (cfg.dev === t) {
-        to[t] = { ...(cfg.cam as Cam) };
+      const target = cfg.dev === t ? cfg.cam : (cfg.also && t === 'P' ? cfg.also : null);
+      if (target) {
+        to[t] = { ...target };
         if (c.o < .05) { from[t] = { ...to[t] }; from[t].s *= .9; from[t].sy += 44; from[t].rx += 10; from[t].o = 0; mode[t] = 'in'; }
         else { from[t] = { ...c }; mode[t] = null; }
       } else {
@@ -230,6 +244,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     };
     if (delay && d.cam.o > .05 && d.shot !== shot) later(apply, delay); else apply();
   }
+  function showDuo(cfg: Cfg, st: Scene['steps'][number], delay: number) { if (cfg.also && st.duo) showShot({ ...cfg, dev: 'P' }, { shot: st.duo, regions: [] }, delay); }
   function stopActing() {
     host.querySelectorAll('.spot').forEach(s => s.classList.remove('on'));
     Object.keys(devs).forEach(t => devs[t].curEl.classList.remove('on'));
@@ -272,6 +287,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     hideTx(from); stopActing();
     host.style.setProperty('--sch', (SCH[n] ?? 0) + 'px');
     if (cfg.dev) showShot(cfg, SC[n].steps[0], dur * .25);
+    showDuo(cfg, SC[n].steps[0], dur * .25);
     startMove(cfg, dur, () => settle(n, 0, tok));
     later(() => { if (tok === runTok) setBusy(false); }, dur + 380);
     return true;
@@ -279,7 +295,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
   function stepTo(n: number, j: number, tok: number) {
     if (tok !== runTok) return;
     setBusy(true); stepI = j; stopActing();
-    const cfg = CFG[n][j]; showShot(cfg, SC[n].steps[j], 420);
+    const cfg = CFG[n][j]; showShot(cfg, SC[n].steps[j], 420); showDuo(cfg, SC[n].steps[j], 420);
     startMove(cfg, 1500, () => settle(n, j, tok));
     later(() => { if (tok === runTok) setBusy(false); }, 1500 + 380);
   }
@@ -338,7 +354,7 @@ export function mountFilm(host: HTMLElement, page: FeaturePage): () => void {
     rz = window.setTimeout(() => {
       if (!booted || dead) return;
       layout();
-      if (!tw) { const cf = CFG[idx][stepI]; if (cf.dev) Object.assign(devs[cf.dev].cam, cf.cam); M = { ...cf.mask }; G.x = cf.sx; host.querySelector('#gr-sp' + idx + '_' + stepI)?.classList.add('on'); const stp = SC[idx].steps[stepI]; if (cf.dev && stp.shot) showShot(cf, stp, 0); }
+      if (!tw) { const cf = CFG[idx][stepI]; if (cf.dev) Object.assign(devs[cf.dev].cam, cf.cam); if (cf.also && devs.P) Object.assign(devs.P.cam, cf.also); M = { ...cf.mask }; G.x = cf.sx; host.querySelector('#gr-sp' + idx + '_' + stepI)?.classList.add('on'); const stp = SC[idx].steps[stepI]; if (cf.dev && stp.shot) showShot(cf, stp, 0); showDuo(cf, stp, 0); }
     }, 150);
   };
   window.addEventListener('resize', onResize);

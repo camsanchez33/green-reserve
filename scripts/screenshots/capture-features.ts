@@ -185,6 +185,73 @@ async function main() {
     await clear();
   }
 
+  // ── booking-1..4: the Golfer booking page film (BOOKING-FILM-2, Cam 2026-12-16): the booking page on a laptop, like the other films' pictures,
+  // and the same page on a phone for "Book from any device." ──
+  if (want('booking-1', 'booking-2', 'booking-3', 'booking-4')) {
+    // The next Saturday the public can book (the calendar's day buttons are labelled with the full date).
+    const sat = [1, 2, 3, 4, 5, 6, 7].map(day).find(d => new Date(`${d}T12:00:00Z`).getUTCDay() === 6)!;
+    const satLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(new Date(`${sat}T12:00:00Z`));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const openSaturday = async (p: any) => {
+      await p.goto(`${BASE}/courses/${SLUG}`, { waitUntil: 'load', timeout: LONG });
+      await clean(p);
+      await p.getByRole('button', { name: new RegExp(`${satLabel}\\b`) }).first().click();
+      await p.getByText(/prices are per player/).first().waitFor({ timeout: 120000 });
+      await p.waitForTimeout(1500);
+    };
+    if (want('booking-1')) {
+      const ctx = await laptop(); const p = await ctx.newPage();
+      await openSaturday(p);
+      await p.mouse.move(600, 5);
+      await shot(p, 'booking-1');
+      await ctx.close();
+    }
+    if (want('booking-4')) {
+      const ctx = await phone(); const p = await ctx.newPage();
+      await openSaturday(p);
+      await shot(p, 'booking-4');
+      await ctx.close();
+    }
+    if (want('booking-2', 'booking-3')) {
+      // The Book button is live only once every field is in, and a card field needs Stripe, which a screenshot run does not have. So for these two
+      // pictures the course's policy has no fees (no card is asked for, SP-B), and it is put back afterwards. Nothing is booked: Book is never pressed.
+      const policy = { lateCancellationFeeCents: course.lateCancellationFeeCents, noShowFeeCents: course.noShowFeeCents };
+      await prisma.course.update({ where: { id: course.id }, data: { lateCancellationFeeCents: 0, noShowFeeCents: 0 } });
+      try {
+        const tt = await prisma.teeTime.findFirstOrThrow({ where: { courseId: course.id, date: sat, time: { gte: '08:20' }, playersBooked: 0 }, orderBy: { time: 'asc' } });
+        const qp = new URLSearchParams({ tee_time_id: tt.id, course_name: course.name, course_slug: SLUG, date: tt.date, time: tt.time, players: '2', cart: '0' });
+        const ctx = await laptop(); const p = await ctx.newPage();
+        await p.goto(`${BASE}/book?${qp}`, { waitUntil: 'load', timeout: LONG });
+        await p.getByText('Your details').first().waitFor({ timeout: 120000 });
+        await clean(p);
+        await p.waitForTimeout(2500);
+        await p.getByLabel('Name').fill('Dana Ruiz');
+        await p.getByLabel('Email').fill('dana.ruiz@example.com');
+        await p.locator('input[name=cart][value=ride]').check({ force: true });
+        await p.getByRole('button', { name: 'One more Range balls, large bucket' }).click();
+        await p.getByRole('checkbox').last().check();
+        await p.locator(':focus').evaluate((el: HTMLElement) => el.blur()).catch(() => {});
+        await p.mouse.move(1100, 400);
+        await p.waitForTimeout(600);
+        if (want('booking-2')) {
+          // The details, the cart choice and the range balls; the price rows' Fees line stays below the screen.
+          await p.evaluate(() => window.scrollTo(0, 110));
+          await p.waitForTimeout(400);
+          await shot(p, 'booking-2');
+        }
+        if (want('booking-3')) {
+          // The end of the page: the total, the agree box and the live Book button (feature-pages.ts crops it below the Fees row).
+          await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          await p.waitForTimeout(400);
+          await shot(p, 'booking-3');
+        }
+        await ctx.close();
+      } finally {
+        await prisma.course.update({ where: { id: course.id }, data: policy });
+      }
+    }
+  }
+
   // ── payments-1: the golfer pays on their phone ──
   if (want('payments-1')) {
     const ctx = await phone(); const p = await ctx.newPage();

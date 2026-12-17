@@ -2,7 +2,7 @@
 // src/components/home/feature-pages.ts. This pins that data and the page's behaviour rules, source-level and pure.
 // Run: npx tsx scripts/feature-films-test.ts
 import { readFileSync, existsSync } from 'fs';
-import { FEATURE_PAGES, SHOTS, CALL, filmShots, plainShots, PAYMENTS_2_FEE_BAND, type Region } from '../src/components/home/feature-pages';
+import { FEATURE_PAGES, SHOTS, CALL, filmShots, plainShots, PAYMENTS_2_FEE_BAND, BOOKING_3_FEES_END, type Region } from '../src/components/home/feature-pages';
 import { FEATURE_MENU } from '../src/components/home/features';
 
 let failed = 0;
@@ -34,7 +34,7 @@ for (const p of FEATURE_PAGES) {
     const info = SHOTS[st.shot];
     for (const r of st.regions) check(`${where} scene ${i + 1} step ${j + 1}: region ${JSON.stringify(r)} is inside ${st.shot}`, !!info && r[0] >= 0 && r[1] >= 0 && r[2] <= info.w && r[3] <= info.h && r[2] > r[0] && r[3] > r[1], info);
     if (st.cursor) check(`${where} scene ${i + 1} step ${j + 1}: the cursor is inside ${st.shot}`, !!info && st.cursor[0] >= 0 && st.cursor[1] >= 0 && st.cursor[0] <= info.w && st.cursor[1] <= info.h);
-    if (p.slug !== 'tee-sheet') check(`${where} scene ${i + 1} step ${j + 1}: a film step rings something`, st.regions.length > 0);
+    if (p.slug !== 'tee-sheet') check(`${where} scene ${i + 1} step ${j + 1}: a film step rings something (or shows two devices whole)`, st.regions.length > 0 || !!st.duo);
   }
   // Copy: a title and a line, scenes with a heading and a sentence, no fee amounts or wording.
   check(`${where}: a title, a line and 2 to 4 scenes`, p.title.endsWith('.') && p.line.length > 20 && p.scenes.length >= 2 && p.scenes.length <= 4);
@@ -121,6 +121,23 @@ check('look rules: no rounded-xl/2xl/3xl, font-black or tracking-widest, no emoj
   check('payments-1 starts below its service-fee line, pro-shop-4 stops above its Fees line', pay1.clip![1] >= 1245 && pay1.regions[0][1] >= pay1.clip![1] && pro4.clip![3] <= 1500 && pro4.regions[0][3] <= pro4.clip![3]);
 }
 
+// The Golfer booking page film (BOOKING-FILM-2, Cam 2026-12-16): laptop pictures like the other films, the booking step's Fees row never in the
+// frame, and "Book from any device." showing the laptop and the phone together.
+{
+  const bk = FEATURE_PAGES.find(p => p.slug === 'booking-page')!;
+  check('booking page: its scenes and copy are the approved film\'s', bk.scenes.map(s => s.h).join('|') === ['Your course’s own page.', 'Players, walking or riding, and range balls.', 'See the total, then book.', 'Book from any device.'].join('|')
+    && bk.scenes[3].p === 'The same page fits a phone or a computer, so golfers can book from wherever they are.');
+  check('booking page: every picture it zooms into is a laptop picture', bk.scenes.flatMap(sc => sc.steps).every(st => SHOTS[st.shot].device === 'laptop') && SHOTS[bk.intro].device === 'laptop');
+  const b3 = bk.scenes.flatMap(sc => sc.steps).filter(st => st.shot === 'booking-3');
+  check('booking-3 is only ever shown cropped below its Fees row, on a laptop and on a phone', b3.length === 2 && b3.every(st => !!st.clip && st.clip[1] > BOOKING_3_FEES_END && (!st.m?.clip || st.m.clip[1] > BOOKING_3_FEES_END)), b3.map(st => st.clip));
+  check('booking-3: no other film or plain page draws it whole', FEATURE_PAGES.flatMap(p => p.scenes.flatMap(sc => sc.steps)).filter(st => st.shot === 'booking-3' || st.duo === 'booking-3').every(st => !!st.clip) && !FEATURE_PAGES.flatMap(p => p.scenes.flatMap(plainShots)).includes('booking-3') && FEATURE_PAGES.every(p => p.intro !== 'booking-3'));
+  const crop = SHOTS['booking-3-crop'], png = 'public/home/shots/features/booking-3-crop.png';
+  check('booking-3-crop: the plain version\'s crop starts below the Fees row, and its PNG and WebP exist at the cropped size', plainShots(bk.scenes[2]).join() === 'booking-3-crop' && !!crop?.from && crop.from.shot === 'booking-3' && crop.from.rect[1] > BOOKING_3_FEES_END && existsSync(png) && existsSync('public/home/shots/features/film/booking-3-crop.webp') && (() => { const z = pngSize(png), r = crop.from!.rect; return z.w === r[2] - r[0] && z.h === r[3] - r[1] && z.h === crop.h; })());
+  const duo = FEATURE_PAGES.flatMap(p => p.scenes.flatMap(sc => sc.steps)).filter(st => st.duo);
+  check('two devices together: only "Book from any device.", a laptop picture with a phone picture beside it, nothing cropped', duo.length === 1 && bk.scenes[3].steps[0] === duo[0] && SHOTS[duo[0].shot].device === 'laptop' && SHOTS[duo[0].duo!]?.device === 'phone' && !duo[0].clip);
+  check('the engine places both devices for a duo step and shows the second picture', engine.includes('if (st.duo) {') && engine.includes('also: camP') && engine.includes('function showDuo(') && read('src/components/home/film-shots.css').includes('.gr-shots .dev.P { z-index: 2; }'));
+}
+
 // A phone (Cam 2026-11-29: "it actually works and isn't just sized to a phone screen"): every step has its own tighter regions so what is highlighted
 // fills the phone's window and its words come out at about 11 CSS px or more on a 390px screen (14px page text; a laptop picture is 2160 pixels wide,
 // a phone picture 1170); the words sit under the window, never over it; and the pictures a close-up zooms into load at full size.
@@ -128,6 +145,7 @@ check('look rules: no rounded-xl/2xl/3xl, font-black or tracking-widest, no emoj
   const PW = 374, PHT = 300, MIN_PX = 9.4;
   let worst = 99, worstWhere = '';
   for (const p of FEATURE_PAGES.filter(p => p.slug !== 'tee-sheet')) for (const [i, sc] of p.scenes.entries()) for (const [j, st] of sc.steps.entries()) {
+    if (st.duo) continue; // two devices whole: nothing is zoomed into
     const info = SHOTS[st.shot], phone = info.device === 'phone', kk = phone ? 390 / 1170 : 1440 / 2160;
     const regs = st.only === 'phone' ? st.regions : (st.m?.regions ?? st.regions);
     const x0 = Math.min(...regs.map(r => r[0])), y0 = Math.min(...regs.map(r => r[1])), x1 = Math.max(...regs.map(r => r[2])), y1 = Math.max(...regs.map(r => r[3]));

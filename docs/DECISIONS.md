@@ -851,3 +851,11 @@ pre-installed (`require('playwright')`). Local only — never a production URL w
   leads, `check-runner`, `reskin-worker`, `/gr-batch`. Session default in `.claude/settings.json`: `model: sonnet`,
   `effortLevel: medium`. Builder PRs open as drafts and are marked ready after the reviewer's PASS (the main session's
   reading of "PR … back to Cam" after review, not asked separately).
+
+
+## BOOKING-FILM-2 — the Golfer booking page film uses laptop pictures and shows both devices (Cam 2026-12-16, #765)
+Cam on `/features/booking-page`: "this page needs to look better and be refined". A redesign that dropped the film for a normally scrolling page was rejected ("i want it look the same as all the other pages on the homepage just have different blurbs and pictures"). Approved mockup: https://claude.ai/artifact/QeGvQmpTGvDm8PDg593YEx ("nice looks good"), plus "one more page that shows how it looks on mobile and computer saying something like golfer can book no matter what device".
+- The feature-page template and the film do not change. This film was the only one built from phone screenshots, which went soft when zoomed and showed as a slab when cropped; it now uses laptop captures of the sample course's booking page (`booking-1` times, `booking-2` the booking step filled in, `booking-3` the total and a live Book button), taken by `scripts/screenshots/capture-features.ts`.
+- Scene 4 "Book from any device." / "The same page fits a phone or a computer, so golfers can book from wherever they are." shows the laptop and a phone (`booking-4`) together: a film step can name a second, phone picture (`duo`).
+- For `booking-2` and `booking-3` the capture script sets the screenshot course's late-cancel and no-show fees to zero and puts them back, so no card is asked for and Book is live without Stripe. Local database only; nothing is booked.
+- The booking step's "Fees" row stays out of the frame: `booking-3` is only ever drawn cropped below it (`BOOKING_3_FEES_END`, pinned by `scripts/feature-films-test.ts`).

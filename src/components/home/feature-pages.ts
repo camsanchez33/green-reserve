@@ -20,8 +20,9 @@ export type FilmPhone = { regions: Region[]; cursor?: [number, number]; clip?: R
  * One resting place of the camera: a screenshot, the regions the spotlight rings, and where the cursor taps.
  * `clip` crops the picture to that rectangle while the step is on (the rest of the screenshot is not shown at all).
  * `m` is the phone's own regions. `only: 'phone'` is a step only a phone makes (one more close-up of the same scene).
+ * `duo` is a phone picture shown beside this (laptop) picture, both devices whole, with nothing ringed (BOOKING-FILM-2: "Book from any device.").
  */
-export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number]; clip?: Region; m?: FilmPhone; only?: 'phone' };
+export type FilmStep = { shot: string; regions: Region[]; cursor?: [number, number]; clip?: Region; m?: FilmPhone; only?: 'phone'; duo?: string };
 export type FilmScene = { h: string; p: string; steps: FilmStep[]; /** The plain version's pictures when they must not be the whole screenshot (cropped stills of it). */ still?: string[] };
 
 /** A small labelled strip below a page's film (the Pro shop page's payment types), plain text labels. */
@@ -46,6 +47,10 @@ const P = (alt: string): ShotInfo => ({ device: 'phone', alt, w: 1170, h: 2532 }
 /** Every screenshot a film or a plain page uses: its device, true size and alt text. */
 export const SHOTS: Record<string, ShotInfo> = {
   'tee-sheet-1': L("The tee sheet for Saturday with the day’s numbers along the top and groups by tee time"),
+  'booking-1': L("The golfer booking page on a laptop: the course’s name across the top, a calendar, and Saturday’s tee times with the price for each player"),
+  'booking-2': L("The booking step with the golfer’s name and email, Ride chosen and one large range bucket added"),
+  'booking-3': L("The booking step’s total, what is paid now and at the course, the agree box ticked and the Book button"),
+  'booking-4': P("The same booking page on a phone, with the course’s name, the calendar and Saturday’s tee times"),
   'tee-sheet-2': P("The golfer booking page listing morning tee times with prices"),
   'payments-1': P("A golfer’s phone showing the check-in page with the itemized total and a card field"),
   'payments-2': P("The booking page with range balls, the total, the course’s cancellation policy and the agree box"),
@@ -81,6 +86,7 @@ export const SHOTS: Record<string, ShotInfo> = {
   'payments-2-card': { ...P("The booking page’s card box: a card to hold the spot, and the card field"), h: 585, from: { shot: 'payments-2', rect: [0, 660, 1170, 1245] } },
   'payments-2-agree': { ...P("The booking page’s agree box, ticked before a golfer books"), h: 330, from: { shot: 'payments-2', rect: [0, 1700, 1170, 2030] } },
   'pro-shop-4-total': { ...P("The booking page’s total, what is paid now and at the course, and the Book button"), h: 772, from: { shot: 'pro-shop-4', rect: [0, 1760, 1170, 2532] } },
+  'booking-3-crop': { ...L("The booking step’s total, what is paid now and at the course, the agree box ticked and the Book button"), h: 570, from: { shot: 'booking-3', rect: [0, 562, 2160, 1132] } },
   'pro-shop-4-crop': { ...P("The booking page with the cart choice and range buckets"), h: 560, from: { shot: 'pro-shop-4', rect: [0, 920, 1170, 1480] } },
 };
 
@@ -89,6 +95,8 @@ export const SHOTS: Record<string, ShotInfo> = {
  * player)" lines. The film and the plain version never show this band (feature-films-test pins it): fees are on /pricing, word for word.
  */
 export const PAYMENTS_2_FEE_BAND: [number, number] = [1250, 1700];
+/** booking-3 (the booking step on a laptop, scrolled to its end): its "Fees" row ends above this line, in the picture's own pixels. The film and the plain version only show what is below it. */
+export const BOOKING_3_FEES_END = 545;
 
 /** The last scene of every film. Its button goes to the page's Book a call block. */
 export const CALL = { h: "Book a call.", p: "Pick a time and we will walk through GreenReserve with your own times, rates and members." };
@@ -107,16 +115,26 @@ export const FEATURE_PAGES: FeaturePage[] = [
     ],
   },
   {
+    // BOOKING-FILM-2 (Cam 2026-12-16): laptop pictures like the other films (the phone pictures went soft and showed as a slab), and "Book from any device."
     slug: 'booking-page', title: "Golfer booking page.", line: "Golfers pick a time, choose players and a cart, and book on your course’s own page, with no app to download.",
-    intro: 'tee-sheet-2',
+    intro: 'booking-1',
     scenes: [
       { h: "Your course’s own page.", p: "Golfers see your course’s name and colour, pick a day within the window you set, and see the times that fit their group with the price for each player.", steps: [
-        { ...st('tee-sheet-2', [[0, 0, 1170, 400]]), m: { regions: [[0, 0, 1170, 400]] } },
-        { ...st('tee-sheet-2', [[40, 520, 1130, 1790]]), m: { regions: [[40, 640, 1130, 1500]] } },
-        { ...st('tee-sheet-2', [[40, 1870, 1130, 2532]]), m: { regions: [[40, 1870, 1130, 2532]] } },
+        { ...st('booking-1', [[20, 30, 2140, 160]]), m: { regions: [[20, 30, 780, 290]] } },
+        { ...st('booking-1', [[52, 353, 556, 1147]]), m: { regions: [[52, 353, 556, 950]] } },
+        { ...st('booking-1', [[592, 300, 2108, 1350]]), m: { regions: [[592, 300, 1210, 900]] } },
       ] },
-      { h: "Players, walking or riding, and range balls.", p: "They add their details, choose to walk or ride, and add a range bucket if you offer them.", steps: [{ ...st('pro-shop-4', [[50, 800, 1125, 1455]]), clip: [0, 780, 1170, 1480] }], still: ['pro-shop-4-crop'] },
-      { h: "See the total, then book.", p: "The total is on the screen before they book, with what is paid now and what is paid at the course. Apple Pay and Google Pay show on phones that have one set up.", steps: [{ ...st('pro-shop-4', [[40, 1770, 1130, 2510]]), clip: [0, 1760, 1170, 2532] }], still: ['pro-shop-4-total'] },
+      { h: "Players, walking or riding, and range balls.", p: "They add their details, choose to walk or ride, and add a range bucket if you offer them.", steps: [
+        { ...st('booking-2', [[522, 300, 1638, 801]]), m: { regions: [[522, 300, 1260, 801]] } },
+        { ...st('booking-2', [[522, 815, 1638, 1200]]), m: { regions: [[522, 815, 1260, 1200]] } },
+      ] },
+      { h: "See the total, then book.", p: "The total is on the screen before they book, with what is paid now and what is paid at the course. Apple Pay and Google Pay show on phones that have one set up.", steps: [
+        { ...st('booking-3', [[510, 554, 1650, 1140]], [1080, 1054]), clip: [518, 562, 1642, 1132], m: { regions: [[518, 562, 1260, 1132]] } },
+        { ...st('booking-3', [[900, 562, 1642, 1132]]), clip: [518, 562, 1642, 1132], only: 'phone' as const },
+      ], still: ['booking-3-crop'] },
+      { h: "Book from any device.", p: "The same page fits a phone or a computer, so golfers can book from wherever they are.", steps: [
+        { ...st('booking-1', []), duo: 'booking-4' },
+      ] },
     ],
   },
   {
@@ -220,7 +238,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
 export const featurePage = (slug: string) => FEATURE_PAGES.find(p => p.slug === slug);
 
 /** The pictures of a scene, once each, in order (the plain version shows these; the film moves between them). */
-export const sceneShots = (sc: FilmScene) => Array.from(new Set(sc.steps.map(s => s.shot)));
+export const sceneShots = (sc: FilmScene) => Array.from(new Set(sc.steps.flatMap(s => (s.duo ? [s.shot, s.duo] : [s.shot]))));
 /** The pictures the plain version shows for a scene: its cropped stills when it has them, otherwise its screenshots. */
 export const plainShots = (sc: FilmScene) => sc.still ?? sceneShots(sc);
 /** Every picture a film draws: the first scene's, then each scene's. */
