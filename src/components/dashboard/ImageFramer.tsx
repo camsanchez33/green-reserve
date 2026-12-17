@@ -140,7 +140,7 @@ export function ImageFramer({ kind, src, start, onCancel, onSave, saving, error 
           style={{ aspectRatio: String(aspect) }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {p && <img src={src} alt="" draggable={false} className="absolute max-w-none pointer-events-none"
+          {p && <img src={src} alt="" draggable={false} className="absolute max-w-none pointer-events-none [filter:none]"
             style={{ left: p.left, top: p.top, width: p.width, height: p.height }} />}
           {kind === 'hero' && p && <>
             <div aria-hidden="true" className="absolute inset-x-0 top-[20%] bottom-[20%] border-y border-dashed border-[rgb(255_255_255/.8)] pointer-events-none">

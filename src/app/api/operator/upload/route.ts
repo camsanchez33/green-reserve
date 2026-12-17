@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
   // The saved picture is only fetched when it is in our own Blob store (it always is; this keeps the fetch ours).
   const url = newest?.url ?? (isBlobStoreUrl(current) ? current : '');
   if (!url) return NextResponse.json({ error: 'This picture can’t be adjusted. Choose it again with Replace.' }, { status: 404 });
-  const r = await fetch(url, { cache: 'no-store' }).catch(() => null);
+  const r = await fetch(url, { cache: 'no-store', redirect: 'error' }).catch(() => null);
   if (!r || !r.ok || !r.body) return NextResponse.json({ error: 'Could not open the picture — try again.' }, { status: 502 });
   const crop = newest ? decodeCrop(newest.pathname.slice(originalPrefix(session.courseId, kind).length)) : null;
   return new NextResponse(r.body, { headers: {
