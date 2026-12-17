@@ -10,6 +10,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { INPUT_COMPACT as INPUT } from '@/components/ui/field';
 import { parsePriceCents } from '@/lib/shop-import';
 import { TAX_CATEGORIES } from '@/lib/tax-categories';
+import { SHOP_SECTIONS, FOOD_TAX, sectionOf, type ShopSection } from '@/lib/shop-sections';
 import { downscaleImage } from '@/lib/image-resize';
 import type { TreeItem } from '@/lib/shop-tree';
 import type { StockRow } from '@/lib/shop-stock';
@@ -60,6 +61,11 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
   const [cost, setCost] = useState(dollars(own?.costCents));
   const [sku, setSku] = useState(item?.sku ?? '');
   const [tax, setTax] = useState(item?.taxCategory ?? 'general');
+  // FOOD-1: sold at the pro shop or the snack bar. A new item follows its tax type until the course picks (food and drink
+  // start in the snack bar); an existing item keeps where it is.
+  const [section, setSection] = useState<ShopSection>(item ? sectionOf(item) : 'pro_shop');
+  const [sectionPicked, setSectionPicked] = useState(!!item);
+  useEffect(() => { if (!sectionPicked) setSection(FOOD_TAX.has(tax) ? 'snack_bar' : 'pro_shop'); }, [tax, sectionPicked]);
   const [more, setMore] = useState(false);
   const [sized, setSized] = useState(activeOpts.length > 0);
   const [opts, setOpts] = useState<Opt[]>(activeOpts.map(o => {
@@ -115,7 +121,7 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
     // (keepStock), so an oversold item still saves, and a sale made while the form is open isn't written over.
     const kept = (id: string, touched: boolean) => !!id && ((!!delivery && delivery.optId === id) || !touched);
     const body = {
-      name: name.trim(), category: category.trim(), priceCents, sku: sized ? '' : sku.trim(), taxCategory: tax,
+      name: name.trim(), category: category.trim(), priceCents, sku: sized ? '' : sku.trim(), taxCategory: tax, section,
       stockCount: sized ? null : count, ...(!sized && kept(item?.id ?? '', onHandTouched) ? { keepStock: true } : {}),
       options: sized ? opts.map(o => ({ id: o.id, label: o.label, priceCents: o.price.trim() ? money(o.price) : null, stockCount: whole(o.onHand), sku: o.sku.trim(), ...(o.id && kept(o.id, !!o.touched) ? { keepStock: true } : {}) })) : [],
     };
@@ -203,6 +209,17 @@ export function ItemForm({ item, rows, categories, canCost, onSaved, onCancel, o
         <label><span className={LBL}>Price</span>
           <div className="relative"><span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted text-sm">$</span>
             <input value={price} onChange={e => setPrice(e.target.value)} inputMode="decimal" className={INPUT + ' w-full pl-6 tabular-nums'} /></div></label>
+      </div>
+
+      {/* FOOD-1: where it is sold */}
+      <div className="mt-3">
+        <span className={LBL}>Sold at</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sold at">
+          {(Object.entries(SHOP_SECTIONS) as [ShopSection, string][]).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={section === k} onClick={() => { setSection(k); setSectionPicked(true); }}
+              className={'text-[13px] rounded-[7px] px-3 min-h-[32px] ' + (section === k ? 'bg-ink text-white font-medium' : 'bg-page text-ink-soft hover:text-ink')}>{label}</button>
+          ))}
+        </div>
       </div>
 
       {/* Category */}

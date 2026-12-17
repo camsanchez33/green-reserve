@@ -7,7 +7,7 @@ import s from '@/app/home.module.css';
 // Book a call. Every money sentence is a shortened form of an allowed sentence in legal/LQ-2_FEE_COPY.md (it says strictly
 // less); the exact text is recorded in docs/DECISIONS.md. Book a call goes to /demo, which sends the course to Cal.com
 // (tagged source=homepage) or to the inquiry form when Cal.com is off.
-const DESCRIPTION = 'Free for your course. A small fee is added to what golfers pay, and payments run through your own Stripe account.';
+const DESCRIPTION = 'Courses pay no software fees. Golfers pay a $1.50 booking fee per player on online bookings, and payments run through your own Stripe account.';
 export const metadata: Metadata = {
   title: 'Pricing',
   description: DESCRIPTION,
@@ -15,10 +15,10 @@ export const metadata: Metadata = {
 };
 
 const ROWS: Array<{ k: string; fig: string; line: string; link?: boolean }> = [
-  { k: 'Your course', fig: 'Free', line: 'No setup fee, no monthly fee, no commission on your green fees.' },
-  { k: 'Golfers', fig: '$1.50', line: 'Per player on each online booking, added to your price.' },
+  { k: 'Your course', fig: 'Free', line: 'No software fees: no setup fee, no monthly fee, no commission on your green fees.' },
+  { k: 'Golfers', fig: '$1.50', line: 'Booking fee per player on each online booking, added to your price.' },
   { k: 'Members', fig: '1%', line: 'Added to dues and initiation fees paid through GreenReserve.' },
-  { k: 'Card payments', fig: 'Stripe', line: 'Stripe’s standard card-processing fee applies.', link: true },
+  { k: 'Card payments', fig: 'Stripe', line: 'Stripe’s standard card-processing fee still applies, paid by the course.', link: true },
 ];
 
 export default function PricingPage() {

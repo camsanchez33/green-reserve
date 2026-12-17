@@ -53,6 +53,8 @@ export const WIPED_TABLES = [
   'AgreementAcceptance', 'ShopItem', 'CourseAssistantNote', 'CourseBrief', 'CourseSetup', 'SetupLink', 'SetupReminder', 'ReaderOrder',
   // OperatorDevice (DEVICE-NAMES): a course's named dashboard devices; they belong to the course and go with it.
   'OperatorDevice',
+  // LAUNCH-BONUS (2026-12-17): a course's signing-bonus claim goes with the course (a test course never has one).
+  'LaunchBonusClaim',
   // COUNTER-MODE part 2: a course's counters, counter PINs and paired counter devices are the course's own setup
   // (a test course's reset keeps them, like its staff); the launch wipe clears them with the course.
   'Counter', 'CounterPerson', 'CounterDevice', 'CounterPinMiss',

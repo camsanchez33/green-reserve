@@ -24,6 +24,7 @@ import { runAdminChecks } from '@/lib/admin-checks';
 import { settleStaleDuesReaders } from '@/lib/dues-reader';
 import { sweepTeeTimeAlerts } from '@/lib/tee-time-alerts';
 import { caddieConfig, cleanupOldSessions } from '@/lib/caddie';
+import { endTrials } from '@/lib/contract-plans';
 
 /**
  * Runs every hour (Vercel Pro). Handles all time-sensitive booking actions:
@@ -257,6 +258,9 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
   // Memberships item 1: dues left on a card reader 10 minutes are settled from Stripe (a tap nobody watched is recorded).
   let duesReadersSettled = 0;
   try { duesReadersSettled = await settleStaleDuesReaders(); } catch (err) { console.error('Dues reader settle failed:', err); }
+  // CONTRACT-PLANS (Cam 2026-12-17): a free trial whose month has ended moves to month-to-month (no bonus, cancel anytime).
+  let trialsEnded = 0;
+  try { trialsEnded = (await endTrials(now)).moved; } catch (err) { console.error('Ending trials failed:', err); }
 
   // ─── 8: AW-5 — the admin's urgent alerts (last: it only reads, and never blocks the steps above) ──
   const adminChecks = await runAdminChecks(now);
@@ -278,5 +282,5 @@ export const GET = cronRoute('hourly', async (req: NextRequest) => {
     }
   } catch (err) { console.error('Caddie cleanup failed:', err instanceof Error ? err.name : 'error'); }
 
-  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, holdRefundsRetried, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, teeTimeAlerts, caddieSessionsDeleted, adminChecks });
+  return NextResponse.json({ success: true, ...results, readerClaimsSettled, noShowHeadsUps, agreementPdfs, agreementNotices, callReminders, holdRefundsRetried, shopTaxRecorded, shopTaxReversed, roundShopTaxRecorded, duesReadersSettled, trialsEnded, teeTimeAlerts, caddieSessionsDeleted, adminChecks });
 });

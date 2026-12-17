@@ -1,0 +1,143 @@
+// @brain contract-plans
+// CONTRACT-PLANS and LAUNCH-BONUS (Cam 2026-12-17) — server side. Words and tiers: lib/contract-plan-terms.ts.
+//
+// setContractPlan() is the one writer of Course.contractPlan and the one place a launch-bonus slot is claimed. A slot
+// is claimed when a real course (never a test course) is put on the one-year contract and has never held one; the
+// cap is enforced by the database (a partial unique index on (tier, slot) among unreleased rows, and a CHECK on the
+// slot range), so two courses signing at the same moment can never share a slot or exceed 1 + 9. GreenReserve pays
+// the bonus outside the app; nothing here moves money.
+import { Prisma } from '@prisma/client';
+import { prisma } from './prisma';
+import { BONUS_TIERS, TRIAL_DAYS, isContractPlan, type BonusTier, type ContractPlan } from './contract-plan-terms';
+
+type Db = Prisma.TransactionClient;
+
+const DAY = 86_400_000;
+
+export type BonusSlotsView = {
+  tiers: { tier: BonusTier; label: string; slots: number; amountCents: number; claimed: number; remaining: number }[];
+  claims: { id: string; courseId: string; courseName: string; courseSlug: string; tier: string; slot: number; amountCents: number; claimedAt: string; claimedBy: string; releasedAt: string | null; releasedBy: string; releaseNote: string }[];
+};
+
+/** Slots remaining per tier, and every claim (released ones too, marked). */
+export async function bonusSlots(db: Db | typeof prisma = prisma): Promise<BonusSlotsView> {
+  const rows = await db.launchBonusClaim.findMany({
+    orderBy: [{ claimedAt: 'asc' }],
+    include: { course: { select: { name: true, slug: true } } },
+  });
+  const live = rows.filter(r => !r.releasedAt);
+  return {
+    tiers: BONUS_TIERS.map(t => {
+      const claimed = live.filter(r => r.tier === t.tier).length;
+      return { ...t, claimed, remaining: Math.max(0, t.slots - claimed) };
+    }),
+    claims: rows.map(r => ({
+      id: r.id, courseId: r.courseId, courseName: r.course.name, courseSlug: r.course.slug, tier: r.tier, slot: r.slot,
+      amountCents: r.amountCents, claimedAt: r.claimedAt.toISOString(), claimedBy: r.claimedBy,
+      releasedAt: r.releasedAt?.toISOString() ?? null, releasedBy: r.releasedBy, releaseNote: r.releaseNote,
+    })),
+  };
+}
+
+/** The lowest free slot, first tier first; null when every slot is taken. Reads unreleased claims only. */
+async function nextFreeSlot(db: Db): Promise<{ tier: BonusTier; slot: number; amountCents: number } | null> {
+  const live = await db.launchBonusClaim.findMany({ where: { releasedAt: null }, select: { tier: true, slot: true } });
+  for (const t of BONUS_TIERS) {
+    const taken = new Set(live.filter(r => r.tier === t.tier).map(r => r.slot));
+    for (let s = 1; s <= t.slots; s++) if (!taken.has(s)) return { tier: t.tier, slot: s, amountCents: t.amountCents };
+  }
+  return null;
+}
+
+const isUniqueClash = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+
+export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'already_claimed' | 'none_left' | 'not_found' };
+
+/** Inside a transaction: claim the next free slot for a course, if it may have one. */
+async function claimIn(tx: Db, courseId: string, by: string): Promise<BonusOutcome> {
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, launchBonus: { select: { id: true } } } });
+  if (!course) return { claimed: false, why: 'not_found' };
+  if (course.isTest) return { claimed: false, why: 'test_course' };
+  // One per course, ever: a released claim stays on the course (the record), so it does not claim again.
+  if (course.launchBonus) return { claimed: false, why: 'already_claimed' };
+  const free = await nextFreeSlot(tx);
+  if (!free) return { claimed: false, why: 'none_left' };
+  await tx.launchBonusClaim.create({ data: { courseId, tier: free.tier, slot: free.slot, amountCents: free.amountCents, claimedBy: by.slice(0, 120) } });
+  return { claimed: true, ...free };
+}
+
+/**
+ * Run `work` (which may claim a slot) in a short transaction, retrying when a course claiming the same slot at the
+ * same instant wins it: the retry reads again and takes the next free one (or finds this course already claimed).
+ */
+async function withClaimRetry<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await prisma.$transaction(work);
+    } catch (e) {
+      if (!isUniqueClash(e)) throw e;
+    }
+  }
+  throw new Error('Could not claim a launch bonus slot after 5 tries.');
+}
+
+/** Claim the next free slot for a course on its own (the plan already recorded). */
+export function claimLaunchBonus(courseId: string, by: string): Promise<BonusOutcome> {
+  return withClaimRetry(tx => claimIn(tx, courseId, by));
+}
+
+/** Cam frees a claimed slot (a course that did not keep its one-year contract). The row stays, marked released. */
+export async function releaseLaunchBonus(claimId: string, by: string, note: string): Promise<boolean> {
+  const r = await prisma.launchBonusClaim.updateMany({ where: { id: claimId, releasedAt: null }, data: { releasedAt: new Date(), releasedBy: by.slice(0, 120), releaseNote: note.slice(0, 500) } });
+  return r.count === 1;
+}
+
+export type PlanChange = { plan: ContractPlan; startedAt?: Date };
+
+/**
+ * Put a course on a plan. trial: starts now (or startedAt) and ends TRIAL_DAYS later. one_year: a one-year term from
+ * the start, and a launch-bonus claim if the course may have one. month_to_month: no end. Changing plan clears the
+ * other plan's dates. Returns the course's plan fields and the bonus outcome (one_year only).
+ */
+export async function setContractPlan(courseId: string, change: PlanChange, by: string) {
+  if (!isContractPlan(change.plan)) throw new Error('Unknown plan');
+  const start = change.startedAt ?? new Date();
+  const data: Prisma.CourseUpdateInput = {
+    contractPlan: change.plan,
+    contractStartedAt: start,
+    trialEndsAt: change.plan === 'trial' ? new Date(start.getTime() + TRIAL_DAYS * DAY) : null,
+    contractEndsAt: change.plan === 'one_year' ? oneYearOn(start) : null,
+  };
+  // The plan and its bonus claim are one step: a one-year course never ends up without the slot it was owed.
+  return withClaimRetry(async tx => {
+    const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
+    if (updated.count !== 1) return null;
+    const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by) : null;
+    return { plan: change.plan, startedAt: start, bonus };
+  });
+}
+
+/** The last day of a one-year term that starts on `start` (the day before the anniversary). */
+export function oneYearOn(start: Date): Date {
+  const d = new Date(start);
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return new Date(d.getTime() - DAY);
+}
+
+/**
+ * The daily contract-trials cron: every trial whose free month has ended moves to month-to-month, the plan a course
+ * is on when it has not chosen (no bonus, cancel anytime). Its start is the day the trial ended.
+ * The update re-checks the plan and the date, so a course converted by hand in the same moment is left alone.
+ */
+export async function endTrials(now = new Date()): Promise<{ moved: number }> {
+  const due = await prisma.course.findMany({ where: { contractPlan: 'trial', trialEndsAt: { lte: now } }, select: { id: true, trialEndsAt: true } });
+  let moved = 0;
+  for (const c of due) {
+    const r = await prisma.course.updateMany({
+      where: { id: c.id, contractPlan: 'trial', trialEndsAt: { lte: now } },
+      data: { contractPlan: 'month_to_month', contractStartedAt: c.trialEndsAt ?? now, trialEndsAt: null, contractEndsAt: null },
+    });
+    moved += r.count;
+  }
+  return { moved };
+}

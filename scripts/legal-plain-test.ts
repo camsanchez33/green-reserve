@@ -40,7 +40,8 @@ check('/operator-agreement renders v2026-12-01, effective 2026-12-01', oa.versio
 
 // ── One version of each document on disk ──
 check('Operator Agreement: 2026-12-01 is the only version that is not a draft', listVersions('operator_agreement').filter(v => !loadDocument('operator_agreement', v).draft).join() === '2026-12-01');
-check('Operator Agreement: the only other file is the unpublished 2026-12 shop-fee draft', listVersions('operator_agreement').join() === '2026-12-01,2026-12' && loadDocument('operator_agreement', '2026-12').draft);
+// CONTRACT-PLANS (2026-12-17): plus the unpublished 2027-01-01 contract-plans and launch-bonus draft, waiting on Cam.
+check('Operator Agreement: the only other files are the unpublished 2026-12 shop-fee and 2027-01-01 contract-plans drafts', listVersions('operator_agreement').join() === '2027-01-01,2026-12-01,2026-12' && loadDocument('operator_agreement', '2026-12').draft && loadDocument('operator_agreement', '2027-01-01').draft);
 check('Brand License and Accuracy Attestation: one version each, 2026-12-01', listVersions('brand_license').join() === '2026-12-01' && listVersions('accuracy_attestation').join() === '2026-12-01');
 check('no document a course signs names an earlier version', ['operator_agreement', 'brand_license', 'accuracy_attestation'].every(d => !/v20\d\d-\d\d(?!-\d\d)/.test(loadDocument(d as 'operator_agreement').markdown)));
 

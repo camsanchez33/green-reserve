@@ -8,6 +8,7 @@ import g from '../admin-glass.module.css';
 import s from './courses.module.css';
 import { TERMS, SESSION_ENDED, loadFailed, STRIPE_STATE, NO_CONTACT, NO_NOTES } from './terms';
 import { CoursesSkeleton, AdminRecordSkeleton } from '@/components/admin/AdminSkeletons';
+import { LaunchOffers } from '@/components/admin/LaunchOffers';
 
 // ADMIN-REDO page 2 — Golf Courses (Cam approved the mockup 2026-11-12, ADMIN_REDO_SPEC.md).
 // One home per course: courses that have been live; onboarding ones (built by hand or not) are on Onboarding.
@@ -256,6 +257,9 @@ function CoursesContent() {
             {error === SESSION_ENDED ? <Link href="/admin/login">Sign in</Link> : <button type="button" onClick={load} disabled={loading}>{loading ? 'Trying…' : 'Try again'}</button>}
           </div>
         )}
+
+        {/* LAUNCH-BONUS (Cam 2026-12-17): signing-bonus slots left, who claimed them, and the contract plans. */}
+        {!archived && <LaunchOffers />}
 
         {!archived && (
           <div className={s.fwrap} ref={menuRef}>

@@ -34,9 +34,10 @@ plan for a reason.
 
 ### 3. "Is it really free? What's the catch?"
 
-**Answer:** "No setup fee, no monthly fee, no commission on your green fees. Golfers pay $1.50 per
-player on each online booking, added to your price. Stripe's standard card-processing fee applies to
-the payment, the same as any card you take today. GreenReserve charges you nothing on top of it."
+**Answer:** "Courses pay no software fees: no setup fee, no monthly fee, no commission on your green
+fees. Golfers pay a $1.50 booking fee per player on each online booking, added to your price. Stripe's
+standard card-processing fee still applies to the payment and is paid by the course, the same as any
+card you take today. GreenReserve charges you nothing on top of it."
 
 If they push on the arithmetic (it's in `legal/LQ-2_FEE_COPY.md`): on a foursome at $60, Stripe's
 percentage on our $6 is about 17¢ — and that is the course's cost. Say so if asked; never say the

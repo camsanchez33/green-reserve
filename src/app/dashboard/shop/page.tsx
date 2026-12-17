@@ -39,6 +39,7 @@ import { RegisterClosedNotice } from '@/components/dashboard/RegisterClosedNotic
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { shopTree, matches, bySku, skuHits, stockOf, type FlatItem, type TreeItem } from '@/lib/shop-tree';
 import { LoadError } from '@/components/dashboard/LoadError';
+import { SHOP_SECTIONS, sectionOf, type ShopSection } from '@/lib/shop-sections';
 import { ShopTilesSkeleton, ShopBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
 type Item = FlatItem;
@@ -260,11 +261,17 @@ export default function ShopPage() {
   useEffect(() => { load(); }, [load]);
 
   const tree = useMemo(() => shopTree(items ?? []).filter(i => !i.parentId), [items]);
-  const categories = useMemo(() => [...new Set(tree.map(i => i.category || 'Other'))].sort(), [tree]);
+  // FOOD-1 (Cam 2026-12-17): a course that sells at both the pro shop and the snack bar sees one at a time (the
+  // Filter menu switches, and the heading names it); with one of them, nothing changes. A search or a scan still finds
+  // any item.
+  const [section, setSection] = useState<ShopSection>('pro_shop');
+  const hasBoth = useMemo(() => new Set(tree.map(sectionOf)).size > 1, [tree]);
+  const inSection = useCallback((it: TreeItem) => !hasBoth || sectionOf(it) === section, [hasBoth, section]);
+  const categories = useMemo(() => [...new Set(tree.filter(inSection).map(i => i.category || 'Other'))].sort(), [tree, inSection]);
   // POS-4: one flat list of tiles — the chip filters it; "All" keeps them in category order. No headings.
   const shown = useMemo(() => tree
-    .filter(it => matches(it, q) && (!cat || (it.category || 'Other') === cat))
-    .sort((a, b) => (a.category || 'Other').localeCompare(b.category || 'Other')), [tree, q, cat]);
+    .filter(it => matches(it, q) && (q.trim() ? true : inSection(it)) && (!cat || (it.category || 'Other') === cat))
+    .sort((a, b) => (a.category || 'Other').localeCompare(b.category || 'Other')), [tree, q, cat, inSection]);
   const inCart = (it: TreeItem) => (it.options.length ? it.options.reduce((s, o) => s + (cart[o.id] ?? 0), 0) : cart[it.id] ?? 0);
   const lines = (items ?? []).filter(i => cart[i.id]).map(i => ({ item: i, quantity: cart[i.id] }));
   const subtotal = lines.reduce((s, l) => s + l.item.priceCents * l.quantity, 0) + customs.reduce((s, c) => s + c.priceCents * c.quantity, 0);
@@ -581,7 +588,7 @@ export default function ShopPage() {
         ) : access.loaded && !canSell ? <StaffNotice what="the pro shop" view="shop.sell" /> : (
           <div className="px-4 sm:px-8 py-6">
             <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-              <h1 className="font-serif text-[30px] sm:text-[34px] font-semibold leading-none text-ink">Pro shop</h1>
+              <h1 className="font-serif text-[30px] sm:text-[34px] font-semibold leading-none text-ink">{hasBoth && view === 'register' ? SHOP_SECTIONS[section] : 'Pro shop'}</h1>
               <SlidingTabs look="line" label="Pro shop" value={view} onChange={k => { if (k !== view) { setError(''); setNote(''); } setView(k); }}
                 tabs={[['register', 'Register'], ['sales', 'Sales'],
                   ...((access.can('shop.sell') || access.can('shop.catalog')) ? [['stock', 'Stock'] as const] : []),
@@ -629,8 +636,11 @@ export default function ShopPage() {
                         aria-label="Find or scan an item" className="flex-1 min-w-0 bg-transparent text-[14px] text-ink outline-none" />
                     </label>
                     {/* Cam 2026-11-12: one Filter button; the categories are in its menu. */}
-                    {categories.length > 1 && <ShopMenu label={cat ? `Filter: ${cat}` : 'Filter'} ariaLabel="Filter by category" onPick={k => setCat(k)}
-                      sections={[[{ key: '', label: 'All', on: !cat }, ...categories.map(c => ({ key: c, label: c, on: cat === c }))]]} />}
+                    {(categories.length > 1 || hasBoth) && <ShopMenu label={cat ? `Filter: ${cat}` : 'Filter'} ariaLabel="Filter by category" onPick={k => { if (k.startsWith('section:')) { setSection(k.slice(8) as ShopSection); setCat(''); } else setCat(k.slice(4)); }}
+                      sections={[
+                        ...(hasBoth ? [(Object.entries(SHOP_SECTIONS) as [ShopSection, string][]).map(([k, label]) => ({ key: `section:${k}`, label, on: section === k }))] : []),
+                        ...(categories.length > 1 ? [[{ key: 'cat:', label: 'All', on: !cat }, ...categories.map(c => ({ key: `cat:${c}`, label: c, on: cat === c }))]] : []),
+                      ]} />}
                   </div>
                 )}
                 {outAsk && (() => { const it = (items ?? []).find(x => x.id === outAsk); return it && (

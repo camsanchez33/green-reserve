@@ -8,7 +8,7 @@ export const HOME_FAQ: { q: string; a: string }[] = [
   { q: 'Can we still take phone and walk-in bookings?', a: 'Yes. They go on the same tee sheet, so online golfers only see what’s really open.' },
   { q: 'How do we get paid?', a: 'Green fees go to your course’s own Stripe account.' },
   { q: 'Do members get their own rates?', a: 'Yes. Member rates and booking windows are set by tier.' },
-  { q: 'What does it cost?', a: 'No setup fee, no monthly fee, no commission on your green fees. Golfers pay $1.50 per player on each online booking, added to your price.' },
+  { q: 'What does it cost?', a: 'Courses pay no software fees: no setup fee, no monthly fee, no commission on your green fees. Golfers pay a $1.50 booking fee per player on each online booking, added to your price, and members pay 1% on dues paid through GreenReserve. Stripe’s standard card-processing fee still applies to the course.' },
 ];
 
 /** schema.org FAQPage for /teesheet (HOME-2). */

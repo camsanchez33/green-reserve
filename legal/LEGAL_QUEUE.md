@@ -69,6 +69,16 @@ attempted. `⚖️` cannot be closed by a Claude session.
       protects personal assets; this is the only item that does.
       → Register E-1..E-6
 
+- [ ] **LQ-20 — Cam: approve the contract-plans and launch-bonus agreement (v2027-01-01) before any course signs a one-year contract.** ⚖️
+      CONTRACT-PLANS / LAUNCH-BONUS (Cam 2026-12-17). `legal/documents/operator-agreement/2027-01-01.md` is a draft:
+      §7 the three plans (free one-month trial, one-year, month-to-month; replaces "either party may end with 30 days'
+      notice"), §8 the signing bonus ($10,000 first one-year course, $6,000 each for the next nine). Settle each
+      `[CAM DECIDES]` marker (what a one-year course commits to, renewal, when month-to-month cancelling takes effect,
+      when the bonus is paid, repayment if the year ends early). Counsel questions: an exclusivity commitment in
+      exchange for a cash bonus, and repayment terms. Built from v2026-12-01; whichever of it and the v2026-12
+      shop-fee draft is approved second must fold in the other. Then set `CONTRACT_PLANS_LIVE` if the course should
+      pick its own plan.
+
 ## NEXT — before scale
 
 - [ ] **LQ-6 — Record booking assent server-side.**

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import SignAgreements from '@/components/dashboard/SignAgreements';
+import { ContractPlanNotice } from '@/components/dashboard/ContractPlanNotice';
 import { Toaster } from '@/components/dashboard/Toast';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { SettingsAreaSkeleton } from '@/components/dashboard/PageSkeletons';
@@ -224,7 +225,7 @@ export default function SetupFrame() {
   const disabled = isLive && !view.canPressGoLive;
 
   let body: React.ReactNode;
-  if (page === 'agreements') body = <div className="max-w-[860px]"><SignAgreements onSigned={async () => { await load(); go(nextPage('agreements')!); }} /></div>;
+  if (page === 'agreements') body = <div className="max-w-[860px]"><ContractPlanNotice /><SignAgreements onSigned={async () => { await load(); go(nextPage('agreements')!); }} /></div>;
   else if (isCoursePage(page)) body = page === 'rates' || page === 'extras' || formLoaded
     ? <CoursePage page={page} ctx={ctx} extras={{ ...extras, onChange: onExtras, busy: extrasBusy }} onSaved={savedOn} onScheduleDirty={setSchedDirty} />
     : formErr ? <FormError message={formErr} onRetry={loadForm} /> : <SettingsAreaSkeleton />;

@@ -1,0 +1,116 @@
+// CONTRACT-PLANS and LAUNCH-BONUS (2026-12-17), against a database: the first one-year course claims the $10,000
+// slot, the next nine the $6,000 slots, the eleventh none; a test course never claims; a course claims at most once;
+// twelve courses signing at the same instant still fill exactly 1 + 9 distinct slots; the database itself refuses a
+// second live claim on a slot or a slot out of range; a released slot goes to the next one-year course; a trial ends
+// after 30 days and the cron moves it to month-to-month; a trial converted by hand is left alone; FOOD-1 items keep
+// their section through an edit.
+// Needs a database. Run: npx tsx scripts/contract-plans-db-test.ts
+import { prisma } from '../src/lib/prisma';
+import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn } from '../src/lib/contract-plans';
+import { createItems, updateItem } from '../src/lib/shop-catalog';
+
+const TAG = 'contractdbtest';
+let failed = 0;
+const check = (label: string, ok: boolean, detail?: unknown) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${ok ? '' : ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
+  if (!ok) failed++;
+};
+
+async function cleanup() {
+  await prisma.launchBonusClaim.deleteMany({ where: { course: { slug: { startsWith: TAG } } } });
+  await prisma.shopItem.deleteMany({ where: { course: { slug: { startsWith: TAG } } } });
+  await prisma.course.deleteMany({ where: { slug: { startsWith: TAG } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+async function course(n: string, isTest = false) {
+  const op = await prisma.courseOperator.create({ data: { name: `Op ${n}`, email: `${TAG}-${n}@test.local`, password: 'x' } });
+  return prisma.course.create({ data: { name: `Contract ${n}`, slug: `${TAG}-${n}`, operatorId: op.id, isTest } });
+}
+
+async function main() {
+  await cleanup();
+  if (await prisma.launchBonusClaim.count()) throw new Error('This test needs an empty LaunchBonusClaim table (use a scratch database).');
+
+  // ── A test course never claims ──
+  const t = await course('test', true);
+  const rt = await setContractPlan(t.id, { plan: 'one_year' }, 'tester');
+  check('a test course on one-year claims no bonus', rt?.bonus?.claimed === false && rt.bonus.why === 'test_course', rt);
+
+  // ── First, then nine, then none ──
+  const a = await course('a');
+  const ra = await setContractPlan(a.id, { plan: 'one_year', startedAt: new Date('2027-01-15T12:00:00Z') }, 'tester');
+  check('the first one-year course claims the $10,000 first slot', ra?.bonus?.claimed === true && ra.bonus.tier === 'first' && ra.bonus.amountCents === 1_000_000, ra);
+  const ac = await prisma.course.findUnique({ where: { id: a.id } });
+  check('one-year: plan, start and end (the day before the anniversary) recorded', ac?.contractPlan === 'one_year' && ac.contractEndsAt?.toISOString().slice(0, 10) === '2028-01-14' && ac.trialEndsAt === null, ac);
+  const again = await setContractPlan(a.id, { plan: 'one_year' }, 'tester');
+  check('the same course again: no second claim', again?.bonus?.claimed === false && again.bonus.why === 'already_claimed', again);
+
+  // Twelve more at the same instant: exactly nine get the $6,000 slots, in distinct slots, the rest none.
+  const many = await Promise.all(Array.from({ length: 12 }, (_, i) => course(`m${i}`)));
+  const results = await Promise.all(many.map(c => setContractPlan(c.id, { plan: 'one_year' }, 'tester')));
+  const won = results.filter(r => r?.bonus?.claimed);
+  const slots = new Set(won.map(r => (r!.bonus as { slot: number }).slot));
+  check('twelve at once: exactly nine claim', won.length === 9, results.map(r => r?.bonus));
+  check('… each a $6,000 "next" slot, slots 1 to 9, none shared', won.every(r => (r!.bonus as { tier: string; amountCents: number }).tier === 'next' && (r!.bonus as { amountCents: number }).amountCents === 600_000) && slots.size === 9 && [...slots].every(s => s >= 1 && s <= 9), [...slots]);
+  check('… the other three are told none are left', results.filter(r => r?.bonus?.claimed === false && r.bonus.why === 'none_left').length === 3);
+  const v = await bonusSlots();
+  check('slots view: first 0 of 1 left, next 0 of 9 left', v.tiers.find(x => x.tier === 'first')?.remaining === 0 && v.tiers.find(x => x.tier === 'next')?.remaining === 0, v.tiers);
+  check('every course whose plan was set still shows one-year', (await prisma.course.count({ where: { slug: { startsWith: `${TAG}-m` }, contractPlan: 'one_year' } })) === 12);
+
+  // ── The database holds the cap whatever writes the row ──
+  const x = await course('x');
+  let refused = false;
+  try { await prisma.launchBonusClaim.create({ data: { courseId: x.id, tier: 'next', slot: 3, amountCents: 600_000 } }); } catch { refused = true; }
+  check('the database refuses a second live claim on a taken slot', refused);
+  refused = false;
+  try { await prisma.launchBonusClaim.create({ data: { courseId: x.id, tier: 'next', slot: 10, amountCents: 600_000 } }); } catch { refused = true; }
+  check('the database refuses a slot past the cap', refused);
+  refused = false;
+  try { await prisma.launchBonusClaim.create({ data: { courseId: x.id, tier: 'first', slot: 2, amountCents: 1_000_000 } }); } catch { refused = true; }
+  check('the database refuses a second "first" slot', refused);
+
+  // ── A released slot goes to the next one-year course; the released course keeps its record ──
+  const claimB = await prisma.launchBonusClaim.findFirst({ where: { tier: 'next', releasedAt: null }, orderBy: { slot: 'asc' } });
+  check('release frees a slot', !!claimB && (await releaseLaunchBonus(claimB.id, 'owner', 'ended early')));
+  check('releasing twice does nothing', !!claimB && !(await releaseLaunchBonus(claimB.id, 'owner', 'again')));
+  const rx = await setContractPlan(x.id, { plan: 'one_year' }, 'tester');
+  check('the next one-year course takes the freed slot', rx?.bonus?.claimed === true && (rx.bonus as { slot: number }).slot === claimB?.slot, rx);
+  const rel = await claimLaunchBonus(claimB!.courseId, 'tester');
+  check('the released course does not claim again', rel.claimed === false && rel.why === 'already_claimed', rel);
+
+  // ── Trials ──
+  const tr = await course('trial');
+  const start = new Date('2026-12-01T12:00:00Z');
+  await setContractPlan(tr.id, { plan: 'trial', startedAt: start }, 'tester');
+  const trc = await prisma.course.findUnique({ where: { id: tr.id } });
+  check('trial: ends 30 days after it starts, no bonus', trc?.contractPlan === 'trial' && trc.trialEndsAt?.toISOString() === '2026-12-31T12:00:00.000Z' && !(await prisma.launchBonusClaim.findUnique({ where: { courseId: tr.id } })), trc);
+  const conv = await course('convert');
+  await setContractPlan(conv.id, { plan: 'trial', startedAt: start }, 'tester');
+  await setContractPlan(conv.id, { plan: 'month_to_month', startedAt: new Date('2026-12-20T12:00:00Z') }, 'tester');
+  const before = await endTrials(new Date('2026-12-30T12:00:00Z'));
+  check('the cron leaves a trial that has not ended', before.moved === 0 && (await prisma.course.findUnique({ where: { id: tr.id } }))?.contractPlan === 'trial');
+  const after = await endTrials(new Date('2027-01-01T00:00:00Z'));
+  const trd = await prisma.course.findUnique({ where: { id: tr.id } });
+  check('an ended trial moves to month-to-month, starting the day the trial ended', after.moved === 1 && trd?.contractPlan === 'month_to_month' && trd.contractStartedAt?.toISOString() === '2026-12-31T12:00:00.000Z' && trd.trialEndsAt === null, { after, trd });
+  const cv = await prisma.course.findUnique({ where: { id: conv.id } });
+  check('a trial converted by hand is left as chosen', cv?.contractPlan === 'month_to_month' && cv.contractStartedAt?.toISOString() === '2026-12-20T12:00:00.000Z', cv);
+  check('oneYearOn: a Feb 29 start ends Feb 28 the next year', oneYearOn(new Date('2028-02-29T12:00:00Z')).toISOString().slice(0, 10) === '2029-02-28');
+
+  // ── FOOD-1: an item's section ──
+  const shop = await course('shop');
+  const made = await createItems(shop.id, [{ name: 'Hot dog', priceCents: 450, taxCategory: 'food', section: 'snack_bar' }, { name: 'Glove', priceCents: 1800 }, { name: 'Odd', priceCents: 100, section: 'kitchen' }]);
+  const rows = made.ok ? await prisma.shopItem.findMany({ where: { id: { in: made.ids } }, orderBy: { name: 'asc' } }) : [];
+  check('a new item keeps the section it was given; none or an unknown one is the pro shop', rows.map(r => `${r.name}:${r.section}`).join() === 'Glove:pro_shop,Hot dog:snack_bar,Odd:pro_shop', rows.map(r => `${r.name}:${r.section}`));
+  const dog = rows.find(r => r.name === 'Hot dog')!;
+  await updateItem(shop.id, dog.id, { name: 'Hot dog', category: '', priceCents: 500 });
+  check('an edit that does not name the section keeps it', (await prisma.shopItem.findUnique({ where: { id: dog.id } }))?.section === 'snack_bar');
+  await updateItem(shop.id, dog.id, { name: 'Hot dog', category: '', priceCents: 500, section: 'pro_shop' });
+  check('an edit can move it', (await prisma.shopItem.findUnique({ where: { id: dog.id } }))?.section === 'pro_shop');
+
+  await cleanup();
+  console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans: all passed');
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch(async e => { console.error(e); await cleanup().catch(() => {}); process.exitCode = 1; }).finally(() => prisma.$disconnect());
