@@ -111,7 +111,7 @@ export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: Setu
         ))}
       </Sheet>
 
-      {/* #778: with counter mode on, the panel above says what is left on Team → Counters, not "nothing to do yet". */}
+      {/* #778: with counter mode on, the status and counters card above say what is left, not "nothing to do yet". */}
       {!view.progress.countersBuilt && (
         <Sheet title="Pairing to counters">
           <div className={ROW}>

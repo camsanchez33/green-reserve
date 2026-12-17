@@ -15,14 +15,14 @@ import { DevicesPage } from './DevicesPage';
 import { LABEL, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
 import { StateWord } from './OtherPages';
 import { CountersCard } from '@/components/dashboard/team/CountersCard';
-import { COUNTERS_ON, COUNTER_STEP_NOTE, counterGapRows, counterStepDone, type CounterPageKey } from '@/lib/setup-counters';
+import { COUNTER_STEP_NOTE, COUNTER_STEP_NOTE_FIRST, COUNTER_STEP_NOTE_STAFF, counterGapRows, counterStepDone, type CounterPageKey } from '@/lib/setup-counters';
 import type { FrameView, FramePageId } from './setup-pages';
 
 /** Steps 4-6, by page. COUNTER-MODE part 4c: with counter mode on these steps are done only by real counters, PINs and
  *  tablets (lib/course-golive counterSetupPages), made right here in setup (#778); each page says what is left first. */
 export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRef, onChanged }: { page: FramePageId; view: FrameView; act: SetupAct; owner: boolean; accessLoaded: boolean; onGo: (id: FramePageId) => void; saveRef: SaveRef; onChanged?: () => void }) {
   const body = page === 'counters' ? <CountersPage view={view} act={act} saveRef={saveRef} owner={owner} />
-    : page === 'tabs' ? <TabsPage view={view} onGo={onGo} />
+    : page === 'tabs' ? <TabsPage view={view} onGo={onGo} owner={owner} />
     : page === 'pins' ? <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />
     : <DevicesPage view={view} act={act} saveRef={saveRef} />;
   if (!view.progress.countersBuilt) return body;
@@ -52,15 +52,14 @@ function CounterStatus({ page, view, owner, accessLoaded }: { page: CounterPageK
   const allDone = !!g && counterStepDone(g, page);
   return (
     <div className="mb-4">
-      <Sheet title="Your counters so far" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'neutral'}>{allDone ? 'Done' : 'Needed to go live'}</StateWord> : undefined} note={COUNTER_STEP_NOTE[page]}>
+      <Sheet title="Your counters so far" status={rows.length ? <StateWord tone={allDone ? 'ok' : 'neutral'}>{allDone ? 'Done' : 'Needed to go live'}</StateWord> : undefined} note={!owner ? COUNTER_STEP_NOTE_STAFF : (page === 'counters' || page === 'tabs') && !(g && g.counters > 0) ? COUNTER_STEP_NOTE_FIRST : COUNTER_STEP_NOTE[page]}>
         {rows.map(r => (
           <div key={r.label} className={ROW}>
             <span className={LABEL}>{r.label}</span>
             <span className={'text-[13px] sm:text-right ' + (r.done ? 'text-ink' : 'text-ink-soft')}>{r.line}</span>
           </div>
         ))}
-        {!allDone && accessLoaded && !owner && <p className="px-4 py-3 border-t border-line text-[13px] leading-snug text-ink-soft">{COUNTERS_ON.ownerOnly}</p>}
-      </Sheet>
+              </Sheet>
     </div>
   );
 }

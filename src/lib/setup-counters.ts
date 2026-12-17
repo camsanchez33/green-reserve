@@ -201,10 +201,12 @@ export const COUNTERS_ON = {
   savedNone: 'Saved. You run no counter, so there is nothing to set up.',
   savedStaff: 'Saved. The course owner’s counters are made from these answers when they save them here.',
   setUpStaff: 'The course owner’s counters are made from these answers.',
+  savedStaffMade: 'Saved. The counters are already made; the course owner changes them from their own login.',
+  setUpStaffMade: 'The counters are already made; the course owner changes them from their own login.',
+  tabsStart: 'Your counters start with these.',
   savedMade: 'Saved. Your counters are already made, so change them in the counters card above.',
   setUpMade: 'Your counters are already made. Change them in the counters card above.',
   tabs: 'Your counters start with these. You can change them in the counters card above.',
-  ownerOnly: 'The course owner does this from their own login, on this step.',
 } as const;
 export type CounterPageKey = 'counters' | 'tabs' | 'pins' | 'devices';
 /** What this page's step needs (lib/course-golive counterSetupPages): step 4 counters and their tabs, step 5 a PIN
@@ -215,6 +217,9 @@ export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
   pins: 'Give each counter a PIN below. No time now? Press Continue and come back to this step later. Every counter needs one before you go live.',
   devices: 'To pair a tablet, sign in on the tablet itself, open this setup step there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Every counter needs one before you go live.',
 };
+/** Before any counter exists (the card shows once they do), and for a manager, who never gets the card. */
+export const COUNTER_STEP_NOTE_FIRST = 'Save your answers below and your counters are made from them.';
+export const COUNTER_STEP_NOTE_STAFF = 'The course owner makes the counters, gives PINs and pairs tablets from their own login, on these steps. Every counter needs a PIN and a tablet before the course goes live.';
 /** Which of counterGapRows' rows (by index) this page's step needs. */
 export const COUNTER_STEP_ROWS: Record<CounterPageKey, number[]> = { counters: [0, 1], tabs: [0, 1], pins: [0, 2], devices: [0, 3] };
 type Gaps = { counters: number; noTabs: number; noPin: number; noTablet: number };

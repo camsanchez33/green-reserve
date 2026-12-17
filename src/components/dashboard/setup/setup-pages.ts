@@ -69,7 +69,7 @@ export type FrameView = {
   devices: SetupDevice[];
   /** READER-1: the "Your card reader" page; null or absent while READER_LEND_ON is off (then there is no such page). */
   reader?: ReaderStepView | null;
-  /** #778: with counter mode on, what is still missing on Team → Counters; null or absent with it off. */
+  /** #778: with counter mode on, what is still missing for counters, PINs and tablets; null or absent with it off. */
   counterGaps?: { counters: number; noTabs: number; noPin: number; noTablet: number } | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
@@ -114,7 +114,7 @@ export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePag
   if (id === 'reader') return passFor(id) || !v.reader?.required || v.reader.passed;
   if (p.step === READER_PAGE.step && v.reader?.required && !v.reader.ready) return true;
   // Beast 2026-12-17 (#778): "the set up should continue and then they can set up the devices later or if we come in
-  // person". Steps 4-6 never hold Continue, with counter mode on or off; Team → Counters is done whenever they are ready.
+  // person". Steps 4-6 never hold Continue, with counter mode on or off; counters, PINs and tablets are done whenever they are ready (still needed to go live).
   if (isCounterPage(id)) return true;
   if (st === 'later' || id === 'live' || passFor(id)) return true;
   if (id === 'paid') return st === 'done' || st === 'waiting';

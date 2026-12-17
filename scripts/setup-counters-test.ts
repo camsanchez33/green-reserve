@@ -10,7 +10,7 @@ import {
   PAIRING_COMES_LATER, MAX_FLOAT_CENTS, SAY, type SetupDevice,
 } from '../src/lib/setup-counters';
 import { counterSetupGaps, counterSetupPages } from '../src/lib/course-golive';
-import { COUNTERS_ON, COUNTER_STEP_NOTE, counterGapRows, counterStepDone } from '../src/lib/setup-counters';
+import { COUNTERS_ON, COUNTER_STEP_NOTE, COUNTER_STEP_NOTE_FIRST, COUNTER_STEP_NOTE_STAFF, counterGapRows, counterStepDone } from '../src/lib/setup-counters';
 import { setupV2Progress, COUNTER_ROW_ANSWERED, COUNTER_ROW_OPTIONAL, type SetupFields, type SetupSnapshot } from '../src/lib/setup-steps';
 import { stepLines, COUNTER_ANSWERED, COUNTER_NOT_ANSWERED } from '../src/app/admin/onboarding/setup-page';
 import { stepRows } from '../src/app/admin/setup-v2';
@@ -130,11 +130,12 @@ check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcryp
   check('#778 rows name how many are missing', counterGapRows(g)[2].line === '2 of your 3 counters have no PIN yet.' && counterGapRows({ counters: 1, noTabs: 0, noPin: 0, noTablet: 1 })[3].line === 'Your counter has no tablet yet.' && counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 })[3].line === 'None of your 2 counters has a tablet yet.');
   const tabsNoPins = { counters: 2, noTabs: 0, noPin: 2, noTablet: 2 };
   check('#778 each page\'s status is its own step: step 4 done without PINs, step 5 and 6 not', counterStepDone(tabsNoPins, 'counters') && counterStepDone(tabsNoPins, 'tabs') && !counterStepDone(tabsNoPins, 'pins') && !counterStepDone(tabsNoPins, 'devices') && counterStepDone({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 }, 'pins'));
-  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && pages.includes('owner ? COUNTERS_ON.saved : COUNTERS_ON.savedStaff') && pages.includes('<CountersCard onChange={onChanged} />') && !COUNTERS_ON.savedMade.includes('makes'));
+  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && pages.includes('!owner ? (made ? COUNTERS_ON.savedStaffMade : COUNTERS_ON.savedStaff)') && pages.includes('<CountersCard onChange={onChanged} />') && !COUNTERS_ON.savedMade.includes('makes'));
+  check('#778 a manager is never pointed at the owner-only counters card', !/card/.test(COUNTERS_ON.savedStaff + COUNTERS_ON.savedStaffMade + COUNTERS_ON.setUpStaff + COUNTERS_ON.setUpStaffMade + COUNTERS_ON.tabsStart + COUNTER_STEP_NOTE_STAFF + COUNTER_STEP_NOTE_FIRST) && pages.includes('note={!owner ? COUNTER_STEP_NOTE_STAFF') && pages.includes('<TabsPage view={view} onGo={onGo} owner={owner} />'));
   check('#778 all done reads done', counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 0 }).every(r => r.done));
   check('#778 saving the answers makes the counters at once, owner only, with counter mode on', route.includes('if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);'));
   check('#778 the counter pages show what is left, link nowhere outside setup, and drop "when counter mode turns on" while it is on',
-    pages.includes('<CounterStatus') && !pages.includes('href="/dashboard/team') && !/Team → Counters/.test(Object.values(COUNTERS_ON).join(' ') + Object.values(COUNTER_STEP_NOTE).join(' ')) && pages.includes('!on ? SAY.setUpLater : made ? COUNTERS_ON.setUpMade : owner ? COUNTERS_ON.setUp : COUNTERS_ON.setUpStaff') && pages.includes('!view.progress.countersBuilt && (')
+    pages.includes('<CounterStatus') && !pages.includes('href="/dashboard/team') && !/Team → Counters/.test(Object.values(COUNTERS_ON).join(' ') + Object.values(COUNTER_STEP_NOTE).join(' ')) && pages.includes('!on ? SAY.setUpLater : !owner ? (made ? COUNTERS_ON.setUpStaffMade : COUNTERS_ON.setUpStaff)') && pages.includes('!view.progress.countersBuilt && (')
     && !Object.values(COUNTERS_ON).some(w => w.includes('when counter mode turns on')));
 }
 

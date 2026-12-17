@@ -66,8 +66,9 @@ export function CountersPage({ view, act, saveRef, owner = true }: { view: Frame
   const on = !!view.progress.countersBuilt; // #778: counter mode is on, so never "when counter mode turns on"
   const made = on && (view.counterGaps?.counters ?? 0) > 0; // counters exist: these answers no longer make them
   // Only the owner's save makes counters (the route's rule); a manager's only records the answers.
-  const savedLine = !on ? SAVED_FOR_COUNTER_MODE : made ? COUNTERS_ON.savedMade : saved?.runs === 'neither' ? COUNTERS_ON.savedNone : owner ? COUNTERS_ON.saved : COUNTERS_ON.savedStaff;
-  const setUpLine = !on ? SAY.setUpLater : made ? COUNTERS_ON.setUpMade : owner ? COUNTERS_ON.setUp : COUNTERS_ON.setUpStaff;
+  // The counters card shows only to the owner, so only the owner is pointed at it (#778 review).
+  const savedLine = !on ? SAVED_FOR_COUNTER_MODE : !owner ? (made ? COUNTERS_ON.savedStaffMade : COUNTERS_ON.savedStaff) : made ? COUNTERS_ON.savedMade : saved?.runs === 'neither' ? COUNTERS_ON.savedNone : COUNTERS_ON.saved;
+  const setUpLine = !on ? SAY.setUpLater : !owner ? (made ? COUNTERS_ON.setUpStaffMade : COUNTERS_ON.setUpStaff) : made ? COUNTERS_ON.setUpMade : COUNTERS_ON.setUp;
   const [editing, setEditing] = useState(!saved);
   const [d, setD] = useState<Draft>(() => draftOf(saved));
   const [busy, setBusy] = useState(false);
@@ -184,7 +185,7 @@ export function CountersPage({ view, act, saveRef, owner = true }: { view: Frame
 }
 
 // ── What each counter shows ──
-export function TabsPage({ view, onGo }: { view: FrameView; onGo: (id: FramePageId) => void }) {
+export function TabsPage({ view, onGo, owner = true }: { view: FrameView; onGo: (id: FramePageId) => void; owner?: boolean }) {
   const a = view.counters;
   if (!a) return (
     <Sheet title="By counter" status={<NotAnswered />}>
@@ -196,7 +197,7 @@ export function TabsPage({ view, onGo }: { view: FrameView; onGo: (id: FramePage
   );
   const rows = counterTabs(a, { hasMemberships: view.hasMemberships, runsEvents: view.runsEvents });
   return (
-    <Sheet title="By counter" status={<Answered />} note={rows.length ? (view.progress.countersBuilt ? COUNTERS_ON.tabs : TABS_COME_LATER) : undefined}>
+    <Sheet title="By counter" status={<Answered />} note={rows.length ? (view.progress.countersBuilt ? (owner && (view.counterGaps?.counters ?? 0) > 0 ? COUNTERS_ON.tabs : COUNTERS_ON.tabsStart) : TABS_COME_LATER) : undefined}>
       {rows.length === 0 && <div className={ROW}><span className={NOTE}>{SAY.tabsNone}</span></div>}
       {rows.map(r => (
         <div key={r.counter} className={ROW}>
