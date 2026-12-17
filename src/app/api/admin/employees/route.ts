@@ -14,7 +14,8 @@ import { RESET_LINK_HOURS } from '@/lib/admin-team-words';
 // Admin Team (#769, Cam 2026-12-17): adding someone sends them a setup email with a one-use link to set their own
 // password (lib/admin-team.ts). No password is ever made up here to be shown, returned or passed on by hand.
 // The owner can always end a password: Reset password and Send setup email again replace it with one nobody knows
-// in the same write that stores the new link. The hourly caps hold back the email only, never that.
+// in the same write that stores the new link. The hourly caps hold back the email only, never that. Turning someone
+// off ends their sessions for good (sessionVersion), so a cookie from before never works again once they are back on.
 
 export async function GET() {
   const session = await resolveAdminSession();
@@ -203,8 +204,10 @@ export async function PATCH(req: NextRequest) {
   const data: Record<string, unknown> = {};
   if (role !== undefined) data.role = safeRole(role);
   if (active !== undefined) data.active = Boolean(active);
-  // #769: turning someone off ends any setup or reset link they were sent, for good. Turned back on, they need a new one.
-  if (active !== undefined && !Boolean(active)) { data.setPasswordToken = null; data.setPasswordTokenExpiry = null; }
+  // #769: turning someone off ends any setup or reset link they were sent, for good (turned back on, they need a new
+  // one), and every session they have: the confirm says "signed out everywhere", so a cookie from before must not
+  // work again after Turn back on.
+  if (active !== undefined && !Boolean(active)) { data.setPasswordToken = null; data.setPasswordTokenExpiry = null; data.sessionVersion = { increment: 1 }; }
 
   const prior = await prisma.adminUser.findUnique({ where: { id }, select: { role: true, active: true } });
   if (!prior) return NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
@@ -222,21 +225,19 @@ const justChanged = (name: string) => NextResponse.json({ error: `${name} was ju
 
 /**
  * Send the setup email again and answer for it: a new link, and the password they held ends with it. Capped per
- * person per hour; every outcome is recorded. `asReset` = the owner pressed Reset password on someone who never
- * set one: over the cap the email is held back but the reset still happens (the password, sessions and any link
- * end). A plain Send again over the cap changes nothing: each send this hour already ended the password, and the
- * newest link stays good.
+ * person per hour; every outcome is recorded. The cap (or a counter that can't be read, which fails closed) holds
+ * back the EMAIL only: the password, the sessions and any link still end, and the answer says no email was sent.
+ * `asReset` = the owner pressed Reset password on someone who never set one (it only changes the words).
  */
 async function setupEmailAgain(req: NextRequest, session: { adminId: string; name: string }, target: SetupTarget, auditAction: string, reason: string, asReset: boolean): Promise<NextResponse> {
   if (!target.active) return NextResponse.json({ error: `${target.name} is turned off. Turn them back on first.` }, { status: 409 });
   if (!target.mustChangePassword) return NextResponse.json({ error: `${target.name} has already set a password. Use Reset password instead.` }, { status: 409 });
   if (!(await mayEmail('setup', target.id))) {
-    await securityEvent(req, { kind: 'rate_limited', surface: 'admin', email: target.email, accountId: target.id, detail: 'setup email, too many for this person this hour' });
-    if (!asReset) return NextResponse.json({ error: `The setup email was sent to ${target.name} several times this hour. Try again later.` }, { status: 429 });
-    const passwordAt = await killPassword(req, target, { active: true, mustChangePassword: true }, null, 'made unusable, reset by the owner (no email: hourly cap)');
+    const passwordAt = await killPassword(req, target, { active: true, mustChangePassword: true }, null, asReset ? 'made unusable, reset by the owner (no email: hourly cap)' : 'made unusable by the owner (setup email held back: hourly cap)');
     if (!passwordAt) return justChanged(target.name);
-    await auditAdmin(session, { action: auditAction, targetType: 'admin', targetId: target.id, after: { resetEmail: 'capped', changedAt: passwordAt.toISOString() }, reason });
-    return NextResponse.json({ error: `${target.name}’s password and any link they held no longer work, but no email was sent: the setup email went to them several times this hour. Send it later with Send setup email again.`, reset: true }, { status: 429 });
+    await securityEvent(req, { kind: 'rate_limited', surface: 'admin', email: target.email, accountId: target.id, detail: 'setup email, too many for this person this hour' });
+    await auditAdmin(session, { action: auditAction, targetType: 'admin', targetId: target.id, after: { [asReset ? 'resetEmail' : 'setupEmail']: 'capped', changedAt: passwordAt.toISOString() }, reason });
+    return NextResponse.json({ error: `The setup email was not sent: it went to ${target.name} several times this hour. Their password and any link they held no longer work. Send it again later.`, reset: true }, { status: 429 });
   }
   const { mail, passwordAt } = await sendSetupEmail(req, session, { id: target.id, email: target.email, name: target.name, role: target.role, areas: target.areasSetAt ? target.areas : null }, { kill: true });
   if (mail === 'gone') return justChanged(target.name);

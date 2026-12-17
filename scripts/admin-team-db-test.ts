@@ -54,6 +54,18 @@ import { POST as setPassword } from '../src/app/api/admin/set-password/route';
 import { POST as checkLink } from '../src/app/api/admin/set-password/check/route';
 import { POST as adminLogin } from '../src/app/api/admin/login/route';
 import { POST as adminForgot } from '../src/app/api/admin/forgot-password/route';
+import { POST as adminChangePassword } from '../src/app/api/admin/change-password/route';
+
+// Runs once, right after the NEXT password compare resolves: it lands a write between a route's read of the row
+// and its own write (a sign-in or a change of password that is already past its read when the owner acts).
+let afterCompare: (() => Promise<unknown>) | null = null;
+const realCompare = bcrypt.compare.bind(bcrypt) as (s: string, hash: string) => Promise<boolean>;
+(bcrypt as unknown as { compare: typeof realCompare }).compare = async (s, hash) => {
+  const r = await realCompare(s, hash);
+  const h = afterCompare; afterCompare = null;
+  if (h) await h();
+  return r;
+};
 
 const TAG = 'adminteamtest';
 const PW = 'A-strong-password-42!';
@@ -248,7 +260,10 @@ const roster = async () => {
   const codes: number[] = [];
   for (let i = 0; i < 5; i++) codes.push((await patch({ id: joId, action: 'setup_email' })).status);
   ok('send again: capped at 5 an hour per person; the sixth sends nothing', codes.join() === '200,200,200,200,429' && sent.length === 6, codes);
-  ok('…and leaves the newest link good (each send before it already ended any older password)', (await check(linkIn(sent[5]))).ok === true);
+  // The cap only ever holds back the email: the password and the link still end, and Team says no link is out.
+  const jCapped = (await roster()).list.find(a => a.id === joId)!;
+  ok('…but still ends the link (and the password), and Team says no link is out, never "expired"', (await row(joId)).setPasswordToken === null && (await check(linkIn(sent[5]))).ok === false
+    && statusOf(jCapped).row === 'No link out' && !/expired/i.test(statusOf(jCapped).detail + passwordLine(jCapped)) && passwordLine(jCapped) === 'Not set yet · no link is out. Send the setup email again.', [statusOf(jCapped), passwordLine(jCapped)]);
   ok('…and the cap is recorded', (await events({ accountId: joId, kind: 'rate_limited', detail: 'setup email, too many for this person this hour' })) === 1);
   await clearCaps();
 
@@ -309,7 +324,8 @@ const roster = async () => {
   const backOn = await setPw(t4);
   ok('turned back on, the old link is still dead', backOn.status === 400 && backOn.json.error === 'Token already used or invalid' && (await row(joId)).mustChangePassword, backOn.json);
   jar = OWNER;
-  ok('roster: Invite expired until a new email is sent', statusOf((await roster()).list.find(a => a.id === joId)!).row === 'Invite expired');
+  const jBack = (await roster()).list.find(a => a.id === joId)!;
+  ok('roster: no link is out until a new email is sent (a link ended by turning off never reads "expired")', statusOf(jBack).row === 'No link out' && statusOf(jBack).tone === 'bad' && !/expired/i.test(statusOf(jBack).detail + passwordLine(jBack)), [statusOf(jBack), passwordLine(jBack)]);
 
   // ── Using the link ──
   ok('(set-up) a fresh link', (await patch({ id: joId, action: 'setup_email' })).status === 200);
@@ -476,10 +492,13 @@ const roster = async () => {
   const samHash = (await row(samId)).passwordHash;
   const nC = sent.length;
   const samCapSend = await patch({ id: samId, action: 'setup_email' });
-  ok('send again over the cap: 429, nothing changes', samCapSend.status === 429 && samCapSend.json.reset === undefined && sent.length === nC && (await row(samId)).setPasswordToken === samLink && (await row(samId)).passwordHash === samHash, samCapSend.json);
+  const samMid = await row(samId);
+  ok('send again over the cap: no email, said so, and the password and the link still end', samCapSend.status === 429 && samCapSend.json.reset === true && /was not sent/.test(String(samCapSend.json.error)) && sent.length === nC
+    && !!samLink && samMid.setPasswordToken === null && samMid.setPasswordTokenExpiry === null && samMid.passwordHash !== samHash && samMid.mustChangePassword
+    && (await events({ accountId: samId, kind: 'password_changed', detail: 'made unusable by the owner (setup email held back: hourly cap)' })) === 1, samCapSend.json);
   const samCapReset = await patch({ id: samId, action: 'reset_password', reason: 'the wrong person has their email' });
   ok('reset over the cap on someone who never set a password: no email, but the password and the link end', samCapReset.status === 429 && samCapReset.json.reset === true && sent.length === nC
-    && (await row(samId)).setPasswordToken === null && (await row(samId)).passwordHash !== samHash && (await row(samId)).mustChangePassword
+    && (await row(samId)).setPasswordToken === null && (await row(samId)).passwordHash !== samMid.passwordHash && (await row(samId)).mustChangePassword
     && (await events({ accountId: samId, kind: 'password_changed', detail: 'made unusable, reset by the owner (no email: hourly cap)' })) === 1, samCapReset.json);
   await clearCaps();
 
@@ -526,6 +545,83 @@ const roster = async () => {
     await runAfter();
     jar = OWNER;
   }
+
+  // ── The owner's kill wins against a temporary-password sign-in that has already read the row ──
+  for (const [who, body, how] of [
+    ['Racesetup', { action: 'setup_email' }, 'Send setup email'],
+    ['Racereset', { action: 'reset_password', reason: 'their temporary password leaked' }, 'Reset password'],
+  ] as const) {
+    const t = await tempUser(who);
+    const n = sent.length;
+    let killed = 0;
+    // Lands after the sign-in read the row and found the password right, before it writes its set-password link.
+    afterCompare = async () => { jar = OWNER; killed = (await patch({ id: t.id, ...body })).status; jar = {}; };
+    jar = {};
+    const raced = await login(t.email, tempPw);
+    const after = await row(t.id);
+    const ownerTok = linkIn(sent[sent.length - 1]);
+    ok(`${how} lands between a temporary-password sign-in's read and its write`, killed === 200 && sent.length === n + 1 && afterCompare === null, killed);
+    ok('…the sign-in answers exactly like a wrong password: no link, no cookie', raced.status === 401 && raced.text === nobody.text && cookieOut(raced.res, 'admin_session') === null, raced.text);
+    ok('…it leaves the owner’s link on the row and records a failed sign-in, not a sign-in', after.setPasswordToken === hashToken(ownerTok) && near(after.setPasswordTokenExpiry, 48) && !(await bcrypt.compare(tempPw, after.passwordHash)) && after.lastLoginAt === null
+      && (await events({ accountId: t.id, kind: 'signin_ok' })) === 0 && (await events({ accountId: t.id, kind: 'signin_failed', detail: 'wrong password' })) === 1, { token: after.setPasswordToken === hashToken(ownerTok), lastLoginAt: after.lastLoginAt });
+    ok('…the temporary password stays dead and the emailed link works', (await login(t.email, tempPw)).status === 401 && (await check(ownerTok)).ok === true);
+  }
+  // Without the owner in between, the same sign-in still works (the normal case is unchanged).
+  const calm = await tempUser('Calm');
+  const calmIn = await login(calm.email, tempPw);
+  ok('a temporary-password sign-in with nothing in between: as before', calmIn.status === 200 && calmIn.json.mustChangePassword === true && (await row(calm.id)).setPasswordToken === hashToken(String(calmIn.json.setPasswordToken)) && !!(await row(calm.id)).lastLoginAt
+    && (await events({ accountId: calm.id, kind: 'signin_ok' })) === 1, calmIn.json);
+
+  // ── …and against a change of password that has already checked the current one ──
+  const chasePw = 'Chase-own-password-9!';
+  const thiefPw = 'A-new-password-by-thief-1!';
+  const chase = await prisma.adminUser.create({ data: { name: 'Chase Lin', email: `${TAG}+chase@t.local`, passwordHash: await bcrypt.hash(chasePw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true } });
+  const chaseJar = { admin_session: await signAdminToken({ adminId: chase.id, email: chase.email, name: chase.name, role: 'support', sv: 0 }) };
+  const nCh = sent.length;
+  let chaseKilled = 0;
+  afterCompare = async () => { jar = OWNER; chaseKilled = (await patch({ id: chase.id, action: 'reset_password', reason: 'their laptop was stolen' })).status; jar = chaseJar; };
+  jar = chaseJar;
+  const cp = await call(adminChangePassword, 'POST', '/api/admin/change-password', { currentPassword: chasePw, newPassword: thiefPw });
+  const chaseRow = await row(chase.id);
+  ok('the owner’s reset lands between change password’s check and its write', chaseKilled === 200 && sent.length === nCh + 1, chaseKilled);
+  ok('…change password answers as for a wrong current password, with no new cookie', cp.status === 401 && cp.json.error === 'Current password is incorrect' && cookieOut(cp.res, 'admin_session') === null, cp.json);
+  ok('…the reset stands: neither password works, the owner’s link is on the row, sessions are over', !(await bcrypt.compare(thiefPw, chaseRow.passwordHash)) && !(await bcrypt.compare(chasePw, chaseRow.passwordHash))
+    && chaseRow.setPasswordToken === hashToken(linkIn(sent[nCh])) && chaseRow.sessionVersion === 1 && (await resolveAdminSession()) === null);
+  jar = {};
+  ok('…recorded as a failed try, never as a password changed on My profile', (await login(chase.email, thiefPw)).status === 401
+    && (await events({ accountId: chase.id, kind: 'signin_failed', detail: 'change password, wrong current password' })) === 1 && (await events({ accountId: chase.id, kind: 'password_changed', detail: 'changed on My profile' })) === 0);
+  // Without the owner in between, changing a password works as before.
+  const dana = await prisma.adminUser.create({ data: { name: 'Dana Roe', email: `${TAG}+dana@t.local`, passwordHash: await bcrypt.hash(chasePw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true } });
+  jar = { admin_session: await signAdminToken({ adminId: dana.id, email: dana.email, name: dana.name, role: 'support', sv: 0 }) };
+  const dcp = await call(adminChangePassword, 'POST', '/api/admin/change-password', { currentPassword: chasePw, newPassword: PW2 });
+  const danaCookie = cookieOut(dcp.res, 'admin_session');
+  ok('change password with nothing in between: as before (new password, version up by one, old cookie dead)', dcp.status === 200 && dcp.json.signedOutElsewhere === true && (await row(dana.id)).sessionVersion === 1 && await bcrypt.compare(PW2, (await row(dana.id)).passwordHash)
+    && (await resolveAdminSession()) === null, dcp.json);
+  jar = { admin_session: danaCookie! };
+  ok('…and the cookie it hands back is live', !!danaCookie && (await resolveAdminSession())?.adminId === dana.id);
+
+  // ── Turn off signs them out for good: a cookie from before never works again ──
+  const tess = await prisma.adminUser.create({ data: { name: 'Tess Hale', email: `${TAG}+tess@t.local`, passwordHash: await bcrypt.hash(chasePw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true } });
+  jar = {};
+  const tessIn = await login(tess.email, chasePw);
+  const tessCookie = cookieOut(tessIn.res, 'admin_session');
+  jar = { admin_session: tessCookie! };
+  ok('(set-up) Tess is signed in', !!tessCookie && (await resolveAdminSession())?.adminId === tess.id);
+  jar = OWNER;
+  const tessOff = await patch({ id: tess.id, active: false, reason: 'on leave' });
+  ok('turn off: every session they have ends with it (the version goes up)', tessOff.status === 200 && (await row(tess.id)).sessionVersion === 1 && !(await row(tess.id)).active);
+  jar = { admin_session: tessCookie! };
+  ok('…signed out while off', (await resolveAdminSession()) === null);
+  jar = OWNER;
+  ok('turn back on: 200, and the version does not move', (await patch({ id: tess.id, active: true, reason: 'back from leave' })).status === 200 && (await row(tess.id)).sessionVersion === 1);
+  jar = { admin_session: tessCookie! };
+  ok('…the cookie from before still does not work', (await resolveAdminSession()) === null);
+  jar = {};
+  const tessBack = await login(tess.email, chasePw);
+  jar = { admin_session: cookieOut(tessBack.res, 'admin_session') ?? '' };
+  ok('…she signs in again with her own password', tessBack.status === 200 && (await resolveAdminSession())?.adminId === tess.id);
+  jar = OWNER;
+  ok('a role change alone signs nobody out', (await patch({ id: tess.id, role: 'manager', reason: 'promoted' })).status === 200 && (await row(tess.id)).sessionVersion === 1);
 
   // ── Forgot password answers the same for anyone ──
   const f1 = await call(adminForgot, 'POST', '/api/admin/forgot-password', { email: `${TAG}+sam@t.local` });

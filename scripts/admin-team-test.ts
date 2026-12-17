@@ -40,7 +40,11 @@ check('Invited: amber, with when the email went', statusOf(invited, now).row ===
   && statusOf(invited, now).detail === 'Invited · setup email sent today, 9:30 AM', statusOf(invited, now));
 check('Invite expired once the link has run out (red), still saying when it went', statusOf({ ...invited, linkExpiresAt: anHourAgo }, now).row === 'Invite expired'
   && statusOf({ ...invited, linkExpiresAt: anHourAgo }, now).tone === 'bad' && statusOf({ ...invited, linkExpiresAt: anHourAgo }, now).detail === 'Invite expired · setup email sent today, 9:30 AM');
-check('…and when no link is out at all (used up by a turn-off)', statusOf({ ...invited, linkExpiresAt: null }, now).row === 'Invite expired');
+// A link that was ended (a turn-off, or a reset that sent no email) is not "expired": no link is out.
+const ended = statusOf({ ...invited, linkExpiresAt: null }, now);
+check('a link that was ended, not run out, never reads "expired": no link is out (red), with when the last email went', ended.row === 'No link out' && ended.tone === 'bad'
+  && ended.detail === 'No setup link is out · last email sent today, 9:30 AM' && !/expired/i.test(JSON.stringify(ended))
+  && passwordLine({ ...invited, linkExpiresAt: null }, now) === 'Not set yet · no link is out. Send the setup email again.', ended);
 check('a setup email that did not send says so (red), never Invited', statusOf({ ...invited, setupEmail: { state: 'failed', at: sentAt } }, now).row === 'Setup email did not send'
   && statusOf({ ...invited, setupEmail: { state: 'failed', at: sentAt } }, now).tone === 'bad');
 check('once they set their password they are no longer Invited', statusOf({ ...invited, mustChangePassword: false }, now).row === 'Never signed in'
@@ -158,7 +162,7 @@ const fnOf = (name: string) => route.slice(route.indexOf(`export async function 
 for (const m of ['POST', 'PATCH']) check(`${m}: owner only, then step-up, before anything is read`, /requireRole\(session, OWNER_ONLY\)[\s\S]*?stepUpRequired\(session\)[\s\S]*?await req\.json\(\)/.test(fnOf(m)));
 check('POST: reason required; the account gets a password nobody knows, and passwordChangedAt with it', /needReason\('employee_create', body\)/.test(fnOf('POST')) && /const passwordHash = await unusablePasswordHash\(\);/.test(fnOf('POST')) && /passwordHash,\s*passwordChangedAt: new Date\(\),/.test(fnOf('POST')));
 check('POST: the email is awaited and its outcome audited and answered', /const \{ mail \} = await sendSetupEmail\(/.test(fnOf('POST')) && /setupEmail: mail === 'sent' \? 'sent' : 'failed'/.test(fnOf('POST')) && /emailSent: mail === 'sent'/.test(fnOf('POST')));
-check('PATCH: turning someone off clears any link they were sent', /if \(active !== undefined && !Boolean\(active\)\) \{ data\.setPasswordToken = null; data\.setPasswordTokenExpiry = null; \}/.test(fnOf('PATCH')));
+check('PATCH: turning someone off clears any link they were sent and ends every session they have', /if \(active !== undefined && !Boolean\(active\)\) \{ data\.setPasswordToken = null; data\.setPasswordTokenExpiry = null; data\.sessionVersion = \{ increment: 1 \}; \}/.test(fnOf('PATCH')));
 check('PATCH: the owner still can’t be reset or set up from here', (fnOf('PATCH').match(/if \(target\.role === 'owner'\)/g) ?? []).length >= 3);
 // The owner can always end a password; the caps hold back the email only.
 const kill = lib.slice(lib.indexOf('export async function killPassword('), lib.indexOf('const setupInput'));
@@ -171,8 +175,8 @@ check('PATCH reset: turned off → the kill with no link and no email; else the 
   && !/sendResetLink|sendSetupEmail|setupEmailAgain/.test(resetPart.slice(resetPart.indexOf('if (!target.active)'), resetPart.indexOf('// Never set a password')))
   && /const allowed = await mayEmail\('reset', target\.id\);\s*const link = allowed \? await mintSetPasswordLink\(target, 'owner_reset'\) : null;\s*const passwordAt = await killPassword\(req, target, \{ active: true, mustChangePassword: false \}, link,/.test(resetPart)
   && resetPart.indexOf('await killPassword(req, target, { active: true') < resetPart.indexOf('await sendResetLink('));
-check('PATCH: the setup email again ends the password in the write that stores its link; over the cap a reset still does', /sendSetupEmail\(req, session, \{[^}]*\}, \{ kill: true \}\)/.test(againPart)
-  && /if \(!asReset\) return NextResponse\.json\([^\n]*status: 429 \}\);\s*const passwordAt = await killPassword\(req, target, \{ active: true, mustChangePassword: true \}, null,/.test(againPart)
+check('PATCH: the setup email again ends the password in the write that stores its link; over the cap it still ends it, reset or not', /sendSetupEmail\(req, session, \{[^}]*\}, \{ kill: true \}\)/.test(againPart)
+  && /if \(!\(await mayEmail\('setup', target\.id\)\)\) \{\s*const passwordAt = await killPassword\(req, target, \{ active: true, mustChangePassword: true \}, null,/.test(againPart) && !/if \(!asReset\) return/.test(againPart)
   && /passwordAt = await killPassword\(req, p, still, link, /.test(lib) && /\{ kill: false \}/.test(fnOf('POST')));
 check('the caps use keys that fail closed, and adds are capped per owner', /rateLimit\(`send:admin-\$\{kind\}:\$\{personId\}`, LINKS_PER_PERSON_PER_HOUR, 3600\)/.test(lib) && /rateLimit\(`send:admin-add:\$\{ownerId\}`, ADDS_PER_OWNER_PER_HOUR, 3600\)/.test(lib)
   && /key\.startsWith\('send:'\)/.test(readFileSync('src/lib/rate-limit.ts', 'utf8')) && /if \(!\(await mayAdd\(session\.adminId\)\)\)/.test(fnOf('POST')) && fnOf('POST').indexOf('needReason(') < fnOf('POST').indexOf('mayAdd(') && fnOf('POST').indexOf('mayAdd(') < fnOf('POST').indexOf('.create('));
@@ -181,6 +185,17 @@ check('GET: a link time only for someone who has not set a password; the reset s
 check('an address with no inbox is never reported as sent', (lib.match(/if \(isPlaceholderEmail\(p\.email\)\) throw/g) ?? []).length === 2 && /if \(isPlaceholderEmail\(email\)\) return \{ ok: false, error: NO_INBOX \};/.test(lib));
 check('the preview is owner only and saves or sends nothing', /requireRole\(session, OWNER_ONLY\)/.test(preview) && !/\.(create|update|updateMany|delete)\(|sendAdmin|sendSetupEmail/.test(preview));
 check('every link sent or not sent is a security event', (lib.match(/await securityEvent\(req, \{ kind: 'access_changed'/g) ?? []).length === 4);
+// The sign-in doors' own writes land only while the row is as it was read, so the owner's reset always wins.
+const loginRoute = readFileSync('src/app/api/admin/login/route.ts', 'utf8');
+const changeRoute = readFileSync('src/app/api/admin/change-password/route.ts', 'utf8');
+check('sign-in: the set-password link is stored only while the row is as read, before any sign-in is recorded; else the wrong-password answer',
+  /updateMany\(\{\s*where: \{ id: admin\.id, active: true, mustChangePassword: true, passwordHash: admin\.passwordHash, sessionVersion: admin\.sessionVersion \},/.test(loginRoute)
+  && /if \(count === 0\) return wrongPassword\(\);/.test(loginRoute) && /if \(!valid\) return wrongPassword\(\);/.test(loginRoute)
+  && loginRoute.indexOf('if (count === 0) return wrongPassword();') < loginRoute.indexOf("kind: 'signin_ok'") && loginRoute.indexOf('if (count === 0) return wrongPassword();') < loginRoute.indexOf('lastLoginAt: new Date()')
+  && !/adminUser\.update\(\{\s*where: \{ id: admin\.id \},\s*data: \{\s*setPasswordToken/.test(loginRoute));
+check('change password: written only while the row holds the password just checked; else the wrong-current-password answer',
+  /updateMany\(\{\s*where: \{ id: admin\.id, passwordHash: admin\.passwordHash, sessionVersion: admin\.sessionVersion \},\s*data: \{ passwordHash, passwordChangedAt: new Date\(\), sessionVersion: \{ increment: 1 \} \},/.test(changeRoute)
+  && /if \(count === 0\) return wrongCurrent\(\);/.test(changeRoute) && /if \(!valid\) return wrongCurrent\(\);/.test(changeRoute) && changeRoute.indexOf('if (count === 0) return wrongCurrent();') < changeRoute.indexOf('await passwordChanged('));
 check('the set-password page asks what the link is before showing a form', /fetch\('\/api\/admin\/set-password\/check'/.test(setPage) && /if \(link\.state === 'dead'\)/.test(setPage) && /formIntro\(link,/.test(setPage));
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

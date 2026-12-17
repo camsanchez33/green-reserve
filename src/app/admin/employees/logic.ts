@@ -11,7 +11,8 @@ export interface Admin {
   areas: AdminArea[] | null;
   /** #769: how their latest setup email went and when. null = none on record (an older login given a temporary password). */
   setupEmail: { state: 'sent' | 'failed'; at: string } | null;
-  /** #769: until when their setup link works, only while they haven't set a password. null = none is out (never sent, used, or turned off). */
+  /** #769: until when their setup link works (a time behind now = it expired), only while they haven't set a password.
+   *  null = none is out: never sent, or ended by a turn-off or by a reset that sent no email. */
   linkExpiresAt: string | null;
   /**
    * #769, the owner's list only: the owner reset this person and no password has been set since. `email` = what
@@ -69,7 +70,8 @@ export function linkLive(a: Pick<StatusInput, 'linkExpiresAt'>, now: Date = new 
 /**
  * The status on a row and on the person: green signed in, amber never signed in, grey turned off. #769: until they
  * set their own password, someone sent a setup email is Invited (amber) with when it went, Invite expired (red) once
- * its link has run out, or told plainly that the email did not send (red).
+ * its link has run out, or told plainly that the email did not send (red). A link that was ENDED (they were turned
+ * off, or the owner reset them with no email) never reads "expired": it says no link is out (red).
  */
 export function statusOf(a: StatusInput, now: Date = new Date()): { tone: Tone; row: string; detail: string } {
   if (!a.active) return { tone: 'none', row: 'Turned off', detail: 'Turned off' };
@@ -77,6 +79,7 @@ export function statusOf(a: StatusInput, now: Date = new Date()): { tone: Tone; 
     const w = whenSignedIn(a.setupEmail.at, now);
     if (a.setupEmail.state === 'failed') return { tone: 'bad', row: 'Setup email did not send', detail: `Setup email did not send · tried ${w}` };
     if (linkLive(a, now)) return { tone: 'warn', row: 'Invited', detail: `Invited · setup email sent ${w}` };
+    if (!a.linkExpiresAt) return { tone: 'bad', row: 'No link out', detail: `No setup link is out · last email sent ${w}` };
     return { tone: 'bad', row: 'Invite expired', detail: `Invite expired · setup email sent ${w}` };
   }
   if (!a.lastLoginAt) return { tone: 'warn', row: 'Never signed in', detail: 'Never signed in' };
@@ -110,7 +113,7 @@ export function passwordLine(a: Pick<Admin, 'setupEmail' | 'linkExpiresAt'> & Pa
   }
   if (off) return 'Not set yet · no link is out. After you turn them back on, send the setup email.';
   if (a.setupEmail?.state === 'sent' && linkLive(a, now)) return `Not set yet · their link works until ${whenUntil(a.linkExpiresAt!, now)}`;
-  if (a.setupEmail?.state === 'sent') return 'Not set yet · their link has expired';
+  if (a.setupEmail?.state === 'sent') return a.linkExpiresAt ? 'Not set yet · their link has expired' : 'Not set yet · no link is out. Send the setup email again.';
   return 'Hasn’t set their own yet';
 }
 
