@@ -90,7 +90,7 @@ async function main() {
   const again = await Promise.all([organizerBillAtSave(a.id, race.id, ME), organizerBillAtSave(a.id, race.id, ME)]);
   const raced = await live(race.id);
   check('…and two at once after a change leave one bill, at the new amount', again.every(x => x.ok) && raced.length === 1 && raced[0].amountCents === 60 * 8500, { again, raced });
-  const guard = await createPayLink(a.id, ev.id, { kind: 'balance', headcount: 72, amount: '6120' }, `${ME} at setup`, { organizerBill: true });
+  const guard = await createPayLink(a.id, ev.id, { kind: 'balance', headcount: 72, amount: '6120' }, `${ME} at setup`, { organizerBill: { kind: 'one' } });
   check('createPayLink’s organizerBill guard refuses a second bill under the event’s lock', !guard.ok && guard.status === 409 && guard.error === BILL_EXISTS, guard);
 
   // Change details: a new headcount, price or organizer makes it again; the old unpaid link is cancelled.

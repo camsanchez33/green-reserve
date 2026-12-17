@@ -331,7 +331,7 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
   async function save() {
     setSaving(true); setError('');
     if (eventId) {
-      const r = await dfetch<{ event: { id: string }; hold?: { held: number; booked: unknown[] }; linksVoided?: number; linkErrors?: string[] }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ ...body(), action: 'update' }) });
+      const r = await dfetch<{ event: { id: string }; hold?: { held: number; booked: unknown[] }; linksVoided?: number; linkErrors?: string[]; billNote?: string; billError?: boolean }>(`/api/operator/events/${eventId}`, { method: 'PATCH', body: JSON.stringify({ ...body(), ...planBody(f), action: 'update' }) });
       setSaving(false);
       if (!r.ok) { setError(r.error); fb.fail(); return; }
       // Payments turned off: the server cancels the pay links still out. One it couldn't cancel can still be paid, so the pop-up stays open and says so.
@@ -340,16 +340,11 @@ export default function EventSetup({ initial, eventId, products, nines, weekendR
         setError(`Saved, but ${failed.length === 1 ? 'a pay link' : `${failed.length} pay links`} couldn’t be cancelled and can still be paid: ${failed.join(' ')} Cancel ${failed.length === 1 ? 'it' : 'them'} on the event’s Payments tab.`);
         fb.fail(); return;
       }
-      // "Bill at Save" (#751): the organizer's bill follows the new price, headcount or organizer, or is cancelled when it
-      // no longer applies. A paid bill is kept. If it couldn't be brought up to date the pop-up stays open and says why.
-      let billed = '';
-      if ((payOn && f.payer === 'organizer') || (initial.paymentsOn && initial.payer === 'organizer')) {
-        setSaving(true);
-        const b = await billFor(eventId, planBody(f));
-        setSaving(false);
-        if (!b.ok) { setError(`Saved, but the organizer’s bill wasn’t updated: ${b.error}`); fb.fail(); return; }
-        billed = b.data.billNote;
-      }
+      // "Bill at Save" (#751): the server brought the organizer's bill up to date with the save (it follows the new price,
+      // headcount or organizer, or is cancelled when it no longer applies; a paid bill is kept). If it couldn't, the
+      // pop-up stays open and says why.
+      if (r.data.billError) { setError(`Saved, but the organizer’s bill wasn’t updated: ${r.data.billNote}`); fb.fail(); return; }
+      const billed = r.data.billNote ?? '';
       fb.ok(); await savedPause();
       onSaved(r.data.event.id, r.data.hold?.held ?? 0, r.data.hold?.booked?.length ?? 0, [voided ? `${voided} unpaid pay link${voided === 1 ? '' : 's'} cancelled.` : '', billed].filter(Boolean).join(' ') || undefined);
       return;

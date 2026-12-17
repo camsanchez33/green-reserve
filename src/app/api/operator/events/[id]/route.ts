@@ -18,7 +18,7 @@ import { formatTeeDay, formatTeeTime } from '@/lib/format';
 import { todayIn } from '@/lib/course-time';
 import { heldBy, ninesByProduct, eventDays } from '@/lib/event-hold';
 import { describeEventTerms, fullRefundUntil, fullRefundDue, hasTerms, EVENT_TERMS_LIVE } from '@/lib/event-terms';
-import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS, organizerBillAtSave, setupBillNote } from '@/lib/event-payments';
+import { eventMoney, reconcileStuckPayments, voidOpenLinks, settleOpenPayment, METHOD_LABEL, STALE_CHARGE_MS, organizerBillAtSave, setupBillNote, parseBillPlan } from '@/lib/event-payments';
 import { EVENT_FEE_ON } from '@/lib/booking-fees';
 import { lapseHolds, signupSettings, moveOntoList, questionsOf } from '@/lib/event-signup';
 import { staffNotesOf, changeEventLines } from '@/lib/event-lists';
@@ -156,9 +156,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     switch (body.action) {
       case 'update': {
+        // The organizer's bill is checked before the event changes, so a plan that can't be read refuses the save.
+        const plan = parseBillPlan(body as Record<string, unknown>);
+        if (!plan.ok) return bad(plan.error, plan.status);
         const r = await updateEvent(courseId, id, body);
         if (!r) return bad('Event not found', 404);
-        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors });
+        // "Bill at Save" (#751): Change details brings the organizer's bill up to date here, on the server, whatever the
+        // browser does next: it follows the new price, headcount or organizer, or is cancelled when it no longer applies.
+        // A paid bill is kept. The save stands either way; a bill that couldn't be brought up to date is said.
+        let billNote = '', billError = false;
+        const after = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { paymentsOn: true, payer: true } });
+        if ((after?.paymentsOn && after.payer === 'organizer') || (event.paymentsOn && event.payer === 'organizer')) {
+          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value });
+          billNote = b.ok ? setupBillNote(b.value) : b.error;
+          billError = !b.ok;
+        }
+        return NextResponse.json({ ...(await load(courseId, id)), hold: r.hold, linksVoided: r.linksVoided, linkErrors: r.linkErrors, billNote, billError });
       }
       case 'guarantee': {
         const r = await setGuarantee(courseId, id, body.guaranteedPlayers, g.session.actorLabel);
