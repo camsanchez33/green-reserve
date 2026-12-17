@@ -61,10 +61,13 @@ const draftOf = (a: CountersAnswers | null): Draft => ({
 const REGISTERS = Array.from({ length: MAX_REGISTERS }, (_, i) => i + 1);
 
 // ── Your counters ──
-export function CountersPage({ view, act, saveRef }: { view: FrameView; act: SetupAct; saveRef: SaveRef }) {
+export function CountersPage({ view, act, saveRef, owner = true }: { view: FrameView; act: SetupAct; saveRef: SaveRef; owner?: boolean }) {
   const saved = view.counters;
   const on = !!view.progress.countersBuilt; // #778: counter mode is on, so never "when counter mode turns on"
   const made = on && (view.counterGaps?.counters ?? 0) > 0; // counters exist: these answers no longer make them
+  // Only the owner's save makes counters (the route's rule); a manager's only records the answers.
+  const savedLine = !on ? SAVED_FOR_COUNTER_MODE : made ? COUNTERS_ON.savedMade : saved?.runs === 'neither' ? COUNTERS_ON.savedNone : owner ? COUNTERS_ON.saved : COUNTERS_ON.savedStaff;
+  const setUpLine = !on ? SAY.setUpLater : made ? COUNTERS_ON.setUpMade : owner ? COUNTERS_ON.setUp : COUNTERS_ON.setUpStaff;
   const [editing, setEditing] = useState(!saved);
   const [d, setD] = useState<Draft>(() => draftOf(saved));
   const [busy, setBusy] = useState(false);
@@ -119,7 +122,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
         <AnswerRow q="What do you take there?" a={saved.payments ? PAYMENTS_LABEL[saved.payments] : ''} why={SAY.noCounter} />
         <AnswerRow q="Cash left in each register overnight" a={floatLine(saved)} why={noCash} />
         <AnswerRow q="How the rest leaves at close" a={closeOutLine(saved)} why={noCash} />
-        <p role="status" className="px-4 py-3 border-t border-line text-[13px] font-medium text-ok">{made ? COUNTERS_ON.savedMade : on ? COUNTERS_ON.saved : SAVED_FOR_COUNTER_MODE}</p>
+        <p role="status" className="px-4 py-3 border-t border-line text-[13px] font-medium text-ok">{savedLine}</p>
         {cardOnly && <p className={NOTE + ' px-4 pb-3'}>{SAY.cashSwitch}</p>}
       </Sheet>
     );
@@ -172,7 +175,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
         </Question>
       )}
       <div className="px-4 pt-3 pb-2.5 border-t border-line flex flex-wrap items-center gap-3">
-        {err ? <p role="alert" className="flex-1 min-w-[200px] text-[13px] text-bad">{err}</p> : <span className={'flex-1 min-w-[200px] ' + NOTE}>{made ? COUNTERS_ON.setUpMade : on ? COUNTERS_ON.setUp : SAY.setUpLater}</span>}
+        {err ? <p role="alert" className="flex-1 min-w-[200px] text-[13px] text-bad">{err}</p> : <span className={'flex-1 min-w-[200px] ' + NOTE}>{setUpLine}</span>}
         {(saved || changed) && <button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={busy} onClick={cancel}>Cancel</button>}
         <SaveButton type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY + ' min-w-[110px] min-h-[44px]'}>Save</SaveButton>
       </div>

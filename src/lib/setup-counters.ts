@@ -198,6 +198,9 @@ export const COUNTERS_ON = {
   saved: 'Saved. Your counters are made from these answers.',
   setUp: 'Saving makes your counters from these answers.',
   // Once counters exist, the answers no longer make or change them (lib/counter-admin countersFromSetupOnce).
+  savedNone: 'Saved. You run no counter, so there is nothing to set up.',
+  savedStaff: 'Saved. The course owner’s counters are made from these answers when they save them or open Team → Counters.',
+  setUpStaff: 'The course owner’s counters are made from these answers.',
   savedMade: 'Saved. Your counters are already on Team → Counters, so change them there.',
   setUpMade: 'Your counters are already on Team → Counters. Change them there.',
   tabs: 'Your counters start with these. You can change them on Team → Counters.',

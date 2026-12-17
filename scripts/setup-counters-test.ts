@@ -98,7 +98,7 @@ const frame = read('src/components/dashboard/setup/SetupFrame.tsx');
 const route = read('src/app/api/operator/setup/route.ts');
 check('no page of steps 4-6 shows a bare "Can wait"', !pages.includes('Can wait') && !other.includes('LaterPage') && !frame.includes('LaterPage'));
 check('rows say Answered or Not answered, or give their reason', pages.includes('>Answered</StateWord>') && pages.includes('>Not answered</StateWord>') && pages.includes('Doesn’t apply') && pages.includes('Nothing to do yet'));
-check('the saved line is Cam\'s (counter mode off)', SAVED_FOR_COUNTER_MODE === 'Saved. We’ll set these up for you when counter mode turns on.' && pages.includes('on ? COUNTERS_ON.saved : SAVED_FOR_COUNTER_MODE'));
+check('the saved line is Cam\'s (counter mode off)', SAVED_FOR_COUNTER_MODE === 'Saved. We’ll set these up for you when counter mode turns on.' && pages.includes('!on ? SAVED_FOR_COUNTER_MODE') && pages.includes('{savedLine}'));
 check('a saved answer can be changed', pages.includes('>Change</button>') && pages.includes('setEditing(true)'));
 check('PINs: GreenReserve assigns 6 digits with counter mode (COUNTER-PINS); nothing asks for a PIN now', PINS_COME_LATER.includes('6-digit PIN') && PINS_COME_LATER.includes('when counter mode turns on') && !/type="password"|inputMode="numeric"/.test(pages));
 check('pairing is one line, with counter mode', PAIRING_COMES_LATER.includes('comes with counter mode') && pages.includes('{PAIRING_COMES_LATER}'));
@@ -130,11 +130,11 @@ check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcryp
   check('#778 rows name how many are missing', counterGapRows(g)[2].line === '2 of your 3 counters have no PIN yet.' && counterGapRows({ counters: 1, noTabs: 0, noPin: 0, noTablet: 1 })[3].line === 'Your counter has no tablet yet.' && counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 })[3].line === 'None of your 2 counters has a tablet yet.');
   const tabsNoPins = { counters: 2, noTabs: 0, noPin: 2, noTablet: 2 };
   check('#778 each page\'s status is its own step: step 4 done without PINs, step 5 and 6 not', counterStepDone(tabsNoPins, 'counters') && counterStepDone(tabsNoPins, 'tabs') && !counterStepDone(tabsNoPins, 'pins') && !counterStepDone(tabsNoPins, 'devices') && counterStepDone({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 }, 'pins'));
-  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && !COUNTERS_ON.savedMade.includes('makes'));
+  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && pages.includes('owner ? COUNTERS_ON.saved : COUNTERS_ON.savedStaff') && pages.includes('<CountersCard onChange={onChanged} />') && !COUNTERS_ON.savedMade.includes('makes'));
   check('#778 all done reads done', counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 0 }).every(r => r.done));
   check('#778 saving the answers makes the counters at once, owner only, with counter mode on', route.includes('if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);'));
   check('#778 the counter pages show the Team → Counters panel and drop "when counter mode turns on" while it is on',
-    pages.includes('<OnTeamCounters') && pages.includes('href="/dashboard/team#counters"') && pages.includes('made ? COUNTERS_ON.setUpMade : on ? COUNTERS_ON.setUp : SAY.setUpLater') && pages.includes('!view.progress.countersBuilt && (')
+    pages.includes('<OnTeamCounters') && pages.includes('href="/dashboard/team#counters"') && pages.includes('!on ? SAY.setUpLater : made ? COUNTERS_ON.setUpMade : owner ? COUNTERS_ON.setUp : COUNTERS_ON.setUpStaff') && pages.includes('!view.progress.countersBuilt && (')
     && !Object.values(COUNTERS_ON).some(w => w.includes('when counter mode turns on')));
 }
 

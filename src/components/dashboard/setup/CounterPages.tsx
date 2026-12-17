@@ -22,8 +22,8 @@ import type { FrameView, FramePageId } from './setup-pages';
 
 /** Steps 4-6, by page. COUNTER-MODE part 4c: with counter mode on these steps are done only by real counters, PINs and
  *  tablets (lib/course-golive counterSetupPages), which are made on Team → Counters; each page says so first. */
-export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRef }: { page: FramePageId; view: FrameView; act: SetupAct; owner: boolean; accessLoaded: boolean; onGo: (id: FramePageId) => void; saveRef: SaveRef }) {
-  const body = page === 'counters' ? <CountersPage view={view} act={act} saveRef={saveRef} />
+export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRef, onChanged }: { page: FramePageId; view: FrameView; act: SetupAct; owner: boolean; accessLoaded: boolean; onGo: (id: FramePageId) => void; saveRef: SaveRef; onChanged?: () => void }) {
+  const body = page === 'counters' ? <CountersPage view={view} act={act} saveRef={saveRef} owner={owner} />
     : page === 'tabs' ? <TabsPage view={view} onGo={onGo} />
     : page === 'pins' ? <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />
     : <DevicesPage view={view} act={act} saveRef={saveRef} />;
@@ -35,7 +35,7 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
     <>
       <div className="mb-4 max-w-[720px] flex flex-col gap-2">
         <p className="text-[13.5px] leading-snug text-ink-soft">{COUNTER_STEP_NOTE[page]}</p>
-        <CountersCard />
+        <CountersCard onChange={onChanged} />
       </div>
       {body}
     </>
