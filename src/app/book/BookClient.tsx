@@ -439,7 +439,9 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
   const rangeBallsTotal = rangeCents / 100;
   // RANGE-TAX (Cam 2026-12-11): as at the register — GreenReserve's 1% (the server's rule, lib/shop roundShopFeeCents)
   // and sales tax where the course has it on. The tax is worked out by Stripe once booked, so it shows as a line here.
-  const rangeFee = course.range_fee_on ? shopServiceFeeCents(rangeCents) / 100 : 0;
+  // RANGE-FEE-ON (#749 security review): the fee shown is sent with the booking; the server refuses one that differs.
+  const rangeFeeCents = course.range_fee_on ? shopServiceFeeCents(rangeCents) : 0;
+  const rangeFee = rangeFeeCents / 100;
   const rangeTaxLine = !!course.range_tax_on && rangeCents > 0;
   const accessTotal  = ACCESS_FEE_PER_PLAYER * players;
   // A code that doesn't work with member or resident rates takes nothing off one (the server says so too).
@@ -615,6 +617,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
                   players={players}
                   cartSelected={withCart}
                   rangeBuckets={rangeBuckets}
+                  rangeFeeCents={rangeFeeCents}
                   accent={accent}
                   needsCard={terms.cardAtBooking}
                   promoCode={promo && !promoBlocked && !pk ? promo.code : ''}
@@ -639,7 +642,7 @@ function BookPageInner({ initial }: { initial?: BookInitial }) {
   );
 }
 
-function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuckets, accent, needsCard, courseName, onConfirmed, promoCode = '', packLineId = '', member = null, payNow = 0, total = 0, summary = null, policy = null, look = 'light', holdNow = '' }: {
+function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuckets, rangeFeeCents = 0, accent, needsCard, courseName, onConfirmed, promoCode = '', packLineId = '', member = null, payNow = 0, total = 0, summary = null, policy = null, look = 'light', holdNow = '' }: {
   /** The course's look, for the card field (Stripe draws it in its own frame). */
   look?: BookingLook;
   /** Past the cutoff at a hold course: what is charged within the hour (holdTodayLine), instead of "$0 now". */
@@ -661,6 +664,7 @@ function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuc
   players: number;
   cartSelected: boolean;
   rangeBuckets: { id: string; qty: number; unitCents: number }[];
+  rangeFeeCents?: number;
   accent: string;
   /** SP-B: false when the course's policy charges nothing — no card is asked for. */
   needsCard: boolean;
@@ -709,8 +713,8 @@ function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuc
   const [smsOk, setSmsOk] = useState(false);
   // The wallet button's handler is registered once; it reads the code from here, never a stale render.
   // The cart and range balls too: on this page they are often chosen after Stripe loads (Your details comes first).
-  const latest = useRef({ name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets });
-  latest.current = { name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets };
+  const latest = useRef({ name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets, rangeFeeCents });
+  latest.current = { name, email, phone, agreed, promoCode, packLineId, smsOk, cartSelected, rangeBuckets, rangeFeeCents };
 
   /** Create the booking. setupIntentId when a card was saved for it. */
   async function book(who: { name: string; email: string; phone: string }, setupIntentId?: string): Promise<boolean> {
@@ -727,6 +731,7 @@ function CheckoutForm({ onRangeStale, teeTimeId, players, cartSelected, rangeBuc
         ...(setupIntentId ? { setupIntentId } : {}),
         cartSelected: latest.current.cartSelected,
         rangeBuckets: latest.current.rangeBuckets,
+        rangeFeeCents: latest.current.rangeFeeCents,
         ...(latest.current.promoCode ? { promoCode: latest.current.promoCode } : {}),
         ...(latest.current.packLineId ? { packLineId: latest.current.packLineId } : {}),
         termsAccepted: latest.current.agreed === true,
