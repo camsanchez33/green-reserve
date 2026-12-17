@@ -14,6 +14,8 @@ import { CourseHeaderBar } from '@/components/CourseHeaderBar';
 import { LookFooter } from '@/components/golfer/LookFooter';
 import { lookPicked, lookSiteVars, lookBandHex, lookMode, lookText, type BookingAccent } from '@/components/golfer/look';
 import { useLookBackground } from '@/components/golfer/useLookBackground';
+import { EVENT_FEE_LABEL } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
 // BOOKING-LOOK-1: the card reads the look's card colour (white on Light, as Card was).
@@ -147,7 +149,7 @@ function PayEventInner({ onLook }: { onLook: (v: CSSProperties | undefined) => v
           {!done && !closed && heldUntil && <p className="text-sm text-ink mt-2">Your spots are held until {heldUntil}. Pay before then to keep them.</p>}
           <ul className="divide-y divide-line-soft mt-4 text-sm">
             <li className="flex justify-between gap-3 py-2"><span className="text-ink">{pay.label}</span><span className="tabular-nums text-ink">{usd(pay.amountCents)}</span></li>
-            {pay.feeCents > 0 && <li className="flex justify-between gap-3 py-2 text-ink-soft"><span>GreenReserve service fee</span><span className="tabular-nums">{usd(pay.feeCents)}</span></li>}
+            {pay.feeCents > 0 && <li className="py-2"><FeesAndTaxes rows={[{ label: EVENT_FEE_LABEL, value: usd(pay.feeCents) }]} total={usd(pay.feeCents)} summaryClassName="text-ink-soft" /></li>}
             <li className="flex justify-between gap-3 py-2.5 font-semibold"><span className="text-ink">Total</span><span className="tabular-nums text-ink">{usd(pay.amountCents + pay.feeCents)}</span></li>
           </ul>
           {done && <p className="text-sm text-ink-soft mt-3">{pay.signup ? 'The payment went through and your spots are confirmed. We’ve emailed you the details.' : 'The payment went through. You can close this page.'}</p>}

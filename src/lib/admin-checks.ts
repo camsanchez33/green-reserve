@@ -23,6 +23,7 @@ import { draftProblems } from './monthly-review';
 import { sendAdminUrgentAlert } from './email';
 import { securityFindings, purgeOldSecurityEvents } from './security-events';
 import { purgeOldLoginCodes } from './member-login-code';
+import { purgeOldEventPayCodes } from './event-pay-code';
 import vercelConfig from '../../vercel.json';
 
 const CRONS = ((vercelConfig as { crons?: { path: string; schedule: string }[] }).crons ?? []);
@@ -230,5 +231,7 @@ export async function runAdminChecks(now = new Date()) {
   const securityPurged = await purgeOldSecurityEvents(now).catch(err => { console.error('Security event purge failed:', err); return -1; });
   // GOLFER-LOGIN-1: per-course log-in codes are spent within 10 minutes; a day later they go (they hold emails).
   await purgeOldLoginCodes(now).catch(err => { console.error('Log-in code purge failed:', err); return -1; });
+  // #750: the codes on an event's players' pay link, the same way.
+  await purgeOldEventPayCodes(now).catch(err => { console.error('Event pay code purge failed:', err); return -1; });
   return { urgent, securityPurged };
 }

@@ -63,6 +63,8 @@ export const WIPED_TABLES = [
   'BookingEvent', 'BookingShopItem', 'SentMessage', 'SmsConsent', 'ShortLink', 'ShopSale', 'ShopSaleCounter', 'ShopSaleLine', 'ShopSaleRefund', 'RegisterClose', 'RegisterOpen', 'MoneyMove', 'ShopStockReceipt', 'PromoCode', 'RoundPack', 'DemandPrice', 'MemberCharge', 'MemberStatement', 'MonthlyReview',
   'GolferNote', 'GolferBlock', 'ShiftNote', 'CourseMonthGoal', 'CourseGoal',
   'CourseEvent', 'CourseEventTask', 'CourseEventPlayer', 'CourseEventPayment', 'CourseEventRefund', 'CourseEventListItem',
+  // #750: the codes typed on an event's players' pay link (they cascade with the event).
+  'EventPayCode',
   // messages, announcements, problems
   'MessageThread', 'Message', 'SupportChat', 'CourseMessage', 'Announcement', 'AnnouncementDismissal', 'AdminAlert', 'AdminAlertEvent',
   // sign-in throttles
@@ -279,7 +281,7 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
     prisma.shopStockReceipt.deleteMany({ where: { courseId } }),
     // Promo codes are setup and stay; their use counts were activity.
     prisma.promoCode.updateMany({ where: { courseId }, data: { usesCount: 0 } }),
-    // An event's tasks, players, payments and refunds cascade; its held times were opened above.
+    // An event's tasks, players, payments, refunds and pay codes cascade; its held times were opened above.
     prisma.courseEvent.deleteMany({ where: { courseId } }),
     prisma.monthlyReview.deleteMany({ where: { courseId } }),
     prisma.messageThread.deleteMany({ where: { courseId } }),

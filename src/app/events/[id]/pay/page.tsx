@@ -1,7 +1,7 @@
 // Event setup, simpler (Cam 2026-12-02, lanes/build.md "Event setup, simpler"): the players' pay page.
 // The one link the course sends its players (#731's playersPayUrl) opens here. No account: the token in the
-// link is the key (lib/event-players-pay, constant time). A player types the email the course has for them
-// and is sent to their OWN pay link on the existing event pay page (/pay/event/[id]: a direct charge on the
+// link is the key (lib/event-players-pay, constant time). A player types the email the course has for them,
+// types back the code emailed to it (#750), and is sent to their OWN pay link on the existing event pay page (/pay/event/[id]: a direct charge on the
 // course's Stripe account through recordMove()). This page never charges, adds a player or shows anyone else.
 import type { Metadata } from 'next';
 import { CourseHeaderBar } from '@/components/CourseHeaderBar';
@@ -9,6 +9,9 @@ import { lookSiteVars, lookBandHex } from '@/components/golfer/look';
 import { LookBackground } from '@/components/golfer/useLookBackground';
 import { playersPayView } from '@/lib/event-players-pay';
 import FindMe from './FindMe';
+import { EVENT_FEE_LABEL } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
+import { PayTotalProvider, YouPayLine } from './PayTotal';
 
 export const dynamic = 'force-dynamic';
 // The token is in the URL: never indexed, and never sent on to another site as a referrer.
@@ -42,14 +45,16 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
       <LookBackground course={lc} />
       <main style={lookSiteVars(lc)} className="min-h-screen bg-paper">
         <CourseHeaderBar courseName={view.course.name} accent={lookBandHex(lc)} logoUrl={view.course.logoUrl} photoUrl={view.course.photoUrl} />
+        {/* #755 review: "You pay" is one player's price, so it is left out while several players on one email are listed. */}
+        <PayTotalProvider>
         <div className="max-w-xl mx-auto px-4 py-8 space-y-5">
           <div className={`${CARD_L} p-5`}>
             <h1 className="font-serif text-[30px] font-semibold text-ink leading-tight">{view.name}</h1>
             <p className="text-[14px] text-ink mt-2">{KIND[view.kind] ?? 'Event'} · {view.dateLabel} · from {view.startLabel}</p>
             <ul className="divide-y divide-line-soft mt-4 text-[14px]">
               <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Entry</span><span className="text-ink tabular-nums">{usd(view.priceCents)}</span></li>
-              {view.feeCents > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">GreenReserve service fee</span><span className="text-ink tabular-nums">{usd(view.feeCents)}</span></li>}
-              <li className="flex justify-between gap-3 py-2"><span className="text-ink font-semibold">You pay</span><span className="text-ink font-semibold tabular-nums">{usd(view.priceCents + view.feeCents)}</span></li>
+              {view.feeCents > 0 && <li className="py-2"><FeesAndTaxes rows={[{ label: EVENT_FEE_LABEL, value: usd(view.feeCents) }]} total={usd(view.feeCents)} summaryClassName="text-ink-soft" valueClassName="text-ink" /></li>}
+              <YouPayLine label={usd(view.priceCents + view.feeCents)} />
               {view.includes.length > 0 && <li className="flex justify-between gap-3 py-2"><span className="text-ink-soft">Included</span><span className="text-ink text-right">{view.includes.join(', ')}</span></li>}
             </ul>
             {view.terms.length > 0 && (
@@ -63,6 +68,7 @@ export default async function PlayersPayPage({ params, searchParams }: { params:
             ? <FindMe eventId={id} token={token} courseName={view.course.name} coursePhone={view.course.phone} />
             : <div className={`${CARD_L} p-5`}><p className="text-sm text-ink">{closedLine}</p></div>}
         </div>
+        </PayTotalProvider>
       </main>
     </>
   );

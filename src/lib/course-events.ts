@@ -460,6 +460,19 @@ export function autoPairings<P extends { id: string; groupKey?: string; name?: s
     const ids = new Set(req.map(m => m.id));
     units.push(players.filter(m => ids.has(m.id)));
   }
+  // #751 review: someone who named a player on the public sign-up page (a follow, lib/event-groups followsOf) is laid down
+  // with that player's request when the two fit in one group, so they're paired together. Only the follower's own
+  // request moves to join them; two people a follower names are never put together through them.
+  for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
+    const from = units.findIndex(u => u.some(m => m.id === w));
+    for (const t of targets) {
+      const to = units.findIndex(u => u.some(m => m.id === t));
+      if (from < 0 || to < 0 || from === to || units[to].length + units[from].length > n) continue;
+      units[to] = [...units[to], ...units[from]];
+      units.splice(from, 1);
+      break;
+    }
+  }
   const out: { id: string; groupNo: number; startHole: number | null }[] = [];
   let g = 1, used = 0;
   for (const unit of units) {
@@ -470,21 +483,7 @@ export function autoPairings<P extends { id: string; groupKey?: string; name?: s
       used++;
     }
   }
-  // #751 review: someone who named a player on the public sign-up page (a follow, lib/event-groups followsOf) goes into
-  // that player's group when their sign-up fits there, as placement does; the named player never moves for them.
-  const groupOf = new Map(out.map(o => [o.id, o.groupNo]));
-  const count = (g: number) => [...groupOf.values()].filter(x => x === g).length;
-  for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
-    const unit = units.find(u => u.some(m => m.id === w));
-    if (!unit) continue;
-    const mine = groupOf.get(w);
-    const goals = targets.map(t => groupOf.get(t)).filter((g): g is number => g != null);
-    if (mine == null || !goals.length || goals.includes(mine)) continue;
-    for (const goal of goals) {
-      if (count(goal) + unit.filter(m => groupOf.get(m.id) !== goal).length <= n) { for (const m of unit) groupOf.set(m.id, goal); break; }
-    }
-  }
-  return out.map(o => { const to = groupOf.get(o.id)!; return to === o.groupNo ? o : { id: o.id, groupNo: to, startHole: shotgun ? ((to - 1) % holes) + 1 : null }; });
+  return out;
 }
 
 /** A header cell naming the "Plays with" column (#751). */

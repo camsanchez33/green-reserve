@@ -3,7 +3,8 @@ import { useEffect, useState, Suspense } from 'react';
 import type { CSSProperties } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { serviceFeeLabel, SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { feeTaxParts, feeTaxTotal } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 import { GolferExitLinks } from '@/components/GolferExitLinks';
 import { CourseHeaderBar } from '@/components/CourseHeaderBar';
 import { LookFooter } from '@/components/golfer/LookFooter';
@@ -123,6 +124,12 @@ function ReceiptPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
   const charges = data.charges ?? [];
   const payment = data.payment ?? null;
   const chargedNow = data.chargedNowCents ?? 0;
+  const feeParts = feeTaxParts({
+    tax: data.shopTaxCents ?? 0,
+    bookingFee: payment?.method !== 'cash' ? data.accessFeeTotal : 0,
+    players: data.players,
+    serviceFee: data.shopFeeCents ?? 0,
+  });
 
   // paymentStatus 'refunded' is also set when a cancelled booking's fee is waived — only a played round reads "Refunded".
   const refunded = !!data.roundRefunded && !isCancelled;
@@ -220,30 +227,20 @@ function ReceiptPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
                     <span className="shrink-0 font-medium text-ink">{dollars(data.rangeBallsTotal)}</span>
                   </div>
                 )}
-                {data.accessFeeTotal > 0 && payment?.method !== 'cash' && (
-                  <div className="flex justify-between gap-3 px-4 py-3">
-                    <span className="text-ink-soft">{serviceFeeLabel(data.players)}</span>
-                    <span className="shrink-0 font-medium text-ink">{dollars(data.accessFeeTotal)}</span>
-                  </div>
-                )}
                 {(data.shopLines ?? []).map((l, i) => (
                   <div key={i} className="flex justify-between gap-3 px-4 py-3">
                     <span className="text-ink-soft">{l.name}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</span>
                     <span className="shrink-0 font-medium text-ink">{dollars(l.unitPriceCents * l.quantity)}</span>
                   </div>
                 ))}
-                {(data.shopFeeCents ?? 0) > 0 && (
-                  <div className="flex justify-between gap-3 px-4 py-3">
-                    <span className="text-ink-soft">{SHOP_FEE_LABEL}</span>
-                    <span className="shrink-0 font-medium text-ink">{dollars(data.shopFeeCents ?? 0)}</span>
-                  </div>
-                )}
-                {(data.shopTaxCents ?? 0) > 0 && (
-                  <div className="flex justify-between gap-3 px-4 py-3">
-                    <span className="text-ink-soft">Sales tax</span>
-                    <span className="shrink-0 font-medium text-ink">{dollars(data.shopTaxCents ?? 0)}</span>
-                  </div>
-                )}
+                {/* #757: sales tax, the booking fee and the 1% service fee sit under one collapsed row. */}
+                <FeesAndTaxes
+                  rows={feeParts.map(p => ({ label: p.label, value: dollars(p.amount) }))}
+                  total={dollars(feeTaxTotal(feeParts))}
+                  className="px-4 py-3"
+                  summaryClassName="text-ink-soft"
+                  valueClassName="font-medium text-ink"
+                />
                 <div className="flex justify-between items-baseline px-4 py-3.5 bg-paper">
                   <span className="font-medium text-ink">{payment ? (payment.method === 'account' ? 'On account' : 'Paid') : totalLabel}</span>
                   <span className="font-serif font-semibold text-ink text-xl leading-none">{dollars(payment ? payment.amountCents : data.totalAmount)}</span>

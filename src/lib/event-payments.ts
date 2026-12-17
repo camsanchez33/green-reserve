@@ -255,9 +255,10 @@ const TOO_BIG = 'The bill comes to more than $100,000, the most one pay link can
  * the whole bill, what's left beyond what's kept, and what `plan` bills now (all that's left, or the deposit up to it).
  * createPayLink works it out again under the event's lock when it makes the bill.
  */
-export function setupBillFigures(e: { pricePerPlayerCents: number; players: number; guaranteedPlayers?: number | null }, entrants: number,
+export function setupBillFigures(e: { pricePerPlayerCents: number; players: number; guaranteedPlayers?: number | null; finalHeadcount?: number | null }, entrants: number,
   pays: { status: string; amountCents: number; refundedCents: number }[], plan: BillPlan) {
-  const headcount = organizerBillHeadcount(e, entrants);
+  // A headcount confirmed on a balance still wins, as in eventMoney(), so the bill and "owed" never differ.
+  const headcount = e.finalHeadcount ?? organizerBillHeadcount(e, entrants);
   const totalCents = e.pricePerPlayerCents * headcount;
   const keptCents = pays.filter(p => p.status === 'paid').reduce((n, p) => n + p.amountCents - p.refundedCents, 0);
   const leftCents = Math.max(0, totalCents - keptCents);
@@ -330,7 +331,7 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
       if (opts.organizerBill) {
         // Setup's bill is worked out here, under the event's lock, from the event, its list and its payments as they
         // are now: money recorded a moment ago (a check, cash) is counted, so the organizer is never billed past the total.
-        const ev = await tx.courseEvent.findUniqueOrThrow({ where: { id: eventId }, select: { pricePerPlayerCents: true, players: true, guaranteedPlayers: true } });
+        const ev = await tx.courseEvent.findUniqueOrThrow({ where: { id: eventId }, select: { pricePerPlayerCents: true, players: true, guaranteedPlayers: true, finalHeadcount: true } });
         const entrants = await tx.courseEventPlayer.count({ where: { eventId, status: 'in' } });
         const pays = await tx.courseEventPayment.findMany({ where: { eventId, courseId }, select: { status: true, amountCents: true, refundedCents: true } });
         const fig = setupBillFigures(ev, entrants, pays, opts.organizerBill);

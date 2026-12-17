@@ -167,7 +167,13 @@ ok('…kept on one line, up to 300 characters', cleanPlayWith('A\nB\tC').startsW
   ok('Pair in list order puts a follower in the named player’s group when it fits; the named player stays', ap.get('wes') === ap.get('tee') && ap.get('tee') === 1, [...ap.entries()]);
   const full = [pub('tee', { name: 'Tee' }), pub('y1'), pub('y2'), pub('y3'), pub('wes', { name: 'Wes', playWith: 'Tee' })];
   const af = new Map(autoPairings(full, 4, false, 18).map(x => [x.id, x.groupNo]));
-  ok('…and when that group is full, the follower goes elsewhere (nobody is pushed out)', af.get('tee') === 1 && af.get('wes') === 2 && [...af.values()].filter(v => v === 1).length === 4, [...af.entries()]);
+  ok('…and when the list would have filled the named player’s group, the follower is still laid down beside them', af.get('wes') === af.get('tee') && Math.max(...[1, 2].map(k => [...af.values()].filter(v => v === k).length)) <= 4, [...af.entries()]);
+  const plain = [pub('al', { name: 'Al' }), pub('bo'), pub('cy'), pub('di'), pub('ed', { playWith: 'Al' })];
+  const pl = new Map(autoPairings(plain, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('…the plain case: four singles then one naming the first: paired with them, groups numbered without a gap', pl.get('ed') === pl.get('al') && new Set(pl.values()).size === 2 && [...pl.values()].every(v => v === 1 || v === 2), [...pl.entries()]);
+  const two = [pub('c', { name: 'Cee' }), pub('x'), pub('y'), pub('z'), pub('d', { name: 'Dee' }), pub('a', { playWith: 'Cee, Dee' })];
+  const tw = new Map(autoPairings(two, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('…naming two people never puts those two together', tw.get('c') !== tw.get('d') && tw.get('a') === tw.get('c'), [...tw.entries()]);
   // The organizer's players match only the organizer's own.
   const o = requestsOf([mk('s', { name: 'Sam', source: 'signup' }), mk('og', { name: 'Ola', playWith: 'Sam', source: 'organizer' }), mk('og2', { name: 'Pia', playWith: 'Ola', source: 'organizer' })]);
   ok('an organizer’s player naming a public sign-up matches nobody; naming their own works', o.get('og')!.map(p => p.id).join() === 'og,og2' && o.get('s')!.map(p => p.id).join() === 's', [...o.entries()].map(([k, v]) => [k, v.map(p => p.id)]));
