@@ -27,7 +27,7 @@ import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
 import { currentVersion } from '../src/lib/agreements';
 import { createEvent } from '../src/lib/course-events';
-import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT } from '../src/lib/event-payments';
+import { organizerBillAtSave, createPayLink, recordCoursePayment, eventMoney, settleOpenPayment, feeStillDue, eventFeeFor, NOTHING_LEFT, BALANCE_OPEN } from '../src/lib/event-payments';
 import { PATCH as eventPATCH } from '../src/app/api/operator/events/[id]/route';
 
 const TAG = 'evbillreviewtest';
@@ -152,6 +152,21 @@ async function main() {
   const i9 = await patch(e8.id, { ...input, name: 'Saved before', players: 80, notes: 'y', action: 'update' });
   const w9 = await waiting(e8.id);
   check('…but a waiting bill still follows the edit (80 players expected)', i9.status === 200 && w9.length === 1 && w9[0].amountCents === 80 * 8500, w9);
+
+  // One balance at a time: a second while one waits could be paid too (the amount and the fee twice).
+  const { event: e10 } = await createEvent(a.id, { ...input, name: 'Two balances' }, 'o');
+  const b1 = await createPayLink(a.id, e10.id, { kind: 'balance', headcount: 20, amount: '1700' }, 'staff@course');
+  const b2 = await createPayLink(a.id, e10.id, { kind: 'balance', headcount: 24, amount: '2040' }, 'staff@course');
+  check('a second balance while one is waiting: refused, one waiting', b1.ok && !b2.ok && b2.status === 409 && b2.error === BALANCE_OPEN && (await waiting(e10.id)).length === 1, b2);
+  const dep = await createPayLink(a.id, e10.id, { kind: 'deposit', amount: '200' }, 'staff@course');
+  check('…a deposit beside it is still allowed, as before', dep.ok, dep);
+
+  // An edit in place on a course without Stripe, no bill waiting: nothing to say.
+  await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: false } });
+  const { event: e11 } = await createEvent(a.id, { ...input, name: 'No Stripe edit' }, 'o');
+  const i11 = await patch(e11.id, { ...input, name: 'No Stripe edit', notes: 'z', action: 'update' });
+  check('an edit in place without Stripe and no bill: saved, no error', i11.status === 200 && !i11.body.billError && !i11.body.billNote, i11.body);
+  await prisma.course.update({ where: { id: a.id }, data: { stripeAccountActive: true } });
 
   // The fee is once per player across the organizer's balances (Cam 2026-12-17: the fee rides on the balance).
   const fee = (h: number) => eventFeeFor('balance', h, true);
