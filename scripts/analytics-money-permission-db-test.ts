@@ -129,7 +129,7 @@ async function cleanup() {
   ok('overview: margin only for the owner', !row(om.body, 'shop.margin') && !row(on.body, 'shop.margin'));
   ok('overview: each number is its own tab\'s for the same dates',
     row(oo.body, 'sheet.fill')?.now === o.body.utilization.fillPct && row(oo.body, 'sheet.unsold')?.now === o.body.unfilled.openSpots && row(oo.body, 'sheet.unsold_value')?.now === o.body.unfilled.lostCents
-    && row(oo.body, 'book.bookings')?.now === o.body.headline.bookings && row(oo.body, 'golfers.golfers')?.now === o.body.customers.identified
+    && row(oo.body, 'book.bookings')?.now === o.body.headline.bookings && row(oo.body, 'golfers.golfers')?.now === o.body.customers.identified && row(oo.body, 'golfers.quiet')?.now === o.body.customers.segments.counts.at_risk
     && row(oo.body, 'noshow.rate')?.now === nm.body.totals.ratePct && row(oo.body, 'noshow.lost')?.now === nm.body.totals.lostValueCents && row(oo.body, 'noshow.late')?.now === nm.body.totals.lateCancelLostValueCents,
     rowsOf(oo.body).map(r => [r.id, r.now]));
   ok('overview: a course a few days old has no period before and no trend lines on any row, Next 30 days included (its last 30 days start before the first tee time)',

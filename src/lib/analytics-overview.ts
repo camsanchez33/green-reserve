@@ -105,6 +105,15 @@ export function toneOf(row: Pick<OverviewRow, 'unit' | 'good' | 'now' | 'before'
   return Math.abs(d) * WORSE_ONE_IN >= was ? 'worse' : 'little';
 }
 
+/**
+ * Whether the period before each period counts by the first-tee rule alone (it lies wholly on or after the first tee
+ * date). For a figure that is itself measured against the period before its own — never the cost rule that skips
+ * reading old periods on long dates.
+ */
+export function beforeCountsOf(periods: Range[], firstTeeDate: string | null): boolean[] {
+  return periods.map(p => periodHasData(periodsOf(p, 2)[0], firstTeeDate, false));
+}
+
 /** The trend to draw: the six values with periods that don't count blanked, or null when fewer than three have data. */
 export function trendOf(values: (number | null)[], counts: boolean[]): (number | null)[] | null {
   const t = values.map((v, i) => (counts[i] ? v : null));

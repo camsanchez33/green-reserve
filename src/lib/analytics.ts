@@ -669,8 +669,6 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       members: { active: membersActive, onFile: membersOnFile, tiers },
       // W2-8 (3): residents vs everyone else, per day of rounds paid (recorded from RES_START).
       goneQuiet: goneQuiet.slice(0, 50),
-      // ANALYTICS-6: how many regulars have gone quiet, by the rule above — the list is capped at 50, the count is not.
-      goneQuietCount: goneQuiet.length,
       segments,
       residents: { since: RES_START, rows: [...resRows.entries()].sort().map(([date, r]) => ({ date, ...r })) },
       byMembership,

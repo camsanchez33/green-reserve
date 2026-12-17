@@ -3,7 +3,7 @@
 // without money.payments is sent; and source guards on the route, the data layer and the tab.
 // Run: npx tsx scripts/analytics-overview-test.ts
 import { readFileSync } from 'fs';
-import { periodsOf, periodHasData, periodCounts, shown, changeOf, changeText, valueText, toneOf, trendOf, shapeOverview, overviewCsv, type RawBlock } from '../src/lib/analytics-overview';
+import { periodsOf, periodHasData, periodCounts, beforeCountsOf, shown, changeOf, changeText, valueText, toneOf, trendOf, shapeOverview, overviewCsv, type RawBlock } from '../src/lib/analytics-overview';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
@@ -19,6 +19,14 @@ ok('…the period picked still shows when the course opened part-way through it'
 ok('which periods count: a course open since Oct 1 has this period and the one before', periodCounts(ps, '2026-10-01').join() === 'false,false,false,false,true,true' && periodCounts(ps, '2026-01-01').every(Boolean) && periodCounts(ps, null).every(c => !c));
 { const long = periodsOf({ from: '2026-09-01', to: '2026-12-02' }), edge = periodsOf({ from: '2026-09-01', to: '2026-12-01' });
   ok('dates longer than 92 days: this period and the one before only, so no trend', periodCounts(long, '2020-01-01').join() === 'false,false,false,false,true,true' && periodCounts(edge, '2020-01-01').every(Boolean), [long[5], edge[5]]); }
+
+// "Played again from the period before" is measured against the period before its own: that one is judged by the
+// first-tee rule alone, never by the cost rule that skips old periods on long dates.
+{ const long = periodsOf({ from: '2026-09-01', to: '2026-12-02' }); // 93 days
+  const c = periodCounts(long, '2020-01-01'), b = beforeCountsOf(long, '2020-01-01');
+  ok('over 92 days: the period before is not read past two periods, yet "played again" keeps its value for both', c.join() === 'false,false,false,false,true,true' && b.every(Boolean), { c, b });
+  ok('…and loses it only where its own earlier period starts before the first tee date', beforeCountsOf(long, long[4].from).join() === 'false,false,false,false,false,true' && beforeCountsOf(long, long[3].from).join() === 'false,false,false,false,true,true' && beforeCountsOf(long, null).every(x => !x));
+  ok('…the same on short dates', beforeCountsOf(ps, '2026-10-01').join() === 'false,false,false,false,false,true' && beforeCountsOf(ps, '2026-01-01').every(Boolean)); }
 
 // ── The change: the difference of the two numbers as shown ───────────────────
 ok('a count', changeOf('count', 1086, 1006) === 80 && changeText('count', 80) === '+80' && changeText('count', -112) === '−112');
@@ -95,8 +103,8 @@ const page = read('src/app/dashboard/analytics/page.tsx');
 const noComments = (s: string) => s.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join('\n');
 ok('the route is capped per login, after the permission check and before the reads', route.indexOf("requirePermission(session, 'analytics.view')") < route.indexOf('rateLimit(`analytics-overview:${session.courseId}:${session.actorId}`') && route.indexOf('rateLimit(`analytics-overview:') < route.indexOf('prisma.course.findUnique') && route.includes("{ status: 429 }"));
 ok('periods are read at most two at a time, without the booking pace', data.includes('const PERIODS_AT_ONCE = 2;') && data.includes('Array.from({ length: PERIODS_AT_ONCE }, worker)') && data.includes('computeAnalytics(courseId, p, now, { pace: false })') && read('src/lib/analytics.ts').includes('opts.pace === false ? Promise.resolve([] as PaceDay[]) : bookingPace(courseId, today, nowMs),'));
-ok('gone quiet is a snapshot: this period only, never a period before or a trend', data.includes("{ key: 'quiet', label: 'Regulars gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.goneQuietCount ?? null) }") && !/GOLFERS: Spec\[\] = \[[^\]]*quiet/.test(data));
-ok('"played again from the period before" needs that earlier period to count as well', data.includes("needsBefore: true, of: p => p.a.customers.retentionPct }") && data.includes('(p && (!needsBefore || beforeCounts[i]) ? of(p) : null)'));
+ok('gone quiet is the Golfers tab’s At risk group, as a snapshot: this period only, never a period before or a trend', data.includes("{ key: 'quiet', label: 'At risk, gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.segments.counts.at_risk ?? null) }") && !/GOLFERS: Spec\[\] = \[[^\]]*quiet/.test(data) && !/goneQuiet/.test(data + read('src/lib/analytics-overview.ts')) && !read('src/lib/analytics.ts').includes('goneQuietCount'));
+ok('"played again from the period before" needs that earlier period to count as well', data.includes("needsBefore: true, of: p => p.a.customers.retentionPct }") && data.includes('const beforeCounts = beforeCountsOf(periods, firstTee);') && data.includes('(p && (!needsBefore || beforeCounts[i]) ? of(p) : null)'));
 ok('the last 30 days count only when the course was open for all of them', data.includes('const lastCounts = !!firstTee && proj.last.from >= firstTee;') && data.includes('[lastCounts, true], who)'));
 ok('fees recovered and average transaction follow the ledger rule and the Pro shop tab’s rounding', data.includes('of: p => ledger(p.ns?.totals.recoveredCents) }') && data.includes('Math.round(Number((c / t / 100).toFixed(2)) * 100)'));
 ok('the route gates like the rest of Analytics, before anything is read', route.indexOf("requirePermission(session, 'analytics.view')") > 0 && route.indexOf("requirePermission(session, 'analytics.view')") < route.indexOf('prisma.course.findUnique') && route.includes("if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });"));
@@ -115,6 +123,8 @@ ok('the key line is StatusDot words', ['Better than the period before', 'A littl
 ok('the trend column is hidden on a phone', (tab.match(/max-sm:hidden/g) || []).length === 2);
 ok('two columns only from xl; the numbers are a real table whose columns fit what is in them', tab.includes('grid xl:grid-cols-2') && !tab.includes('lg:grid-cols-2') && tab.includes('<table ') && tab.includes('sm:min-w-[120px]') && tab.includes('whitespace-nowrap'));
 ok('the verdict is in words too, not by colour alone', tab.includes("{ better: ', better', little: ', a little worse', worse: ', worse', plain: '' }") && tab.includes('<span className="sr-only">{SAID[verdict]}</span>'));
+ok('the trend’s right edge is the period picked, and the dot shows only when it has a number', tab.includes('const i0 = pts[0].i, span = Math.max(1, picked - i0);') && tab.includes('const end = pts[pts.length - 1].i === picked ? pts[pts.length - 1] : null;') && tab.includes('{end && <circle'));
+ok('the monthly review says which month it is', tab.includes('<span className="text-[13px] text-ink-muted">{r.review.label}</span>'));
 ok('a plain trend is muted with its last point in ink; the key line is a group', tab.includes("className={plain ? 'text-ink-muted' : undefined}") && tab.includes('<div role="group"'));
 ok('the trend’s words list only the periods that have a number, and say how many', tab.includes('the last ${pts.length} periods with a number, oldest first: ${pts.map(p => valueText(x.unit, p.v)).join'));
 ok('Open switches tab, brings the tab bar to the top, the tab into sight and the keyboard to it', page.includes("box.scrollIntoView({ block: 'start' });") && page.includes('strip.scrollLeft = ') && page.includes('btn?.focus({ preventScroll: true });') && page.includes('const openTab = useCallback((t: Tab) => { jump.current = true; setTab(t); }, []);'));

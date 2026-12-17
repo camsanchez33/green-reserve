@@ -11,7 +11,7 @@ import { computeAnalytics, type Analytics } from './analytics';
 import { noShowReport, shopLedgerCents, stockValue, projections, type NoShowReport } from './analytics-page';
 import { shopReport, type ShopReport } from './shop-report';
 import { monthLabel, type ReviewBody } from './monthly-review';
-import { periodsOf, periodCounts, periodHasData, shapeOverview, type Overview, type OverviewReview, type Range, type RawBlock, type RawRow } from './analytics-overview';
+import { periodsOf, periodCounts, beforeCountsOf, shapeOverview, type Overview, type OverviewReview, type Range, type RawBlock, type RawRow } from './analytics-overview';
 
 type Period = { a: Analytics; ns: NoShowReport | null; shop: ShopReport | null; shopCents: number | null };
 type Spec = Omit<RawRow, 'values'> & { of: (p: Period) => number | null;
@@ -100,8 +100,9 @@ export async function overviewData(courseId: string, range: Range, who: { money:
     projections(courseId, now),
   ]);
 
-  // Whether the period before each period counts (for the oldest, the one before the six).
-  const beforeCounts = periods.map((_, i) => (i > 0 ? counts[i - 1] : periodHasData(periodsOf(periods[0], 2)[0], firstTee, false)));
+  // Whether the period before each period counts, by the first-tee rule alone: on long dates the older periods are
+  // not read (cost), but the report for a period still measures "played again" against its own earlier period.
+  const beforeCounts = beforeCountsOf(periods, firstTee);
   const rows = (specs: Spec[]): RawRow[] => specs.map(({ of, needsBefore, ...r }) => ({ ...r, values: loaded.map((p, i) => (p && (!needsBefore || beforeCounts[i]) ? of(p) : null)) }));
   const only = (v: number | null): (number | null)[] => periods.map((_, i) => (i === last ? v : null));
   const pair = (next: number | null, before: number | null): (number | null)[] => periods.map((_, i) => (i === last ? next : i === last - 1 ? before : null));
@@ -111,10 +112,11 @@ export async function overviewData(courseId: string, range: Range, who: { money:
     { key: 'book', title: 'Bookings', open: 'book', rows: rows(BOOK) },
     { key: 'golfers', title: 'Golfers', open: 'golfers', rows: [
       ...rows(GOLFERS),
-      // Gone quiet leaves out anyone with a round booked after the period's last day — as things stand today. For a
-      // past period that is everyone who has since come back, so an earlier figure always reads low and could never
-      // be compared fairly: this period's number only, no period before, no change, no trend.
-      { key: 'quiet', label: 'Regulars gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.goneQuietCount ?? null) },
+      // The Golfers tab's "At risk" group (SEG-1, lib/golfer-segments: the gone-quiet rule), counted as of the period's
+      // last day. It leaves out anyone with a round booked after that day — as things stand today. For a past period
+      // that is everyone who has since come back, so an earlier figure always reads low and could never be compared
+      // fairly: this period's number only, no period before, no change, no trend.
+      { key: 'quiet', label: 'At risk, gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.segments.counts.at_risk ?? null) },
     ] },
     { key: 'noshow', title: 'No-shows', open: 'noshow', rows: rows(NOSHOW) },
     { key: 'shop', title: 'Pro shop', open: 'shop', rows: [

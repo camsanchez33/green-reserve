@@ -56,7 +56,10 @@ export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (
     )}
     {r.review && (
       <section className="flex flex-col gap-2.5 min-w-0" aria-label="Monthly review">
-        <h3 className="m-0 text-[15px] font-semibold text-ink">Monthly review</h3>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h3 className="m-0 text-[15px] font-semibold text-ink">Monthly review</h3>
+          <span className="text-[13px] text-ink-muted">{r.review.label}</span>
+        </div>
         <div className="max-w-[72ch] flex flex-col gap-2.5 text-[14px] leading-[1.6] text-ink-soft">
           {r.review.summary.split(/\n+/).filter(Boolean).map((p, i) => <p key={i} className="m-0">{p}</p>)}
         </div>
@@ -112,15 +115,18 @@ function Trend({ x, plain, tone }: { x: OverviewRow; plain: boolean; tone: strin
   const t = x.trend!;
   const pts = t.map((v, i) => ({ v, i })).filter((p): p is { v: number; i: number } => p.v != null);
   const lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
-  // Across the periods that have a number: a course three periods old gets a full line, not a stub at the right edge.
-  const i0 = pts[0].i, span = Math.max(1, pts[pts.length - 1].i - i0);
+  // From the oldest period that has a number to the period picked: a course three periods old gets a full line, not
+  // a stub at the right edge; and the right edge is always the period picked, so an older period never sits there.
+  const picked = t.length - 1;
+  const i0 = pts[0].i, span = Math.max(1, picked - i0);
   const sx = (i: number) => PAD + ((i - i0) / span) * (W - 2 * PAD);
   const sy = (v: number) => (hi === lo ? H / 2 : H - PAD - ((v - lo) / (hi - lo)) * (H - 2 * PAD));
-  const end = pts[pts.length - 1];
+  // The dot marks the period picked; with no number for it there is no dot.
+  const end = pts[pts.length - 1].i === picked ? pts[pts.length - 1] : null;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className={'block ' + tone} role="img" aria-label={`${x.label}, the last ${pts.length} periods with a number, oldest first: ${pts.map(p => valueText(x.unit, p.v)).join(', ')}`}>
       <polyline fill="none" className={plain ? 'text-ink-muted' : undefined} stroke="currentColor" strokeWidth={1.4} strokeLinejoin="round" strokeLinecap="round" points={pts.map(p => `${sx(p.i)},${sy(p.v)}`).join(' ')} />
-      <circle cx={sx(end.i)} cy={sy(end.v)} r={1.8} fill="currentColor" />
+      {end && <circle cx={sx(end.i)} cy={sy(end.v)} r={1.8} fill="currentColor" />}
     </svg>
   );
 }
