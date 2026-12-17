@@ -30,6 +30,7 @@ export async function GET() {
     trialEndsAt: c.trialEndsAt?.toISOString() ?? null,
     contractEndsAt: c.contractEndsAt?.toISOString() ?? null,
     bonusCents: c.launchBonus && !c.launchBonus.releasedAt ? c.launchBonus.amountCents : null,
-    slotsLeft: slots.tiers.reduce((n, t) => n + t.remaining, 0),
+    // Review of #786: the platform's slot count is shown to courses only once the plans are offered in the agreement.
+    slotsLeft: CONTRACT_PLANS_LIVE ? slots.tiers.reduce((n, t) => n + t.remaining, 0) : null,
   });
 }

@@ -6,7 +6,7 @@
 // their section through an edit.
 // Needs a database. Run: npx tsx scripts/contract-plans-db-test.ts
 import { prisma } from '../src/lib/prisma';
-import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn } from '../src/lib/contract-plans';
+import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
 const TAG = 'contractdbtest';
@@ -46,6 +46,14 @@ async function main() {
   const again = await setContractPlan(a.id, { plan: 'one_year' }, 'tester');
   check('the same course again: no second claim', again?.bonus?.claimed === false && again.bonus.why === 'already_claimed', again);
 
+  // Review of #786: a course holding a live slot can't leave one-year (month-to-month has no bonus).
+  let held = false;
+  try { await setContractPlan(a.id, { plan: 'month_to_month' }, 'tester'); } catch (e) { held = e instanceof HoldsBonusError; }
+  check('a one-year course holding a slot cannot move to month-to-month', held && (await prisma.course.findUnique({ where: { id: a.id } }))?.contractPlan === 'one_year');
+  held = false;
+  try { await setContractPlan(a.id, { plan: 'trial' }, 'tester'); } catch (e) { held = e instanceof HoldsBonusError; }
+  check('… nor to a trial', held);
+
   // Twelve more at the same instant: exactly nine get the $6,000 slots, in distinct slots, the rest none.
   const many = await Promise.all(Array.from({ length: 12 }, (_, i) => course(`m${i}`)));
   const results = await Promise.all(many.map(c => setContractPlan(c.id, { plan: 'one_year' }, 'tester')));
@@ -78,6 +86,8 @@ async function main() {
   check('the next one-year course takes the freed slot', rx?.bonus?.claimed === true && (rx.bonus as { slot: number }).slot === claimB?.slot, rx);
   const rel = await claimLaunchBonus(claimB!.courseId, 'tester');
   check('the released course does not claim again', rel.claimed === false && rel.why === 'already_claimed', rel);
+  const moved = await setContractPlan(claimB!.courseId, { plan: 'month_to_month' }, 'tester');
+  check('once its slot is freed, the course can move to month-to-month', moved?.plan === 'month_to_month');
 
   // ── Trials ──
   const tr = await course('trial');

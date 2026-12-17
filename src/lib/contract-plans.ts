@@ -55,6 +55,9 @@ export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amoun
 
 /** Inside a transaction: claim the next free slot for a course, if it may have one. */
 async function claimIn(tx: Db, courseId: string, by: string): Promise<BonusOutcome> {
+  // Claims queue on one transaction-scoped lock, so courses signing at the same moment take slots in turn instead of
+  // racing (the unique index stays the backstop; review of #786 saw a 12-way race exhaust the retries).
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
   const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
@@ -94,6 +97,11 @@ export async function releaseLaunchBonus(claimId: string, by: string, note: stri
 
 export type PlanChange = { plan: ContractPlan; startedAt?: Date };
 
+/** A course holding a live bonus slot can only stay on one-year: moving it off needs the slot freed first. */
+export class HoldsBonusError extends Error {
+  constructor() { super('This course holds a launch bonus slot. Free the slot before moving it off the one-year contract.'); }
+}
+
 /**
  * Put a course on a plan. trial: starts now (or startedAt) and ends TRIAL_DAYS later. one_year: a one-year term from
  * the start, and a launch-bonus claim if the course may have one. month_to_month: no end. Changing plan clears the
@@ -110,6 +118,8 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
   };
   // The plan and its bonus claim are one step: a one-year course never ends up without the slot it was owed.
   return withClaimRetry(async tx => {
+    // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
+    if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;
     const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by) : null;

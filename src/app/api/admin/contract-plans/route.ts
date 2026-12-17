@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, stepUpRequired, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
 import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
-import { bonusSlots, releaseLaunchBonus, setContractPlan } from '@/lib/contract-plans';
+import { bonusSlots, releaseLaunchBonus, setContractPlan, HoldsBonusError } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
 import { REAL_COURSE } from '@/lib/real-courses';
 
@@ -89,7 +89,13 @@ export async function POST(req: NextRequest) {
     }
     const before = await prisma.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, contractStartedAt: true } });
     if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    const r = await setContractPlan(courseId, { plan: body.plan, startedAt }, g.session.name || 'admin');
+    let r: Awaited<ReturnType<typeof setContractPlan>>;
+    try {
+      r = await setContractPlan(courseId, { plan: body.plan, startedAt }, g.session.name || 'admin');
+    } catch (e) {
+      if (e instanceof HoldsBonusError) return NextResponse.json({ error: e.message }, { status: 409 });
+      throw e;
+    }
     if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     await auditAdmin(g.session, {
       action: 'contract_plan_set', targetType: 'course', targetId: courseId, courseId,

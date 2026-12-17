@@ -37,11 +37,10 @@ export function LaunchOffers() {
   useEffect(() => { load(); }, [load]);
 
   async function release(c: Claim) {
-    const reason = window.prompt(`Free ${c.courseName}'s ${usd(c.amountCents)} slot for another course? Say why.`);
-    if (!reason || !reason.trim()) return;
+    // The reason box comes from stepUpFetch (the server answers reason_required), as for every reason-taking action.
     setBusy(c.id); setMsg('');
     try {
-      const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'release', claimId: c.id, reason }) });
+      const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'release', claimId: c.id }) });
       const b = await r.json().catch(() => ({})) as { error?: string };
       setMsg(r.ok ? 'Slot freed.' : b.error || 'That didn’t save. Try again.');
       if (r.ok) await load();

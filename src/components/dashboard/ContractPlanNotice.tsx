@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan } from '@/lib/contract-plan-terms';
 
-type Data = { plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number };
+type Data = { live: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 
@@ -18,6 +18,9 @@ export function ContractPlanNotice() {
   }, []);
   if (!d) return null;
   const chosen = isContractPlan(d.plan) ? d.plan : null;
+  // Review of #786: until the agreement that offers the plans is live, a course with no plan recorded sees nothing
+  // here, so the plans never sit above an agreement that still says 30 days' notice.
+  if (!chosen && !d.live) return null;
   return (
     <section aria-labelledby="contract-plan" className="mb-6 rounded-lg border border-line p-5">
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>
@@ -29,7 +32,7 @@ export function ContractPlanNotice() {
       </p>
       {!chosen && (
         <ul className="mt-3 space-y-1.5 text-sm">
-          {CONTRACT_PLANS.map(p => <li key={p}><span className="text-ink font-medium">{PLAN_WORDS[p].label}.</span> <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? ` ${d.slotsLeft} of 10 left.` : ''}</span></li>)}
+          {CONTRACT_PLANS.map(p => <li key={p}><span className="text-ink font-medium">{PLAN_WORDS[p].label}.</span> <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' && d.slotsLeft != null ? ` ${d.slotsLeft} of 10 left.` : ''}</span></li>)}
         </ul>
       )}
     </section>

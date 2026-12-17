@@ -1,0 +1,44 @@
+// CONTRACT-PLANS / LAUNCH-BONUS gates (review of #786), read from the route source: every branch is behind the Courses
+// area and a role; recording one-year (it claims a bonus) is the owner's alone with step-up; freeing a slot is the
+// owner's alone with step-up and a reason; start dates must be real days in range; a course holding a slot can't be
+// marked a test course; a course is never told the platform's slot count before the plans are live; the release box
+// is the standard reason dialog. No database. Run: npx tsx scripts/contract-plans-gates-test.ts
+import { readFileSync } from 'fs';
+
+let failed = 0;
+const check = (label: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++; };
+const read = (p: string) => readFileSync(p, 'utf8');
+
+const route = read('src/app/api/admin/contract-plans/route.ts');
+const setBranch = route.slice(route.indexOf("body.action === 'set'"), route.indexOf("body.action === 'release'"));
+const releaseBranch = route.slice(route.indexOf("body.action === 'release'"));
+check('GET and set go through gate(): session, Courses area, then role', /async function gate[\s\S]*resolveAdminSession\(\)[\s\S]*areaGate\(session, 'courses'\)[\s\S]*requireRole\(session, roles\)/.test(route) && route.includes('gate(VIEWER_PLUS)') && setBranch.includes('gate(MANAGER_PLUS)'));
+check('one-year is owner-only with step-up, before anything is written', /plan === 'one_year'\) \{\s*if \(!requireOwner\(g\.session\)\)[\s\S]*?stepUpRequired\(g\.session\)/.test(setBranch) && setBranch.indexOf('stepUpRequired') < setBranch.indexOf('setContractPlan('));
+check('start dates: a real calendar day (round-trips), from 2026, at most a year ahead', setBranch.includes("d.toISOString().slice(0, 10) !== raw") && setBranch.includes("raw < '2026-01-01'") && setBranch.includes('d > latest'));
+check('a course holding a slot moving off one-year is a 409', setBranch.includes('e instanceof HoldsBonusError') && setBranch.includes('status: 409'));
+check('release: session, Courses area, owner, step-up, then a reason, in that order', (() => {
+  const i = ['resolveAdminSession()', "areaGate(session, 'courses')", 'requireOwner(session)', 'stepUpRequired(session)', "needReason('launch_bonus_release'"].map(k => releaseBranch.indexOf(k));
+  return i.every(x => x >= 0) && i.every((x, n) => n === 0 || x > i[n - 1]);
+})());
+check('both writes are audited', setBranch.includes("action: 'contract_plan_set'") && releaseBranch.includes("action: 'launch_bonus_release'"));
+const audit = read('src/lib/admin-audit.ts');
+check('freeing a slot is a reason action with a label', /REASON_ACTIONS = new Set\(\[[\s\S]*'launch_bonus_release'/.test(audit) && audit.includes("launch_bonus_release: 'Free a launch bonus slot'"));
+
+const lib = read('src/lib/contract-plans.ts');
+check('claims queue on one advisory lock inside the claim transaction', lib.includes("pg_advisory_xact_lock(hashtext('launch_bonus_claim'))"));
+check('leaving one-year with a live slot throws HoldsBonusError inside the plan transaction', /plan !== 'one_year' && await tx\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}/.test(lib));
+
+const testCourse = read('src/app/api/admin/test-course/route.ts');
+check('marking a slot-holding course as a test course is a 409', /body\.isTest && !prior\.isTest && await prisma\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}[\s\S]{0,400}status: 409/.test(testCourse) && testCourse.indexOf('launchBonusClaim.findFirst') < testCourse.indexOf('prisma.course.update({ where: { id: courseId }, data: { isTest: body.isTest } })'));
+
+const op = read('src/app/api/operator/contract-plan/route.ts');
+check('the owner route: session-scoped, staff refused, slot count only once live', op.includes('where: { id: session.courseId }') && op.includes('if (session.isStaff)') && op.includes('slotsLeft: CONTRACT_PLANS_LIVE ?'));
+const notice = read('src/components/dashboard/ContractPlanNotice.tsx');
+check('the setup notice shows nothing for a course with no plan until the plans are live', notice.includes('if (!chosen && !d.live) return null;'));
+const offers = read('src/components/admin/LaunchOffers.tsx');
+check('freeing a slot uses stepUpFetch and its reason dialog, never window.prompt', offers.includes("stepUpFetch('/api/admin/contract-plans'") && !offers.includes('window.prompt'));
+const card = read('src/components/admin/ContractPlanCard.tsx');
+check('the admin card offers one-year to the owner only and posts through stepUpFetch', card.includes("CONTRACT_PLANS.filter(p => p !== 'one_year' || role === 'owner')") && card.includes("stepUpFetch('/api/admin/contract-plans'"));
+
+console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-gates: all passed');
+process.exitCode = failed ? 1 : 0;
