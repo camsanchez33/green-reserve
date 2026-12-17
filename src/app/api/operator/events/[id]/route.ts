@@ -172,7 +172,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         let billNote = '', billError = false;
         const after = await prisma.courseEvent.findFirst({ where: { id, courseId }, select: { paymentsOn: true, payer: true } });
         if ((after?.paymentsOn && after.payer === 'organizer') || (event.paymentsOn && event.payer === 'organizer')) {
-          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value });
+          // A save that says nothing about how the organizer pays (an edit in place: notes, terms, what's included) only
+          // keeps a bill that's waiting up to date; it never makes one, nor brings back one staff cancelled.
+          const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value, noNewBill: plan.value == null });
           billNote = b.ok ? setupBillNote(b.value) : b.error;
           billError = !b.ok;
         }
@@ -383,9 +385,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           if (!players.length) return 0;
           const plan = autoPairings(players, groupSizeOf(size), event.format === 'shotgun', holes);
           await tx.courseEvent.update({ where: { id }, data: { groupSize: groupSizeOf(size) } });
-          for (const p of plan) await tx.courseEventPlayer.update({ where: { id: p.id }, data: { groupNo: p.groupNo, startHole: p.startHole, groupManual: false } });
+          // One write per group and hole, not per player, with placement's longer timeout, so a large event fits.
+          const byGroup = new Map<string, string[]>();
+          for (const p of plan) { const k = `${p.groupNo}:${p.startHole ?? ''}`; byGroup.set(k, [...(byGroup.get(k) ?? []), p.id]); }
+          for (const [k, ids] of byGroup) {
+            const [gNo, hole] = k.split(':');
+            await tx.courseEventPlayer.updateMany({ where: { id: { in: ids }, eventId: id }, data: { groupNo: Number(gNo), startHole: hole === '' ? null : Number(hole), groupManual: false } });
+          }
           return players.length;
-        });
+        }, { timeout: 20_000 });
         if (!paired) return bad('Add the players first.');
         break;
       }

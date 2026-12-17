@@ -20,7 +20,7 @@ import { desiredSlots, generateTeeTimes } from './tee-sheet-engine';
 import { heldBy, ninesByProduct, eventDays, MAX_LEAGUE_WEEKS, type HoldEvent, type DaysEvent } from './event-hold';
 import { cleanTerms } from './event-terms';
 import { voidOpenLinks } from './event-payments';
-import { requestsOf, cleanPlayWith } from './event-groups';
+import { requestsOf, followsOf, cleanPlayWith } from './event-groups';
 export { heldBy };
 // The helpers the event pages run in the browser live in a pure file, so those pages don't
 // pull this file's database code into the bundle (security audit 2026-11-24).
@@ -470,7 +470,21 @@ export function autoPairings<P extends { id: string; groupKey?: string; name?: s
       used++;
     }
   }
-  return out;
+  // #751 review: someone who named a player on the public sign-up page (a follow, lib/event-groups followsOf) goes into
+  // that player's group when their sign-up fits there, as placement does; the named player never moves for them.
+  const groupOf = new Map(out.map(o => [o.id, o.groupNo]));
+  const count = (g: number) => [...groupOf.values()].filter(x => x === g).length;
+  for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
+    const unit = units.find(u => u.some(m => m.id === w));
+    if (!unit) continue;
+    const mine = groupOf.get(w);
+    const goals = targets.map(t => groupOf.get(t)).filter((g): g is number => g != null);
+    if (mine == null || !goals.length || goals.includes(mine)) continue;
+    for (const goal of goals) {
+      if (count(goal) + unit.filter(m => groupOf.get(m.id) !== goal).length <= n) { for (const m of unit) groupOf.set(m.id, goal); break; }
+    }
+  }
+  return out.map(o => { const to = groupOf.get(o.id)!; return to === o.groupNo ? o : { id: o.id, groupNo: to, startHole: shotgun ? ((to - 1) % holes) + 1 : null }; });
 }
 
 /** A header cell naming the "Plays with" column (#751). */

@@ -161,6 +161,13 @@ ok('…kept on one line, up to 300 characters', cleanPlayWith('A\nB\tC').startsW
   // Both name each other: one request (either may move to bring them together).
   const r = requestsOf([pub('m1', { name: 'Mo', playWith: 'Ny' }), pub('m2', { name: 'Ny', playWith: 'Mo' }), pub('o1', { name: 'Oz', playWith: 'Mo' })]);
   ok('two public sign-ups naming each other are one request; a one-way mention is not', r.get('m1')!.map(p => p.id).join() === 'm1,m2' && r.get('o1')!.map(p => p.id).join() === 'o1', [...r.entries()].map(([k, v]) => [k, v.map(p => p.id)]));
+  // Pair in list order keeps a follow: Wes, who named Tee on the sign-up page, goes into Tee's group when it fits.
+  const lst = [pub('tee', { name: 'Tee' }), pub('x1'), mk('k1', { groupKey: 'k' }), mk('k2', { groupKey: 'k' }), mk('k3', { groupKey: 'k' }), pub('wes', { name: 'Wes', playWith: 'Tee' })];
+  const ap = new Map(autoPairings(lst, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('Pair in list order puts a follower in the named player’s group when it fits; the named player stays', ap.get('wes') === ap.get('tee') && ap.get('tee') === 1, [...ap.entries()]);
+  const full = [pub('tee', { name: 'Tee' }), pub('y1'), pub('y2'), pub('y3'), pub('wes', { name: 'Wes', playWith: 'Tee' })];
+  const af = new Map(autoPairings(full, 4, false, 18).map(x => [x.id, x.groupNo]));
+  ok('…and when that group is full, the follower goes elsewhere (nobody is pushed out)', af.get('tee') === 1 && af.get('wes') === 2 && [...af.values()].filter(v => v === 1).length === 4, [...af.entries()]);
   // The organizer's players match only the organizer's own.
   const o = requestsOf([mk('s', { name: 'Sam', source: 'signup' }), mk('og', { name: 'Ola', playWith: 'Sam', source: 'organizer' }), mk('og2', { name: 'Pia', playWith: 'Ola', source: 'organizer' })]);
   ok('an organizer’s player naming a public sign-up matches nobody; naming their own works', o.get('og')!.map(p => p.id).join() === 'og,og2' && o.get('s')!.map(p => p.id).join() === 's', [...o.entries()].map(([k, v]) => [k, v.map(p => p.id)]));

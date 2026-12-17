@@ -234,6 +234,15 @@ export async function recordCoursePayment(courseId: string, eventId: string, inp
 
 /** Refused by createPayLink's `organizerBill` option: the organizer already has a bill waiting (open or being paid). */
 export const BILL_EXISTS = 'The organizer already has a bill on this event.';
+/**
+ * GreenReserve's fee on an organizer's balance, less the fee already paid on their earlier balances (Cam 2026-12-17: the
+ * $1.50/player fee rides on the balance, once per player). A refund leaves the fee where it is (the PaymentIntent's
+ * application fee isn't refunded), so a refunded balance still counts; one paid another way carries none (feeCents 0).
+ */
+export function feeStillDue(feeCents: number, paidBalances: { feeCents: number }[]): number {
+  return Math.max(0, feeCents - paidBalances.reduce((n, b) => n + b.feeCents, 0));
+}
+
 /** Refused by createPayLink's `organizerBill`: under the event's lock, the organizer turned out to owe nothing more. */
 export const NOTHING_LEFT = 'The organizer owes nothing more on this event.';
 const TOO_BIG = 'The bill comes to more than $100,000, the most one pay link can take. Send it in parts from the Payments tab.';
@@ -330,9 +339,8 @@ export async function createPayLink(courseId: string, eventId: string, input: Re
       if (kind === 'balance' && feeCents > 0) {
         // GreenReserve's fee is per player once (Cam 2026-12-17: the fee rides on the balance): a later balance for more
         // players carries only the fee for the players not already paid for on an earlier balance.
-        const before = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, kind: 'balance', status: 'paid' }, select: { feeCents: true, amountCents: true, refundedCents: true } });
-        const feePaid = before.filter(b => b.amountCents > b.refundedCents).reduce((n, b) => n + b.feeCents, 0);
-        feeCents = Math.max(0, feeCents - feePaid);
+        const before = await tx.courseEventPayment.findMany({ where: { ...ORGANIZER_PAYMENT, eventId, kind: 'balance', status: 'paid' }, select: { feeCents: true } });
+        feeCents = feeStillDue(feeCents, before);
       }
     }
     const payerEmail = (str(input.payerEmail, 200) || cur?.email || '').toLowerCase();
@@ -473,9 +481,10 @@ const liveOrganizer = (p: { playerId: string | null; groupKey: string; kind: str
  * `plan`: the deposit choice given with this save (null = keep the plan the open bill has). `owned`: the caller just
  * cancelled setup's open bill itself (a payment recorded against it), so a bill for what's left is made again.
  * `onlyIfOpen`: change setup's bill only if one is waiting (a guarantee recorded on the Payments tab never makes one).
+ * `noNewBill`: an edit that names no plan: keep a waiting bill up to date and say what's left on a paid one, never make one.
  */
 export async function organizerBillAtSave(courseId: string, eventId: string, actor: string,
-  opts: { plan?: BillPlan | null; owned?: boolean; onlyIfOpen?: boolean } = {}): Promise<Result<SetupBill>> {
+  opts: { plan?: BillPlan | null; owned?: boolean; onlyIfOpen?: boolean; noNewBill?: boolean } = {}): Promise<Result<SetupBill>> {
   const e = await prisma.courseEvent.findFirst({ where: { id: eventId, courseId }, include: { course: { select: { stripeAccountId: true, stripeAccountActive: true } } } });
   if (!e) return fail(404, 'Event not found.');
   if (e.status !== 'planned') return fail(409, 'This event was cancelled.');
@@ -536,6 +545,8 @@ export async function organizerBillAtSave(courseId: string, eventId: string, act
   if (amountCents > MAX_EVENT_PAYMENT_CENTS) return fail(400, TOO_BIG);
   if (!e.course.stripeAccountId || !e.course.stripeAccountActive) return fail(409, 'Connect Stripe in Settings so the organizer can pay online, then save again or send the bill from the Payments tab.');
   if (payerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payerEmail)) return fail(400, 'The organizer’s email doesn’t look right. Fix it under Change details.');
+  // A save that says nothing about how the organizer pays never makes a bill, nor brings back one staff cancelled.
+  if (opts.noNewBill && !open) return { ok: true, value: none };
   const err = await cancelOpen();
   if (err) return fail(409, `The organizer’s bill couldn’t be changed: ${err}`);
   const made = await createPayLink(courseId, eventId, { kind, payerName, payerEmail, payerPhone },

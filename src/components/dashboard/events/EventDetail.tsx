@@ -184,7 +184,9 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
     return true;
   }
   /** A detail of the event changed in place: the same save as Change details, with everything else as it is. */
-  const update = (key: string, patch: Record<string, unknown>, done: string) => act(key, { ...formBody(toForm(data)), ...patch, action: 'update' }, () => done);
+  // #751: the server keeps a waiting organizer's bill up to date with the save, and says what it did (or why it couldn't).
+  const update = (key: string, patch: Record<string, unknown>, done: string) => act(key, { ...formBody(toForm(data)), ...patch, action: 'update' },
+    r => { if (r.billError) setError(`Saved, but the organizer’s bill wasn’t updated: ${String(r.billNote ?? '')}`); return [done, r.billError ? '' : String(r.billNote ?? '')].filter(Boolean).join(' '); });
 
   const goTo = (t: EventStep['tab']) => { if (t === 'edit') onEdit(); else setTab(t === 'checklist' ? 'overview' : t); };
   const message = (error || note) && <p role={error ? 'alert' : 'status'} className={'print:hidden text-[13.5px] ' + (error ? 'text-bad' : 'text-ink')}>{error || note}</p>;
