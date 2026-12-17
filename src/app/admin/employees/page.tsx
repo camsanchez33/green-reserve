@@ -5,6 +5,8 @@
 // Only the skin changed: the same GET, POST and PATCH to /api/admin/employees through stepUpFetch (step-up and the
 // reason box as before), the same checks and messages. The owner adds people, changes role and areas, resets passwords
 // and turns access off; a manager reads the list and a person read-only. The owner can't change themselves.
+// #769 (Cam 2026-12-17): no password is ever shown here. Adding someone emails them a setup link (they read Invited
+// until they set their password; the owner can send it again), and Reset password emails a one-use link.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AdminSidebar from '@/components/admin/AdminSidebar';
@@ -14,13 +16,13 @@ import { stepUpFetch } from '@/lib/step-up-client';
 import { ALL_AREAS, type AdminArea } from '@/lib/admin-areas';
 import g from '../admin-glass.module.css';
 import s from './team.module.css';
-import { type Admin, type Tone, roleLabel, initials, areasText, statusOf } from './logic';
-import { useConfirm, CopyLink, TempPassword, RoleTiles, AreaTiles, AddDialog } from './TeamDialogs';
+import { type Admin, type Tone, roleLabel, initials, areasText, statusOf, passwordLine, setupAction, TEAM_WORDS } from './logic';
+import { useConfirm, RoleTiles, AreaTiles, AddDialog } from './TeamDialogs';
 import { AdminRowsSkeleton } from '@/components/admin/AdminSkeletons';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 
 const ICON = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, 'aria-hidden': true };
-const dotClass = (t: Tone) => `${s.dot} ${t === 'ok' ? s.ok : t === 'warn' ? s.warn : ''}`;
+const dotClass = (t: Tone) => `${s.dot} ${t === 'ok' ? s.ok : t === 'warn' ? s.warn : t === 'bad' ? s.bad : ''}`;
 
 export default function TeamPage() {
   const session = useAdminSession();
@@ -34,7 +36,6 @@ export default function TeamPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const fb = useSaveFeedback();
   const [rowError, setRowError] = useState<Record<string, string>>({});
-  const [resetPwds, setResetPwds] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; areas: AdminArea[] } | null>(null);
   const { reset } = fb;
   const editingId = editing?.id ?? null;
@@ -95,10 +96,21 @@ export default function TeamPage() {
     if (!ok) return;
     if (await patch(admin, '_active', { active: !admin.active })) { say(admin.active ? 'Turned off.' : 'Turned back on.'); load(); }
   }
+  // #769: both email the person a one-use link; no password is shown. A refusal or an email that didn't go is said
+  // on the person (patch), and the list is read again either way, so the status is the true one.
   async function resetPassword(admin: Admin) {
-    if (!(await ask(`Reset ${admin.name}’s password?`, 'They’ll use a new one-time password and set their own when they next sign in.', 'Reset password'))) return;
+    const q = TEAM_WORDS.resetAsk(admin.name);
+    if (!(await ask(q.title, q.body, q.ok))) return;
     const data = await patch(admin, '_reset', { action: 'reset_password' });
-    if (data?.tempPassword) { setResetPwds(p => ({ ...p, [admin.id]: String(data.tempPassword) })); load(); }
+    if (data) say(data.sent === 'setup' ? TEAM_WORDS.setupSent(admin.email) : TEAM_WORDS.resetSent(admin.email));
+    load();
+  }
+  async function sendSetup(admin: Admin) {
+    const q = TEAM_WORDS.setupAsk(admin.name);
+    if (!(await ask(q.title, q.body, q.ok, false))) return;
+    const data = await patch(admin, '_setup', { action: 'setup_email' });
+    if (data) say(TEAM_WORDS.setupSent(admin.email));
+    load();
   }
 
   const open = admins.find(a => a.id === sel) ?? null;
@@ -116,6 +128,10 @@ export default function TeamPage() {
     // As before: the owner can change anyone but themselves; areas don't apply to an owner.
     const canEdit = isOwner && !me;
     const canAreas = canEdit && a.role !== 'owner';
+    // #769: someone who hasn't set a password yet gets their setup email (again); only a set password can be reset.
+    // Neither is offered for a person who is turned off (their links are refused) or for an owner.
+    const canSetup = canAreas && a.active && a.mustChangePassword;
+    const canReset = canAreas && a.active && !a.mustChangePassword;
     const st = statusOf(a);
     const locked = !!busy;
     detail = (
@@ -128,7 +144,7 @@ export default function TeamPage() {
           <div><h3 id="tm-person">{a.name}</h3><p>{a.email}</p></div>
         </div>
         <div className={s.kv}><span>Status</span><b><span className={dotClass(st.tone)} aria-hidden="true" />{st.detail}</b></div>
-        {a.mustChangePassword && <div className={s.kv}><span>Password</span><b>Hasn’t set their own yet</b></div>}
+        {a.mustChangePassword && <div className={s.kv}><span>Password</span><b>{passwordLine(a)}</b></div>}
 
         <div className={s.sec}>
           <div className={s.lab}>Role</div>
@@ -156,19 +172,11 @@ export default function TeamPage() {
         )}
 
         {rowError[a.id] && <p role="alert" className={`${s.msg} ${s.msgBad}`}><span className={`${s.dot} ${s.bad}`} aria-hidden="true" />{rowError[a.id]}</p>}
-        {resetPwds[a.id] && (
-          <TempPassword label={`New password for ${a.name.split(' ')[0]}`} pwd={resetPwds[a.id]} note="Shown once. Give it to them; they set their own when they sign in.">
-            <div className={s.line}>
-              <CopyLink text={resetPwds[a.id]} />
-              <button type="button" className={s.lnk} onClick={() => setResetPwds(p => { const n = { ...p }; delete n[a.id]; return n; })}>Dismiss</button>
-            </div>
-          </TempPassword>
-        )}
-
         {isOwner && (
           <div className={s.acts}>
             <Link href={`/admin/audit?admin=${a.id}`} className={s.lnk}>What they did</Link>
-            {canEdit && <button type="button" className={s.lnk} onClick={() => resetPassword(a)} disabled={locked}>{busy === a.id + '_reset' ? 'Resetting…' : 'Reset password'}</button>}
+            {canSetup && <button type="button" className={s.lnk} onClick={() => sendSetup(a)} disabled={locked}>{busy === a.id + '_setup' ? 'Sending…' : setupAction(a)}</button>}
+            {canReset && <button type="button" className={s.lnk} onClick={() => resetPassword(a)} disabled={locked}>{busy === a.id + '_reset' ? 'Resetting…' : 'Reset password'}</button>}
             {canEdit && <span className={s.spring} />}
             {canEdit && <button type="button" className={`${s.lnk} ${a.active ? s.lnkBad : ''}`} onClick={() => toggleActive(a)} disabled={locked}>{busy === a.id + '_active' ? 'Saving…' : a.active ? 'Turn off' : 'Turn back on'}</button>}
           </div>

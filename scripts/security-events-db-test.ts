@@ -181,7 +181,7 @@ async function main() {
   check('every password write records a password_changed event', unlogged.length === 0, unlogged);
   const emps = readFileSync('src/app/api/admin/employees/route.ts', 'utf8');
   const resetPart = emps.slice(emps.indexOf("if (action === 'reset_password')"), emps.indexOf("if (action === 'areas')"));
-  check('the owner’s reset of an employee records the change itself', /await passwordChanged\(req, target, 'temporary password, reset by the owner'\)/.test(resetPart) && resetPart.indexOf('passwordHash, passwordChangedAt') < resetPart.indexOf('await passwordChanged('));
+  check('the owner’s reset of an employee records the change itself', /await passwordChanged\(req, target, 'made unusable, reset by the owner \(reset link emailed\)'\)/.test(resetPart) && resetPart.indexOf('passwordHash, passwordChangedAt') < resetPart.indexOf('await passwordChanged('));
   check('…and a reset of an account that no longer exists is a plain 404, not a crash', /if \(!target\) return NextResponse\.json\(\{ error: 'That employee no longer exists — refresh the page\.' \}, \{ status: 404 \}\);/.test(resetPart));
   const setpw = readFileSync('src/app/api/admin/set-password/route.ts', 'utf8');
   check('the owner’s forgot-password reset is emailed once (the owner alert), not also the generic one', /if \(isReset && admin\.role !== 'owner'\)/.test(setpw) && setpw.indexOf('await passwordChanged(') < setpw.indexOf('sendAdminPasswordChangedNotification({'));

@@ -11,6 +11,7 @@
 // renders every one.
 import { letterEmail, plainEmail, emailSite, emailDate, emailTime, usd, plural, subjectLine, type EmailRow, type EmailNote, type LetterInput } from './email-layout';
 import { welcomeParts, type WelcomeInput } from './team-welcome';
+import { adminSetupParts, RESET_LINK_HOURS, type AdminSetupInput } from './admin-team-words';
 import { sheetRecap, SHEET_NEXT_STEPS } from './setup-sheet-recap';
 import { ADMIN_EMAIL } from './contact';
 import { formatOpensAt } from './booking-open';
@@ -652,6 +653,37 @@ export function adminPasswordResetEmail(d: { adminEmail: string; resetLink: stri
     paragraphs: [`We got a request to reset the password on your GreenReserve admin account (${d.adminEmail}). If this wasn’t you, you can ignore this email.`],
     button: { label: 'Set a new password', url: d.resetLink },
     after: [`This link expires in 24 hours. Questions? Email ${ADMIN_EMAIL}.`],
+  });
+}
+
+/** Admin Team (#769): the setup email an employee gets when the owner adds them. Its words come from
+ *  lib/admin-team-words (the Add dialog previews this exact email). From admin@: a reply reaches Cam. */
+export function adminSetupEmail(d: AdminSetupInput, setupLink: string): BuiltEmail {
+  const w = adminSetupParts(d, site());
+  return gr(w.subject, {
+    preheader: w.preheader,
+    line: w.line,
+    paragraphs: [w.intro],
+    rows: w.rows,
+    button: { label: w.button, url: setupLink },
+    after: w.after,
+  });
+}
+
+/** Admin Team (#769): the owner's Reset password. A one-use link, never a temporary password. From noreply@. */
+export function adminResetLinkEmail(d: { adminEmail: string; ownerName: string; resetLink: string }): BuiltEmail {
+  const owner = d.ownerName.trim() || 'The owner';
+  const ownerFirst = d.ownerName.trim() ? first(d.ownerName) : 'the owner';
+  const hours = `${RESET_LINK_HOURS} hour${RESET_LINK_HOURS === 1 ? '' : 's'}`;
+  return gr('Set a new GreenReserve admin password', {
+    preheader: `The link works once, for ${hours}.`,
+    line: 'Set a new admin password.',
+    paragraphs: [`${owner} reset the password on your GreenReserve admin login (${d.adminEmail}). Your old password no longer works and you’ve been signed out everywhere.`],
+    button: { label: 'Set a new password', url: d.resetLink },
+    after: [
+      `The link works once, for ${hours}. If it has run out, use Forgot password at ${site().replace(/^https?:\/\//, '')}/admin/login, or ask ${ownerFirst} to reset it again.`,
+      `Didn’t expect this? Write to ${ADMIN_EMAIL}.`,
+    ],
   });
 }
 

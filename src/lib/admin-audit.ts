@@ -41,6 +41,8 @@ export const ACTION_LABELS: Record<string, string> = {
   refund: 'Refund', retry_charge: 'Retry a charge', cancel_booking: 'Cancel a booking', waive_fee: 'Waive a fee',
   employee_create: 'Add an employee', employee_role: 'Change an employee’s role', employee_areas: 'Change what an employee can open', employee_deactivate: 'Turn off an employee’s access',
   employee_reactivate: 'Turn an employee’s access back on', employee_reset_password: 'Reset an employee’s password',
+  // #769: recorded without asking for a reason (a fixed one is stored when none is sent)
+  employee_setup_email: 'Send an employee their setup email again',
   verify_operator: 'Verify an operator’s email', course_archive: 'Archive a course', course_unarchive: 'Restore a course',
   course_offline: 'Take a course offline', inquiry_delete: 'Delete an inquiry', inquiry_expected_launch: 'Set when a course expects to go live', inquiry_add_touch: 'Log an outreach touch', support_reply: 'Reply to a course in Support', expense_delete: 'Delete an expense',
   company_document_delete: 'Delete a company document', goal_delete: 'Remove a goal', course_group_delete: 'Delete a course group',
