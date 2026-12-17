@@ -397,8 +397,11 @@ export type ProjDay = { date: string; offered: number; booked: number; usualByNo
 /** revenueCents (last and next) is tee + cart money: the ledger's for the last 30 days, an estimate for the next 30. */
 export type Projections = {
   today: string;
-  last: { from: string; to: string; players: number; offered: number; fillPct: number | null; revenueCents: number };
-  next: { from: string; to: string; players: number; offered: number; fillPct: number | null; revenueCents: number | null };
+  /** ANALYTICS-6: bookedByThen = players booked for the last 30 days as they stood 30 days ago (the pace rule: made by
+   *  then, not cancelled by then), beside next.booked = players booked so far for the next 30. closedDays by the week's
+   *  own "closed" rule (a blackout, or tee times that are all blocked). */
+  last: { from: string; to: string; players: number; offered: number; fillPct: number | null; revenueCents: number; bookedByThen: number; closedDays: number };
+  next: { from: string; to: string; players: number; offered: number; fillPct: number | null; revenueCents: number | null; booked: number; closedDays: number };
   change: { playersPct: number | null; fillPts: number | null; revenuePct: number | null };
   week: ProjDay[];
   weeksOfHistory: number;
@@ -462,8 +465,12 @@ export function projectionsOf(slots: Slot[], closed: Set<string>, today: string,
   }
 
   const lastFrom = addDaysStr(today, -PROJECT_DAYS), lastTo = addDaysStr(today, -1);
-  let lastPlayers = 0, lastOffered = 0;
-  for (let d = lastFrom; d <= lastTo; d = addDaysStr(d, 1)) { lastPlayers += finalOn(d); lastOffered += offeredOn(d); }
+  let lastPlayers = 0, lastOffered = 0, lastBookedByThen = 0, lastClosed = 0;
+  for (let d = lastFrom; d <= lastTo; d = addDaysStr(d, 1)) {
+    lastPlayers += finalOn(d); lastOffered += offeredOn(d);
+    lastBookedByThen += bookedAsOf(d, nowMs - PROJECT_DAYS * 86400000);
+    if (closed.has(d) || (offeredOn(d) === 0 && byDate.has(d))) lastClosed++;
+  }
   const nextPlayers = days.reduce((n, d) => n + d.expected, 0), nextOffered = days.reduce((n, d) => n + d.offered, 0);
   // No players in the last 30 days: nothing to base money per player on — unknown, not $0.
   const nextRevenue = lastPlayers > 0 ? Math.round(nextPlayers * (lastTeeRevenueCents / lastPlayers)) : null;
@@ -471,8 +478,8 @@ export function projectionsOf(slots: Slot[], closed: Set<string>, today: string,
   const change = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null);
   return {
     today,
-    last: { from: lastFrom, to: lastTo, players: lastPlayers, offered: lastOffered, fillPct: lastFill, revenueCents: lastTeeRevenueCents },
-    next: { from: today, to: addDaysStr(today, PROJECT_DAYS - 1), players: nextPlayers, offered: nextOffered, fillPct: nextFill, revenueCents: nextRevenue },
+    last: { from: lastFrom, to: lastTo, players: lastPlayers, offered: lastOffered, fillPct: lastFill, revenueCents: lastTeeRevenueCents, bookedByThen: lastBookedByThen, closedDays: lastClosed },
+    next: { from: today, to: addDaysStr(today, PROJECT_DAYS - 1), players: nextPlayers, offered: nextOffered, fillPct: nextFill, revenueCents: nextRevenue, booked: days.reduce((n, d) => n + d.booked, 0), closedDays: days.filter(d => d.status === 'closed').length },
     change: { playersPct: change(nextPlayers, lastPlayers), fillPts: lastFill != null && nextFill != null ? Math.round((nextFill - lastFill) * 10) / 10 : null, revenuePct: nextRevenue == null ? null : change(nextRevenue, lastTeeRevenueCents) },
     week: days.slice(0, 7),
     weeksOfHistory: weeksSeen,
@@ -498,7 +505,8 @@ export async function projections(courseId: string, now: Date = new Date()): Pro
       where: { courseId, date: { gte: from, lte: to } },
       select: { date: true, time: true, status: true, playersAvailable: true, bookings: { select: { players: true, status: true, createdAt: true, cancelledAt: true } } },
     }),
-    prisma.blackout.findMany({ where: { courseId, date: { gte: today, lte: to } }, select: { date: true } }),
+    // From the start of the last 30 days (ANALYTICS-6: its closed days are counted too); the days ahead read only their own dates.
+    prisma.blackout.findMany({ where: { courseId, date: { gte: lastRange.from, lte: to } }, select: { date: true } }),
     allSegments(courseId, c.tz, lastRange, previousRange(lastRange), now),
   ]);
   return projectionsOf(slots, new Set(blackouts.map(b => b.date)), today, now.getTime(), ledger.segments.teeCents + ledger.segments.cartCents + ledger.rangeOnRoundsCents);

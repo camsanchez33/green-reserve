@@ -1,0 +1,100 @@
+// ANALYTICS-6 (Cam 2026-12-17; issue #780): Analytics → Overview. Pins the pure parts (lib/analytics-overview): the
+// periods, the change, the colour rule, when a trend may be drawn, which rows and blocks are left out, what a login
+// without money.payments is sent; and source guards on the route, the data layer and the tab.
+// Run: npx tsx scripts/analytics-overview-test.ts
+import { readFileSync } from 'fs';
+import { periodsOf, periodHasData, shown, changeOf, changeText, valueText, toneOf, trendOf, shapeOverview, overviewCsv, type RawBlock } from '../src/lib/analytics-overview';
+
+let failed = 0;
+const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
+const read = (f: string) => readFileSync(f, 'utf8');
+
+// ── The periods ──────────────────────────────────────────────────────────────
+const ps = periodsOf({ from: '2026-11-17', to: '2026-12-16' });
+ok('six equal-length periods, oldest first, ending with the dates picked', ps.length === 6 && JSON.stringify(ps[5]) === '{"from":"2026-11-17","to":"2026-12-16"}' && JSON.stringify(ps[4]) === '{"from":"2026-10-18","to":"2026-11-16"}' && JSON.stringify(ps[0]) === '{"from":"2026-06-20","to":"2026-07-19"}', ps);
+ok('…a single day steps back a day at a time', periodsOf({ from: '2026-03-01', to: '2026-03-01' }).map(p => p.from).join() === '2026-02-24,2026-02-25,2026-02-26,2026-02-27,2026-02-28,2026-03-01');
+ok('a period before the first tee time never counts', !periodHasData(ps[2], '2026-10-01') && periodHasData(ps[3], '2026-10-01') && periodHasData(ps[4], '2026-11-16') && periodHasData(ps[5], '2026-10-01') && !periodHasData(ps[5], null));
+
+// ── The change: the difference of the two numbers as shown ───────────────────
+ok('a count', changeOf('count', 1086, 1006) === 80 && changeText('count', 80) === '+80' && changeText('count', -112) === '−112' && changeText('count', 0) === '0');
+ok('a share changes in points, of the rounded numbers on the row', changeOf('pct', 63.6, 60.4) === 4 && changeText('pct', 4) === '+4 pts' && changeText('pct', 1) === '+1 pt' && changeText('pct', -1) === '−1 pt');
+ok('a rate to one decimal', changeOf('pct1', 2.8, 2.5) === 0.3 && changeText('pct1', 0.3) === '+0.3 pts' && valueText('pct1', 2.8) === '2.8%');
+ok('dollars: whole dollars shown, whole dollars changed', valueText('cents', 6390049) === '$63,900' && changeOf('cents', 6390049, 6920010) === -530000 && changeText('cents', -530000) === '−$5,300');
+ok('dollars and cents', valueText('cents2', 2561) === '$25.61' && changeOf('cents2', 2561, 2430) === 131 && changeText('cents2', 131) === '+$1.31');
+ok('one decimal', valueText('dec1', 2.94) === '2.9' && changeOf('dec1', 2.94, 2.71) === 0.2 && changeText('dec1', 0.2) === '+0.2');
+ok('nothing to compare with is no change, and a missing value is a dash, never 0', changeOf('count', 5, null) === null && changeOf('count', null, 5) === null && changeText('count', null) === '—' && valueText('cents', null) === '—' && valueText('count', 0) === '0');
+ok('never −0', Object.is(shown('pct', -0.2), 0) && Object.is(changeOf('pct', 41.9, 42.1), 0));
+
+// ── The colour rule ──────────────────────────────────────────────────────────
+const tone = (good: 'up' | 'down' | 'none', now: number | null, before: number | null, unit: 'count' | 'pct' | 'pct1' | 'cents' = 'count') => toneOf({ unit, good, now, before });
+ok('better is green: up when up is good, down when down is good', tone('up', 110, 100) === 'better' && tone('down', 90, 100) === 'better');
+ok('worse by under 10% of the period before is amber', tone('up', 91, 100) === 'little' && tone('down', 109, 100) === 'little' && tone('up', 38, 42, 'pct') === 'little');
+ok('worse by 10% or more is red (10% exactly is red)', tone('up', 90, 100) === 'worse' && tone('down', 110, 100) === 'worse' && tone('down', 2.8, 2.5, 'pct1') === 'worse' && tone('down', 38, 29) === 'worse');
+ok('worse from nothing is red, not amber', tone('down', 3, 0) === 'worse');
+ok('unchanged is plain, and so is a change too small to show', tone('up', 100, 100) === 'plain' && tone('up', 41.9, 42.1, 'pct') === 'plain');
+ok('a number with no good direction is plain', tone('none', 3.4, 3.1) === 'plain' && tone('none', 1, 9) === 'plain');
+ok('nothing to compare with is plain', tone('up', 5, null) === 'plain' && tone('down', null, 5) === 'plain');
+
+// ── The trend ────────────────────────────────────────────────────────────────
+const T = [true, true, true, true, true, true];
+ok('a trend needs three periods with data', trendOf([null, null, null, 1, 2, 3], T) !== null && trendOf([null, null, null, null, 2, 3], T) === null);
+ok('a period that does not count is blanked and not counted', JSON.stringify(trendOf([0, 0, 0, 1, 2, 3], [false, false, false, true, true, true])) === '[null,null,null,1,2,3]' && trendOf([0, 0, 0, 0, 2, 3], [false, false, false, false, true, true]) === null);
+
+// ── Rows and blocks left out; money and margin ───────────────────────────────
+const raw: RawBlock[] = [
+  { key: 'sheet', title: 'Tee sheet', open: 'sheet', rows: [
+    { key: 'fill', label: 'Tee sheet filled', unit: 'pct', good: 'up', values: [50, 51, 52, 60, 62, 64] },
+    { key: 'value', label: 'Value of unsold spots', unit: 'cents', good: 'down', money: true, values: [1, 2, 3, 4, 5, 6] },
+    { key: 'twilight', label: 'Twilight spots sold', unit: 'pct', good: 'up', values: [null, null, null, null, null, null] },
+  ] },
+  { key: 'shop', title: 'Pro shop', open: 'shop', rows: [
+    { key: 'shop', label: 'Shop revenue', unit: 'cents', good: 'up', money: true, values: [null, null, null, null, 500, null] },
+    { key: 'margin', label: 'Margin', unit: 'pct', good: 'up', money: true, owner: true, values: [40, 40, 40, 40, 41, 42] },
+    { key: 'stale', label: 'Stock not sold in 60 days', unit: 'cents', good: 'down', money: true, noTrend: true, values: [null, null, null, null, null, 900] },
+  ] },
+];
+const owner = shapeOverview(raw, T, { money: true, cost: true });
+ok('the owner gets every row that has a number', owner.map(b => b.rows.map(r => r.key).join()).join('|') === 'fill,value|shop,margin,stale', owner);
+ok('a row with no number for this period or the one before is left out', !owner[0].rows.some(r => r.key === 'twilight'));
+ok('a row with a number only for the period before stays, with no value for this period', owner[1].rows[0].now === null && owner[1].rows[0].before === 500 && owner[1].rows[0].trend === null);
+ok('a snapshot has no trend and no period before', owner[1].rows[2].now === 900 && owner[1].rows[2].before === null && owner[1].rows[2].trend === null);
+const manager = shapeOverview(raw, T, { money: true, cost: false });
+ok('margin is the owner’s only', !JSON.stringify(manager).includes('Margin') && manager[1].rows.map(r => r.key).join() === 'shop,stale');
+const staff = shapeOverview(raw, T, { money: false, cost: false });
+ok('without money.payments no money row is in the reply, and a block left with no rows is gone', staff.length === 1 && staff[0].rows.map(r => r.key).join() === 'fill' && !/unsold spots|revenue|Margin|Stock/i.test(JSON.stringify(staff)), staff);
+ok('…money is never sent blanked or as 0: the rows are absent', !JSON.stringify(shapeOverview(raw, T, { money: false, cost: true })).includes('cents'));
+const fresh = shapeOverview(raw, [false, false, false, false, false, true], { money: true, cost: true });
+ok('a brand-new course: this period’s numbers, no period before, no trend lines', fresh[0].rows[0].now === 64 && fresh[0].rows.every(r => r.before === null && r.trend === null) && toneOf(fresh[0].rows[0]) === 'plain', fresh);
+ok('…and a row that only had a period before is left out with it', !fresh.some(b => b.rows.some(r => r.key === 'shop')));
+ok('dates before the course’s first tee time: nothing at all', shapeOverview(raw, [false, false, false, false, false, false], { money: true, cost: true }).length === 0);
+
+// ── The download ─────────────────────────────────────────────────────────────
+const csv = overviewCsv(owner);
+ok('the CSV is the rows on the tab, money in dollars', csv[0].join() === 'Area,Number,This period,Period before,Change' && csv[1].join() === 'Tee sheet,Tee sheet filled,64,62,2' && csv.length === 6 && csv[3].join() === 'Pro shop,Shop revenue,,5,', csv);
+ok('…and never a money row a login was not sent', overviewCsv(staff).length === 2);
+
+// ── Source guards ────────────────────────────────────────────────────────────
+const route = read('src/app/api/operator/analytics/overview/route.ts');
+const data = read('src/lib/analytics-overview-data.ts');
+const tab = read('src/components/dashboard/analytics/OverviewTab.tsx');
+const page = read('src/app/dashboard/analytics/page.tsx');
+const noComments = (s: string) => s.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join('\n');
+ok('the route gates like the rest of Analytics, before anything is read', route.indexOf("requirePermission(session, 'analytics.view')") > 0 && route.indexOf("requirePermission(session, 'analytics.view')") < route.indexOf('prisma.course.findUnique') && route.includes("if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });"));
+ok('money by money.payments and margin by the owner, decided on the server, the session’s course only', route.includes("overviewData(session.courseId, range, { money: can(session, 'money.payments'), cost: !session.isStaff })") && !/courseId'\)|sp\.get\('course/.test(route));
+ok('what a login is sent goes through shapeOverview', (data.match(/shapeOverview\(/g) || []).length === 2 && data.includes('const blocks = shapeOverview(raw, counts, who);'));
+ok('every number is read from the reports that define it; nothing is queried and summed here', /computeAnalytics\(courseId, p, now\)/.test(data) && /noShowReport\(courseId, p, now\)/.test(data) && /shopReport\(courseId, p, \{ cost: who\.cost \}\)/.test(data) && !/aggregate|groupBy|\$queryRaw|booking\.findMany|moneyMove/.test(data));
+ok('no golfer name on Overview', !/golferName|\.name\b/.test(noComments(data)) && !/golferName/.test(tab));
+ok('no computeAnalytics money sum on Overview (the ledger rule)', !/collectedCents|expectedCents|impactCents|spendCents|perRoundCents|shopPerRoundCents|earnedPerSpot/.test(noComments(data)));
+ok('ledger money that did not move is no value, never $0', data.includes('const ledger = (cents: number | null | undefined) => (cents ? cents : null);') && data.includes('of: p => ledger(p.shopCents)'));
+ok('the page opens on Overview, the first tab', page.includes("useState<Tab>('overview')") && page.includes("const TABS: [Tab, string][] = [['overview', 'Overview'], ['sheet', 'Tee sheet']"));
+ok('Overview loads only while its tab is shown, from its one route', page.includes("{tab === 'overview' && <OverviewTab range={d.range} onOpen={setTab} onLoad={onOverview} />}") && (tab.match(/dfetch</g) || []).length === 1 && tab.includes('`/api/operator/analytics/overview?from=${range.from}&to=${range.to}`') && !page.includes('analytics/overview'));
+ok('the download exports the Overview rows', page.includes("tab === 'overview' ? (overview.current ? overviewCsv(overview.current.blocks) : [])"));
+ok('a failed load says so with Retry', tab.includes('<LoadError message={`Couldn’t load the overview — ${error}`} onRetry={load} />'));
+ok('the number, its change and its trend share one colour, from existing tokens', tab.includes("const TONE: Record<Tone, string> = { better: 'text-ok', little: 'text-warn', worse: 'text-bad', plain: 'text-ink' };") && !/#[0-9a-fA-F]{3,6}\b/.test(noComments(tab)));
+ok('the key line is StatusDot words', ['Better than the period before', 'A little worse', 'Worse', 'No real change'].every(l => tab.includes(`label="${l}"`)) && tab.includes("import { StatusDot } from '@/components/ui/StatusDot';"));
+ok('the trend column is hidden on a phone', (tab.match(/max-sm:hidden/g) || []).length === 2);
+ok('no "Helping" or "Hurting" anywhere on the page', !/helping|hurting/i.test(tab + data + page + read('src/lib/analytics-overview.ts')));
+ok('the monthly review shows only when there is one, with the way to the Reviews tab', tab.includes('{r.review && (') && tab.includes("onClick={() => onOpen('review')}>All monthly reviews</button>") && data.includes("status: { in: ['written', 'thin'] }"));
+
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
+process.exit(failed ? 1 : 0);

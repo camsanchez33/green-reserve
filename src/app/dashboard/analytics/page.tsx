@@ -8,6 +8,9 @@
 // Kept from AN-1/AN-3: owner-or-"See analytics" only, a refusal explains itself, a failed load says so with Retry,
 // only the newest request writes. Build's new data (projections, no-shows by how they booked, spots filled again,
 // stock value, written reports, the Filter) shows when the routes send it — see components/dashboard/analytics/data.ts.
+// ANALYTICS-6 (Cam 2026-12-17, issue #780): the page opens on a new first tab, Overview (OverviewTab.tsx): six blocks of
+// numbers with the period before, the change and a trend. A number may now be on Overview and on its own tab; "each
+// number in one place" holds across the six detail tabs. Its data loads only while that tab is shown.
 import { useCallback, useEffect, useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
@@ -20,11 +23,13 @@ import { Icon, IconButton, useOutside } from '@/components/dashboard/money/reven
 import { Head, type Metric } from '@/components/dashboard/analytics/Head';
 import { TeeSheetTab, BookingsTab, GolfersTab, NoShowsTab, ReviewsTab, teeSheetCsv, bookingsCsv, golfersCsv, noShowsCsv } from '@/components/dashboard/analytics/Tabs';
 import { ShopTab, shopCsv } from '@/components/dashboard/analytics/ShopTab';
+import { OverviewTab } from '@/components/dashboard/analytics/OverviewTab';
+import { overviewCsv, type Overview } from '@/lib/analytics-overview';
 import { type Data, type Ledger, type Range, type SalesReply, type Shop, downloadCsv, lastMonth, ledgerOf, ledgerOfSales, pastMonths, periodText } from '@/components/dashboard/analytics/data';
 import { DashboardRouteSkeleton, AnalyticsBodySkeleton } from '@/components/dashboard/PageSkeletons';
 
-type Tab = 'sheet' | 'book' | 'golfers' | 'noshow' | 'shop' | 'review';
-const TABS: [Tab, string][] = [['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']];
+type Tab = 'overview' | 'sheet' | 'book' | 'golfers' | 'noshow' | 'shop' | 'review';
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']];
 const BTN = 'min-h-[40px] px-3.5 rounded-[10px] text-[13px] font-semibold bg-ink text-page hover:opacity-90';
 const OPT = 'w-full text-left min-h-[40px] px-3 rounded-[8px] text-[13.5px] text-ink hover:bg-ink/5';
 
@@ -63,7 +68,7 @@ function AnalyticsInner() {
   const [today, setToday] = useState(() => new Date().toLocaleDateString('en-CA'));
   const [range, setRange] = useState<Range>(() => lastMonth(new Date().toLocaleDateString('en-CA')));
   const [picked, setPicked] = useState(false); // the course picked its own dates; don't move them when the date settles
-  const [tab, setTab] = useState<Tab>('sheet');
+  const [tab, setTab] = useState<Tab>('overview');
   const [metric, setMetric] = useState<Metric>('rev');
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
@@ -111,10 +116,12 @@ function AnalyticsInner() {
 
   const shop = useRef<Shop | null>(null);
   const onShop = useCallback((r: Shop | null) => { shop.current = r; }, []);
+  const overview = useRef<Overview | null>(null);
+  const onOverview = useCallback((r: Overview | null) => { overview.current = r; }, []);
   const exportTab = () => {
     if (!data) return;
     const name = `analytics-${TABS.find(t => t[0] === tab)![1].toLowerCase().replace(/[^a-z]+/g, '-')}-${data.range.from}-${data.range.to}`;
-    const rows = tab === 'sheet' ? teeSheetCsv(data) : tab === 'book' ? bookingsCsv(data) : tab === 'golfers' ? golfersCsv(data)
+    const rows = tab === 'overview' ? (overview.current ? overviewCsv(overview.current.blocks) : []) : tab === 'sheet' ? teeSheetCsv(data) : tab === 'book' ? bookingsCsv(data) : tab === 'golfers' ? golfersCsv(data)
       : tab === 'noshow' ? noShowsCsv(data) : tab === 'shop' && shop.current ? shopCsv(shop.current) : [];
     if (tab === 'review') toast('Reports download one at a time, from their own row.', 'warn');
     else if (downloadCsv(name, rows)) toast(`Downloaded ${name}.csv.`, 'ok');
@@ -160,6 +167,7 @@ function AnalyticsInner() {
               <Head d={d} ledger={ledger} metric={metric} setMetric={setMetric} />
               <SlidingTabs value={tab} onChange={setTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} />
               <div className="flex flex-col gap-7 pt-1">
+                {tab === 'overview' && <OverviewTab range={d.range} onOpen={setTab} onLoad={onOverview} />}
                 {tab === 'sheet' && <TeeSheetTab d={d} money={seesMoney} />}
                 {tab === 'book' && <BookingsTab d={d} ledger={ledger} />}
                 {tab === 'golfers' && <GolfersTab d={d} />}

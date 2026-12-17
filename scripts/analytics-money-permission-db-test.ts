@@ -24,6 +24,7 @@ import { GET as analyticsGet } from '../src/app/api/operator/analytics/route';
 import { GET as shopGet } from '../src/app/api/operator/analytics/shop/route';
 import { GET as noShowsGet } from '../src/app/api/operator/analytics/no-shows/route';
 import { GET as projectionsGet } from '../src/app/api/operator/analytics/projections/route';
+import { GET as overviewGet } from '../src/app/api/operator/analytics/overview/route';
 
 const TAG = 'anmoneypermdbtest';
 let failed = 0;
@@ -110,9 +111,32 @@ async function cleanup() {
   const [pm, pn] = [await call(withMoney, () => projectionsGet(), '/api/operator/analytics/projections'), await call(noMoney, () => projectionsGet(), '/api/operator/analytics/projections')];
   ok('projections: no revenue estimate without money', pm.status === 200 && pn.status === 200 && moneyPaths(pn.body).length === 0 && 'revenueCents' in pm.body.next, moneyPaths(pn.body));
 
+  // ANALYTICS-6 (#780): Overview. Money rows are left out whole for a login without money.payments; each row's
+  // this-period number is the one its own tab reads for the same dates.
+  type Row = { key: string; label: string; unit: string; now: number | null; before: number | null; trend: unknown };
+  type Ov = { blocks: { key: string; rows: Row[] }[] };
+  const ovQ = `/api/operator/analytics/overview?from=${d(10)}&to=${today}`;
+  const [oo, om, on] = [await call(owner, overviewGet, ovQ), await call(withMoney, overviewGet, ovQ), await call(noMoney, overviewGet, ovQ)];
+  const rowsOf = (b: Ov) => b.blocks.flatMap(x => x.rows.map(r => ({ ...r, id: `${x.key}.${r.key}` })));
+  const isMoney = (r: Row) => r.unit === 'cents' || r.unit === 'cents2';
+  const row = (b: Ov, id: string) => rowsOf(b).find(r => r.id === id);
+  ok('overview: all three are allowed', oo.status === 200 && om.status === 200 && on.status === 200, [oo.status, om.status, on.status]);
+  ok('overview: the money login gets money rows (unsold value, lost to no-shows, lost to late cancels, stock not selling)',
+    ['sheet.unsold_value', 'noshow.lost', 'noshow.late', 'shop.stale'].every(id => !!row(om.body, id)) && row(om.body, 'shop.stale')?.now === 24000, rowsOf(om.body).map(r => r.id));
+  ok('overview without money.payments: no money row in the reply', rowsOf(on.body).length > 0 && !rowsOf(on.body).some(isMoney) && !/value|lost to|revenue|fees|stock|margin|average transaction/i.test(JSON.stringify(on.body.blocks)), rowsOf(on.body).filter(isMoney));
+  ok('…and every other row is the money login\'s, unchanged', JSON.stringify(rowsOf(on.body)) === JSON.stringify(rowsOf(om.body).filter(r => !isMoney(r))));
+  ok('overview: margin only for the owner', !row(om.body, 'shop.margin') && !row(on.body, 'shop.margin'));
+  ok('overview: each number is its own tab\'s for the same dates',
+    row(oo.body, 'sheet.fill')?.now === o.body.utilization.fillPct && row(oo.body, 'sheet.unsold')?.now === o.body.unfilled.openSpots && row(oo.body, 'sheet.unsold_value')?.now === o.body.unfilled.lostCents
+    && row(oo.body, 'book.bookings')?.now === o.body.headline.bookings && row(oo.body, 'golfers.golfers')?.now === o.body.customers.identified
+    && row(oo.body, 'noshow.rate')?.now === nm.body.totals.ratePct && row(oo.body, 'noshow.lost')?.now === nm.body.totals.lostValueCents && row(oo.body, 'noshow.late')?.now === nm.body.totals.lateCancelLostValueCents,
+    rowsOf(oo.body).map(r => [r.id, r.now]));
+  ok('overview: a course a few days old has no period before and no trend lines', rowsOf(oo.body).filter(r => !r.id.startsWith('next.')).every(r => r.before === null && r.trend === null));
+  ok('overview: no golfer name in the reply', !/Pat Golfer|Lee|Sam|Kim/.test(JSON.stringify(oo.body)));
+
   // A login without analytics.view is still refused.
   const none = await staff('none', ['sheet.view']);
-  ok('a login without analytics.view gets 403', (await get(none)).status === 403);
+  ok('a login without analytics.view gets 403', (await get(none)).status === 403 && (await call(none, overviewGet, ovQ)).status === 403);
 
   await cleanup();
   await prisma.$disconnect();
