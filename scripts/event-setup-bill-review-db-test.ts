@@ -220,6 +220,20 @@ async function main() {
     if (s2.status !== 200) back++;
   }
   check('a staff cancel racing a save with a plan never leaves a new setup bill', back === 0, { raced, back });
+  // The same race forced: staff's cancel lands after the save read the bill as open, before the save cancels it itself.
+  const { event: ef } = await createEvent(a.id, { ...input, name: 'Forced race' }, 'o');
+  await organizerBillAtSave(a.id, ef.id, ME, { plan: { kind: 'one' } });
+  const fid = (await waiting(ef.id))[0]?.id;
+  const realCount = prisma.courseEventPlayer.count.bind(prisma.courseEventPlayer);
+  let fv = 0;
+  (prisma.courseEventPlayer as unknown as { count: unknown }).count = async (...args: Parameters<typeof realCount>) => {
+    (prisma.courseEventPlayer as unknown as { count: unknown }).count = realCount;
+    fv = (await pay(ef.id, { action: 'void', paymentId: fid })).status;
+    return realCount(...args);
+  };
+  const rf = await organizerBillAtSave(a.id, ef.id, ME, { plan: { kind: 'deposit', cents: 50000 } });
+  (prisma.courseEventPlayer as unknown as { count: unknown }).count = realCount;
+  check('…forced: staff cancel lands mid-save, the save makes nothing and says cancelled', fv === 200 && rf.ok && rf.value.state === 'cancelled' && rf.value.why === 'cancelled' && (await waiting(ef.id)).length === 0, { fv, rf });
   // A bill cancelled by a save (not staff) is not "cancelled by staff": a later save may bill again.
   const { event: e15 } = await createEvent(a.id, { ...input, name: 'Save cancel' }, 'o');
   await organizerBillAtSave(a.id, e15.id, ME, { plan: { kind: 'one' } });
