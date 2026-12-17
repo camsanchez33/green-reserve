@@ -194,6 +194,7 @@ async function main() {
   const v13 = await pay(e13.id, { action: 'void', paymentId: bill13?.id });
   const all13 = await prisma.courseEventPayment.findMany({ where: { eventId: e13.id }, orderBy: { createdAt: 'asc' } });
   check('#768 staff cancel setup’s bill on Payments: it is marked as theirs', b13.ok && b13.value.state === 'made' && v13.status === 200 && setupBillCancelled(all13), { b13, v13, all13 });
+  check('…with the stored marker text, which must never change', all13.find(p => p.id === bill13?.id)?.note === 'Cancelled by staff.');
   const p13 = await patch(e13.id, { ...input, name: 'Staff cancel', players: 80, action: 'update', plan: 'one' });
   check('…then Change details with a plan and more players: saved, no bill made', p13.status === 200 && !p13.body.billError && (await waiting(e13.id)).length === 0, p13.body);
   const p13b = await patch(e13.id, { ...input, name: 'Staff cancel', action: 'update' });

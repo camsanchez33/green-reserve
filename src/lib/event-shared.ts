@@ -57,7 +57,8 @@ export function groupStartTime(groupNo: number, heldTimes: string[]): string | n
  */
 export const SETUP_BILL_BY = ' at setup';
 export const isSetupBill = (p: { createdBy: string }) => p.createdBy.endsWith(SETUP_BILL_BY);
-/** The note a setup bill gets when staff cancel it on the Payments tab (#768). */
+/** The note a setup bill gets when staff cancel it on the Payments tab (#768). A stored marker: never reword it, or bills
+ * already cancelled stop counting as cancelled and Change details would make them again. */
 export const STAFF_VOID_NOTE = 'Cancelled by staff.';
 /**
  * Cam 2026-12-17 (#768, "No, only from the Payments tab"): once staff cancel setup's bill, Change details never makes it
