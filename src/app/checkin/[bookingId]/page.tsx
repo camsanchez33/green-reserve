@@ -55,7 +55,26 @@ type CheckInInfo = {
   cartAddOnCents?: number;
   /** The round's date while it's still ahead: check-in and paying open that day. */
   opensOn?: string | null;
+  /** PHONE-TERMS (#760): a phone or counter round whose golfer never agreed to the terms: pay only after the tick. */
+  termsNeeded?: boolean;
 };
+
+// PHONE-TERMS (#760, mockup approved by Cam 2026-12-17: "refined and simple and clean"): one plain line, unticked.
+const TERMS_HINT = 'Tick the box to agree to the terms before you pay.';
+function TermsLine({ agreed, onChange, disabled }: { agreed: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <>
+      <label className="flex items-center gap-2.5 text-[13.5px] leading-snug text-ink-soft mb-6 cursor-pointer">
+        <input type="checkbox" checked={agreed} onChange={e => onChange(e.target.checked)} disabled={disabled}
+          aria-describedby={agreed ? undefined : 'checkin-terms-hint'} className="w-[18px] h-[18px] m-0 flex-none" style={{ accentColor: 'var(--g-acc)' }} />
+        <span>
+          I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-line underline-offset-[3px]">Terms</a> and <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-line underline-offset-[3px]">Privacy Policy</a>.
+        </span>
+      </label>
+      {!agreed && <p className="sr-only" id="checkin-terms-hint">{TERMS_HINT}</p>}
+    </>
+  );
+}
 
 function fmtTime(t: string) {
   if (!t) return '';
@@ -67,8 +86,10 @@ function fmtDate(d: string) {
   return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
-function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseName, look, addCart, onResult, onError }: {
+function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseName, look, addCart, termsNeeded, agreed, onResult, onError }: {
   bookingId: string; token: string; totalAmount: number; golferName: string; courseName: string; look: 'light' | 'dark'; addCart: boolean;
+  /** PHONE-TERMS (#760): when the terms tick is needed, nothing pays until it is ticked. */
+  termsNeeded: boolean; agreed: boolean;
   onResult: (r: { totalCharged: number; feeRefunded: boolean; feeRefundFailed?: boolean; feeRefundAmount: number }) => void;
   onError: (msg: string) => void;
 }) {
@@ -86,6 +107,10 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
   // The total on screen — the server refuses to charge a different one.
   const totalRef = useRef(totalAmount);
   totalRef.current = totalAmount;
+  // The wallet handler is registered once: it reads the latest tick from here.
+  const ready = !termsNeeded || agreed;
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
 
   /** One charge path for the card form and the wallet. True when it went through. */
   async function charge(paymentMethodId: string): Promise<boolean> {
@@ -93,7 +118,7 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
       const res = await fetch(`/api/checkin/${bookingId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, paymentMethodId, addCart: addCartRef.current, expectedTotalCents: totalRef.current }),
+        body: JSON.stringify({ token, paymentMethodId, addCart: addCartRef.current, expectedTotalCents: totalRef.current, termsAccepted: readyRef.current }),
       });
       const data = await res.json();
       if (!res.ok) { onError(data.error || 'Check-in failed.'); return false; }
@@ -118,6 +143,7 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
     let live = true;
     req.canMakePayment().then(r => { if (live && r) setWalletRequest(req); }).catch(() => {});
     req.on('paymentmethod', async (ev) => {
+      if (!readyRef.current) { ev.complete('fail'); onError(TERMS_HINT); return; }
       onError('');
       const ok = await charge(ev.paymentMethod.id);
       ev.complete(ok ? 'success' : 'fail');
@@ -133,6 +159,7 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
 
   async function handleSubmit() {
     if (!stripe || !elements) return;
+    if (!ready) { onError(TERMS_HINT); return; }
     const card = elements.getElement(CardElement);
     if (!card) return;
     setLoading(true);
@@ -153,7 +180,7 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
 
   return (
     <div className="space-y-4">
-      {walletRequest && (
+      {walletRequest && ready && (
         <>
           <PaymentRequestButtonElement options={{ paymentRequest: walletRequest, style: { paymentRequestButton: { type: 'buy', theme: look === 'dark' ? 'light' : 'dark', height: '48px' } } }} />
           <div className="flex items-center gap-3 text-xs text-ink-muted">
@@ -169,8 +196,8 @@ function WalkUpCheckInForm({ bookingId, token, totalAmount, golferName, courseNa
       </div>
       <button
         onClick={handleSubmit}
-        disabled={loading || !stripe}
-        className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-70 disabled:cursor-not-allowed"
+        disabled={loading || !stripe || !ready}
+        className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
         style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}
       >
         {loading ? <><Loader2 size={16} className="animate-spin" /> Charging…</> : `Check in · pay $${(totalAmount / 100).toFixed(2)}`}
@@ -204,6 +231,8 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
   const [checkingIn, setCheckingIn] = useState(false);
   // B-5: "Add a cart today?" — off by default; the total below follows it.
   const [addCart, setAddCart] = useState(false);
+  // PHONE-TERMS (#760): unticked to start.
+  const [agreed, setAgreed] = useState(false);
   const [result, setResult] = useState<{ totalCharged: number; feeRefunded: boolean; feeRefundFailed?: boolean; feeRefundAmount: number } | null>(null);
 
   useEffect(() => {
@@ -216,12 +245,13 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
   }, [bookingId, token]);
 
   async function handleSavedCardCheckIn() {
+    if (info?.termsNeeded && !agreed) { setError(TERMS_HINT); return; }
     setCheckingIn(true);
     setError('');
     try {
       const res = await fetch(`/api/checkin/${bookingId}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, addCart, ...(info ? { expectedTotalCents: info.totalAmount + (addCart ? (info.cartAddOnCents ?? 0) : 0) } : {}) }),
+        body: JSON.stringify({ token, addCart, termsAccepted: !info?.termsNeeded || agreed, ...(info ? { expectedTotalCents: info.totalAmount + (addCart ? (info.cartAddOnCents ?? 0) : 0) } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || 'Check-in failed.'); setCheckingIn(false); return; }
@@ -387,14 +417,16 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
             <span>{info.courseAddress}</span>
           </div>
 
+          {info.termsNeeded && <TermsLine agreed={agreed} onChange={v => { setAgreed(v); if (v) setError(''); }} disabled={checkingIn} />}
+
           {error && <p className="text-bad text-sm mb-4">{error}</p>}
 
           {info.hasCard ? (
             <>
               <button
                 onClick={handleSavedCardCheckIn}
-                disabled={checkingIn}
-                className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-70"
+                disabled={checkingIn || (!!info.termsNeeded && !agreed)}
+                className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}
               >
                 {checkingIn ? <><Loader2 size={16} className="animate-spin" /> Charging your card…</> : `Check in · pay $${(payTotal / 100).toFixed(2)}`}
@@ -415,6 +447,8 @@ function CheckInPageInner({ onLook }: { onLook: (v: CSSProperties | undefined) =
                 courseName={info.courseName}
                 look={lookMode(lookCourse)}
                 addCart={addCart}
+                termsNeeded={!!info.termsNeeded}
+                agreed={agreed}
                 onResult={setResult}
                 onError={setError}
               />
