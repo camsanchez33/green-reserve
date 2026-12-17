@@ -219,12 +219,12 @@ export default function CourseDetailPage() {
                           Archive course
                         </button>
                       )}
-                      {/* DELETION DOCTRINE (RUN_QUEUE) — anything that ever
-                          became a course is archive-only, never permanently
-                          deleted, from here or the API. No delete button. */}
+                      {/* DELETION DOCTRINE (RUN_QUEUE) — a real course is archive-only,
+                          never permanently deleted. The one exception is a course
+                          marked as a test (TEST-DELETE #772, TestCourseCard below). */}
                       <div className="border-t border-line-soft my-1.5" />
                       <p className="px-3 py-2 text-[11px] text-ink-soft leading-relaxed">
-                        Courses are archived, never deleted — booking and payment history is retained.
+                        Real courses are archived, never deleted — booking and payment history is retained.
                       </p>
                     </Card>
                   </>

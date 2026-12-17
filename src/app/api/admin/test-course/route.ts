@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { resolveAdminSession, requireOwner, ownerGateError, stepUpRequired } from '@/lib/admin-session';
+import { resolveAdminSession, requireOwner, ownerGateError, stepUpRequired, freshStepUpRequired } from '@/lib/admin-session';
 import { needReason, reasonOf, auditAdmin } from '@/lib/admin-audit';
-import { previewCourseReset, resetTestCourse } from '@/lib/data-reset';
+import { previewCourseReset, resetTestCourse, deleteTestCourse } from '@/lib/data-reset';
 import { fillTestCourse, hasSampleData } from '@/lib/sample-data';
 
 // Filling ~80 days of a course takes a while.
@@ -14,6 +14,7 @@ export const maxDuration = 300;
 //   PATCH { courseId, isTest }          mark or unmark it
 //   POST  { courseId, confirm, reason } reset it — confirm is the course's name
 //   PUT   { courseId }                  fill an empty test course with sample data (src/lib/sample-data.ts)
+//   DELETE { courseId, confirm, reason } delete a test course for good (#772) — confirm is the course's name
 
 export async function GET(req: NextRequest) {
   const session = await resolveAdminSession();
@@ -73,4 +74,25 @@ export async function PUT(req: NextRequest) {
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   await auditAdmin(session, { action: 'course_sample_fill', targetType: 'course', targetId: courseId, courseId, after: result.made });
   return NextResponse.json({ success: true, made: result.made });
+}
+
+// TEST-DELETE (#772, Cam 2026-12-17): a test course deleted for good. Only isTest courses
+// (deleteTestCourse refuses any other); a delete can't be undone, so it asks for a fresh
+// second step each time, checked last so a refused delete doesn't spend it.
+export async function DELETE(req: NextRequest) {
+  const session = await resolveAdminSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!requireOwner(session)) return NextResponse.json({ error: ownerGateError(session) }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const nr = needReason('course_delete', body); if (nr) return nr;
+  const courseId = typeof body?.courseId === 'string' ? body.courseId : '';
+  const course = courseId ? await prisma.course.findUnique({ where: { id: courseId }, select: { name: true, isTest: true } }) : null;
+  if (!course) return NextResponse.json({ error: 'That course no longer exists — refresh the page.' }, { status: 404 });
+  if (!course.isTest) return NextResponse.json({ error: 'Only a course marked as a test course can be deleted. A real course can be archived instead.' }, { status: 400 });
+  if (typeof body?.confirm !== 'string' || body.confirm.trim() !== course.name.trim()) return NextResponse.json({ error: `Type the course's name — ${course.name} — to confirm.` }, { status: 400 });
+  const su = await freshStepUpRequired(session); if (su) return su;
+  const result = await deleteTestCourse(courseId, body.confirm, session.name);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  await auditAdmin(session, { action: 'course_delete', targetType: 'course', targetId: courseId, courseId, before: { name: result.name, isTest: true }, after: { deleted: true, operatorDeleted: result.operatorDeleted, inquiryArchived: result.inquiryArchived }, reason: reasonOf(body) });
+  return NextResponse.json({ success: true });
 }
