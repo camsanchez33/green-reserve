@@ -41,6 +41,13 @@ export default function FindMe({ eventId, token, courseName, coursePhone }: { ev
   const codeRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const verifying = useRef(false);
+  // Back from a player's pay page can restore this page from the browser's back/forward cache with the guard still
+  // set (it stays set while leaving), which would leave Continue doing nothing; clear it when that happens.
+  useEffect(() => {
+    const onShow = (ev: PageTransitionEvent) => { if (ev.persisted) verifying.current = false; };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   async function sendCode(again = false) {
     setError(''); setNote('');
