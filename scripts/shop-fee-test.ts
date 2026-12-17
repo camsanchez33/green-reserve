@@ -8,7 +8,7 @@
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { stubChargeFacts } from './stripe-charge-stub';
-import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION, SHOP_FEE_LABEL } from '../src/lib/booking-fees';
+import { shopServiceFeeCents, SHOP_FEE_FIRST_VERSION, SHOP_FEE_LABEL, SHOP_FEE_STAFF_LABEL } from '../src/lib/booking-fees';
 import { shopFeeOn, namesShopFee } from '../src/lib/shop-fee';
 import { addItemToBooking, roundApplicationFeeCents, roundChargeCents } from '../src/lib/shop';
 import { createSale, chargeSale, settleOpenSale, refundSale, quoteSale, shopFeeBaseCents, serviceFeeBackCents, serviceFeeShareOfRefund, saleCardCents, saleIntent } from '../src/lib/shop-sales';
@@ -94,7 +94,9 @@ async function main() {
   check('a cash sale has no fee to give back', serviceFeeBackCents(3300, { totalCents: 6600, serviceFeeCents: 0 }) === 0);
   check('the card pays the course\'s total plus the fee', saleCardCents({ totalCents: 6600, serviceFeeCents: 66 }) === 6666);
   check('the round\'s charge adds the items\' fee once, the $1.50 per player apart', roundChargeCents({ totalAmount: 5300, shopTotalCents: 6600, shopFeeCents: 66, shopTaxCents: 0 }) === 5300 + 6600 + 66 && roundApplicationFeeCents({ accessFeeTotal: 300, shopFeeCents: 66 }) === 366);
-  check('golfers see it named "GreenReserve service fee", never "processing fee"', SHOP_FEE_LABEL.startsWith('GreenReserve service fee') && !/processing/i.test(SHOP_FEE_LABEL));
+  // #757 (Cam 2026-12-13, "most places just say service fee"): golfers see "Service fee"; staff views keep GreenReserve's name.
+  check('golfers see it named "Service fee", never "processing fee", "card fee", "convenience fee" or "surcharge"', SHOP_FEE_LABEL === 'Service fee' && !/processing|card fee|convenience|surcharge/i.test(SHOP_FEE_LABEL));
+  check('staff views name GreenReserve as who gets it', SHOP_FEE_STAFF_LABEL.startsWith('GreenReserve service fee'));
   check(`a version names the fee from ${SHOP_FEE_FIRST_VERSION} on`, namesShopFee(SHOP_FEE_FIRST_VERSION) && namesShopFee('2027-03') && !namesShopFee('2026-11') && !namesShopFee('2026-10'));
   check('a version that is not YYYY-MM never names it (text that sorts late, like "x-old"; the Dec 1 agreement 2026-12-01)', !namesShopFee('x-old') && !namesShopFee('2026-12-bis') && !namesShopFee('') && !namesShopFee('2026-12-01'));
 

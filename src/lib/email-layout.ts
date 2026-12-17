@@ -41,7 +41,8 @@ export type EmailCourse = {
   onAccent?: string;
 };
 
-export type EmailRow = { label: string; value: string };
+/** `sub`: a line listed under the row before it (#757: the lines under "Fees and taxes"), indented and smaller, no rule above. */
+export type EmailRow = { label: string; value: string; sub?: boolean };
 export type EmailLink = { label: string; url: string };
 export type EmailNote = { label?: string; text: string; /** The label links here (admin alerts). */ url?: string };
 /** A titled block after the notes: rows and/or notes under a small heading (the daily admin digest, a setup sheet recap). */
@@ -153,6 +154,10 @@ export function letterEmail(i: LetterInput): RenderedEmail {
   const rowsOf = (list: EmailRow[] | undefined) => (list ?? []).filter(r => r && r.value !== '');
   const rowsTable = (list: EmailRow[]) => list.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:18px 0 0">${list.map((r, n) => {
+      if (r.sub) {
+        return `<tr><td style="padding:0 12px 8px 16px;font:12px/1.4 ${T.sans};color:${T.muted};vertical-align:baseline">${esc(r.label)}</td>`
+          + `<td align="right" style="padding:0 0 8px;text-align:right;vertical-align:baseline;font:400 13px/1.4 ${T.sans};color:${T.muted}">${br(r.value)}</td></tr>`;
+      }
       const money = isMoneyRow(r.label);
       const top = n ? `border-top:1px solid ${T.line};` : '';
       return `<tr><td style="padding:10px 12px 10px 0;${top}font:13px/1.4 ${T.sans};color:${T.muted};vertical-align:baseline">${esc(r.label)}</td>`
@@ -205,12 +210,12 @@ ${header}
   t.push(i.line);
   if (i.code) t.push('', i.code);
   for (const x of i.paragraphs ?? []) if (x) t.push('', x);
-  if (rows.length) { t.push(''); for (const r of rows) t.push(`${r.label}: ${r.value.replace(/\r?\n/g, ', ')}`); }
+  if (rows.length) { t.push(''); for (const r of rows) t.push(`${r.sub ? '  - ' : ''}${r.label}: ${r.value.replace(/\r?\n/g, ', ')}`); }
   const noteText = (n: EmailNote) => `${n.label ? `${n.label}. ` : ''}${n.text}${n.url ? ` (${safeUrl(n.url)})` : ''}`;
   for (const n of i.notes ?? []) if (n?.text) t.push('', noteText(n));
   for (const sec of i.sections ?? []) {
     t.push('', sec.title.toUpperCase());
-    for (const r of rowsOf(sec.rows)) t.push(`${r.label}: ${r.value.replace(/\r?\n/g, ', ')}`);
+    for (const r of rowsOf(sec.rows)) t.push(`${r.sub ? '  - ' : ''}${r.label}: ${r.value.replace(/\r?\n/g, ', ')}`);
     for (const n of sec.notes ?? []) if (n?.text) t.push(noteText(n));
   }
   if (i.button) t.push('', `${i.button.label}: ${safeUrl(i.button.url)}`);

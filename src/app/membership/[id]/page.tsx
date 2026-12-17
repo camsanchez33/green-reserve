@@ -5,6 +5,8 @@ import { Suspense } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { Loader2 } from 'lucide-react';
+import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { FeesAndTaxes } from '@/components/golfer/FeesAndTaxes';
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '');
 
@@ -203,10 +205,7 @@ function MembershipPayInner({ params }: { params: Promise<{ id: string }> }) {
                 <span className="font-medium text-ink">${info.annual.toFixed(2)}</span>
               </div>
               {info.serviceFee > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-ink-soft">GreenReserve service fee (1% of dues)</span>
-                  <span className="font-medium text-ink">${info.serviceFee.toFixed(2)}</span>
-                </div>
+                <FeesAndTaxes rows={[{ label: SHOP_FEE_LABEL, value: `$${info.serviceFee.toFixed(2)}` }]} total={`$${info.serviceFee.toFixed(2)}`} summaryClassName="text-ink-soft" valueClassName="font-medium text-ink" />
               )}
               <div className="flex justify-between border-t border-line pt-1.5 font-semibold text-ink text-base">
                 <span>Total</span>

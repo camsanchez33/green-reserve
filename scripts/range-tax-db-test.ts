@@ -89,9 +89,9 @@ async function cleanup() {
   ok('checkout (RANGE-FEE-ON): a bucket added is stamped with shopFeeOn now', /const feeOn = b\.course\.hasDrivingRange && await shopFeeOn\(b\.courseId, tx\)/.test(extras) && /b\.course\.rangeBallsFree, feeOn\)/.test(extras));
   ok('booking page: the fee and the tax line show with the buckets', /SHOP_FEE_LABEL/.test(client) && /RANGE_TAX_LABEL/.test(client) && /rangeBallsTotal \+ rangeFee \+ accessTotal/.test(client));
   const managePage = readFileSync('src/app/manage/[bookingId]/page.tsx', 'utf8');
-  ok('manage page (#749 review): the fee shows under SHOP_FEE_LABEL, and the range-balls tax line holds only the tax',
-    /<span>\{SHOP_FEE_LABEL\}<\/span><span className="shrink-0">\{dollars\(shopFeeCents\)\}/.test(managePage)
-    && /RANGE_TAX_LABEL\}<\/span><span>\{dollars\(shopTaxCents\)\}/.test(managePage)
+  ok('manage page (#749 review, #757): the fee is its own line under "Fees and taxes", and the range-balls tax line holds only the tax',
+    /serviceFee: shopFeeCents/.test(managePage)
+    && /tax: shopTaxCents, taxLabel: shopItemsCents > 0 \? 'Sales tax' : RANGE_TAX_LABEL/.test(managePage)
     && !/'Sales tax on range balls'/.test(managePage) && !/shopChargeLabel/.test(managePage));
   // RANGE-FEE-ON (#749 review): staff-entered rounds paid by card carry the 1%, so once the shop fee is in effect
   // /terms §2 may say only that they carry no booking fee; before it, the sentence stays as it was.

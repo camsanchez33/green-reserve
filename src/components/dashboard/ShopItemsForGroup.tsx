@@ -6,7 +6,7 @@
 // separate counter sale.
 import { useEffect, useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
-import { SHOP_FEE_LABEL } from '@/lib/booking-fees';
+import { SHOP_FEE_STAFF_LABEL } from '@/lib/booking-fees';
 import { groupLines, type ShopLineGroup } from '@/lib/shop-lines';
 
 export type ShopLine = { id: string; name: string; unitPriceCents: number; quantity: number };
@@ -128,7 +128,7 @@ export default function ShopItemsForGroup({ bookingId, lines, shopFeeCents, shop
           })}
           {showMoney && shopFeeCents > 0 && (
             <li className={'flex items-center justify-between gap-2 text-ink-muted' + (part === 'lines' ? ' py-2' : '')}>
-              <span>{SHOP_FEE_LABEL}, card only</span><span className="tabular-nums">{usd(shopFeeCents)}</span>
+              <span>{SHOP_FEE_STAFF_LABEL}, card only</span><span className="tabular-nums">{usd(shopFeeCents)}</span>
             </li>
           )}
           {showMoney && shopTaxCents > 0 && (

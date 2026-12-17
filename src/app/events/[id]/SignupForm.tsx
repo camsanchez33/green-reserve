@@ -89,7 +89,7 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
 
       {wouldWait && <p className="text-sm text-ink border-l-[3px] border-warn pl-3">{spotsLeft === 0 ? 'The event is full.' : `Only ${spotsLeft} spot${spotsLeft === 1 ? ' is' : 's are'} left, so your group of ${n} can’t all fit.`} Signing up puts you on the waiting list{payNow ? ' — nothing is charged' : ''}.</p>}
       {error && <p className="text-sm text-bad bg-bad/5 border border-bad/20 rounded-md px-3 py-2" role="alert">{error}</p>}
-      {payNow && !wouldWait && <p className="text-sm text-ink">You’ll pay {usd(total)}{feeCents ? ` (including GreenReserve’s ${usd(feeCents)}-per-player service fee)` : ''} on the next page. Your spot{n === 1 ? ' is' : 's are'} held for 30 minutes while you do.</p>}
+      {payNow && !wouldWait && <p className="text-sm text-ink">You’ll pay {usd(total)}{feeCents ? ` (including a ${usd(feeCents)}-per-player booking fee)` : ''} on the next page. Your spot{n === 1 ? ' is' : 's are'} held for 30 minutes while you do.</p>}
       <button type="submit" disabled={busy} className="w-full py-3.5 rounded-md font-medium text-sm flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-70" style={{ backgroundColor: 'var(--g-acc)', color: 'var(--g-on-acc)' }}>
         {busy ? <><Loader2 size={16} className="animate-spin" /> Signing up…</> : wouldWait ? 'Join the waiting list' : payNow ? 'Continue to payment' : `Sign up${n > 1 ? ` ${n} players` : ''}`}
       </button>
