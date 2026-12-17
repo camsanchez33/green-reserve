@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
-import { put, del } from '@vercel/blob';
+import { put, del, list } from '@vercel/blob';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { ADMIN_EMAIL } from '@/lib/contact';
+import { isBlobStoreUrl } from '@/lib/blob-url';
+import { encodeCrop, decodeCrop } from '@/lib/image-crop';
 
 // Course branding image upload (logo / hero photo) via Vercel Blob.
 // Requires BLOB_READ_WRITE_TOKEN in the environment (auto-set when a Blob
@@ -20,6 +22,48 @@ function fieldFor(kind: string) {
   return kind === 'logo' ? 'logoUrl' : 'heroImageUrl';
 }
 
+// #777: the picture as first chosen is kept beside the framed one, so Adjust can move and zoom it again (not the
+// already-cropped copy). It is found by its path, never stored on the course: `courses/<id>/<kind>-original-<ts>-
+// <crop>.<ext>`, the crop in the name so Adjust starts where the course left it. Only this course's prefix is read.
+const originalPrefix = (courseId: string, kind: string) => `courses/${courseId}/${kind}-original-`;
+
+async function originalsOf(courseId: string, kind: string) {
+  try { return (await list({ prefix: originalPrefix(courseId, kind), limit: 100 })).blobs; }
+  catch { return []; }
+}
+
+async function dropOriginals(courseId: string, kind: string, keep?: string) {
+  const old = (await originalsOf(courseId, kind)).filter(b => b.url !== keep).map(b => b.url);
+  if (old.length) { try { await del(old); } catch { /* best-effort cleanup, never blocks the save */ } }
+}
+
+// The picture Adjust opens: the kept original (with its crop in X-Crop), or, for a logo or banner uploaded before
+// originals were kept, the saved picture itself. Streamed through here so the editor's canvas is same-origin.
+export async function GET(req: NextRequest) {
+  const session = await resolveDashboardSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (session.isStaff) return NextResponse.json({ error: STAFF_FORBIDDEN }, { status: 403 });
+
+  const kind = new URL(req.url).searchParams.get('kind') === 'logo' ? 'logo' : 'hero';
+  const field = fieldFor(kind);
+  const course = (await prisma.course.findUnique({ where: { id: session.courseId }, select: { [field]: true } })) as Record<string, string> | null;
+  const current = course?.[field] || '';
+  if (!current) return NextResponse.json({ error: 'Nothing to adjust yet.' }, { status: 404 });
+
+  const newest = (await originalsOf(session.courseId, kind)).sort((a, b) => +new Date(b.uploadedAt) - +new Date(a.uploadedAt))[0];
+  // The saved picture is only fetched when it is in our own Blob store (it always is; this keeps the fetch ours).
+  const url = newest?.url ?? (isBlobStoreUrl(current) ? current : '');
+  if (!url) return NextResponse.json({ error: 'This picture can’t be adjusted. Choose it again with Replace.' }, { status: 404 });
+  const r = await fetch(url, { cache: 'no-store' }).catch(() => null);
+  if (!r || !r.ok || !r.body) return NextResponse.json({ error: 'Could not open the picture — try again.' }, { status: 502 });
+  const crop = newest ? decodeCrop(newest.pathname.slice(originalPrefix(session.courseId, kind).length)) : null;
+  return new NextResponse(r.body, { headers: {
+    'Content-Type': r.headers.get('content-type') || 'image/jpeg',
+    'Cache-Control': 'private, no-store',
+    ...(crop ? { 'X-Crop': encodeCrop(crop) } : {}),
+  } });
+}
+
 export async function POST(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -33,6 +77,8 @@ export async function POST(req: NextRequest) {
   const form = await req.formData();
   const file = form.get('file');
   const kind = form.get('kind') === 'logo' ? 'logo' : 'hero';
+  const original = form.get('original');
+  const crop = decodeCrop(typeof form.get('crop') === 'string' ? (form.get('crop') as string) : '');
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: 'No file provided' }, { status: 400 });
@@ -44,6 +90,11 @@ export async function POST(req: NextRequest) {
   if (file.size > MAX_BYTES) {
     return NextResponse.json({ error: 'Image must be under 8MB' }, { status: 400 });
   }
+
+  // The original is optional (an old browser, or one too big to send beside the framed picture): without it the
+  // save still goes through and Adjust later opens the framed picture.
+  const origExt = original instanceof File ? ALLOWED_TYPES[original.type] : undefined;
+  const keepOriginal = original instanceof File && !!origExt && original.size <= MAX_BYTES && !!crop;
 
   const field = fieldFor(kind);
   const previous = (await prisma.course.findUnique({ where: { id: session.courseId }, select: { [field]: true } })) as Record<string, string> | null;
@@ -60,6 +111,16 @@ export async function POST(req: NextRequest) {
   if (previous?.[field]) {
     try { await del(previous[field]); } catch { /* best-effort cleanup, never blocks the upload */ }
   }
+
+  // Keep this original and drop any older one. Without a new original the old ones go too: they belong to a
+  // picture that is no longer the course's.
+  let kept: string | undefined;
+  if (keepOriginal && crop) {
+    try {
+      kept = (await put(`${originalPrefix(session.courseId, kind)}${Date.now()}-${encodeCrop(crop)}.${origExt}`, original as File, { access: 'public' })).url;
+    } catch { /* the framed picture is saved; Adjust will open it instead */ }
+  }
+  await dropOriginals(session.courseId, kind, kept);
 
   return NextResponse.json({ url: blob.url });
 }
@@ -83,6 +144,7 @@ export async function DELETE(req: NextRequest) {
   if (previous?.[field]) {
     try { await del(previous[field]); } catch { /* best-effort cleanup */ }
   }
+  await dropOriginals(session.courseId, kind);
 
   return NextResponse.json({ ok: true });
 }
