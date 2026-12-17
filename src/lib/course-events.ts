@@ -20,6 +20,7 @@ import { desiredSlots, generateTeeTimes } from './tee-sheet-engine';
 import { heldBy, ninesByProduct, eventDays, MAX_LEAGUE_WEEKS, type HoldEvent, type DaysEvent } from './event-hold';
 import { cleanTerms } from './event-terms';
 import { voidOpenLinks } from './event-payments';
+import { requestsOf, followsOf, cleanPlayWith } from './event-groups';
 export { heldBy };
 // The helpers the event pages run in the browser live in a pure file, so those pages don't
 // pull this file's database code into the bundle (security audit 2026-11-24).
@@ -444,14 +445,38 @@ export async function eventHeldTimes(eventId: string, date: string) {
 }
 
 /** Pure: put players into groups of `size` in list order, numbering groups from 1. Shotgun groups start on holes 1, 2, … (then 1B, 2B, …) */
-export function autoPairings<P extends { id: string; groupKey?: string }>(players: P[], size: number, shotgun: boolean, holes: number): { id: string; groupNo: number; startHole: number | null }[] {
+export function autoPairings<P extends { id: string; groupKey?: string; name?: string; email?: string; playWith?: string; source?: string }>(players: P[], size: number, shotgun: boolean, holes: number): { id: string; groupNo: number; startHole: number | null }[] {
   const n = Math.max(1, Math.min(5, Math.floor(size) || 4));
   // W2-9d: players who signed up together stay together — a sign-up that won't
   // fit in what's left of a group starts the next one (one bigger than a group is split).
+  // #751: so do players who named each other in "Plays with" (lib/event-groups requestsOf), placed where the first of them is on the list.
+  const requests = requestsOf(players.map(p => ({ ...p, name: p.name ?? '' })));
   const units: P[][] = [];
+  const seen = new Set<string>();
   for (const p of players) {
-    const last = units[units.length - 1];
-    if (p.groupKey && last && last[0].groupKey === p.groupKey) last.push(p); else units.push([p]);
+    const req = requests.get(p.id) ?? [p];
+    if (seen.has(req[0].id)) continue;
+    seen.add(req[0].id);
+    const ids = new Set(req.map(m => m.id));
+    units.push(players.filter(m => ids.has(m.id)));
+  }
+  // #751 review: someone who named a player on the public sign-up page (a follow, lib/event-groups followsOf) is laid down
+  // with that player's request when the two fit in one group, so they're paired together. Only the follower's own
+  // request moves to join them; two people a follower names are never put together through them.
+  const mergedAway = new Set<string>();
+  for (const [w, targets] of followsOf(players.map(p => ({ ...p, name: p.name ?? '' })))) {
+    // Only the follower's own request moves, with any followers it took in: once it has been laid down beside someone,
+    // it stays there, so a second follow from inside it can never carry that player off to someone else.
+    if (mergedAway.has(w)) continue;
+    const from = units.findIndex(u => u.some(m => m.id === w));
+    for (const t of targets) {
+      const to = units.findIndex(u => u.some(m => m.id === t));
+      if (from < 0 || to < 0 || from === to || units[to].length + units[from].length > n) continue;
+      for (const m of units[from]) mergedAway.add(m.id);
+      units[to] = [...units[to], ...units[from]];
+      units.splice(from, 1);
+      break;
+    }
   }
   const out: { id: string; groupNo: number; startHole: number | null }[] = [];
   let g = 1, used = 0;
@@ -466,11 +491,46 @@ export function autoPairings<P extends { id: string; groupKey?: string }>(player
   return out;
 }
 
-/** Pure: pasted players — one per line, "Name, email, phone" in any order after the name; tabs from a spreadsheet work too. */
-export function parsePlayers(text: string): { name: string; email: string; phone: string }[] {
-  const out: { name: string; email: string; phone: string }[] = [];
+/** A header cell naming the "Plays with" column (#751). */
+const PLAYS_WITH_HEADER = /^(plays?|playing|group(ed)?|paired)\s+with$|^partners?$/i;
+
+/** One line of a list: tabs from a spreadsheet, else commas, keeping commas inside "quotes". */
+function splitLine(line: string): string[] {
+  if (line.includes('\t')) return line.split('\t').map(c => c.trim());
+  const out: string[] = []; let cur = '', q = false;
+  for (const ch of line) {
+    if (ch === '"') q = !q;
+    else if (ch === ',' && !q) { out.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/**
+ * Pure: pasted players — one per line, "Name, email, phone" in any order after the name; tabs from a spreadsheet work too.
+ * #751: a header row with a "Plays with" column (Plays with, Playing with, Group with, Partners) gives each player the
+ * people they want in their group; that column is read by its place, the rest as before.
+ */
+export function parsePlayers(text: string): { name: string; email: string; phone: string; playWith: string }[] {
+  const out: { name: string; email: string; phone: string; playWith: string }[] = [];
+  let playCol = -1, last = false;
   for (const raw of String(text ?? '').split(/\r?\n/)) {
-    const cells = raw.split(/\t|,|;/).map(c => c.trim()).filter(Boolean);
+    if (!raw.trim()) continue;
+    // The first line with a "Plays with" column is the header that says where it is.
+    if (!out.length && playCol < 0) {
+      const head = splitLine(raw);
+      const at = head.findIndex(c => PLAYS_WITH_HEADER.test(c));
+      if (at >= 0) { playCol = at; last = at === head.length - 1; continue; }
+    }
+    let playWith = '';
+    let line = raw;
+    if (playCol >= 0) {
+      const cells = splitLine(raw);
+      playWith = (last ? cells.slice(playCol) : [cells[playCol] ?? '']).filter(Boolean).join(', ');
+      line = cells.filter((_, i) => last ? i < playCol : i !== playCol).join('\t');
+    }
+    const cells = line.split(/\t|,|;/).map(c => c.trim()).filter(Boolean);
     if (!cells.length) continue;
     const email = cells.find(c => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) ?? '';
     const phone = cells.find(c => c !== email && /\d{3}.*\d{3}.*\d{4}/.test(c)) ?? '';
@@ -478,7 +538,7 @@ export function parsePlayers(text: string): { name: string; email: string; phone
     // A spreadsheet's header row ("Name, Email, Phone"): every cell is a column title.
     if (!email && !phone && cells.every(c => /^((first|last|full|player)\s*)?name$|^e-?mail( address)?$|^(phone|mobile|cell)( number)?$/i.test(c))) continue;
     if (!name) continue;
-    out.push({ name, email: email.toLowerCase().slice(0, 200), phone: phone.slice(0, 40) });
+    out.push({ name, email: email.toLowerCase().slice(0, 200), phone: phone.slice(0, 40), playWith: cleanPlayWith(playWith) });
   }
   return out.slice(0, 500);
 }

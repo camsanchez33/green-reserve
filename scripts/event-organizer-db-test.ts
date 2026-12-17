@@ -86,7 +86,8 @@ async function main() {
   check('the organizer adds players', add.ok && add.value.added === 3);
   const added = await prisma.courseEventPlayer.findMany({ where: { eventId: ev.id }, orderBy: { sortOrder: 'asc' } });
   check('they go on the list as the organizer’s, in order, email lowercased', added.length === 3 && added.every(p => p.status === 'in' && p.source === 'organizer') && added[0].email === 'alex@test.local' && added.map(p => p.name).join() === 'Alex Able,Bo Baker,Cy Cole');
-  check('they are left for staff to group (the groups rule waits on Cam)', added.every(p => p.groupNo === null));
+  // #751 (Cam 2026-12-13): players go into groups as they come in (lib/event-groups); staff can move them.
+  check('they go into a group as they are added (#751)', added.every(p => p.groupNo === 1 && !p.groupManual));
   check('no terms agreement is recorded while terms aren’t live', added.every(p => p.termsAcceptedAt === null && p.termsText === ''));
   // A player staff added and one who signed up are counted, not shown.
   await prisma.courseEventPlayer.create({ data: { eventId: ev.id, name: 'Staff Added', email: 'secret@test.local', phone: '555-999-0000', source: 'staff', sortOrder: 50 } });

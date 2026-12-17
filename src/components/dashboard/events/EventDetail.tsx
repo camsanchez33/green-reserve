@@ -35,10 +35,14 @@ export type EventPlayer = {
   status: string; holdUntil: string | null; source: string; groupKey: string; answers: Record<string, string>;
   /** Event day: when they were checked in; null = not here yet. */
   checkedInAt?: string | null;
+  /** #751: who they asked to play with (names or emails), and whether staff placed them by hand. */
+  playWith?: string; groupManual?: boolean;
 };
 export type EventFull = {
   id: string; name: string; kind: string; date: string; format: string; startTime: string; holdFrom: string; holdTo: string; holdToCustom: boolean; shareCourse: boolean; holdNineIds: string[]; keepOpen: string[];
   productId: string | null; holes: number; groups: number; players: number;
+  /** #751: most players in a group (2–5). */
+  groupSize?: number;
   organizerName: string; organizerEmail: string; organizerPhone: string; pricePerPlayerCents: number; includes: string[];
   terms: string; notes: string; status: string; tasks: EventTask[]; entrants: EventPlayer[]; payments: EventPayment[];
   signupOpen: boolean; signupPay: string; signupMaxGroup: number; signupQuestions: SignupQuestion[];
@@ -180,7 +184,9 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
     return true;
   }
   /** A detail of the event changed in place: the same save as Change details, with everything else as it is. */
-  const update = (key: string, patch: Record<string, unknown>, done: string) => act(key, { ...formBody(toForm(data)), ...patch, action: 'update' }, () => done);
+  // #751: the server keeps a waiting organizer's bill up to date with the save, and says what it did (or why it couldn't).
+  const update = (key: string, patch: Record<string, unknown>, done: string) => act(key, { ...formBody(toForm(data)), ...patch, action: 'update' },
+    r => { if (r.billError) setError(`Saved, but the organizer’s bill wasn’t updated: ${String(r.billNote ?? '')}`); return [done, r.billError ? '' : String(r.billNote ?? '')].filter(Boolean).join(' '); });
 
   const goTo = (t: EventStep['tab']) => { if (t === 'edit') onEdit(); else setTab(t === 'checklist' ? 'overview' : t); };
   const message = (error || note) && <p role={error ? 'alert' : 'status'} className={'print:hidden text-[13.5px] ' + (error ? 'text-bad' : 'text-ink')}>{error || note}</p>;
@@ -313,7 +319,7 @@ export default function EventDetail({ data, onChange, onEdit, onBack, canRefund,
 
           {/* Printing (pairings or cart signs) prints this part from any tab. */}
           <div className={tab === 'players' ? '' : 'hidden print:block'}>
-            <EventPlayers data={data} live={live} busy={busy} act={act} payAct={payAct} canRecord={canRecord} setError={setError}
+            <EventPlayers data={data} live={live} busy={busy} act={act} payAct={payAct} canRecord={canRecord} setError={setError} error={error}
               onList={onList} sortedGroups={sortedGroups} ungrouped={ungrouped} startOf={startOf} stateOf={stateOf} theirs={theirs}
               coveredIds={orgPays && e.pricePerPlayerCents > 0 ? coveredIds : null} printWhat={printWhat} printNow={printNow}
               openPlayer={openPlayer} setOpenPlayer={setOpenPlayer} payFor={payFor} clearPayFor={() => setPayFor(null)} />

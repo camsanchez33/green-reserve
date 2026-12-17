@@ -16,9 +16,8 @@
 // choice, For Cam).
 //
 // Players the organizer enters go on the event's list (status 'in', source
-// 'organizer'). Placing them into groups follows "How the groups are made",
-// which waits on Cam's call, so they are left ungrouped for staff to pair
-// (the existing Players → pairings tools) until that rule is built.
+// 'organizer') and into groups as they come in (#751, lib/event-groups): with
+// whoever each one names under "Plays with". Staff can move them by hand.
 //
 // Money: the organizer pays only through the existing event pay links
 // (lib/event-payments: a direct charge on the course's Stripe account, through
@@ -32,6 +31,7 @@ import { questionsOf, cleanAnswer, type SignupQuestion } from './event-signup';
 import { eventMoney, playerPaymentsWhere } from './event-payments';
 import { describeEventTerms, eventTermsText, hasTerms, eventTermsLive } from './event-terms';
 import { PLAY_FORMAT_LABEL, PLAY_FORMATS } from './course-events';
+import { cleanPlayWith, placeNewPlayersSafe } from './event-groups';
 
 type Result<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
@@ -107,7 +107,7 @@ export async function organizerView(eventId: string, token: string) {
   if (!e) return null;
   const [mine, others, payments, entrantsIn] = await Promise.all([
     prisma.courseEventPlayer.findMany({ where: { eventId: e.id, source: 'organizer', status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true, name: true, email: true, phone: true, answers: true, groupNo: true } }),
+      select: { id: true, name: true, email: true, phone: true, answers: true, groupNo: true, playWith: true } }),
     prisma.courseEventPlayer.count({ where: { eventId: e.id, status: 'in', source: { not: 'organizer' } } }),
     prisma.courseEventPayment.findMany({ where: { eventId: e.id, courseId: e.courseId }, orderBy: { createdAt: 'asc' },
       select: { id: true, kind: true, label: true, amountCents: true, feeCents: true, status: true, refundedCents: true, payToken: true, playerId: true, groupKey: true } }),
@@ -127,7 +127,7 @@ export async function organizerView(eventId: string, token: string) {
     cancelled: e.status !== 'planned', past: e.date < today,
     course: { name: e.course.name, phone: e.course.phone, brandColor: e.course.brandColor, booking_look: bookingLookOf(e.course), logoUrl: e.course.logoUrl, photoUrl: e.course.heroImageUrl },
     questions: organizerQuestions(e),
-    players: mine.map(p => ({ id: p.id, name: p.name, email: p.email, phone: p.phone, answers: (p.answers && typeof p.answers === 'object' ? p.answers : {}) as Record<string, string>, groupNo: p.groupNo })),
+    players: mine.map(p => ({ id: p.id, name: p.name, email: p.email, phone: p.phone, answers: (p.answers && typeof p.answers === 'object' ? p.answers : {}) as Record<string, string>, groupNo: p.groupNo, playWith: p.playWith })),
     othersOnList: others, expected: e.players,
     pay: organizerPays && money ? {
       owedCents: money.owedCents, paidCents: money.keptCents,
@@ -139,7 +139,7 @@ export async function organizerView(eventId: string, token: string) {
   };
 }
 
-type PlayerIn = { name: string; email: string; phone: string; answers: Record<string, string> };
+type PlayerIn = { name: string; email: string; phone: string; answers: Record<string, string>; playWith: string };
 
 /** Clean one player the organizer typed. `who` names them in an error ("Player 3"). */
 function cleanPlayer(raw: unknown, questions: SignupQuestion[], who: string): PlayerIn | string {
@@ -158,7 +158,8 @@ function cleanPlayer(raw: unknown, questions: SignupQuestion[], who: string): Pl
     if (q.required && !c.value) return `${who}: the answer to “${q.label}” is missing.`;
     if (c.value) answers[q.id] = c.value;
   }
-  return { name, email, phone, answers };
+  // #751: the people they want in their group (names or emails).
+  return { name, email, phone, answers, playWith: cleanPlayWith(r.playWith) };
 }
 
 export type OrganizerInput = { action?: unknown; players?: unknown; player?: unknown; playerId?: unknown; termsAccepted?: unknown };
@@ -202,9 +203,12 @@ export async function organizerChange(eventId: string, token: string, input: Org
       const last = await tx.courseEventPlayer.findFirst({ where: { eventId: e.id }, orderBy: { sortOrder: 'desc' }, select: { sortOrder: true } });
       const base = (last?.sortOrder ?? -1) + 1;
       await tx.courseEventPlayer.createMany({ data: players.map((p, i) => ({ ...p, eventId: e.id, status: 'in', source: 'organizer', sortOrder: base + i, ...accepted })) });
-      return { added: players.length };
+      const ids = (await tx.courseEventPlayer.findMany({ where: { eventId: e.id, sortOrder: { gte: base } }, select: { id: true } })).map(p => p.id);
+      return { added: players.length, ids };
     });
     if ('stop' in out) return fail(409, out.stop!);
+    // #751: into groups, with whoever each one named.
+    await placeNewPlayersSafe(e.id, out.ids);
     return { ok: true, value: { added: out.added } };
   }
 
@@ -225,6 +229,8 @@ export async function organizerChange(eventId: string, token: string, input: Org
         return true;
       });
       if (!edited) return fail(409, `${player.name} has a payment, so ask the course to change their details.`);
+      // #751: who they named may have changed; their group follows (a group staff set by hand stays).
+      await placeNewPlayersSafe(e.id, [player.id]);
       return { ok: true, value: { edited: true } };
     }
     // Money on a player (paid, being paid or a link out) is the course's to sort out.

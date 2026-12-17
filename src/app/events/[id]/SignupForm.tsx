@@ -2,6 +2,9 @@
 // W2-9d: the sign-up form — whoever fills it in, plus up to three more players.
 // Name and email for the person signing up; name for each other player (their
 // email and mobile are optional); the course's own questions for everyone.
+// #751 (Cam 2026-12-13, 2026-12-17): someone signing up on their own is asked "Who are you playing with?" (names or
+// emails of players on the list); one mention is enough to put them in that player's group (lib/event-groups). A group
+// signing up together is already one group, so it isn't asked; for an organizer's list, the organizer says who plays together.
 import { smsWebConsentText } from '@/lib/sms-consent-copy';
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -20,6 +23,7 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
   eventId: string; maxGroup: number; questions: Question[]; payNow: boolean; priceCents: number; feeCents: number; spotsLeft: number | null; courseName: string;
 }) {
   const [players, setPlayers] = useState<Player[]>([blank()]);
+  const [playWith, setPlayWith] = useState('');
   const [busy, setBusy] = useState(false);
   // SMS-1: text consent for the person signing up (player 1) only — its own unticked box.
   const [smsOk, setSmsOk] = useState(false);
@@ -33,7 +37,7 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
     ev.preventDefault();
     setBusy(true); setError('');
     try {
-      const res = await fetch(`/api/event-signup/${eventId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ players, smsConsent: smsOk && players[0].phone.replace(/\D/g, '').length >= 10 }) });
+      const res = await fetch(`/api/event-signup/${eventId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ players: players.map((p, i) => i === 0 && n === 1 ? { ...p, playWith } : p), smsConsent: smsOk && players[0].phone.replace(/\D/g, '').length >= 10 }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setError(data.error || 'That didn’t go through — try again.'); setBusy(false); return; }
       if (data.status === 'pay' && data.payUrl) { window.location.href = data.payUrl; return; }
@@ -86,6 +90,11 @@ export default function SignupForm({ eventId, maxGroup, questions, payNow, price
         </div>
       ))}
       {n < maxGroup && <button type="button" onClick={() => setPlayers(ps => [...ps, blank()])} className="px-3 py-2 rounded-md text-[13px] font-medium bg-card border border-line text-ink hover:bg-paper">Add a player</button>}
+      {n === 1 && <div className={`${CARD_L} p-5`}>
+        <label className="block"><span className="block text-[13px] font-medium text-ink mb-1">Who are you playing with? <span className="font-normal text-ink-muted">(optional)</span></span>
+          <input maxLength={300} autoComplete="off" aria-describedby="play-with-hint" className={INPUT} value={playWith} onChange={ev => setPlayWith(ev.target.value)} /></label>
+        <p id="play-with-hint" className="text-[12.5px] text-ink-soft mt-1.5">Their names. You go in their group when there’s room.</p>
+      </div>}
 
       {wouldWait && <p className="text-sm text-ink border-l-[3px] border-warn pl-3">{spotsLeft === 0 ? 'The event is full.' : `Only ${spotsLeft} spot${spotsLeft === 1 ? ' is' : 's are'} left, so your group of ${n} can’t all fit.`} Signing up puts you on the waiting list{payNow ? ' — nothing is charged' : ''}.</p>}
       {error && <p className="text-sm text-bad bg-bad/5 border border-bad/20 rounded-md px-3 py-2" role="alert">{error}</p>}

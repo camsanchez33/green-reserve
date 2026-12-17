@@ -50,3 +50,30 @@ export function shotgunLabels(groups: { groupNo: number; startHole: number | nul
 export function groupStartTime(groupNo: number, heldTimes: string[]): string | null {
   return heldTimes[groupNo - 1] ?? null;
 }
+
+/**
+ * "Bill at Save" (#751). The organizer's bill made by event setup carries who saved it plus this ending in its
+ * createdBy, so setup (and the Payments tab) can tell it from a link staff sent themselves.
+ */
+export const SETUP_BILL_BY = ' at setup';
+export const isSetupBill = (p: { createdBy: string }) => p.createdBy.endsWith(SETUP_BILL_BY);
+
+/**
+ * Cam 2026-12-13 (#751): "Players expected if it's being ran by an organization and if the course is hosting it then
+ * it is by player." The organizer's bill is for the players expected, or the organizer's guarantee once they give
+ * one, and grows only when more are on the list. It never shrinks to a list still being filled in.
+ * (An event the course hosts, where players pay, has no organizer bill: each player pays their own.)
+ */
+export function organizerBillHeadcount(e: { players: number; guaranteedPlayers?: number | null }, entrants: number): number {
+  return Math.max(e.guaranteedPlayers ?? e.players, entrants, 0);
+}
+
+/** Cam 2026-12-13 (#751): the organizer pays in one payment, or a deposit now (an amount or a percent of the bill) and the rest later. */
+export type BillPlan = { kind: 'one' } | { kind: 'deposit'; cents?: number; percent?: number };
+
+/** The deposit a plan asks for on a bill of `totalCents` (0 for one payment). */
+export function depositCentsOf(plan: BillPlan, totalCents: number): number {
+  if (plan.kind !== 'deposit') return 0;
+  if (plan.percent != null) return Math.round(totalCents * plan.percent / 100);
+  return plan.cents ?? 0;
+}

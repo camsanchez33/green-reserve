@@ -67,9 +67,18 @@ ok('the organizer and players\' pay links are made now their golfer pages are bu
   ok('the players\' pay page charges nothing itself and only follows a link to the event pay page', !/stripe|paymentMethod/i.test(findMe) && findMe.includes("from '@/lib/event-pay-path'")
     && readFileSync('src/lib/event-pay-path.ts', 'utf8').includes("u.pathname.startsWith('/pay/event/')"));
 }
-ok('no organizer bill is made at setup (the course sends it from Payments)', !setup.includes('/payments`') && !setup.includes("action: 'link'"));
+// "Bill at Save" (Cam 2026-12-13, #751): the organizer's bill is made by the server's setup_bill (lib/event-payments
+// organizerBillAtSave, through createPayLink), after the list goes on; never by the client's own pay-link call.
+ok('the organizer\'s bill is made at Save only through the payments route\'s setup_bill, never a pay-link of its own', setup.includes("JSON.stringify({ action: 'setup_bill', ...plan })") && !setup.includes("action: 'link'") && setup.includes('if (orgPays) { const b = await billFor(id, planBody(f));'));
+ok('…after the list is added, so a list longer than expected is counted', setup.indexOf("act<{ event: { entrants: unknown[] } }>(id, 'players_add'") < setup.indexOf('if (orgPays) { const b = await billFor(id, planBody(f));'));
+ok('…Change details brings it up to date, and stays open saying why if it couldn\'t', setup.includes("JSON.stringify({ ...body(), ...planBody(f), action: 'update' })") && setup.includes('if (r.data.billError)') && setup.includes('the organizer’s bill wasn’t updated'));
+ok('…on the server: the event route\'s update calls organizerBillAtSave itself', read('src/app/api/operator/events/[id]/route.ts').includes('const b = await organizerBillAtSave(courseId, id, g.session.actorLabel, { plan: plan.value, noNewBill: plan.value == null });'));
+ok('…the course chooses one payment or a deposit now (an amount or a percent of the bill) (Cam 2026-12-13)', setup.includes("{ key: 'one', title: 'One payment'") && setup.includes("{ key: 'deposit', title: 'A deposit now'") && setup.includes('<option value="pct">Percent of the bill</option>'));
+ok('…a bill that wasn\'t made says why in the done view (no silent failure)', setup.includes('error: `The organizer’s bill wasn’t made: ${billError}`'));
+ok('…the organizer\'s link is emailed ("Pay and enter players") only once there is a bill to pay', setup.includes("(!orgPays || done.billMade)"));
 ok('turning payments off reports pay links cancelled, and keeps the pop-up open on any that could not be', setup.includes('r.data.linkErrors ?? []') && setup.includes('if (failed.length) {') && setup.includes('unpaid pay link'));
-ok('the groups rule is not asked (waits on Cam)', !setup.includes('How the groups are made'));
+// #751 (Cam 2026-12-13): groups come from who players name, placed as they come in; setup asks nothing about them.
+ok('setup asks no groups question (players are placed as they come in, #751)', !setup.includes('How the groups are made') && setup.includes('They’re in groups now.'));
 ok('an event hold that could not be worked out says why', setup.includes('setPreviewError(r.error)') && setup.includes('{previewError ? <p role="alert"'));
 const list = read('src/components/dashboard/events/EventsList.tsx');
 ok('the list reads Coming up (This week, then Later), then Past events folded', list.includes('>Coming up</h2>') && list.includes('>This week</div>') && list.includes('>Later</div>') && list.includes('Past events · {past.length}'));

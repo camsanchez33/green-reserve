@@ -17,7 +17,8 @@ const money = eventMoney({ pricePerPlayerCents: 8000, finalHeadcount: null, play
 const s = eventStrip({ capacity: 72, onList: 60, holding: 4, money, today: '2026-11-04',
   tasks: [{ doneAt: null, dueDate: '2026-11-01' }, { doneAt: null, dueDate: '2026-11-09' }, { doneAt: null, dueDate: '2026-11-06' }, { doneAt: '2026-11-02T10:00:00Z', dueDate: '2026-10-30' }, { doneAt: null, dueDate: null }] });
 ok('registered of the spots offered; spots left count sign-ups still paying', s.registered === 60 && s.capacity === 72 && s.spotsLeft === 8, s);
-ok('collected is what was kept, owed is the total less it, pay links out are the open ones', s.collectedCents === 190000 && s.owedCents === 60 * 8000 - 190000 && s.sentCents === 50000, s);
+// #751 (Cam 2026-12-13): the organizer pays, so the total is for the 72 players expected, not the 60 on the list yet.
+ok('collected is what was kept, owed is the total less it, pay links out are the open ones', s.collectedCents === 190000 && s.owedCents === 72 * 8000 - 190000 && s.sentCents === 50000, s);
 ok('tasks: four left, one overdue, the next one due is the earliest not past', s.tasksLeft === 4 && s.overdue === 1 && s.nextDue === '2026-11-06', s);
 ok('no cap set: no spots-left figure', eventStrip({ capacity: 0, onList: 3, holding: 0, money, tasks: [], today: '2026-11-04' }).spotsLeft === null);
 ok('never fewer than no spots left', eventStrip({ capacity: 10, onList: 9, holding: 3, money, tasks: [], today: '2026-11-04' }).spotsLeft === 0);
