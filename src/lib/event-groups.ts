@@ -36,29 +36,69 @@ export function playWithNames(s: string): string[] {
   return [...new Set(String(s ?? '').split(/[,;&/+\n]|\s+and\s+/i).map(normName).filter(x => x.length >= 2))].slice(0, 10);
 }
 
-export type GroupPlayer = { id: string; name: string; email?: string; groupKey?: string; playWith?: string; groupNo: number | null; startHole: number | null; groupManual?: boolean };
+export type GroupPlayer = { id: string; name: string; email?: string; groupKey?: string; playWith?: string; groupNo: number | null; startHole: number | null; groupManual?: boolean; source?: string };
+
+type Named = Pick<GroupPlayer, 'id' | 'name' | 'email' | 'groupKey' | 'playWith' | 'source'>;
 
 /**
- * Pure: who asked to play together. Players in one sign-up, and players who name each other (either way), end up in
- * one request. Returns each player's request as the list of its members, in list order.
+ * Who each player names in "Plays with": the one other player each name or email points at (a name two players share
+ * is left for staff). A player the organizer added matches only the organizer's own players (#751 review): their
+ * link never reaches, or reveals, people who signed up on the public page.
  */
-export function requestsOf<P extends Pick<GroupPlayer, 'id' | 'name' | 'email' | 'groupKey' | 'playWith'>>(players: P[]): Map<string, P[]> {
+function namedBy<P extends Named>(players: P[]): Map<string, string[]> {
+  const byName = new Map<string, P[]>();
+  const add = (k: string, p: P) => { if (k) byName.set(k, [...(byName.get(k) ?? []), p]); };
+  for (const p of players) {
+    add(normName(p.name), p);
+    if (p.email && !p.email.endsWith('@noemail.greenreserve.app')) add(normName(p.email), p);
+  }
+  const out = new Map<string, string[]>();
+  for (const p of players) {
+    const named: string[] = [];
+    for (const n of playWithNames(p.playWith ?? '')) {
+      const hits = [...new Set((byName.get(n) ?? []).filter(q => q.id !== p.id && (p.source !== 'organizer' || q.source === 'organizer')).map(q => q.id))];
+      if (hits.length === 1 && !named.includes(hits[0])) named.push(hits[0]);
+    }
+    if (named.length) out.set(p.id, named);
+  }
+  return out;
+}
+
+/**
+ * Pure (#751 review, Cam 2026-12-17 "one mention is enough"): the one-way requests from the public sign-up page.
+ * Someone who signed up there and named a player who didn't name them back follows that player: they go into that
+ * player's group when there's room, but the named player is never moved for them, and two people they name are never
+ * put together through them. Returns each such player's named players, in the order named.
+ */
+export function followsOf<P extends Named>(players: P[]): Map<string, string[]> {
+  const named = namedBy(players);
+  const out = new Map<string, string[]>();
+  for (const p of players) {
+    if (p.source !== 'signup') continue;
+    const oneWay = (named.get(p.id) ?? []).filter(q => !(named.get(q) ?? []).includes(p.id));
+    if (oneWay.length) out.set(p.id, oneWay);
+  }
+  return out;
+}
+
+/**
+ * Pure: who asked to play together. Players in one sign-up, and players who name each other, end up in one request.
+ * A name typed by staff or the organizer joins a request on one mention; one typed on the public sign-up page does so
+ * only when the other player names them back (otherwise it is a follow: followsOf). Returns each player's request as
+ * the list of its members, in list order.
+ */
+export function requestsOf<P extends Named>(players: P[]): Map<string, P[]> {
   const parent = new Map(players.map(p => [p.id, p.id]));
   const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r)!; parent.set(x, r); return r; };
   const join = (a: string, b: string) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(rb, ra); };
   const byKey = new Map<string, string>();
-  const byName = new Map<string, string[]>();
-  const add = (k: string, id: string) => { if (k) byName.set(k, [...(byName.get(k) ?? []), id]); };
   for (const p of players) {
     if (p.groupKey) { const first = byKey.get(p.groupKey); if (first) join(first, p.id); else byKey.set(p.groupKey, p.id); }
-    add(normName(p.name), p.id);
-    if (p.email && !p.email.endsWith('@noemail.greenreserve.app')) add(normName(p.email), p.id);
   }
+  const named = namedBy(players);
   for (const p of players) {
-    for (const n of playWithNames(p.playWith ?? '')) {
-      // Only a name that points at exactly one other player: two "John Smith"s are left for staff to sort out.
-      const hits = [...new Set((byName.get(n) ?? []).filter(id => id !== p.id))];
-      if (hits.length === 1) join(p.id, hits[0]);
+    for (const q of named.get(p.id) ?? []) {
+      if (p.source !== 'signup' || (named.get(q) ?? []).includes(p.id)) join(p.id, q);
     }
   }
   const out = new Map<string, P[]>();
@@ -99,7 +139,11 @@ export function placePlayers(players: GroupPlayer[], opts: { size: number; shotg
     cur.set(id, { groupNo: g, startHole: holeOf.get(g) ?? null });
   };
   const requests = requestsOf(players);
+  const follows = followsOf(players);
+  const wasUnplaced = new Set(players.filter(p => p.groupNo == null).map(p => p.id));
   const done = new Set<string>();
+  /** The groups of the players a request's members follow (named on the public page), tried first. */
+  const preferFor = (req: GroupPlayer[]) => [...new Set(req.flatMap(m => follows.get(m.id) ?? []).map(id => cur.get(id)?.groupNo).filter((g): g is number => g != null))];
   for (const p of players) {
     const req = requests.get(p.id)!;
     const key = req[0].id;
@@ -127,23 +171,36 @@ export function placePlayers(players: GroupPlayer[], opts: { size: number; shotg
     // Players placed automatically are moved only when it brings the whole request together.
     const together = fixedGroups.length > 1 ? null
       : fixedGroups.length === 1 ? roomFor(movable, fixedGroups)
-      : roomFor(movable, [...new Set([...own, ...used()])]) ?? (movable.length <= n ? newGroup() : null);
+      : roomFor(movable, [...new Set([...preferFor(req), ...own, ...used()])]) ?? (movable.length <= n ? newGroup() : null);
     if (together != null) { for (const m of movable) if (cur.get(m.id)!.groupNo !== together) put(m.id, together); continue; }
     if (!unplaced.length) continue;
     // Can't all be together: the ones placed stay, and the new ones go in together beside them if there's room,
     // else in the first group with room for all of them, else a new group.
-    const unit = roomFor(unplaced, [...new Set([...own, ...used()])]) ?? (unplaced.length <= n ? newGroup() : null);
+    const unit = roomFor(unplaced, [...new Set([...preferFor(req), ...own, ...used()])]) ?? (unplaced.length <= n ? newGroup() : null);
     if (unit != null) { for (const m of unplaced) put(m.id, unit); continue; }
     // More than a group: fill the room beside their own players, then new groups, in list order.
     let i = 0;
     for (const g of own) while (i < unplaced.length && (occ.get(g) ?? 0) < n) put(unplaced[i++].id, g);
     while (i < unplaced.length) { const g = newGroup(); while (i < unplaced.length && (occ.get(g) ?? 0) < n) put(unplaced[i++].id, g); }
   }
+  // Followers whose named player arrived after them (or was placed since): they move to that player's group when there's
+  // room. Only the follower's own request moves, never the player they named, and never one staff placed by hand.
+  for (const [w, targets] of follows) {
+    const req = requests.get(w)!;
+    const touched = opts.only ? req.some(m => opts.only!.has(m.id)) || targets.some(t => opts.only!.has(t)) : req.some(m => wasUnplaced.has(m.id));
+    if (!touched || req.some(m => m.groupManual)) continue;
+    const mine = cur.get(w)!.groupNo;
+    const goals = targets.map(t => cur.get(t)!.groupNo).filter((g): g is number => g != null);
+    if (!goals.length || (mine != null && goals.includes(mine))) continue;
+    for (const g of goals) {
+      if ((occ.get(g) ?? 0) + req.filter(m => cur.get(m.id)!.groupNo !== g).length <= n) { for (const m of req) if (cur.get(m.id)!.groupNo !== g) put(m.id, g); break; }
+    }
+  }
   return players.filter(p => { const c = cur.get(p.id)!; return c.groupNo != null && (c.groupNo !== p.groupNo || c.startHole !== p.startHole); })
     .map(p => ({ id: p.id, groupNo: cur.get(p.id)!.groupNo!, startHole: cur.get(p.id)!.startHole }));
 }
 
-const PLAYER_FIELDS = { id: true, name: true, email: true, groupKey: true, playWith: true, groupNo: true, startHole: true, groupManual: true, createdAt: true } as const;
+const PLAYER_FIELDS = { id: true, name: true, email: true, groupKey: true, playWith: true, groupNo: true, startHole: true, groupManual: true, source: true, createdAt: true } as const;
 
 /** The migration that started placing players (#751). Players on a list before it are never placed by themselves. */
 const GROUPS_MIGRATION = '20261213120000_event_group_requests';

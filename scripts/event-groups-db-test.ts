@@ -141,6 +141,16 @@ async function main() {
   m = await byName(le.id);
   check('adding more after a removal places only the new players (and fills the gap)', more.status === 200 && m.get('Gil Seven')!.groupNo != null && (await maxInGroup(le.id)) <= 4 && new Set((await players(le.id)).map(p => p.sortOrder)).size === 7, [...m.values()].map(p => [p.name, p.groupNo, p.sortOrder]));
 
+  // #751 review (security): a public sign-up naming a player in a full group never moves them.
+  const { event: sx } = await createEvent(a.id, { ...base, name: 'Stranger' }, 'o');
+  await prisma.courseEvent.update({ where: { id: sx.id }, data: { signupOpen: true } });
+  await submitSignup(sx.id, { players: [one('Tia Tan'), one('Uma Up'), one('Viv Vo'), one('Wes Wu')] });
+  const before = (await byName(sx.id)).get('Tia Tan')!.groupNo;
+  const sxr = await submitSignup(sx.id, { players: [one('Xan Xu', { playWith: 'tia@example.com' })] });
+  const sxm = await byName(sx.id);
+  check('a stranger naming someone’s email in a full group: that player stays put, the stranger goes elsewhere', sxr.ok && sxm.get('Tia Tan')!.groupNo === before && sxm.get('Xan Xu')!.groupNo !== before && sxm.get('Xan Xu')!.groupNo != null,
+    [...sxm.values()].map(p => [p.name, p.groupNo]));
+
   // Cam 2026-12-17: only someone signing up on their own is asked; a group signing up together is already one group.
   const sg = await submitSignup(su.id, { players: [one('Hal Hill', { playWith: 'Ann Able' }), one('Ivy Ink')] });
   check('a group signing up together: what the lead typed as "playing with" is not kept', sg.ok && (await byName(su.id)).get('Hal Hill')!.playWith === '');

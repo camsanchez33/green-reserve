@@ -135,5 +135,36 @@ ok('…kept on one line, up to 300 characters', cleanPlayWith('A\nB\tC').startsW
   ok('the organizer’s list: Plays with is the last column, after the questions', org[0]?.answers.handicap === '9' && org[0].playWith === 'Bo Diaz, Cy Ng', org);
 }
 
+// #751 review (security), Cam 2026-12-17 "one mention is enough": a name typed on the public sign-up page puts the one
+// who typed it in the named player's group when there's room, never moves the named player, and never joins two people
+// through a third. Staff's and the organizer's lists still group on one mention; the organizer's only reach their own.
+{
+  const pub = (id: string, x: Partial<P> = {}) => mk(id, { source: 'signup', ...x });
+  // Case 1: T is in a full group of people they never asked for; a stranger names T's email.
+  let ps: P[] = [mk('t', { name: 'Tee', email: 't@x.com', groupNo: 1, source: 'signup' }), mk('u1', { groupNo: 1 }), mk('u2', { groupNo: 1 }), mk('u3', { groupNo: 1 })];
+  ps = arrive(ps, [pub('a', { playWith: 't@x.com' })]);
+  ok('a public sign-up naming someone in a full group never moves them: T stays, the stranger goes elsewhere', g(ps, 't') === 1 && g(ps, 'a') !== 1 && g(ps, 'a') != null, ps);
+  // Case 2: naming two strangers never puts them together.
+  ps = [mk('c', { name: 'Cee', groupNo: 1 }), mk('d', { name: 'Dee', groupNo: 2 })];
+  ps = arrive(ps, [pub('a', { playWith: 'Cee, Dee' })]);
+  ok('naming two people never puts those two together', g(ps, 'c') === 1 && g(ps, 'd') === 2 && [1, 2].includes(g(ps, 'a')!), ps);
+  // One mention is enough when there's room.
+  ps = [mk('e', { name: 'Eve', groupNo: 1 })];
+  ps = arrive(ps, [pub('f', { playWith: 'Eve' })]);
+  ok('one mention puts you in their group when there is room', g(ps, 'f') === 1, ps);
+  // The named player signs up later: the one who named them follows; the named player is placed as normal.
+  ps = [];
+  ps = arrive(ps, [pub('b', { name: 'Bo Diaz', playWith: 'Al Jones' })]);
+  ps = arrive(ps, [mk('z1'), mk('z2'), mk('z3')]);
+  ps = arrive(ps, [pub('al', { name: 'Al Jones' })]);
+  ok('whoever signs up first: Bo, who named Al, joins Al when Al arrives', g(ps, 'al') === g(ps, 'b') && maxSize(ps) <= 4, ps);
+  // Both name each other: one request (either may move to bring them together).
+  const r = requestsOf([pub('m1', { name: 'Mo', playWith: 'Ny' }), pub('m2', { name: 'Ny', playWith: 'Mo' }), pub('o1', { name: 'Oz', playWith: 'Mo' })]);
+  ok('two public sign-ups naming each other are one request; a one-way mention is not', r.get('m1')!.map(p => p.id).join() === 'm1,m2' && r.get('o1')!.map(p => p.id).join() === 'o1', [...r.entries()].map(([k, v]) => [k, v.map(p => p.id)]));
+  // The organizer's players match only the organizer's own.
+  const o = requestsOf([mk('s', { name: 'Sam', source: 'signup' }), mk('og', { name: 'Ola', playWith: 'Sam', source: 'organizer' }), mk('og2', { name: 'Pia', playWith: 'Ola', source: 'organizer' })]);
+  ok('an organizer’s player naming a public sign-up matches nobody; naming their own works', o.get('og')!.map(p => p.id).join() === 'og,og2' && o.get('s')!.map(p => p.id).join() === 's', [...o.entries()].map(([k, v]) => [k, v.map(p => p.id)]));
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log('event-groups: all passed');

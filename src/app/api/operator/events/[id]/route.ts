@@ -379,7 +379,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // player who signs up or is placed meanwhile is never left out of, or put twice into, the new groups.
         const paired = await prisma.$transaction(async tx => {
           await tx.$queryRaw`SELECT id FROM "CourseEvent" WHERE id = ${id} FOR UPDATE`;
-          const players = await tx.courseEventPlayer.findMany({ where: { eventId: id, status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, groupKey: true, name: true, email: true, playWith: true } });
+          const players = await tx.courseEventPlayer.findMany({ where: { eventId: id, status: 'in' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, groupKey: true, name: true, email: true, playWith: true, source: true } });
           if (!players.length) return 0;
           const plan = autoPairings(players, groupSizeOf(size), event.format === 'shotgun', holes);
           await tx.courseEvent.update({ where: { id }, data: { groupSize: groupSizeOf(size) } });

@@ -445,7 +445,7 @@ export async function eventHeldTimes(eventId: string, date: string) {
 }
 
 /** Pure: put players into groups of `size` in list order, numbering groups from 1. Shotgun groups start on holes 1, 2, … (then 1B, 2B, …) */
-export function autoPairings<P extends { id: string; groupKey?: string; name?: string; email?: string; playWith?: string }>(players: P[], size: number, shotgun: boolean, holes: number): { id: string; groupNo: number; startHole: number | null }[] {
+export function autoPairings<P extends { id: string; groupKey?: string; name?: string; email?: string; playWith?: string; source?: string }>(players: P[], size: number, shotgun: boolean, holes: number): { id: string; groupNo: number; startHole: number | null }[] {
   const n = Math.max(1, Math.min(5, Math.floor(size) || 4));
   // W2-9d: players who signed up together stay together — a sign-up that won't
   // fit in what's left of a group starts the next one (one bigger than a group is split).
