@@ -16,7 +16,7 @@ import { BookingPagePreview } from './BookingPagePreview';
 export const PAGE_HELP = {
   logo: 'Square, at least 400 px. A PNG with a clear background looks best.',
   look: 'A light or dark tee times page and one colour, also used on your receipts, emails and course details page.',
-  hero: 'A wide photo of the course, at least 1600 px across. A short strip across the middle shows.',
+  hero: 'A wide photo of the course, at least 1600 px across. Drag and zoom to choose what shows.',
   photos: 'Landscape photos, at least 1200 px across. Up to 8.',
   desc: 'Three to five plain sentences: the course, its story, what golfers love.',
   web: 'Your own site, starting with https://',
