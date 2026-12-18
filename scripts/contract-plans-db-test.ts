@@ -272,6 +272,14 @@ async function main() {
   await setContractPlan(w8.id, { plan: 'trial' }, 'tester');
   const w8c = await prisma.course.findUniqueOrThrow({ where: { id: w8.id } });
   check('a trial saved twice after the window shut keeps it shut', w8c.bonusChoiceUntil?.getTime() === daysAgo(10).getTime() && !bonusWindowOk(w8c), w8c.bonusChoiceUntil);
+  // Nor does back-dating a trial onto the old last day and then saving a fresh one.
+  const w9 = await course('window-backdate');
+  await setContractPlan(w9.id, { plan: 'trial', startedAt: daysAgo(40) }, 'tester');
+  await endTrials(new Date());
+  await setContractPlan(w9.id, { plan: 'trial', startedAt: daysAgo(40) }, 'tester');
+  await setContractPlan(w9.id, { plan: 'trial' }, 'tester');
+  const w9c = await prisma.course.findUniqueOrThrow({ where: { id: w9.id } });
+  check('a back-dated trial then a fresh one keeps a shut window shut', w9c.bonusChoiceUntil?.getTime() === daysAgo(10).getTime() && !bonusWindowOk(w9c), w9c.bonusChoiceUntil);
   // Review of #796: a plan recorded before bonusChoiceUntil existed reads its window from the plan, and the trials cron
   // stamps it when the trial ends.
   const w6 = await course('window-legacy');
