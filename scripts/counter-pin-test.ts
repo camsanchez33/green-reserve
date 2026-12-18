@@ -117,7 +117,8 @@ ok('…Members & events: Full includes it, View drops it again', applyAreaLevel(
 
 // ── the counter's idle renewal (final review 2026-12-08) ──
 {
-  const side = readFileSync('src/components/OperatorSidebar.tsx', 'utf8');
+  // #794: the idle hook moved from the rail to components/dashboard/TabletIdle (mounted on every gated page).
+  const side = readFileSync('src/components/dashboard/TabletIdle.tsx', 'utf8');
   const fn = side.slice(side.indexOf('function useCounterIdle'));
   const body = fn.slice(0, fn.indexOf('\n}\n'));
   ok('idle: only real input (touch, key, wheel, pointer) renews the session — a page opening or reloading does not', body.length > 200 && (body.match(/\bping\(\)/g) ?? []).length === 1 && /const used = \(\) => \{[^}]*ping\(\)/.test(body) && /'pointerdown', 'keydown', 'wheel', 'touchstart'/.test(body) && !/['"](load|focus|visibilitychange|pageshow)['"]/.test(body));

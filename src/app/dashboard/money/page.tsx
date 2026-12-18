@@ -25,6 +25,7 @@ import { CancellationsTab } from '@/components/dashboard/money/revenue/Cancellat
 import type { Sales, Overview, PayoutsData, Range, RangeKey } from '@/components/dashboard/money/revenue/data';
 import { sharedRead } from '@/components/dashboard/shared-reads';
 import { DashboardRouteSkeleton, MoneyBodySkeleton, MoneyTabSkeleton, MoneyChartSkeleton, MoneyTodayLines, MoneySoldPaidSkeleton } from '@/components/dashboard/PageSkeletons';
+import { signInPath } from '@/components/dashboard/sign-in-path';
 
 const TABS = [
   { key: 'payments', label: 'Payments' },
@@ -105,7 +106,7 @@ function RevenuePageInner() {
       dfetch<MoneyBooking[]>('/api/operator/bookings?played=1'),
       dateFilter ? dfetch<MoneyBooking[]>(`/api/operator/bookings?date=${encodeURIComponent(dateFilter)}`) : Promise.resolve(null),
     ]);
-    if (all.status === 401) { router.push('/dashboard/login'); return; }
+    if (all.status === 401) { router.push(await signInPath()); return; }
     if (!all.ok) { setCancelled([]); setLoadError(all.error); } else { setCancelled(Array.isArray(all.data) ? all.data : []); setLoadError(''); }
     if (playedRes.ok && Array.isArray(playedRes.data)) { setPlayed(playedRes.data); setPlayedError(''); } else { setPlayed(null); setPlayedError(playedRes.ok ? 'Unreadable reply.' : playedRes.error); }
     // A failed day fetch is its own visible error, never the unfiltered list under "Showing <date>" (SD-8 review).

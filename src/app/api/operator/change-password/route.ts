@@ -67,7 +67,8 @@ export async function POST(req: NextRequest) {
 
   const token = await signToken({ operatorId: operator.id, email: operator.email, sv: sv + 1 });
   const res = NextResponse.json({ success: true, signedOutElsewhere: true });
-  // #794: on a paired counter tablet the new login stays a counter tablet's (lib/paired-login).
-  await setDashboardLogin(req, res, token);
+  // #794: on a paired counter tablet the new login stays a counter tablet's (lib/paired-login), with its sign-in time
+  // kept so the 12-hour cap doesn't restart.
+  await setDashboardLogin(req, res, token, { keep: { cd: session.cd, st: session.st } });
   return res;
 }

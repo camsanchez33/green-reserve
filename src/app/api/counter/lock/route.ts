@@ -8,9 +8,11 @@ import { endPairedLogin } from '@/lib/paired-login';
 // clears the cookie and returns the tablet to the PIN pad. Accepts a session whose idle expiry already passed, so the
 // idle lock is still recorded. One counter_locked security event when a live session was ended (none for a repeat).
 // The session is all it touches, so it takes no permission key (as sign-out takes none).
-// #794: it also ends this browser's email login when that login is a counter tablet's (lib/paired-login: the page's
-// own 7-minute idle lock, or arriving at the PIN pad with it still open), with one counter_locked event naming the
-// login. A normal email login is never touched here.
+// #794: it also ends this browser's email login when that login is a counter tablet's (lib/paired-login endPairedLogin:
+// the rail's Lock, the page's own 7-minute idle lock, or arriving at the PIN pad with it still open). Its cookie is
+// cleared whenever it is one we signed; a counter_locked event naming the login is written only when that login was
+// still live (or within the 30-second grace of its expiry) on this browser's own tablet, so a repeat or a stale cookie
+// writes nothing. A normal email login is never touched here.
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {

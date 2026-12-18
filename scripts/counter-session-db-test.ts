@@ -380,10 +380,12 @@ async function seed(n: string) {
   ok('pairing a browser again removes its earlier pairing', firstPad.paired === false && againPad.paired === true);
 
   // ── email logins: exactly as before, and they win over a counter session in the same browser ──
+  // #794: an email login made on this tablet is the tablet's (ends after 7 idle minutes). Signing in on the tablet ends
+  // its PIN session (one session at a time), so the PIN is typed after; the cookies are then both in this browser.
+  const ownerOnB = await onTablet(devB, A.ownerCookie);
   const bLive = { [COUNTER_DEVICE_COOKIE]: devB, [COUNTER_SESSION_COOKIE]: (await pin({ [COUNTER_DEVICE_COOKIE]: devB }, bPin.body.pin)).session };
   ok('(course B\'s tablet is open)', (await sessionFor(bLive))?.courseId === B.course.id);
-  // #794: an email login made on this tablet is the tablet's (ends after 7 idle minutes); it still wins over a PIN session.
-  const ownerOnB = await onTablet(devB, A.ownerCookie);
+  // A standing email login still wins over a PIN session in the same browser.
   const ownerHere = await sessionFor({ ...bLive, ...ownerOnB });
   ok('an email login in the same browser is that login (owner), not the counter session', !!ownerHere && !ownerHere.counter && !ownerHere.isStaff && ownerHere.operatorId === A.op.id && ownerHere.courseId === A.course.id && ownerHere.actorLabel === A.op.email);
   const deskHere = await sessionFor(A.deskCookie);

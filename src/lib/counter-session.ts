@@ -104,6 +104,12 @@ export async function endCounterSession(c: CounterClaims): Promise<boolean> {
   return r.count === 1;
 }
 
+/** #794: end whatever PIN session this device has (an email sign-in on the tablet replaces it). True when one was open. */
+export async function endDeviceSessions(deviceId: string): Promise<boolean> {
+  const r = await prisma.counterDevice.updateMany({ where: { id: deviceId, sessionHash: { not: null } }, data: { sessionHash: null } });
+  return r.count === 1;
+}
+
 /** Where a counter session lands: its counter's first tab (tee sheet, register, memberships, events), else the tee sheet. */
 export function counterLanding(tabs: readonly string[]): string {
   const first = ['teesheet', 'shop', 'members', 'events'].find(t => tabs.includes(t));

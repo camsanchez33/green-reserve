@@ -30,7 +30,7 @@ import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { signToken, signStaffToken, signPendingTwoFactorToken, signPairedLoginToken, type DashboardSession } from '../src/lib/auth';
 import { resolveDashboardSession, liveOperatorSession } from '../src/lib/session';
 import { pairCounterDevice, revokeCounterDevice } from '../src/lib/counter-device';
-import { COUNTER_DEVICE_COOKIE, IDLE_MS, IDLE_GRACE_MS, MAX_SESSION_MS } from '../src/lib/counter-session';
+import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, IDLE_MS, IDLE_GRACE_MS, MAX_SESSION_MS } from '../src/lib/counter-session';
 import { PRESETS, type PermissionKey } from '../src/lib/staff-permissions';
 import { middleware } from '../src/middleware';
 import { POST as loginPost } from '../src/app/api/auth/login/route';
@@ -39,6 +39,9 @@ import { POST as activityPost } from '../src/app/api/counter/activity/route';
 import { POST as lockPost } from '../src/app/api/counter/lock/route';
 import { GET as padGet } from '../src/app/api/counter/pad/route';
 import { GET as myCourses } from '../src/app/api/operator/my-courses/route';
+import { POST as pinPost } from '../src/app/api/counter/pin/route';
+import { POST as countersPost } from '../src/app/api/operator/counters/route';
+import { POST as changePasswordPost } from '../src/app/api/operator/change-password/route';
 
 const TAG = 'pairedidletest';
 let failed = 0;
@@ -76,6 +79,8 @@ async function cleanup() {
   await prisma.rateLimit.deleteMany({ where: { key: { contains: `198.19.${RUN}.` } } });
   await prisma.operatorDevice.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.counterDevice.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.counterPerson.deleteMany({ where: { courseId: { in: courses } } });
+  await prisma.setupLink.deleteMany({ where: { courseId: { in: courses } } }).catch(() => {});
   await prisma.counter.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: courses } } });
   await prisma.course.deleteMany({ where: { id: { in: courses } } });
@@ -218,6 +223,45 @@ async function cleanup() {
   const ownerLogin: DashboardSession = { kind: 'operator', operatorId: op.id, email: op.email, sv: 0 };
   const ownerIdle = await signPairedLoginToken({ ...ownerLogin, cd: p1.deviceId, st: now - 20 * 60_000 }, at(8 * 60_000), now - 30_000);
   ok('…and refused once idle past the limit', (await sessionFor({ ...T, gr_operator: ownerIdle })) === null);
+
+  // ── one session on a tablet at a time (review of #798) ──
+  const ownerPlainCk = { gr_operator: await signToken({ operatorId: op.id, email: op.email, sv: 0 }) };
+  const addPin = await countersPost(as(ownerPlainCk, '/api/operator/counters', 'POST', { action: 'add_pin', kind: 'shared', counterId: counter.id }));
+  const pinCode = (await addPin.json()).pin as string;
+  ok('(a shared PIN for the pro shop)', addPin.status === 200 && /^\d{6}$/.test(pinCode ?? ''));
+  const pinIn = async (cookies: Record<string, string>) => { const r = await pinPost(as(cookies, '/api/counter/pin', 'POST', { pin: pinCode })); return { r, session: setCookie(r, COUNTER_SESSION_COOKIE)?.value ?? '', op: setCookie(r, 'gr_operator') }; };
+  // A tablet email login is live; someone types a right PIN on the pad.
+  const liveTab = await signPairedLoginToken({ ...mgrLogin, cd: p1.deviceId, st: now - 60_000 }, new Date(), Date.now() + IDLE_MS);
+  const beforePin = await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id } });
+  const byPin = await pinIn({ ...T, gr_operator: liveTab });
+  ok('a right PIN while a tablet email login is open clears gr_operator', byPin.r.status === 200 && !!byPin.session && byPin.op?.value === '' && /Max-Age=0/i.test(byPin.op.raw), { status: byPin.r.status, op: byPin.op?.raw });
+  const afterPinSess = await sessionFor({ ...T, [COUNTER_SESSION_COOKIE]: byPin.session });
+  ok('…so the browser resolves as the PIN\'s counter session, not the email login', !!afterPinSess?.counter && afterPinSess.staffId === null && afterPinSess.counter.deviceId === p1.deviceId);
+  ok('…and the email login\'s end is recorded (counter_locked, "signed out by a PIN on the pad")', (await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id, detail: { contains: 'signed out by a PIN on the pad' } } })) === 1 && (await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id } })) === beforePin + 1);
+  // A PIN session is open; someone signs in with email on the tablet.
+  const openPin = await pinIn(T);
+  ok('(a PIN session is open on the tablet)', !!(await sessionFor({ ...T, [COUNTER_SESSION_COOKIE]: openPin.session }))?.counter);
+  const emailOver = await staffSignIn({ ...T, [COUNTER_SESSION_COOKIE]: openPin.session });
+  const overCtr = setCookie(emailOver, COUNTER_SESSION_COOKIE);
+  ok('an email sign-in on the tablet ends its PIN session on the server and clears gr_counter', emailOver.status === 200 && overCtr?.value === '' && (await prisma.counterDevice.findUniqueOrThrow({ where: { id: p1.deviceId } })).sessionHash === null);
+  ok('…so the old PIN cookie no longer opens anything (Sign out can\'t fall back to it)', (await sessionFor({ ...T, [COUNTER_SESSION_COOKIE]: openPin.session })) === null);
+  ok('…and that is recorded (counter_locked, by an email sign-in)', (await prisma.securityEvent.count({ where: { kind: 'counter_locked', detail: { contains: `counter locked by an email sign-in on this tablet, device ${p1.deviceId}` } } })) === 1);
+
+  // ── Lock writes its event only for a login still live on its own tablet ──
+  const lockedBefore = await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id } });
+  const stale = await signPairedLoginToken({ ...mgrLogin, cd: p1.deviceId, st: now - 30 * 60_000 }, at(20 * 60_000), now - 5 * 60_000);
+  const staleLock = await lockPost(as({ ...T, gr_operator: stale }, '/api/counter/lock', 'POST', { reason: 'idle' }));
+  ok('Lock with a tablet login expired minutes ago clears it but writes no event', setCookie(staleLock, 'gr_operator')?.value === '' && (await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id } })) === lockedBefore);
+  const otherLock = await lockPost(as({ [COUNTER_DEVICE_COOKIE]: DEV2, gr_operator: liveTab }, '/api/counter/lock', 'POST', { reason: 'button' }));
+  ok('Lock with a live tablet login but another tablet\'s device cookie writes no event', setCookie(otherLock, 'gr_operator')?.value === '' && (await prisma.securityEvent.count({ where: { kind: 'counter_locked', accountId: mgr.id } })) === lockedBefore);
+
+  // ── change-password on the tablet keeps the sign-in time (the 12-hour cap doesn't restart) ──
+  const ownerSt = now - 3 * 60 * 60_000;
+  const ownerTab = await signPairedLoginToken({ ...ownerLogin, cd: p1.deviceId, st: ownerSt }, new Date(), Date.now() + IDLE_MS);
+  const cp = await changePasswordPost(as({ ...T, gr_operator: ownerTab }, '/api/operator/change-password', 'POST', { currentPassword: PW, newPassword: 'Another-strong-794!' }));
+  const cpCk = setCookie(cp, 'gr_operator');
+  const cpClaims = cpCk ? decodeJwt(cpCk.value) : {};
+  ok('change-password on a tablet: still the tablet\'s login, with its first sign-in time kept', cp.status === 200 && cpClaims.cd === p1.deviceId && cpClaims.st === ownerSt && maxAge(cpCk?.raw) === 450, { status: cp.status, cpClaims });
 
   // ── a removed tablet never locks out a normal sign-in ──
   await revokeCounterDevice(null, owner, p1.deviceId);

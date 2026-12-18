@@ -194,7 +194,8 @@ export async function operatorAuthRow(operatorId: string) {
 export async function resolveDashboardSession(): Promise<ResolvedSession | null> {
   const session = await getOperatorSession();
   // COUNTER-MODE part 3: no email login in this browser — a counter tablet's PIN session, if it has a live one.
-  // An email login always wins (one signed in on a paired tablet is that login, exactly as before).
+  // A standing email login always wins over a PIN session; #794: on a paired tablet it is the tablet's own login (below),
+  // and an email sign-in there ends the device's PIN session while a right PIN ends the email login (lib/paired-login).
   if (!session) return resolveCounterSession();
   // #794: in a browser that is a working counter tablet, an email login stands only as that tablet's (it ends after 7
   // idle minutes, then the token no longer verifies and the line above falls back to the PIN pad's session). Any other

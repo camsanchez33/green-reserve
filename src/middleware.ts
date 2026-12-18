@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 // OWNER-DEVICE-REDIRECT: the admin layout can't see the URL, so middleware tells it (a pure module, edge-safe).
 import { ADMIN_PATH_HEADER, ADMIN_SOURCE_APP_HEADER } from '@/lib/owner-door';
+import { isDashboardPublic } from '@/lib/dashboard-public';
 
 // Fail closed: in production, a missing JWT_SECRET means NO token is valid.
 // The dev fallback only applies outside production so local dev still works.
@@ -34,21 +35,8 @@ async function hasValidToken(
 
 const APP_LAUNCH_HEADER = 'x-gr-app-launch';
 
-// Public paths under /dashboard that do NOT require a session
-const DASHBOARD_PUBLIC = [
-  '/dashboard/login',
-  '/dashboard/2fa',
-  '/dashboard/forgot-password',
-  '/dashboard/reset-password',
-  '/dashboard/verify',
-  '/dashboard/onboarding',
-  // COUNTER-MODE part 3: the counter tablet's PIN pad (its own route checks the device cookie).
-  '/dashboard/counter',
-];
-
-function isPublic(pathname: string, publicPaths: string[]): boolean {
-  return publicPaths.some(p => pathname === p || pathname.startsWith(p + '/'));
-}
+// Public paths under /dashboard that do NOT require a session: src/lib/dashboard-public.ts (the dashboard shell reads
+// the same list for its idle lock, #794).
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -70,7 +58,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
 
-  if (pathname.startsWith('/dashboard') && !isPublic(pathname, DASHBOARD_PUBLIC)) {
+  if (pathname.startsWith('/dashboard') && !isDashboardPublic(pathname)) {
     // COUNTER-MODE part 3: a counter tablet's PIN session (gr_counter, type 'counter') also opens the dashboard's pages;
     // every route still checks the whole session (lib/session). A paired tablet with no live session goes to its PIN pad.
     // #794: on a paired tablet an email login opens pages only while it is that tablet's and not idle past its limit.

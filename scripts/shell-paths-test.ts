@@ -7,14 +7,17 @@
 // Pure. Run: npx tsx scripts/shell-paths-test.ts
 import { readFileSync, existsSync } from 'fs';
 import { shellPathKey } from '../src/components/dashboard/shell-paths';
+import { DASHBOARD_PUBLIC, isDashboardPublic, isGatedDashboardPath } from '../src/lib/dashboard-public';
+import { readdirSync, statSync } from 'fs';
+import { join } from 'path';
 
 let failed = 0;
 const ok = (l: string, c: boolean, d: unknown = '') => { console.log(`${c ? 'PASS' : 'FAIL'}  ${l}${c ? '' : ' — ' + JSON.stringify(d)}`); if (!c) failed++; };
 
 const mw = readFileSync('src/middleware.ts', 'utf8');
-const list = mw.slice(mw.indexOf('const DASHBOARD_PUBLIC'), mw.indexOf('];', mw.indexOf('const DASHBOARD_PUBLIC')));
-const PUBLIC = [...list.matchAll(/'(\/dashboard\/[^']+)'/g)].map(m => m[1]);
-ok('read the public paths from src/middleware.ts', PUBLIC.length >= 6 && PUBLIC.includes('/dashboard/login'), PUBLIC);
+// #794: the public list lives in src/lib/dashboard-public.ts; the middleware gates with it and keeps no list of its own.
+const PUBLIC = [...DASHBOARD_PUBLIC];
+ok('read the public paths (lib/dashboard-public, the middleware\'s gate)', PUBLIC.length >= 6 && PUBLIC.includes('/dashboard/login') && /import \{ isDashboardPublic \} from '@\/lib\/dashboard-public'/.test(mw) && /!isDashboardPublic\(pathname\)/.test(mw) && !/const DASHBOARD_PUBLIC/.test(mw), PUBLIC);
 for (const p of PUBLIC) {
   ok(`public ${p}: no rail`, shellPathKey(p) === null, shellPathKey(p));
   ok(`public ${p}/x: no rail`, shellPathKey(p + '/x') === null, shellPathKey(p + '/x'));
@@ -43,6 +46,25 @@ for (const [p, nav, file] of RAIL) {
   ok(`${file} exists and no longer draws its own sidebar`, existsSync(file) && !readFileSync(file, 'utf8').includes('<OperatorSidebar'));
 }
 ok('a page of a rail page (/dashboard/money/x) is not a rail page', shellPathKey('/dashboard/money/x') === null);
+
+
+// ── #794 (review of #798): the counter tablet's idle lock runs on EVERY session-gated page, rail or not ──
+{
+  const pages: string[] = [];
+  const walk = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) walk(p); else if (f === 'page.tsx') pages.push(p); } };
+  walk('src/app/dashboard');
+  const routeOf = (file: string) => ('/' + file.replace(/^src\/app\//, '').replace(/\/?page\.tsx$/, '')).replace(/\[[^\]]+\]/g, 'x').replace(/\/\([^)]+\)/g, '');
+  const gated = pages.map(routeOf).filter(r => !isDashboardPublic(r));
+  ok('found the dashboard pages', pages.length >= 20 && gated.includes('/dashboard') && gated.includes('/dashboard/setup'), pages.length);
+  ok('every gated page gets the idle lock (isGatedDashboardPath)', gated.every(isGatedDashboardPath), gated.filter(r => !isGatedDashboardPath(r)));
+  ok('…including the pages without the rail: setup, sign, starter', ['/dashboard/setup', '/dashboard/sign', '/dashboard/starter'].every(p => isGatedDashboardPath(p) && shellPathKey(p) === null));
+  ok('…and never a public page (the PIN pad, sign-in, 2fa, …)', PUBLIC.every(p => !isGatedDashboardPath(p) && !isGatedDashboardPath(p + '/x')) && !isGatedDashboardPath('/dashboarding') && !isGatedDashboardPath('/') && !isGatedDashboardPath(null));
+  const shell = readFileSync('src/components/dashboard/DashboardShell.tsx', 'utf8');
+  ok('DashboardShell mounts TabletIdle on gated pages in both branches (with the rail and without)', /const gated = isGatedDashboardPath\(pathname\);/.test(shell) && /if \(!key\) return <>\{gated && <TabletIdle \/>\}\{children\}<\/>;/.test(shell) && /\{gated && <TabletIdle \/>\}\s*<OperatorSidebar/.test(shell));
+  ok('the dashboard layout wraps every page in DashboardShell', /<DashboardShell>\{children\}<\/DashboardShell>/.test(readFileSync('src/app/dashboard/layout.tsx', 'utf8')) && !pages.some(p => p !== 'src/app/dashboard/page.tsx' && existsSync(join(p, '..', 'layout.tsx')) && /<html/.test(readFileSync(join(p, '..', 'layout.tsx'), 'utf8'))));
+  const side = readFileSync('src/components/OperatorSidebar.tsx', 'utf8');
+  ok('the rail no longer runs its own idle timer (one per page, in TabletIdle)', !side.includes('useCounterIdle') && !side.includes('/api/counter/activity') && readFileSync('src/components/dashboard/TabletIdle.tsx', 'utf8').includes('/api/counter/activity'));
+}
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PASS');
