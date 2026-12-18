@@ -376,7 +376,12 @@ export function useCourseDetail() {
   function wentLive(d: Record<string, unknown>) {
     setLiveReview(false);
     // The go-live email is awaited by the route; a failed send is said, never hidden.
-    if (d.emailSent === false) setLiveBlockReason(emailFailedNotice(d, typeof d.emailTo === 'string' ? d.emailTo : ''));
+    // LAUNCH-BONUS (Cam 2026-12-18): a one-year course's place waits for the owner, or the step failed; say so.
+    const lb = d.launchBonus as { bonus?: { why?: string } } | null | undefined;
+    const bonusNote = lb === null ? 'Its launch bonus and term step failed; check its plan card.'
+      : lb?.bonus?.why === 'needs_owner' ? 'Its launch bonus place waits for the owner: Claim bonus place on its plan card.' : '';
+    const emailNote = d.emailSent === false ? emailFailedNotice(d, typeof d.emailTo === 'string' ? d.emailTo : '') : '';
+    if (emailNote || bonusNote) setLiveBlockReason([emailNote, bonusNote].filter(Boolean).join(' '));
     setDetail(dd => dd ? { ...dd, course: { ...dd.course, active: true } } : dd);
     loadDetail();
   }

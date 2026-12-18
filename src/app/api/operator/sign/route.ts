@@ -7,7 +7,7 @@ import { agreementStatus } from '@/lib/agreement-gate';
 import { recordSigning, deliverAgreementPdfs } from '@/lib/agreement-sign';
 import { agreementReacceptance } from '@/lib/agreement-required';
 import { evidentiaryIp } from '@/lib/rate-limit';
-import { contractPlansLive, bonusQuoteFor, setContractPlan, BonusChangedError } from '@/lib/contract-plans';
+import { contractPlansLive, bonusQuoteFor, setContractPlan } from '@/lib/contract-plans';
 import { settingActor } from '@/lib/actor';
 import { PLANS_AGREEMENT_VERSION } from '@/lib/contract-plan-terms';
 import { isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
@@ -68,9 +68,8 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** The plan box's facts: the bonus a one-year choice would take (null for a test or archived course or one that held
- *  a slot), whether none is left for a course that could have one, and whether the course is live now (then one year
- *  claims as it signs, and the figure shown is checked; otherwise it is claimed at go-live). */
+/** The plan box's facts: the next bonus place a one-year course could be given (null for a test or archived course or one
+ *  that held a slot), whether none is left for a course that could have one, and whether the course is live now. */
 async function planChoiceFor(c: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown; active: boolean; liveStatus: string }) {
   const nextBonusCents = await bonusQuoteFor(c);
   const eligible = !c.isTest && !c.archivedAt && !c.launchBonus;
@@ -93,7 +92,6 @@ export async function POST(req: NextRequest) {
 
   // #795: signing the agreement that offers the plans records the plan the course chose, if it has none yet.
   let plan: ContractPlan | null = null;
-  const quotedCents = typeof body.quotedCents === 'number' ? (body.quotedCents as number) : null;
   if (contractPlansLive() && pick(body.accept).operator_agreement) {
     const c = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true, archivedAt: true } });
     if (c && !c.archivedAt && !isContractPlan(c.contractPlan)) {
@@ -118,21 +116,19 @@ export async function POST(req: NextRequest) {
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
 
   // Recorded once the agreement is: the plan is part of what the course signed. Only when the course still has no
-  // plan (a second tab can't change one already chosen). A one-year plan claims a bonus slot now only for a course
-  // live now (its figure checked against quotedCents); otherwise goLive() claims it.
+  // plan (a second tab can't change one already chosen). A one-year plan never claims here: GreenReserve (Cam) confirms
+  // the course's bonus place once it is live (Cam 2026-12-18).
   // If the plan write fails, the signature still stands (it is the record): the owner picks the plan from the notice
   // (a signed course with no plan may choose any), so the answer is still a success with planSaved false.
   let planSaved: boolean | undefined;
   let bonus: unknown = null;
-  let planError: string | undefined;
   if (plan && result.signed.some(r => r.document === 'operator_agreement')) {
     try {
-      const r = await setContractPlan(session.courseId, { plan, from: '', audit: settingActor(session), quotedCents }, session.actorLabel);
+      const r = await setContractPlan(session.courseId, { plan, from: '', audit: settingActor(session), mayClaim: false }, session.actorLabel);
       planSaved = !!r; bonus = r?.bonus ?? null;
     } catch (e) {
       planSaved = false;
-      if (e instanceof BonusChangedError) planError = e.message;
-      else console.error('[sign] plan not recorded', e);
+      console.error('[sign] plan not recorded', e);
     }
   }
 
@@ -147,7 +143,7 @@ export async function POST(req: NextRequest) {
     success: true,
     signed: result.signed.map(r => r.document),
     alreadyCurrent: result.alreadyCurrent,
-    planSaved, bonus, planError,
+    planSaved, bonus,
     message: result.signed.length === 0 ? 'Everything is already signed and on file — nothing new to sign.' : undefined,
   });
 }

@@ -129,18 +129,18 @@ async function main() {
   const yt = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('a test course is quoted no bonus and can choose one year, claiming nothing', (gt.body.planChoice as { nextBonusCents?: unknown } | null)?.nextBonusCents === null && st.status === 200 && yt.status === 200 && (await prisma.launchBonusClaim.count({ where: { courseId: t.course.id } })) === 0, { gt: gt.body.planChoice, st: st.status, yt });
 
-  // A live course choosing one year: the figure it was shown is checked (409 and nothing changes if it differs).
+  // A live course choosing one year itself never takes a place: it waits for Cam (Cam 2026-12-18).
   const q = await owner('q'); await q.login();
   await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
   await prisma.course.update({ where: { id: q.course.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
-  const shown = (await json(await planGET())).body.nextBonusCents as number;
-  const sq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: shown + 100 })));
-  check('a live course shown a different bonus gets 409 and stays on its trial', sq.status === 409 && sq.body.nextBonusCents === shown && (await prisma.course.findUnique({ where: { id: q.course.id } }))?.contractPlan === 'trial' && (await prisma.launchBonusClaim.count({ where: { courseId: q.course.id } })) === 0, sq);
-  const mq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
-  check('a live course sending no figure is checked as none (409)', mq.status === 409, mq);
-  const okq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: shown })));
-  check('the figure it was shown claims at the click', okq.status === 200 && (okq.body.bonus as { amountCents?: number } | null)?.amountCents === shown, okq);
-  await prisma.launchBonusClaim.deleteMany({ where: { courseId: q.course.id } });
+  const yq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: 1 })));
+  check('a live course choosing one year is saved, and its place waits for Cam', yq.status === 200 && (yq.body.bonus as { why?: string } | null)?.why === 'needs_owner' && (await prisma.course.findUnique({ where: { id: q.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: q.course.id } })) === 0, yq);
+  // Signing with one year while live: saved, nothing claimed.
+  const lv = await owner('lv'); await lv.login();
+  await prisma.course.update({ where: { id: lv.course.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
+  const slv = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year' }))));
+  check('signing one year while live saves the plan and claims nothing', slv.status === 200 && slv.body.planSaved === true && (slv.body.bonus as { why?: string } | null)?.why === 'needs_owner' && (await prisma.launchBonusClaim.count({ where: { courseId: lv.course.id } })) === 0, slv);
+
 
   // The older one-click accept (no signer name) never counts as signing the plans agreement.
   const k = await owner('k'); await k.login();

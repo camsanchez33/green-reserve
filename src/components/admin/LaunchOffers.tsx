@@ -12,7 +12,7 @@ import { stepUpFetch } from '@/lib/step-up-client';
 
 type Tier = { tier: string; label: string; slots: number; amountCents: number; claimed: number; remaining: number };
 type Claim = { id: string; courseId: string; courseName: string; tier: string; slot: number; amountCents: number; claimedAt: string; claimedBy: string; releasedAt: string | null; releasedBy: string; releaseNote: string };
-type Data = { tiers: Tier[]; claims: Claim[]; plans: Record<string, number>; trialsEnding: { id: string; name: string; trialEndsAt: string | null }[] };
+type Data = { tiers: Tier[]; claims: Claim[]; plans: Record<string, number>; trialsEnding: { id: string; name: string; trialEndsAt: string | null }[]; waiting?: { id: string; name: string; wentLiveAt: string | null }[] };
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -51,6 +51,7 @@ export function LaunchOffers() {
   if (failed) return <div className={`${g.glass} ${g.note}`} role="alert"><span>Launch offers didn’t load.</span><button type="button" onClick={load}>Try again</button></div>;
   if (!d) return null;
   const live = d.claims.filter(c => !c.releasedAt);
+  const waiting = d.waiting ?? [];
   return (
     <section aria-label="Launch offers" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
       <div className={g.kpis}>
@@ -67,8 +68,11 @@ export function LaunchOffers() {
           <span className={g.kpiC}><b>{d.plans.trial ?? 0}</b> on trial · <b>{d.plans.month_to_month ?? 0}</b> month-to-month · <b>{d.plans.none ?? 0}</b> none recorded</span>
         </div>
       </div>
-      {(live.length > 0 || d.trialsEnding.length > 0 || d.claims.length > 0) && (
+      {(live.length > 0 || d.trialsEnding.length > 0 || d.claims.length > 0 || waiting.length > 0) && (
         <div className={`${g.glass} ${g.note}`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+          {waiting.length > 0 && (
+            <p>Waiting for a bonus place, oldest go-live first: {waiting.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link href={`/admin/courses/${w.id}`}>{w.name}</Link>{w.wentLiveAt ? ` ${day(w.wentLiveAt)}` : ''}</span>)}. Claim each on its plan card.</p>
+          )}
           {d.trialsEnding.length > 0 && (
             <p>Trials ending soon: {d.trialsEnding.map((t, i) => <span key={t.id}>{i > 0 && ', '}<Link href={`/admin/courses/${t.id}`}>{t.name}</Link> {day(t.trialEndsAt)}</span>)}. A trial that ends with no choice moves to month-to-month.</p>
           )}

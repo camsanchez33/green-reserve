@@ -12,9 +12,9 @@ import { REAL_COURSE } from '@/lib/real-courses';
 //                  on each plan, and the trials ending in the next 14 days.
 // GET ?courseId=   viewer or above: that course's plan, dates and bonus claim, plus the slots left.
 // POST { action: 'set', courseId, plan, startedAt? }   manager or above: put the course on a plan (lib/contract-plans
-//                  setContractPlan). A one-year contract claims the next bonus slot if one is left once the course is
-//                  live (at go-live otherwise; never for a test course, at most one per course, ever), so 'one_year' is the owner's alone, with step-up (security
-//                  review of #786: a manager's slip would hold a $6,000 to $10,000 slot).
+//                  setContractPlan). A one-year contract recorded by the owner claims the next bonus slot if one is
+//                  left and the course is live (never for a test course, at most one per course, ever), so 'one_year'
+//                  is the owner's alone, with step-up (security review of #786: a manager's slip would hold a slot).
 // POST { action: 'claim', courseId }                   owner only, with step-up: take the next bonus place for a live
 //                  one-year course (Cam 2026-12-18: Set live never claims; he does it here).
 // POST { action: 'release', claimId, reason }          owner only, with step-up and a reason: free a claimed slot (the course
@@ -52,17 +52,23 @@ export async function GET(req: NextRequest) {
     });
   }
   const soon = new Date(Date.now() + 14 * 86_400_000);
-  const [byPlan, trialsEnding] = await Promise.all([
+  const [byPlan, trialsEnding, waiting] = await Promise.all([
     prisma.course.groupBy({ by: ['contractPlan'], where: { ...REAL_COURSE, archivedAt: null }, _count: { _all: true } }),
     prisma.course.findMany({
       where: { ...REAL_COURSE, archivedAt: null, contractPlan: 'trial', trialEndsAt: { lte: soon } },
       orderBy: { trialEndsAt: 'asc' }, select: { id: true, name: true, trialEndsAt: true },
+    }),
+    // Cam 2026-12-18: places wait for him; these are the live one-year courses still waiting, oldest go-live first.
+    prisma.course.findMany({
+      where: { ...REAL_COURSE, archivedAt: null, contractPlan: 'one_year', active: true, liveStatus: 'live', launchBonus: { is: null } },
+      orderBy: [{ firstWentLiveAt: 'asc' }, { name: 'asc' }], select: { id: true, name: true, firstWentLiveAt: true },
     }),
   ]);
   return NextResponse.json({
     ...slots,
     plans: Object.fromEntries(byPlan.map(p => [p.contractPlan || 'none', p._count._all])),
     trialsEnding: trialsEnding.map(t => ({ id: t.id, name: t.name, trialEndsAt: iso(t.trialEndsAt) })),
+    waiting: waiting.map(w => ({ id: w.id, name: w.name, wentLiveAt: iso(w.firstWentLiveAt) })),
   });
 }
 
@@ -93,7 +99,7 @@ export async function POST(req: NextRequest) {
     if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     let r: Awaited<ReturnType<typeof setContractPlan>>;
     try {
-      r = await setContractPlan(courseId, { plan: body.plan, startedAt }, g.session.name || 'admin');
+      r = await setContractPlan(courseId, { plan: body.plan, startedAt, mayClaim: requireOwner(g.session) }, g.session.name || 'admin');
     } catch (e) {
       if (e instanceof HoldsBonusError) return NextResponse.json({ error: e.message }, { status: 409 });
       throw e;

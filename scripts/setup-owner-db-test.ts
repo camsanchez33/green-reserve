@@ -412,6 +412,17 @@ async function cleanup() {
   await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' }, null, new Date(Date.now() + 5 * 86_400_000));
   const again = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
   ok('Set live again leaves the one-year term where it started', again.contractStartedAt?.getTime() === termed.contractStartedAt?.getTime(), { again, termed });
+  // Review of #796: firstWentLiveAt has no backfill. A live course with no stamp, and an offline welcomed one, are not
+  // first launches: their running terms keep their dates.
+  const runStart = new Date('2026-06-01T12:00:00Z');
+  await prisma.course.update({ where: { id: course.id }, data: { firstWentLiveAt: null, active: true, liveStatus: 'live', contractStartedAt: runStart } });
+  await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const k1 = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
+  await prisma.course.update({ where: { id: course.id }, data: { firstWentLiveAt: null, active: false, liveStatus: 'draft', welcomeEmailSentAt: new Date() } });
+  await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const k2 = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
+  ok('a live unstamped course, and an offline welcomed one, keep their running term at Set live', k1.contractStartedAt?.getTime() === runStart.getTime() && k2.contractStartedAt?.getTime() === runStart.getTime(), { k1, k2 });
+  await prisma.course.update({ where: { id: course.id }, data: { welcomeEmailSentAt: null } });
   const held = await prisma.launchBonusClaim.findFirst({ where: { courseId: course.id, releasedAt: null } });
   const gl = approved.ok ? approved.bonus : null;
   ok('a manager’s goLive on a one-year course takes no bonus place and starts the term that day',

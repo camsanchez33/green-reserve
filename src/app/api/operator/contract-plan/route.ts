@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
-import { bonusSlots, contractPlansLive, bonusQuoteFor, setContractPlan, HoldsBonusError, PlanChangedError, BonusChangedError } from '@/lib/contract-plans';
+import { bonusSlots, contractPlansLive, bonusQuoteFor, setContractPlan, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
 import { settingActor } from '@/lib/actor';
 import { CONTRACT_PLANS, PLANS_AGREEMENT_VERSION, isContractPlan, ownerMayChoose } from '@/lib/contract-plan-terms';
 import { agreementStatus } from '@/lib/agreement-gate';
@@ -46,11 +46,11 @@ export async function GET() {
     bonusCents: c.launchBonus && !c.launchBonus.releasedAt ? c.launchBonus.amountCents : null,
     // Review of #786: the platform's slot count is shown to courses only once the plans are offered in the agreement.
     slotsLeft: live ? slots.tiers.reduce((n, t) => n + t.remaining, 0) : null,
-    // Live now: a one-year choice claims at once (and the owner's figure is checked); otherwise at go-live.
+    // Cam 2026-12-18: a one-year course's bonus place is confirmed by GreenReserve (Cam) once it is live; never at the click.
     liveNow: c.active && c.liveStatus === 'live',
     // Cam 2026-12-18: a one-year term chosen before launch starts the day the course first goes live.
     termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt,
-    // What a one-year course would claim (a test or archived course, or one that already held a slot, gets none).
+    // The next place a one-year course could be given (a test or archived course, or one that already held a slot, gets none).
     nextBonusCents: live ? await bonusQuoteFor(c) : null,
     // Plans the owner may move to here, once signed under the plans agreement (a course that signed but has no plan,
     // say the plan write failed, picks any).
@@ -67,18 +67,15 @@ export async function POST(req: NextRequest) {
   const plan = body?.plan;
   if (!isContractPlan(plan)) return NextResponse.json({ error: 'Choose one year or month-to-month.' }, { status: 400 });
   const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true, archivedAt: true } });
-  // Review of #796: the bonus the owner was shown for one year (missing counts as none), checked if it claims now.
-  const quotedCents = typeof body?.quotedCents === 'number' ? (body.quotedCents as number) : null;
   if (!course) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (course.archivedAt) return NextResponse.json({ error: 'This course is archived. Email us to change its plan.' }, { status: 409 });
   if (!(await signedPlansAgreement(session.courseId))) return NextResponse.json({ error: 'Sign the current course agreement first.' }, { status: 409 });
   if (!ownerMayChoose(course.contractPlan, plan)) return NextResponse.json({ error: 'That change isn’t available for your plan. Email us and we’ll sort it out.' }, { status: 409 });
   try {
-    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: settingActor(session), quotedCents }, session.actorLabel);
+    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: settingActor(session), mayClaim: false }, session.actorLabel);
     if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ success: true, plan: r.plan, bonus: r.bonus });
   } catch (e) {
-    if (e instanceof BonusChangedError) return NextResponse.json({ error: e.message, nextBonusCents: e.nowCents }, { status: 409 });
     if (e instanceof PlanChangedError || e instanceof HoldsBonusError) return NextResponse.json({ error: e.message }, { status: 409 });
     throw e;
   }

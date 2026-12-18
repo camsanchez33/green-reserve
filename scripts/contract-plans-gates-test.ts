@@ -42,5 +42,17 @@ check('freeing a slot uses stepUpFetch and its reason dialog, never window.promp
 const card = read('src/components/admin/ContractPlanCard.tsx');
 check('the admin card offers one-year to the owner only and posts through stepUpFetch', card.includes("CONTRACT_PLANS.filter(p => p !== 'one_year' || role === 'owner')") && card.includes("stepUpFetch('/api/admin/contract-plans'"));
 
+// Cam 2026-12-18 ("Only you", "Yes, every place waits"): only the owner takes a bonus place.
+const claimBranch = route.slice(route.indexOf("body.action === 'claim'"), route.indexOf("body.action === 'release'"));
+check('claim: session, Courses area, owner (second factor), step-up, all before the claim; then audited', /resolveAdminSession\(\)[\s\S]*areaGate\(session, 'courses'\)[\s\S]*requireOwner\(session\)[\s\S]*stepUpRequired\(session\)[\s\S]*claimLaunchBonus\(/.test(claimBranch) && /claimLaunchBonus\([\s\S]*auditAdmin\(session, \{ action: 'launch_bonus_claim'/.test(claimBranch));
+check('an admin one-year record claims only for the owner', setBranch.includes('mayClaim: requireOwner(g.session)'));
+const detail = read('src/app/api/admin/course-detail/route.ts');
+check('Set live claims only for the owner', detail.includes('mayClaimBonus: requireOwner(session)'));
+const golive = read('src/lib/course-golive.ts');
+check('goLive passes the owner flag, and the term moves only on a first launch', golive.includes('actor.mayClaimBonus === true') && /const firstLaunch = first\.count === 1 && !was\?\.active && !was\?\.welcomeEmailSentAt;/.test(golive));
+check('setContractPlan never claims unless told (mayClaim defaults to false)', lib.includes('change.mayClaim ?? false'));
+check('the course owner’s routes never claim', op.includes('mayClaim: false') && sign.includes('mayClaim: false') && !op.includes('quotedCents') && !sign.includes('quotedCents'));
+check('claims lock the course row as well as the claim lock', (lib.match(/FOR NO KEY UPDATE`/g) ?? []).length === 2);
+
 console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-gates: all passed');
 process.exitCode = failed ? 1 : 0;

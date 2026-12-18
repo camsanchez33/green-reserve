@@ -1,16 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { GoLiveClaim } from '@/lib/contract-plans';
-
-/** The Set live audit line for a one-year course's term and bonus place; '' when there is nothing to say. */
-function goLiveDetail(g: GoLiveClaim | null | undefined): string {
-  if (g === undefined) return '';
-  if (g === null) return 'launch bonus and term step failed: check the course’s plan card';
-  const parts: string[] = [];
-  if (g.bonus.claimed) parts.push(`launch bonus ${g.bonus.tier} slot ${g.bonus.slot} claimed`);
-  else if (g.bonus.why === 'needs_owner' || g.bonus.why === 'none_left') parts.push(g.bonus.why === 'needs_owner' ? 'launch bonus place waits for the owner to claim it' : 'no launch bonus places left');
-  if (g.termStartedAt) parts.push(`one-year term moved to start ${g.termStartedAt.slice(0, 10)}${g.termWasFrom ? ` (was ${g.termWasFrom.slice(0, 10)})` : ''}`);
-  return parts.join('; ');
-}
 import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
@@ -30,6 +19,17 @@ import { courseWeeks, courseMoney } from '@/lib/admin-course-page';
 import { needReason, reasonOf, auditAdmin, changedFields } from '@/lib/admin-audit';
 import { hasArea } from '@/lib/admin-areas';
 import { platformFeesCents } from '@/lib/platform-fees';
+
+/** The Set live audit line for a one-year course's term and bonus place; '' when there is nothing to say. */
+function goLiveDetail(g: GoLiveClaim | null | undefined): string {
+  if (g === undefined) return '';
+  if (g === null) return 'launch bonus and term step failed: check the course’s plan card';
+  const parts: string[] = [];
+  if (g.bonus.claimed) parts.push(`launch bonus ${g.bonus.tier} slot ${g.bonus.slot} claimed`);
+  else if (g.bonus.why === 'needs_owner' || g.bonus.why === 'none_left') parts.push(g.bonus.why === 'needs_owner' ? 'launch bonus place waits for the owner to claim it' : 'no launch bonus places left');
+  if (g.termStartedAt) parts.push(`one-year term moved to start ${g.termStartedAt.slice(0, 10)}${g.termWasFrom ? ` (was ${g.termWasFrom.slice(0, 10)})` : ''}`);
+  return parts.join('; ');
+}
 
 // A part split off a group (SPLIT-1 / PARTIAL-1, splitFromId set) is not a booking made — analytics.ts's and
 // Golf Courses' rule — so a group that paid separately counts once.

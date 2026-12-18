@@ -10,10 +10,10 @@ import { useEffect, useRef, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, type ContractPlan } from '@/lib/contract-plan-terms';
 
 const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US');
-/** The one-year line's bonus words: taken as the owner signs when live now, else at go-live if a place is still open. */
+/** The one-year line's bonus words: GreenReserve confirms a place once the course is live, if one is still open. */
 function bonusLine(pc: { nextBonusCents: number | null; noneLeft?: boolean; liveNow?: boolean } | null | undefined): string {
   if (!pc) return '';
-  if (pc.nextBonusCents) return pc.liveNow ? ` Bonus now: ${usd(pc.nextBonusCents)}.` : ` Next bonus ${usd(pc.nextBonusCents)}, if open at go-live.`;
+  if (pc.nextBonusCents) return ` Next bonus ${usd(pc.nextBonusCents)}, if open once you're live.`;
   return pc.noneLeft ? ' No bonus places left.' : '';
 }
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -159,7 +159,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
     try {
       const r = await fetch('/api/operator/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, ...(plan === 'one_year' ? { quotedCents: data.planChoice?.nextBonusCents ?? null } : {}) } : {}) }),
+        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -167,7 +167,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
         return;
       }
       // Signed, but the plan didn't save: stay here and say so (the plan box below lets the owner choose it).
-      if (d.planSaved === false) { setError(d.planError ? `Signed. ${d.planError}` : 'Signed; plan not saved. Choose it below.'); load(); return; }
+      if (d.planSaved === false) { setError('Signed; plan not saved. Choose it below.'); load(); return; }
       onSigned();
     } catch {
       setError('Network error — nothing was recorded. Check your connection and try again.');
