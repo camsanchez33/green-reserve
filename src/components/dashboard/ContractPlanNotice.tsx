@@ -23,9 +23,9 @@ export function ContractPlanNotice() {
   async function choose(p: ContractPlan) {
     setBusy(true); setMsg('');
     try {
-      const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p }) });
+      const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p, quotedCents: d?.nextBonusCents ?? 0 }) });
       const b = await r.json().catch(() => ({})) as { error?: string };
-      if (!r.ok) { setMsg(b.error || 'That didn’t save. Try again.'); return; }
+      if (!r.ok) { setMsg(b.error || 'That didn’t save. Try again.'); setTick(t => t + 1); return; }
       setConfirm(null); setTick(t => t + 1);
     } catch { setMsg('That didn’t save. Check your connection and try again.'); } finally { setBusy(false); }
   }
@@ -33,8 +33,8 @@ export function ContractPlanNotice() {
   const chosen = isContractPlan(d.plan) ? d.plan : null;
   // Review of #786: until the agreement that offers the plans is live, a course with no plan recorded sees nothing
   // here, so the plans never sit above an agreement that still says 30 days' notice.
-  // #795: a course with no plan picks it in the signing step below once the plans are live.
-  if (!chosen) return null;
+  // #795: a course with no plan picks it in the signing step below; one that signed but has no plan picks it here.
+  if (!chosen && d.canChoose.length === 0) return null;
   return (
     <section aria-labelledby="contract-plan" className="mb-6 rounded-lg border border-line p-5">
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>

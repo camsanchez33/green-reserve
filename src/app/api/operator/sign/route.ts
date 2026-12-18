@@ -8,6 +8,7 @@ import { recordSigning, deliverAgreementPdfs } from '@/lib/agreement-sign';
 import { agreementReacceptance } from '@/lib/agreement-required';
 import { evidentiaryIp } from '@/lib/rate-limit';
 import { contractPlansLive, nextBonusCents, setContractPlan } from '@/lib/contract-plans';
+import { PLANS_AGREEMENT_VERSION } from '@/lib/contract-plan-terms';
 import { isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
 
 // AGREEMENT_SPEC AG-2 §1 — the signing step.
@@ -36,15 +37,17 @@ export async function GET(req: NextRequest) {
     });
   }
   const [course, status] = await Promise.all([
-    prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, legalName: true, contractPlan: true, launchBonus: { select: { id: true } }, operator: { select: { name: true } } } }),
+    prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, legalName: true, contractPlan: true, isTest: true, archivedAt: true, launchBonus: { select: { id: true } }, operator: { select: { name: true } } } }),
     agreementStatus(session.courseId),
   ]);
   if (!course) return NextResponse.json({ error: 'Course not found' }, { status: 404 });
   const docs = signableDocuments();
   // #795: a course with no plan picks one as it signs the agreement that sets the plans out.
-  const planNeeded = contractPlansLive() && !isContractPlan(course.contractPlan);
+  // Owner only (staff can't sign), and only while the plans agreement is the one to sign.
+  const oaDoc = docs.find(d => d.document === 'operator_agreement');
+  const planNeeded = !session.isStaff && contractPlansLive() && !isContractPlan(course.contractPlan) && !!oaDoc && oaDoc.version >= PLANS_AGREEMENT_VERSION;
   return NextResponse.json({
-    planChoice: planNeeded ? { needed: true, nextBonusCents: course.launchBonus ? null : await nextBonusCents() } : null,
+    planChoice: planNeeded ? { needed: true, nextBonusCents: course.launchBonus || course.isTest || course.archivedAt ? null : await nextBonusCents() } : null,
     courseName: course.name,
     legalName: course.legalName || '',
     signerName: course.operator?.name ?? '',
@@ -81,10 +84,15 @@ export async function POST(req: NextRequest) {
   // #795: signing the agreement that offers the plans records the plan the course chose, if it has none yet.
   let plan: ContractPlan | null = null;
   if (contractPlansLive() && pick(body.accept).operator_agreement) {
-    const c = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true } });
-    if (c && !isContractPlan(c.contractPlan)) {
+    const c = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true, archivedAt: true } });
+    if (c && !c.archivedAt && !isContractPlan(c.contractPlan)) {
       if (!isContractPlan(body.plan)) return NextResponse.json({ error: 'Choose your plan: a free trial, one year or month-to-month.' }, { status: 400 });
       plan = body.plan;
+      // The bonus the owner was shown: if the next slot changed since, say so before they commit to a year.
+      if (plan === 'one_year' && typeof body.quotedCents === 'number') {
+        const now = await nextBonusCents();
+        if ((now ?? 0) !== body.quotedCents) return NextResponse.json({ error: now ? `The bonus available now is $${(now / 100).toLocaleString('en-US')}. Check it and sign again.` : 'The launch bonuses are all taken now. Check your plan and sign again.', nextBonusCents: now }, { status: 409 });
+      }
     }
   }
 
@@ -105,9 +113,18 @@ export async function POST(req: NextRequest) {
 
   // Recorded once the agreement is: the plan is part of what the course signed. Only when the course still has no
   // plan (a second tab can't change one already chosen), and a one-year plan claims the next bonus slot.
+  // If the plan write fails, the signature still stands (it is the record): the owner picks the plan from the notice
+  // (a signed course with no plan may choose any), so the answer is still a success with planSaved false.
+  let planSaved: boolean | undefined;
+  let bonus: unknown = null;
   if (plan && result.signed.some(r => r.document === 'operator_agreement')) {
-    const now = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true } });
-    if (now && !isContractPlan(now.contractPlan)) await setContractPlan(session.courseId, { plan }, `owner:${session.email}`);
+    try {
+      const r = await setContractPlan(session.courseId, { plan, from: '', audit: { actorType: 'operator', actorId: session.operatorId ?? '', actorName: session.actorLabel } }, session.actorLabel);
+      planSaved = !!r; bonus = r?.bonus ?? null;
+    } catch (e) {
+      console.error('[sign] plan not recorded', e);
+      planSaved = false;
+    }
   }
 
   if (result.signed.length > 0) {
@@ -121,6 +138,7 @@ export async function POST(req: NextRequest) {
     success: true,
     signed: result.signed.map(r => r.document),
     alreadyCurrent: result.alreadyCurrent,
+    planSaved, bonus,
     message: result.signed.length === 0 ? 'Everything is already signed and on file — nothing new to sign.' : undefined,
   });
 }

@@ -150,7 +150,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
     try {
       const r = await fetch('/api/operator/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan } : {}) }),
+        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, quotedCents: data.planChoice?.nextBonusCents ?? 0 } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(d.error || `Could not sign (${r.status}) — nothing was recorded, try again.`); return; }
@@ -189,7 +189,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
                 <input type="radio" name="plan" value={p} checked={plan === p} onChange={() => setPlan(p)} className="mt-0.5 accent-pine" />
                 <span>
                   <span className="font-medium text-ink">{PLAN_WORDS[p].label}.</span>{' '}
-                  <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? (data.planChoice?.nextBonusCents ? ` Signing now: ${usd(data.planChoice.nextBonusCents)}.` : ' No bonus slots are left.') : ''}</span>
+                  <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? (data.planChoice?.nextBonusCents ? ` Next bonus: ${usd(data.planChoice.nextBonusCents)}.` : ' No bonus slots are left.') : ''}</span>
                 </span>
               </label>
             ))}

@@ -20,11 +20,24 @@ nextHeaders.cookies = async () => ({
 const nextServer = require('next/server');
 nextServer.after = () => {};
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
-import { contractPlansLive, setContractPlansLiveForTests } from '../src/lib/contract-plans';
 import { ownerMayChoose } from '../src/lib/contract-plan-terms';
-import { signableDocuments } from '../src/lib/agreements';
+
+// The agreements are read from <cwd>/legal/documents. This test runs from a scratch copy in which v2027-01-01 is
+// published (no draft marker), as it will be after Cam's approval, so the plans are live the real way.
+const REPO = process.cwd();
+const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cps795-'));
+fs.cpSync(path.join(REPO, 'legal'), path.join(SCRATCH, 'legal'), { recursive: true });
+const oaFile = path.join(SCRATCH, 'legal/documents/operator-agreement/2027-01-01.md');
+fs.writeFileSync(oaFile, fs.readFileSync(oaFile, 'utf8').replace('draft: true', 'counselWaived: 2026-12-18 by test'));
+process.chdir(SCRATCH);
+type Lib = typeof import('../src/lib/contract-plans');
+let contractPlansLive: Lib['contractPlansLive'], setContractPlansLiveForTests: Lib['setContractPlansLiveForTests'];
+let signableDocuments: typeof import('../src/lib/agreements')['signableDocuments'];
 // The sign route pulls in the PDF renderer (courtesy copies, sent after the response); this test never renders one.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Mod = require('module');
@@ -62,11 +75,14 @@ const post = (url: string, body: unknown) => new NextRequest(`http://localhost${
 const json = async (r: Response) => ({ status: r.status, body: await r.json().catch(() => ({})) as Record<string, unknown> });
 
 async function main() {
+  ({ contractPlansLive, setContractPlansLiveForTests } = await import('../src/lib/contract-plans'));
+  ({ signableDocuments } = await import('../src/lib/agreements'));
   ({ GET: signGET, POST: signPOST } = await import('../src/app/api/operator/sign/route') as unknown as { GET: Route; POST: Route });
   ({ GET: planGET, POST: planPOST } = await import('../src/app/api/operator/contract-plan/route') as unknown as { GET: Route; POST: Route });
   await cleanup();
   check('ownerMayChoose: trial → one year / month-to-month; month-to-month → one year; never off one year', ownerMayChoose('trial', 'one_year') && ownerMayChoose('trial', 'month_to_month') && !ownerMayChoose('trial', 'trial') && ownerMayChoose('month_to_month', 'one_year') && !ownerMayChoose('month_to_month', 'trial') && !ownerMayChoose('one_year', 'month_to_month') && !ownerMayChoose('one_year', 'trial') && ownerMayChoose('', 'trial'));
-  check('with v2027-01-01 still a draft, the plans are not live', contractPlansLive() === false);
+  check('with v2027-01-01 published, the plans are live and it is the operator agreement to sign', contractPlansLive() === true && signableDocuments().find(d => d.document === 'operator_agreement')?.version === '2027-01-01');
+  setContractPlansLiveForTests(false);
 
   // ── Not live: signing as before ──
   const a = await owner('a'); await a.login();
@@ -76,7 +92,7 @@ async function main() {
   check('not live: signing works with no plan and records none', sa.status === 200 && (await prisma.course.findUnique({ where: { id: a.course.id } }))?.contractPlan === '', sa);
   check('not live: the owner can’t choose here', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 409);
 
-  setContractPlansLiveForTests(true);
+  setContractPlansLiveForTests(null);
   // ── Live: a plan is required when signing ──
   const b = await owner('b'); await b.login();
   const gb = await json(await signGET(new NextRequest('http://localhost/api/operator/sign')));
@@ -102,6 +118,28 @@ async function main() {
   const again = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'month_to_month' }))));
   check('signing again changes nothing (already signed, plan kept)', again.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year', again);
 
+  // A quote that no longer holds is refused before anything is signed.
+  const q = await owner('q'); await q.login();
+  const sq = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year', quotedCents: 1_000_000 }))));
+  check('signing one year with a stale bonus quote is a 409 with the figure now, nothing signed', sq.status === 409 && typeof sq.body.nextBonusCents === 'number' && sq.body.nextBonusCents !== 1_000_000 && (await prisma.agreementAcceptance.count({ where: { courseId: q.course.id } })) === 0, sq);
+
+  // The owner's change is recorded.
+  check('owner changes are recorded in CourseSettingChange', (await prisma.courseSettingChange.count({ where: { courseId: b.course.id, field: 'contractPlan' } })) === 3);
+
+  // A course that signed only the older agreement can't choose here (Publish starts its re-sign window).
+  const e = await owner('e'); await e.login();
+  await prisma.course.update({ where: { id: e.course.id }, data: { contractPlan: 'trial', trialEndsAt: new Date(Date.now() + 86_400_000) } });
+  await prisma.agreementAcceptance.create({ data: { courseId: e.course.id, document: 'operator_agreement', version: '2026-12-01', textHash: 'x', signerName: 'Pat', signerTitle: 'Owner', signerEmail: 'e@test.local', ip: '127.0.0.1', userAgent: 't' } });
+  const ge = await json(await planGET());
+  const pe = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
+  check('a course signed only on the older agreement gets no choices and can’t claim', JSON.stringify(ge.body.canChoose) === '[]' && pe.status === 409 && (await prisma.launchBonusClaim.count({ where: { courseId: e.course.id } })) === 0, { ge: ge.body.canChoose, pe });
+
+  // An archived course never claims.
+  const f = await owner('f'); await f.login();
+  await prisma.course.update({ where: { id: f.course.id }, data: { archivedAt: new Date() } });
+  const sf = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year' }))));
+  check('an archived course signs without a plan and claims nothing', sf.status === 200 && (await prisma.course.findUnique({ where: { id: f.course.id } }))?.contractPlan === '' && (await prisma.launchBonusClaim.count({ where: { courseId: f.course.id } })) === 0, sf);
+
   // A course with no plan is sent to the signing step; staff are refused.
   const d = await owner('d'); await d.login();
   check('owner route: a course with no plan is sent to sign', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 409);
@@ -109,8 +147,9 @@ async function main() {
   jar = {};
   check('owner route: signed out is a 401', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 401);
 
-  setContractPlansLiveForTests(null);
   await cleanup();
+  process.chdir(REPO);
+  fs.rmSync(SCRATCH, { recursive: true, force: true });
   console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-signing: all passed');
   process.exitCode = failed ? 1 : 0;
 }

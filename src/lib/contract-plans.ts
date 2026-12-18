@@ -76,16 +76,18 @@ async function nextFreeSlot(db: Db): Promise<{ tier: BonusTier; slot: number; am
 
 const isUniqueClash = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
-export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' };
+export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'archived' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' };
 
 /** Inside a transaction: claim the next free slot for a course, if it may have one. */
 async function claimIn(tx: Db, courseId: string, by: string): Promise<BonusOutcome> {
   // Claims queue on one transaction-scoped lock, so courses signing at the same moment take slots in turn instead of
   // racing (the unique index stays the backstop; review of #786 saw a 12-way race exhaust the retries).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
-  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, contractPlan: true, launchBonus: { select: { id: true } } } });
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, contractPlan: true, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
+  // Security review of #796: an archived course (its owner can still sign in) never takes a slot.
+  if (course.archivedAt) return { claimed: false, why: 'archived' };
   // Only a course on the one-year contract is owed a slot.
   if (course.contractPlan !== 'one_year') return { claimed: false, why: 'not_one_year' };
   // One per course, ever: a released claim stays on the course (the record), so it does not claim again.
@@ -122,7 +124,17 @@ export async function releaseLaunchBonus(claimId: string, by: string, note: stri
   return r.count === 1;
 }
 
-export type PlanChange = { plan: ContractPlan; startedAt?: Date };
+/**
+ * from: the plan the caller saw (#796 reviews): checked again under the claim lock, so two owner requests at once
+ * can't both pass a check made on the old plan. audit: the owner's change, written to CourseSettingChange in the
+ * same transaction (admin changes are audited by their route).
+ */
+export type PlanChange = { plan: ContractPlan; startedAt?: Date; from?: string; audit?: { actorType: 'operator'; actorId: string; actorName: string } };
+
+/** The course's plan changed since the caller read it. */
+export class PlanChangedError extends Error {
+  constructor() { super('Your plan just changed. Refresh to see it.'); }
+}
 
 /** A course holding a live bonus slot can only stay on one-year: moving it off needs the slot freed first. */
 export class HoldsBonusError extends Error {
@@ -150,9 +162,15 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
     // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
     if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
+    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true } });
+    if (!before) return null;
+    if (change.from !== undefined && before.contractPlan !== change.from) throw new PlanChangedError();
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;
     const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by) : null;
+    if (change.audit) {
+      await tx.courseSettingChange.create({ data: { courseId, ...change.audit, actorName: change.audit.actorName.slice(0, 120), field: 'contractPlan', before: before.contractPlan, after: bonus?.claimed ? `${change.plan} (bonus ${bonus.tier} slot ${bonus.slot})` : change.plan } });
+    }
     return { plan: change.plan, startedAt: start, bonus };
   });
 }
