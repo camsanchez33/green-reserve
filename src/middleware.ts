@@ -13,7 +13,8 @@ const secret = rawSecret ? new TextEncoder().encode(rawSecret) : null;
 async function hasValidToken(
   req: NextRequest,
   cookieName: string,
-  allowedTypes: string[]
+  allowedTypes: string[],
+  needsDevice = false
 ): Promise<boolean> {
   if (!secret) return false; // fail closed
   const token = req.cookies.get(cookieName)?.value;
@@ -22,6 +23,9 @@ async function hasValidToken(
     const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] });
     // All token kinds (operator, staff, golfer, pending_2fa, member_invite)
     // share one signing secret — the type check stops cross-cookie reuse.
+    // #794: in a browser holding a counter device cookie, only an email login made on that tablet (lib/paired-login,
+    // claim `cd`) counts; it expires 7.5 idle minutes after it was last renewed. The routes check the device itself.
+    if (needsDevice && (typeof payload.cd !== 'string' || !payload.cd)) return false;
     return typeof payload.type === 'string' && allowedTypes.includes(payload.type);
   } catch {
     return false;
@@ -69,9 +73,11 @@ export async function middleware(req: NextRequest) {
   if (pathname.startsWith('/dashboard') && !isPublic(pathname, DASHBOARD_PUBLIC)) {
     // COUNTER-MODE part 3: a counter tablet's PIN session (gr_counter, type 'counter') also opens the dashboard's pages;
     // every route still checks the whole session (lib/session). A paired tablet with no live session goes to its PIN pad.
-    const valid = await hasValidToken(req, 'gr_operator', ['operator', 'staff']) || await hasValidToken(req, 'gr_counter', ['counter']);
+    // #794: on a paired tablet an email login opens pages only while it is that tablet's and not idle past its limit.
+    const paired = req.cookies.has('gr_counter_device');
+    const valid = await hasValidToken(req, 'gr_operator', ['operator', 'staff'], paired) || await hasValidToken(req, 'gr_counter', ['counter']);
     if (!valid) {
-      return NextResponse.redirect(new URL(req.cookies.has('gr_counter_device') ? '/dashboard/counter' : '/dashboard/login', req.url));
+      return NextResponse.redirect(new URL(paired ? '/dashboard/counter' : '/dashboard/login', req.url));
     }
   }
 

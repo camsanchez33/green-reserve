@@ -9,6 +9,7 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, readCounterSessionToken,
 import { readCounterDevice, type LiveDevice } from './counter-device';
 import { counterStaffPermissions, counterLabel } from './counter-pin';
 import { counterModeOn } from './counter-mode';
+import { pairedLoginStands } from './paired-login';
 
 export const ACTIVE_COURSE_COOKIE = 'gr_active_course';
 
@@ -123,6 +124,8 @@ async function touchPersonActive(staffId: string, last: Date | null, now = new D
 export async function liveOperatorSession(): Promise<DashboardSession | null> {
   const session = await getOperatorSession();
   if (!session) return null;
+  // #794: an email login on a counter tablet stands only with that tablet's device (lib/paired-login).
+  if (!(await pairedLoginStands(session))) return null;
   if (session.kind === 'staff') {
     const row = await prisma.courseStaff.findUnique({ where: { id: session.staffId }, select: { active: true, removedAt: true, sessionVersion: true } });
     if (!row || !row.active || row.removedAt || (session.sv ?? 0) !== row.sessionVersion) return null;
@@ -193,6 +196,10 @@ export async function resolveDashboardSession(): Promise<ResolvedSession | null>
   // COUNTER-MODE part 3: no email login in this browser — a counter tablet's PIN session, if it has a live one.
   // An email login always wins (one signed in on a paired tablet is that login, exactly as before).
   if (!session) return resolveCounterSession();
+  // #794: in a browser that is a working counter tablet, an email login stands only as that tablet's (it ends after 7
+  // idle minutes, then the token no longer verifies and the line above falls back to the PIN pad's session). Any other
+  // email login there, or a tablet login away from its tablet, is signed out (its cookie cleared), never passed over.
+  if (!(await pairedLoginStands(session))) return null;
 
   if (session.kind === 'staff') {
     // HOTFIX after the SD review: the staff JWT was trusted for its whole

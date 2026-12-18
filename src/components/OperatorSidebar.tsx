@@ -6,7 +6,7 @@ import {
   Calendar, BarChart2, Clock, Users, Settings, LogOut, XCircle,
   Flag, DollarSign, MessageSquare, ShoppingBag, Home, UserCheck, AlertTriangle, ExternalLink,
 } from 'lucide-react';
-import { useDashboardAccess, type CounterAccess } from '@/lib/use-dashboard-access';
+import { useDashboardAccess, type IdleLimits } from '@/lib/use-dashboard-access';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
 // CADDIE (Cam 2026-12-07): the corner assistant. It renders the current assistant (BirdieWidget) unchanged until CADDIE_AGENT_ID is set.
 import CaddieWidget from '@/components/caddie/CaddieWidget';
@@ -95,7 +95,8 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   // COUNTER-MODE part 3: a counter tablet's PIN session. Its rail shows only what that PIN opens (a counter-staff PIN:
   // the counter's own tabs), its foot has Course alert and Lock (never Sign out), and the ribbon names the counter.
   const counter = access.counter;
-  useCounterIdle(counter);
+  // #794: an email login on a paired counter tablet locks after the same idle time (lib/paired-login).
+  useCounterIdle(counter ?? access.tabletLogin, counter ? 'unlocked' : 'signedIn');
 
   // Every dashboard page renders this sidebar with its tab as `active` — the
   // one place we can credit a tab visit for the Getting Started checklist's
@@ -524,10 +525,12 @@ export async function lockCounter(reason: 'button' | 'idle' | 'closed') {
  * or a scroll counts as use; the page tells the server at most every `activityEveryMs` (the only thing that moves the
  * server's own idle limit), and locks itself after `idleMs` without use. Every 30 seconds it also asks whether the
  * session still stands (removed device, PIN reset, a newer PIN on this tablet) and goes to the PIN pad if not.
+ * #794: the same for an email login on a paired counter tablet (`live` 'signedIn': the pad's answer for that login);
+ * its idle lock ends the login (POST /api/counter/lock) and lands on the PIN pad.
  */
-function useCounterIdle(counter: CounterAccess | null) {
-  const idleMs = counter?.idleMs ?? 0;
-  const everyMs = counter?.activityEveryMs ?? 0;
+function useCounterIdle(limits: IdleLimits | null, live: 'unlocked' | 'signedIn') {
+  const idleMs = limits?.idleMs ?? 0;
+  const everyMs = limits?.activityEveryMs ?? 0;
   useEffect(() => {
     if (!idleMs) return;
     let last = Date.now();
@@ -548,8 +551,8 @@ function useCounterIdle(counter: CounterAccess | null) {
     const idle = setInterval(() => { if (!gone && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);
     const check = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
-      fetch('/api/counter/pad', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d.unlocked !== true) toPad(); }).catch(() => {});
+      fetch('/api/counter/pad', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d[live] !== true) toPad(); }).catch(() => {});
     }, 30_000);
     return () => { for (const k of kinds) window.removeEventListener(k, used, { capture: true }); clearInterval(idle); clearInterval(check); };
-  }, [idleMs, everyMs]);
+  }, [idleMs, everyMs, live]);
 }

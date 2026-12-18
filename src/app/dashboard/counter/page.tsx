@@ -4,7 +4,7 @@
 // counter's first tab; every PIN that doesn't open gets the same answer ("That PIN isn’t right."), never saying which
 // PINs exist; a lock says "Too many wrong PINs. Try again later.", and a moment's clash with another try just "Try
 // again." A device that no longer works says so. Arriving here with a session still open (a Lock that never reached the
-// server) locks it: this page means locked. Public in middleware; GET /api/counter/pad decides what it shows.
+// server) locks it: this page means locked. #794: so does an email login on this tablet (lib/paired-login). Public in middleware; GET /api/counter/pad decides what it shows.
 // Part 4a (the counter mockup): after Close for the day ("Lock this counter") the pad says "Closed for today" and
 // "Online bookings keep running." (`?closed=1` from the lock, or the pad's closedToday while today's register stays
 // closed out); the keys still work for the next PIN.
@@ -32,7 +32,7 @@ export default function CounterPadPage() {
       .then(async d => {
         if (!live) return;
         if (!d?.paired) { setPad({ state: 'unpaired', gone: d?.gone === true }); return; }
-        if (d.unlocked) await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'button' }) }).catch(() => {});
+        if (d.unlocked || d.signedIn) await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'button' }) }).catch(() => {});
         const closed = d.closedToday === true || new URLSearchParams(window.location.search).get('closed') === '1';
         if (live) setPad({ state: 'pad', course: String(d.course ?? ''), counter: String(d.counter ?? ''), closed });
       })

@@ -52,9 +52,24 @@ export async function signPendingTwoFactorToken(payload: { operatorId: string })
 }
 
 // Returns session for both operators and staff — unified shape
+// #794 (Beast 2026-12-18): `cd` and `st` are set only on an email login made in a browser that is a working counter
+// tablet (lib/paired-login): `cd` is that counter device's id, `st` when the login was signed in (ms). Such a token
+// expires 7 minutes 30 seconds after it was last renewed (only POST /api/counter/activity renews it) and is never
+// renewed by the sliding refresh below; lib/session checks it against the tablet's device cookie on every request.
 export type DashboardSession =
-  | { kind: 'operator'; operatorId: string; email: string; sv?: number }
-  | { kind: 'staff'; staffId: string; courseId: string; email: string; sv?: number };
+  | { kind: 'operator'; operatorId: string; email: string; sv?: number; cd?: string; st?: number }
+  | { kind: 'staff'; staffId: string; courseId: string; email: string; sv?: number; cd?: string; st?: number };
+
+/** The login a verified gr_operator payload names, else null. A `cd` without a numeric `st` (or the other way) is null. */
+function dashboardSessionOf(payload: Record<string, unknown>): DashboardSession | null {
+  const paired = payload.cd !== undefined || payload.st !== undefined;
+  if (paired && (typeof payload.cd !== 'string' || !payload.cd || typeof payload.st !== 'number')) return null;
+  const pair = paired ? { cd: payload.cd as string, st: payload.st as number } : {};
+  const sv = typeof payload.sv === 'number' ? payload.sv : undefined;
+  if (payload.type === 'operator') return { kind: 'operator', operatorId: payload.operatorId as string, email: payload.email as string, sv, ...pair };
+  if (payload.type === 'staff') return { kind: 'staff', staffId: payload.staffId as string, courseId: payload.courseId as string, email: payload.email as string, sv, ...pair };
+  return null;
+}
 
 export async function getOperatorSession(): Promise<DashboardSession | null> {
   const cookieStore = await cookies();
@@ -62,19 +77,49 @@ export async function getOperatorSession(): Promise<DashboardSession | null> {
   if (!token) return null;
   const payload = await verifyToken(token);
   if (!payload) return null;
+  const session = dashboardSessionOf(payload);
+  if (!session) return null;
+  // #794: a counter tablet's email login is renewed only by someone touching the screen, never by the sliding refresh.
+  if (session.cd) return session;
 
   if (payload.type === 'operator') {
     const p = payload as { operatorId: string; email: string; sv?: number; iat?: number; exp?: number };
     // Sliding renewal: reissue token when >50% of TTL has elapsed
     await maybeRefreshOperatorToken(p, cookieStore);
-    return { kind: 'operator', operatorId: p.operatorId, email: p.email, sv: p.sv };
-  }
-  if (payload.type === 'staff') {
+  } else {
     const p = payload as { staffId: string; courseId: string; email: string; sv?: number; iat?: number; exp?: number };
     await maybeRefreshStaffToken(p, cookieStore);
-    return { kind: 'staff', staffId: p.staffId, courseId: p.courseId, email: p.email, sv: p.sv };
   }
-  return null;
+  return session;
+}
+
+/**
+ * #794: the login in a gr_operator token, read without the cookie jar (the sign-in funnel and Lock). With
+ * `expiredWithinMs`, a token whose expiry passed less than that long ago still reads (Lock records the idle lock of a
+ * login whose 7.5 minutes just ran out). The signature and type are always checked.
+ */
+export async function readDashboardToken(token: string | null | undefined, now = new Date(), opts: { expiredWithinMs?: number } = {}): Promise<DashboardSession | null> {
+  if (!token || typeof token !== 'string' || token.length > 4000) return null;
+  try {
+    const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], currentDate: now, ...(opts.expiredWithinMs ? { clockTolerance: Math.ceil(opts.expiredWithinMs / 1000) } : {}) });
+    return dashboardSessionOf(payload);
+  } catch { return null; }
+}
+
+/**
+ * #794: the gr_operator token for an email login on a counter tablet (lib/paired-login): the same login's claims
+ * (type, ids, email, sv) plus `cd` (the device) and `st` (sign-in time, ms), expiring at `expMs`. Nothing else from
+ * the earlier token is carried.
+ */
+export async function signPairedLoginToken(s: DashboardSession & { cd: string; st: number }, now: Date, expMs: number): Promise<string> {
+  const claims = s.kind === 'operator'
+    ? { type: 'operator', operatorId: s.operatorId, email: s.email, sv: s.sv, cd: s.cd, st: s.st }
+    : { type: 'staff', staffId: s.staffId, courseId: s.courseId, email: s.email, sv: s.sv, cd: s.cd, st: s.st };
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt(Math.floor(now.getTime() / 1000))
+    .setExpirationTime(Math.floor(expMs / 1000))
+    .sign(secret);
 }
 
 async function maybeRefreshOperatorToken(

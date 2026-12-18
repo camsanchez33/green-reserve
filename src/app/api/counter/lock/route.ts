@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { securityEvent } from '@/lib/security-events';
 import { COUNTER_SESSION_COOKIE, CLEAR_COOKIE, readCounterSessionToken, endCounterSession } from '@/lib/counter-session';
+import { endPairedLogin } from '@/lib/paired-login';
 
 // COUNTER-MODE part 3: Lock, from the rail's Lock button (reason 'button') or the page's own 7-minute idle timer
 // (reason 'idle'); part 4a: "Lock this counter" after Close for the day (reason 'closed'). Ends the device's session ON THE SERVER (its hash is cleared, so a copy of the cookie is dead too),
 // clears the cookie and returns the tablet to the PIN pad. Accepts a session whose idle expiry already passed, so the
 // idle lock is still recorded. One counter_locked security event when a live session was ended (none for a repeat).
 // The session is all it touches, so it takes no permission key (as sign-out takes none).
+// #794: it also ends this browser's email login when that login is a counter tablet's (lib/paired-login: the page's
+// own 7-minute idle lock, or arriving at the PIN pad with it still open), with one counter_locked event naming the
+// login. A normal email login is never touched here.
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
@@ -18,5 +22,6 @@ export async function POST(req: NextRequest) {
   }
   const res = NextResponse.json({ success: true, redirect: '/dashboard/counter' });
   res.cookies.set(COUNTER_SESSION_COOKIE, '', CLEAR_COOKIE);
+  await endPairedLogin(req, res, reason);
   return res;
 }

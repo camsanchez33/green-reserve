@@ -23,6 +23,9 @@ export async function GET() {
       counterMode: counterModeOn(), takesCash: await courseTakesCash(c.courseId), counter: { name: c.counter.deviceName || c.counter.counterName, counterName: c.counter.counterName, person: c.actorName, pin: c.counter.pin, tabs: c.counter.tabs, takesCash: c.counter.takesCash, idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS },
     });
   }
+  // #794: an email login on a counter tablet (lib/paired-login) locks after the same idle time as a PIN session; the
+  // rail's idle timer and activity pings run for it as for a PIN session. Absent for every other email login.
+  const tabletLogin = session.cd ? { idleMs: IDLE_MS, activityEveryMs: ACTIVITY_EVERY_MS } : null;
   // SD-1: the sidebar hides the configuration tabs for staff — no point
   // offering doors that now 403.
   // SP-A: the login's permissions ride along — the sidebar, the tee sheet and
@@ -30,7 +33,7 @@ export async function GET() {
   if (session.kind !== 'operator') {
     const staff = await resolveDashboardSession();
     if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    return NextResponse.json({ courses: [], activeCourseId: null, isStaff: true, permissions: staff.permissions, counterMode: await courseInCounterMode(staff.courseId), takesCash: await courseTakesCash(staff.courseId) });
+    return NextResponse.json({ courses: [], activeCourseId: null, isStaff: true, permissions: staff.permissions, counterMode: await courseInCounterMode(staff.courseId), takesCash: await courseTakesCash(staff.courseId), tabletLogin });
   }
 
   const courses = await prisma.course.findMany({
@@ -45,5 +48,5 @@ export async function GET() {
   // out cash buttons, labels and hints when it is off (display only; the routes refuse cash on their own).
   // Part 4b final review (2026-12-09): counterMode = this course is in counter mode (lib/counter-mode switched on and the
   // course has counters): only then do the register's wider read gates show (OpenRegister).
-  return NextResponse.json({ courses, activeCourseId: resolved?.courseId ?? courses[0]?.id ?? null, isStaff: false, permissions: ALL_KEYS, counterMode: resolved ? await courseInCounterMode(resolved.courseId) : false, takesCash: resolved ? await courseTakesCash(resolved.courseId) : false });
+  return NextResponse.json({ courses, activeCourseId: resolved?.courseId ?? courses[0]?.id ?? null, isStaff: false, permissions: ALL_KEYS, counterMode: resolved ? await courseInCounterMode(resolved.courseId) : false, takesCash: resolved ? await courseTakesCash(resolved.courseId) : false, tabletLogin });
 }

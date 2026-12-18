@@ -9,6 +9,7 @@ import { claimSecondFactorAttempt, spendSecondFactorIfOut, useSecondFactorCode }
 import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
 import { noteSignInDevice } from '@/lib/operator-device';
 import { ownerSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
+import { setDashboardLogin } from '@/lib/paired-login';
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req);
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest) {
   else redirect = landingPath(await landingOrNull(ownerSetupLanding(operator.id, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value)), operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard');
 
   const res = NextResponse.json({ success: true, redirect });
-  res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
+  // #794: on a paired counter tablet this is a counter tablet's login, which ends after 7 idle minutes (lib/paired-login).
+  await setDashboardLogin(req, res, token);
   res.cookies.set('gr_2fa_pending', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 0, path: '/' });
   // DEVICE-NAMES: keep or start this browser's device (its name shows in the ribbon). Never throws, never blocks.
   await noteSignInDevice(req, res, { operatorId: operator.id });
