@@ -28,6 +28,8 @@ export function installPath(b: { standalone: boolean; canPrompt: boolean; safari
   return b.safari ?? 'other';
 }
 
+const PLACE = { setup: 'Set up your devices', team: 'Team, Counters' } as const;
+
 /** The flow's words. `c` is the counter's name. */
 export const DEVICE_WORDS = {
   pickTitle: 'What is this device?',
@@ -40,15 +42,18 @@ export const DEVICE_WORDS = {
   installButton: 'Install app',
   promptNote: 'Your browser asks to install it. Press Install.',
   promptWaiting: 'Installing. One moment.',
-  promptDeclined: 'Not installed. You can install it later from Install app, at the foot of the left rail, or use it in the browser for now.',
-  promptLater: 'Your browser will offer the install again later, from Install app at the foot of the left rail.',
+  // `phone`: a phone-width screen, where Install app sits under More instead of at the foot of the left rail.
+  promptDeclined: (phone: boolean) => `Not installed. You can install it later from Install app, ${phone ? 'under More' : 'at the foot of the left rail'}, or use it in the browser for now.`,
+  promptLater: (phone: boolean) => `Your browser will offer the install again later, from Install app ${phone ? 'under More' : 'at the foot of the left rail'}.`,
   iosSteps: ['Tap Share, at the foot of Safari (on an iPad, at the top).', 'Tap Add to Home Screen, then Add.', 'Open GreenReserve from your Home Screen and sign in there.'],
   macSteps: ['In the menu bar choose File, then Add to Dock.', 'Press Add.', 'Open GreenReserve from your Dock and sign in there.'],
-  finishInApp: (c: string | null) => (c ? `Then open Set up your devices in the app and pick ${c} again. The app keeps its own sign-in, so this device is set up there.` : 'Then open Set up your devices in the app. The app keeps its own sign-in, so it is recorded there.'),
+  // `from`: where the flow was opened (setup's Set up your devices, or Team, Counters), so the words name that place.
+  finishInApp: (c: string | null, from: 'setup' | 'team' = 'setup') => (c ? `Then open ${PLACE[from]} in the app and ${from === 'team' ? `press Make this a counter tablet on ${c}` : `pick ${c}`} again. The app keeps its own sign-in, so this device is set up there.` : `Then open ${PLACE[from]} in the app. The app keeps its own sign-in, so it is recorded there.`),
   other: 'This browser isn’t offering to install GreenReserve. To install it, open greenreserve.app/dashboard in Chrome or Edge. Already installed? Carry on here: the app shows as Installed the first time it opens.',
   windowsTitle: 'Download for Windows',
+  windowsCard: 'The Windows app',
   windowsNote: 'The GreenReserve app for Windows. It goes into your Downloads.',
-  windowsAfter: (c: string | null) => `Open the installer from your Downloads, then open GreenReserve from the Start menu and sign in there. ${c ? `Open Set up your devices in the app and pick ${c} again.` : 'Open Set up your devices in the app.'} The app keeps its own sign-in, so this computer is set up there.`,
+  windowsAfter: (c: string | null, from: 'setup' | 'team' = 'setup') => `Open the installer from your Downloads, then open GreenReserve from the Start menu and sign in there. ${c ? `Open ${PLACE[from]} in the app and ${from === 'team' ? `press Make this a counter tablet on ${c}` : `pick ${c}`} again.` : `Open ${PLACE[from]} in the app.`} The app keeps its own sign-in, so this computer is set up there.`,
   orBrowser: 'Or install it from this browser',
   inBrowser: 'Use it in the browser for now',
   pairTitle: (c: string) => `Make this device ${c}`,
@@ -69,7 +74,7 @@ export const DEVICE_WORDS = {
   pairButton: 'Pair this device',
   pinTitle: (c: string) => `${c}’s PIN`,
   pinNote: 'Everyone at this counter uses it. It won’t be shown again.',
-  usePin: (c: string) => `Use ${c}’s PIN.`,
+  usePin: (c: string) => `Use ${c}’s PIN`,
   usePinNote: 'The same PIN as before. Everyone at this counter uses it.',
   openPad: 'Open the PIN pad',
   ownDone: 'This device is set up',

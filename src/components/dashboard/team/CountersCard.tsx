@@ -22,9 +22,8 @@ type Open = null | { kind: 'counter' } | { kind: 'person' } | { kind: 'pair'; co
 
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 min-h-[44px] border-t border-line text-[13.5px] text-ink';
 
-/** `onChange`: called after each change made here (setup's frame re-reads its own view, #778). `pairLinks`: show
- *  "Make this a counter tablet" (off on setup's Set up your devices, which asks "What is this device?" itself). */
-export function CountersCard({ onChange, pairLinks = true }: { onChange?: () => void; pairLinks?: boolean } = {}) {
+/** `onChange`: called after each change made here (setup's frame re-reads its own view, #778). */
+export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
   const access = useDashboardAccess();
   const courseCashOff = access.loaded && !access.takesCash; // CASH-OFF-WORDS: every counter reads "Card only" when the course doesn't take cash
   const [data, setData] = useState<Data | null>(null);
@@ -99,7 +98,7 @@ export function CountersCard({ onChange, pairLinks = true }: { onChange?: () => 
           {c.removedForGuessing.map(d => (
             <p key={d.id} className="px-3.5 py-1.5 border-t border-line text-[12.5px] text-bad">{d.name || 'A tablet'} was removed after too many wrong PINs, {whenShort(d.at)}.</p>
           ))}
-          {pairLinks && data.tabletsOn && !c.devices.some(d => d.current) && (
+          {data.tabletsOn && !c.devices.some(d => d.current) && (
             <div className={ROW}><button type="button" className={LINK} onClick={() => setOpen({ kind: 'pair', counter: c })}>Make this a counter tablet</button></div>
           )}
         </section>
@@ -125,7 +124,7 @@ export function CountersCard({ onChange, pairLinks = true }: { onChange?: () => 
       {open?.kind === 'person' && data && <AddPersonPopup counters={data.counters} candidates={data.candidates} onClose={() => setOpen(null)} onPin={(name, pin) => { setOpen({ kind: 'pin', name, pin }); reload(); }} />}
       {open?.kind === 'pair' && data && (
         <DeviceSetupFlow choice={{ kind: 'counter', counter: { id: open.counter.id, name: open.counter.name, hasPin: !!data.counters.find(c => c.id === open.counter.id)?.shared } }}
-          onClose={() => setOpen(null)} />
+          from="team" onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'pin' && <PinPopup name={open.name} pin={open.pin} onClose={() => setOpen(null)} />}
     </Card>

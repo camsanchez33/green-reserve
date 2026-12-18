@@ -13,9 +13,13 @@
 //     already runs as the app; the dashboard's ribbon read records it too whenever it runs as the app.
 //   - On iPhone, iPad and Mac Safari, and with the Windows download, the installed app keeps its own sign-in, so the
 //     screen says to finish inside the app; "Use it in the browser for now" pairs here without installing.
-//   - A full-screen surface like the till's (CheckoutScreen): the shared scroll lock (FOCUS-1), focus on the screen and
-//     back where it was when it closes, Escape closes until pairing starts.
-import { useCallback, useEffect, useRef, useState } from 'react';
+//   - A full-screen surface like the till's (CheckoutScreen, `h-full`: opaque, not the floating glass dialog): portalled
+//     to the body with everything else on the page `inert` while it is open, so Tab and Enter never reach the page
+//     behind (the once-only PIN can't be lost to the setup frame's Back); the shared scroll lock (FOCUS-1); focus on the
+//     screen's heading and back where it was when it closes; Escape closes until pairing starts.
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Card } from '@/components/ui/Card';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { FIELD } from '@/components/dashboard/settings/ui';
 import { LINK, Field } from '@/components/dashboard/team/shared';
@@ -31,15 +35,17 @@ type Stage = { at: 'install' } | { at: 'pair'; counter: FlowCounter; installed: 
   | { at: 'paired'; counter: FlowCounter; answer: PairAnswer; asked: boolean } | { at: 'own-done'; installed: boolean };
 
 const SUB = 'text-[14px] leading-snug text-ink-soft';
+/** A text link with a 44px target. */
+const TAP = LINK + ' min-h-[44px] px-1';
 const BIG = 'inline-flex items-center justify-center min-h-[48px] px-5 rounded-[10px] bg-pine hover:bg-pine-hover text-white text-[14.5px] font-semibold disabled:opacity-40';
 const GHOST_BIG = 'inline-flex items-center justify-center min-h-[48px] px-5 rounded-[10px] border border-line-strong text-[14.5px] font-semibold text-ink hover:bg-[var(--op-field)]';
-const CARD = 'bg-card rounded-[10px] shadow-card p-4 flex flex-col gap-3';
+const CARD = 'p-4 flex flex-col gap-3';
 const H1 = 'font-serif text-[30px] font-semibold leading-tight';
 
 /** `windowsDownload`: GreenReserve's own download address for the signed Windows app, null when none is offered; left
- *  out, the flow asks the server. */
-export function DeviceSetupFlow({ choice, windowsDownload, onClose, onChanged }: {
-  choice: FlowChoice; windowsDownload?: string | null; onClose: () => void; onChanged?: () => void;
+ *  out, the flow asks the server. `from`: where it was opened, so "finish inside the app" names that place. */
+export function DeviceSetupFlow({ choice, windowsDownload, from = 'setup', onClose, onChanged }: {
+  choice: FlowChoice; windowsDownload?: string | null; from?: 'setup' | 'team'; onClose: () => void; onChanged?: () => void;
 }) {
   const [stage, setStage] = useState<Stage>({ at: 'install' });
   const [busy, setBusy] = useState(false);
@@ -61,13 +67,28 @@ export function DeviceSetupFlow({ choice, windowsDownload, onClose, onChanged }:
     return () => window.removeEventListener('keydown', esc);
   }, []);
   const box = useRef<HTMLDivElement>(null);
-  useScrollLock(box, true, false);
+  const headId = useId();
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHost(document.body); }, []);
+  useScrollLock(box, !!host, false);
+  // Everything else on the page is inert while this is open: no Tab, click or Enter reaches it.
   useEffect(() => {
+    if (!host) return;
+    const others = Array.from(host.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== box.current && !el.hasAttribute('inert'));
+    others.forEach(el => el.setAttribute('inert', ''));
     const before = document.activeElement as HTMLElement | null;
     box.current?.focus();
-    return () => { before?.focus?.(); };
-  }, []);
-  useEffect(() => { if (stage.at !== 'install') box.current?.focus(); }, [stage.at]);
+    return () => { others.forEach(el => el.removeAttribute('inert')); before?.focus?.(); };
+  }, [host]);
+  // Each step starts at its own heading (or the step's own autoFocus button, which runs first).
+  useEffect(() => {
+    if (!host) return;
+    const t = setTimeout(() => {
+      if (box.current && !box.current.contains(document.activeElement)) box.current.focus();
+      else if (document.activeElement === box.current) (box.current?.querySelector('h1') as HTMLElement | null)?.focus();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [stage.at, host]);
 
   const afterInstall = useCallback(async (installed: boolean) => {
     if (choice.kind === 'counter') { setStage({ at: 'pair', counter: choice.counter, installed }); return; }
@@ -76,30 +97,33 @@ export function DeviceSetupFlow({ choice, windowsDownload, onClose, onChanged }:
     setStage({ at: 'own-done', installed });
   }, [choice, onChanged]);
 
-  return (
-    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={choice.kind === 'counter' ? W.pairTitle(choice.counter.name) : W.own}
-      className="fixed inset-0 z-50 bg-page overflow-y-auto outline-none">
+  if (!host) return null;
+  return createPortal(
+    // h-full: the opaque full screen (ui-kit-v4's dialog rule leaves .h-full alone: no glass, radius or spring).
+    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={headId}
+      className="h-full fixed inset-0 z-50 bg-page overflow-y-auto outline-none">
       <div className="w-full max-w-[560px] mx-auto px-5 py-8 sm:py-12 flex flex-col gap-5 text-ink">
-        {!locked && (
-          <div className="flex justify-end -mb-2"><button type="button" className={LINK} onClick={onClose}>{W.close}</button></div>
+        {!locked && stage.at !== 'own-done' && (
+          <div className="flex justify-end -mb-2"><button type="button" className={TAP + ' min-w-[44px] justify-center'} onClick={onClose}>{W.close}</button></div>
         )}
-        {stage.at === 'install' && <Install choice={choice} download={download} onDone={afterInstall} />}
-        {stage.at === 'pair' && <Pair counter={stage.counter} installed={stage.installed} busy={busy} setBusy={setBusy} onPaired={(answer, asked) => setStage({ at: 'paired', counter: stage.counter, answer, asked })} />}
-        {stage.at === 'paired' && <Paired counter={stage.counter} answer={stage.answer} asked={stage.asked} />}
+        {stage.at === 'install' && <Install choice={choice} download={download} from={from} headId={headId} onDone={afterInstall} />}
+        {stage.at === 'pair' && <Pair counter={stage.counter} installed={stage.installed} busy={busy} setBusy={setBusy} headId={headId} onPaired={(answer, asked) => setStage({ at: 'paired', counter: stage.counter, answer, asked })} />}
+        {stage.at === 'paired' && <Paired counter={stage.counter} answer={stage.answer} asked={stage.asked} headId={headId} />}
         {stage.at === 'own-done' && (
           <>
-            <h1 className={H1}>{W.ownDone}</h1>
+            <h1 id={headId} tabIndex={-1} className={H1 + ' outline-none'}>{W.ownDone}</h1>
             <p className={SUB}>{stage.installed ? W.ownDoneApp : W.ownDoneBrowser}</p>
             <div><button type="button" className={BIG} onClick={onClose} autoFocus>{W.close}</button></div>
           </>
         )}
       </div>
-    </div>
+    </div>,
+    host,
   );
 }
 
 /** The install screen. Running as the app already (the browser's installed app, or the Windows desktop app): on. */
-function Install({ choice, download, onDone }: { choice: FlowChoice; download: string | null; onDone: (installed: boolean) => void }) {
+function Install({ choice, download, from, headId, onDone }: { choice: FlowChoice; download: string | null; from: 'setup' | 'team'; headId: string; onDone: (installed: boolean) => void }) {
   const { state, install } = useInstallApp();
   const [path, setPath] = useState<InstallPath | null>(null);
   const [windows, setWindows] = useState(false);
@@ -108,12 +132,14 @@ function Install({ choice, download, onDone }: { choice: FlowChoice; download: s
   const [asking, setAsking] = useState(false);
   const [declined, setDeclined] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [phone, setPhone] = useState(false);
   const installed = useRef(false);
   const done = useRef(false);
   const onDoneRef = useRef(onDone); onDoneRef.current = onDone;
   const finish = useCallback((app: boolean) => { if (done.current) return; done.current = true; onDoneRef.current(app); }, []);
   useEffect(() => {
     setWindows(isWindows(navigator.userAgent));
+    setPhone(window.matchMedia('(max-width: 767px)').matches);
     setPath(installPath({ standalone: isStandalone(), canPrompt: state === 'prompt' || prompted, safari: safariKind(navigator.userAgent, navigator.maxTouchPoints || 0) }));
   }, [state, prompted]);
   useEffect(() => { if (path === 'app') finish(true); }, [path, finish]);
@@ -133,33 +159,34 @@ function Install({ choice, download, onDone }: { choice: FlowChoice; download: s
   }
   const counter = choice.kind === 'counter' ? choice.counter.name : null;
   const showDownload = !!download && windows && path !== 'app';
-  if (!path || path === 'app') return <p className={SUB} aria-busy="true">One moment.</p>;
+  if (!path || path === 'app') return <h1 id={headId} tabIndex={-1} className={SUB + ' outline-none'} aria-busy="true">One moment.</h1>;
   return (
     <>
-      <h1 className={H1}>{W.installTitle}</h1>
+      <h1 id={headId} tabIndex={-1} className={H1 + ' outline-none'}>{W.installTitle}</h1>
       <p className={SUB}>{W.installNote}</p>
       {showDownload && (
-        <div className={CARD}>
-          <b className="text-[15px] font-semibold">{W.windowsTitle}</b>
-          <p className={SUB}>{downloaded ? W.windowsAfter(counter) : W.windowsNote}</p>
+        <Card className={CARD}>
+          <b className="text-[15px] font-semibold">{W.windowsCard}</b>
+          <p className={SUB}>{downloaded ? W.windowsAfter(counter, from) : W.windowsNote}</p>
           {/* The desktop app (lib/desktop-download): only once a signed installer is published and pinned; the link is
-              GreenReserve's own /download/windows, which sends the browser to that exact installer. */}
-          <div><a href={download!} className={BIG} onClick={() => setDownloaded(true)}>{W.windowsTitle}</a></div>
-        </div>
+              GreenReserve's own /download/windows, which sends the browser to that exact installer. A new tab, so a
+              404 (switched off meanwhile) never replaces this screen. */}
+          <div><a href={download!} target="_blank" rel="noopener" className={BIG} onClick={() => setDownloaded(true)}>{W.windowsTitle}</a></div>
+        </Card>
       )}
       {path === 'prompt' && (
-        <div className={CARD}>
+        <Card className={CARD}>
           {showDownload && <b className="text-[15px] font-semibold">{W.orBrowser}</b>}
           {state === 'prompt' ? (
             <>
               <p className={SUB}>{W.promptNote}</p>
               <div><button type="button" className={showDownload ? GHOST_BIG : BIG} disabled={asking} onClick={runPrompt}>{W.installButton}</button></div>
             </>
-          ) : <p role="status" className={SUB}>{asking ? W.promptWaiting : declined ? W.promptDeclined : W.promptLater}</p>}
-        </div>
+          ) : <p role="status" className={SUB}>{asking ? W.promptWaiting : declined ? W.promptDeclined(phone) : W.promptLater(phone)}</p>}
+        </Card>
       )}
       {(path === 'ios' || path === 'mac-safari') && (
-        <div className={CARD}>
+        <Card className={CARD}>
           <ol className="flex flex-col gap-3">
             {(path === 'ios' ? W.iosSteps : W.macSteps).map((s, i) => (
               <li key={s} className="flex gap-3 items-start text-[14.5px] text-ink">
@@ -168,11 +195,11 @@ function Install({ choice, download, onDone }: { choice: FlowChoice; download: s
               </li>
             ))}
           </ol>
-          <p className={SUB}>{W.finishInApp(counter)}</p>
-        </div>
+          <p className={SUB}>{W.finishInApp(counter, from)}</p>
+        </Card>
       )}
       {path === 'other' && !showDownload && <p className="text-[14.5px] text-ink">{W.other}</p>}
-      <div><button type="button" className={LINK} disabled={asking} onClick={() => finish(false)}>{W.inBrowser}</button></div>
+      <div><button type="button" className={TAP} disabled={asking} onClick={() => finish(false)}>{W.inBrowser}</button></div>
     </>
   );
 }
@@ -186,7 +213,7 @@ function ShareGlyph() {
   );
 }
 
-function Pair({ counter, installed, busy, setBusy, onPaired }: { counter: FlowCounter; installed: boolean; busy: boolean; setBusy: (b: boolean) => void; onPaired: (a: PairAnswer, asked: boolean) => void }) {
+function Pair({ counter, installed, busy, setBusy, headId, onPaired }: { counter: FlowCounter; installed: boolean; busy: boolean; setBusy: (b: boolean) => void; headId: string; onPaired: (a: PairAnswer, asked: boolean) => void }) {
   const [name, setName] = useState(counter.name);
   const [fresh, setFresh] = useState(false);
   // A counter with no shared PIN: give it one (preselected), or none (staff use their own PINs, COUNTER-MODE decision 1).
@@ -204,22 +231,22 @@ function Pair({ counter, installed, busy, setBusy, onPaired }: { counter: FlowCo
   }
   return (
     <form className="contents" onSubmit={e => { e.preventDefault(); pair(); }}>
-      <h1 className={H1}>{W.pairTitle(counter.name)}</h1>
+      <h1 id={headId} tabIndex={-1} className={H1 + ' outline-none'}>{W.pairTitle(counter.name)}</h1>
       <p className={SUB}>{W.pairNote(counter.name)}</p>
       <Field label={W.nameLabel}><input value={name} onChange={e => setName(e.target.value)} maxLength={40} autoComplete="off" className={FIELD} /></Field>
       {counter.hasPin ? (
         <p className="text-[14px] text-ink">
           {fresh ? W.newPinChosen : W.keepPin(counter.name)}{' '}
-          <button type="button" className={LINK} disabled={busy} onClick={() => setFresh(f => !f)}>{fresh ? W.keepPinLink : W.newPinLink}</button>
+          <button type="button" className={TAP} disabled={busy} onClick={() => setFresh(f => !f)}>{fresh ? W.keepPinLink : W.newPinLink}</button>
         </p>
       ) : (
         <fieldset className="flex flex-col gap-2.5">
           <legend className="text-[13px] text-ink-muted mb-1.5">{W.sharedQuestion(counter.name)}</legend>
-          <label className="flex items-start gap-2.5 text-[14px] text-ink">
+          <label className="flex items-start gap-2.5 min-h-[44px] text-[14px] text-ink">
             <input type="radio" name="shared-pin" checked={shared} onChange={() => setShared(true)} className="mt-0.5 w-[17px] h-[17px] accent-pine" />
             <span>{W.giveShared}<small className="block text-[13px] text-ink-soft">{W.giveSharedNote(counter.name)}</small></span>
           </label>
-          <label className="flex items-start gap-2.5 text-[14px] text-ink">
+          <label className="flex items-start gap-2.5 min-h-[44px] text-[14px] text-ink">
             <input type="radio" name="shared-pin" checked={!shared} onChange={() => setShared(false)} className="mt-0.5 w-[17px] h-[17px] accent-pine" />
             <span>{W.noShared}<small className="block text-[13px] text-ink-soft">{W.noSharedNote}</small></span>
           </label>
@@ -232,30 +259,39 @@ function Pair({ counter, installed, busy, setBusy, onPaired }: { counter: FlowCo
 }
 
 /** Paired: the counter's PIN once (or which PIN to use, or that staff use their own), then only the PIN pad. */
-function Paired({ counter, answer, asked }: { counter: FlowCounter; answer: PairAnswer; asked: boolean }) {
+function Paired({ counter, answer, asked, headId }: { counter: FlowCounter; answer: PairAnswer; asked: boolean; headId: string }) {
   const name = answer.counter || counter.name;
+  // "Open the PIN pad" takes the focus as the screen shows (the dialog's own focus runs first, then this).
+  const pad = useRef<HTMLButtonElement>(null);
+  useEffect(() => { const t = setTimeout(() => pad.current?.focus(), 10); return () => clearTimeout(t); }, []);
+  const head = (text: string) => <h1 id={headId} tabIndex={-1} className={H1 + ' outline-none'}>{text}</h1>;
   return (
     <>
       {answer.pin ? (
         <>
-          <h1 className={H1}>{W.pinTitle(name)}</h1>
-          <p className="text-[56px] font-semibold leading-none tabular-nums tracking-[0.08em] text-ink" aria-label={answer.pin.split('').join(' ')}>{answer.pin}</p>
+          {head(W.pinTitle(name))}
+          <p className="text-[56px] font-semibold leading-none tabular-nums tracking-[0.08em] text-ink">
+            <span aria-hidden="true">{answer.pin}</span><span className="sr-only">{answer.pin.split('').join(' ')}</span>
+          </p>
           <p className={SUB}>{W.pinNote}</p>
         </>
       ) : answer.pinKept ? (
         <>
-          <h1 className={H1}>{W.usePin(name)}</h1>
+          {head(W.usePin(name))}
           <p className={SUB}>{W.usePinNote}</p>
         </>
       ) : !asked ? (
         <>
-          <h1 className={H1}>{W.pairedNoShared(name)}</h1>
+          {head(W.pairedNoShared(name))}
           <p className={SUB}>{W.noSharedNote}</p>
         </>
       ) : (
-        <p role="alert" className="text-[14.5px] text-bad">{answer.pinError || W.pinNotMade}</p>
+        <>
+          {head(W.pairedNoShared(name))}
+          <p role="alert" className="text-[14.5px] text-bad">{answer.pinError || W.pinNotMade}</p>
+        </>
       )}
-      <div><button type="button" className={BIG} autoFocus onClick={() => window.location.assign('/dashboard/counter')}>{W.openPad}</button></div>
+      <div><button ref={pad} type="button" className={BIG} onClick={() => window.location.assign('/dashboard/counter')}>{W.openPad}</button></div>
     </>
   );
 }

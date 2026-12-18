@@ -82,6 +82,15 @@ export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: Fr
   return (
     <>
       <Sheet title={W.pickTitle} note={W.pickNote}>
+        {/* Until the list is read, a row holds the counters' place, so nothing moves under the finger when they arrive. */}
+        {!list && (error ? (
+          <div className={ROW}>
+            <p role="alert" className="min-w-0 text-[13px] text-bad">{error}</p>
+            <button type="button" className={LINK + ' min-h-[44px] px-1'} onClick={load}>Try again</button>
+          </div>
+        ) : (
+          <div className={ROW}><span className={NOTE} aria-busy="true">Loading your counters…</span></div>
+        ))}
         {tabletsOn && counters.map(c => (
           <div key={c.id} className={ROW}>
             <span className="min-w-0"><span className={LABEL}>{c.name}</span><span className={'block mt-0.5 ' + NOTE}>{W.counterNote(c.hasPin)}</span></span>
@@ -96,13 +105,13 @@ export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: Fr
 
       <div className="mt-4">
         <Sheet title="Your devices" status={state}>
-          {error && (
+          {error && list && (
             <div className="flex flex-wrap items-center gap-x-4 px-4 py-2 border-t border-line">
               <p role="alert" className="flex-1 text-[13px] text-bad">{error}</p>
               <button type="button" className={LINK + ' min-h-[44px] px-1'} onClick={load}>Try again</button>
             </div>
           )}
-          {!list && !error && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Loading…</p>}
+          {!list && <p className={NOTE + ' px-4 py-3 border-t border-line'}>{error ? 'Not read yet.' : 'Loading…'}</p>}
           {list && !total && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Nothing set up yet. Set up each device on the device itself, above.</p>}
           {paired.map(d => (
             <div key={d.id} className={ROW}>

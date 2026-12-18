@@ -33,13 +33,13 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   // (never a copy, and no link out of setup); Continue always moves on, so anything left waits for later.
   const key = page as CounterPageKey;
   const made = (view.counterGaps?.counters ?? 0) > 0;
-  const card = accessLoaded && owner && (key === 'pins' || key === 'devices' || made);
+  // #802: not on Set up your devices, which lists this course's tablets itself (What is this device? and Your devices):
+  // one list per fact, so a tablet is never shown, or removable, in two places on one page.
+  const card = accessLoaded && owner && key !== 'devices' && (key === 'pins' || made);
   return (
     <>
       <CounterStatus page={key} view={view} owner={owner} accessLoaded={accessLoaded} />
-      {/* #802: on Set up your devices the device is set up from "What is this device?" below, so the card's own
-          "Make this a counter tablet" (the same flow) is left off there. */}
-      {card && <div className="mb-4 max-w-[720px]"><CountersCard onChange={onChanged} pairLinks={key !== 'devices'} /></div>}
+      {card && <div className="mb-4 max-w-[720px]"><CountersCard onChange={onChanged} /></div>}
       {body}
     </>
   );
