@@ -15,7 +15,7 @@ type Claim = { id: string; courseId: string; courseName: string; tier: string; s
 type Data = { tiers: Tier[]; claims: Claim[]; plans: Record<string, number>; trialsEnding: { id: string; name: string; trialEndsAt: string | null }[]; waiting?: { id: string; name: string; since: string | null }[] };
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }) : '');
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
 export function LaunchOffers() {
   const [d, setD] = useState<Data | null>(null);

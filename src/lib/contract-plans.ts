@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { BONUS_TIERS, TRIAL_DAYS, PLANS_AGREEMENT_VERSION, isContractPlan, type BonusTier, type ContractPlan } from './contract-plan-terms';
 import { currentVersion } from './agreements';
+import { todayIn } from './course-time';
 
 /** #795: the plans are offered to courses once the operator agreement that sets them out is the current (non-draft)
  *  version. Publishing that file is the switch. */
@@ -167,22 +168,23 @@ export class HoldsBonusError extends Error {
  */
 export async function setContractPlan(courseId: string, change: PlanChange, by: string) {
   if (!isContractPlan(change.plan)) throw new Error('Unknown plan');
-  const start = change.startedAt ?? new Date();
-  const data: Prisma.CourseUpdateInput = {
-    contractPlan: change.plan,
-    contractStartedAt: start,
-    trialEndsAt: change.plan === 'trial' ? new Date(start.getTime() + TRIAL_DAYS * DAY) : null,
-    contractEndsAt: change.plan === 'one_year' ? oneYearOn(start) : null,
-  };
   return withClaimRetry(async tx => {
     // Every plan change queues on the claim lock first, so a one-year claim and a move off one-year on the same course
     // can't interleave (re-review of #786: both at once left month-to-month holding a live slot). Re-taken in claimIn; same transaction, so it stacks.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
     // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
     if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
-    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true } });
+    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, timezone: true } });
     if (!before) return null;
     if (change.from !== undefined && before.contractPlan !== change.from) throw new PlanChangedError();
+    // Cam 2026-12-18 ("The course's own local day"): a term counts from the course's own calendar day.
+    const start = change.startedAt ?? termDay(before.timezone, new Date());
+    const data: Prisma.CourseUpdateInput = {
+      contractPlan: change.plan,
+      contractStartedAt: start,
+      trialEndsAt: change.plan === 'trial' ? new Date(start.getTime() + TRIAL_DAYS * DAY) : null,
+      contractEndsAt: change.plan === 'one_year' ? oneYearOn(start) : null,
+    };
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;
     // Cam 2026-12-18: a plan change never takes a place; the outcome only says whether one waits for him.
@@ -207,12 +209,14 @@ export async function claimOnGoLive(courseId: string, by: string, firstLaunch: b
     return await withClaimRetry(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
       await tx.$queryRaw`SELECT 1 FROM "Course" WHERE "id" = ${courseId} FOR NO KEY UPDATE`;
-      const c = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, contractStartedAt: true, firstWentLiveAt: true, launchBonus: { select: { id: true } } } });
+      const c = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, contractStartedAt: true, firstWentLiveAt: true, timezone: true, launchBonus: { select: { id: true } } } });
       let termStartedAt: string | null = null;
       let termWasFrom: string | null = null;
-      if (firstLaunch && c?.contractPlan === 'one_year' && !c.launchBonus && c.firstWentLiveAt && (!c.contractStartedAt || c.contractStartedAt < c.firstWentLiveAt)) {
-        await tx.course.update({ where: { id: courseId }, data: { contractStartedAt: c.firstWentLiveAt, contractEndsAt: oneYearOn(c.firstWentLiveAt) } });
-        termStartedAt = c.firstWentLiveAt.toISOString();
+      // The go-live day is the course's own calendar day (Cam 2026-12-18), so a 9 PM launch starts that day's term.
+      const goLiveDay = c?.firstWentLiveAt ? termDay(c.timezone, c.firstWentLiveAt) : null;
+      if (firstLaunch && c?.contractPlan === 'one_year' && !c.launchBonus && goLiveDay && (!c.contractStartedAt || c.contractStartedAt < goLiveDay)) {
+        await tx.course.update({ where: { id: courseId }, data: { contractStartedAt: goLiveDay, contractEndsAt: oneYearOn(goLiveDay) } });
+        termStartedAt = goLiveDay.toISOString();
         termWasFrom = c.contractStartedAt?.toISOString() ?? null;
       }
       return { bonus: await claimIn(tx, courseId, by, false), termStartedAt, termWasFrom };
@@ -221,6 +225,14 @@ export async function claimOnGoLive(courseId: string, by: string, firstLaunch: b
     console.error('[go-live] launch bonus or term not recorded', courseId, e);
     return null;
   }
+}
+
+/**
+ * A term date (Cam 2026-12-18, "The course's own local day"): the course's own calendar day of `at`, stored as that
+ * date at 00:00 UTC, so every page that shows a term date in UTC shows the course's day, and a year on is a calendar year.
+ */
+export function termDay(tz: string | null | undefined, at: Date): Date {
+  return new Date(`${todayIn(tz, at)}T00:00:00Z`);
 }
 
 /** The last day of a one-year term that starts on `start` (the day before the anniversary). */
@@ -236,11 +248,14 @@ export function oneYearOn(start: Date): Date {
  * The update re-checks the plan and the date, so a course converted by hand in the same moment is left alone.
  */
 export async function endTrials(now = new Date()): Promise<{ moved: number }> {
-  const due = await prisma.course.findMany({ where: { contractPlan: 'trial', trialEndsAt: { lte: now } }, select: { id: true, trialEndsAt: true } });
+  // trialEndsAt is a term date (termDay): the trial moves once the course's own day reaches it. Look a day ahead of UTC
+  // for the zones already on that day, then decide by each course's day.
+  const due = await prisma.course.findMany({ where: { contractPlan: 'trial', trialEndsAt: { lte: new Date(now.getTime() + DAY) } }, select: { id: true, trialEndsAt: true, timezone: true } });
   let moved = 0;
   for (const c of due) {
+    if (!c.trialEndsAt || todayIn(c.timezone, now) < c.trialEndsAt.toISOString().slice(0, 10)) continue;
     const r = await prisma.course.updateMany({
-      where: { id: c.id, contractPlan: 'trial', trialEndsAt: { lte: now } },
+      where: { id: c.id, contractPlan: 'trial', trialEndsAt: c.trialEndsAt },
       data: { contractPlan: 'month_to_month', contractStartedAt: c.trialEndsAt ?? now, trialEndsAt: null, contractEndsAt: null },
     });
     moved += r.count;

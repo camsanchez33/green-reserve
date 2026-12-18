@@ -8,7 +8,7 @@
 import { prisma } from '../src/lib/prisma';
 import { deleteTestCourse } from '../src/lib/data-reset';
 import { claimOnGoLive } from '../src/lib/contract-plans';
-import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError, PlanChangedError } from '../src/lib/contract-plans';
+import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, termDay, HoldsBonusError, PlanChangedError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
 const TAG = 'contractdbtest';
@@ -99,18 +99,23 @@ async function main() {
 
   // ── Trials ──
   const tr = await course('trial');
-  const start = new Date('2026-12-01T12:00:00Z');
+  const start = new Date('2026-12-01T00:00:00Z');
   await setContractPlan(tr.id, { plan: 'trial', startedAt: start }, 'tester');
   const trc = await prisma.course.findUnique({ where: { id: tr.id } });
-  check('trial: ends 30 days after it starts, no bonus', trc?.contractPlan === 'trial' && trc.trialEndsAt?.toISOString() === '2026-12-31T12:00:00.000Z' && !(await prisma.launchBonusClaim.findUnique({ where: { courseId: tr.id } })), trc);
+  check('trial: ends 30 days after it starts, no bonus', trc?.contractPlan === 'trial' && trc.trialEndsAt?.toISOString() === '2026-12-31T00:00:00.000Z' && !(await prisma.launchBonusClaim.findUnique({ where: { courseId: tr.id } })), trc);
+  check('a term day is the course’s own calendar day', termDay('America/New_York', new Date('2026-12-02T02:00:00Z')).toISOString() === '2026-12-01T00:00:00.000Z'
+    && termDay('America/Los_Angeles', new Date('2026-12-02T07:30:00Z')).toISOString() === '2026-12-01T00:00:00.000Z' && termDay('America/New_York', new Date('2026-12-02T15:00:00Z')).toISOString() === '2026-12-02T00:00:00.000Z');
   const conv = await course('convert');
   await setContractPlan(conv.id, { plan: 'trial', startedAt: start }, 'tester');
   await setContractPlan(conv.id, { plan: 'month_to_month', startedAt: new Date('2026-12-20T12:00:00Z') }, 'tester');
   const before = await endTrials(new Date('2026-12-30T12:00:00Z'));
   check('the cron leaves a trial that has not ended', before.moved === 0 && (await prisma.course.findUnique({ where: { id: tr.id } }))?.contractPlan === 'trial');
+  // Cam 2026-12-18: term dates are the course's own day. 10 PM Dec 30 in New York is Dec 31 in UTC: not ended there yet.
+  const nyEve = await endTrials(new Date('2026-12-31T03:00:00Z'));
+  check('a trial ends on the course’s own day, not UTC’s', nyEve.moved === 0 && (await prisma.course.findUnique({ where: { id: tr.id } }))?.contractPlan === 'trial');
   const after = await endTrials(new Date('2027-01-01T00:00:00Z'));
   const trd = await prisma.course.findUnique({ where: { id: tr.id } });
-  check('an ended trial moves to month-to-month, starting the day the trial ended', after.moved === 1 && trd?.contractPlan === 'month_to_month' && trd.contractStartedAt?.toISOString() === '2026-12-31T12:00:00.000Z' && trd.trialEndsAt === null, { after, trd });
+  check('an ended trial moves to month-to-month, starting the day the trial ended', after.moved === 1 && trd?.contractPlan === 'month_to_month' && trd.contractStartedAt?.toISOString() === '2026-12-31T00:00:00.000Z' && trd.trialEndsAt === null, { after, trd });
   const cv = await prisma.course.findUnique({ where: { id: conv.id } });
   check('a trial converted by hand is left as chosen', cv?.contractPlan === 'month_to_month' && cv.contractStartedAt?.toISOString() === '2026-12-20T12:00:00.000Z', cv);
   check('oneYearOn: a Feb 29 start ends Feb 28 the next year', oneYearOn(new Date('2028-02-29T12:00:00Z')).toISOString().slice(0, 10) === '2029-02-28');
@@ -173,7 +178,8 @@ async function main() {
   const byManager = await claimOnGoLive(pre.id, 'tester', true);
   const preAfter = await prisma.course.findUniqueOrThrow({ where: { id: pre.id } });
   check('Set live claims nothing (the place waits for Cam)', byManager?.bonus.claimed === false && byManager.bonus.why === 'needs_owner' && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 0, byManager);
-  check('the one-year term starts the day it first went live', byManager?.termStartedAt === goLiveAt.toISOString() && preAfter.contractStartedAt?.getTime() === goLiveAt.getTime() && preAfter.contractEndsAt?.getTime() === oneYearOn(goLiveAt).getTime(), preAfter);
+  const goDay = termDay(preAfter.timezone, goLiveAt);
+  check('the one-year term starts the course’s own day it first went live', byManager?.termStartedAt === goDay.toISOString() && preAfter.contractStartedAt?.getTime() === goDay.getTime() && preAfter.contractEndsAt?.getTime() === oneYearOn(goDay).getTime(), preAfter);
   const gl = await claimOnGoLive(pre.id, 'tester', false);
   const cl = await claimLaunchBonus(pre.id, 'Cam');
   check('Cam’s claim takes its slot, and a later Set live doesn’t move the term', cl.claimed === true && gl?.termStartedAt === null && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id, releasedAt: null } })) === 1, gl);

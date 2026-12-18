@@ -45,6 +45,7 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 
 import { goLive } from '../src/lib/course-golive';
+import { termDay } from '../src/lib/contract-plans';
 import { sendSetupReminder } from '../src/lib/setup-remind';
 import { prisma } from '../src/lib/prisma';
 import { setCounterModeForTests } from '../src/lib/counter-mode';
@@ -407,7 +408,8 @@ async function cleanup() {
   // starts the term that day and leaves the bonus place for Cam to claim.
   await prisma.course.update({ where: { id: course.id }, data: { contractPlan: 'one_year', contractStartedAt: new Date('2026-01-01T00:00:00Z'), contractEndsAt: new Date('2026-12-31T00:00:00Z') } });
   const approved = await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
-  const termed = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true, firstWentLiveAt: true } });
+  const termed = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true, firstWentLiveAt: true, timezone: true } });
+  const goLiveDay = termed.firstWentLiveAt ? termDay(termed.timezone, termed.firstWentLiveAt) : null;
   // Set live again (already live): the term that started at launch keeps its dates.
   await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' }, null, new Date(Date.now() + 5 * 86_400_000));
   const again = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
@@ -426,7 +428,7 @@ async function cleanup() {
   const held = await prisma.launchBonusClaim.findFirst({ where: { courseId: course.id, releasedAt: null } });
   const gl = approved.ok ? approved.bonus : null;
   ok('a manager’s goLive on a one-year course takes no bonus place and starts the term that day',
-    !!gl && !held && !gl.bonus.claimed && (gl.bonus.why === 'needs_owner' || gl.bonus.why === 'none_left') && termed.contractStartedAt?.getTime() === termed.firstWentLiveAt?.getTime() && gl.termStartedAt === termed.firstWentLiveAt?.toISOString(), { gl, held, termed });
+    !!gl && !held && !gl.bonus.claimed && (gl.bonus.why === 'needs_owner' || gl.bonus.why === 'none_left') && !!goLiveDay && termed.contractStartedAt?.getTime() === goLiveDay.getTime() && gl.termStartedAt === goLiveDay.toISOString(), { gl, held, termed });
   const live = await (await sGet()).json();
   ok('admin\'s goLive sets it live; the frame then shows live, not waiting', approved.ok && live.live === true && live.waitingForApproval === false && live.canPressGoLive === false, live);
   const gl6 = await sPost({ action: 'ready' });
