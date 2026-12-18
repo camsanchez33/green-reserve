@@ -7,7 +7,8 @@ import { agreementStatus } from '@/lib/agreement-gate';
 import { recordSigning, deliverAgreementPdfs } from '@/lib/agreement-sign';
 import { agreementReacceptance } from '@/lib/agreement-required';
 import { evidentiaryIp } from '@/lib/rate-limit';
-import { contractPlansLive, nextBonusCents, setContractPlan } from '@/lib/contract-plans';
+import { contractPlansLive, bonusQuoteFor, setContractPlan } from '@/lib/contract-plans';
+import { settingActor } from '@/lib/actor';
 import { PLANS_AGREEMENT_VERSION } from '@/lib/contract-plan-terms';
 import { isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
 
@@ -45,9 +46,9 @@ export async function GET(req: NextRequest) {
   // #795: a course with no plan picks one as it signs the agreement that sets the plans out.
   // Owner only (staff can't sign), and only while the plans agreement is the one to sign.
   const oaDoc = docs.find(d => d.document === 'operator_agreement');
-  const planNeeded = !session.isStaff && contractPlansLive() && !isContractPlan(course.contractPlan) && !!oaDoc && oaDoc.version >= PLANS_AGREEMENT_VERSION;
+  const planNeeded = !session.isStaff && !course.archivedAt && contractPlansLive() && !isContractPlan(course.contractPlan) && !!oaDoc && oaDoc.version >= PLANS_AGREEMENT_VERSION;
   return NextResponse.json({
-    planChoice: planNeeded ? { needed: true, nextBonusCents: course.launchBonus || course.isTest || course.archivedAt ? null : await nextBonusCents() } : null,
+    planChoice: planNeeded ? { needed: true, nextBonusCents: await bonusQuoteFor(course) } : null,
     courseName: course.name,
     legalName: course.legalName || '',
     signerName: course.operator?.name ?? '',
@@ -88,11 +89,6 @@ export async function POST(req: NextRequest) {
     if (c && !c.archivedAt && !isContractPlan(c.contractPlan)) {
       if (!isContractPlan(body.plan)) return NextResponse.json({ error: 'Choose your plan: a free trial, one year or month-to-month.' }, { status: 400 });
       plan = body.plan;
-      // The bonus the owner was shown: if the next slot changed since, say so before they commit to a year.
-      if (plan === 'one_year' && typeof body.quotedCents === 'number') {
-        const now = await nextBonusCents();
-        if ((now ?? 0) !== body.quotedCents) return NextResponse.json({ error: now ? `The bonus available now is $${(now / 100).toLocaleString('en-US')}. Check it and sign again.` : 'The launch bonuses are all taken now. Check your plan and sign again.', nextBonusCents: now }, { status: 409 });
-      }
     }
   }
 
@@ -119,7 +115,7 @@ export async function POST(req: NextRequest) {
   let bonus: unknown = null;
   if (plan && result.signed.some(r => r.document === 'operator_agreement')) {
     try {
-      const r = await setContractPlan(session.courseId, { plan, from: '', audit: { actorType: 'operator', actorId: session.operatorId ?? '', actorName: session.actorLabel } }, session.actorLabel);
+      const r = await setContractPlan(session.courseId, { plan, from: '', audit: settingActor(session) }, session.actorLabel);
       planSaved = !!r; bonus = r?.bonus ?? null;
     } catch (e) {
       console.error('[sign] plan not recorded', e);

@@ -7,6 +7,7 @@
 // Needs a database. Run: npx tsx scripts/contract-plans-db-test.ts
 import { prisma } from '../src/lib/prisma';
 import { deleteTestCourse } from '../src/lib/data-reset';
+import { claimOnGoLive } from '../src/lib/contract-plans';
 import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
@@ -24,9 +25,9 @@ async function cleanup() {
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
 }
 
-async function course(n: string, isTest = false) {
+async function course(n: string, isTest = false, live = true) {
   const op = await prisma.courseOperator.create({ data: { name: `Op ${n}`, email: `${TAG}-${n}@test.local`, password: 'x' } });
-  return prisma.course.create({ data: { name: `Contract ${n}`, slug: `${TAG}-${n}`, operatorId: op.id, isTest } });
+  return prisma.course.create({ data: { name: `Contract ${n}`, slug: `${TAG}-${n}`, operatorId: op.id, isTest, firstWentLiveAt: live ? new Date() : null } });
 }
 
 async function main() {
@@ -156,6 +157,15 @@ async function main() {
   try { await prisma.launchBonusClaim.create({ data: { courseId: (await course('first3')).id, tier: 'first', slot: 1, amountCents: 1_000_000 } }); } catch { once = true; }
   check('the database refuses a second $10,000 row even after the first was freed', once);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: [f1.id, f2.id] } } });
+  // Cam 2026-12-17: a slot is claimed at go-live, not by signing alone.
+  const pre = await course('prelive', false, false);
+  const rp = await setContractPlan(pre.id, { plan: 'one_year' }, 'tester');
+  check('a course not yet live on one year claims nothing yet', rp?.bonus?.claimed === false && rp.bonus.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 0, rp);
+  await prisma.course.update({ where: { id: pre.id }, data: { firstWentLiveAt: new Date() } });
+  const gl = await claimOnGoLive(pre.id);
+  check('going live claims its slot', gl?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id, releasedAt: null } })) === 1, gl);
+  check('going live again claims nothing more', (await claimOnGoLive(pre.id))?.claimed === false && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 1);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: pre.id } });
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 

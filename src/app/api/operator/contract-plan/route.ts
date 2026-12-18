@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
-import { bonusSlots, contractPlansLive, nextBonusCents, setContractPlan, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
+import { bonusSlots, contractPlansLive, bonusQuoteFor, setContractPlan, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
+import { settingActor } from '@/lib/actor';
 import { CONTRACT_PLANS, PLANS_AGREEMENT_VERSION, isContractPlan, ownerMayChoose } from '@/lib/contract-plan-terms';
 import { agreementStatus } from '@/lib/agreement-gate';
 
@@ -17,7 +18,9 @@ export const dynamic = 'force-dynamic';
  *  later (an older signature still counts as "signed" until Publish starts the re-sign window). */
 async function signedPlansAgreement(courseId: string): Promise<boolean> {
   const oa = (await agreementStatus(courseId)).documents.find(d => d.document === 'operator_agreement');
-  return !!oa && !oa.needsSigning && !!oa.acceptedVersion && oa.acceptedVersion >= PLANS_AGREEMENT_VERSION;
+  if (!oa || oa.needsSigning || !oa.acceptedVersion || oa.acceptedVersion < PLANS_AGREEMENT_VERSION) return false;
+  // A full signing (name, title, authority), never the older one-click accept, which leaves the signer's name empty.
+  return !!(await prisma.agreementAcceptance.findFirst({ where: { courseId, document: 'operator_agreement', version: { gte: PLANS_AGREEMENT_VERSION }, signerName: { not: '' } }, select: { id: true } }));
 }
 
 export async function GET() {
@@ -25,13 +28,12 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (session.isStaff) return NextResponse.json({ error: STAFF_FORBIDDEN }, { status: 403 });
   const live = contractPlansLive();
-  const [c, slots, nextBonus] = await Promise.all([
+  const [c, slots] = await Promise.all([
     prisma.course.findUnique({
       where: { id: session.courseId },
       select: { contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, isTest: true, archivedAt: true, launchBonus: { select: { amountCents: true, releasedAt: true } } },
     }),
     bonusSlots(),
-    live ? nextBonusCents() : Promise.resolve(null),
   ]);
   if (!c) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const mayChoose = live && !c.archivedAt && await signedPlansAgreement(session.courseId);
@@ -45,7 +47,7 @@ export async function GET() {
     // Review of #786: the platform's slot count is shown to courses only once the plans are offered in the agreement.
     slotsLeft: live ? slots.tiers.reduce((n, t) => n + t.remaining, 0) : null,
     // What a one-year signing would claim now (a course that already held a slot gets none).
-    nextBonusCents: live && !c.launchBonus && !c.isTest && !c.archivedAt ? nextBonus : null,
+    nextBonusCents: live ? await bonusQuoteFor(c) : null,
     // Plans the owner may move to here, once signed under the plans agreement (a course that signed but has no plan,
     // say the plan write failed, picks any).
     canChoose: mayChoose ? CONTRACT_PLANS.filter(p => ownerMayChoose(c.contractPlan, p)) : [],
@@ -65,13 +67,8 @@ export async function POST(req: NextRequest) {
   if (course.archivedAt) return NextResponse.json({ error: 'This course is archived. Email us to change its plan.' }, { status: 409 });
   if (!(await signedPlansAgreement(session.courseId))) return NextResponse.json({ error: 'Sign the current course agreement first.' }, { status: 409 });
   if (!ownerMayChoose(course.contractPlan, plan)) return NextResponse.json({ error: 'That change isn’t available for your plan. Email us and we’ll sort it out.' }, { status: 409 });
-  // The bonus the owner was shown: if the next slot changed since, say so before committing them to a year.
-  if (plan === 'one_year' && typeof body?.quotedCents === 'number') {
-    const now = await nextBonusCents();
-    if ((now ?? 0) !== body.quotedCents) return NextResponse.json({ error: now ? `The bonus available now is $${(now / 100).toLocaleString('en-US')}. Check it and choose again.` : 'The launch bonuses are all taken now. Check and choose again.', nextBonusCents: now }, { status: 409 });
-  }
   try {
-    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: { actorType: 'operator', actorId: session.operatorId ?? '', actorName: session.actorLabel } }, session.actorLabel);
+    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: settingActor(session) }, session.actorLabel);
     if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ success: true, plan: r.plan, bonus: r.bonus });
   } catch (e) {

@@ -55,6 +55,8 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
         const note = !bonus ? '' : bonus.claimed ? ` Claimed the ${usd(bonus.amountCents ?? 0)} launch bonus.`
           : bonus.why === 'none_left' ? ' No launch bonus slots are left.'
           : bonus.why === 'test_course' ? ' A test course never claims a launch bonus.'
+          : bonus.why === 'archived' ? ' An archived course never claims a launch bonus.'
+          : bonus.why === 'not_live' ? ' The launch bonus is claimed when the course goes live.'
           : bonus.why === 'already_claimed' ? ' This course already has its bonus on record.' : '';
         setMsg({ ok: true, text: `Saved.${note}` });
         await load();

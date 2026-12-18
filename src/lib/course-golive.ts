@@ -24,6 +24,7 @@
 // unset, and it clears CourseSetup.readyAt (the owner's request is answered). An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
 // so neither admin path changes behaviour.
 import { prisma } from './prisma';
+import { claimOnGoLive } from './contract-plans';
 import { counterModeOn } from './counter-mode';
 import type { Prisma } from '@prisma/client';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
@@ -274,6 +275,8 @@ export async function goLive(courseId: string, actor: GoLiveActor, opensAt: Date
   await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live', ...(keepOpen ? {} : { bookingOpensAt: opensAt }) } });
   await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
   await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
+  // LAUNCH-BONUS (Cam 2026-12-17): a one-year course claims its bonus slot when it goes live.
+  await claimOnGoLive(courseId);
   // The owner's request is answered: a course taken offline later never reads as "ready to go live" again
   // (the request stays in the settings audit row).
   await prisma.courseSetup.updateMany({ where: { courseId, readyAt: { not: null } }, data: { readyAt: null } });

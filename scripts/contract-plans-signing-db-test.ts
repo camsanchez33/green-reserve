@@ -26,6 +26,7 @@ import path from 'node:path';
 import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
 import { ownerMayChoose } from '../src/lib/contract-plan-terms';
+let claimOnGoLive: Lib['claimOnGoLive'];
 
 // The agreements are read from <cwd>/legal/documents. This test runs from a scratch copy in which v2027-01-01 is
 // published (no draft marker), as it will be after Cam's approval, so the plans are live the real way.
@@ -75,7 +76,7 @@ const post = (url: string, body: unknown) => new NextRequest(`http://localhost${
 const json = async (r: Response) => ({ status: r.status, body: await r.json().catch(() => ({})) as Record<string, unknown> });
 
 async function main() {
-  ({ contractPlansLive, setContractPlansLiveForTests } = await import('../src/lib/contract-plans'));
+  ({ contractPlansLive, setContractPlansLiveForTests, claimOnGoLive } = await import('../src/lib/contract-plans'));
   ({ signableDocuments } = await import('../src/lib/agreements'));
   ({ GET: signGET, POST: signPOST } = await import('../src/app/api/operator/sign/route') as unknown as { GET: Route; POST: Route });
   ({ GET: planGET, POST: planPOST } = await import('../src/app/api/operator/contract-plan/route') as unknown as { GET: Route; POST: Route });
@@ -108,20 +109,34 @@ async function main() {
   const mb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' })));
   check('owner route: the trial moves to month-to-month', mb.status === 200 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'month_to_month', mb);
   const yb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
-  check('owner route: month-to-month moves to one year and claims a slot', yb.status === 200 && (yb.body.bonus as { claimed?: boolean } | null)?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1, yb);
+  check('owner route: month-to-month moves to one year; not live yet, so no slot is claimed', yb.status === 200 && (yb.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id } })) === 0, yb);
+  await prisma.course.update({ where: { id: b.course.id }, data: { firstWentLiveAt: new Date() } });
+  check('going live on one year claims the slot', (await claimOnGoLive(b.course.id))?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
   check('owner route: one year can’t be left by the owner', (await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' }))).status === 409 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'one_year');
 
   // One year at signing claims a slot.
   const c = await owner('c'); await c.login();
   const sc = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year' }))));
-  check('live: signing with one year records it and claims the next slot', sc.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: c.course.id } })) === 1, sc);
+  check('live: signing with one year records it; the slot waits for go-live', sc.status === 200 && (sc.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: c.course.id } })) === 0, sc);
   const again = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'month_to_month' }))));
   check('signing again changes nothing (already signed, plan kept)', again.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year', again);
 
   // A quote that no longer holds is refused before anything is signed.
-  const q = await owner('q'); await q.login();
-  const sq = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year', quotedCents: 1_000_000 }))));
-  check('signing one year with a stale bonus quote is a 409 with the figure now, nothing signed', sq.status === 409 && typeof sq.body.nextBonusCents === 'number' && sq.body.nextBonusCents !== 1_000_000 && (await prisma.agreementAcceptance.count({ where: { courseId: q.course.id } })) === 0, sq);
+  // A test course, and a course that gave up its slot, can still choose one year (no bonus, no loop).
+  const t = await owner('t'); await t.login();
+  await prisma.course.update({ where: { id: t.course.id }, data: { isTest: true } });
+  const gt = await json(await signGET(new NextRequest('http://localhost/api/operator/sign')));
+  const st = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
+  const yt = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
+  check('a test course is quoted no bonus and can choose one year, claiming nothing', (gt.body.planChoice as { nextBonusCents?: unknown } | null)?.nextBonusCents === null && st.status === 200 && yt.status === 200 && (await prisma.launchBonusClaim.count({ where: { courseId: t.course.id } })) === 0, { gt: gt.body.planChoice, st: st.status, yt });
+
+  // The older one-click accept (no signer name) never counts as signing the plans agreement.
+  const k = await owner('k'); await k.login();
+  await prisma.course.update({ where: { id: k.course.id }, data: { contractPlan: 'trial', trialEndsAt: new Date(Date.now() + 86_400_000) } });
+  const oaDoc = signableDocuments().find(x => x.document === 'operator_agreement')!;
+  await prisma.agreementAcceptance.create({ data: { courseId: k.course.id, document: 'operator_agreement', version: oaDoc.version, textHash: oaDoc.hash, signerName: '', signerTitle: '', signerEmail: 'k@test.local', ip: '127.0.0.1', userAgent: 't' } });
+  const pk = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
+  check('a one-click accept with no signer name can’t choose a plan', pk.status === 409 && (await prisma.course.findUnique({ where: { id: k.course.id } }))?.contractPlan === 'trial', pk);
 
   // The owner's change is recorded.
   check('owner changes are recorded in CourseSettingChange', (await prisma.courseSettingChange.count({ where: { courseId: b.course.id, field: 'contractPlan' } })) === 3);

@@ -23,7 +23,7 @@ export function ContractPlanNotice() {
   async function choose(p: ContractPlan) {
     setBusy(true); setMsg('');
     try {
-      const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p, quotedCents: d?.nextBonusCents ?? 0 }) });
+      const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p }) });
       const b = await r.json().catch(() => ({})) as { error?: string };
       if (!r.ok) { setMsg(b.error || 'That didn’t save. Try again.'); setTick(t => t + 1); return; }
       setConfirm(null); setTick(t => t + 1);
@@ -40,7 +40,7 @@ export function ContractPlanNotice() {
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>
       <p className="mt-1 text-sm text-ink-soft">
         {chosen === 'trial' && <>Your free month ends {day(d.trialEndsAt)}. Before then, choose one year or month-to-month with us; if you don&apos;t choose, you move to month-to-month.</>}
-        {chosen === 'one_year' && <>One year, {day(d.startedAt)} to {day(d.contractEndsAt)}.{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : ''}</>}
+        {chosen === 'one_year' && <>One year, {day(d.startedAt)} to {day(d.contractEndsAt)}.{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents ? ` A launch bonus (next: ${usd(d.nextBonusCents)}) is claimed when you go live, if a place is still open.` : ''}</>}
         {chosen === 'month_to_month' && <>Since {day(d.startedAt)}. Cancel anytime by email; it ends at the end of that month.</>}
       </p>
       {d.canChoose.length > 0 && (
