@@ -110,8 +110,8 @@ async function main() {
   check('owner route: the trial moves to month-to-month', mb.status === 200 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'month_to_month', mb);
   const yb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('owner route: month-to-month moves to one year; not live yet, so no slot is claimed', yb.status === 200 && (yb.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id } })) === 0, yb);
-  await prisma.course.update({ where: { id: b.course.id }, data: { firstWentLiveAt: new Date() } });
-  check('going live on one year claims the slot', (await claimOnGoLive(b.course.id))?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
+  await prisma.course.update({ where: { id: b.course.id }, data: { firstWentLiveAt: new Date(), active: true, liveStatus: 'live' } });
+  check('going live on one year claims the slot', (await claimOnGoLive(b.course.id, 'tester', true))?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
   check('owner route: one year can’t be left by the owner', (await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' }))).status === 409 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'one_year');
 
   // One year at signing claims a slot.
@@ -121,7 +121,6 @@ async function main() {
   const again = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'month_to_month' }))));
   check('signing again changes nothing (already signed, plan kept)', again.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year', again);
 
-  // A quote that no longer holds is refused before anything is signed.
   // A test course, and a course that gave up its slot, can still choose one year (no bonus, no loop).
   const t = await owner('t'); await t.login();
   await prisma.course.update({ where: { id: t.course.id }, data: { isTest: true } });

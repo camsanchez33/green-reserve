@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { BonusOutcome } from '@/lib/contract-plans';
 import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
@@ -248,6 +249,8 @@ export async function PATCH(req: NextRequest) {
   // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
   // `prior` is read first, so the audit entry below still records the course as it was before.
   let prior: { active: boolean; liveStatus: string; featured: boolean; bookingOpensAt: Date | null } | null | undefined;
+  // LAUNCH-BONUS: what Set live did about a one-year course's bonus slot (null: not one year, or the claim failed).
+  let goLiveBonus: BonusOutcome | null | undefined;
   let mail: GoLiveEmailPlan | null = null;
   if (active === true) {
     // Cam 2026-12-07: Set live is a risky action like the others. The owner must have confirmed it's them in the last
@@ -273,6 +276,7 @@ export async function PATCH(req: NextRequest) {
     prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true, bookingOpensAt: true } });
     const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name }, mail?.opensAt ?? null);
     if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
+    goLiveBonus = live.bonus;
   }
 
   // MP-5b: closing a course is a booking-consequence action, and it used to
@@ -378,12 +382,14 @@ export async function PATCH(req: NextRequest) {
     targetType: 'course', targetId: courseId, courseId,
     ...changedFields(prior ?? {}, { active: updated.active, liveStatus: updated.liveStatus, featured: updated.featured, bookingOpensAt: updated.bookingOpensAt }),
     ...(active === false ? { detail: `${closureCancelled} booking(s) cancelled` } : {}),
+    ...(active === true && goLiveBonus ? { detail: goLiveBonus.claimed ? `launch bonus ${goLiveBonus.tier} slot ${goLiveBonus.slot} claimed` : `launch bonus not claimed: ${goLiveBonus.why}` } : {}),
     reason: reasonOf(body),
   });
 
   return NextResponse.json({
     ...updated,
     ...(golive ?? {}),
+    ...(active === true ? { launchBonus: goLiveBonus ?? null } : {}),
     // OPENS-LATER: when the booking page opens (null when it is open already).
     ...(active === true ? { bookingOpensText: updated.bookingOpensAt && !isPubliclyBookable(updated) ? formatOpensAt(updated.bookingOpensAt, updated.timezone) : null } : {}),
     ...(active === false

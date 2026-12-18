@@ -99,6 +99,7 @@ async function cleanup() {
   await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
   await prisma.courseSettingChange.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTimeSchedule.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
@@ -402,8 +403,14 @@ async function cleanup() {
   const rem2 = await sendSetupReminder(course.id, { sentBy: null });
   ok('…and now a reminder is refused (nothing left for them)', !rem2.ok && rem2.reason === 'nothing_left', rem2);
   ok('go_live is gone (400 Unknown action), and the course is still not live', (await sPost({ action: 'go_live' })).status === 400 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
-  // Admin approves.
+  // Admin approves. The owner chose one year before launch (LAUNCH-BONUS): Set live claims the slot and starts the term.
+  await prisma.course.update({ where: { id: course.id }, data: { contractPlan: 'one_year', contractStartedAt: new Date('2026-01-01T00:00:00Z'), contractEndsAt: new Date('2026-12-31T00:00:00Z') } });
   const approved = await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const termed = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true, firstWentLiveAt: true } });
+  const held = await prisma.launchBonusClaim.findFirst({ where: { courseId: course.id, releasedAt: null } });
+  const bonus = approved.ok ? approved.bonus : null;
+  ok('goLive on a one-year course claims its bonus slot (or reports none left) and starts the term that day',
+    !!bonus && (bonus.claimed ? !!held && held.claimedBy === 'Set live by Test Admin' : bonus.why === 'none_left') && termed.contractStartedAt?.getTime() === termed.firstWentLiveAt?.getTime(), { bonus, held, termed });
   const live = await (await sGet()).json();
   ok('admin\'s goLive sets it live; the frame then shows live, not waiting', approved.ok && live.live === true && live.waitingForApproval === false && live.canPressGoLive === false, live);
   const gl6 = await sPost({ action: 'ready' });

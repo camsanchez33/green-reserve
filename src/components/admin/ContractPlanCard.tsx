@@ -1,8 +1,8 @@
 'use client';
 // CONTRACT-PLANS and LAUNCH-BONUS (Cam 2026-12-17): the course's contract plan on its admin page (Setup tab). Shows
 // the plan, its dates and any launch-bonus slot the course claimed, and lets a manager or the owner record a plan:
-// a free one-month trial, a one-year contract (claims the next bonus slot while any are left; never for a test
-// course) or month-to-month. A trial is converted here by recording the plan the course chose; one that ends with no
+// a free one-month trial, a one-year contract (claims the next bonus slot while any are left, when the course is live; never for a
+// test course) or month-to-month. A trial is converted here by recording the plan the course chose; one that ends with no
 // choice moves to month-to-month on its own (the hourly cron). Reads and writes /api/admin/contract-plans.
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';

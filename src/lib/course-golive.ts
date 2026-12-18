@@ -24,7 +24,7 @@
 // unset, and it clears CourseSetup.readyAt (the owner's request is answered). An admin path keeps everything else it did before itself (its audit entry, its inquiry move, its email),
 // so neither admin path changes behaviour.
 import { prisma } from './prisma';
-import { claimOnGoLive } from './contract-plans';
+import { claimOnGoLive, type BonusOutcome } from './contract-plans';
 import { counterModeOn } from './counter-mode';
 import type { Prisma } from '@prisma/client';
 import { computeStripeGoLiveCheck } from './go-live-preflight';
@@ -219,7 +219,7 @@ export function nameAddressComplete(c: { name: string; address: string; city: st
 export type GoLiveActor = { kind: 'admin'; adminId: string; name: string };
 
 export type GoLiveRefusal = { ok: false; status: number; error: string; missing: 'stripe' | 'agreement' | 'setup' | 'live' | 'owner'; blocking?: string[] };
-export type GoLiveResult = { ok: true } | GoLiveRefusal;
+export type GoLiveResult = { ok: true; bonus?: BonusOutcome | null } | GoLiveRefusal;
 
 const blockingRows = (p: SetupProgress): GoLiveCheck[] => p.goLive.filter(r => r.line === 'Blocking');
 
@@ -264,7 +264,6 @@ async function oldSetupReaderRefusal(courseId: string): Promise<GoLiveRefusal | 
  * The calling admin route keeps its own audit entry, inquiry move and go-live email.
  */
 export async function goLive(courseId: string, actor: GoLiveActor, opensAt: Date | null = null, now: Date = new Date()): Promise<GoLiveResult> {
-  void actor;
   const refused = await goLiveGate(courseId, false);
   if (refused) return refused;
   // OPENS-LATER (Cam 2026-12-07): the dashboard opens now, the booking page at `opensAt` (the time chosen in the Set live
@@ -274,13 +273,14 @@ export async function goLive(courseId: string, actor: GoLiveActor, opensAt: Date
   const keepOpen = !!was && isPubliclyBookable(was, now);
   await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live', ...(keepOpen ? {} : { bookingOpensAt: opensAt }) } });
   await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
-  await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
-  // LAUNCH-BONUS (Cam 2026-12-17): a one-year course claims its bonus slot when it goes live.
-  await claimOnGoLive(courseId);
+  const first = await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
+  // LAUNCH-BONUS (Cam 2026-12-17): a one-year course claims its bonus slot when it goes live (its outcome is returned
+  // to the admin route, for its response and audit entry).
+  const bonus = await claimOnGoLive(courseId, `Set live by ${actor.name}`, first.count === 1, now);
   // The owner's request is answered: a course taken offline later never reads as "ready to go live" again
   // (the request stays in the settings audit row).
   await prisma.courseSetup.updateMany({ where: { courseId, readyAt: { not: null } }, data: { readyAt: null } });
-  return { ok: true };
+  return { ok: true, bonus };
 }
 
 /**

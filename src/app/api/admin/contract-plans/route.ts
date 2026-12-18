@@ -12,8 +12,8 @@ import { REAL_COURSE } from '@/lib/real-courses';
 //                  on each plan, and the trials ending in the next 14 days.
 // GET ?courseId=   viewer or above: that course's plan, dates and bonus claim, plus the slots left.
 // POST { action: 'set', courseId, plan, startedAt? }   manager or above: put the course on a plan (lib/contract-plans
-//                  setContractPlan). A one-year contract claims the next bonus slot if one is left (never for a test
-//                  course, at most one per course, ever), so 'one_year' is the owner's alone, with step-up (security
+//                  setContractPlan). A one-year contract claims the next bonus slot if one is left once the course is
+//                  live (at go-live otherwise; never for a test course, at most one per course, ever), so 'one_year' is the owner's alone, with step-up (security
 //                  review of #786: a manager's slip would hold a $6,000 to $10,000 slot).
 // POST { action: 'release', claimId, reason }          owner only, with step-up and a reason: free a claimed slot (the course
 //                  did not keep its one-year contract). The record stays, marked released.

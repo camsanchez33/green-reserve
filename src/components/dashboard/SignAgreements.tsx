@@ -10,9 +10,16 @@ import { useEffect, useRef, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, type ContractPlan } from '@/lib/contract-plan-terms';
 
 const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US');
+/** The one-year line's bonus words: taken as the owner signs when live now, else at go-live if a place is still open. */
+function bonusLine(pc: { nextBonusCents: number | null; noneLeft?: boolean; liveNow?: boolean } | null | undefined): string {
+  if (!pc) return '';
+  if (pc.nextBonusCents) return pc.liveNow ? ` Bonus now: ${usd(pc.nextBonusCents)}.` : ` Next bonus ${usd(pc.nextBonusCents)}, if open at go-live.`;
+  return pc.noneLeft ? ' No bonus places left.' : '';
+}
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Loader2 } from 'lucide-react';
 import { ADMIN_EMAIL } from '@/lib/contact';
+import { ContractPlanNotice } from './ContractPlanNotice';
 
 type DocDto = {
   document: 'operator_agreement' | 'brand_license' | 'accuracy_attestation';
@@ -24,7 +31,7 @@ type SignDto = {
   status: { signed: number; total: number; missing: string[] };
   documents: DocDto[];
   /** #795: the course has no plan yet and picks one as it signs; null otherwise. */
-  planChoice?: { needed: boolean; nextBonusCents: number | null } | null;
+  planChoice?: { needed: boolean; nextBonusCents: number | null; noneLeft?: boolean; liveNow?: boolean } | null;
 };
 
 const iCls = 'w-full bg-paper border border-line rounded-md px-3 py-2.5 text-sm text-ink placeholder-ink-faint outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
@@ -133,6 +140,8 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
             <div className="text-sm text-ink-soft mt-0.5">{data.status.signed} of {data.status.total} on file for {data.courseName}.</div>
           </div>
         </div>
+        {error && <p role="alert" className="mb-4 text-sm text-bad">{error}</p>}
+        {error && <ContractPlanNotice />}
         <button onClick={onSigned} className="w-full bg-pine hover:bg-pine-hover text-white py-3 rounded-md font-medium text-[13px] transition-colors flex items-center justify-center gap-2">
           Continue
         </button>
@@ -150,7 +159,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
     try {
       const r = await fetch('/api/operator/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan } : {}) }),
+        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, ...(plan === 'one_year' && data.planChoice?.liveNow ? { quotedCents: data.planChoice.nextBonusCents } : {}) } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -158,7 +167,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
         return;
       }
       // Signed, but the plan didn't save: stay here and say so (the plan box above lets the owner choose it).
-      if (d.planSaved === false) { setError('Signed, but your plan didn’t save. Choose it above.'); load(); return; }
+      if (d.planSaved === false) { setError(d.planError ? `Signed. ${d.planError}` : 'Signed; plan not saved. Choose it below.'); load(); return; }
       onSigned();
     } catch {
       setError('Network error — nothing was recorded. Check your connection and try again.');
@@ -194,7 +203,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
                 <input type="radio" name="plan" value={p} checked={plan === p} onChange={() => setPlan(p)} className="mt-0.5 accent-pine" />
                 <span>
                   <span className="font-medium text-ink">{PLAN_WORDS[p].label}.</span>{' '}
-                  <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? (data.planChoice?.nextBonusCents ? ` Next bonus ${usd(data.planChoice.nextBonusCents)}, at go-live.` : ' No bonus slots are left.') : ''}</span>
+                  <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? bonusLine(data.planChoice) : ''}</span>
                 </span>
               </label>
             ))}

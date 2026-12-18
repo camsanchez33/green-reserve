@@ -1,11 +1,12 @@
 // @brain contract-plans
 // CONTRACT-PLANS and LAUNCH-BONUS (Cam 2026-12-17) — server side. Words and tiers: lib/contract-plan-terms.ts.
 //
-// setContractPlan() is the one writer of Course.contractPlan and the one place a launch-bonus slot is claimed. A slot
-// is claimed when a real course (never a test course) is put on the one-year contract and has never held one; the
-// cap is enforced by the database (a partial unique index on (tier, slot) among unreleased rows, and a CHECK on the
-// slot range), so two courses signing at the same moment can never share a slot or exceed 1 + 9. GreenReserve pays
-// the bonus outside the app; nothing here moves money.
+// setContractPlan() is the one writer of Course.contractPlan. A launch-bonus slot is claimed (claimIn, the one place)
+// when a real course (never a test or archived course) that is live now is on the one-year contract and has never
+// held one: at the plan change for a course already live, or at goLive() (claimOnGoLive) for one that chose one year
+// before going live (Cam 2026-12-17). The cap is enforced by the database (a partial unique index on (tier, slot)
+// among unreleased rows, and a CHECK on the slot range), so two courses at the same moment can never share a slot or
+// exceed 1 + 9. GreenReserve pays the bonus outside the app; nothing here moves money.
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { BONUS_TIERS, TRIAL_DAYS, PLANS_AGREEMENT_VERSION, isContractPlan, type BonusTier, type ContractPlan } from './contract-plan-terms';
@@ -83,24 +84,37 @@ const isUniqueClash = (e: unknown) => e instanceof Prisma.PrismaClientKnownReque
 
 export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'archived' | 'not_live' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' };
 
-/** Inside a transaction: claim the next free slot for a course, if it may have one. */
-async function claimIn(tx: Db, courseId: string, by: string): Promise<BonusOutcome> {
+/** The bonus a live course was shown is no longer the one it would take (another course took that slot first). */
+export class BonusChangedError extends Error {
+  constructor(public nowCents: number | null) {
+    super(nowCents
+      ? `The launch bonus open now is $${(nowCents / 100).toLocaleString('en-US')}. Nothing changed; choose again to accept it.`
+      : 'The last launch bonus place was just taken. Nothing changed; choose again if you still want one year.');
+  }
+}
+
+/** Inside a transaction: claim the next free slot for a course, if it may have one. `expectCents`: the bonus the
+ *  owner was shown (a live course claims at the click); a different figure throws BonusChangedError, which rolls the
+ *  plan change back. Never compared for a course that would claim nothing (test, archived, not live, held one). */
+async function claimIn(tx: Db, courseId: string, by: string, expectCents?: number | null): Promise<BonusOutcome> {
   // Claims queue on one transaction-scoped lock, so courses signing at the same moment take slots in turn instead of
   // racing (the unique index stays the backstop; review of #786 saw a 12-way race exhaust the retries).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
-  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, firstWentLiveAt: true, contractPlan: true, launchBonus: { select: { id: true } } } });
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, active: true, liveStatus: true, contractPlan: true, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
   // Security review of #796: an archived course (its owner can still sign in) never takes a slot.
   if (course.archivedAt) return { claimed: false, why: 'archived' };
-  // Cam 2026-12-17: a slot is claimed once the course has gone live on one year, never by signing alone, so a course
-  // that signs and never launches takes nothing. goLive() claims it (claimOnGoLive) for a one-year course.
-  if (!course.firstWentLiveAt) return { claimed: false, why: 'not_live' };
+  // Cam 2026-12-17: a slot is claimed once the course is live on one year, never by signing alone, so a course that
+  // signs and never launches takes nothing. Live now (re-review of #796), not "ever live": a course taken offline takes
+  // nothing until Set live again, when goLive() claims it (claimOnGoLive).
+  if (!(course.active && course.liveStatus === 'live')) return { claimed: false, why: 'not_live' };
   // Only a course on the one-year contract is owed a slot.
   if (course.contractPlan !== 'one_year') return { claimed: false, why: 'not_one_year' };
   // One per course, ever: a released claim stays on the course (the record), so it does not claim again.
   if (course.launchBonus) return { claimed: false, why: 'already_claimed' };
   const free = await nextFreeSlot(tx);
+  if (expectCents !== undefined && (free?.amountCents ?? null) !== expectCents) throw new BonusChangedError(free?.amountCents ?? null);
   if (!free) return { claimed: false, why: 'none_left' };
   await tx.launchBonusClaim.create({ data: { courseId, tier: free.tier, slot: free.slot, amountCents: free.amountCents, claimedBy: by.slice(0, 120) } });
   return { claimed: true, ...free };
@@ -137,7 +151,7 @@ export async function releaseLaunchBonus(claimId: string, by: string, note: stri
  * can't both pass a check made on the old plan. audit: the owner's change, written to CourseSettingChange in the
  * same transaction (admin changes are audited by their route).
  */
-export type PlanChange = { plan: ContractPlan; startedAt?: Date; from?: string; audit?: { type: 'operator' | 'staff'; id: string; name: string } };
+export type PlanChange = { plan: ContractPlan; startedAt?: Date; from?: string; audit?: { type: 'operator' | 'staff'; id: string; name: string }; quotedCents?: number | null };
 
 /** The course's plan changed since the caller read it. */
 export class PlanChangedError extends Error {
@@ -175,7 +189,7 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     if (change.from !== undefined && before.contractPlan !== change.from) throw new PlanChangedError();
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;
-    const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by) : null;
+    const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by, change.quotedCents) : null;
     if (change.audit) {
       await tx.courseSettingChange.create({ data: { courseId, actorType: change.audit.type, actorId: change.audit.id, actorName: change.audit.name.slice(0, 120), field: 'contractPlan', before: before.contractPlan, after: bonus?.claimed ? `${change.plan} (bonus ${bonus.tier} slot ${bonus.slot})` : change.plan } });
     }
@@ -183,13 +197,20 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
   });
 }
 
-/** goLive(): a course going live on the one-year contract claims its slot now (Cam 2026-12-17). Never throws: a failed
- *  claim must not undo going live; the admin can record it again from the course's Setup tab. */
-export async function claimOnGoLive(courseId: string): Promise<BonusOutcome | null> {
+/**
+ * goLive(): a course going live on the one-year contract claims its slot now (Cam 2026-12-17). `firstTime`: the course
+ * had never been live, so a one-year term it chose before launch starts today (the agreement: "the day it goes live").
+ * The plan is read under the claim lock (claimIn answers not_one_year), so an owner choosing at the same moment can't
+ * slip between a read and the claim. Never throws: a failed claim must not undo going live; it is logged and returned
+ * as null, and the admin can record the plan again from the course's Setup tab.
+ */
+export async function claimOnGoLive(courseId: string, by: string, firstTime: boolean, now: Date = new Date()): Promise<BonusOutcome | null> {
   try {
-    const c = await prisma.course.findUnique({ where: { id: courseId }, select: { contractPlan: true } });
-    if (c?.contractPlan !== 'one_year') return null;
-    return await withClaimRetry(tx => claimIn(tx, courseId, 'go-live'));
+    return await withClaimRetry(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
+      if (firstTime) await tx.course.updateMany({ where: { id: courseId, contractPlan: 'one_year' }, data: { contractStartedAt: now, contractEndsAt: oneYearOn(now) } });
+      return claimIn(tx, courseId, by);
+    });
   } catch (e) {
     console.error('[go-live] launch bonus not claimed', courseId, e);
     return null;
