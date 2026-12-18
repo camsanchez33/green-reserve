@@ -264,6 +264,14 @@ async function main() {
   check('a re-recorded trial’s last day follows its new end day', w5c.bonusChoiceUntil?.getTime() === w5c.trialEndsAt?.getTime() && w5c.trialEndsAt?.toISOString() === '2027-01-19T00:00:00.000Z', w5c);
   await setContractPlan(w5.id, { plan: 'month_to_month', startedAt: new Date('2026-12-25T00:00:00Z') }, 'tester');
   check('a trial moved early to month-to-month keeps the trial’s last day', (await prisma.course.findUniqueOrThrow({ where: { id: w5.id } })).bonusChoiceUntil?.toISOString() === '2027-01-19T00:00:00.000Z');
+  // Review of #796: a new trial recorded after the window shut never reopens it, however often it is saved.
+  const w8 = await course('window-retrial');
+  await setContractPlan(w8.id, { plan: 'trial', startedAt: daysAgo(40) }, 'tester');
+  await endTrials(new Date());
+  await setContractPlan(w8.id, { plan: 'trial' }, 'tester');
+  await setContractPlan(w8.id, { plan: 'trial' }, 'tester');
+  const w8c = await prisma.course.findUniqueOrThrow({ where: { id: w8.id } });
+  check('a trial saved twice after the window shut keeps it shut', w8c.bonusChoiceUntil?.getTime() === daysAgo(10).getTime() && !bonusWindowOk(w8c), w8c.bonusChoiceUntil);
   // Review of #796: a plan recorded before bonusChoiceUntil existed reads its window from the plan, and the trials cron
   // stamps it when the trial ends.
   const w6 = await course('window-legacy');

@@ -118,6 +118,11 @@ async function main() {
   const shut = await json(await planGET());
   check('owner route: past its last day, no bonus day and no figure', shut.body.bonusChoiceUntil === null && shut.body.nextBonusCents === null, shut.body);
   await prisma.course.update({ where: { id: b.course.id }, data: { bonusChoiceUntil: cb?.trialEndsAt ?? null } });
+  // The window open but no place left for this course (it held one and gave it up): no day, no figure.
+  const rel = await prisma.launchBonusClaim.create({ data: { courseId: b.course.id, tier: 'next', slot: 9, amountCents: 600000, claimedBy: 'test', releasedAt: new Date(), releasedBy: 'test', releaseNote: 'test' } });
+  const held = await json(await planGET());
+  check('owner route: a course that can’t get a place is never told a last day', held.body.bonusChoiceUntil === null && held.body.nextBonusCents === null, held.body);
+  await prisma.launchBonusClaim.delete({ where: { id: rel.id } });
   check('owner route: a trial may choose one year or month-to-month', JSON.stringify(pb.body.canChoose) === '["one_year","month_to_month"]', pb.body);
   check('owner route: a trial can’t pick the trial again', (await planPOST(post('/api/operator/contract-plan', { plan: 'trial' }))).status === 409);
   const mb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' })));

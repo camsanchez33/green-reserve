@@ -231,7 +231,8 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
  *  to the new end day; a plan recorded before the column existed keeps the day its plan gave it. */
 function windowChange(before: BonusWindow, plan: ContractPlan, start: Date): { bonusChoiceUntil?: Date } {
   const fresh = new Date(start.getTime() + TRIAL_DAYS * DAY);
-  if (plan === 'trial' && before.contractPlan === 'trial') return { bonusChoiceUntil: fresh };
+  // Only when the window is that trial's own (review of #796): a new trial after a shut window never reopens it.
+  if (plan === 'trial' && before.contractPlan === 'trial' && (!before.bonusChoiceUntil || before.bonusChoiceUntil.getTime() === before.trialEndsAt?.getTime())) return { bonusChoiceUntil: fresh };
   const had = bonusChoiceEnd(before);
   if (had) return before.bonusChoiceUntil ? {} : { bonusChoiceUntil: had };
   return plan === 'one_year' ? {} : { bonusChoiceUntil: fresh };
