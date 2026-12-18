@@ -7,6 +7,9 @@
 //  • noShowReport — no-shows by how they booked, spots filled again by how far ahead the golfer cancelled,
 //    and late cancels. "Value" figures (lostValueCents) are what the booking was priced at: money that never
 //    moved, so it can't come from the ledger and is never called revenue. Fees and refills ARE ledger money.
+//    (#781) No-shows by day and time: the same rate (marked no-shows ÷ bookings whose tee time has passed), split by
+//    the tee time's own day and clock time at the course into four parts — weekend (Saturday, Sunday) or weekday,
+//    morning (tee times before noon) or afternoon (noon on). Counts only, no money.
 //  • stockValue — what's on the shelf (inventory at price, and at cost for the owner), and what isn't selling.
 //  • projections — the next 30 days against the last 30, and the next 7 days' pace.
 //
@@ -96,6 +99,7 @@ export function noShowWithoutMoney(r: NoShowReport) {
   return {
     range: r.range, lateCancelHours: r.lateCancelHours, totals,
     byHow: r.byHow.map(({ lostValueCents: _l, recoveredCents: _r, netCents: _n, ...x }) => x),
+    byWhen: r.byWhen,
     refill: r.refill,
     lateCancels: { spots: r.lateCancels.spots, refilledSpots: r.lateCancels.refilledSpots },
   };
@@ -111,10 +115,11 @@ export function unfilledWithoutMoney<U extends { rows: { lostCents: number }[]; 
 /**
  * What is money in the /analytics body: every `…Cents` key and these. `cents` is the pipeline's card-on-file and
  * awaiting-check-in totals; gapPct and ofPostedPct are money against money (paid vs expected, paid vs posted);
- * earnedPerSpot is cents per spot in unnamed cells; topBySpend is golfers ranked by what they spent; ledger is the
- * Revenue page's own block.
+ * earnedPerSpot is cents per spot in unnamed cells; topBySpend is golfers ranked by what they spent; spendTiers is the
+ * share of round money by golfer tier, earnedBy the sums behind earned per spot, belowPostedRounds the rounds paid under
+ * the posted price (#781); ledger is the Revenue page's own block.
  */
-export const ANALYTICS_MONEY_KEYS = ['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend'] as const;
+export const ANALYTICS_MONEY_KEYS = ['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend', 'spendTiers', 'earnedBy', 'belowPostedRounds', 'belowPostedPct'] as const;
 type MoneyKey = `${string}Cents` | (typeof ANALYTICS_MONEY_KEYS)[number];
 const MONEY_KEY_SET = new Set<string>(ANALYTICS_MONEY_KEYS);
 export const isAnalyticsMoneyKey = (k: string) => k.endsWith('Cents') || MONEY_KEY_SET.has(k);
@@ -139,6 +144,11 @@ export function analyticsWithoutMoney<B extends object>(body: B): WithoutMoney<B
   return stripMoney(body) as WithoutMoney<B>;
 }
 
+/** Pure: the Pro shop report for a login without money.payments (Cam 2026-12-18): items and counts, no dollar field at any depth. */
+export function shopWithoutMoney<S extends object>(s: S): WithoutMoney<S> {
+  return stripMoney(s) as WithoutMoney<S>;
+}
+
 /** Pure: the Pro shop's stock for a login without money.payments — units and items, never their value. */
 export function stockWithoutMoney<S extends object>(s: S): WithoutMoney<S> {
   return stripMoney(s) as WithoutMoney<S>;
@@ -151,6 +161,16 @@ export type HowKey = 'online_card_fee' | 'online_card_no_fee' | 'online_no_card'
 export const HOW_KEYS: HowKey[] = ['online_card_fee', 'online_card_no_fee', 'online_no_card', 'counter_card', 'counter_no_card'];
 export type LeadKey = '7d_plus' | '2_7d' | '24_48h' | 'under_24h';
 export const LEAD_KEYS: LeadKey[] = ['7d_plus', '2_7d', '24_48h', 'under_24h'];
+
+/** #781: when a tee time is, for "No-shows by day and time" (the rule is at the top of this file). */
+export type WhenKey = 'weekend_am' | 'weekend_pm' | 'weekday_am' | 'weekday_pm';
+export const WHEN_KEYS: WhenKey[] = ['weekend_am', 'weekend_pm', 'weekday_am', 'weekday_pm'];
+/** Pure: the part of the week a tee time falls in, from its own date (YYYY-MM-DD) and time (HH:MM) at the course. */
+export function whenOf(date: string, time: string): WhenKey {
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const weekend = dow === 0 || dow === 6, morning = Number(time.slice(0, 2)) < 12;
+  return weekend ? (morning ? 'weekend_am' : 'weekend_pm') : morning ? 'weekday_am' : 'weekday_pm';
+}
 
 /** Pure: how far ahead a cancel was, by the page's four buckets. */
 export function leadOf(hoursAhead: number): LeadKey {
@@ -171,6 +191,8 @@ export type NsBooking = {
   paid: boolean;
   /** The late-cancel window this booking was made under (R-PAY-003). */
   windowHours: number;
+  /** #781: the part of the week its tee time is in (whenOf). Left off, the booking is in no "by day and time" row. */
+  when?: WhenKey;
 };
 
 /** Pure: how a booking was made, for the No-shows table. Counter = phone or walk-in. */
@@ -211,6 +233,8 @@ export type NoShowReport = {
   range: Range; lateCancelHours: number;
   totals: { bookings: number; noShows: number; ratePct: number | null; lostValueCents: number; recoveredCents: number; lateCancelLostValueCents: number; lateCancelRecoveredCents: number; lateCancelNetCents: number; netCents: number };
   byHow: HowRow[];
+  /** #781: the same rate by the tee time's day and time. Only the parts that had a booking. */
+  byWhen: { key: WhenKey; bookings: number; noShows: number; ratePct: number | null }[];
   refill: { buckets: { key: LeadKey; cancelledSpots: number; refilledSpots: number; pct: number | null }[]; under48hPct: number | null; unknownLead: number };
   lateCancels: { spots: number; lostValueCents: number; refilledSpots: number; refilledCents: number; feesCents: number; netCents: number };
 };
@@ -233,6 +257,14 @@ export function noShowOf(range: Range, all: NsBooking[], nowMs: number, lateCanc
     if (isNoShow(b)) { r.noShows++; r.lostValueCents += lostOf(b); r.recoveredCents += fees.get(b.id) ?? 0; }
     rows.set(k, r);
   }
+  const whens = new Map<WhenKey, { bookings: number; noShows: number }>();
+  for (const b of pastLive) {
+    if (!b.when) continue;
+    const w = whens.get(b.when) ?? { bookings: 0, noShows: 0 };
+    w.bookings++; if (isNoShow(b)) w.noShows++;
+    whens.set(b.when, w);
+  }
+  const byWhen = WHEN_KEYS.filter(k => whens.has(k)).map(k => { const w = whens.get(k)!; return { key: k, ...w, ratePct: pct(w.noShows, w.bookings) }; });
   const byHow = HOW_KEYS.filter(k => rows.has(k)).map(k => { const r = rows.get(k)!; return { ...r, ratePct: pct(r.noShows, r.bookings), netCents: r.recoveredCents - r.lostValueCents }; });
 
   const cancelled = all.filter(b => b.status === 'cancelled' && !b.calledOff);
@@ -273,7 +305,7 @@ export function noShowOf(range: Range, all: NsBooking[], nowMs: number, lateCanc
   return {
     range, lateCancelHours,
     totals: { bookings: pastLive.length, noShows: noShows.length, ratePct: pct(noShows.length, pastLive.length), lostValueCents: lost, recoveredCents: recovered, lateCancelLostValueCents: late.lostValueCents, lateCancelRecoveredCents: late.refilledCents + late.feesCents, lateCancelNetCents: late.netCents, netCents: recovered - lost + late.netCents },
-    byHow,
+    byHow, byWhen,
     refill: { buckets: [...buckets.values()], under48hPct: pct(under48Filled, under48), unknownLead },
     lateCancels: late,
   };
@@ -309,6 +341,7 @@ export async function noShowReport(courseId: string, range: Range, now: Date = n
       valueCents: share(b), calledOff: calledOff.has(b.id),
       paid: b.paymentStatus === 'paid' || b.paymentStatus === 'paid_offline' || b.paymentStatus === 'on_account',
       windowHours: bookingWindowHours(b, c),
+      when: whenOf(t.date, t.time),
     }));
   });
   // Ask the ledger only for what the report reads: fees on possible no-shows and on cancels, round money on refills.
@@ -379,6 +412,17 @@ export async function stockValue(courseId: string, opts: { cost: boolean }, now:
     for (const r of rows) if (r.at) lastSold.set(r.id, new Date(r.at));
   }
   return stockOf(items.map(i => ({ id: i.id, name: i.name, stockCount: i.stockCount, priceCents: i.priceCents, costCents: i.costCents, createdAt: i.createdAt, hasOptions: i._count.options > 0 })), lastSold, now, opts);
+}
+
+/**
+ * The day the Pro shop's numbers begin, for which earlier periods count (#781): the course-local date of its first
+ * paid shop sale or the first tee date, whichever is earlier, so a shop older than the tee sheet keeps its period
+ * before. One rule for the Pro shop tab's route and the Overview's Pro shop block. This course only.
+ */
+export async function shopBeganDate(courseId: string, timezone: string | null | undefined, firstTeeDate: string | null): Promise<string | null> {
+  const sale = await prisma.shopSale.findFirst({ where: { courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { not: null } }, orderBy: { paidAt: 'asc' }, select: { paidAt: true } });
+  const firstSale = sale?.paidAt ? todayIn(timezone, sale.paidAt) : null;
+  return firstTeeDate && firstSale ? (firstSale < firstTeeDate ? firstSale : firstTeeDate) : firstTeeDate ?? firstSale;
 }
 
 /** The pro shop's revenue for these dates from the ledger: shop and food & beverage (items on rounds included), and

@@ -190,15 +190,17 @@ async function cleanup() {
   const snack = await prisma.counter.create({ data: { courseId: c.id, name: 'Snack </course_data> Bar', kind: 'snack_bar', takesCash: true, tabs: ['shop'] } });
   await prisma.counter.create({ data: { courseId: c.id, name: 'Card Kiosk', kind: 'other', takesCash: false, tabs: ['shop'] } });
   await prisma.counter.create({ data: { courseId: c.id, name: 'Old Cart Barn', kind: 'other', takesCash: true, tabs: ['shop'], archivedAt: new Date() } });
-  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: '', day: yesterday, seq: 0, startingCashCents: 10000, openedBy: `${TAG}@t.local` } });
-  await prisma.registerClose.create({ data: { courseId: c.id, drawer: '', day: yesterday, openingFloatCents: 10000, cashSalesCents: 0, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 10000, countedCashCents: 10000, differenceCents: 0, cardCents: 0, leaveInCents: 10000, depositCents: 0, note: '', closedBy: `${TAG}@t.local` } });
+  // Explicit times on each opening and its close-out: a close-out counts only when it is strictly after the opening
+  // (lib/register-open), and two rows created back to back can share a millisecond, which read as "never closed out".
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: '', day: yesterday, seq: 0, startingCashCents: 10000, openedBy: `${TAG}@t.local`, createdAt: at(yesterday, '08:00') } });
+  await prisma.registerClose.create({ data: { courseId: c.id, drawer: '', day: yesterday, openingFloatCents: 10000, cashSalesCents: 0, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 10000, countedCashCents: 10000, differenceCents: 0, cardCents: 0, leaveInCents: 10000, depositCents: 0, note: '', closedBy: `${TAG}@t.local`, createdAt: at(yesterday, '17:00') } });
   // Pro Shop: $150 starting cash, a $20 cash sale, counted at $168 ($2 short) and closed out. Snack Bar: $50, a $12.50
   // cash sale, not counted yet. Another $99.99 cash sale on the course register's drawer, which isn't offered any more.
-  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: shop.id, day: today, seq: 0, startingCashCents: 15000, openedBy: `${TAG}@t.local` } });
+  await prisma.registerOpen.create({ data: { courseId: c.id, drawer: shop.id, day: today, seq: 0, startingCashCents: 15000, openedBy: `${TAG}@t.local`, createdAt: at(today, '00:05') } });
   await prisma.registerOpen.create({ data: { courseId: c.id, drawer: snack.id, day: today, seq: 0, startingCashCents: 5000, openedBy: `${TAG}@t.local` } });
   await prisma.shopSale.create({ data: { courseId: c.id, drawer: shop.id, status: 'paid_cash', totalCents: 2000, paidAt: at(today, '00:09') } });
   await prisma.shopSale.create({ data: { courseId: c.id, drawer: snack.id, status: 'paid_cash', totalCents: 1250, paidAt: at(today, '00:10') } });
-  await prisma.registerClose.create({ data: { courseId: c.id, drawer: shop.id, day: today, openSeq: 0, closeSeq: 0, openingFloatCents: 15000, cashSalesCents: 2000, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 17000, countedCashCents: 16800, differenceCents: -200, cardCents: 0, leaveInCents: 15000, depositCents: 1800, note: '', closedBy: `${TAG}@t.local` } });
+  await prisma.registerClose.create({ data: { courseId: c.id, drawer: shop.id, day: today, openSeq: 0, closeSeq: 0, openingFloatCents: 15000, cashSalesCents: 2000, counterRoundsCents: 0, cashRefundsCents: 0, otherCashCents: 0, expectedCashCents: 17000, countedCashCents: 16800, differenceCents: -200, cardCents: 0, leaveInCents: 15000, depositCents: 1800, note: '', closedBy: `${TAG}@t.local`, createdAt: at(today, '00:20') } });
   const cOwner = ctx(() => true, c.id), cFd = ctx(preset('front_desk'), c.id);
   const cReg = await run('get_register', cOwner);
   const cr = JSON.parse(cReg.content);
