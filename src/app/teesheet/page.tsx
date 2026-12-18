@@ -176,9 +176,9 @@ export default function TeeSheetPage() {
       <section className="w-[min(1180px,calc(100%-48px))] mx-auto py-16 grid md:grid-cols-[minmax(0,38fr)_minmax(0,62fr)] gap-6 md:gap-12" id="pricing">
         <h2 className={H2}>What it costs.</h2>
         <div className="text-[17px] leading-relaxed space-y-3 max-w-[36em]">
-          <p>No setup fee, no monthly fee, no commission on your green fees.</p>
-          <p>Golfers pay $1.50 per player on each online booking, added to your price. They see it before they book.</p>
-          <p>Stripe&apos;s standard card-processing fee applies to the payment, the same as any card you take today. GreenReserve charges you nothing on top of it.</p>
+          <p>Courses pay no software fees: no setup fee, no monthly fee, no commission on your green fees.</p>
+          <p>Golfers pay a $1.50 booking fee per player on each online booking, added to your price. They see it before they book. Members pay 1% on dues paid through GreenReserve.</p>
+          <p>Stripe&apos;s standard card-processing fee still applies to the payment and is paid by the course, the same as any card you take today. GreenReserve charges you nothing on top of it.</p>
         </div>
       </section>
 

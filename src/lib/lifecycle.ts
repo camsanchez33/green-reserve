@@ -85,6 +85,7 @@ export async function deletePair(courseId: string, confirmName: string, adminNam
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true, name: true, operatorId: true, archivedAt: true } });
   if (!course) return { ok: false, error: 'Course not found', changed: [] };
   if (!course.archivedAt) return { ok: false, error: 'Course must be archived before permanent deletion', changed: [] };
+  if (await prisma.launchBonusClaim.count({ where: { courseId } })) return { ok: false, error: 'This course has a launch bonus record, so it can be archived but not deleted.', changed: [] };
   if (!confirmName || confirmName.trim().toLowerCase() !== course.name.trim().toLowerCase()) {
     return { ok: false, error: `Name does not match — expected "${course.name}"`, changed: [] };
   }
@@ -271,10 +272,13 @@ export async function sweepOrphanCourses(adminName: string, dryRun: boolean): Pr
   // that survive the acknowledged + age guards, before the loop.
   const candidates = orphanCourses.filter(c => !(c.archivedAt && c.adminNotes.includes('[ORPHAN]')) && c.createdAt <= graceCutoff);
   const candidateIds = candidates.map(c => c.id);
-  const [bookingCounts, paidMemberCounts] = candidateIds.length === 0 ? [[], []] : await Promise.all([
+  const [bookingCounts, paidMemberCounts, bonusRows] = candidateIds.length === 0 ? [[], [], []] : await Promise.all([
     prisma.booking.groupBy({ by: ['courseId'], where: { courseId: { in: candidateIds } }, _count: { id: true } }),
     prisma.courseMembership.groupBy({ by: ['courseId'], where: { courseId: { in: candidateIds }, paymentStatus: { in: ['paid', 'paid_offline'] } }, _count: { id: true } }),
+    // LAUNCH-BONUS: a bonus record (even a freed one) is a signed contract: history, never deleted (its key is RESTRICT).
+    prisma.launchBonusClaim.findMany({ where: { courseId: { in: candidateIds } }, select: { courseId: true } }),
   ]);
+  const hasBonusRecord = new Set(bonusRows.map(r => r.courseId));
   const bookingCountByCourse = new Map(bookingCounts.map(r => [r.courseId, r._count.id]));
   const paidMemberCountByCourse = new Map(paidMemberCounts.map(r => [r.courseId, r._count.id]));
 
@@ -297,7 +301,7 @@ export async function sweepOrphanCourses(adminName: string, dryRun: boolean): Pr
 
     const bookingCount = bookingCountByCourse.get(c.id) ?? 0;
     const paidMemberCount = paidMemberCountByCourse.get(c.id) ?? 0;
-    const hasHistory = bookingCount > 0 || paidMemberCount > 0;
+    const hasHistory = bookingCount > 0 || paidMemberCount > 0 || hasBonusRecord.has(c.id);
 
     if (!hasHistory) {
       if (!dryRun) await hardDeleteCourseRows(c.id, c.operatorId);
@@ -392,6 +396,7 @@ export async function forceDeleteOrphan(courseId: string, confirmName: string, a
 
   const linked = await prisma.courseInquiry.findFirst({ where: { builtCourseId: courseId }, select: { id: true } });
   if (linked) return { ok: false, error: 'This course has a linked inquiry — it is not an orphan, the doctrine protects it. Archive instead.' };
+  if (await prisma.launchBonusClaim.count({ where: { courseId } })) return { ok: false, error: 'This course has a launch bonus record, so it can be archived but not deleted.' };
 
   if (!confirmName || confirmName.trim().toLowerCase() !== course.name.trim().toLowerCase()) {
     return { ok: false, error: `Name does not match — expected "${course.name}"` };

@@ -336,9 +336,46 @@ model Course {
   counterApprovals           CounterApproval[]
   /// DEVICE-NAMES: the computers and tablets signed in to this course's dashboard, each with its name.
   operatorDevices            OperatorDevice[]
+  /// CONTRACT-PLANS (Cam 2026-12-17): the course's contract with GreenReserve — '' (none recorded yet), 'trial' (free
+  /// one month), 'one_year' (qualifies for a launch bonus) or 'month_to_month' (cancel anytime, no bonus). lib/contract-plans.
+  contractPlan               String                @default("")
+  /// When the current plan started (the trial's first day, or the day a one-year or month-to-month contract began).
+  contractStartedAt          DateTime?
+  /// trial: the day the free month ends; the hourly cron moves an ended trial to month-to-month.
+  trialEndsAt                DateTime?
+  /// one_year: the last day of the one-year term.
+  contractEndsAt             DateTime?
+  /// LAUNCH-BONUS: the signing-bonus slot this course claimed, if any (one per course, ever).
+  launchBonus                LaunchBonusClaim?
 
   @@index([operatorId])
   @@index([groupId])
+}
+
+/// LAUNCH-BONUS (Cam 2026-12-17): the launch signing bonuses. The first course to sign a one-year contract gets the
+/// 'first' bonus ($10,000, 1 slot); the next nine get the 'next' bonus ($6,000 each, 9 slots). A row is a claimed slot;
+/// a partial unique index (migration 20261217230000_contract_plans) keeps (tier, slot) unique among unreleased rows,
+/// and a CHECK keeps slots in range, so two courses signing at once can never share a slot or go past the cap.
+/// GreenReserve pays a bonus outside the app: this only records who claimed which. A test course never claims one.
+/// Rows are never deleted: a slot freed by Cam is released (releasedAt), which keeps the record. A freed $6,000 slot
+/// goes to the next one-year course; the $10,000 slot is one-time and never offered again (Cam 2026-12-17).
+model LaunchBonusClaim {
+  id          String    @id @default(cuid())
+  courseId    String    @unique
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// 'first' | 'next'
+  tier        String
+  /// 1 for 'first'; 1..9 for 'next'.
+  slot        Int
+  amountCents Int
+  claimedAt   DateTime  @default(now())
+  /// Who recorded the one-year contract that claimed it (an admin's name).
+  claimedBy   String    @default("")
+  releasedAt  DateTime?
+  releasedBy  String    @default("")
+  releaseNote String    @default("")
+
+  @@index([tier])
 }
 
 model CoursePhoto {
@@ -1967,6 +2004,9 @@ model ShopItem {
   /// RANGE-1 (Cam 2026-11-17): a range bucket and how many balls it holds; null = not a bucket. The course's one
   /// bucket list (online, checkout, the register, receipts, Revenue's Range line) is its active items with this set.
   rangeBalls  Int?
+  /// FOOD-1 (Cam 2026-12-17): where the item is sold — 'pro_shop' or 'snack_bar' (food and drink). The register shows
+  /// one at a time when the course has both. Same catalog, same sale and Stripe flow either way.
+  section     String             @default("pro_shop")
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   sales       BookingShopItem[]

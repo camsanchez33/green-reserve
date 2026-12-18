@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { Loader2 } from 'lucide-react';
 import SignAgreements from '@/components/dashboard/SignAgreements';
+import { ContractPlanNotice } from '@/components/dashboard/ContractPlanNotice';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { PageReviewStep } from '@/components/dashboard/onboarding/PageReviewStep';
 
@@ -161,6 +162,7 @@ function OnboardingInner() {
               Sign the agreements
             </h2>
             <p className="text-sm text-ink-soft mb-6">The terms every course on GreenReserve operates under. Read each one to the end, then sign once — signed copies are emailed to you.</p>
+            <ContractPlanNotice />
             <SignAgreements onSigned={() => { setSignedAll(true); setStep(3); }} />
           </div>
         )}

@@ -10,14 +10,15 @@ import { withRangeFlag } from './range-buckets';
 import { validItemInput, MAX_ITEM_PRICE_CENTS } from './shop';
 import { MAX_IMPORT_ITEMS, MAX_OPTIONS, type ImportItem } from './shop-import';
 import { isTaxCategory } from './tax-categories';
+import { isShopSection } from './shop-sections';
 import { ciEquals } from '@/lib/like-exact';
 
-export const ITEM_SELECT = { id: true, name: true, category: true, priceCents: true, active: true, sortOrder: true, stockCount: true, sku: true, parentId: true, optionLabel: true, taxCategory: true, rangeBalls: true, photoUrl: true } as const;
+export const ITEM_SELECT = { id: true, name: true, category: true, priceCents: true, active: true, sortOrder: true, stockCount: true, sku: true, parentId: true, optionLabel: true, taxCategory: true, rangeBalls: true, photoUrl: true, section: true } as const;
 
 export const optionName = (item: string, option: string) => `${item} — ${option}`;
 
 type OptionIn = { id?: string; label: string; priceCents: number | null; stockCount: number | null; sku: string; costCents?: number | null };
-export type ItemIn = { name: string; category: string; priceCents: number; stockCount: number | null; sku: string; taxCategory: string; options: OptionIn[]; costCents?: number | null };
+export type ItemIn = { name: string; category: string; priceCents: number; stockCount: number | null; sku: string; taxCategory: string; section: string; options: OptionIn[]; costCents?: number | null };
 const MAX_COST = 10_000_000; // $100,000 — lib/shop-stock's limit
 
 const fail = (error: string) => ({ ok: false as const, error });
@@ -61,7 +62,9 @@ export function readItem(body: Record<string, unknown>, keepOpt: Set<string> = n
   if (options.length === 1) return fail(`${v.name}: one option is just the item — add a second option, or remove it.`);
   // W2-7 part B: how it's taxed; options are taxed like their item.
   const taxCategory = isTaxCategory(body.taxCategory) ? body.taxCategory : 'general';
-  return { ok: true, item: { ...v, stockCount: options.length ? null : stock, sku: options.length ? '' : sku, taxCategory, options, ...(opts.cost && !options.length ? { costCents: costOf(body.costCents) } : {}) } };
+  // FOOD-1: the pro shop or the snack bar; options are sold where their item is.
+  const section = isShopSection(body.section) ? body.section : 'pro_shop';
+  return { ok: true, item: { ...v, stockCount: options.length ? null : stock, sku: options.length ? '' : sku, taxCategory, section, options, ...(opts.cost && !options.length ? { costCents: costOf(body.costCents) } : {}) } };
 }
 
 /**
@@ -113,11 +116,11 @@ export async function createItems(courseId: string, bodies: unknown[], opts: { c
   const ids = await prisma.$transaction(async tx => {
     const out: string[] = [];
     for (const it of items) {
-      const parent = await tx.shopItem.create({ data: { courseId, name: it.name, category: it.category, priceCents: it.priceCents, stockCount: it.stockCount, sku: it.sku, taxCategory: it.taxCategory, costCents: it.costCents ?? null } });
+      const parent = await tx.shopItem.create({ data: { courseId, name: it.name, category: it.category, priceCents: it.priceCents, stockCount: it.stockCount, sku: it.sku, taxCategory: it.taxCategory, section: it.section, costCents: it.costCents ?? null } });
       out.push(parent.id);
       if (it.options.length) await tx.shopItem.createMany({ data: it.options.map((o, i) => ({
         courseId, parentId: parent.id, optionLabel: o.label, name: optionName(it.name, o.label), category: it.category,
-        priceCents: o.priceCents ?? it.priceCents, stockCount: o.stockCount, sku: o.sku, sortOrder: i, taxCategory: it.taxCategory, costCents: o.costCents ?? null,
+        priceCents: o.priceCents ?? it.priceCents, stockCount: o.stockCount, sku: o.sku, sortOrder: i, taxCategory: it.taxCategory, section: it.section, costCents: o.costCents ?? null,
       })) });
     }
     return out;
@@ -141,7 +144,7 @@ export async function updateItem(courseId: string, id: string, body: Record<stri
   // the form is open; a rename or a delivery must not reset either. (A delivery adds through lib/shop-stock receive.)
   const keepItem = body.keepStock === true;
   const keepOpt = new Set((Array.isArray(body.options) ? body.options as Record<string, unknown>[] : []).filter(o => o && o.keepStock === true && typeof o.id === 'string').map(o => o.id as string));
-  const r = readItem({ ...body, ...(keepItem ? { stockCount: null } : {}), taxCategory: body.taxCategory ?? existing.taxCategory, options: Array.isArray(body.options) ? body.options : existing.options.filter(o => o.active).map(o => ({ id: o.id, label: o.optionLabel, priceCents: o.priceCents === existing.priceCents ? null : o.priceCents, stockCount: o.stockCount, sku: o.sku })) }, keepOpt);
+  const r = readItem({ ...body, ...(keepItem ? { stockCount: null } : {}), taxCategory: body.taxCategory ?? existing.taxCategory, section: body.section ?? existing.section, options: Array.isArray(body.options) ? body.options : existing.options.filter(o => o.active).map(o => ({ id: o.id, label: o.optionLabel, priceCents: o.priceCents === existing.priceCents ? null : o.priceCents, stockCount: o.stockCount, sku: o.sku })) }, keepOpt);
   if (!r.ok) return r;
   const it = r.item;
   // RANGE-1: a range bucket is one price on the course's bucket list — never an item with sizes or colors.
@@ -154,10 +157,10 @@ export async function updateItem(courseId: string, id: string, body: Record<stri
   // A range bucket's `active` moves Course.rangeBallsFree with it, in this write (lib/range-buckets withRangeFlag).
   const flagged = <T,>(tx: Prisma.TransactionClient, write: () => Promise<T>) => (existing.rangeBalls != null ? withRangeFlag(tx, courseId, write) : write());
   await prisma.$transaction(tx => flagged(tx, async () => {
-    await tx.shopItem.update({ where: { id }, data: { name: it.name, category: it.category, priceCents: it.priceCents, ...(keepItem && !it.options.length ? {} : { stockCount: it.stockCount }), sku: it.sku, taxCategory: it.taxCategory, active } });
+    await tx.shopItem.update({ where: { id }, data: { name: it.name, category: it.category, priceCents: it.priceCents, ...(keepItem && !it.options.length ? {} : { stockCount: it.stockCount }), sku: it.sku, taxCategory: it.taxCategory, section: it.section, active } });
     const keep = new Set<string>();
     for (const [i, o] of it.options.entries()) {
-      const data = { optionLabel: o.label, name: optionName(it.name, o.label), category: it.category, priceCents: o.priceCents ?? it.priceCents, ...(o.id && keepOpt.has(o.id) ? {} : { stockCount: o.stockCount }), sku: o.sku, sortOrder: i, taxCategory: it.taxCategory, active: true };
+      const data = { optionLabel: o.label, name: optionName(it.name, o.label), category: it.category, priceCents: o.priceCents ?? it.priceCents, ...(o.id && keepOpt.has(o.id) ? {} : { stockCount: o.stockCount }), sku: o.sku, sortOrder: i, taxCategory: it.taxCategory, section: it.section, active: true };
       if (o.id) { keep.add(o.id); await tx.shopItem.update({ where: { id: o.id }, data }); }
       else await tx.shopItem.create({ data: { courseId, parentId: id, ...data } });
     }

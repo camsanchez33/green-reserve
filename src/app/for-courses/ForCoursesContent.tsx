@@ -421,7 +421,7 @@ export default function ForCoursesContent({ calBookingUrl = null }: { calBooking
         <h1 className="mt-6 text-ink text-[34px] sm:text-[46px] leading-[1.05] font-serif font-bold tracking-[-0.02em]">Ask a question</h1>
         {/* Cam 2026-10-26 ("way too much writing"): one line, no price. LQ-2's allowed sentence; naming
             the $1.50 here would also need its Stripe-fee sentence — the reply and the call explain it. */}
-        <p className="mt-3 text-ink text-[17px]">Free to list. No setup fee, no monthly fee, no commission on your green fees.</p>
+        <p className="mt-3 text-ink text-[17px]">Courses pay no software fees: no setup fee, no monthly fee, no commission on your green fees.</p>
       </div>
 
       <div className="max-w-xl mx-auto px-4 sm:px-6 pt-8 pb-16 sm:pb-24">

@@ -23,6 +23,10 @@ only fee" (see L-4 below) · any sentence implying the course nets its listed gr
 fee to the cent.
 
 **Allowed, true sentences** (use these, or ones that say strictly less):
+- "Courses pay no software fees: no setup fee, no monthly fee, no commission on your green fees." (FEE-COPY-2,
+  Cam 2026-12-17: "courses pay no software fees"; the $1.50 stays named the booking fee, per player.)
+- "Golfers pay a $1.50 booking fee per player on each online booking, added to your price."
+- "Stripe's standard card-processing fee still applies to the payment and is paid by the course."
 - "Golfers pay $1.50 per player on each online booking, added to your price."
 - "Your green fee and our fee are collected in one card payment to your own Stripe
   account; our $1.50 per player is then passed to GreenReserve."

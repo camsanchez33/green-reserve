@@ -29,8 +29,9 @@ Call the pro shop line the day after email 1, mid-morning. Ask for the person wh
 > page in its own name and colors, and one sheet at the counter for online, phone and walk-ins. Golfers
 > pay with one card payment straight to your course's own Stripe account.
 >
-> No setup fee, no monthly fee, no commission on your green fees. Golfers pay $1.50 per player on each
-> online booking, added to your price.
+> Courses pay no software fees: no setup fee, no monthly fee, no commission on your green fees. Golfers
+> pay a $1.50 booking fee per player on each online booking, added to your price. Stripe's card fee still
+> applies to the course.
 >
 > I'm setting up a few courses in the Hudson Valley first, and I do the setup myself.
 >

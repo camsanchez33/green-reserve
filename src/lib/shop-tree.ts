@@ -5,6 +5,8 @@ export type FlatItem = {
   sku: string; parentId: string | null; optionLabel: string; sortOrder?: number; taxCategory?: string;
   /** DASH-D: the register tile's photo ('' = the name). */
   photoUrl?: string;
+  /** FOOD-1: 'pro_shop' or 'snack_bar' (lib/shop-sections). */
+  section?: string;
 };
 export type TreeItem = FlatItem & { options: FlatItem[] };
 
