@@ -9,13 +9,16 @@
 // (shapeOverview): this file only skips reads whose every row would be left out anyway.
 import { prisma } from './prisma';
 import { computeAnalytics, type Analytics } from './analytics';
-import { noShowReport, shopLedgerCents, stockValue, projections, type NoShowReport, type Projections } from './analytics-page';
+import { noShowReport, shopLedgerCents, stockValue, projections, shopBeganDate, type NoShowReport, type Projections } from './analytics-page';
 import { shopReport, type ShopReport } from './shop-report';
 import { monthLabel, type ReviewBody } from './monthly-review';
 import { shopSalesPerRoundCents } from './analytics-tabs';
 import { periodsOf, periodCounts, beforeCountsOf, shapeOverview, onlineSharePct, ledgerValue, avgTransactionCents, marginPctOf, type Overview, type OverviewReview, type Range, type RawBlock, type RawRow } from './analytics-overview';
 
 type Period = { a: Analytics; ns: NoShowReport | null; shop: ShopReport | null; shopCents: number | null };
+/** The Pro shop's part of a period. `a` is missing for an earlier period that counts for the shop only (before the first tee date). */
+type ShopPeriod = { a: Analytics | null; shop: ShopReport | null; shopCents: number | null };
+type ShopSpec = Omit<RawRow, 'values'> & { of: (p: ShopPeriod) => number | null };
 type Spec = Omit<RawRow, 'values'> & { of: (p: Period) => number | null;
   /** The figure is itself measured against the period before its own, so that one has to count too. */
   needsBefore?: boolean };
@@ -59,14 +62,14 @@ const NOSHOW: Spec[] = [
   { key: 'short', label: 'Groups arriving short', unit: 'count', good: 'down', of: p => p.a.noShows.shortShows.groups },
   { key: 'refilled', label: 'Spots filled again', unit: 'count', good: 'up', of: p => (p.ns ? p.ns.refill.buckets.reduce((n, b) => n + b.refilledSpots, 0) : null) },
 ];
-const SHOP: Spec[] = [
+const SHOP: ShopSpec[] = [
   { key: 'shop', label: 'Shop revenue', unit: 'cents', good: 'up', money: true, of: p => ledger(p.shopCents) },
   { key: 'transactions', label: 'Transactions', unit: 'count', good: 'up', of: p => p.shop?.totals.transactions ?? null },
   // The Pro shop tab's own sum, rounded the way that tab writes it (dollars to two places), so the two never differ by a cent.
   { key: 'avg', label: 'Average transaction', unit: 'cents2', good: 'up', money: true, of: p => avgTransactionCents(p.shopCents, p.shop?.totals.transactions) },
   { key: 'margin', label: 'Margin', unit: 'pct', good: 'up', money: true, owner: true, of: p => marginPctOf(p.shop?.totals) },
   // Cam 2026-12-17: the ledger's shop revenue ÷ rounds played (lib/analytics-tabs shopSalesPerRoundCents).
-  { key: 'per_round', label: 'Shop sales per round', unit: 'cents2', good: 'up', money: true, of: p => shopSalesPerRoundCents(p.shopCents, p.a.revenue.roundsPlayed) },
+  { key: 'per_round', label: 'Shop sales per round', unit: 'cents2', good: 'up', money: true, of: p => shopSalesPerRoundCents(p.shopCents, p.a?.revenue.roundsPlayed) },
 ];
 
 /**
@@ -77,7 +80,7 @@ const PERIODS_AT_ONCE = 2;
 
 export async function overviewData(courseId: string, range: Range, who: { money: boolean; cost: boolean }, now: Date = new Date()): Promise<Overview | null> {
   const [course, first, latest] = await Promise.all([
-    prisma.course.findUnique({ where: { id: courseId }, select: { id: true } }),
+    prisma.course.findUnique({ where: { id: courseId }, select: { id: true, timezone: true } }),
     prisma.teeTime.findFirst({ where: { courseId }, orderBy: { date: 'asc' }, select: { date: true } }),
     // The same reviews the Reviews tab lists: written ones, never a failed draft.
     prisma.monthlyReview.findFirst({ where: { courseId, status: { in: ['written', 'thin'] }, body: { not: null } }, orderBy: { month: 'desc' }, select: { month: true, body: true } }),
@@ -87,6 +90,10 @@ export async function overviewData(courseId: string, range: Range, who: { money:
   const firstTee = first?.date ?? null;
   const counts = periodCounts(periods, firstTee);
   const last = periods.length - 1;
+  // The Pro shop block's earlier periods count from the day the shop began (its first paid sale or the first tee
+  // date, whichever is earlier): the Pro shop tab's own rule (lib/analytics-page shopBeganDate), so the two cannot
+  // disagree. The period picked follows the first-tee rule here as every block does.
+  const shopCounts = periodCounts(periods, await shopBeganDate(courseId, course.timezone, firstTee)).map((c, i) => (i === last ? counts[last] : c));
 
   // One run of each report per period that counts; a period that does not count is not read at all. At most two
   // periods at a time, newest first, so one call never holds every database connection.
@@ -105,8 +112,17 @@ export async function overviewData(courseId: string, range: Range, who: { money:
     const worker = async () => { for (let i = todo.shift(); i != null; i = todo.shift()) loaded[i] = await readPeriod(periods[i]); };
     await Promise.all(Array.from({ length: PERIODS_AT_ONCE }, worker));
   };
-  const [, stock, proj] = await Promise.all([
+  // An earlier period that counts for the shop only: its shop report and ledger shop money, nothing else.
+  const shopOnly: (ShopPeriod | null)[] = periods.map(() => null);
+  const readShopOnly = async () => {
+    for (const i of periods.map((_, k) => k).filter(k => shopCounts[k] && !counts[k])) {
+      const [shop, shopCents] = await Promise.all([shopReport(courseId, periods[i], { cost: who.cost }), who.money ? shopLedgerCents(courseId, periods[i], now) : Promise.resolve(null)]);
+      shopOnly[i] = { a: null, shop, shopCents };
+    }
+  };
+  const [, , stock, proj] = await Promise.all([
     readAll(),
+    readShopOnly(),
     who.money ? stockValue(courseId, { cost: false }, now) : Promise.resolve(null),
     projections(courseId, now),
   ]);
@@ -129,14 +145,16 @@ export async function overviewData(courseId: string, range: Range, who: { money:
       { key: 'quiet', label: 'At risk, gone quiet', unit: 'count', good: 'down', noTrend: true, values: only(loaded[last]?.a.customers.segments.counts.at_risk ?? null) },
     ] },
     { key: 'noshow', title: 'No-shows', open: 'noshow', rows: rows(NOSHOW) },
+  ];
+  const shopRaw: RawBlock[] = [
     { key: 'shop', title: 'Pro shop', open: 'shop', rows: [
-      ...rows(SHOP),
+      ...SHOP.map(({ of, ...r }): RawRow => ({ ...r, values: periods.map((_, i) => { const p = loaded[i] ?? shopOnly[i]; return p ? of(p) : null; }) })),
       // What is on the shelf today and has not sold in 60 days (the Pro shop tab's figure): a snapshot, so there is
       // no period before to set it against and no trend. Nothing counted on the shelf: no row.
       ...(stock && stock.items > 0 ? [{ key: 'stale', label: `Stock not sold in ${stock.staleDays} days`, unit: 'cents' as const, good: 'down' as const, money: true, noTrend: true, values: only(stock.notSellingRetailCents) }] : []),
     ] },
   ];
-  const blocks = shapeOverview(raw, counts, who);
+  const blocks = [...shapeOverview(raw, counts, who), ...shapeOverview(shopRaw, shopCounts, who)];
 
   // The next 30 days against the last 30 (lib/analytics-page projections): from the course's today, not the dates picked.
   if (proj && nextThirtyShows(proj)) {

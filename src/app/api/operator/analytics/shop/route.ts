@@ -4,7 +4,7 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { shopReport } from '@/lib/shop-report';
 import { previousRange } from '@/lib/analytics';
-import { stockValue, shopLedgerCents, stockWithoutMoney, shopWithoutMoney } from '@/lib/analytics-page';
+import { stockValue, shopLedgerCents, stockWithoutMoney, shopWithoutMoney, shopBeganDate } from '@/lib/analytics-page';
 import { periodHasData } from '@/lib/analytics-overview';
 import { shopDetail } from '@/lib/analytics-tabs';
 import { rateLimit } from '@/lib/rate-limit';
@@ -37,17 +37,13 @@ export async function GET(req: NextRequest) {
   // only for a login that sees money. The report for the period before was already run here (now with the owner's
   // cost, so margin has a period before): no further report.
   const money = can(session, 'money.payments');
-  const [first, firstSale] = await Promise.all([
-    prisma.teeTime.findFirst({ where: { courseId: session.courseId }, orderBy: { date: 'asc' }, select: { date: true } }),
-    prisma.shopSale.findFirst({ where: { courseId: session.courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { not: null } }, orderBy: { paidAt: 'asc' }, select: { paidAt: true } }),
-  ]);
+  const first = await prisma.teeTime.findFirst({ where: { courseId: session.courseId }, orderBy: { date: 'asc' }, select: { date: true } });
   // The dates picked always show here: the shop sells with or without a tee sheet, so dates before the first tee
   // time (or a course with none yet) still show what sold, as this tab always has. The period before counts by
   // part 1's rule from the day the shop or the tee sheet began, whichever came first: a shop older than the tee
-  // sheet keeps its comparison.
-  const firstSaleDate = firstSale?.paidAt ? todayIn(course?.timezone, firstSale.paidAt) : null;
+  // sheet keeps its comparison (lib/analytics-page shopBeganDate, the Overview's rule too).
   const prev = previousRange(range), firstTee = first?.date ?? null;
-  const began = firstTee && firstSaleDate ? (firstSaleDate < firstTee ? firstSaleDate : firstTee) : firstTee ?? firstSaleDate;
+  const began = await shopBeganDate(session.courseId, course?.timezone, firstTee);
   const counts: [boolean, boolean] = [periodHasData(prev, began, false), true];
   const [r, before, stock, ledgerSalesCents, ledgerBeforeCents] = await Promise.all([
     shopReport(session.courseId, range, { cost: !session.isStaff }),
@@ -68,7 +64,8 @@ export async function GET(req: NextRequest) {
   // Cam 2026-12-18: no dollar sales without money.payments. The report's own lines (items, categories, totals) lose
   // every cents field on the way out, here on the server; what sold and how many stay.
   // Without money.payments nothing leaves in dollar-sales order either: items and categories by how many sold.
-  const byQty = <T extends { qty: number }>(xs: T[]) => [...xs].sort((a, b) => b.qty - a.qty);
-  const report = money ? { ...r, categories } : { ...r, items: byQty(r.items), categories: byQty(categories) };
+  // Equal quantities by name, so a tie is never left in dollar order.
+  const byQty = <T extends { qty: number }>(xs: T[], name: (x: T) => string) => [...xs].sort((a, b) => b.qty - a.qty || name(a).localeCompare(name(b)));
+  const report = money ? { ...r, categories } : { ...r, items: byQty(r.items, i => i.name), categories: byQty(categories, c => c.category) };
   return NextResponse.json({ ...(money ? report : shopWithoutMoney(report)), stock: money ? stock : stockWithoutMoney(stock), ...(money ? { ledgerSalesCents } : {}), ...(money && ledgerBeforeCents != null ? { ledgerBeforeCents } : {}), ...detail }, { headers: { 'Cache-Control': 'no-store' } });
 }

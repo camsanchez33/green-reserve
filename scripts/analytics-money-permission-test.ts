@@ -124,7 +124,7 @@ for (const f of ['src/app/api/operator/monthly-reviews/route.ts', 'src/app/api/o
   ok(`${f}: By area's money rows blank without money.payments`, /!can\(session, 'money\.payments'\)|!money/.test(read(f)) && read(f).includes("a.unit === 'cents' ? { ...a, thisMonth: null, lastMonth: null }"));
 // ANALYTICS-6: Overview's money rows and margin are left out by shapeOverview (pinned in scripts/analytics-overview-test.ts).
 { const ov = read('src/app/api/operator/analytics/overview/route.ts');
-  ok('/analytics/overview: analytics.view, then money.payments and the owner decide what is sent', ov.includes("requirePermission(session, 'analytics.view')") && ov.includes("overviewData(session.courseId, range, { money: can(session, 'money.payments'), cost: !session.isStaff })") && read('src/lib/analytics-overview-data.ts').includes('const blocks = shapeOverview(raw, counts, who);')); }
+  ok('/analytics/overview: analytics.view, then money.payments and the owner decide what is sent', ov.includes("requirePermission(session, 'analytics.view')") && ov.includes("overviewData(session.courseId, range, { money: can(session, 'money.payments'), cost: !session.isStaff })") && read('src/lib/analytics-overview-data.ts').includes('const blocks = [...shapeOverview(raw, counts, who), ...shapeOverview(shopRaw, shopCounts, who)];')); }
 // A new route under analytics/ must be audited here before it ships.
 const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : n === 'route.ts' ? [p] : []; });
 const routes = walk('src/app/api/operator/analytics').sort();

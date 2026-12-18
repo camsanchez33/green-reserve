@@ -520,10 +520,10 @@ export function shopDetail(cur: SR, bef: SR | null, ledgerCents: Two, counts: Co
   const gone = (bef?.categories ?? []).filter(c => c.salesCents > 0 && !cur.categories.some(x => x.category === c.category));
   const qtyBefore = new Map((bef?.items ?? []).map(i => [i.key, i.qty]));
   const margin = (m: number | null | undefined, sales: number) => (cur.cost && m != null && sales ? valueText('pct', (m / sales) * 100) : null);
-  // Without money.payments nothing here is ordered by dollars either: by how many sold.
-  const byQty = [...cur.categories].sort((a, b) => b.qty - a.qty), allQty = sum(cur.categories, c => c.qty);
+  // Without money.payments nothing here is ordered by dollars either: by how many sold, equal quantities by name.
+  const byQty = [...cur.categories].sort((a, b) => b.qty - a.qty || a.category.localeCompare(b.category)), allQty = sum(cur.categories, c => c.qty);
   const qtyWas = new Map((bef?.categories ?? []).map(c => [c.category, c.qty]));
-  const best = (who.money ? cur.items : [...cur.items].sort((a, b) => b.qty - a.qty)).slice(0, BEST_SELLERS);
+  const best = (who.money ? cur.items : [...cur.items].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name))).slice(0, BEST_SELLERS);
   return shapeTab({
     keys: [
       { key: 'transactions', label: 'Transactions', unit: 'count', good: 'up', values: t(r => r.totals.transactions) },

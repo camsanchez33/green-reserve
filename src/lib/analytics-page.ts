@@ -414,6 +414,17 @@ export async function stockValue(courseId: string, opts: { cost: boolean }, now:
   return stockOf(items.map(i => ({ id: i.id, name: i.name, stockCount: i.stockCount, priceCents: i.priceCents, costCents: i.costCents, createdAt: i.createdAt, hasOptions: i._count.options > 0 })), lastSold, now, opts);
 }
 
+/**
+ * The day the Pro shop's numbers begin, for which earlier periods count (#781): the course-local date of its first
+ * paid shop sale or the first tee date, whichever is earlier, so a shop older than the tee sheet keeps its period
+ * before. One rule for the Pro shop tab's route and the Overview's Pro shop block. This course only.
+ */
+export async function shopBeganDate(courseId: string, timezone: string | null | undefined, firstTeeDate: string | null): Promise<string | null> {
+  const sale = await prisma.shopSale.findFirst({ where: { courseId, status: { in: ['paid_cash', 'paid_card', 'paid_account'] }, paidAt: { not: null } }, orderBy: { paidAt: 'asc' }, select: { paidAt: true } });
+  const firstSale = sale?.paidAt ? todayIn(timezone, sale.paidAt) : null;
+  return firstTeeDate && firstSale ? (firstSale < firstTeeDate ? firstSale : firstTeeDate) : firstTeeDate ?? firstSale;
+}
+
 /** The pro shop's revenue for these dates from the ledger: shop and food & beverage (items on rounds included), and
  *  (RANGE-1) buckets rung up at the register — the Range category row below counts those. */
 export async function shopLedgerCents(courseId: string, range: Range, now: Date = new Date()): Promise<number | null> {

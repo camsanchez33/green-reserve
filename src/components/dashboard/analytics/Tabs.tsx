@@ -151,6 +151,7 @@ export function GolfersTab({ d }: { d: Data }) {
   const hasMember = top.some(r => r.membership), hasLast = top.some(r => r.lastPlayed);
   const memberRounds = M ? M.filter(r => r.kind !== 'public').reduce((n, r) => n + r.rounds, 0) : 0, allRounds = M ? M.reduce((n, r) => n + r.rounds, 0) : 0;
   // Each section only when it has someone in it; with nobody at all the tab says so once.
+  const walkIns = g.unidentifiedBookings > 0 && <Note>{num(g.unidentifiedBookings)} walk-in booking{g.unidentifiedBookings === 1 ? '' : 's'} had no email or phone, so {g.unidentifiedBookings === 1 ? 'it isn’t' : 'they aren’t'} counted as a golfer.</Note>;
   const sections: (SectionSpec | null | undefined | false)[] = [
       g.segments.rows.length > 0 && { key: 'groups', title: SEG_UI.title, answer: `${num(s.regular)} regulars, ${num(s.new)} new, ${num(s.at_risk)} at risk, ${num(s.inactive)} inactive.`, body: <Groups d={d} /> },
       g.returning + g.newCustomers > 0 && { key: 'coming', title: 'First-timers and returning', answer: T.tables.coming?.answer, body: <>
@@ -166,12 +167,14 @@ export function GolfersTab({ d }: { d: Data }) {
       top.length > 0 && { key: 'most', title: 'Most bookings', answer: top[0] ? `${top[0].name}, ${num(top[0].rounds)} booking${top[0].rounds === 1 ? '' : 's'}.` : undefined, body: <>
         <Table label="Golfers with the most bookings" head={['Golfer', 'Bookings', 'Players', ...(hasMember ? ['Membership'] : []), ...(hasLast ? ['Last played'] : [])]} empty={NO_GOLFERS}
           rows={top.map(r => [r.name, num(r.rounds), num(r.players), ...(hasMember ? [r.membership ?? 'Public'] : []), ...(hasLast ? [r.lastPlayed ? dayShort(r.lastPlayed) : '—'] : [])])} />
-        {g.unidentifiedBookings > 0 && <Note>{num(g.unidentifiedBookings)} walk-in booking{g.unidentifiedBookings === 1 ? '' : 's'} had no email or phone, so {g.unidentifiedBookings === 1 ? 'it isn’t' : 'they aren’t'} counted as a golfer.</Note>}
+        {walkIns}
       </> },
       T.tables.residents && { key: 'residents', title: 'Residents and everyone else', answer: T.tables.residents.answer, body: <Residents d={d} table={<CompareTable t={T.tables.residents} label="Residents and everyone else" />} /> },
   ];
   return (<>
     <TabView keys={T.keys} empty={NO_GOLFERS} lead={sections.some(Boolean) ? null : <Note>{NO_GOLFERS}</Note>} changes={Object.keys(T.tables).length > 0} sections={sections} />
+    {/* Every booking an anonymous walk-in: no golfer to list, and the reason still has to be said. */}
+    {!top.length && walkIns}
     {/* AN-3 (kept): where these names come from, and what they're for. */}
     {tabHasContent(T.keys, sections) && <Note>From bookings at your course, for looking after your regulars, not for marketing they didn’t ask for (<Link href="/privacy" target="_blank" className="underline underline-offset-[3px]">Privacy Policy</Link>).</Note>}
   </>);
