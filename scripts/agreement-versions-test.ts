@@ -11,14 +11,16 @@ function check(name: string, ok: boolean, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : ` — ${detail}`}`);
 }
 
-const cur = loadDocument('operator_agreement');
+const cur = loadDocument('operator_agreement', '2026-12-01');
+const v2027 = loadDocument('operator_agreement');
 // LEGAL-PLAIN (Cam 2026-11-30): one version of each document, effective December 1, 2026. The Operator Agreement is
 // the v2026-11 text unchanged (only the label, the date and the version history moved); the 2026-12 shop-fee draft
 // stays on disk unpublished and sorts below it, so it can never become what courses sign.
-check('current operator agreement is v2026-12-01, effective 2026-12-01', currentVersion('operator_agreement') === '2026-12-01' && cur.effectiveAt === '2026-12-01', currentVersion('operator_agreement'));
-check('the only signable (non-draft) operator agreement on disk is v2026-12-01', listVersions('operator_agreement').filter(v => !loadDocument('operator_agreement', v).draft).join() === '2026-12-01', listVersions('operator_agreement').join());
+check('current operator agreement is v2027-01-01, effective 2026-12-18 (Cam made it official that day)', currentVersion('operator_agreement') === '2027-01-01' && v2027.effectiveAt === '2026-12-18', currentVersion('operator_agreement'));
+check('the signable (non-draft) operator agreements on disk are v2027-01-01 and v2026-12-01', listVersions('operator_agreement').filter(v => !loadDocument('operator_agreement', v).draft).join() === '2027-01-01,2026-12-01', listVersions('operator_agreement').join());
+check('v2027-01-01 asks courses to re-accept and passes the seed gate on Cam\'s waiver', v2027.reacceptRequired === true && !v2027.draft && /by Cam/.test(v2027.counselWaived) && seedGateError(v2027) === null, String(seedGateError(v2027)));
 check('the first version asks no one to re-accept (no course signed before it)', cur.reacceptRequired === false && seedGateError(cur) === null);
-check('v2026-12-01 is not a draft (signable)', !cur.draft && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2026-12-01'));
+check('v2026-12-01 is not a draft; v2027-01-01 is what courses now sign', !cur.draft && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2027-01-01'));
 check('v2026-12-01 keeps the waiver, not a review', cur.counselReviewed === '' && cur.counselWaived.includes('Cam'), JSON.stringify([cur.counselReviewed, cur.counselWaived]));
 check('v2026-12-01 lists no versions: no changelog, no "(current)", no earlier version named', !/Changes to this agreement/.test(cur.markdown) && !/\(current\)/.test(cur.markdown) && !/v20\d\d-\d\d/.test(cur.markdown));
 check('v2026-12-01 has no short version in its front matter', !/^summary:/m.test(readFileSync('legal/documents/operator-agreement/2026-12-01.md', 'utf8')));
@@ -73,7 +75,8 @@ check('a re-accept bump gets a 30-day window', REACCEPT_WINDOW_DAYS === 30 && bu
 const minor = publishDates({ reacceptRequired: false, effectiveAt: '2026-09-01' }, now);
 check('a minor version keeps its file date and has no window', minor.effectiveAt.toISOString() === '2026-09-01T00:00:00.000Z' && minor.reacceptBy === null);
 
-check('re-accept: current operator agreement may publish', reacceptPublishError('operator_agreement', '2026-12-01', true, '2026-12-01') === null);
+check('re-accept: current operator agreement may publish', reacceptPublishError('operator_agreement', '2027-01-01', true, currentVersion('operator_agreement')) === null);
+check('re-accept: the older v2026-12-01 may not', reacceptPublishError('operator_agreement', '2026-12-01', true, currentVersion('operator_agreement')) !== null);
 check('re-accept: a version that is not current may not (the 2026-12 shop-fee draft sorts below 2026-12-01)', reacceptPublishError('operator_agreement', '2026-12', true, currentVersion('operator_agreement')) !== null);
 check('re-accept: other documents may not', reacceptPublishError('brand_license', '2026-09', true, '2026-09') !== null);
 check('no re-accept: any version may publish', reacceptPublishError('brand_license', '2026-01', false, '2026-09') === null);

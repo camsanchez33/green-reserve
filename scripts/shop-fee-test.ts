@@ -107,7 +107,7 @@ async function main() {
   check(`${v} names the 1% shop fee in its fees section`, /1% of each card payment for pro-shop items/.test(doc.markdown), doc.markdown.slice(0, 200));
   check(`${v} asks courses that signed before to re-accept`, doc.reacceptRequired);
   check(`${v} is a draft until counsel reads it (legal/LEGAL_QUEUE.md) — never presented for signature`, doc.draft && !signableDocuments().some(d => d.document === 'operator_agreement' && d.version === v));
-  check('while it is a draft, the current (signable) version stays 2026-12-01, which does not name the fee (LEGAL-PLAIN)', currentVersion('operator_agreement') === '2026-12-01' && !namesShopFee(currentVersion('operator_agreement')) && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2026-12-01'));
+  check('while it is a draft, the current (signable) version is 2027-01-01 (official 2026-12-18), which does not name the fee', currentVersion('operator_agreement') === '2027-01-01' && !namesShopFee(currentVersion('operator_agreement')) && !/1% of each card payment for pro-shop items/.test(loadDocument('operator_agreement').markdown) && signableDocuments().some(d => d.document === 'operator_agreement' && d.version === '2027-01-01'));
 
   // ── Against the database ──────────────────────────────────────────────────
   await cleanup();

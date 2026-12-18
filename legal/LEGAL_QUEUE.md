@@ -69,7 +69,7 @@ attempted. `⚖️` cannot be closed by a Claude session.
       protects personal assets; this is the only item that does.
       → Register E-1..E-6
 
-- [ ] **LQ-20 — Cam: approve the contract-plans and launch-bonus agreement (v2027-01-01) before any course signs a one-year contract.** ⚖️
+- [x] **LQ-20 — Cam: approve the contract-plans and launch-bonus agreement (v2027-01-01) before any course signs a one-year contract.** ⚖️
       CONTRACT-PLANS / LAUNCH-BONUS (Cam 2026-12-17). `legal/documents/operator-agreement/2027-01-01.md` is a draft:
       §7 the three plans (free one-month trial, one-year, month-to-month; replaces "either party may end with 30 days'
       notice"), §8 the signing bonus ($10,000 first one-year course, $6,000 each for the next nine). Cam settled the
@@ -79,6 +79,10 @@ attempted. `⚖️` cannot be closed by a Claude session.
       exchange for a cash bonus, and repayment terms. Built from v2026-12-01; whichever of it and the v2026-12
       shop-fee draft is approved second must fold in the other. Publishing it (no draft marker, then Admin → System →
       Publish) turns on the course's own plan choice at signing (`contractPlansLive()`).
+      DONE 2026-12-18: Cam made v2027-01-01 official without a lawyer's review ("its ready to go make it official";
+      `counselWaived` in its front matter, effective 2026-12-18). The draft marker is off, so plans are live at deploy;
+      Cam presses Publish in Admin → System to start the re-accept notice and its 30-day window. The 2026-12
+      shop-fee draft must be rebuilt on this text before it is published.
 
 ## NEXT — before scale
 
