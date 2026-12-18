@@ -43,7 +43,9 @@ ok('stripe return: setup → its Get paid step', stripeReturnPage('setup') === '
 ok('stripe return: onboarding and settings exactly as before', stripeReturnUrl('https://g.test', 'onboarding', 'pending') === 'https://g.test/dashboard/onboarding?stripe=pending' && stripeReturnUrl('https://g.test', 'settings', 'error') === 'https://g.test/dashboard/money?tab=payouts&stripe=error');
 
 const mw = readFileSync('src/middleware.ts', 'utf8');
-const pub = [...(mw.match(/const DASHBOARD_PUBLIC = \[([\s\S]*?)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(m => m[1]);
+// #794: the public list lives in src/lib/dashboard-public.ts, which middleware imports (shared with the shell's idle lock).
+const pubSrc = readFileSync('src/lib/dashboard-public.ts', 'utf8');
+const pub = /isDashboardPublic\(pathname\)/.test(mw) ? [...(pubSrc.match(/const DASHBOARD_PUBLIC = \[([\s\S]*?)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(m => m[1]) : [];
 const isPublic = (p: string) => pub.some(x => p === x || p.startsWith(x + '/'));
 ok('middleware: /dashboard/setup is not public (session required)', pub.length >= 6 && !isPublic('/dashboard/setup') && !isPublic('/dashboard/setup/anything'), pub);
 ok('middleware: it matches only /dashboard and /admin (the owner-app launch flag), so the public /setup page is not blocked', /matcher:\s*\['\/dashboard\/:path\*', '\/admin\/:path\*'\]/.test(mw) && !/'\/setup/.test(mw.split('matcher')[1]));

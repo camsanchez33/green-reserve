@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/Card';
 import { formatStamp as fmtFull } from '@/lib/format';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import { DashboardRouteSkeleton, SupportListSkeleton, SupportChatSkeleton } from '@/components/dashboard/PageSkeletons';
+import { signInPath } from '@/components/dashboard/sign-in-path';
 
 type ChatState = 'waiting' | 'reply' | 'answered';
 type Chat = {
@@ -53,7 +54,7 @@ function SupportContent() {
 
   const loadList = useCallback(async () => {
     const r = await dfetch<{ chats: Chat[] }>('/api/operator/support');
-    if (r.status === 401) { router.push('/dashboard/login'); return; }
+    if (r.status === 401) { router.push(await signInPath()); return; }
     if (r.ok) { setChats(r.data.chats); setListError(''); } else setListError(r.error);
   }, [router]);
 
@@ -66,7 +67,7 @@ function SupportContent() {
     // already gone back — so a read chat never shows "New reply" while the list reloads or if that reload fails.
     if (r.ok) setChats(cs => cs && cs.map(x => (x.id === id ? { ...x, state: r.data.chat.state, unread: 0 } : x)));
     if (openRef.current !== id) return;
-    if (r.status === 401) { router.push('/dashboard/login'); return; }
+    if (r.status === 401) { router.push(await signInPath()); return; }
     if (r.ok) { setChat(r.data.chat); setMessages(r.data.messages); setChatError(''); } else setChatError(r.error);
   }, [router]);
 

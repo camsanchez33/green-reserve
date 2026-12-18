@@ -6,6 +6,7 @@ import { enterCounterPin } from '@/lib/counter-pin';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { securityEvent } from '@/lib/security-events';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLanding, counterSessionCookieOptions, startCounterSession } from '@/lib/counter-session';
+import { endPairedLogin, DASHBOARD_LOGIN_COOKIE } from '@/lib/paired-login';
 
 // COUNTER-MODE part 3: one PIN typed on the pad. The course and counter are the DEVICE's (its cookie), never the
 // request's; lib/counter-pin counts the try before comparing it, locks the pad, removes a device that is being guessed
@@ -17,6 +18,9 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 //   429 { error, retry }                    locked (retry: true when it was only a moment's clash with another try:
 //                                           "Try again."), or too many tries from this address
 //   410 { error, gone: true }               this device no longer works (its cookies are cleared)
+// #794 (review of #798): a right PIN also ends any email login in this browser (a tablet login through endPairedLogin,
+// which writes counter_locked; any other one is cleared too), so the person at the pad is the PIN's, never the email
+// login that resolveDashboardSession would otherwise prefer.
 export const dynamic = 'force-dynamic';
 
 const TRY_AGAIN = 'Try again.';
@@ -57,5 +61,7 @@ export async function POST(req: NextRequest) {
   const live = device ? await counterSessionOf(device, r.actor.personId, now.getTime(), now) : null;
   const res = NextResponse.json({ ok: true, landing: counterLanding(device?.counter.tabs ?? []), openRegister: live ? await counterMustOpen(live) : false });
   res.cookies.set(COUNTER_SESSION_COOKIE, session, counterSessionCookieOptions());
+  await endPairedLogin(req, res, 'pin', now);
+  res.cookies.set(DASHBOARD_LOGIN_COOKIE, '', CLEAR_COOKIE);
   return res;
 }

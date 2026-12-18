@@ -22,7 +22,8 @@
 // and it signs an owner in only on their first setup and only when their sign-in codes go to that inbox (the
 // link is the same factor as the emailed code; an owner who gets codes by text signs in normally). A manager
 // (CourseStaff, which has no second factor) is signed in as the staff sign-in does. The session is the normal
-// gr_operator cookie (setDashboardSessionCookie, the login route's options).
+// gr_operator cookie, set as every sign-in sets it (lib/paired-login setDashboardLogin; #794: on a paired counter tablet,
+// a login that ends after 7 idle minutes).
 //
 // SETUP-LINK-CODE (Cam 2026-12-07; rules in lib/setup-link-code): the link alone no longer sets a password. The
 // page asks for a 6-digit code (sendSetupLinkCode emails it to the link's own address), the person types it
@@ -32,7 +33,7 @@
 // answers are given only to a link that works, which the open door already tells apart.
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
-import { after, type NextResponse } from 'next/server';
+import { after } from 'next/server';
 import { sendPasswordChangedNotification, sendSetupLinkCodeEmail } from './email';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
@@ -394,7 +395,7 @@ export type UsedLink = { ok: true; courseId: string; role: SetupRole; signedIn: 
 
 /**
  * Using the link: sets the recipient's password, spends the link, and signs them in (see the header for when).
- * `session` is the gr_operator token to set with setDashboardSessionCookie; null when they sign in normally.
+ * `session` is the gr_operator token to set with setDashboardLogin (lib/paired-login); null when they sign in normally.
  *
  * NOTE for PR 3 (the owner route): when the link replaced a password they already had (firstPassword false), this
  * sends the "your password was changed" email ITSELF, with after(), as /api/auth/reset-password does. So its
@@ -479,7 +480,3 @@ function passwordChangedNotice(name: string, email: string) {
     .catch(err => console.error('Password-changed notification failed:', err)));
 }
 
-/** The dashboard session cookie, with exactly the options /api/auth/login sets it with. */
-export function setDashboardSessionCookie(res: NextResponse, session: string): void {
-  res.cookies.set('gr_operator', session, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
-}

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 // Imported under another name: a call to `use…` in a route reads as a React hook to the linter.
-import { useSetupLink as spendSetupLink, setDashboardSessionCookie } from '@/lib/setup-link';
+import { useSetupLink as spendSetupLink } from '@/lib/setup-link';
 import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
 import { SETUP_CODE_COOKIE, SETUP_CODE_COOKIE_PATH } from '@/lib/setup-link-code';
 import { verifyToken } from '@/lib/auth';
 import { noteSignInDevice } from '@/lib/operator-device';
+import { setDashboardLogin } from '@/lib/paired-login';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 3: the setup link's second
 // door. The /setup page (PR 4) posts the token and the chosen password. No session. 404 while SETUP_V2_ON is off.
@@ -35,7 +36,8 @@ export async function POST(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: r.error, ...(r.needCode ? { needCode: true } : {}) }, { status: r.status });
   const signedIn = r.signedIn && !!r.session;
   const res = NextResponse.json({ ok: true, redirect: signedIn ? '/dashboard/setup' : '/dashboard/login' });
-  if (signedIn && r.session) setDashboardSessionCookie(res, r.session);
+  // #794: on a paired counter tablet this is a counter tablet's login, which ends after 7 idle minutes (lib/paired-login).
+  if (signedIn && r.session) await setDashboardLogin(req, res, r.session);
   if (r.role === 'owner') {
     res.cookies.set(ACTIVE_COURSE_COOKIE, r.courseId, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
   }

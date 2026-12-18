@@ -57,6 +57,7 @@ import { Modal } from '@/components/ui/Modal';
 import { SaveButton, savedPause, useSaveFeedback } from '@/components/ui/SaveButton';
 import { ManagerPinDialog, needsManagerPinFor, mayDoOnSheet, type BookingAsk } from '@/components/dashboard/counter/ManagerPin';
 import { RefundForm } from '@/components/dashboard/money/RefundForm';
+import { signInPath } from '@/components/dashboard/sign-in-path';
 
 // SHELL-SPEED (Cam 2026-11-30): Stripe.js loads the first time the card check-in pop-up opens, not with the tee sheet
 // (the /pure entry adds no script tag on import). One promise for the tab's life, as before, except that a load that
@@ -713,7 +714,7 @@ function DashboardPageInner() {
   const loadTimes = useCallback(async (date: string, quiet = false) => {
     if (!quiet) setLoading(true);
     const r = await dfetch<TeeTime[]>(`/api/operator/tee-times?date=${date}&withBookings=1`);
-    if (r.status === 401) { setLoading(false); toast('Your session ended — sign in again.', 'warn'); router.push('/dashboard/login'); return; }
+    if (r.status === 401) { setLoading(false); toast('Your session ended — sign in again.', 'warn'); router.push(await signInPath()); return; }
     if (!r.ok) { if (quiet) return; setTeeTimes([]); setSheetError(r.error); }
     // FLOW-1 fix: the API sends greenFeeCents / cartFeeCents (the columns moved
     // to cents); the sheet, the walk-in total and the revenue line all read

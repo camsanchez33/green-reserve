@@ -9,6 +9,7 @@ import { securityEvent } from '@/lib/security-events';
 import { staffSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
 import { noteSignInDevice } from '@/lib/operator-device';
 import { failUnknownLogin, unknownLoginLockedUntil, claimPasswordAttempt, clearPasswordAttempts, dummyPasswordCheck, lockoutMinutes, LOGIN_MAX_ATTEMPTS } from '@/lib/login-guard';
+import { setDashboardLogin } from '@/lib/paired-login';
 
 // SEC-3 audit: an email with no usable login (none, or a staff login turned
 // off) answers, takes as long and locks exactly like a real one — so nothing
@@ -132,7 +133,8 @@ export async function POST(req: NextRequest) {
     const token = await signStaffToken({ staffId: staff.id, courseId: staff.courseId, email: staff.email, sv: staff.sessionVersion });
     // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a manager of a v2 course not yet live lands in the setup frame.
     const res = NextResponse.json({ success: true, redirect: landingPath(await landingOrNull(staffSetupLanding(staff.id)), '/dashboard') });
-    res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
+    // #794: on a paired counter tablet this is a counter tablet's login, which ends after 7 idle minutes (lib/paired-login).
+    await setDashboardLogin(req, res, token);
     // DEVICE-NAMES: keep or start this browser's device (its name shows in the ribbon). Never throws, never blocks.
     await noteSignInDevice(req, res, { staffId: staff.id, courseId: staff.courseId });
     return res;

@@ -4,7 +4,7 @@
 // counter session may and may not reach (refunds, cancel, no-show, settings, team, revenue for a staff PIN), the idle
 // limit and Lock, and isolation between courses. Email logins are checked to work exactly as before.
 // Run: npx tsx scripts/counter-session-db-test.ts
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { SignJWT } from 'jose';
 
@@ -26,6 +26,7 @@ import { prisma } from '../src/lib/prisma';
 import { setCounterModeForTests } from '../src/lib/counter-mode';
 import { signToken, signStaffToken } from '../src/lib/auth';
 import { resolveDashboardSession } from '../src/lib/session';
+import { setDashboardLogin } from '../src/lib/paired-login';
 import { counterStaffPermissions, PIN_WRONG } from '../src/lib/counter-pin';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, IDLE_MS, IDLE_GRACE_MS, MAX_SESSION_MS, readCounterSessionToken, signCounterSession } from '../src/lib/counter-session';
 import { ALL_KEYS, PRESETS, type PermissionKey } from '../src/lib/staff-permissions';
@@ -99,6 +100,12 @@ const setCookie = (res: Response, name: string): { value: string; raw: string } 
   return raw ? { value: decodeURIComponent(raw.slice(name.length + 1).split(';')[0]), raw } : null;
 };
 const sessionFor = async (cookies: Record<string, string>) => { as(cookies, '/'); return resolveDashboardSession(); };
+/** #794: `login` (a gr_operator cookie) as it is set when that person signs in on the tablet holding `device`. */
+const onTablet = async (device: string, login: Record<string, string>): Promise<Record<string, string>> => {
+  const res = NextResponse.json({});
+  await setDashboardLogin(as({ [COUNTER_DEVICE_COOKIE]: device }, '/api/auth/login', 'POST'), res, login.gr_operator);
+  return { gr_operator: setCookie(res, 'gr_operator')!.value };
+};
 
 async function cleanup() {
   const courses = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
@@ -365,21 +372,26 @@ async function seed(n: string) {
   // ── re-pairing a browser that is already a tablet removes its old pairing ──
   const pro2 = await add(A.ownerCookie, { action: 'add_counter', name: 'Pro shop 2', tabs: ['teesheet', 'shop'] });
   const first = setCookie(await pairPost(as(A.ownerCookie, '/api/counter/pair', 'POST', { counterId: pro2.body.counterId })), COUNTER_DEVICE_COOKIE)!.value;
-  const again = setCookie(await pairPost(as({ ...A.ownerCookie, [COUNTER_DEVICE_COOKIE]: first }, '/api/counter/pair', 'POST', { counterId: pro2.body.counterId })), COUNTER_DEVICE_COOKIE)!.value;
+  // #794: the owner signs in on the tablet itself, which makes that sign-in the tablet's (lib/paired-login).
+  const again = setCookie(await pairPost(as({ ...(await onTablet(first, A.ownerCookie)), [COUNTER_DEVICE_COOKIE]: first }, '/api/counter/pair', 'POST', { counterId: pro2.body.counterId })), COUNTER_DEVICE_COOKIE)!.value;
   secrets.push(first, again);
   const firstPad = await (await padGet(as({ [COUNTER_DEVICE_COOKIE]: first }, '/api/counter/pad'))).json();
   const againPad = await (await padGet(as({ [COUNTER_DEVICE_COOKIE]: again }, '/api/counter/pad'))).json();
   ok('pairing a browser again removes its earlier pairing', firstPad.paired === false && againPad.paired === true);
 
   // ── email logins: exactly as before, and they win over a counter session in the same browser ──
+  // #794: an email login made on this tablet is the tablet's (ends after 7 idle minutes). Signing in on the tablet ends
+  // its PIN session (one session at a time), so the PIN is typed after; the cookies are then both in this browser.
+  const ownerOnB = await onTablet(devB, A.ownerCookie);
   const bLive = { [COUNTER_DEVICE_COOKIE]: devB, [COUNTER_SESSION_COOKIE]: (await pin({ [COUNTER_DEVICE_COOKIE]: devB }, bPin.body.pin)).session };
   ok('(course B\'s tablet is open)', (await sessionFor(bLive))?.courseId === B.course.id);
-  const ownerHere = await sessionFor({ ...bLive, ...A.ownerCookie });
+  // A standing email login still wins over a PIN session in the same browser.
+  const ownerHere = await sessionFor({ ...bLive, ...ownerOnB });
   ok('an email login in the same browser is that login (owner), not the counter session', !!ownerHere && !ownerHere.counter && !ownerHere.isStaff && ownerHere.operatorId === A.op.id && ownerHere.courseId === A.course.id && ownerHere.actorLabel === A.op.email);
   const deskHere = await sessionFor(A.deskCookie);
   ok('a staff email login resolves as before (its email as actor, its own permissions)', !!deskHere && !deskHere.counter && deskHere.staffId === A.desk.id && deskHere.actorLabel === A.desk.email && deskHere.permissions.includes('sheet.cancel'));
   await prisma.courseOperator.update({ where: { id: A.op.id }, data: { sessionVersion: 1 } });
-  ok('a validly signed but revoked email login is never passed over for a counter session', (await sessionFor({ ...bLive, ...A.ownerCookie })) === null);
+  ok('a validly signed but revoked email login is never passed over for a counter session', (await sessionFor({ ...bLive, ...ownerOnB })) === null);
   await prisma.courseOperator.update({ where: { id: A.op.id }, data: { sessionVersion: 0 } });
   const jwtKey = new TextEncoder().encode(process.env.JWT_SECRET || 'dev-secret-change-me');
   const expiredOp = await new SignJWT({ type: 'operator', operatorId: A.op.id, email: A.op.email, sv: 0 }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(Math.floor(Date.now() / 1000) - 7200).setExpirationTime(Math.floor(Date.now() / 1000) - 60).sign(jwtKey);

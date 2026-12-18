@@ -8,6 +8,7 @@ import { validatePasswordStrength } from '@/lib/password';
 import { sendPasswordChangedNotification } from '@/lib/email';
 import bcrypt from 'bcryptjs';
 import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
+import { setDashboardLogin } from '@/lib/paired-login';
 
 export async function POST(req: NextRequest) {
   // Audit 2026-11-24 M4: a cookie killed by a password reset no longer reaches this door. It did, and a
@@ -66,6 +67,8 @@ export async function POST(req: NextRequest) {
 
   const token = await signToken({ operatorId: operator.id, email: operator.email, sv: sv + 1 });
   const res = NextResponse.json({ success: true, signedOutElsewhere: true });
-  res.cookies.set('gr_operator', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
+  // #794: on a paired counter tablet the new login stays a counter tablet's (lib/paired-login), with its sign-in time
+  // kept so the 12-hour cap doesn't restart.
+  await setDashboardLogin(req, res, token, { keep: { cd: session.cd, st: session.st } });
   return res;
 }

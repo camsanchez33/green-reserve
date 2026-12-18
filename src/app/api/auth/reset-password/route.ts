@@ -11,6 +11,7 @@ import { revokeLinksOnPasswordChange } from '@/lib/setup-link';
 import { ownsNewSetupCourse, OLD_LINK_OWNER_MESSAGE } from '@/lib/operator-setup';
 import { ACTIVE_COURSE_COOKIE } from '@/lib/session';
 import { ownerSetupLanding, landingOrNull, landingPath } from '@/lib/setup-landing';
+import { setDashboardLogin } from '@/lib/paired-login';
 
 // Audit 2026-11-24 M9: an owner's reset or setup link is looked up by its SHA-256; the column never holds the token.
 
@@ -165,7 +166,8 @@ export async function POST(req: NextRequest) {
   // Onboarding v2 (behind SETUP_V2_ON, lib/setup-landing): a v2 course not yet live lands in the setup frame.
   const redirect = landingPath(await landingOrNull(ownerSetupLanding(operator.id, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value)), operator.onboardingStep < 3 ? '/dashboard/onboarding' : '/dashboard');
   const res = NextResponse.json({ success: true, signedIn: true, redirect });
-  res.cookies.set('gr_operator', session, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/' });
+  // #794: on a paired counter tablet this is a counter tablet's login, which ends after 7 idle minutes (lib/paired-login).
+  await setDashboardLogin(req, res, session);
   // DEVICE-NAMES: keep or start this browser's device (its name shows in the ribbon). Never throws, never blocks.
   await noteSignInDevice(req, res, { operatorId: operator.id });
   return res;

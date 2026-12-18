@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { resolveCounterSession } from '@/lib/session';
+import { resolveCounterSession, liveOperatorSession } from '@/lib/session';
 import { counterMustOpen, counterClosedToday } from '@/lib/counter-register';
 import { readCounterDevice } from '@/lib/counter-device';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLanding } from '@/lib/counter-session';
@@ -15,6 +15,8 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 //                                      counter's own register (part 4b) was closed out today (the pad says "Closed for today")
 // The page polls it while unlocked to notice a session ended elsewhere (device removed, a new PIN on the pad). It
 // never renews the session (only /api/counter/activity does).
+// #794: `signedIn` = this browser's email login is live and is this tablet's (lib/paired-login). The dashboard polls it
+// as it polls `unlocked`; the PIN pad ends such a login on arrival (the pad means locked), as it locks a PIN session.
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
@@ -25,18 +27,20 @@ export async function GET(req: NextRequest) {
     if (token) { res.cookies.set(COUNTER_DEVICE_COOKIE, '', CLEAR_COOKIE); res.cookies.set(COUNTER_SESSION_COOKIE, '', CLEAR_COOKIE); }
     return res;
   }
-  const [course, live] = await Promise.all([
+  const [course, live, login] = await Promise.all([
     prisma.course.findUnique({ where: { id: device.courseId }, select: { name: true } }),
     resolveCounterSession(),
+    liveOperatorSession(),
   ]);
   const unlocked = !!live?.counter && live.counter.deviceId === device.id;
+  const signedIn = !!login && login.cd === device.id;
   const [openRegister, closedToday] = await Promise.all([
     // Only the open-the-register pop-up asks (?open=1): the 30-second idle check's reads stay as light as before.
     unlocked && live && req.nextUrl.searchParams.get('open') === '1' ? counterMustOpen(live) : false,
     unlocked ? false : counterClosedToday(device.courseId, { id: device.counterId, takesCash: device.counter.takesCash }),
   ]);
   return NextResponse.json({
-    paired: true, course: course?.name ?? '', counter: device.name || device.counter.name, unlocked, landing: counterLanding(device.counter.tabs),
+    paired: true, course: course?.name ?? '', counter: device.name || device.counter.name, unlocked, signedIn, landing: counterLanding(device.counter.tabs),
     openRegister, closedToday,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }

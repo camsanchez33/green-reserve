@@ -6,7 +6,7 @@ import {
   Calendar, BarChart2, Clock, Users, Settings, LogOut, XCircle,
   Flag, DollarSign, MessageSquare, ShoppingBag, Home, UserCheck, AlertTriangle, ExternalLink,
 } from 'lucide-react';
-import { useDashboardAccess, type CounterAccess } from '@/lib/use-dashboard-access';
+import { useDashboardAccess } from '@/lib/use-dashboard-access';
 import AnnouncementBanner from '@/components/AnnouncementBanner';
 // CADDIE (Cam 2026-12-07): the corner assistant. It renders the current assistant (BirdieWidget) unchanged until CADDIE_AGENT_ID is set.
 import CaddieWidget from '@/components/caddie/CaddieWidget';
@@ -95,7 +95,10 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   // COUNTER-MODE part 3: a counter tablet's PIN session. Its rail shows only what that PIN opens (a counter-staff PIN:
   // the counter's own tabs), its foot has Course alert and Lock (never Sign out), and the ribbon names the counter.
   const counter = access.counter;
-  useCounterIdle(counter);
+  // #794: an email login on a paired counter tablet (lib/paired-login) gets Lock (back to the PIN pad), not Sign out.
+  // Its idle lock, like a PIN session's, runs in components/dashboard/TabletIdle (mounted by DashboardShell on every
+  // gated page, with or without this rail).
+  const atTablet = !!counter || !!access.tabletLogin;
 
   // Every dashboard page renders this sidebar with its tab as `active` — the
   // one place we can credit a tab visit for the Getting Started checklist's
@@ -350,7 +353,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           ))}
         </select>
       )}
-      {counter ? (
+      {atTablet ? (
         <button onClick={lock} aria-label="Lock" className="shrink-0 w-11 h-11 -mr-2 flex items-center justify-center rounded-md text-ink-soft hover:text-ink transition-colors">
           <LockIcon />
         </button>
@@ -489,7 +492,7 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
           <button onClick={() => setCloseOut(true)} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><ShoppingBag className="w-4 h-4"/></span>Close out</button>
         )}
         {closeOut && <Modal title="Close out the register" onClose={() => setCloseOut(false)} size="lg"><RegisterClose page /></Modal>}
-        {counter ? (
+        {atTablet ? (
           <button onClick={lock} className="op-tab flex items-center gap-2.5 text-left px-2.5 py-[7px] min-h-[40px] rounded-lg text-ink-soft font-medium"><span aria-hidden="true" className="op-ic shrink-0 flex"><LockIcon /></span>Lock</button>
         ) : (
           <>
@@ -514,42 +517,12 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
 // Part 4a: 'closed' is "Lock this counter" after Close for the day; the pad then says "Closed for today".
 export async function lockCounter(reason: 'button' | 'idle' | 'closed') {
   try { await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }); } catch { /* the PIN pad locks again */ }
-  saveIdentity(null);
-  clearSharedReads();
-  window.location.assign(reason === 'closed' ? '/dashboard/counter?closed=1' : '/dashboard/counter');
+  leaveForPad(reason === 'closed' ? '/dashboard/counter?closed=1' : '/dashboard/counter');
 }
 
-/**
- * COUNTER-MODE part 3 (Cam: "the tablet locks after 7 minutes idle"): while a counter session is open, a touch, a key
- * or a scroll counts as use; the page tells the server at most every `activityEveryMs` (the only thing that moves the
- * server's own idle limit), and locks itself after `idleMs` without use. Every 30 seconds it also asks whether the
- * session still stands (removed device, PIN reset, a newer PIN on this tablet) and goes to the PIN pad if not.
- */
-function useCounterIdle(counter: CounterAccess | null) {
-  const idleMs = counter?.idleMs ?? 0;
-  const everyMs = counter?.activityEveryMs ?? 0;
-  useEffect(() => {
-    if (!idleMs) return;
-    let last = Date.now();
-    let lastPing = 0;
-    let gone = false;
-    const toPad = () => { if (gone) return; gone = true; saveIdentity(null); clearSharedReads(); window.location.assign('/dashboard/counter'); };
-    const ping = () => {
-      lastPing = Date.now();
-      fetch('/api/counter/activity', { method: 'POST' }).then(r => { if (r.status === 401) toPad(); }).catch(() => {});
-    };
-    const used = () => { last = Date.now(); if (last - lastPing >= everyMs) ping(); };
-    // Only real input renews the session: a page opening is NOT use (final review 2026-12-08: an automatic reload,
-    // which a page or the browser can do on its own, renewed it and kept an untouched tablet unlocked up to 12 hours).
-    // A reload after the server's idle limit leaves this page on a dead session; the 30-second check below, or the
-    // first touch (its ping gets 401), takes it to the PIN pad. Programmatic scrolling fires no wheel or touch event.
-    const kinds = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
-    for (const k of kinds) window.addEventListener(k, used, { passive: true, capture: true });
-    const idle = setInterval(() => { if (!gone && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);
-    const check = setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      fetch('/api/counter/pad', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d.unlocked !== true) toPad(); }).catch(() => {});
-    }, 30_000);
-    return () => { for (const k of kinds) window.removeEventListener(k, used, { capture: true }); clearInterval(idle); clearInterval(check); };
-  }, [idleMs, everyMs]);
+/** Leave for the PIN pad (or `path`), keeping nothing read for the person who just left. */
+export function leaveForPad(path = '/dashboard/counter') {
+  saveIdentity(null);
+  clearSharedReads();
+  window.location.assign(path);
 }

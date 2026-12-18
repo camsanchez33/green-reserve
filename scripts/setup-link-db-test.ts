@@ -49,7 +49,7 @@ import { setupIndex } from '../src/lib/setup-index';
 import { verifyToken, signToken, signStaffResetToken } from '../src/lib/auth';
 import { hashToken } from '../src/lib/token-hash';
 import { setupV2Switch } from '../src/lib/onboarding-switch';
-import { issueSetupLinkV2, redeemSetupLink, useSetupLink, setDashboardSessionCookie, revokeEarlierSetupLinks, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
+import { issueSetupLinkV2, redeemSetupLink, useSetupLink, revokeEarlierSetupLinks, SETUP_LINK_FAILED, SETUP_LINK_FAILS_PER_IP } from '../src/lib/setup-link';
 import { codeVerifiedCookie } from './setup-code-helper';
 import { POST as resetPOST } from '../src/app/api/auth/reset-password/route';
 import { POST as changePwPOST } from '../src/app/api/operator/change-password/route';
@@ -59,6 +59,7 @@ import { setActive, removePerson } from '../src/lib/team';
 import { GET as setupGET, POST as setupPOST } from '../src/app/api/admin/course-setup/route';
 import { PATCH as courseDetailPATCH } from '../src/app/api/admin/course-detail/route';
 import { goLivePlanNow, goLiveBuilt } from '../src/lib/setup-answers';
+import { setDashboardLogin } from '../src/lib/paired-login';
 
 const TAG = 'setuplinkv2';
 const MAIL = (n: string) => `${TAG}+${n}@t.local`;
@@ -166,7 +167,7 @@ const SCHEDULE = { tierName: 'standard', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], star
   ok('…the link is spent', !!(await prisma.setupLink.findUniqueOrThrow({ where: { id: linkRow.id } })).usedAt);
   ok('…password_changed and signin_ok are recorded', (await prisma.securityEvent.count({ where: { accountId: opAfter.id, kind: { in: ['password_changed', 'signin_ok'] }, detail: 'owner, onboarding setup link' } })) === 2);
   const res = NextResponse.json({});
-  setDashboardSessionCookie(res, 'abc');
+  await setDashboardLogin(new Request('http://localhost/api/setup/use', { method: 'POST' }), res, 'abc'); // #794: the one funnel; no counter device here, so the normal cookie
   const cookie = res.headers.get('set-cookie') ?? '';
   ok('the session cookie is gr_operator, httpOnly, lax, 7 days, as the login route sets it', /^gr_operator=abc;/.test(cookie) && /HttpOnly/i.test(cookie) && /SameSite=lax/i.test(cookie) && /Max-Age=604800/.test(cookie) && /Path=\//.test(cookie), cookie);
 
