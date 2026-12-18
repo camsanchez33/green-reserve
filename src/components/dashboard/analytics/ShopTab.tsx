@@ -13,6 +13,7 @@ import { dfetch } from '@/lib/dashboard-fetch';
 import { shopPerRoundRow, type TabDetail, type Two } from '@/lib/analytics-tabs';
 import { Block, Figures, Note, Table } from './parts';
 import { CompareTable, TabView, type SectionSpec } from './details';
+import { TabSummary } from './TabSummary';
 import { type Range, type Shop, dayShort, num, usd } from './data';
 
 const section = (T: TabDetail, key: string, title: string): SectionSpec | null => (T.tables[key] ? { key, title, answer: T.tables[key].answer, body: <CompareTable t={T.tables[key]} label={title} /> } : null);
@@ -37,7 +38,7 @@ export function ShopTab({ range, money, rounds, onLoad }: { range: Range; money:
   const S = r.stock;
   const nothing = 'Nothing sold in these dates.', none = <Note>{nothing}</Note>;
   return (
-    <TabView keys={[...T.keys, perRound]} empty={nothing} changes={Object.keys(T.tables).length > 0} lead={T.tables.category || T.tables.best ? null : none} sections={[
+    <TabView keys={[...T.keys, perRound]} empty={nothing} changes={Object.keys(T.tables).length > 0} lead={T.tables.category || T.tables.best ? null : none} summary={<TabSummary tab="shop" range={range} />} sections={[
       section(T, 'category', 'By category'),
       section(T, 'rounds', 'Shop sales against rounds'),
       section(T, 'best', 'Best sellers'),

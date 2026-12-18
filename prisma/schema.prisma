@@ -312,6 +312,7 @@ model Course {
   agreements                 AgreementAcceptance[]
   courseProducts             CourseProduct[]
   monthlyReviews             MonthlyReview[]
+  analyticsTabSummaries      AnalyticsTabSummary[]
   golferMessages             CourseMessage[]
   shopItems                  ShopItem[]
   shopSales                  ShopSale[]
@@ -1940,6 +1941,40 @@ model MonthlyReview {
 
   @@unique([courseId, month])
   @@index([courseId])
+}
+
+/// ANALYTICS-6 part 3 (#782, Cam 2026-12-18): the AI-written Summary at the bottom of an Analytics tab, kept so the
+/// same summary is never paid for twice (src/lib/analytics-summary-data.ts). One row per course, tab, dates and login
+/// shape (what that login may see: money or not, owner or staff). `inputHash` is a hash of the rows `body` was written
+/// from: while the tab's rows hash the same, the stored text is shown and the model is not called. Holds no golfer's
+/// name or contact detail: only the model's two paragraphs, which carry numbers the tab shows.
+model AnalyticsTabSummary {
+  id         String    @id @default(cuid())
+  courseId   String
+  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  /// sheet | book | golfers | noshow | shop
+  tab        String
+  /// YYYY-MM-DD, course-local, inclusive.
+  fromDate   String
+  toDate     String
+  /// money:owner | money:staff | nomoney:staff (and nomoney:owner, which no login has today).
+  shape      String
+  /// Hash of the rows the stored `body` was written from; null until a summary has been written.
+  inputHash  String?
+  /// JSON: the two paragraphs. Null until a summary has passed the number check.
+  body       String?
+  model      String?
+  tokensIn   Int?
+  tokensOut  Int?
+  writtenAt  DateTime?
+  /// The last rows a summary could not be written from, and when: not tried again for a while.
+  failedHash String?
+  failedAt   DateTime?
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([courseId, tab, fromDate, toDate, shape])
 }
 
 /// MSG-1 (PLATFORM_ROADMAP_SPEC §5): a notice a course sent to the golfers

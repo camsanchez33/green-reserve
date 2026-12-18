@@ -6,6 +6,7 @@
 // change. Colour is on the change only, by part 1's rule (lib/analytics-overview toneOf), with the verdict in words
 // for a reader who can't tell it by colour. The rows come from the routes already cut to what this login may see
 // (lib/analytics-tabs); this file only draws them.
+// Part 3 (Cam 2026-12-18, issue #782): the tab ends with its written Summary (TabSummary.tsx), under Details.
 import { useId, useState, type ReactNode } from 'react';
 import { changeOf, changeText, toneOf, valueText } from '@/lib/analytics-overview';
 import type { DetailRow, DetailTable } from '@/lib/analytics-tabs';
@@ -26,14 +27,18 @@ const sectionsOf = (sections: (SectionSpec | null | undefined | false)[]) => sec
  * that instead.
  */
 export const tabHasContent = (keys: (DetailRow | null | undefined | false)[], sections: (SectionSpec | null | undefined | false)[]) => keysOf(keys).length > 0 || sectionsOf(sections).length > 0;
-export function TabView({ keys, sections, empty, lead, loading, changes }: { keys: (DetailRow | null | undefined | false)[]; sections: (SectionSpec | null | undefined | false)[]; empty: string; lead?: ReactNode; loading?: boolean;
-  /** A table on the tab has a Change column, so the colours need their key. */ changes: boolean }) {
+export function TabView({ keys, sections, empty, lead, loading, changes, foot, summary }: { keys: (DetailRow | null | undefined | false)[]; sections: (SectionSpec | null | undefined | false)[]; empty: string; lead?: ReactNode; loading?: boolean;
+  /** A table on the tab has a Change column, so the colours need their key. */ changes: boolean;
+  /** Lines that belong under Details. */ foot?: ReactNode;
+  /** The tab's written Summary: last, and only once the tab has its key numbers (with none there is nothing to write from, and the tab has said so). */ summary?: ReactNode }) {
   const nothing = !keysOf(keys).length && !sectionsOf(sections).length;
   return (<>
     {loading && <Note>Loading…</Note>}
     {nothing ? (!loading && !!empty && <Note>{empty}</Note>) : lead}
     <KeyNumbers rows={keys} />
     <Details sections={sections} colourKey={changes} />
+    {foot}
+    {!loading && keysOf(keys).length > 0 && summary}
   </>);
 }
 
