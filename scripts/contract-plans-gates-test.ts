@@ -32,9 +32,11 @@ const testCourse = read('src/app/api/admin/test-course/route.ts');
 check('marking a slot-holding course as a test course is a 409, checked and marked under the claim lock', /pg_advisory_xact_lock\(hashtext\('launch_bonus_claim'\)\)`;\s*if \(body\.isTest && await tx\.launchBonusClaim\.findFirst\(\{ where: \{ courseId, releasedAt: null \}[\s\S]{0,200}await tx\.course\.update\(\{ where: \{ id: courseId \}, data: \{ isTest: body\.isTest \} \}\)[\s\S]{0,200}status: 409/.test(testCourse));
 
 const op = read('src/app/api/operator/contract-plan/route.ts');
-check('the owner route: session-scoped, staff refused, slot count only once live', op.includes('where: { id: session.courseId }') && op.includes('if (session.isStaff)') && op.includes('slotsLeft: CONTRACT_PLANS_LIVE ?'));
+check('the owner route: session-scoped, staff refused on read and write, slot count only once live, writes only while live, past signing, by ownerMayChoose', op.includes('where: { id: session.courseId }') && (op.match(/if \(session\.isStaff\) return/g) ?? []).length === 2 && op.includes('slotsLeft: live ?') && op.includes('if (!contractPlansLive()) return') && op.includes('if (!ownerMayChoose(course.contractPlan, plan)) return') && op.includes("if (!oa || oa.needsSigning) return"));
 const notice = read('src/components/dashboard/ContractPlanNotice.tsx');
-check('the setup notice shows nothing for a course with no plan until the plans are live', notice.includes('if (!chosen && !d.live) return null;'));
+check('the setup notice shows nothing for a course with no plan (it picks one when signing)', notice.includes('if (!chosen) return null;'));
+const sign = read('src/app/api/operator/sign/route.ts');
+check('signing asks a plan only while live and only of a course with none, and records it only after the agreement is signed', sign.includes('if (contractPlansLive() && pick(body.accept).operator_agreement)') && sign.indexOf('const result = await recordSigning(') < sign.indexOf('await setContractPlan(session.courseId'));
 const offers = read('src/components/admin/LaunchOffers.tsx');
 check('freeing a slot uses stepUpFetch and its reason dialog, never window.prompt', offers.includes("stepUpFetch('/api/admin/contract-plans'") && !offers.includes('window.prompt'));
 const card = read('src/components/admin/ContractPlanCard.tsx');

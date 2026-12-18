@@ -7,6 +7,9 @@
 // scrolled to the bottom once (sent as `scrolledToEnd` — cheap evidence of
 // presentation). One button posts everything in one request.
 import { useEffect, useRef, useState } from 'react';
+import { CONTRACT_PLANS, PLAN_WORDS, type ContractPlan } from '@/lib/contract-plan-terms';
+
+const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US');
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Loader2 } from 'lucide-react';
 import { ADMIN_EMAIL } from '@/lib/contact';
@@ -20,6 +23,8 @@ type SignDto = {
   courseName: string; legalName: string; signerName: string; signerEmail: string; isStaff: boolean;
   status: { signed: number; total: number; missing: string[] };
   documents: DocDto[];
+  /** #795: the course has no plan yet and picks one as it signs; null otherwise. */
+  planChoice?: { needed: boolean; nextBonusCents: number | null } | null;
 };
 
 const iCls = 'w-full bg-paper border border-line rounded-md px-3 py-2.5 text-sm text-ink placeholder-ink-faint outline-none focus:border-pine/40 focus:ring-2 focus:ring-pine/10 transition-colors';
@@ -90,6 +95,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
   const [marketing, setMarketing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [plan, setPlan] = useState<ContractPlan | ''>('');
 
   const load = () => {
     setLoadError('');
@@ -135,7 +141,8 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
   }
 
   const needsOa = toSign.some(d => d.document === 'operator_agreement');
-  const ready = legalName.trim().length >= 2 && signerName.trim().length >= 2 && signerTitle.trim().length >= 2
+  const askPlan = needsOa && !!data.planChoice?.needed;
+  const ready = (!askPlan || !!plan) && legalName.trim().length >= 2 && signerName.trim().length >= 2 && signerTitle.trim().length >= 2
     && toSign.every(d => accept[d.document] && scrolled[d.document]) && (!needsOa || authority);
 
   const submit = async () => {
@@ -143,7 +150,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
     try {
       const r = await fetch('/api/operator/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing }),
+        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setError(d.error || `Could not sign (${r.status}) — nothing was recorded, try again.`); return; }
@@ -172,6 +179,23 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
           <input value={signerTitle} onChange={e => setSignerTitle(e.target.value)} placeholder="General Manager" className={iCls} />
         </div>
       </div>
+
+      {askPlan && (
+        <fieldset>
+          <legend className={lbl}>Your plan</legend>
+          <div className="space-y-2">
+            {CONTRACT_PLANS.map(p => (
+              <label key={p} className={'flex items-start gap-2.5 rounded-md border p-3 text-sm cursor-pointer ' + (plan === p ? 'border-pine/50' : 'border-line')}>
+                <input type="radio" name="plan" value={p} checked={plan === p} onChange={() => setPlan(p)} className="mt-0.5 accent-pine" />
+                <span>
+                  <span className="font-medium text-ink">{PLAN_WORDS[p].label}.</span>{' '}
+                  <span className="text-ink-soft">{PLAN_WORDS[p].line}{p === 'one_year' ? (data.planChoice?.nextBonusCents ? ` Signing now: ${usd(data.planChoice.nextBonusCents)}.` : ' No bonus slots are left.') : ''}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       {data.documents.map(doc => (
         <DocPanel

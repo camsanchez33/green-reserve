@@ -1,0 +1,118 @@
+// #795 (Cam 2026-12-17): courses pick their own contract plan. Against a real database, through the real routes:
+//   - while the plans agreement is not current, signing works as before and no plan is asked or recorded;
+//   - once live, signing the operator agreement needs a plan; trial, one-year (claims a slot) and month-to-month;
+//   - the owner route: a trial moves to one-year or month-to-month, month-to-month to one-year, never off one-year;
+//     staff refused; a course with no plan is sent to the signing step.
+//   npx tsx scripts/contract-plans-signing-db-test.ts
+import { NextRequest } from 'next/server';
+
+let jar: Record<string, string> = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextHeaders = require('next/headers');
+nextHeaders.headers = async () => new Headers({ 'user-agent': 'test-browser' });
+nextHeaders.cookies = async () => ({
+  get: (n: string) => (jar[n] ? { name: n, value: jar[n] } : undefined),
+  getAll: () => Object.entries(jar).map(([name, value]) => ({ name, value })),
+  has: (n: string) => n in jar,
+  set: () => {},
+});
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const nextServer = require('next/server');
+nextServer.after = () => {};
+
+import { prisma } from '../src/lib/prisma';
+import { signToken } from '../src/lib/auth';
+import { contractPlansLive, setContractPlansLiveForTests } from '../src/lib/contract-plans';
+import { ownerMayChoose } from '../src/lib/contract-plan-terms';
+import { signableDocuments } from '../src/lib/agreements';
+// The sign route pulls in the PDF renderer (courtesy copies, sent after the response); this test never renders one.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const Mod = require('module');
+const realLoad = Mod._load;
+const stub: unknown = new Proxy(function () { return stub; }, { get: (_t, k) => (k === '__esModule' ? false : stub), apply: () => stub });
+Mod._load = function (id: string, ...rest: unknown[]) { return id.startsWith('@react-pdf/') ? stub : realLoad.call(this, id, ...rest); };
+type Route = (req?: NextRequest) => Promise<Response>;
+let signGET: Route, signPOST: Route, planGET: Route, planPOST: Route;
+
+let failed = 0;
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (ok) console.log(`PASS  ${name}`);
+  else { failed++; console.log(`FAIL  ${name}`, detail === undefined ? '' : JSON.stringify(detail)); }
+}
+const TAG = 'cps795';
+
+async function cleanup() {
+  const cs = await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } });
+  const ids = cs.map(c => c.id);
+  await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.course.deleteMany({ where: { id: { in: ids } } });
+  await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
+}
+
+async function owner(n: string) {
+  const op = await prisma.courseOperator.create({ data: { name: `Owner ${n}`, email: `${TAG}-${n}@test.local`, password: 'x' } });
+  const course = await prisma.course.create({ data: { name: `Signing ${n}`, slug: `${TAG}-${n}`, operatorId: op.id } });
+  return { op, course, login: async () => { jar = { gr_operator: await signToken({ operatorId: op.id, email: op.email, sv: 0 }) }; } };
+}
+
+const all = (v: boolean) => Object.fromEntries(signableDocuments().map(d => [d.document, v]));
+const signBody = (extra: Record<string, unknown> = {}) => ({ legalName: 'Test Golf LLC', signerName: 'Pat Owner', signerTitle: 'Owner', accept: all(true), scrolledToEnd: all(true), authorityAttested: true, marketingOptOut: true, ...extra });
+const post = (url: string, body: unknown) => new NextRequest(`http://localhost${url}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+const json = async (r: Response) => ({ status: r.status, body: await r.json().catch(() => ({})) as Record<string, unknown> });
+
+async function main() {
+  ({ GET: signGET, POST: signPOST } = await import('../src/app/api/operator/sign/route') as unknown as { GET: Route; POST: Route });
+  ({ GET: planGET, POST: planPOST } = await import('../src/app/api/operator/contract-plan/route') as unknown as { GET: Route; POST: Route });
+  await cleanup();
+  check('ownerMayChoose: trial → one year / month-to-month; month-to-month → one year; never off one year', ownerMayChoose('trial', 'one_year') && ownerMayChoose('trial', 'month_to_month') && !ownerMayChoose('trial', 'trial') && ownerMayChoose('month_to_month', 'one_year') && !ownerMayChoose('month_to_month', 'trial') && !ownerMayChoose('one_year', 'month_to_month') && !ownerMayChoose('one_year', 'trial') && ownerMayChoose('', 'trial'));
+  check('with v2027-01-01 still a draft, the plans are not live', contractPlansLive() === false);
+
+  // ── Not live: signing as before ──
+  const a = await owner('a'); await a.login();
+  const ga = await json(await signGET(new NextRequest('http://localhost/api/operator/sign')));
+  check('not live: the signing step asks no plan', ga.status === 200 && ga.body.planChoice === null, ga.body.planChoice);
+  const sa = await json(await signPOST(post('/api/operator/sign', signBody())));
+  check('not live: signing works with no plan and records none', sa.status === 200 && (await prisma.course.findUnique({ where: { id: a.course.id } }))?.contractPlan === '', sa);
+  check('not live: the owner can’t choose here', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 409);
+
+  setContractPlansLiveForTests(true);
+  // ── Live: a plan is required when signing ──
+  const b = await owner('b'); await b.login();
+  const gb = await json(await signGET(new NextRequest('http://localhost/api/operator/sign')));
+  check('live: the signing step asks for a plan', (gb.body.planChoice as { needed?: boolean } | null)?.needed === true, gb.body.planChoice);
+  const nb = await json(await signPOST(post('/api/operator/sign', signBody())));
+  check('live: signing without a plan is refused and nothing is signed', nb.status === 400 && (await prisma.agreementAcceptance.count({ where: { courseId: b.course.id } })) === 0, nb);
+  const sb = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
+  const cb = await prisma.course.findUnique({ where: { id: b.course.id } });
+  check('live: signing with the trial records it, ending 30 days on', sb.status === 200 && cb?.contractPlan === 'trial' && !!cb.trialEndsAt, { sb, plan: cb?.contractPlan });
+  const pb = await json(await planGET());
+  check('owner route: a trial may choose one year or month-to-month', JSON.stringify(pb.body.canChoose) === '["one_year","month_to_month"]', pb.body);
+  check('owner route: a trial can’t pick the trial again', (await planPOST(post('/api/operator/contract-plan', { plan: 'trial' }))).status === 409);
+  const mb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' })));
+  check('owner route: the trial moves to month-to-month', mb.status === 200 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'month_to_month', mb);
+  const yb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
+  check('owner route: month-to-month moves to one year and claims a slot', yb.status === 200 && (yb.body.bonus as { claimed?: boolean } | null)?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1, yb);
+  check('owner route: one year can’t be left by the owner', (await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' }))).status === 409 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'one_year');
+
+  // One year at signing claims a slot.
+  const c = await owner('c'); await c.login();
+  const sc = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year' }))));
+  check('live: signing with one year records it and claims the next slot', sc.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: c.course.id } })) === 1, sc);
+  const again = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'month_to_month' }))));
+  check('signing again changes nothing (already signed, plan kept)', again.status === 200 && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year', again);
+
+  // A course with no plan is sent to the signing step; staff are refused.
+  const d = await owner('d'); await d.login();
+  check('owner route: a course with no plan is sent to sign', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 409);
+  check('owner route: an unknown plan is a 400', (await planPOST(post('/api/operator/contract-plan', { plan: 'forever' }))).status === 400);
+  jar = {};
+  check('owner route: signed out is a 401', (await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' }))).status === 401);
+
+  setContractPlansLiveForTests(null);
+  await cleanup();
+  console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-signing: all passed');
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch(async e => { console.error(e); await cleanup().catch(() => {}); process.exitCode = 1; }).finally(() => prisma.$disconnect());

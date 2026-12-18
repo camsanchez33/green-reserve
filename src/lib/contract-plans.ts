@@ -8,7 +8,26 @@
 // the bonus outside the app; nothing here moves money.
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { BONUS_TIERS, TRIAL_DAYS, isContractPlan, type BonusTier, type ContractPlan } from './contract-plan-terms';
+import { BONUS_TIERS, TRIAL_DAYS, PLANS_AGREEMENT_VERSION, isContractPlan, type BonusTier, type ContractPlan } from './contract-plan-terms';
+import { currentVersion } from './agreements';
+
+/** #795: the plans are offered to courses once the operator agreement that sets them out is the current (non-draft)
+ *  version. Publishing that file is the switch. */
+export function contractPlansLive(): boolean {
+  if (liveForTests !== null) return liveForTests;
+  return currentVersion('operator_agreement') >= PLANS_AGREEMENT_VERSION;
+}
+let liveForTests: boolean | null = null;
+/** DB tests only: turn the plans on or off for this process without publishing the agreement. */
+export function setContractPlansLiveForTests(on: boolean | null): void {
+  if (process.env.NODE_ENV === 'production') throw new Error('contract-plans: the test switch is not for production');
+  liveForTests = on;
+}
+
+/** The bonus the next one-year course would claim now, or null when none are left (what a course is shown). */
+export async function nextBonusCents(): Promise<number | null> {
+  return (await nextFreeSlot(prisma as unknown as Db))?.amountCents ?? null;
+}
 
 type Db = Prisma.TransactionClient;
 
