@@ -16,6 +16,7 @@ import { type Range } from './data';
 type Shown = { summary: string[]; line: null } | { summary: null; line: string };
 /** How many times the page asks when told another request is writing this summary, and how long it waits between. */
 const TRIES = 3, WAIT_MS = 5000;
+const WIDE = '(min-width: 768px)';
 /** A summary read in this visit is shown again at once, with no new request, for this long (then it is asked for
  *  again, and the server answers from its own stored copy). Only summaries are kept, never a plain line. Switching
  *  course or signing in loads the page afresh, so nothing here outlives a course or a login. */
@@ -23,6 +24,8 @@ const KEEP_MS = 10 * 60 * 1000;
 const kept = new Map<string, { at: number; reply: Shown }>();
 // A tab left and come back to while its summary is still being written asks once, not twice.
 const asking = new Map<string, Promise<Shown>>();
+// How many Summaries on the page are waiting on each key: when none is (the tab was left), the waiting loop stops.
+const waiting = new Map<string, number>();
 const keyOf = (tab: SummaryTab, range: Range) => `${tab}:${range.from}:${range.to}`;
 const keptFor = (key: string): Shown | null => { const k = kept.get(key); return k && Date.now() - k.at < KEEP_MS ? k.reply : null; };
 
@@ -41,6 +44,8 @@ function ask(tab: SummaryTab, range: Range): Promise<Shown> {
         if (!r.wait) { if (r.summary) kept.set(key, { at: Date.now(), reply: r }); return r; }
         // Another request is writing this same summary: wait, then ask once more (it will have been stored by then).
         if (i < TRIES - 1) await new Promise(done => setTimeout(done, WAIT_MS));
+        // Nobody is looking at this Summary any more: no further tries.
+        if (!waiting.get(key)) break;
       }
       return { summary: null, line: NOT_NOW };
     })().finally(() => asking.delete(key));
@@ -57,24 +62,36 @@ export function TabSummary({ tab, range }: { tab: SummaryTab; range: Range }) {
 function Summary({ tab, from, to }: { tab: SummaryTab; from: string; to: string }) {
   const [reply, setReply] = useState<Shown | null>(() => keptFor(keyOf(tab, { from, to })));
   const [near, setNear] = useState(false);
+  // From 768px up the dashboard scrolls inside its <main>, not the window. Held in state so a window resized across
+  // that width gets a new observer with the right root.
+  const [wide, setWide] = useState<boolean | null>(null);
   const box = useRef<HTMLElement>(null);
   const have = !!reply;
   useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  useEffect(() => {
     const el = box.current;
-    if (!el || have || near) return;
+    if (!el || have || near || wide === null) return;
     if (typeof IntersectionObserver === 'undefined') { const t = setTimeout(() => setNear(true), 300); return () => clearTimeout(t); }
-    // From 768px up the dashboard scrolls inside its <main>, not the window: the head start has to be measured there.
-    const main = window.matchMedia('(min-width: 768px)').matches ? el.closest('main') : null;
-    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setNear(true); }, { root: main, rootMargin: '300px' });
+    const main = wide ? el.closest('main') : null;
+    // An observer built for the other width says nothing: the page is about to build the right one.
+    const io = new IntersectionObserver(es => { if (window.matchMedia(WIDE).matches === wide && es.some(e => e.isIntersecting)) setNear(true); }, { root: main, rootMargin: '300px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [have, near]);
+  }, [have, near, wide]);
   useEffect(() => {
     if (!near || have) return;
     let live = true;
+    const key = keyOf(tab, { from, to });
+    waiting.set(key, (waiting.get(key) ?? 0) + 1);
     // A moment's pause: a tab that is about to swap this out for its own "Loading…" never gets to ask.
     const t = setTimeout(() => { ask(tab, { from, to }).then(r => { if (live) setReply(r); }); }, 150);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; clearTimeout(t); const n = (waiting.get(key) ?? 1) - 1; if (n > 0) waiting.set(key, n); else waiting.delete(key); };
   }, [near, have, tab, from, to]);
 
   return (
