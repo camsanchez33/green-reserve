@@ -3,7 +3,7 @@
 // onboarding's Sign step). #795: once the plans are live, a course with no plan picks one in the signing step below,
 // and a trial (or month-to-month) course can move on here. Shows nothing to a staff login or when it can't be read.
 import { useEffect, useState } from 'react';
-import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
+import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan, bonusPlacesLine, type ContractPlan } from '@/lib/contract-plan-terms';
 
 type Data = { live: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }) : '');
@@ -24,7 +24,7 @@ export function ContractPlanNotice() {
     setBusy(true); setMsg('');
     try {
       const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p }) });
-      const b = await r.json().catch(() => ({})) as { error?: string; bonus?: { claimed: boolean; amountCents?: number } | null };
+      const b = await r.json().catch(() => ({})) as { error?: string };
       if (!r.ok) { setMsg(b.error || 'That didn’t save. Try again.'); setConfirm(null); setTick(t => t + 1); return; }
       setConfirm(null); setTick(t => t + 1);
     } catch { setMsg('That didn’t save. Check your connection and try again.'); } finally { setBusy(false); }
@@ -40,12 +40,12 @@ export function ContractPlanNotice() {
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>
       <p className="mt-1 text-sm text-ink-soft">
         {chosen === 'trial' && <>Your free month ends {day(d.trialEndsAt)}. Before then, choose one year or month-to-month with us; if you don&apos;t choose, you move to month-to-month.</>}
-        {chosen === 'one_year' && <>{d.termAtGoLive ? 'One year, starting the day you go live.' : `One year, ${day(d.startedAt)} to ${day(d.contractEndsAt)}.`}{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents ? ` GreenReserve confirms launch bonus places once courses are live, in the order it confirms them (next open: ${usd(d.nextBonusCents)}).` : ''}</>}
+        {chosen === 'one_year' && <>{d.termAtGoLive ? 'One year, starting the day you go live.' : `One year, ${day(d.startedAt)} to ${day(d.contractEndsAt)}.`}{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents ? ` ${bonusPlacesLine(d.nextBonusCents)}` : ''}</>}
         {chosen === 'month_to_month' && <>Since {day(d.startedAt)}. Cancel anytime by email; it ends at the end of that month.</>}
       </p>
       {d.canChoose.length > 0 && (
         <div className="mt-3 space-y-2 text-sm">
-          {chosen !== 'one_year' && d.canChoose.includes('one_year') && d.nextBonusCents ? <p className="text-ink-soft">One year: GreenReserve confirms launch bonus places once courses are live, in the order it confirms them (next open: {usd(d.nextBonusCents)}).</p> : null}
+          {chosen !== 'one_year' && d.canChoose.includes('one_year') && d.nextBonusCents ? <p className="text-ink-soft">One year: {bonusPlacesLine(d.nextBonusCents)}</p> : null}
           {CONTRACT_PLANS.filter(p => d.canChoose.includes(p)).map(p => (
             <div key={p} className="flex flex-wrap items-center gap-2">
               {confirm === p ? (

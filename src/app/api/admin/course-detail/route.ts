@@ -25,8 +25,7 @@ function goLiveDetail(g: GoLiveClaim | null | undefined): string {
   if (g === undefined) return '';
   if (g === null) return 'launch bonus and term step failed: check the course’s plan card';
   const parts: string[] = [];
-  if (g.bonus.claimed) parts.push(`launch bonus ${g.bonus.tier} slot ${g.bonus.slot} claimed`);
-  else if (g.bonus.why === 'needs_owner' || g.bonus.why === 'none_left') parts.push(g.bonus.why === 'needs_owner' ? 'launch bonus place waits for the owner to claim it' : 'no launch bonus places left');
+  if (!g.bonus.claimed && (g.bonus.why === 'needs_owner' || g.bonus.why === 'none_left')) parts.push(g.bonus.why === 'needs_owner' ? 'launch bonus place waits for the owner to claim it' : 'no launch bonus places left');
   if (g.termStartedAt) parts.push(`one-year term moved to start ${g.termStartedAt.slice(0, 10)}${g.termWasFrom ? ` (was ${g.termWasFrom.slice(0, 10)})` : ''}`);
   return parts.join('; ');
 }

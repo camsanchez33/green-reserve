@@ -72,7 +72,7 @@ export function LaunchOffers() {
       {(live.length > 0 || d.trialsEnding.length > 0 || d.claims.length > 0 || waiting.length > 0) && (
         <div className={`${g.glass} ${g.note}`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
           {waiting.length > 0 && (
-            <p>{placesLeft > 0 ? 'Waiting for a bonus place, earliest one-year start first: ' : 'Live on one year with no bonus place (none are left): '}{waiting.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link href={`/admin/courses/${w.id}`}>{w.name}</Link>{w.since ? ` ${day(w.since)}` : ''}</span>)}.{placesLeft > 0 ? ' Claim each on its plan card.' : ''}</p>
+            <p>{placesLeft > 0 ? 'Waiting for a bonus place, earliest one-year start first: ' : 'Live on one year with no bonus place (none are left): '}{waiting.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link href={`/admin/courses/${w.id}`}>{w.name}</Link>{w.since ? ` ${day(w.since)}` : ''}</span>)}.{placesLeft > 0 && owner ? ' Claim each on its plan card.' : ''}</p>
           )}
           {d.trialsEnding.length > 0 && (
             <p>Trials ending soon: {d.trialsEnding.map((t, i) => <span key={t.id}>{i > 0 && ', '}<Link href={`/admin/courses/${t.id}`}>{t.name}</Link> {day(t.trialEndsAt)}</span>)}. A trial that ends with no choice moves to month-to-month.</p>

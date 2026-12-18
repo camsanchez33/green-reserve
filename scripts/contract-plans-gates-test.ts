@@ -1,5 +1,5 @@
 // CONTRACT-PLANS / LAUNCH-BONUS gates (review of #786), read from the route source: every branch is behind the Courses
-// area and a role; recording one-year (it claims a bonus) is the owner's alone with step-up; freeing a slot is the
+// area and a role; putting a course on or off one year is the owner's alone with step-up; only the owner's claim takes a place; freeing a slot is the
 // owner's alone with step-up and a reason; start dates must be real days in range; a course holding a slot can't be
 // marked a test course; a course is never told the platform's slot count before the plans are live; the release box
 // is the standard reason dialog. No database. Run: npx tsx scripts/contract-plans-gates-test.ts
@@ -13,7 +13,7 @@ const route = read('src/app/api/admin/contract-plans/route.ts');
 const setBranch = route.slice(route.indexOf("body.action === 'set'"), route.indexOf("body.action === 'release'"));
 const releaseBranch = route.slice(route.indexOf("body.action === 'release'"));
 check('GET and set go through gate(): session, Courses area, then role', /async function gate[\s\S]*resolveAdminSession\(\)[\s\S]*areaGate\(session, 'courses'\)[\s\S]*requireRole\(session, roles\)/.test(route) && route.includes('gate(VIEWER_PLUS)') && setBranch.includes('gate(MANAGER_PLUS)'));
-check('one-year is owner-only with step-up, before anything is written', /plan === 'one_year'\) \{\s*if \(!requireOwner\(g\.session\)\)[\s\S]*?stepUpRequired\(g\.session\)/.test(setBranch) && setBranch.indexOf('stepUpRequired') < setBranch.indexOf('setContractPlan('));
+check('one-year is owner-only with step-up, before anything is written', /plan === 'one_year' \|\| current === 'one_year'\) \{\s*if \(!requireOwner\(g\.session\)\)[\s\S]*?stepUpRequired\(g\.session\)/.test(setBranch) && setBranch.indexOf('stepUpRequired') < setBranch.indexOf('setContractPlan('));
 check('start dates: a real calendar day (round-trips), from 2026, at most a year ahead', setBranch.includes("d.toISOString().slice(0, 10) !== raw") && setBranch.includes("raw < '2026-01-01'") && setBranch.includes('d > latest'));
 check('a course holding a slot moving off one-year is a 409', setBranch.includes('e instanceof HoldsBonusError') && setBranch.includes('status: 409'));
 check('release: session, Courses area, owner, step-up, then a reason, in that order', (() => {

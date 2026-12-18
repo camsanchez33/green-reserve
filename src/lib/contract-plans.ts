@@ -88,7 +88,7 @@ export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amoun
 /** Inside a transaction: the next free slot for a course, if it may have one. `mayClaim` (required, Cam 2026-12-18):
  *  true only for Cam's claim (claimLaunchBonus); every other caller passes false and learns why it can't, or needs_owner. */
 async function claimIn(tx: Db, courseId: string, by: string, mayClaim: boolean): Promise<BonusOutcome> {
-  // Claims queue on one transaction-scoped lock, so courses signing at the same moment take slots in turn instead of
+  // Claims and plan changes queue on one transaction-scoped lock, so two at the same moment run in turn instead of
   // racing (the unique index stays the backstop; review of #786 saw a 12-way race exhaust the retries).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
   // Security review of #796: the course row is locked too, so an archive or offline change committing at the same
@@ -188,7 +188,7 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     // Cam 2026-12-18: a plan change never takes a place; the outcome only says whether one waits for him.
     const bonus = change.plan === 'one_year' ? await claimIn(tx, courseId, by, false) : null;
     if (change.audit) {
-      await tx.courseSettingChange.create({ data: { courseId, actorType: change.audit.type, actorId: change.audit.id, actorName: change.audit.name.slice(0, 120), field: 'contractPlan', before: before.contractPlan, after: bonus?.claimed ? `${change.plan} (bonus ${bonus.tier} slot ${bonus.slot})` : change.plan } });
+      await tx.courseSettingChange.create({ data: { courseId, actorType: change.audit.type, actorId: change.audit.id, actorName: change.audit.name.slice(0, 120), field: 'contractPlan', before: before.contractPlan, after: change.plan } });
     }
     return { plan: change.plan, startedAt: start, bonus };
   });

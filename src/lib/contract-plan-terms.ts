@@ -34,6 +34,11 @@ export const bonusTier = (t: string) => BONUS_TIERS.find(b => b.tier === t);
  *  (`contractPlansLive()` in lib/contract-plans, server only); there is no other switch (#795). */
 export const PLANS_AGREEMENT_VERSION = '2027-01-01';
 
+/** The one sentence a course reads about bonus places (agreement §8: GreenReserve confirms them in its own order, Cam
+ *  2026-12-18), on the signing step and the plan notice alike. */
+export const bonusPlacesLine = (nextCents: number) =>
+  `GreenReserve confirms launch bonus places once courses are live, in the order it confirms them (next open: $${(nextCents / 100).toLocaleString('en-US')}).`;
+
 /** #795: what a course owner may move to on its own. A course with no plan picks any (at signing); a trial picks one
  *  year or month-to-month; month-to-month may take one year. Leaving one year is never the owner's (a commitment). */
 export function ownerMayChoose(from: string, to: ContractPlan): boolean {

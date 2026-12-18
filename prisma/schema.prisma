@@ -369,7 +369,7 @@ model LaunchBonusClaim {
   slot        Int
   amountCents Int
   claimedAt   DateTime  @default(now())
-  /// Who recorded the one-year contract that claimed it (an admin's name).
+  /// Who claimed it (the owner's name, from Claim bonus place; older rows: who recorded the one-year contract).
   claimedBy   String    @default("")
   releasedAt  DateTime?
   releasedBy  String    @default("")

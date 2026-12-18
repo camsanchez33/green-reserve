@@ -69,11 +69,11 @@ export async function GET(req: NextRequest) {
 }
 
 /** The plan box's facts: the next bonus place a one-year course could be given (null for a test or archived course or one
- *  that held a slot), whether none is left for a course that could have one, and whether the course is live now. */
-async function planChoiceFor(c: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown; active: boolean; liveStatus: string }) {
+ *  that held a slot), and whether none is left for a course that could have one. */
+async function planChoiceFor(c: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown }) {
   const nextBonusCents = await bonusQuoteFor(c);
   const eligible = !c.isTest && !c.archivedAt && !c.launchBonus;
-  return { needed: true, nextBonusCents, noneLeft: eligible && nextBonusCents === null, liveNow: c.active && c.liveStatus === 'live' };
+  return { needed: true, nextBonusCents, noneLeft: eligible && nextBonusCents === null };
 }
 
 const DOCS: AgreementDocument[] = ['operator_agreement', 'brand_license', 'accuracy_attestation'];

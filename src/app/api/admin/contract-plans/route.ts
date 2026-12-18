@@ -9,7 +9,7 @@ import { REAL_COURSE } from '@/lib/real-courses';
 // CONTRACT-PLANS and LAUNCH-BONUS (Cam 2026-12-17). Admin's contract plans and launch signing-bonus slots.
 // Gate: the Courses area, then the role for what is asked.
 // GET              viewer or above: slots per bonus tier (claimed, remaining), every claim, how many real courses are
-//                  on each plan, and the trials ending in the next 14 days.
+//                  on each plan, the trials ending in the next 14 days, and the live one-year courses waiting for a place.
 // GET ?courseId=   viewer or above: that course's plan, dates and bonus claim, plus the slots left.
 // POST { action: 'set', courseId, plan, startedAt? }   manager or above: put the course on a plan (lib/contract-plans
 //                  setContractPlan). Recording a plan never takes a bonus place (the claim action does); 'one_year'
@@ -79,8 +79,11 @@ export async function POST(req: NextRequest) {
     if ('res' in g) return g.res;
     const courseId = typeof body.courseId === 'string' ? body.courseId : '';
     if (!isContractPlan(body.plan)) return NextResponse.json({ error: 'Pick a plan.' }, { status: 400 });
-    if (body.plan === 'one_year') {
-      if (!requireOwner(g.session)) return NextResponse.json({ error: 'Only the owner can record a one-year contract, because it claims a launch bonus.' }, { status: 403 });
+    // A one-year contract is a twelve-month commitment: putting a course on it, or taking one off it (a live course
+    // may be waiting for its bonus place), is the owner's alone, with step-up (security review of #796).
+    const current = courseId ? (await prisma.course.findUnique({ where: { id: courseId }, select: { contractPlan: true } }))?.contractPlan : undefined;
+    if (body.plan === 'one_year' || current === 'one_year') {
+      if (!requireOwner(g.session)) return NextResponse.json({ error: 'Only the owner can put a course on, or take it off, a one-year contract.' }, { status: 403 });
       const su = stepUpRequired(g.session);
       if (su) return su;
     }
