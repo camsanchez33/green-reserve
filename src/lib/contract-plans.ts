@@ -28,7 +28,7 @@ export async function bonusSlots(db: Db | typeof prisma = prisma): Promise<Bonus
   const live = rows.filter(r => !r.releasedAt);
   return {
     tiers: BONUS_TIERS.map(t => {
-      const claimed = live.filter(r => r.tier === t.tier).length;
+      const claimed = (t.tier === ONE_TIME_TIER ? rows : live).filter(r => r.tier === t.tier).length;
       return { ...t, claimed, remaining: Math.max(0, t.slots - claimed) };
     }),
     claims: rows.map(r => ({
@@ -39,11 +39,17 @@ export async function bonusSlots(db: Db | typeof prisma = prisma): Promise<Bonus
   };
 }
 
-/** The lowest free slot, first tier first; null when every slot is taken. Reads unreleased claims only. */
+/**
+ * Cam 2026-12-17: the $10,000 slot is one-time. Once a course has claimed it, it is gone for good, even if freed;
+ * after that only the nine $6,000 slots remain. A freed $6,000 slot goes to the next one-year course.
+ */
+const ONE_TIME_TIER: BonusTier = 'first';
+
+/** The lowest free slot, first tier first; null when every slot is taken. A $6,000 slot is free once released; the $10,000 one never again. */
 async function nextFreeSlot(db: Db): Promise<{ tier: BonusTier; slot: number; amountCents: number } | null> {
-  const live = await db.launchBonusClaim.findMany({ where: { releasedAt: null }, select: { tier: true, slot: true } });
+  const rows = await db.launchBonusClaim.findMany({ select: { tier: true, slot: true, releasedAt: true } });
   for (const t of BONUS_TIERS) {
-    const taken = new Set(live.filter(r => r.tier === t.tier).map(r => r.slot));
+    const taken = new Set(rows.filter(r => r.tier === t.tier && (t.tier === ONE_TIME_TIER || !r.releasedAt)).map(r => r.slot));
     for (let s = 1; s <= t.slots; s++) if (!taken.has(s)) return { tier: t.tier, slot: s, amountCents: t.amountCents };
   }
   return null;

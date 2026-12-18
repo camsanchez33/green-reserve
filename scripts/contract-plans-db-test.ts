@@ -143,6 +143,16 @@ async function main() {
   try { await prisma.course.delete({ where: { id: fr.id } }); } catch { fkRestrict = true; }
   check('the claim foreign key refuses a raw course delete (RESTRICT)', fkRestrict);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: fr.id } });
+  // Cam 2026-12-17: the $10,000 slot is one-time; freed, it is not offered again and the next course gets $6,000.
+  const f1 = await course('first1');
+  const rf1 = await setContractPlan(f1.id, { plan: 'one_year' }, 'tester');
+  const f1c = await prisma.launchBonusClaim.findFirst({ where: { courseId: f1.id } });
+  await releaseLaunchBonus(f1c!.id, 'tester', 'test');
+  const f2 = await course('first2');
+  const rf2 = await setContractPlan(f2.id, { plan: 'one_year' }, 'tester');
+  const vf = await bonusSlots();
+  check('a freed $10,000 slot is never offered again: the next course gets $6,000', rf1?.bonus?.claimed === true && rf1.bonus.tier === 'first' && rf2?.bonus?.claimed === true && rf2.bonus.tier === 'next' && vf.tiers.find(x => x.tier === 'first')?.remaining === 0, { rf1: rf1?.bonus, rf2: rf2?.bonus, tiers: vf.tiers });
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: [f1.id, f2.id] } } });
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 
