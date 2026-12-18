@@ -17,7 +17,7 @@ type Open = Exclude<BlockKey, 'next'> | 'review';
 const TONE: Record<Tone, string> = { better: 'text-ok', little: 'text-warn', worse: 'text-bad', plain: 'text-ink' };
 /** The verdict in words beside the change, for a reader who can't tell it by colour (never shown). */
 const SAID: Record<Tone, string> = { better: ', better', little: ', a little worse', worse: ', worse', plain: '' };
-const LINK = 'min-h-[32px] text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
+const LINK = 'min-h-[32px] min-w-[44px] text-right text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
 // A real table: the number columns size to what is in them (a seven-figure dollar value never runs into its
 // neighbour on a phone), the name takes what is left with a floor from sm up, and the strip scrolls if it must.
 const NUM = 'pl-2.5 sm:pl-3 py-[7px] text-left align-middle whitespace-nowrap';
@@ -79,23 +79,26 @@ function BlockTable({ b, onOpen }: { b: OverviewBlock; onOpen: (tab: Open) => vo
         <h3 className="m-0 text-[15px] font-semibold text-ink">{b.title}</h3>
         <button type="button" className={LINK} aria-label={`Open ${next ? 'Tee sheet' : b.title}`} onClick={() => onOpen(b.open)}>Open</button>
       </div>
-      <div className="overflow-x-auto">
+      {/* `relative`: the visually hidden words inside are absolutely placed; without a placed ancestor in the scrolling
+          page they sat against the document and stretched it past the dashboard. */}
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse text-[12.5px] sm:text-[13px] tabular-nums" aria-label={b.title}>
           <thead>
             <tr>
               <th scope="col" className="w-full sm:min-w-[120px]"><span className="sr-only">Number</span></th>
-              {head.map((h, i) => <th key={h} scope="col" className={HEAD + (i === 0 ? ' sm:min-w-[84px]' : i === 1 ? ' sm:min-w-[76px]' : ' sm:min-w-[88px]')}>{h}</th>)}
-              <th scope="col" className={HEAD + ' max-sm:hidden min-w-[72px]'}>{trends ? 'Last 6 periods' : <span className="sr-only">No trend</span>}</th>
+              {head.map((h, i) => <th key={h} scope="col" className={HEAD + (i === 0 ? ' min-w-[58px] sm:min-w-[84px]' : i === 1 ? ' min-w-[58px] sm:min-w-[76px]' : ' min-w-[58px] sm:min-w-[88px]')}>{h}</th>)}
+              {trends ? <th scope="col" className={HEAD + ' max-sm:hidden min-w-[72px]'}>Last 6 periods</th> : <td aria-hidden="true" className="max-sm:hidden min-w-[72px]" />}
             </tr>
           </thead>
-          <tbody>{b.rows.map(x => <Row key={x.key} x={x} />)}</tbody>
+          <tbody>{b.rows.map(x => <Row key={x.key} x={x} trends={trends} />)}</tbody>
         </table>
       </div>
     </section>
   );
 }
 
-function Row({ x }: { x: OverviewRow }) {
+/** `trends`: the block has a trend column to read; without one the empty cell is kept for the layout and hidden from readers. */
+function Row({ x, trends }: { x: OverviewRow; trends: boolean }) {
   const verdict = toneOf(x), tone = TONE[verdict];
   const d = changeOf(x.unit, x.now, x.before);
   return (
@@ -103,8 +106,8 @@ function Row({ x }: { x: OverviewRow }) {
       <th scope="row" className="py-[7px] pr-1 text-left align-middle font-normal leading-[1.3] text-ink sm:min-w-[120px]">{x.label}</th>
       <td className={NUM + ' text-[13.5px] sm:text-[14px] font-semibold ' + tone}>{valueText(x.unit, x.now)}</td>
       <td className={NUM + ' text-ink-muted'}>{valueText(x.unit, x.before)}</td>
-      <td className={NUM + ' font-medium ' + (d == null ? 'text-ink-muted' : tone)}>{changeText(x.unit, d)}{SAID[verdict] && <span className="sr-only">{SAID[verdict]}</span>}</td>
-      <td className={NUM + ' max-sm:hidden'}>{x.trend && <Trend x={x} plain={verdict === 'plain'} tone={tone} />}</td>
+      <td className={NUM + ' font-semibold ' + (d == null ? 'text-ink-muted' : tone)}>{changeText(x.unit, d)}{SAID[verdict] && <span className="sr-only">{SAID[verdict]}</span>}</td>
+      <td aria-hidden={trends ? undefined : true} className={NUM + ' max-sm:hidden'}>{x.trend && <Trend x={x} plain={verdict === 'plain'} tone={tone} />}</td>
     </tr>
   );
 }

@@ -122,7 +122,12 @@ function AnalyticsInner() {
   // picked tab into sight inside the strip, and the keyboard to it — on a phone the link is a long way below the bar.
   const tabsBox = useRef<HTMLDivElement>(null);
   const jump = useRef(false);
-  const openTab = useCallback((t: Tab) => { jump.current = true; setTab(t); }, []);
+  // A tab arrived at by Open is held at least a screen tall on a phone: the scroll runs before the new tab's own data
+  // has loaded, and a panel still reading "Loading…" is too short for the tab bar to reach the top. Picking a tab on
+  // the bar itself drops the hold, so a short tab reached the usual way has no blank space under it.
+  const [held, setHeld] = useState(false);
+  const openTab = useCallback((t: Tab) => { jump.current = true; setHeld(true); setTab(t); }, []);
+  const pickTab = useCallback((t: Tab) => { setHeld(false); setTab(t); }, []);
   useEffect(() => {
     if (!jump.current) return;
     jump.current = false;
@@ -179,8 +184,8 @@ function AnalyticsInner() {
           {d && (
             <div className={'flex flex-col gap-4 ' + (loading ? 'opacity-60 pointer-events-none' : '')}>
               <Head d={d} ledger={ledger} metric={metric} setMetric={setMetric} />
-              <div ref={tabsBox} className="scroll-mt-3"><SlidingTabs value={tab} onChange={setTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} /></div>
-              <div className="flex flex-col gap-7 pt-1">
+              <div ref={tabsBox} className="scroll-mt-3"><SlidingTabs value={tab} onChange={pickTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} /></div>
+              <div className={'flex flex-col gap-7 pt-1' + (held ? ' max-md:min-h-[100svh]' : '')}>
                 {tab === 'overview' && <OverviewTab range={d.range} onOpen={openTab} onLoad={onOverview} />}
                 {tab === 'sheet' && <TeeSheetTab d={d} money={seesMoney} />}
                 {tab === 'book' && <BookingsTab d={d} ledger={ledger} />}
