@@ -18,6 +18,8 @@ const SKIP: Record<string, string> = {
   'src/app/api/admin/logout/route.ts': 'sign-out',
   'src/app/api/admin/forgot-password/route.ts': 'no session: emails a reset link',
   'src/app/api/admin/set-password/route.ts': 'no session: invite-link password set',
+  'src/app/api/admin/set-password/check/route.ts': 'no session, read-only: says what a set-password link is (changes nothing; refusals are security events)',
+  'src/app/api/admin/employees/preview/route.ts': 'read-only: draws the setup email for the Add dialog (saves and sends nothing; ../route POST audits the add)',
   'src/app/api/admin/bootstrap/route.ts': 'no session: creates the very first admin',
   'src/app/api/admin/ask/route.ts': 'read-only AI answers',
   'src/app/api/admin/security/ask/route.ts': 'read-only AI answers (the security checker’s Ask)',

@@ -69,10 +69,13 @@
 .ck { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border: 1px solid var(--g-line); border-radius: 10px; cursor: pointer; color: var(--g-ink); }
 .ck input { margin-top: 3px; accent-color: var(--g-brand); flex: none; }
 
-/* The one-time password, shown once. */
-.pw { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--g-warn) 35%, transparent); background: color-mix(in srgb, var(--g-warn) 8%, transparent); border-radius: 12px; font-size: 13px; color: var(--g-ink); }
-.pw code { font-family: ui-monospace, Menlo, monospace; font-size: 15px; color: var(--g-ink); user-select: all; overflow-wrap: anywhere; }
-.pw small { color: var(--g-muted); }
+/* Add someone, last step (#769): the setup email as it will be sent (as the go-live review draws its email). */
+.mail { border: 1px solid var(--g-line); border-radius: 8px; overflow: hidden; }
+.mailhead { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 10px 12px; font-size: 13px; color: var(--g-ink); }
+.mailhead dt { color: var(--g-muted); margin: 0; }
+.mailhead dd { margin: 0; overflow-wrap: anywhere; }
+.frame { display: block; width: 100%; height: 340px; border: 0; border-top: 1px solid var(--g-line); background: #fff; }
+@media (max-width: 639px) { .frame { height: 300px; } }
 
 .acts { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--g-line); padding-top: 12px; }
 .spring { flex: 1; }
@@ -80,6 +83,9 @@
 
 .msg { margin: 0; font-size: 13px; display: flex; gap: 8px; align-items: center; }
 .msgOk { color: var(--g-up); } .msgBad { color: var(--g-down); }
+/* In a dialog too: `.modal p` would otherwise win and a problem would read as plain text. */
+.modal p.msgBad { color: var(--g-down); }
+.msg .dot { align-self: flex-start; margin-top: 5px; }
 .problem { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 14px; font-size: 13.5px; color: var(--g-down); max-width: 1080px; }
 
 /* Links and buttons (as My profile). */

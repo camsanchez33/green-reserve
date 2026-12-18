@@ -27,21 +27,28 @@ async function changePassword(req: NextRequest) {
     return NextResponse.json({ error: CHANGE_PASSWORD_LIMITED }, { status: 429 });
   }
   const valid = await bcrypt.compare(currentPassword, admin.passwordHash);
-  if (!valid) {
+  // The answer to a wrong current password. Also given below when it stopped being theirs while it was checked.
+  const wrongCurrent = async () => {
     await securityEvent(req, { kind: 'signin_failed', surface, email: admin.email, accountId: admin.id, detail: 'change password, wrong current password' });
     return NextResponse.json({ error: 'Current password is incorrect' }, { status: 401 });
-  }
+  };
+  if (!valid) return wrongCurrent();
 
   const passwordHash = await bcrypt.hash(String(newPassword), 12);
   // Audit 2026-11-24 M5: every other session ends with the old password, in the SAME write as the new
   // password (a failure can't leave the new password with the old cookies live). An employee's cookies die
   // by sessionVersion and this one is re-issued with the new version and its original end (no renewal);
   // the owner's other OwnerSession rows are revoked and this one is kept.
-  const { sessionVersion: sv } = await prisma.adminUser.update({
-    where: { id: admin.id },
+  // #769: written only while the row still holds the password just checked and the sessions as read. If the owner
+  // reset them in between (lib/admin-team killPassword), that reset stands: nothing is written, no cookie is
+  // re-issued, and the answer is the one a wrong current password gets. The version in the where is also what makes
+  // the new one exact (updateMany returns no row).
+  const { count } = await prisma.adminUser.updateMany({
+    where: { id: admin.id, passwordHash: admin.passwordHash, sessionVersion: admin.sessionVersion },
     data: { passwordHash, passwordChangedAt: new Date(), sessionVersion: { increment: 1 } },
-    select: { sessionVersion: true },
   });
+  if (count === 0) return wrongCurrent();
+  const sv = admin.sessionVersion + 1;
   if (session.ownerSessionId) {
     await prisma.ownerSession.updateMany({ where: { adminId: admin.id, revokedAt: null, id: { not: session.ownerSessionId } }, data: { revokedAt: new Date() } });
   }

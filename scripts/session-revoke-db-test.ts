@@ -10,6 +10,11 @@ import bcrypt from 'bcryptjs';
 import { decodeJwt } from 'jose';
 import { NextRequest } from 'next/server';
 
+// #769: the owner's reset of an employee now emails a link, so email is stubbed at fetch with a fake key:
+// nothing is ever sent from here, and Resend "accepts" what the routes hand it.
+process.env.RESEND_API_KEY = 're_test_fake';
+globalThis.fetch = (async () => new Response(JSON.stringify({ id: 'em_test' }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
 // next/headers only works inside a real request: route handlers here read this jar instead.
 let jar: Record<string, string> = {};
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -170,6 +175,7 @@ const cookieOut = (res: Response, name: string) => {
   const reset = await employeesPatch(req('/api/admin/employees', { id: emp.id, action: 'reset_password', reason: 'test: locked out of their account' }, jar));
   jar = { admin_session: loginTok! };
   ok('M5 the owner resetting an employee ends that employee\'s sessions', reset.status === 200 && (await resolveAdminSession()) === null, reset.status);
+  ok('#769 …and answers with no password (a reset link is emailed instead)', !/pass|token/i.test(JSON.stringify(await reset.clone().json())));
 
   // The owner changes their own password: other owner sessions end, this one stays, no employee cookie is set.
   const o2 = await ownerSession();

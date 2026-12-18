@@ -64,28 +64,39 @@ export async function POST(req: NextRequest) {
     return lockoutResponse(claim.lockoutUntil);
   }
   const valid = await bcrypt.compare(password, admin.passwordHash);
-  if (!valid) {
+  // The answer to a wrong password. Also given below when the password stopped being theirs while it was checked.
+  const wrongPassword = async () => {
     const lockoutUntil = claim.attempts >= LOGIN_MAX_ATTEMPTS ? claim.lockoutUntil : null;
     await securityEvent(req, { kind: lockoutUntil ? 'locked_out' : 'signin_failed', surface: 'admin', email, accountId: admin.id, detail: 'wrong password' });
     if (lockoutUntil) return lockoutResponse(lockoutUntil);
     return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
+  };
+  if (!valid) return wrongPassword();
+
+  // Someone who must set their own password gets a set-password link, never a session. #769: the link is stored
+  // only while the row is still as it was read (on, not yet set, the same password, the same sessions), and before
+  // anything records a sign-in. If the owner reset them or sent a setup email in between (lib/admin-team
+  // killPassword), the password just checked is no longer theirs: nothing is written over the owner's link, and
+  // the answer is the one a wrong password gets.
+  let setPasswordToken: string | null = null;
+  if (admin.mustChangePassword) {
+    const token = await signAdminSetPasswordToken({ adminId: admin.id, email: admin.email });
+    const { count } = await prisma.adminUser.updateMany({
+      where: { id: admin.id, active: true, mustChangePassword: true, passwordHash: admin.passwordHash, sessionVersion: admin.sessionVersion },
+      data: {
+        setPasswordToken: hashToken(token), // M9: only the hash is stored
+        setPasswordTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+    if (count === 0) return wrongPassword();
+    setPasswordToken = token;
   }
 
   await clearPasswordAttempts('admin', admin.id);
   await prisma.adminUser.update({ where: { id: admin.id }, data: { lastLoginAt: new Date() } });
   await securityEvent(req, { kind: 'signin_ok', surface: 'admin', email, accountId: admin.id });
 
-  if (admin.mustChangePassword) {
-    const token = await signAdminSetPasswordToken({ adminId: admin.id, email: admin.email });
-    await prisma.adminUser.update({
-      where: { id: admin.id },
-      data: {
-        setPasswordToken: hashToken(token), // M9: only the hash is stored
-        setPasswordTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      },
-    });
-    return NextResponse.json({ mustChangePassword: true, setPasswordToken: token });
-  }
+  if (setPasswordToken) return NextResponse.json({ mustChangePassword: true, setPasswordToken });
 
   const token = await signAdminToken({
     adminId: admin.id,
