@@ -69,6 +69,8 @@ export type FrameView = {
   devices: SetupDevice[];
   /** READER-1: the "Your card reader" page; null or absent while READER_LEND_ON is off (then there is no such page). */
   reader?: ReaderStepView | null;
+  /** #778: with counter mode on, what is still missing for counters, PINs and tablets; null or absent with it off. */
+  counterGaps?: { counters: number; noTabs: number; noPin: number; noTablet: number } | null;
   fix: Record<string, string>;
   canPressGoLive: boolean;
   /** The owner pressed We're ready to go live and admin has not set the course live yet. */
@@ -79,6 +81,9 @@ export type FrameView = {
 export const pagesFor = (v: Pick<FrameView, 'reader'>): Pages => framePages(!!v.reader);
 
 export const stepState = (v: FrameView, step: StepKey) => v.progress.steps.find(s => s.key === step)?.state ?? 'todo';
+
+/** The pages of steps 4-6 (counters, PINs, tablets): never required to move on through setup. */
+export const isCounterPage = (id: FramePageId): boolean => id === 'counters' || id === 'tabs' || id === 'pins' || id === 'devices';
 
 /** Whether one page is done: a page of a step by its own doneAt, a one-fact page by its step. */
 export function pageDone(v: FrameView, id: FramePageId): boolean {
@@ -108,6 +113,9 @@ export function pagePassed(v: FrameView, id: FramePageId, passFor: (id: FramePag
   const st = stepState(v, p.step);
   if (id === 'reader') return passFor(id) || !v.reader?.required || v.reader.passed;
   if (p.step === READER_PAGE.step && v.reader?.required && !v.reader.ready) return true;
+  // Beast 2026-12-17 (#778): "the set up should continue and then they can set up the devices later or if we come in
+  // person". Steps 4-6 never hold Continue, with counter mode on or off; counters, PINs and tablets are done whenever they are ready (still needed to go live).
+  if (isCounterPage(id)) return true;
   if (st === 'later' || id === 'live' || passFor(id)) return true;
   if (id === 'paid') return st === 'done' || st === 'waiting';
   return pageDone(v, id);

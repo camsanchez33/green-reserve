@@ -84,12 +84,15 @@ export function PinsPage({ view, act, owner, accessLoaded }: { view: FrameView; 
             </>
           )}
       </Sheet>
-      <Sheet title="Counter PINs">
-        <div className={ROW}>
-          <span className="min-w-0"><span className={LABEL}>A PIN for each person</span><span className={'block mt-0.5 ' + NOTE}>{PINS_COME_LATER}</span></span>
-          <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
-        </div>
-      </Sheet>
+      {/* #778: with counter mode on, the status and counters card above say what is left, not "nothing to do yet". */}
+      {!view.progress.countersBuilt && (
+        <Sheet title="Counter PINs">
+          <div className={ROW}>
+            <span className="min-w-0"><span className={LABEL}>A PIN for each person</span><span className={'block mt-0.5 ' + NOTE}>{PINS_COME_LATER}</span></span>
+            <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
+          </div>
+        </Sheet>
+      )}
 
       {open?.kind === 'pickRole' && team && (
         <RolePicker suggested={team.suggested} onPick={s => setOpen({ kind: 'role', suggested: s })} onClose={() => close('pickRole')} />

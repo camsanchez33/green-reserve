@@ -69,6 +69,12 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
      - pro shop stock value
      - the written monthly reports, with a PDF download
      Wire only what Build's data supports, hide the rest, and never fake a number.
+   - **Overview tab (ANALYTICS-6, Cam 2026-12-17, #780; `docs/DECISIONS.md`).** The mockup file is now the approved Analytics buildout (https://claude.ai/artifact/CfiWLvNkEf9YRmJNa6g7EV). Overview is the first tab and the page opens on it: six blocks (Tee sheet, Bookings, Golfers, No-shows, Pro shop, Next 30 days), each row with this period, the period before, the change and a trend over the last six periods, then the latest monthly review's summary.
+     - Colour rule: the number, its change and its trend share one colour. Green is better than the period before, amber is worse by under 10% of the period-before value, red is worse by 10% or more, plain is unchanged or a number with no good direction. A change under 1% of the period-before value stays plain (pending Cam's confirmation, with the other three rule choices listed under ANALYTICS-6).
+     - An earlier period counts only when it lies entirely on or after the course's first tee date; "At risk, gone quiet" (the Golfers tab's At risk group) and "Stock not sold in 60 days" are this-period snapshots with no comparison.
+     - A number may now appear on Overview and on its own tab; "each number appears in exactly one place" now holds across the six detail tabs only.
+     - No "Helping / Hurting" lists or wording anywhere. Written summaries go at the bottom.
+     - Parts 2 and 3 are #781 (key numbers and detail tables on the five tabs) and #782 (the written summary at the bottom of each tab).
 6. **Settings — APPROVED, build it** (Cam 2026-11-17, "fix settings messages and then good to go"). Mockup `lanes/dashboard/settings-mockup.html` (https://claude.ai/artifact/SMcWgq9LQ18y8rWLr6sGBR) and all its comment threads are the spec, in both looks.
    - **The home** lists four areas as cards with no icons inside: Your course, Booking, Payments, Your account. Search sits in the header as a small icon. Each area has a one-line intro under its title, and a section sidebar down the side on desktop (a horizontal bar on a phone).
    - **Groups** have short, direct names: Name and location, Booking Page, Facilities, Booking rules, Carts, and so on.

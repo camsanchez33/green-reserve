@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
+import { counterModeOn } from '@/lib/counter-mode';
+import { countersFromSetupOnce } from '@/lib/counter-admin';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, requirePermission, type ResolvedSession } from '@/lib/session';
 import { settingActor } from '@/lib/actor';
@@ -28,8 +30,10 @@ import { anyInstalled, countersLine, devicesLine, parseCountersAnswers, parseNew
 //                       works there; "Logo added" reads the real logo). rates also needs 'schedule.edit'.
 //                       counters, tabs, pins, devices: 409 (they are stamped by their own actions below).
 // SETUP-COUNTERS-FORMS (Cam 2026-12-07: "why does it just say can wait what if they want to fill it out"): steps 4-6
-// can be answered now. They save ANSWERS only (lib/setup-counters): no register, PIN, device pairing or
-// Course.takesCash changes here, and none of them gates going live while counter mode is not built.
+// can be answered now. They save ANSWERS (lib/setup-counters): no PIN, device pairing or Course.takesCash changes
+// here, and none of them gates going live while counter mode is not built. One exception (#778, Beast 2026-12-17):
+// with counter mode on, the OWNER's counters save also makes the counters once (countersFromSetupOnce), as Team →
+// Counters' first open does.
 //   counters { answers }            what they run, payments, overnight cash, close-out: saved whole, and stamps
 //                                   countersDoneAt and tabsDoneAt (what each counter shows follows from the answers).
 //   pins_just_me                    the owner only: "Just me for now". Stamps pinsDoneAt.
@@ -171,6 +175,10 @@ export async function POST(req: NextRequest) {
       } });
       await logChange(tx, courseId, actor, 'setup.counters', countersLine(readCountersAnswers(before.countersAnswers)), countersLine(parsed.value));
     });
+    // Beast 2026-12-17 (#778: "it should just all be right there"): with counter mode on, the owner's answers make the
+    // counters at once (the same one-time make Team → Counters does on first open; never again once any exist).
+    // Counters are the owner's alone (COUNTER-MODE point 5), so a manager's save only records answers.
+    if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);
     return view(session);
   }
 

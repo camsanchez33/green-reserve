@@ -144,22 +144,40 @@ type SetupFactsCourse = Prisma.CourseGetPayload<{ select: typeof SETUP_FACTS_SEL
  * all cannot pass "Counters and PINs set".
  */
 export type CounterSetupRows = Pick<SetupFactsCourse, 'counters' | 'counterPeople' | 'staff' | 'operatorId'>;
-export function counterSetupPages(c: CounterSetupRows, now: Date = new Date()): { countersDoneAt: Date | null; tabsDoneAt: Date | null; pinsDoneAt: Date | null; devicesDoneAt: Date | null } {
-  const live = c.counters;
-  if (!live.length) return { countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null };
-  const latest = (ds: Date[]) => new Date(Math.max(...ds.map(d => d.getTime())));
+/** Each live counter with its live PINs and working tablets (the rules counterSetupPages reads). Pure. */
+function counterReadiness(c: CounterSetupRows, now: Date) {
   const staffOn = new Set(c.staff.map(s => s.id));
   const pinOk = (p: CounterSetupRows['counterPeople'][number]) =>
     (p.staffId ? staffOn.has(p.staffId) : true) && (p.operatorId ? p.operatorId === c.operatorId : true);
   const pinsFor = (counterId: string) => c.counterPeople.filter(p => pinOk(p) && (p.kind === 'shared' ? p.counterId === counterId : p.counterId == null || p.counterId === counterId));
-  const tabletsFor = (k: CounterSetupRows['counters'][number]) => k.devices.filter(d => deviceDeadReason(d, now) === null);
+  return c.counters.map(k => ({ counter: k, pins: pinsFor(k.id), tablets: k.devices.filter(d => deviceDeadReason(d, now) === null) }));
+}
+
+export function counterSetupPages(c: CounterSetupRows, now: Date = new Date()): { countersDoneAt: Date | null; tabsDoneAt: Date | null; pinsDoneAt: Date | null; devicesDoneAt: Date | null } {
+  const live = c.counters;
+  if (!live.length) return { countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null };
+  const latest = (ds: Date[]) => new Date(Math.max(...ds.map(d => d.getTime())));
+  const ready = counterReadiness(c, now);
   const countersDoneAt = latest(live.map(k => k.createdAt));
   const tabsDoneAt = live.every(k => k.tabs.length > 0) ? countersDoneAt : null;
-  const pins = live.map(k => pinsFor(k.id));
+  const pins = ready.map(r => r.pins);
   const pinsDoneAt = pins.every(ps => ps.length > 0) ? latest(pins.map(ps => new Date(Math.min(...ps.map(p => (p.pinSetAt ?? countersDoneAt).getTime()))))) : null;
-  const tablets = live.map(tabletsFor);
+  const tablets = ready.map(r => r.tablets);
   const devicesDoneAt = tablets.every(ts => ts.length > 0) ? latest(tablets.map(ts => new Date(Math.min(...ts.map(d => d.createdAt.getTime()))))) : null;
   return { countersDoneAt, tabsDoneAt, pinsDoneAt, devicesDoneAt };
+}
+
+/** What is still missing for steps 4-6 with counter mode on, by the same rules as counterSetupPages: how many live
+ *  counters there are, and how many have no tab, no live PIN or no working tablet. Pure. (#778: setup says what to do.) */
+export type CounterGaps = { counters: number; noTabs: number; noPin: number; noTablet: number };
+export function counterSetupGaps(c: CounterSetupRows, now: Date = new Date()): CounterGaps {
+  const ready = counterReadiness(c, now);
+  return {
+    counters: ready.length,
+    noTabs: ready.filter(r => r.counter.tabs.length === 0).length,
+    noPin: ready.filter(r => r.pins.length === 0).length,
+    noTablet: ready.filter(r => r.tablets.length === 0).length,
+  };
 }
 
 /** Pure: the setup progress of a course read with SETUP_FACTS_SELECT, given the two gate facts. Rates and

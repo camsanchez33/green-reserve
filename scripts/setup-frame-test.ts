@@ -58,7 +58,13 @@ check('every Go live Fix lands on a page of the frame', Object.values(FIX_PAGE).
   check('…answered (done): passed, open to go back and edit, Go live open', c456.every(p => pagePassed(answered, p) && pageOpen(answered, p)) && firstOpenPage(answered) === 'live' && lockReason(answered, 'counters') === null);
   check('…step 4 answered, 5 and 6 not: still nothing held up', c456.every(p => pagePassed(mixed, p)) && firstOpenPage(mixed) === 'live' && pageOpen(mixed, 'devices'));
   check('…and they still wait their turn behind step 2 and Get paid', !pageOpen(view({ agreements: 'done', counters: 'done' }, ['counters', 'tabs']), 'counters') && firstOpenPage(view({ agreements: 'done', course: 'done', counters: 'done' }, [...ALL5, 'counters', 'tabs'])) === 'paid');
-  check('once counter mode is built (todo, not later) an unanswered page of steps 4–6 does hold Continue', lockReason(view({ ...base, counters: 'todo', pins: 'todo', devices: 'todo' }, ALL5), 'counters') === 'Finish this page first.');
+  // Beast 2026-12-17 (#778): "the set up should continue and then they can set up the devices later". With counter
+  // mode on (todo, not later) steps 4-6 still never hold Continue, whatever is missing on Team → Counters.
+  const on = (g: FrameView['counterGaps']): FrameView => { const v = view({ ...base, counters: 'todo', pins: 'todo', devices: 'todo' }, ALL5); return { ...v, progress: { ...v.progress, countersBuilt: true }, counterGaps: g }; };
+  const none = on({ counters: 0, noTabs: 0, noPin: 0, noTablet: 0 });
+  check('#778 counter mode on, nothing made yet: every page of steps 4–6 passes and Continue reaches Go live', c456.every(p => pagePassed(none, p) && lockReason(none, p) === null) && firstOpenPage(none) === 'live');
+  const partOn = on({ counters: 3, noTabs: 0, noPin: 2, noTablet: 3 });
+  check('#778 …counters made, PINs and tablets missing: still nothing held up', c456.every(p => lockReason(partOn, p) === null) && firstOpenPage(partOn) === 'live');
 }
 check('a steps 4–6 answer updates the frame\'s ref with its state (the order rule reads the ref)', /setView\(r\.data\); viewRef\.current = r\.data;\s*return null;/.test(frame));
 check('Stripe\'s return (?step=paid) opens Get paid once step 2 is done', startPage(view({ agreements: 'done', course: 'done' }, ALL5), 'paid') === 'paid');

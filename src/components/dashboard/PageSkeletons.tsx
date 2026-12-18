@@ -196,7 +196,7 @@ export function MoneyBodySkeleton() {
 
 /* ── Analytics ── */
 
-/** Analytics below its header: the head figures (293px), the six tabs, the tab's figures. */
+/** Analytics below its header: the head figures (293px), the seven tabs (Overview first), the tab's figures. */
 export function AnalyticsBodySkeleton() {
   return (
     <Skeleton label="Loading analytics" className="flex flex-col gap-4">
@@ -207,7 +207,7 @@ export function AnalyticsBodySkeleton() {
         <Slot h={22} w="100%" bar={10} className="mt-1" />
         <Slot h={30} w={400} bar={11} />
       </div>
-      <SkTabs widths={[110, 100, 92, 112, 98, 96]} h={45} />
+      <SkTabs widths={[104, 110, 100, 92, 112, 98, 96]} h={45} />
       <div aria-hidden="true" className="flex flex-col gap-7 pt-1">
         <div className="grid grid-cols-2 border-b border-line pb-3">{range(2).map(i => <div key={i}><Slot h={20} w="35%" bar={12} /><Slot h={30} w="15%" bar={22} /></div>)}</div>
         <div><Slot h={30} w={240} bar={20} /><Slot h={20} w={200} bar={12} /></div>

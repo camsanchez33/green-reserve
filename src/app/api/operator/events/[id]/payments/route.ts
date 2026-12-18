@@ -9,6 +9,7 @@ import { resolveDashboardSession, requirePermission } from '@/lib/session';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
 import { recordCoursePayment, createPayLink, settleOpenPayment, refundPayment, sendRefund, organizerBillAtSave, parseBillPlan, setupBillNote } from '@/lib/event-payments';
 import { rateLimit } from '@/lib/rate-limit';
+import { isSetupBill, STAFF_VOID_NOTE } from '@/lib/event-shared';
 import { sendSms, SmsNoConsentError } from '@/lib/twilio';
 import { normalizePhone } from '@/lib/golfer-otp';
 import { sendEventPayLinkEmail, isPlaceholderEmail } from '@/lib/email';
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (!own) return bad('Pick a payment.');
         if (body.action === 'paid_other') { const denied = requirePermission(session, 'sheet.counter_payment'); if (denied) return denied; }
         if (body.action === 'paid_other' && body.method === 'cash') { const closed = await counterDrawerClosed(session); if (closed) return NextResponse.json({ error: closed, registerClosed: true }, { status: 409 }); }
-        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') }, (await registerFor(session)).drawer);
+        const r = await settleOpenPayment(courseId, own.id, body.action === 'void' ? 'void' : { method: String(body.method ?? '') }, (await registerFor(session)).drawer, body.action === 'void' && isSetupBill(own) ? STAFF_VOID_NOTE : '');
         if (!r.ok) return bad(r.error, r.status);
         return NextResponse.json({ ok: true });
       }

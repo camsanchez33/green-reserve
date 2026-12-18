@@ -50,20 +50,24 @@ export function QRow({ label, labelFor, help, unanswered, more, error, setupKey,
   );
 }
 
-/** A labelled line inside a row's `more` block. */
-export function SubRow({ label, children }: { label: string; children: ReactNode }) {
+/** A labelled line inside a row's `more` block. `stack` puts the label above the control, for choices too long to
+ *  sit beside it (otherwise the auto column squeezes the label to one word a line). */
+export function SubRow({ label, stack, children }: { label: string; stack?: boolean; children: ReactNode }) {
+  if (stack) return <div className="grid gap-2 text-[13.5px] text-ink"><span>{label}</span><div className="min-w-0">{children}</div></div>;
   return <div className="grid grid-cols-1 min-[821px]:grid-cols-[minmax(0,1fr)_auto] gap-2 items-center text-[13.5px] text-ink"><span>{label}</span><div className="min-w-0">{children}</div></div>;
 }
 
-/** Segmented buttons: one choice from a few (used where a dropdown was). */
-export function Seg<T extends string>({ name, value, options, onChange, disabled }: {
-  name: string; value: T | null; options: { key: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean;
+/** Segmented buttons: one choice from a few (used where a dropdown was). `stack` lists them one under another, full
+ *  width, for long labels that would otherwise wrap into a broken row. */
+export function Seg<T extends string>({ name, value, options, onChange, disabled, stack }: {
+  name: string; value: T | null; options: { key: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean; stack?: boolean;
 }) {
+  const sep = stack ? 'border-t border-line ' : 'border-l border-line ';
   return (
-    <div role="radiogroup" aria-label={name} className="inline-flex flex-wrap border border-line rounded-lg overflow-hidden">
+    <div role="radiogroup" aria-label={name} className={(stack ? 'flex flex-col w-full' : 'inline-flex flex-wrap') + ' border border-line rounded-lg overflow-hidden'}>
       {options.map((o, i) => (
         <button key={o.key} type="button" role="radio" aria-checked={value === o.key} disabled={disabled} onClick={() => onChange(o.key)}
-          className={'min-h-[44px] md:min-h-[40px] px-3.5 text-[14px] disabled:opacity-50 ' + (i ? 'border-l border-line ' : '') + (value === o.key ? 'bg-pine text-white font-semibold' : 'text-ink-soft hover:text-ink')}>{o.label}</button>
+          className={'min-h-[44px] md:min-h-[40px] px-3.5 text-[14px] disabled:opacity-50 ' + (stack ? 'text-left py-2 ' : '') + (i ? sep : '') + (value === o.key ? 'bg-pine text-white font-semibold' : 'text-ink-soft hover:text-ink')}>{o.label}</button>
       ))}
     </div>
   );

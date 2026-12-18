@@ -4,6 +4,7 @@
 // Both show what they will clear before anything happens; the routes ask for
 // the second step and a reason through adminFetch.
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { adminFetch } from '@/lib/admin-fetch';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { INPUT_COMPACT } from '@/components/ui/field';
@@ -52,13 +53,11 @@ export function LaunchWipeCard() {
   if (!preview) return <p className="text-[13.5px] text-ink-muted">Counting test data…</p>;
 
   const total = Object.values(preview.wiped).reduce((a, b) => a + b, 0);
-  const closes = new Date(preview.closesAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' });
   return (
     <div className="flex flex-col gap-3 text-[14px]">
       <p className="text-ink-soft">
-        Every course, golfer, booking, conversation and announcement on the site is test data until launch. This clears all of it in one go, so the site starts clean.
+        Clears every course, golfer, booking, conversation and announcement on the site.
         Kept: admin logins, goals, expenses, company documents, agreement versions, audit record and outreach from Dec 8. Stripe is not touched — refund any real test charge there.
-        Available until {closes}, then it switches off for good.
       </p>
       {done !== null && <p role="status" className="text-ok"><StatusDot status="ok" label="" /> Cleared {done.toLocaleString()} records.</p>}
       <div className="border border-line rounded-lg divide-y divide-line-soft">
@@ -101,8 +100,10 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [confirming, setConfirming] = useState(false);
+  // #772: which confirm is open — the activity reset, or deleting the test course for good.
+  const [confirming, setConfirming] = useState<false | 'reset' | 'delete'>(false);
   const [typed, setTyped] = useState('');
+  const router = useRouter();
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -143,6 +144,15 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
     load();
   }
 
+  // #772 (Cam 2026-12-17): a test course deleted for good; the server refuses a course not marked as a test.
+  async function remove() {
+    if (!p) return;
+    setBusy(true); setError(''); setNote('');
+    const r = await adminFetch('/api/admin/test-course', { method: 'DELETE', body: JSON.stringify({ courseId, confirm: typed }), action: 'save', subject: 'the delete' });
+    if (!r.ok) { setBusy(false); setError(r.message); return; }
+    router.push('/admin/courses');
+  }
+
   if (loadError) return <p role="alert" className="text-[13.5px] text-bad">{loadError} <button type="button" onClick={load} className="underline">Try again</button></p>;
   if (!p) return null;
   const activity = ACTIVITY_LABELS.map(([k, l]) => [l, p.activity[k] ?? 0] as const).filter(([, n]) => n > 0);
@@ -157,8 +167,12 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
             className="border border-line text-ink hover:bg-paper disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">{busy ? 'Filling…' : 'Fill with sample data'}</button>
         )}
         {p.isTest && !confirming && (
-          <button type="button" onClick={() => { setConfirming(true); setError(''); setNote(''); }} disabled={busy}
+          <button type="button" onClick={() => { setConfirming('reset'); setError(''); setNote(''); }} disabled={busy}
             className="border border-bad/40 text-bad hover:bg-bad/5 disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">Reset activity…</button>
+        )}
+        {p.isTest && !confirming && (
+          <button type="button" onClick={() => { setConfirming('delete'); setError(''); setNote(''); }} disabled={busy}
+            className="border border-bad/40 text-bad hover:bg-bad/5 disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">Delete course…</button>
         )}
         <button type="button" onClick={() => mark(!p.isTest)} disabled={busy}
           className="border border-line text-ink hover:bg-paper disabled:opacity-50 text-[13px] font-medium px-3 py-1.5 rounded-md">{p.isTest ? 'Unmark' : 'Mark as test course'}</button>
@@ -168,13 +182,13 @@ export function TestCourseCard({ courseId }: { courseId: string }) {
       {confirming && (
         <div className="bg-paper rounded-md p-3 flex flex-col gap-2">
           <p className="text-ink">
-            Clears {activity.length ? activity.map(([l, n]) => `${n} ${l}`).join(', ') : 'nothing yet — there is no activity'}. Kept: the course, its logins, schedule, prices, tee sets, shop catalogue, staff, photos and agreement.
+            {confirming === 'delete' ? <>Deletes it for good, with its setup, activity, and its login if it runs no other course. </> : <>Clears {activity.length ? activity.map(([l, n]) => `${n} ${l}`).join(', ') : 'nothing yet — there is no activity'}. Kept: the course and its setup. </>}
             Type <strong>{p.name}</strong> to confirm.
           </p>
           <input value={typed} onChange={e => setTyped(e.target.value)} aria-label="Course name" className={`${INPUT_COMPACT} max-w-xs`} autoComplete="off" />
           <div className="flex gap-2">
-            <button type="button" onClick={reset} disabled={busy || typed.trim() !== p.name.trim()}
-              className="bg-bad hover:opacity-90 disabled:opacity-50 text-white text-[13px] font-medium px-4 py-1.5 rounded-md">{busy ? 'Resetting…' : 'Reset activity'}</button>
+            <button type="button" onClick={confirming === 'delete' ? remove : reset} disabled={busy || typed.trim() !== p.name.trim()}
+              className="bg-bad hover:opacity-90 disabled:opacity-50 text-white text-[13px] font-medium px-4 py-1.5 rounded-md">{busy ? 'Working…' : confirming === 'delete' ? 'Delete' : 'Reset activity'}</button>
             <button type="button" onClick={() => { setConfirming(false); setTyped(''); }} disabled={busy} className="text-[13px] text-ink-soft px-3">Cancel</button>
           </div>
         </div>

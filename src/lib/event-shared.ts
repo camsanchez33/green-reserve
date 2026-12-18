@@ -57,6 +57,18 @@ export function groupStartTime(groupNo: number, heldTimes: string[]): string | n
  */
 export const SETUP_BILL_BY = ' at setup';
 export const isSetupBill = (p: { createdBy: string }) => p.createdBy.endsWith(SETUP_BILL_BY);
+/** The note a setup bill gets when staff cancel it on the Payments tab (#768). A stored marker: never reword it, or bills
+ * already cancelled stop counting as cancelled and Change details would make them again. */
+export const STAFF_VOID_NOTE = 'Cancelled by staff.';
+/**
+ * Cam 2026-12-17 (#768, "No, only from the Payments tab"): once staff cancel setup's bill, Change details never makes it
+ * again; a new bill comes only from the Payments tab. True when the organizer's latest setup bill is one staff cancelled.
+ * `pays` in the order they were made.
+ */
+export const setupBillCancelled = (pays: { playerId: string | null; groupKey: string; kind: string; status: string; createdBy: string; note: string }[]) => {
+  const last = pays.filter(p => !p.playerId && !p.groupKey && p.kind !== 'player' && isSetupBill(p)).at(-1);
+  return !!last && last.status === 'void' && last.note === STAFF_VOID_NOTE;
+};
 
 /**
  * Cam 2026-12-13 (#751): "Players expected if it's being ran by an organization and if the course is hosting it then
