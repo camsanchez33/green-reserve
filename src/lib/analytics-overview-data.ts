@@ -22,6 +22,8 @@ type Spec = Omit<RawRow, 'values'> & { of: (p: Period) => number | null;
 
 /** The ledger's money, or no value when none moved. */
 const ledger = ledgerValue;
+/** A loss as a negative number (0 stays 0); no value stays none. */
+const lossOf = (cents: number | null | undefined): number | null => (cents == null ? null : cents === 0 ? 0 : -cents);
 
 const SHEET: Spec[] = [
   { key: 'fill', label: 'Tee sheet filled', unit: 'pct', good: 'up', of: p => p.a.utilization.fillPct },
@@ -49,9 +51,11 @@ const GOLFERS: Spec[] = [
 ];
 const NOSHOW: Spec[] = [
   { key: 'rate', label: 'No-show rate', unit: 'pct1', good: 'down', of: p => (p.ns ? p.ns.totals.ratePct : p.a.noShows.ratePct) },
-  { key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'down', money: true, of: p => p.ns?.totals.lostValueCents ?? null },
-  { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, of: p => ledger(p.ns?.totals.recoveredCents) },
-  { key: 'late', label: 'Lost to late cancels', unit: 'cents', good: 'down', money: true, of: p => p.ns?.totals.lateCancelLostValueCents ?? null },
+  // Written as the No-shows tab writes them (lib/analytics-tabs "losses and recoveries"): a loss is a negative number
+  // with a minus, so a smaller loss is the better one and the same number never reads two ways on two tabs.
+  { key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'up', money: true, of: p => lossOf(p.ns?.totals.lostValueCents) },
+  { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, plus: true, of: p => ledger(p.ns?.totals.recoveredCents) },
+  { key: 'late', label: 'Lost to late cancels', unit: 'cents', good: 'up', money: true, of: p => lossOf(p.ns?.totals.lateCancelLostValueCents) },
   { key: 'short', label: 'Groups arriving short', unit: 'count', good: 'down', of: p => p.a.noShows.shortShows.groups },
   { key: 'refilled', label: 'Spots filled again', unit: 'count', good: 'up', of: p => (p.ns ? p.ns.refill.buckets.reduce((n, b) => n + b.refilledSpots, 0) : null) },
 ];

@@ -88,12 +88,34 @@ export function BarRow({ label, value, max, right }: { label: string; value: num
   );
 }
 
+/**
+ * A strip that scrolls sideways when what is in it is wider than the page (never the page itself). While it does
+ * overflow it can be reached by keyboard and has a name; when everything fits it is not a stop on the way.
+ * `relative`: visually hidden words inside are absolutely placed and need a placed ancestor in the scrolling page.
+ */
+export function ScrollStrip({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setOver(el.scrollWidth > el.clientWidth + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  return <div ref={ref} className="relative overflow-x-auto" role="group" aria-label={`${label}, table`} tabIndex={over ? 0 : undefined}>{children}</div>;
+}
+
 /** A plain table: header in muted text, rows ruled. The first column is the name; the rest read as numbers. */
 export function Table({ head, rows, empty, tight, label }: { head: string[]; rows: ReactNode[][]; empty: string; tight?: boolean; label: string }) {
   if (!rows.length) return <Note>{empty}</Note>;
   const cols = `repeat(${head.length}, minmax(${tight ? 64 : 90}px, 1fr))`;
   return (
-    <div className="overflow-x-auto" role="table" aria-label={label}>
+    <ScrollStrip label={label}><div role="table" aria-label={label}>
       <div role="row" className="grid gap-2.5 py-1.5 text-[12px] text-ink-muted" style={{ gridTemplateColumns: cols, minWidth: tight ? undefined : head.length * 100 }}>
         {head.map((h, i) => <span key={i} role="columnheader">{h}</span>)}
       </div>
@@ -102,7 +124,7 @@ export function Table({ head, rows, empty, tight, label }: { head: string[]; row
           {r.map((c, j) => <span key={j} role="cell" className="flex items-center gap-1.5 min-w-0">{c}</span>)}
         </div>
       ))}
-    </div>
+    </div></ScrollStrip>
   );
 }
 

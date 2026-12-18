@@ -408,6 +408,10 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   };
   const lostByHour = lostBy(u => Number(u.time.slice(0, 2)));
   const lostByDow = lostBy(u => dowOf(u.date));
+  // #781: how many different dates of each weekday had a tee time already gone — what "a day" is when unsold spots
+  // are compared by weekday (two periods of the same length can hold four Mondays and five).
+  const goneDates = DOW.map(() => new Set<string>());
+  for (const t of forSale) if (teeMs(t.date, t.time) < nowMs) goneDates[dowOf(t.date)].add(t.date);
 
   // ── 4. No-shows ──────────────────────────────────────────────────────────
   // NS-DEF (Cam 2026-11-30): a no-show is a booking marked one (staff or the automatic rule) — nothing else. A group
@@ -672,6 +676,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       // #781: every hour, in order, for the Tee sheet tab's "By time of day" (worstHours is the five worst).
       byHour: [...lostByHour.entries()].sort((a, b) => a[0] - b[0]).map(([hour, r]) => ({ hour, ...r })),
       worstHours: [...lostByHour.entries()].sort((a, b) => b[1].lostCents - a[1].lostCents).slice(0, 5).map(([hour, r]) => ({ hour, ...r })),
+      daysByDow: DOW.map((dow, i) => ({ dow, days: goneDates[i].size })),
       worstDays: [...lostByDow.entries()].sort((a, b) => b[1].lostCents - a[1].lostCents).slice(0, 7).map(([w, r]) => ({ dow: DOW[w], ...r })),
     },
     noShows: {

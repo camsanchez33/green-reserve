@@ -37,11 +37,11 @@ export function ShopTab({ range, money, rounds, onLoad }: { range: Range; money:
   const S = r.stock;
   const nothing = 'Nothing sold in these dates.', none = <Note>{nothing}</Note>;
   return (
-    <TabView keys={[...T.keys, perRound]} empty={nothing} lead={T.tables.category || T.tables.best ? null : none} sections={[
+    <TabView keys={[...T.keys, perRound]} empty={nothing} changes={Object.keys(T.tables).length > 0} lead={T.tables.category || T.tables.best ? null : none} sections={[
       section(T, 'category', 'By category'),
       section(T, 'rounds', 'Shop sales against rounds'),
       section(T, 'best', 'Best sellers'),
-      S && { key: 'stock', title: 'Stock on hand', answer: money && S.retailValueCents != null ? `${usd(S.retailValueCents)} in stock. ${usd(S.notSellingRetailCents)} has not sold in ${S.staleDays} days.` : `${num(S.units)} in stock.`, body: <>
+      S && S.units > 0 && { key: 'stock', title: 'Stock on hand', answer: money && S.retailValueCents != null ? `${usd(S.retailValueCents)} in stock. ${usd(S.notSellingRetailCents)} has not sold in ${S.staleDays} days.` : `${num(S.units)} in stock.`, body: <>
         <Figures items={[
           { label: 'Units in stock', value: num(S.units) },
           money && S.retailValueCents != null && { label: 'Stock value, at shelf price', value: usd(S.retailValueCents) },

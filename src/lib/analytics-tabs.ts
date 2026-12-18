@@ -21,6 +21,13 @@
 //   unsold value       What unsold spots were priced at (open spots × that tee time's green fee, tee times already
 //                      gone), by day of the week and by part of the day. "Change in unsold value" is this period's
 //                      less the period before's. Value, never revenue. Money.
+//   by day, a day      Two periods of the same length can hold a different number of one weekday (four Mondays and
+//                      five). So by day of the week, unsold spots and unsold value are averages per day: the
+//                      weekday's total ÷ the number of different dates of that weekday that had a tee time already
+//                      gone (lib/analytics unfilled.daysByDow); spots to one decimal, value to the dollar. The
+//                      change in unsold value is the change in that average. Filled and earned per spot offered
+//                      are already ratios. Parts of the day are not averaged: both periods hold the same number
+//                      of days, so their totals compare as they are.
 //   earned per spot    (Cam 2026-12-17) lib/analytics' existing "earned per spot" (W2-8), not a new rule: the course
 //                      share collected (green fee, cart and range balls on paid rounds, less refunds) on tee times
 //                      already gone ÷ every spot offered in them, sold or not. For the whole period, a day of the
@@ -199,11 +206,12 @@ export function earnedPerSpot(parts: { spots: number; cents: number }[]): number
 }
 
 type Fill = { key: string; label: string; short: string; fill: Two; open: number | null; lost: Two; earned: number | null };
-const fillTable = (key: string, first: string, items: Fill[]): RawTable => ({
-  key, first, measure: 'Filled', dollarsHead: 'Change in unsold value',
-  extras: [{ head: 'Unsold spots' }, { head: 'Unsold value', money: true }, { head: 'Earned per spot offered', money: true }],
+/** `aDay`: the unsold spots and value are averages per day (by day of the week), not totals. */
+const fillTable = (key: string, first: string, items: Fill[], aDay = false): RawTable => ({
+  key, first, measure: 'Filled', dollarsHead: aDay ? 'Change in unsold value a day' : 'Change in unsold value',
+  extras: [{ head: aDay ? 'Unsold spots a day' : 'Unsold spots' }, { head: aDay ? 'Unsold value a day' : 'Unsold value', money: true }, { head: 'Earned per spot offered', money: true }],
   rows: items.map(x => ({ key: x.key, label: x.label, unit: 'pct' as const, good: 'up' as const, values: x.fill, dollars: { good: 'down' as const, values: x.lost },
-    extra: [x.open == null ? null : n(x.open), x.lost[1] == null ? null : valueText('cents', x.lost[1]), x.earned == null ? null : valueText('cents2', x.earned)] })),
+    extra: [x.open == null ? null : aDay ? valueText('dec1', x.open) : n(x.open), x.lost[1] == null ? null : valueText('cents', x.lost[1]), x.earned == null ? null : valueText('cents2', x.earned)] })),
   answer: rows => {
     const have = rows.filter(r => r.now != null).sort((a, b) => b.now! - a.now!);
     if (have.length < 2 || have[0].now === have[have.length - 1].now) return '';
@@ -219,8 +227,10 @@ function sheet(cur: Analytics, bef: Analytics | null): RawTab {
   const lostIf = (fill: number | null, cents: number) => (fill == null ? null : cents);
   const days: Fill[] = DAYS.map(([dow, long]) => {
     const fill = (a: Analytics) => a.utilization.byDow.find(r => r.dow === dow)?.fillPct ?? null;
-    const lost = (a: Analytics) => lostIf(fill(a), a.unfilled.worstDays.find(r => r.dow === dow)?.lostCents ?? 0);
-    return { key: dow, label: long, short: long, fill: t(fill), open: fill(cur) == null ? null : cur.unfilled.worstDays.find(r => r.dow === dow)?.open ?? 0, lost: t(lost),
+    // Per day (the rule is at the top of this file): the weekday's total over its dates with a tee time already gone.
+    const perDay = (a: Analytics, total: number) => { const days = a.unfilled.daysByDow.find(r => r.dow === dow)?.days ?? 0; return days > 0 ? total / days : 0; };
+    const lost = (a: Analytics) => lostIf(fill(a), Math.round(perDay(a, a.unfilled.worstDays.find(r => r.dow === dow)?.lostCents ?? 0)));
+    return { key: dow, label: long, short: long, fill: t(fill), open: fill(cur) == null ? null : round1(perDay(cur, cur.unfilled.worstDays.find(r => r.dow === dow)?.open ?? 0)), lost: t(lost),
       earned: earnedPerSpot(cur.utilization.earnedBy.dow.filter(r => r.dow === dow)) };
   });
   const times: Fill[] = BANDS.map(b => {
@@ -241,7 +251,7 @@ function sheet(cur: Analytics, bef: Analytics | null): RawTab {
         rows: x ? ([['busiest', 'Busiest', x.busiest], ['quietest', 'Quietest', x.quietest]] as const).map(([key, word, c]) => ({
           key, label: `${word}, ${c.dow} ${hourLong(c.hour)}`, unit: 'pct' as const, good: 'up' as const, values: [bef ? cellOf(bef.utilization.heatmap, c.dow, c.hour) : null, c.v] as Two })) : [],
         answer: () => (x ? `Busiest ${x.busiest.dow} ${hourLong(x.busiest.hour)}, ${valueText('pct', x.busiest.v)} full. Quietest ${x.quietest.dow} ${hourLong(x.quietest.hour)}, ${valueText('pct', x.quietest.v)}.` : '') },
-      fillTable('days', 'Day', days),
+      fillTable('days', 'Day', days, true),
       fillTable('times', 'Time of day', times),
       { key: 'placed', first: 'Demand you could not seat', measure: 'This period', zeroIsNone: true,
         rows: [

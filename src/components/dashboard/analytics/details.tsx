@@ -10,7 +10,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { changeOf, changeText, toneOf, valueText } from '@/lib/analytics-overview';
 import type { DetailRow, DetailTable } from '@/lib/analytics-tabs';
 import { TONE, SAID, NUM, HEAD, ColourKey } from './OverviewTab';
-import { InSection, Note } from './parts';
+import { InSection, Note, ScrollStrip } from './parts';
 
 /** The change's colour: plain is muted here, since the number beside it stays in ink. */
 const toneClass = (r: Pick<DetailRow, 'unit' | 'good' | 'now' | 'before'>) => { const v = toneOf(r); return { verdict: v, cls: v === 'plain' ? 'text-ink-muted' : TONE[v] }; };
@@ -25,13 +25,15 @@ const sectionsOf = (sections: (SectionSpec | null | undefined | false)[]) => sec
  * no section the tab says so in one line (`empty`), never a blank panel; while its own load is still running it says
  * that instead.
  */
-export function TabView({ keys, sections, empty, lead, loading }: { keys: (DetailRow | null | undefined | false)[]; sections: (SectionSpec | null | undefined | false)[]; empty: string; lead?: ReactNode; loading?: boolean }) {
+export const tabHasContent = (keys: (DetailRow | null | undefined | false)[], sections: (SectionSpec | null | undefined | false)[]) => keysOf(keys).length > 0 || sectionsOf(sections).length > 0;
+export function TabView({ keys, sections, empty, lead, loading, changes }: { keys: (DetailRow | null | undefined | false)[]; sections: (SectionSpec | null | undefined | false)[]; empty: string; lead?: ReactNode; loading?: boolean;
+  /** A table on the tab has a Change column, so the colours need their key. */ changes: boolean }) {
   const nothing = !keysOf(keys).length && !sectionsOf(sections).length;
   return (<>
     {loading && <Note>Loading…</Note>}
     {nothing ? (!loading && !!empty && <Note>{empty}</Note>) : lead}
     <KeyNumbers rows={keys} />
-    <Details sections={sections} />
+    <Details sections={sections} colourKey={changes} />
   </>);
 }
 
@@ -61,8 +63,7 @@ export function KeyNumbers({ rows }: { rows: (DetailRow | null | undefined | fal
  *  this period's other columns. The numbers size to what is in them and the strip scrolls if it must, never the page. */
 export function CompareTable({ t, label }: { t: DetailTable; label: string }) {
   return (
-    // The strip scrolls sideways when the table is wider than the page, so a keyboard has to be able to reach it.
-    <div className="relative overflow-x-auto" tabIndex={0} role="group" aria-label={`${label}, table`}>
+    <ScrollStrip label={label}>
       <table className="w-full border-collapse text-[12.5px] sm:text-[13px] tabular-nums" aria-label={label}>
         <thead>
           <tr>
@@ -91,7 +92,7 @@ export function CompareTable({ t, label }: { t: DetailTable; label: string }) {
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollStrip>
   );
 }
 
@@ -99,7 +100,7 @@ export type SectionSpec = { key: string; title: string; answer?: string; body: R
 const LINK = 'min-h-[44px] min-w-[44px] text-right text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
 
 /** "Details": the tab's sections, all open to begin with. A section with nothing to show is left out, never shown empty. */
-export function Details({ sections }: { sections: (SectionSpec | null | undefined | false)[] }) {
+export function Details({ sections, colourKey }: { sections: (SectionSpec | null | undefined | false)[]; colourKey?: boolean }) {
   const list = sectionsOf(sections);
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const id = useId();
@@ -132,7 +133,7 @@ export function Details({ sections }: { sections: (SectionSpec | null | undefine
           );
         })}
       </div>
-      <div className="pt-3"><ColourKey /></div>
+      {colourKey && <div className="pt-3"><ColourKey /></div>}
     </section>
   );
 }

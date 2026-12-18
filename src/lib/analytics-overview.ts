@@ -40,10 +40,12 @@ export type RawRow = {
   values: (number | null)[];
   /** A figure with no history (a snapshot of today, or the days ahead): never a trend. */
   noTrend?: boolean;
+  /** A recovery: a value above 0 is written with a plus ("+$1,120"), as the No-shows tab writes it. */
+  plus?: boolean;
 };
 export type RawBlock = { key: BlockKey; title: string; open: Exclude<BlockKey, 'next'>; rows: RawRow[] };
 
-export type OverviewRow = { key: string; label: string; unit: Unit; good: Good; now: number | null; before: number | null; trend: (number | null)[] | null };
+export type OverviewRow = { key: string; label: string; unit: Unit; good: Good; now: number | null; before: number | null; trend: (number | null)[] | null; plus?: boolean };
 export type OverviewBlock = { key: BlockKey; title: string; open: Exclude<BlockKey, 'next'>; rows: OverviewRow[] };
 export type OverviewReview = { month: string; label: string; summary: string };
 export type Overview = { range: Range; before: Range; blocks: OverviewBlock[]; review: OverviewReview | null };
@@ -136,7 +138,7 @@ export function shapeRows(rows: RawRow[], counts: boolean[], who: { money: boole
   return rows.filter(r => (who.money || !r.money) && (who.cost || !r.owner)).map(r => {
     const now = counts[last] ? r.values[last] ?? null : null;
     const before = last > 0 && counts[last - 1] ? r.values[last - 1] ?? null : null;
-    return { key: r.key, label: r.label, unit: r.unit, good: r.good, now, before, trend: r.noTrend ? null : trendOf(r.values, counts) };
+    return { key: r.key, label: r.label, unit: r.unit, good: r.good, now, before, trend: r.noTrend ? null : trendOf(r.values, counts), ...(r.plus ? { plus: true } : {}) };
   }).filter(r => r.now != null || r.before != null);
 }
 

@@ -161,11 +161,28 @@ async function cleanup() {
   ok('overview: each number is its own tab\'s for the same dates',
     row(oo.body, 'sheet.fill')?.now === o.body.utilization.fillPct && row(oo.body, 'sheet.unsold')?.now === o.body.unfilled.openSpots && row(oo.body, 'sheet.unsold_value')?.now === o.body.unfilled.lostCents
     && row(oo.body, 'book.bookings')?.now === o.body.headline.bookings && row(oo.body, 'golfers.golfers')?.now === o.body.customers.identified && row(oo.body, 'golfers.quiet')?.now === o.body.customers.segments.counts.at_risk
-    && row(oo.body, 'noshow.rate')?.now === nm.body.totals.ratePct && row(oo.body, 'noshow.lost')?.now === nm.body.totals.lostValueCents && row(oo.body, 'noshow.late')?.now === nm.body.totals.lateCancelLostValueCents,
+    && row(oo.body, 'noshow.rate')?.now === nm.body.totals.ratePct && row(oo.body, 'noshow.lost')?.now === -nm.body.totals.lostValueCents && nm.body.totals.lostValueCents > 0 && row(oo.body, 'noshow.late')?.now === (nm.body.totals.lateCancelLostValueCents ? -nm.body.totals.lateCancelLostValueCents : 0),
     rowsOf(oo.body).map(r => [r.id, r.now]));
   ok('overview: a course a few days old has no period before and no trend lines on any row, Next 30 days included (its last 30 days start before the first tee time)',
     rowsOf(oo.body).some(r => r.id.startsWith('next.')) && rowsOf(oo.body).every(r => r.before === null && r.trend === null), rowsOf(oo.body).filter(r => r.before !== null || r.trend !== null));
   ok('overview: no golfer name in the reply', !/Pat Golfer|Lee|Sam|Kim/.test(JSON.stringify(oo.body)));
+
+  ok('overview and the No-shows tab write a loss the same way: the same negative number', row(oo.body, 'noshow.lost')?.now === nm.body.keys.find((k: { key: string }) => k.key === 'lost')?.now && row(oo.body, 'noshow.lost')!.now! < 0, [row(oo.body, 'noshow.lost'), nm.body.keys]);
+
+  // The per-login cap (600 calls an hour), as it behaves: this login's counter is set to the cap, so its next call is
+  // the 601st and is refused, while another login at the same course is still answered.
+  const capped = await prisma.courseStaff.findFirstOrThrow({ where: { email: `${TAG}+nomoney@t.local` }, select: { id: true } });
+  const capKey = (await prisma.rateLimit.findMany({ where: { key: { startsWith: 'analytics-projections:' }, AND: [{ key: { contains: course.id } }, { key: { contains: capped.id } }] }, select: { key: true } }))[0]?.key;
+  ok('the projections cap is counted per login (its counter names this course and this login)', !!capKey, capKey);
+  if (capKey) {
+    await prisma.rateLimit.update({ where: { key: capKey }, data: { count: 600, windowStart: new Date() } });
+    const over = await call(noMoney, () => projectionsGet(), '/api/operator/analytics/projections');
+    const other = await call(withMoney, () => projectionsGet(), '/api/operator/analytics/projections');
+    ok('the 601st call in the hour is refused with 429 and a plain sentence, and sends no numbers', over.status === 429 && /Too many refreshes/.test(over.body.error) && Object.keys(over.body).join() === 'error', over);
+    ok('…another login at the same course is still answered', other.status === 200 && !!other.body.next, other.status);
+    await prisma.rateLimit.update({ where: { key: capKey }, data: { count: 599 } });
+    ok('…and the 600th call is still answered', (await call(noMoney, () => projectionsGet(), '/api/operator/analytics/projections')).status === 200);
+  }
 
   // A login without analytics.view is still refused.
   const none = await staff('none', ['sheet.view']);

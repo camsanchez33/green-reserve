@@ -109,13 +109,16 @@ function Row({ x, trends }: { x: OverviewRow; trends: boolean }) {
   return (
     <tr className="border-t border-line">
       <th scope="row" className="py-[7px] pr-1 text-left align-middle font-normal leading-[1.3] text-ink sm:min-w-[120px]">{x.label}</th>
-      <td className={NUM + ' text-[13.5px] sm:text-[14px] font-semibold ' + tone}>{valueText(x.unit, x.now)}</td>
-      <td className={NUM + ' text-ink-muted'}>{valueText(x.unit, x.before)}</td>
+      <td className={NUM + ' text-[13.5px] sm:text-[14px] font-semibold ' + tone}>{plusText(x, x.now)}</td>
+      <td className={NUM + ' text-ink-muted'}>{plusText(x, x.before)}</td>
       <td className={NUM + ' font-semibold ' + (d == null ? 'text-ink-muted' : tone)}>{changeText(x.unit, d)}{SAID[verdict] && <span className="sr-only">{SAID[verdict]}</span>}</td>
       <td aria-hidden={trends ? undefined : true} className={NUM + ' max-sm:hidden'}>{x.trend && <Trend x={x} plain={verdict === 'plain'} tone={tone} />}</td>
     </tr>
   );
 }
+
+/** A recovery above 0 carries its plus, as on the No-shows tab. */
+const plusText = (x: Pick<OverviewRow, 'unit' | 'plus'>, v: number | null) => (x.plus && v != null && v > 0 ? '+' : '') + valueText(x.unit, v);
 
 const W = 56, H = 18, PAD = 2.5;
 /** The last six periods, oldest first; a period with no number is skipped, never drawn as 0. A plain row's line is muted, its last point in ink. */
