@@ -131,6 +131,11 @@ Support (chats) · Light parity. Specs: ADMIN_REDO_SPEC "Course dashboard Home",
     counter mode (SETUP-COUNTERS-FORMS, Cam 2026-12-07, `docs/DECISIONS.md`): `src/components/dashboard/setup/`
     `CountersPage`, `PinsPage`, `DevicesPage`. No row there may read a bare "Can wait". On Go live the two counter rows
     read "Answered" (never Ready) until counter mode is built.
+    Set up your devices (DEVICE-SETUP-802, Beast 2026-12-18): no typed list. "What is this device?" opens
+    `DeviceSetupFlow` on the device itself: install explained first (browser dialog, Safari's Add to Home Screen / Dock
+    and finish in the app, the signed Windows download once pinned), then pair and the counter's PIN once (or "No
+    shared PIN, staff use their own"), then the PIN pad. "Your devices" lists the real counter devices and the owner's
+    own, Installed or In browser, and refreshes itself while open.
     Counter mode part 4a (Build 2026-12-08, `docs/DECISIONS.md` COUNTER-MODE part 4a): the manager-PIN pop-up, the
     first-PIN "Open the register" pop-up and Close for the day's "Lock this counter" are in `src/components/dashboard/counter/`;
     keep them in both looks when the Register is redone.
