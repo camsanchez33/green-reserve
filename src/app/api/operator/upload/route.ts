@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAgreementCurrent } from '@/lib/agreement-required';
-import { put, del, list } from '@vercel/blob';
+import { put, del, list, get } from '@vercel/blob';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
 import { ADMIN_EMAIL } from '@/lib/contact';
 import { isBlobStoreUrl } from '@/lib/blob-url';
+import { privateBlobToken } from '@/lib/private-blob';
 import { encodeCrop, decodeCrop } from '@/lib/image-crop';
 
 // Course branding image upload (logo / hero photo) via Vercel Blob.
@@ -25,16 +26,24 @@ function fieldFor(kind: string) {
 // #777: the picture as first chosen is kept beside the framed one, so Adjust can move and zoom it again (not the
 // already-cropped copy). It is found by its path, never stored on the course: `courses/<id>/<kind>-original-<ts>-
 // <crop>.<ext>`, the crop in the name so Adjust starts where the course left it. Only this course's prefix is read.
+// The original sits on the PRIVATE store (Cam 2026-12-17: "yes private"): golfers never need it and it holds what
+// the course framed out. Without the private store set up, no original is kept and Adjust opens the framed picture.
 const originalPrefix = (courseId: string, kind: string) => `courses/${courseId}/${kind}-original-`;
 
-async function originalsOf(courseId: string, kind: string) {
-  try { return (await list({ prefix: originalPrefix(courseId, kind), limit: 100 })).blobs; }
+async function originalsOf(courseId: string, kind: string, token?: string) {
+  try { return (await list({ prefix: originalPrefix(courseId, kind), limit: 100, ...(token ? { token } : {}) })).blobs; }
   catch { return []; }
 }
 
 async function dropOriginals(courseId: string, kind: string, keep?: string) {
-  const old = (await originalsOf(courseId, kind)).filter(b => b.url !== keep).map(b => b.url);
-  if (old.length) { try { await del(old); } catch { /* best-effort cleanup, never blocks the save */ } }
+  const token = privateBlobToken();
+  if (token) {
+    const old = (await originalsOf(courseId, kind, token)).filter(b => b.url !== keep).map(b => b.url);
+    if (old.length) { try { await del(old, { token }); } catch { /* best-effort cleanup, never blocks the save */ } }
+  }
+  // Originals kept on the public store before they moved to the private one (PR #784's first hours) go too.
+  const pub = (await originalsOf(courseId, kind)).map(b => b.url);
+  if (pub.length) { try { await del(pub); } catch { /* best-effort cleanup */ } }
 }
 
 // The picture Adjust opens: the kept original (with its crop in X-Crop), or, for a logo or banner uploaded before
@@ -54,17 +63,26 @@ export async function GET(req: NextRequest) {
   // cleanup that once failed must never let Adjust bring back an earlier picture.
   const stamp = (path: string, after: string) => Number(new RegExp(`${after}(\\d+)`).exec(path)?.[1] ?? 0);
   const savedAt = stamp(new URL(current, 'https://x').pathname, `/${kind}-`);
-  const newest = (await originalsOf(session.courseId, kind))
+  const token = privateBlobToken();
+  const newest = (token ? await originalsOf(session.courseId, kind, token) : [])
     .filter(b => stamp(b.pathname, '-original-') >= savedAt)
     .sort((a, b) => stamp(b.pathname, '-original-') - stamp(a.pathname, '-original-'))[0];
   // The saved picture is only fetched when it is in our own Blob store (it always is; this keeps the fetch ours).
-  const url = newest?.url ?? (isBlobStoreUrl(current) ? current : '');
-  if (!url) return NextResponse.json({ error: 'This picture can’t be adjusted. Choose it again with Replace.' }, { status: 404 });
-  const r = await fetch(url, { cache: 'no-store', redirect: 'error' }).catch(() => null);
-  if (!r || !r.ok || !r.body) return NextResponse.json({ error: 'Could not open the picture — try again.' }, { status: 502 });
+  const CANT_OPEN = NextResponse.json({ error: 'Could not open the picture — try again.' }, { status: 502 });
+  let body: ReadableStream<Uint8Array>, type: string;
+  if (newest && token) {
+    const r = await get(newest.url, { access: 'private', token }).catch(() => null);
+    if (!r || r.statusCode !== 200 || !r.stream) return CANT_OPEN;
+    body = r.stream; type = r.blob.contentType || 'image/jpeg';
+  } else {
+    if (!isBlobStoreUrl(current)) return NextResponse.json({ error: 'This picture can’t be adjusted. Choose it again with Replace.' }, { status: 404 });
+    const r = await fetch(current, { cache: 'no-store', redirect: 'error' }).catch(() => null);
+    if (!r || !r.ok || !r.body) return CANT_OPEN;
+    body = r.body; type = r.headers.get('content-type') || 'image/jpeg';
+  }
   const crop = newest ? decodeCrop(newest.pathname.slice(originalPrefix(session.courseId, kind).length)) : null;
-  return new NextResponse(r.body, { headers: {
-    'Content-Type': r.headers.get('content-type') || 'image/jpeg',
+  return new NextResponse(body, { headers: {
+    'Content-Type': type,
     'Cache-Control': 'private, no-store',
     ...(crop ? { 'X-Crop': encodeCrop(crop) } : {}),
   } });
@@ -122,9 +140,10 @@ export async function POST(req: NextRequest) {
   // Keep this original and drop any older one. Without a new original the old ones go too: they belong to a
   // picture that is no longer the course's.
   let kept: string | undefined;
-  if (keepOriginal && crop) {
+  const token = privateBlobToken();
+  if (keepOriginal && crop && token) {
     try {
-      kept = (await put(`${originalPrefix(session.courseId, kind)}${now}-${encodeCrop(crop)}.${origExt}`, original as File, { access: 'public', addRandomSuffix: true })).url;
+      kept = (await put(`${originalPrefix(session.courseId, kind)}${now}-${encodeCrop(crop)}.${origExt}`, original as File, { access: 'private', token, contentType: (original as File).type, addRandomSuffix: true })).url;
     } catch { /* the framed picture is saved; Adjust will open it instead */ }
   }
   await dropOriginals(session.courseId, kind, kept);
