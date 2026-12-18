@@ -119,10 +119,13 @@ ok('/analytics/no-shows: noShowWithoutMoney without money.payments', read('src/a
 ok('/analytics/projections: projectionsWithoutMoney without money.payments', read('src/app/api/operator/analytics/projections/route.ts').includes("can(session, 'money.payments') ? r : projectionsWithoutMoney(r)"));
 for (const f of ['src/app/api/operator/monthly-reviews/route.ts', 'src/app/api/operator/monthly-reviews/[month]/pdf/route.ts'])
   ok(`${f}: By area's money rows blank without money.payments`, /!can\(session, 'money\.payments'\)|!money/.test(read(f)) && read(f).includes("a.unit === 'cents' ? { ...a, thisMonth: null, lastMonth: null }"));
+// ANALYTICS-6: Overview's money rows and margin are left out by shapeOverview (pinned in scripts/analytics-overview-test.ts).
+{ const ov = read('src/app/api/operator/analytics/overview/route.ts');
+  ok('/analytics/overview: analytics.view, then money.payments and the owner decide what is sent', ov.includes("requirePermission(session, 'analytics.view')") && ov.includes("overviewData(session.courseId, range, { money: can(session, 'money.payments'), cost: !session.isStaff })") && read('src/lib/analytics-overview-data.ts').includes('const blocks = shapeOverview(raw, counts, who);')); }
 // A new route under analytics/ must be audited here before it ships.
 const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : n === 'route.ts' ? [p] : []; });
 const routes = walk('src/app/api/operator/analytics').sort();
-ok('every Analytics route is one audited here', JSON.stringify(routes) === JSON.stringify(['src/app/api/operator/analytics/no-shows/route.ts', 'src/app/api/operator/analytics/projections/route.ts', 'src/app/api/operator/analytics/route.ts', 'src/app/api/operator/analytics/shop/route.ts']), routes);
+ok('every Analytics route is one audited here', JSON.stringify(routes) === JSON.stringify(['src/app/api/operator/analytics/no-shows/route.ts', 'src/app/api/operator/analytics/overview/route.ts', 'src/app/api/operator/analytics/projections/route.ts', 'src/app/api/operator/analytics/route.ts', 'src/app/api/operator/analytics/shop/route.ts']), routes);
 
 // ── The page: the residents download has no green-fee columns without money (they'd read NaN) ──
 const tabs = read('src/components/dashboard/analytics/Tabs.tsx');

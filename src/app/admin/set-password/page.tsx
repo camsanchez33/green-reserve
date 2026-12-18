@@ -7,6 +7,7 @@ import { validatePasswordStrength, PASSWORD_REQUIREMENTS_HINT } from '@/lib/pass
 import { Eyebrow } from '@/components/ui/Eyebrow';
 import { Card } from '@/components/ui/Card';
 import { INPUT } from '@/components/ui/field';
+import { type LinkState, readCheck, formIntro, deadEnd, whyRefused } from './words';
 
 const iCls = `${INPUT} w-full`;
 
@@ -32,8 +33,21 @@ function SetPasswordForm() {
   const [loading, setLoading] = useState(false);
 
   const [needsNewLink, setNeedsNewLink] = useState(false);
+  // #769: ask what this link is before showing a form. A setup link greets the new person by name; one that has
+  // expired or was used says so and who to ask. If the question can't be asked, the plain form shows as before.
+  const [link, setLink] = useState<LinkState>({ state: 'checking' });
   useEffect(() => {
-    if (!token) { setError('This page no longer has your link’s token — that happens if you refresh. Re-open the link from your email, or request a new one.'); setNeedsNewLink(true); }
+    if (!token) {
+      setError('This page no longer has your link’s token — that happens if you refresh. Re-open the link from your email, or request a new one.');
+      setNeedsNewLink(true); setLink({ state: 'unknown' });
+      return;
+    }
+    let live = true;
+    fetch('/api/admin/set-password/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
+      .then(async r => (r.ok ? readCheck(await r.json().catch(() => null)) : { state: 'unknown' as const }))
+      .catch(() => ({ state: 'unknown' as const }))
+      .then(l => { if (live) setLink(l); });
+    return () => { live = false; };
   }, [token]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -51,6 +65,10 @@ function SetPasswordForm() {
       });
       const data = await res.json();
       if (!res.ok) {
+        // #769: the link died after the page opened (expired, used in another tab, the login turned off): say
+        // which, in place of the form.
+        const why = whyRefused(res.status, data.error);
+        if (why) { setLink(l => ({ state: 'dead', why, kind: 'kind' in l ? l.kind : null })); return; }
         setError(data.error || 'Failed to set password');
         // Expired or already-used token: a dead end with no way forward is the
         // bug. Offer the reset flow instead of leaving them stuck on a form
@@ -86,14 +104,33 @@ function SetPasswordForm() {
     );
   }
 
+  if (link.state === 'checking') return <p className="text-ink-soft text-sm" role="status">Checking your link…</p>;
+
+  if (link.state === 'dead') {
+    const end = deadEnd(link.why, link.kind);
+    return (
+      <div role="alert">
+        <h1 className="font-serif text-xl font-semibold text-ink mb-2">{end.title}</h1>
+        <p className="text-ink-soft text-sm">{end.body}</p>
+        {(end.signIn || end.newLink) && (
+          <p className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+            {end.signIn && <a href="/admin/login" className="text-pine hover:underline">Sign in</a>}
+            {end.newLink && <a href="/admin/forgot-password" className="text-pine hover:underline">Request a new link</a>}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const intro = formIntro(link, typeof window !== 'undefined' ? window.location.host : 'greenreserve.app');
   return (
     <>
-      <h1 className="font-serif text-xl font-semibold text-ink mb-1">Set your password</h1>
-      <p className="text-ink-soft text-sm mb-6">Choose a password for your GreenReserve admin account.</p>
+      <h1 className="font-serif text-xl font-semibold text-ink mb-1">{intro.title}</h1>
+      <p className="text-ink-soft text-sm mb-6">{intro.body}</p>
 
       {needsNewLink && (
         <div className="mb-4 rounded-md bg-paper border border-line px-4 py-3">
-          <p className="text-sm text-ink-soft mb-2">Password links expire after 24 hours and can only be used once.</p>
+          <p className="text-sm text-ink-soft mb-2">Password links work once, for a limited time.</p>
           <a href="/admin/forgot-password" className="text-sm font-medium text-pine hover:underline">Request a new link &rarr;</a>
         </div>
       )}

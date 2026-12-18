@@ -13,7 +13,7 @@
 //   - FIX_PAGE: the page each Go live row's Fix opens (the mockup's checks(), 4th column).
 import { prisma } from './prisma';
 import { stripe } from './stripe';
-import { isBookableSchedule, isSavedCancelPolicy, nameAddressComplete, setupFacts, type SetupFacts } from './course-golive';
+import { counterSetupGaps, isBookableSchedule, isSavedCancelPolicy, nameAddressComplete, setupFacts, SETUP_FACTS_SELECT, type CounterGaps, type SetupFacts } from './course-golive';
 import type { GoLiveRowKey, PageKey } from './setup-steps';
 import { isStripeFullyActive } from './stripe-return';
 import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevice } from './setup-counters';
@@ -117,6 +117,9 @@ export type OwnerSetupView = {
   /** READER-1: the "Your card reader" page (lib/reader-orders readerStepView); null while READER_LEND_ON is off,
    *  and then the frame has no such page. */
   reader: ReaderStepView | null;
+  /** #778: with counter mode on, what is still missing on Team → Counters (lib/course-golive counterSetupGaps), so
+   *  steps 4-6 say what to do; null with counter mode off. */
+  counterGaps: CounterGaps | null;
   /** The page each Go live row's Fix opens, keyed by the row. */
   fix: Record<GoLiveRowKey, FixTarget>;
   /** Only the owner presses We're ready to go live (a manager sees the checklist), only for the first go-live of
@@ -142,6 +145,9 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
   if (!facts?.progress) return null;
   const pages = {} as Record<PageKey, boolean>;
   for (const step of facts.progress.steps) for (const p of step.pages) pages[p.key] = p.done;
+  const rows = facts.progress.countersBuilt
+    ? await prisma.course.findUnique({ where: { id: courseId }, select: { operatorId: true, counters: SETUP_FACTS_SELECT.counters, counterPeople: SETUP_FACTS_SELECT.counterPeople, staff: SETUP_FACTS_SELECT.staff } })
+    : null;
   return {
     courseId,
     live: facts.live,
@@ -153,6 +159,7 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     pinsJustMe: setup.pinsJustMe === true,
     devices: readDevices(setup.devicesList),
     reader,
+    counterGaps: rows ? counterSetupGaps(rows) : null,
     fix: FIX_PAGE,
     // askToGoLive's refusals: an archived course, or one live before, is set live again only by admin.
     // Waiting only while the request stands AND nothing blocks (review): if something breaks after the press, the

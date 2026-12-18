@@ -88,7 +88,11 @@ export async function POST(req: NextRequest) {
 
   // The owner's sessions live in OwnerSession rows: a new password ends every one of them too.
   if (admin.role === 'owner') await revokeAllOwnerSessions(admin.id);
-  await passwordChanged(req, admin, isReset ? 'reset with Forgot password' : 'set in place of a temporary password');
+  // #769: a link from the owner's setup email or Reset password says so in the record; the others read as before.
+  const how = payload.kind === 'setup' ? 'set from the setup email'
+    : payload.kind === 'owner_reset' ? 'set from the owner’s reset link'
+    : isReset ? 'reset with Forgot password' : 'set in place of a temporary password';
+  await passwordChanged(req, admin, how);
   // The owner's change is emailed by passwordChanged() (with device and place), so not twice.
   if (isReset && admin.role !== 'owner') {
     after(sendAdminPasswordChangedNotification({ adminName: admin.name, adminEmail: admin.email })

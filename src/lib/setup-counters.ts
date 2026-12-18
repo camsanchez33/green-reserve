@@ -191,6 +191,52 @@ export const PINS_COME_LATER = 'GreenReserve gives each person their own 6-digit
 export const PAIRING_COMES_LATER = 'Pairing a device to a counter comes with counter mode. There is nothing to do now.';
 export const TABS_COME_LATER = 'We set this from your answers when counter mode turns on. You can change it then.';
 
+// #778 (Beast 2026-12-17: "it says this isnt finished but doesnt give me anything else to do"): with counter mode on,
+// steps 4-6 are done by real counters, PINs and tablets made on Team → Counters, so the pages say that, never "when
+// counter mode turns on". Counts are lib/course-golive counterSetupGaps.
+export const COUNTERS_ON = {
+  saved: 'Saved. Your counters are made from these answers.',
+  setUp: 'Saving makes your counters from these answers.',
+  // Once counters exist, the answers no longer make or change them (lib/counter-admin countersFromSetupOnce).
+  savedNone: 'Saved. You run no counter, so there is nothing to set up.',
+  savedStaff: 'Saved. The course owner’s counters are made from these answers when they save them here.',
+  setUpStaff: 'The course owner’s counters are made from these answers.',
+  savedStaffMade: 'Saved. The counters are already made; the course owner changes them from their own login.',
+  setUpStaffMade: 'The counters are already made; the course owner changes them from their own login.',
+  tabsStart: 'Your counters start with these.',
+  savedMade: 'Saved. Your counters are already made, so change them in the counters card above.',
+  setUpMade: 'Your counters are already made. Change them in the counters card above.',
+  tabs: 'Your counters start with these. You can change them in the counters card above.',
+} as const;
+export type CounterPageKey = 'counters' | 'tabs' | 'pins' | 'devices';
+/** What this page's step needs (lib/course-golive counterSetupPages): step 4 counters and their tabs, step 5 a PIN
+ *  each, step 6 a tablet each. */
+export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
+  counters: 'Your counters are made from your answers below. Change them in the counters card any time.',
+  tabs: 'Your counters are made from your answers below. Change them in the counters card any time.',
+  pins: 'Give each counter a PIN below. No time now? Press Continue and come back to this step later. Every counter needs one before you go live.',
+  devices: 'To pair a tablet, sign in on the tablet itself, open this setup step there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Every counter needs one before you go live.',
+};
+/** Before any counter exists (the card shows once they do), and for a manager, who never gets the card. */
+export const COUNTER_STEP_NOTE_FIRST = 'Save your answers below and your counters are made from them.';
+export const COUNTER_STEP_NOTE_STAFF = 'The course owner makes the counters, gives PINs and pairs tablets from their own login, on these steps. Every counter needs a PIN and a tablet before the course goes live.';
+/** Which of counterGapRows' rows (by index) this page's step needs. */
+export const COUNTER_STEP_ROWS: Record<CounterPageKey, number[]> = { counters: [0, 1], tabs: [0, 1], pins: [0, 2], devices: [0, 3] };
+type Gaps = { counters: number; noTabs: number; noPin: number; noTablet: number };
+const of = (n: number, total: number, what: string) => (total === 1 ? `Your counter has no ${what} yet.` : n === total ? `None of your ${total} counters has a ${what} yet.` : `${n} of your ${total} counters have no ${what} yet.`);
+/** Each Team → Counters row: its label, whether it is done, and what is missing in the owner's words. */
+export function counterGapRows(g: Gaps): { label: string; done: boolean; line: string }[] {
+  const none = g.counters === 0;
+  return [
+    { label: 'Counters', done: !none, line: none ? 'None yet' : g.counters === 1 ? '1 counter' : `${g.counters} counters` },
+    { label: 'What each counter shows', done: !none && g.noTabs === 0, line: none ? 'Comes with your counters' : g.noTabs ? of(g.noTabs, g.counters, 'tab') : 'Set' },
+    { label: 'A PIN for each counter', done: !none && g.noPin === 0, line: none ? 'Comes after your counters' : g.noPin ? of(g.noPin, g.counters, 'PIN') : 'Every counter has one' },
+    { label: 'A tablet for each counter', done: !none && g.noTablet === 0, line: none ? 'Comes after your counters' : g.noTablet ? of(g.noTablet, g.counters, 'tablet') : 'Every counter has one' },
+  ];
+}
+/** Whether this page's own part on Team → Counters is done (the panel's status). */
+export const counterStepDone = (g: Gaps, page: CounterPageKey) => { const r = counterGapRows(g); return COUNTER_STEP_ROWS[page].every(i => r[i].done); };
+
 /** The pages' sentences (DENSE: the words live here, the pages carry labels). */
 export const SAY = {
   floatNeeded: 'Enter the cash you leave in each register overnight, like 150. 0 is fine.',

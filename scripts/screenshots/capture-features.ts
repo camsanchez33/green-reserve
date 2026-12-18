@@ -465,6 +465,8 @@ async function main() {
       return route.continue({ url: u.toString() });
     });
     await p.goto(`${BASE}/dashboard/analytics`, { waitUntil: 'load', timeout: LONG });
+    // ANALYTICS-6: the page opens on Overview; these pictures start from the Tee sheet tab.
+    await p.getByRole('tab', { name: 'Tee sheet', exact: true }).click({ timeout: 120000 });
     await p.getByText('Unsold player spots').first().waitFor({ timeout: 120000 });
     await clean(p);
     await p.waitForTimeout(1500);
@@ -613,6 +615,8 @@ async function main() {
       return route.continue({ url: u.toString() });
     });
     await p.goto(`${BASE}/dashboard/analytics`, { waitUntil: 'load', timeout: LONG });
+    // ANALYTICS-6: the page opens on Overview; these pictures start from the Tee sheet tab.
+    await p.getByRole('tab', { name: 'Tee sheet', exact: true }).click({ timeout: 120000 });
     await p.getByText('Unsold player spots').first().waitFor({ timeout: 120000 });
     await clean(p);
     for (const [name, tab] of [['analytics-bookings', 'Bookings'], ['analytics-golfers', 'Golfers']]) {

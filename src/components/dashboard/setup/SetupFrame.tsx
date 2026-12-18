@@ -234,7 +234,7 @@ export default function SetupFrame() {
   else if (page === 'reader') body = view.reader
     ? <ReaderPage reader={view.reader} owner={owner} accessLoaded={access.loaded} reload={load} onGo={go} />
     : null;
-  else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} />;
+  else body = <CounterPage page={page} view={view} act={act} owner={owner} accessLoaded={access.loaded} onGo={go} saveRef={pageSave} onChanged={load} />;
 
   return (
     <div className="flex flex-col min-h-screen">

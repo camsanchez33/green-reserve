@@ -1,5 +1,6 @@
 import { ADMIN_AREAS, hasArea, type AdminArea } from './admin-areas';
-import { SignJWT, jwtVerify } from 'jose';
+import { randomUUID } from 'crypto';
+import { SignJWT, jwtVerify, errors as joseErrors } from 'jose';
 import { cookies } from 'next/headers';
 import { prisma } from './prisma';
 import { ownerSessionFromCookie, consumeStepUp, STEP_UP_MINUTES, FRESH_STEP_UP_MINUTES } from './owner-session';
@@ -237,18 +238,53 @@ export async function resolveAdminSession(): Promise<AdminSession | null> {
   return { adminId: claims.adminId, email: claims.email, name: claims.name, role: admin.role, mfa: claims.mfa === true, areas: admin.areasSetAt ? admin.areas : null, sv: admin.sessionVersion, exp: typeof claims.exp === 'number' ? claims.exp : undefined };
 }
 
-export async function signAdminSetPasswordToken(payload: { adminId: string; email: string }) {
+/**
+ * What a set-password link was sent for (Admin Team, #769): 'setup' = the setup email the owner's Add someone
+ * sends (48 hours); 'owner_reset' = the owner's Reset password (1 hour). None = Forgot password, or the sign-in
+ * that still holds an old temporary password (24 hours, as before). It only chooses words: the page's greeting
+ * and the security record. What makes a link work is unchanged: the signature, its expiry, and its hash being
+ * the one stored on the row (one use; a newer link, or turning the person off, replaces or clears it).
+ */
+export type AdminLinkKind = 'setup' | 'owner_reset';
+export type AdminSetPasswordClaims = { adminId: string; email: string; type: string; kind?: AdminLinkKind };
+
+export async function signAdminSetPasswordToken(payload: { adminId: string; email: string; kind?: AdminLinkKind }, ttl: string = '24h') {
   return new SignJWT({ ...payload, type: 'admin_set_password' })
     .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('24h')
+    // Its own id, so two links made in the same second are never the same link: sending again always replaces the old one.
+    .setJti(randomUUID())
+    .setExpirationTime(ttl)
     .sign(secret);
 }
 
-export async function verifyAdminSetPasswordToken(token: string) {
+const linkClaims = (payload: unknown): AdminSetPasswordClaims | null => {
+  const p = payload as Partial<AdminSetPasswordClaims> | null;
+  if (!p || p.type !== 'admin_set_password' || typeof p.adminId !== 'string' || typeof p.email !== 'string') return null;
+  return { adminId: p.adminId, email: p.email, type: p.type, ...(p.kind === 'setup' || p.kind === 'owner_reset' ? { kind: p.kind } : {}) };
+};
+
+export async function verifyAdminSetPasswordToken(token: string): Promise<AdminSetPasswordClaims | null> {
   try {
     const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] });
-    const p = payload as { adminId: string; email: string; type: string };
-    if (p.type !== 'admin_set_password') return null;
-    return p;
+    return linkClaims(payload);
   } catch { return null; }
+}
+
+/**
+ * The same check, but it tells a link that has run out from one that was never ours, so the page can say
+ * "this link has expired" plainly. An expired link's claims are still genuine: jose checks the signature
+ * before the expiry. Never use the 'expired' claims to let anyone in.
+ */
+export async function readAdminSetPasswordToken(token: string): Promise<{ state: 'ok' | 'expired'; claims: AdminSetPasswordClaims } | { state: 'bad' }> {
+  try {
+    const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'] });
+    const claims = linkClaims(payload);
+    return claims ? { state: 'ok', claims } : { state: 'bad' };
+  } catch (err) {
+    if (err instanceof joseErrors.JWTExpired) {
+      const claims = linkClaims(err.payload);
+      if (claims) return { state: 'expired', claims };
+    }
+    return { state: 'bad' };
+  }
 }

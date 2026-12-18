@@ -4,6 +4,7 @@ import { ADMIN_EMAIL, NOREPLY_EMAIL } from '@/lib/contact';
 import { OUTREACH_POSTAL_ADDRESS } from '@/lib/outreach-address';
 import { type ConfirmationParts } from './confirmation-parts';
 import { type WelcomeInput } from './team-welcome';
+import { type AdminSetupInput } from './admin-team-words';
 import { prisma } from './prisma';
 import { roundChargeCents } from './booking-fees';
 import { courseFrom, type EmailCourse } from './email-layout';
@@ -26,6 +27,7 @@ import {
   ownerDeviceApprovalEmail, ownerSignInEmail, ownerPasswordChangedEmail, ownerPasskeyChangedEmail, ownerTwoFactorChangedEmail, outreachEmail,
   dashboardAccessEmail, goLiveEmail, callRecapEmail, noShowHeadsUpEmail, type NoShowHeadsUpData,
   setupLinkEmail, setupReminderEmail, courseReadyToGoLiveAdminEmail, pipelineEmail, signInEmailChangedEmail,
+  adminSetupEmail, adminResetLinkEmail,
   adminDailyDigestEmail, type DailyDigest, callLoggedEmail, type CallLoggedData, setupLinkCodeEmail,
 } from './email-staff';
 export { courseNoticeEmail };
@@ -392,6 +394,24 @@ export async function sendAdminPasswordResetEmail(data: {
   resetLink: string;
 }) {
   await getResend().emails.send({ meta: { kind: 'admin_password_reset_email' }, from: FROM_NOREPLY, to: data.adminEmail, ...mail(adminPasswordResetEmail(data)) });
+}
+
+// Admin Team (#769): the setup email the owner's "Add someone" sends, and what the Add dialog shows before it goes.
+// One builder (adminSetupEmail) draws both, so the preview and the email can't differ; the preview's link is dead.
+// From admin@ (a real inbox): the email invites a reply.
+export function adminSetupEmailPreview(data: AdminSetupInput): { from: string; subject: string; html: string } {
+  const e = adminSetupEmail(data, '#');
+  return { from: ADMIN_EMAIL, subject: e.subject, html: e.html };
+}
+
+export async function sendAdminSetupEmail(data: AdminSetupInput & { setupLink: string }) {
+  const e = adminSetupEmail(data, data.setupLink);
+  await getResend().emails.send({ meta: { kind: 'admin_setup_email' }, from: FROM_ADMIN, to: data.personEmail, ...mail(e) });
+}
+
+// Admin Team (#769): the owner's Reset password emails a one-use link (1 hour), never a temporary password.
+export async function sendAdminResetLinkEmail(data: { adminEmail: string; ownerName: string; resetLink: string }) {
+  await getResend().emails.send({ meta: { kind: 'admin_reset_link_email' }, from: FROM_NOREPLY, to: data.adminEmail, ...mail(adminResetLinkEmail(data)) });
 }
 
 export async function sendAdminPasswordChangedNotification(data: {

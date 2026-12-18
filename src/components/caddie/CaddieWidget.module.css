@@ -1,5 +1,6 @@
-/* CADDIE button (Cam 2026-12-07): the corner button is the mascot himself. He bobs, hops on hover/focus, and the
-   chat grows out of him (origin: bottom right, where he stands) and shrinks back into him on close. */
+/* CADDIE button (Cam 2026-12-07): the corner button is the mascot himself. He breathes and blinks (CaddieFigure), hops
+   on hover/focus, and the chat grows out of him (origin: bottom right, where he stands) and shrinks back into him on
+   close. CADDIE-ALIVE (#752): opening, he hops to the middle of the chat; closing, he hops back here first. */
 .mascot {
   position: relative;
   display: block;
@@ -24,58 +25,70 @@
   display: block;
   width: 100%;
   height: 100%;
-  animation: caddieBob 2.6s ease-in-out infinite;
 }
 .mascot:hover,
 .mascot:focus-visible {
   transform: translateY(-4px) scale(1.08);
 }
-.mascot:hover .bob,
-.mascot:focus-visible .bob {
-  animation-play-state: paused;
-}
 .mascot:active {
   transform: scale(0.96);
 }
 
-/* While the chat is open (or opening) he is folded into its header: shrunk toward the corner and faded. */
-.wrap {
-  transform-origin: 100% 100%;
-  transition: transform 220ms ease-out, opacity 220ms ease-out, visibility 0s linear 0s;
-}
+/* While the chat is open he is away from his corner: hidden at once (not shrunk), because a flight starts and ends
+   exactly where he stands (the moving figure is the overlay below). */
 .wrapAway {
-  transform: scale(0.4);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 220ms ease-out, opacity 220ms ease-out, visibility 0s linear 220ms;
 }
+.wrapAway * { animation-play-state: paused !important; } /* nobody sees him there: no work for a low-end tablet */
 
 .panel {
   transform-origin: 100% 100%;
-  animation: caddieGrow 220ms ease-out both;
+  animation: caddieGrow 380ms cubic-bezier(0.2, 0.8, 0.2, 1) 100ms both;
 }
-/* Cam 2026-12-08: the panel looks like him, glass with a soft white, blue-teal and lavender glow around the edge
-   (colours sampled from caddie-full.png: about #90D0F0 and #B8B0E0). Border and shadow only, never a fill. */
+/* The panel is plain charcoal glass: a soft white edge, no colour glow (#752; CLAUDE.md: colour only where it means
+   something). Border and shadow only, never a fill. */
 .panel[role="dialog"] {
-  border: 1px solid rgb(200 224 245 / 0.34);
+  border: 1px solid rgb(255 255 255 / 0.16);
   box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.06),
-    0 0 18px rgb(144 208 240 / 0.26),
-    0 0 44px rgb(184 176 224 / 0.2),
-    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
     var(--op-glass-shadow) !important;
 }
 
+/* Closing: he leaves first, then the panel shrinks into his corner. */
 .panelLeaving {
-  animation: caddieShrink 220ms ease-out both;
+  animation: caddieShrink 320ms cubic-bezier(0.5, 0, 0.75, 0) 140ms both;
   pointer-events: none;
 }
 
-@keyframes caddieBob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+/* The figure in flight: fixed, placed where he lands, animated from where he was (CaddieWidget's flight effect). */
+.flyer {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  transform-origin: 0 0;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
 }
+.arc { display: block; width: 100%; height: 100%; transform-origin: 50% 92%; }
+
+/* The greeting and suggestions fade in once he has landed in the middle. */
+.greet { animation: caddieGreet 320ms ease-out 560ms both; }
+.greetLate { animation-delay: 680ms; }
+@keyframes caddieGreet {
+  from { opacity: 0; transform: translateY(8px); visibility: hidden; pointer-events: none; }
+  to { opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
+}
+/* Landing back in the corner: one small squash. */
+.landOn { animation: caddieLand 320ms ease-out 1 both; }
+@keyframes caddieLand {
+  0%, 100% { transform: none; }
+  35% { transform: scale(1.1, 0.88); }
+  70% { transform: scale(0.97, 1.04); }
+}
+
 @keyframes caddieGrow {
   from { opacity: 0; transform: scale(0.2); }
   to { opacity: 1; transform: scale(1); }
@@ -231,17 +244,7 @@
 .helloOn { animation: caddieHello 900ms ease-in-out 1 both; }
 .face { display: inline-block; transform-origin: 50% 100%; }
 .think { animation: caddieThink 1.4s ease-in-out infinite; }
-.bounce { animation: caddieBounce 520ms ease-out 1 both; }
 .jump { animation: caddieJump 640ms ease-out 1 both; }
-/* Opening: one small hop and tilt of the header face, after the panel has mostly grown (220ms). */
-.hop { animation: caddieHop 620ms ease-out 160ms 1 both; }
-@keyframes caddieHop {
-  0% { transform: translateY(0) rotate(0) scale(1, 1); }
-  20% { transform: translateY(0) rotate(0) scale(1.06, 0.92); }
-  45% { transform: translateY(-7px) rotate(-9deg) scale(0.97, 1.05); }
-  70% { transform: translateY(-2px) rotate(6deg); }
-  100% { transform: translateY(0) rotate(0) scale(1, 1); }
-}
 @keyframes caddieHello {
   0% { transform: translateY(0) rotate(0) scale(1, 1); }
   15% { transform: translateY(0) rotate(0) scale(1.06, 0.92); }
@@ -255,12 +258,6 @@
   0%, 100% { transform: rotate(-4deg); }
   50% { transform: rotate(4deg); }
 }
-@keyframes caddieBounce {
-  0% { transform: translateY(0) scale(1, 1); }
-  30% { transform: translateY(-5px) scale(0.97, 1.04); }
-  60% { transform: translateY(0) scale(1.04, 0.95); }
-  100% { transform: translateY(0) scale(1, 1); }
-}
 @keyframes caddieJump {
   0% { transform: translateY(0) scale(1, 1); }
   20% { transform: translateY(0) scale(1.08, 0.88); }
@@ -270,12 +267,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .helloOn, .think, .bounce, .jump, .hop { animation: none; }
+  .helloOn, .think, .jump, .landOn, .greet { animation: none; }
   .peekIn { animation: none; transition: none; }
   .dots i { animation: none; opacity: 0.6; }
   .tuck, .iconBtn, .suggest, .composer { transition: none; }
-  .bob { animation: none; }
-  .mascot, .wrap, .wrapAway { transition: none; }
+  .mascot { transition: none; }
   .mascot:hover, .mascot:focus-visible { transform: none; }
   .panel, .panelLeaving { animation: none; }
 }

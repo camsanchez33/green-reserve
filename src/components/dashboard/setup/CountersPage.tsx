@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SaveButton, useSaveFeedback } from '@/components/ui/SaveButton';
 import { FIELD, LINK, PRIMARY } from '@/components/dashboard/settings/ui';
 import {
-  CLOSE_OUTS, CLOSE_OUT_LABEL, CLOSE_OUT_OTHER_MAX, MAX_REGISTERS, PAYMENTS, PAYMENTS_LABEL, RUNS, RUNS_LABEL, SAVED_FOR_COUNTER_MODE, SAY, TABS_COME_LATER,
+  CLOSE_OUTS, CLOSE_OUT_LABEL, CLOSE_OUT_OTHER_MAX, MAX_REGISTERS, PAYMENTS, PAYMENTS_LABEL, RUNS, RUNS_LABEL, SAVED_FOR_COUNTER_MODE, SAY, TABS_COME_LATER, COUNTERS_ON,
   centsToDollars, closeOutLine, counterTabs, dollarsToCents, floatLine, hasProShop, hasSnackBar, parseCountersAnswers, runsLine,
   type CloseOut, type CountersAnswers, type Payments, type Runs,
 } from '@/lib/setup-counters';
@@ -61,8 +61,14 @@ const draftOf = (a: CountersAnswers | null): Draft => ({
 const REGISTERS = Array.from({ length: MAX_REGISTERS }, (_, i) => i + 1);
 
 // ── Your counters ──
-export function CountersPage({ view, act, saveRef }: { view: FrameView; act: SetupAct; saveRef: SaveRef }) {
+export function CountersPage({ view, act, saveRef, owner = true }: { view: FrameView; act: SetupAct; saveRef: SaveRef; owner?: boolean }) {
   const saved = view.counters;
+  const on = !!view.progress.countersBuilt; // #778: counter mode is on, so never "when counter mode turns on"
+  const made = on && (view.counterGaps?.counters ?? 0) > 0; // counters exist: these answers no longer make them
+  // Only the owner's save makes counters (the route's rule); a manager's only records the answers.
+  // The counters card shows only to the owner, so only the owner is pointed at it (#778 review).
+  const savedLine = !on ? SAVED_FOR_COUNTER_MODE : !owner ? (made ? COUNTERS_ON.savedStaffMade : COUNTERS_ON.savedStaff) : made ? COUNTERS_ON.savedMade : saved?.runs === 'neither' ? COUNTERS_ON.savedNone : COUNTERS_ON.saved;
+  const setUpLine = !on ? SAY.setUpLater : !owner ? (made ? COUNTERS_ON.setUpStaffMade : COUNTERS_ON.setUpStaff) : made ? COUNTERS_ON.setUpMade : COUNTERS_ON.setUp;
   const [editing, setEditing] = useState(!saved);
   const [d, setD] = useState<Draft>(() => draftOf(saved));
   const [busy, setBusy] = useState(false);
@@ -117,7 +123,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
         <AnswerRow q="What do you take there?" a={saved.payments ? PAYMENTS_LABEL[saved.payments] : ''} why={SAY.noCounter} />
         <AnswerRow q="Cash left in each register overnight" a={floatLine(saved)} why={noCash} />
         <AnswerRow q="How the rest leaves at close" a={closeOutLine(saved)} why={noCash} />
-        <p role="status" className="px-4 py-3 border-t border-line text-[13px] font-medium text-ok">{SAVED_FOR_COUNTER_MODE}</p>
+        <p role="status" className="px-4 py-3 border-t border-line text-[13px] font-medium text-ok">{savedLine}</p>
         {cardOnly && <p className={NOTE + ' px-4 pb-3'}>{SAY.cashSwitch}</p>}
       </Sheet>
     );
@@ -170,7 +176,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
         </Question>
       )}
       <div className="px-4 pt-3 pb-2.5 border-t border-line flex flex-wrap items-center gap-3">
-        {err ? <p role="alert" className="flex-1 min-w-[200px] text-[13px] text-bad">{err}</p> : <span className={'flex-1 min-w-[200px] ' + NOTE}>{SAY.setUpLater}</span>}
+        {err ? <p role="alert" className="flex-1 min-w-[200px] text-[13px] text-bad">{err}</p> : <span className={'flex-1 min-w-[200px] ' + NOTE}>{setUpLine}</span>}
         {(saved || changed) && <button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={busy} onClick={cancel}>Cancel</button>}
         <SaveButton type="button" onClick={save} busy={busy} state={fb.state} className={PRIMARY + ' min-w-[110px] min-h-[44px]'}>Save</SaveButton>
       </div>
@@ -179,7 +185,7 @@ export function CountersPage({ view, act, saveRef }: { view: FrameView; act: Set
 }
 
 // ── What each counter shows ──
-export function TabsPage({ view, onGo }: { view: FrameView; onGo: (id: FramePageId) => void }) {
+export function TabsPage({ view, onGo, owner = true }: { view: FrameView; onGo: (id: FramePageId) => void; owner?: boolean }) {
   const a = view.counters;
   if (!a) return (
     <Sheet title="By counter" status={<NotAnswered />}>
@@ -191,7 +197,7 @@ export function TabsPage({ view, onGo }: { view: FrameView; onGo: (id: FramePage
   );
   const rows = counterTabs(a, { hasMemberships: view.hasMemberships, runsEvents: view.runsEvents });
   return (
-    <Sheet title="By counter" status={<Answered />} note={rows.length ? TABS_COME_LATER : undefined}>
+    <Sheet title="By counter" status={<Answered />} note={rows.length ? (view.progress.countersBuilt ? (owner && (view.counterGaps?.counters ?? 0) > 0 ? COUNTERS_ON.tabs : COUNTERS_ON.tabsStart) : TABS_COME_LATER) : undefined}>
       {rows.length === 0 && <div className={ROW}><span className={NOTE}>{SAY.tabsNone}</span></div>}
       {rows.map(r => (
         <div key={r.counter} className={ROW}>
