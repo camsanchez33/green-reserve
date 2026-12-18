@@ -319,12 +319,15 @@ export function summaryProblems(paragraphs: string[], facts: SummaryFacts, money
     if (/^usd$/i.test(/([A-Za-z]+) $/.exec(said.slice(0, start))?.[1] ?? '')) out.push(`"USD ${tok.text}" (write money only with $, as the row does)`);
   }
   // Two figures side by side: only a row's own pair, in a checked order. Never a ratio or a range. One plain word
-  // may stand between the first figure and the joining word ("21 no-shows against 26", "7 golfers in 8"). Two figures
-  // with a name between them belong to two rows and are not read as a pair ("eased to 44% and Everyone else to 18%").
+  // may stand between the first figure and the joining word ("21 no-shows against 26", "7 golfers in 8"). Only
+  // "to" is let by, and only when words and then a name stand between the two figures, which are then two rows'
+  // ("eased to 44% and Everyone else to 18%"). A name straight after the first figure changes nothing: "162
+  // First-timers out of 734" is still a ratio.
   for (let i = 0; i + 1 < tokens.length; i++) {
     const a = tokens[i], b = tokens[i + 1], between = said.slice(a.end, b.start).trim().toLowerCase();
-    if (whole.some(q => q.a >= a.end && q.b <= b.start)) continue;
+    const across = whole.some(q => q.a >= a.end && q.b <= b.start && /\S/.test(said.slice(a.end, q.a)));
     for (const gap of new Set([between, between.replace(/^[A-Za-z'’-]+\s+/, '')])) {
+      if (gap === 'to' && across) continue;
       const both = `"${a.text} ${between} ${b.text}"`, lead = said.slice(0, a.start);
       if (gap === 'to' && /\bfrom\s*$/i.test(lead)) { if (!ok.pairs.has(`${b.bare}|${a.bare}`)) out.push(`"from ${a.text} to ${b.text}" (no row has those as its period before and its this period: write "from" the period before "to" this period of the same row)`); }
       else if (gap === 'to' && ok.steps.has(`${a.bare}|${b.bare}`)) { /* a row's own change, to its own value: "rose 5 pts to 66%", "by $910 to $15,980" */ }

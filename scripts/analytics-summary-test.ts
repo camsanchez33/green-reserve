@@ -247,6 +247,17 @@ check('…an accented name is still a name when written in full, however its acc
   return summaryProblems(['The Café crème mug sold 41.', 'Fine.'], f, true).length === 0 && summaryProblems(['The Cafe\u0301 cre\u0300me mug sold 41.', 'Fine.'], f, true).length === 0 && summaryProblems(['The café sold 41.', 'Fine.'], f, true).length > 0;
 })());
 check('the retry note names the rule in plain words', [[no('Sales rose two in three.'), /use digits copied from a row/], [no('Fees reached $48k.'), /stands on its own/], [no('Lead time is now 8+ days.'), /only as the name of its row/], [no('Online was 64% against 20%.'), /this period first/], [no('Online rose 4 percent.'), /only as % or pts/], [no('It rose ★.'), /not in the allowed punctuation/]].every(([p, r]) => (p as string[]).some(x => (r as RegExp).test(x))));
+
+// 3f. The fourth review: a name between two figures does not excuse a ratio, a range or a wrong pair.
+const GOLF: SummaryFacts = {
+  course: 'Pine Hollow GC', tab: 'Golfers', dates: 'Oct 17 – Nov 16', periodBefore: 'Sep 16 – Oct 16',
+  keyNumbers: [row('Golfers who played', '734', '700', '+34'), row('First-timers', '162', '150', '+12'), row('Returning', '572', '550', '+22'), row('Came back', '22', '20', '+2'), row('Online bookings', '840', '800', '+40'), row('Bookings', '961', '900', '+61'), row('Golfers with 2 or more no-shows', '3', '4', '−1'), row('Glove', '64', '70', '−6'), row('Pro V1 dozen', '97', '90', '+7'), row('Balls', '412', '400', '+12'), row('Range bucket, large', '388', '410', '−22'), row('Online', '64%', '60%', '+4 pts'), row('Same day', '12%', '14%', '−2 pts')],
+  tables: [],
+};
+for (const t of ['The course saw 162 First-timers out of 734 golfers.', 'Roughly 22 First-timers in 162 came back.', 'It was 162 First-timers : 572 Returning.', 'A split of 162 First-timers / 572.', 'Online took 840 Online bookings out of 961.', 'About 3 Golfers with 2 or more no-shows in 4 came back.', 'Roughly 97 Pro V1 dozen in 412 balls sold.', 'Sales ran 64 Oct 17 in 97.', 'Glove sales went from 64 Glove to 70.', 'Glove came to 70 Glove against 64.', 'Pine Hollow GC saw 162 Pine Hollow GC of 734.', 'It went 64 Glove to 97.'])
+  check(`a name between two figures excuses nothing: "${t}"`, no(t, GOLF).length > 0, no(t, GOLF));
+const ACROSS = ['Online eased to 64% and Same day to 12%.', 'Range bucket, large slipped to 388 from 410 and Glove to 64.', 'Glove came to 64 against 70, and Pro V1 dozen to 97.', 'Glove sales went from 70 to 64.', 'First-timers rose 12 to 162 and Returning 22 to 572.'];
+check('…while "to" with words and then a name between two rows\' figures still passes', ACROSS.every(t => no(t, GOLF).length === 0), ACROSS.map(t => no(t, GOLF)));
 // A login without money.payments.
 check('without money.payments: a dollar figure is refused even when the owner\'s tab shows it', summaryProblems(['Shop revenue reached $15,980.', 'Fine.'], fn, false).includes('$15,980') && summaryProblems(['Shop revenue reached $15,980.', 'Fine.'], fn, false).includes('money, which is not in the data'));
 check('…and so is money in words', summaryProblems(['Sales were worth many dollars.', 'Fine.'], fn, false).join() === 'money, which is not in the data');
