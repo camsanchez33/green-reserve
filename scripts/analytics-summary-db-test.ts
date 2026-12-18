@@ -353,6 +353,17 @@ async function cleanup() {
   const off = await ask(A.owner, 'golfers', { from: d(31), to: d(2) });
   const offStored = await ask(A.owner, 'book');
   ok('ASSISTANT_OFF="tabsum": no call, the plain line; a stored summary is not shown either', seen.length === at && off.status === 200 && off.body.line === NOT_NOW && offStored.body.summary === null && offStored.body.line === NOT_NOW, [off.body, offStored.body]);
+  { // No query at all with the switch off; the same call with it on does read (so the counter is counting).
+    const p = prisma as unknown as { _request: (...a: unknown[]) => unknown }; const real = p._request; let n = 0;
+    p._request = function (this: unknown, ...a: unknown[]) { n++; return real.apply(this, a); };
+    const offCall = await tabSummary({ courseId: A.course.id, actorId: A.op.id, tab: 'book', range: RANGE, who: OWNER, writer: null });
+    const offQueries = n; n = 0;
+    delete process.env.ASSISTANT_OFF;
+    const onCall = await tabSummary({ courseId: A.course.id, actorId: A.op.id, tab: 'book', range: RANGE, who: OWNER, writer: null });
+    const onQueries = n; p._request = real;
+    process.env.ASSISTANT_OFF = 'homepage, tabsum';
+    ok('…switched off, the library makes no database query at all (switched on, the same call makes many)', offCall.state === 'off' && offQueries === 0 && onCall.state === 'stored' && onQueries > 5, [offQueries, onQueries, offCall.state, onCall.state]);
+  }
   ok('…the library says so before it reads anything', (await tabSummary({ courseId: A.course.id, actorId: A.op.id, tab: 'book', range: RANGE, who: OWNER, writer: async () => { throw new Error('must not be called'); } })).state === 'off');
   delete process.env.ASSISTANT_OFF;
   ok('…switched back on, the stored summary is shown again with no call', canon((await ask(A.owner, 'book')).body) === canon(again.body) && seen.length === at);
@@ -384,13 +395,30 @@ async function cleanup() {
   const loginBefore = await used(loginCapKey(A.course.id, A.op.id)), platformWas = await used(platformCapKey());
   at = seen.length; slowMs = 300;
   const RACE = { from: d(35), to: d(6) };
-  const race = await Promise.all((['sheet', 'book', 'golfers'] as const).map(t => ask(A.owner, t, RACE)));
+  // A barrier: each request is held at its first count (the login's cap) until all three are there, so all three
+  // have looked at the caps, found room and claimed their summary before any of them counts.
+  const raw = prisma as unknown as { $queryRaw: (...a: unknown[]) => Promise<unknown> }; const realRaw = raw.$queryRaw;
+  let arrived = 0, open: () => void = () => {}; const gate = new Promise<void>(r => { open = r; });
+  raw.$queryRaw = async function (this: unknown, ...a: unknown[]) { if (a[1] === loginCapKey(A.course.id, A.op.id)) { if (++arrived === 3) open(); await Promise.race([gate, new Promise(r => setTimeout(r, 15000))]); } return realRaw.apply(this, a); };
+  const race = await Promise.all((['sheet', 'book', 'golfers'] as const).map(t => ask(A.owner, t, RACE))).finally(() => { raw.$queryRaw = realRaw; });
   slowMs = 0;
+  ok('…all three had passed the look at the caps and reached the count together', arrived === 3, arrived);
   ok('three tabs racing for the last place under the course\'s cap: one summary, two plain lines, one paid call', seen.length === at + 1 && race.filter(r => Array.isArray(r.body.summary)).length === 1 && race.filter(r => r.body.line === NOT_NOW).length === 2, race.map(r => r.body));
   const raceDates = await Promise.all((['sheet', 'book', 'golfers'] as const).map(t => used(datesCapKey(A.course.id, t, RACE, 'money:owner'))));
   ok('…and every counter holds only the one that went ahead (the course\'s is at its cap, not past it)', (await used(courseCapKey(A.course.id, tz))) === SUMMARIES_PER_COURSE_PER_DAY && (await used(loginCapKey(A.course.id, A.op.id))) === loginBefore + 1 && (await used(platformCapKey())) === platformWas + 1 && raceDates.reduce((x, y) => x + y, 0) === 1,
     [await used(courseCapKey(A.course.id, tz)), await used(loginCapKey(A.course.id, A.op.id)), await used(platformCapKey()), raceDates]);
   await setCount(courseCapKey(A.course.id, tz), 5);
+  await unclaim();
+  // A counter that cannot be read refuses without having counted: it is not given back (it was left one low).
+  const FAILS = { from: d(36), to: d(7) }, failKey = datesCapKey(A.course.id, 'sheet', FAILS, 'money:owner');
+  await setCount(failKey, 2);
+  const loginWas = await used(loginCapKey(A.course.id, A.op.id)), courseWas = await used(courseCapKey(A.course.id, tz));
+  raw.$queryRaw = async function (this: unknown, ...a: unknown[]) { if (a[1] === failKey) throw new Error('counter down'); return realRaw.apply(this, a); };
+  at = seen.length;
+  const quiet = console.error; console.error = () => {};
+  const broken = await ask(A.owner, 'sheet', FAILS).finally(() => { raw.$queryRaw = realRaw; console.error = quiet; });
+  ok('a cap whose counter fails refuses (fails closed), with no paid call', seen.length === at && broken.body.line === NOT_NOW, broken.body);
+  ok('…what did count is given back and the counter that failed is left as it was', (await used(failKey)) === 2 && (await used(loginCapKey(A.course.id, A.op.id))) === loginWas && (await used(courseCapKey(A.course.id, tz))) === courseWas, [await used(failKey), await used(loginCapKey(A.course.id, A.op.id)), loginWas]);
   await unclaim();
 
   // An item the course named like a site and an instruction: the model is never sent that name.

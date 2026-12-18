@@ -35,7 +35,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createHash } from 'crypto';
 import { prisma } from './prisma';
-import { rateLimit } from './rate-limit';
+import { rateLimit, rateLimitCount } from './rate-limit';
 import { todayIn } from './course-time';
 import { assistantKeyPresent, assistantOff } from './assistant/switches';
 import { BIRDIE_MODEL } from './birdie/guardrails';
@@ -52,7 +52,7 @@ import {
 /** The cheap model for small one-shot drafts, not the monthly review's (see the note on cost above). */
 export const SUMMARY_MODEL = BIRDIE_MODEL;
 /** Raise when the prompt or the check changes, so text written under the old one is not shown as current. */
-export const SUMMARY_VERSION = 2;
+export const SUMMARY_VERSION = 3;
 export const SUMMARIES_PER_LOGIN_PER_HOUR = 12;
 export const SUMMARIES_PER_DATES_PER_DAY = 4;
 export const SUMMARIES_PER_COURSE_PER_DAY = 30;
@@ -137,11 +137,11 @@ Write exactly two short paragraphs in plain words.
 1. What moved on this tab against the period before, and by how much: the two or three changes that matter most.
 2. What that means for the course: what to keep doing and what to look at next, tied to figures in the data. Do not guess at causes the numbers do not show, and promise nothing.
 
-Direction: say a figure rose, fell or held only as its "moved" says, and call a change good or bad only as its "reading" says. When you set a row's two figures side by side, write this period first and the period before second ("64%, against 60% in the period before"), or "from" the period before "to" this period, or "by" the change "to" this period. Never set figures from two different rows side by side with "to", "against" or "from" between them.
+Direction: say a figure rose, fell or held only as its "moved" says, and call a change good or bad only as its "reading" says. When you set a row's two figures side by side, write this period first and the period before second ("64%, against 60% in the period before"), or "from" the period before "to" this period, or the change "to" this period ("rose 4 pts to 64%", "by $910 to $15,980"). "To" between two figures is allowed only in those forms. Never set figures from two different rows side by side with "to", "against" or "from" between them.
 
 Numbers. Your text is checked by a program before anyone sees it, and a draft that breaks any of these rules is thrown away, so follow each one exactly:
-- Use ONLY figures that appear as values in the data ("thisPeriod", "periodBefore", "change", "more"). Copy each one character for character as the row shows it: the same digits, commas and decimals, the same "$" or "%", and the same unit after it when the row shows one ("4 pts", "3.4 days", "2.6 players"). You may leave off a leading "+" or "−"; if you write a sign it must be the row's.
-- Every number is written in digits. Never spell a number or a quantity in words: not zero, one, two, three, ten, twenty, hundred, thousand, half, third, quarter, fifth, double, triple, dozen, couple, twice, thrice, twofold. Do not use the word "one" at all, not even in "one reason", "no one" or "the one to watch"; say "a reason", "nobody", "the row to watch".
+- Use ONLY figures that appear as values in the data ("thisPeriod", "periodBefore", "change", "more"). Copy each one character for character as the row shows it: the same digits, commas and decimals, the same "$" or "%", and the same unit after it when the row shows one ("4 pts", "3.4 days", "2.6 players"). You may leave off a leading "+". A value the row shows below zero keeps its minus: if "thisPeriod" reads "−$3,060", write "−$3,060", never "$3,060". Only a "change" may be written without its minus, when your words say which way it went ("fell by 5"). If you write a sign it must be the row's.
+- Every number is written in digits. Never spell a number or a quantity in words: not zero, one, two, three, ten, twenty, hundred, thousand, half, third, quarter, fourth, fifth, tenth, twentieth, hundredth, double, triple, dozen, couple, twice, thrice, twofold. Do not use the word "one" at all, not even in "one reason", "no one" or "the one to watch"; say "a reason", "nobody", "the row to watch".
 - Never round or shorten a figure: no "26k", "$48k", "about 20%". Never put a letter against a digit.
 - Never calculate a new number: no sums, differences, ratios, averages or percentages of your own. Never write "2 in 3", "2 out of 3", "1 of every 5", "1/3", "3 to 1", "5 times", "5x" or "5-fold", even when both numbers are in the data. Every comparison you need is already in "change".
 - Percent is written only with the "%" sign, and a change in percent only as the row writes it, "pts" or "pt". Never the words percent, per cent, pct, pc, percentage or points.
@@ -150,7 +150,7 @@ Numbers. Your text is checked by a program before anyone sees it, and a draft th
 - A number inside a label, a name or the dates is part of that name, not a figure. Use it only by writing the whole label exactly as given, as the name of its row ("the 1–2 days group grew", "Top 10% by what they paid rose to 38%"). Never write part of such a label, and never put it straight after by, to, at, of, is, are, was, were, now, about, around, nearly, over, under or than, where it would read as a quantity (not "improved by 1–2 days", not "is now 8+ days"). A time of day in a label ("Sat 9 AM") and the dates may be written as they are.
 - If a figure you would want is not there, say it in words without any number. Write only about what the data holds: if it holds no dollar figure, do not write about money, prices, revenue or cost at all.
 
-Style: plain text only, in plain sentences. Use only letters, digits, spaces and this punctuation: . , ; : ' " % $ + - ( ) / &. No question marks, exclamation marks, long dashes, ellipses, arrows, stars, bullets or other symbols, and no emojis. No headings, lists, markdown or links. Never write a web address, a site's name with a dot in it, or an email address, and never tell the reader to call, email, text, visit, contact, click, go to or sign in to anything. Put a space after every full stop. Never the words "helping" or "hurting". Two to four sentences a paragraph, under 130 words in total.
+Style: plain text only, in plain unaccented English. Outside a label copied from the data, use only the letters a to z without accents, the digits 0 to 9, spaces and this punctuation: . , ; : ' " % $ + - ( ) / &. No question marks, exclamation marks, long dashes, ellipses, arrows, stars, bullets or other symbols, and no emojis. No headings, lists, markdown or links. Never write a web address, a site's name with a dot in it, or an email address, and never tell the reader to call, email, text, visit, contact, click, go to or sign in to anything. Put a space after every full stop. Never the words "helping" or "hurting". Two to four sentences a paragraph, under 130 words in total.
 
 Reply with the two paragraphs only, with one blank line between them and nothing before or after.`;
 
@@ -159,7 +159,7 @@ export const claudeSummaryWriter: SummaryWriter = async (facts, retryNote) => {
   // One try per call and a short limit: the page is waiting. The one retry is ours, and only after a failed check.
   const client = new Anthropic({ timeout: SUMMARY_TIMEOUT_MS, maxRetries: 0 });
   const data = `<tab_numbers>\n${JSON.stringify(facts)}\n</tab_numbers>`;
-  const content = retryNote ? `${data}\n\nYour last draft was not accepted. It had: ${retryNote}. Write it again following every rule: only figures from the data, copied exactly as the row shows them, every number in digits, and whole labels only.` : data;
+  const content = retryNote ? `${data}\n\nYour last draft was not accepted. It had: ${retryNote}. A figure listed on its own is not a value any row shows, written as the row writes it. Write it again following every rule: only figures from the data, copied exactly as the row shows them, every number in digits, and whole labels only.` : data;
   const msg = await client.messages.create({ model: SUMMARY_MODEL, max_tokens: 600, system: SUMMARY_SYSTEM, messages: [{ role: 'user', content }] });
   if (msg.stop_reason === 'refusal') throw new Error('the model declined to write the summary');
   if (msg.stop_reason === 'max_tokens') throw new Error('the summary ran out of room');
@@ -259,10 +259,12 @@ export async function tabSummary(o: {
   // what holds if two different summaries race for the last place under a cap.
   // A cap that refuses here (another summary took its last place a moment ago) gives back what this request counted,
   // its own count on the refusing cap included: a counter holds only summaries that went ahead.
+  // Only a counter that did count is given back: one that could not be read refuses without having counted.
   const counted: string[] = [];
   for (const [k, limit, seconds] of caps) {
-    counted.push(k);
-    if (await rateLimit(k, limit, seconds)) continue;
+    const c = await rateLimitCount(k, limit, seconds);
+    if (c.used > 0) counted.push(k);
+    if (c.allowed) continue;
     await prisma.rateLimit.updateMany({ where: { key: { in: counted }, count: { gt: 0 } }, data: { count: { decrement: 1 } } }).catch(() => {});
     return none('capped');
   }

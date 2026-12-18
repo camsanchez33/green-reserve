@@ -18,14 +18,16 @@
 // The check (summaryProblems) works from what is allowed, not from a list of what is not. With every name written in
 // full taken out of the text (a row's label, a table's name, the course, the dates):
 //   - every run of digits must be a value a row shows, written exactly as the row writes it, with its "$", "%", "pts"
-//     or unit ("3.4 days"), standing on its own (never touching a letter: "26k", "5x", "about20%");
+//     or unit ("3.4 days") and its minus when the row shows it below zero, standing on its own (never touching a letter: "26k", "5x", "about20%");
 //   - no number or quantity is spelled in words (one, two, half, a third, double, dozen, twofold);
 //   - two figures side by side only as "from X to Y" (period before, this period), "X against Y" or "X from Y" (this
 //     period, period before) or "by X to Y" (the change, this period) of one row; never "N in M", "N out of M", "N/M", "N to M", "N times";
 //   - percent only as "%" or "pts";
 //   - a label that holds digits only in full, and not straight after a word that would make it read as a quantity
 //     ("improved by 1–2 days");
-//   - only plain letters, digits and a short list of punctuation.
+//   - only unaccented letters, the digits 0 to 9 and a short list of punctuation.
+// Digits and characters are held to what is allowed. Number words, percent words, unit words, joining words and
+// lead-in words are fixed lists: a word that is not on its list passes.
 // And on the whole text, names included: no markup, links, addresses or sites, and no telling the reader to get in
 // touch or go somewhere. A name the course typed that itself reads like a site or such an instruction is never sent
 // to the model at all (NEUTRAL). Text for a login with no money rows may not speak of dollars. What the check cannot
@@ -112,7 +114,7 @@ const reaches = (t: string) => /@|\bwww\b/i.test(t) || DOTTED.test(t.replace(DOT
 const DIRECTS = /\b(?:call|email|e-mail|text|visit|contact|click|message|write to|go to|log in|sign in|re-enter|enter)\s+(?:us|me|now|here|this|that|them at|(?:the|your|a)\s+(?:link|number|site|page|address|bank|card|password|details))\b|\bclick\b/gi;
 const directs = (t: string) => t.match(DIRECTS) ?? [];
 // Every word that spells a number or a quantity (the check refuses them all; a name made only of them is not sent).
-const NUMBER_WORD = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|couple|half|third|quarter|fifth|sixth|seventh|eighth|ninth|tenth)s?\b|\b(?:halves|halv\w*|doubl\w*|tripl\w*|trebl\w*|quadrupl\w*|quintupl\w*|twice|thrice|\w+fold)\b/gi;
+const NUMBER_WORD = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|dozen|couple|half|third|quarter|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|hundredth|thousandth)s?\b|\b(?:halves|halv\w*|doubl\w*|tripl\w*|trebl\w*|quadrupl\w*|quintupl\w*|twice|thrice|\w+fold)\b/gi;
 
 /** What a name the course typed is sent as when it cannot be sent as itself: by the table it is in. */
 const NEUTRAL: Record<string, string> = { best: 'An item', category: 'A category', use: 'A membership', posted: 'A rate', times: 'A rate' };
@@ -120,12 +122,13 @@ export const NEUTRAL_NAME = 'A named row';
 export const NEUTRAL_COURSE = 'the course';
 /**
  * Whether a name may be sent to the model as itself. Not when it reads like a site or an address, tells the reader to
- * do something, or is nothing but number words ("Double"): the check lets a row's name be written in full, so such a
- * name would let that text through. The row keeps its figures and gets a neutral name.
+ * do something, holds "$" or "%" ("Sales rose 50% this month"), or is nothing but number words ("Double"): the check
+ * lets a row's name be written in full, so such a name would let that text through. Only names the course typed are
+ * held to this (COURSE_TYPED): a label the tab makes itself ("Top 10% by what they paid") is sent as it is. The row keeps its figures and gets a neutral name.
  */
 export function nameIsPlain(raw: string): boolean {
   const name = cleanName(raw);
-  return !raw.includes('@') && !reaches(name) && directs(name).length === 0 && /\p{L}/u.test(name.replace(NUMBER_WORD, ''));
+  return !/[@$%]/.test(raw) && !reaches(name) && directs(name).length === 0 && /\p{L}/u.test(name.replace(NUMBER_WORD, ''));
 }
 
 /**
@@ -136,12 +139,14 @@ export function nameIsPlain(raw: string): boolean {
  */
 export const CUSTOM_AMOUNT = 'Custom amount';
 const isCustom = (r: DetailRow) => r.key.startsWith('i:custom:');
+/** Rows named by the course: items, categories, rates and memberships (lib/analytics-tabs keys them so). */
+const COURSE_TYPED = /^(?:i|c|rate|m):/;
 
 const READING = { better: 'better', little: 'a little worse', worse: 'worse' } as const;
 const shownValue = (r: Pick<DetailRow, 'unit' | 'plus' | 'suffix'>, v: number | null, suffix = false) => (r.plus && v != null && v > 0 ? '+' : '') + valueText(r.unit, v) + (suffix && r.suffix ? r.suffix : '');
 
 function factRow(r: DetailRow, t?: DetailTable, tableKey?: string): FactRow {
-  const out: FactRow = { label: isCustom(r) ? CUSTOM_AMOUNT : nameIsPlain(r.label) ? cleanName(r.label) : NEUTRAL[tableKey ?? ''] ?? NEUTRAL_NAME };
+  const out: FactRow = { label: isCustom(r) ? CUSTOM_AMOUNT : !COURSE_TYPED.test(r.key) || nameIsPlain(r.label) ? cleanName(r.label) : NEUTRAL[tableKey ?? ''] ?? NEUTRAL_NAME };
   if (r.now != null) out.thisPeriod = shownValue(r, r.now, true);
   if (r.before != null) out.periodBefore = shownValue(r, r.before, true);
   const d = changeOf(r.unit, r.now, r.before);
@@ -197,8 +202,6 @@ function shownOf(v: string | undefined): Shown | null {
   const m = v ? VALUE.exec(v.trim()) : null;
   return m ? { sign: signOf(m[1]), core: m[2], unit: m[3] ?? '', bare: m[2] + (m[3] ? ` ${m[3]}` : '') } : null;
 }
-/** The cells of a row that hold figures. Never its label: a number in a name is not a figure of the tab. */
-const valuesOf = (r: FactRow) => [r.thisPeriod, r.periodBefore, r.change, ...Object.values(r.more ?? {})];
 
 /**
  * Every figure the tab shows, as written: `bare` without its sign ("$910", "4 pts", "3.4 days"), `signed` with it
@@ -207,13 +210,16 @@ const valuesOf = (r: FactRow) => [r.thisPeriod, r.periodBefore, r.change, ...Obj
  */
 export function allowedFigures(facts: SummaryFacts): { bare: Set<string>; signed: Set<string>; pairs: Set<string>; steps: Set<string> } {
   const bare = new Set<string>(), signed = new Set<string>(), pairs = new Set<string>(), steps = new Set<string>();
-  const add = (v: Shown) => { bare.add(v.bare); if (v.sign) signed.add(v.sign + v.bare); };
+  // A value shown below zero is that value only with its minus ("Net came to $3,060" is not "−$3,060"). A change may
+  // be written without its sign, since the sentence says which way ("fell by 5").
+  const add = (v: Shown, change = false) => { if (v.sign !== '-' || change) bare.add(v.bare); if (v.sign) signed.add(v.sign + v.bare); };
   for (const r of rowsOf(facts)) {
-    for (const v of valuesOf(r)) { const x = shownOf(v); if (x) add(x); }
+    for (const v of [r.thisPeriod, r.periodBefore, ...Object.values(r.more ?? {})]) { const x = shownOf(v); if (x) add(x); }
     const now = shownOf(r.thisPeriod), was = shownOf(r.periodBefore), d = shownOf(r.change);
+    if (d) add(d, true);
     if (now && was) pairs.add(`${now.bare}|${was.bare}`);
     const unit = now?.unit || was?.unit;
-    if (d && !d.unit && unit) add({ ...d, unit, bare: `${d.core} ${unit}` });
+    if (d && !d.unit && unit) add({ ...d, unit, bare: `${d.core} ${unit}` }, true);
     // "by" the change "to" this period.
     if (d && now) { steps.add(`${d.bare}|${now.bare}`); if (!d.unit && unit) steps.add(`${d.core} ${unit}|${now.bare}`); }
   }
@@ -231,13 +237,14 @@ function namesOf(facts: SummaryFacts): Name[] {
   const times = labels.flatMap(l => l.split(', ').slice(1).filter(x => TIME_OF_DAY.test(x)));
   const all: Name[] = [...free.map(text => ({ text, lead: false })), ...times.map(text => ({ text, lead: false })), ...labels.map(text => ({ text, lead: /\d/.test(text) }))];
   const seen = new Set<string>();
-  return all.filter(n => n.text.length >= 3 && /\p{L}/u.test(n.text) && !seen.has(n.text.toLowerCase()) && !!seen.add(n.text.toLowerCase())).sort((a, b) => b.text.length - a.text.length);
+  return all.map(n => ({ ...n, text: n.text.normalize('NFC') })).filter(n => n.text.length >= 3 && /\p{L}/u.test(n.text) && !seen.has(n.text.toLowerCase()) && !!seen.add(n.text.toLowerCase())).sort((a, b) => b.text.length - a.text.length);
 }
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Where each name is written in full in the text (any case), longest name first. */
+/** Where each name is written in full in the text (any case), longest name first. Not when a digit is joined to it by
+ *  ".", "," or ":" ("5.8+ days" is not the label "8+ days"). */
 function quotedWhole(text: string, names: Name[]): { a: number; b: number; name: Name }[] {
   const out: { a: number; b: number; name: Name }[] = [];
-  for (const name of names) for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${esc(name.text)}(?![\\p{L}\\p{N}])`, 'giu'))) {
+  for (const name of names) for (const m of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,:])${esc(name.text)}(?![\\p{L}\\p{N}])(?![.,:]\\p{N})`, 'giu'))) {
     const a = m.index ?? 0, b = a + m[0].length;
     if (!out.some(x => a < x.b && b > x.a)) out.push({ a, b, name });
   }
@@ -246,8 +253,9 @@ function quotedWhole(text: string, names: Name[]): { a: number; b: number; name:
 /** Words that make what follows read as a quantity: "improved by 1–2 days", "is now 8+ days". */
 const LEAD_IN = new Set(['by', 'to', 'at', 'of', 'is', 'are', 'was', 'were', 'now', 'about', 'around', 'nearly', 'over', 'under', 'than', 'average', 'averaging', 'almost', 'roughly', 'approximately', 'only', 'just']);
 
-/** Everything a draft may hold once its names are taken out: Latin letters, digits, spaces and this punctuation. */
-const NOT_PLAIN = /[^\p{Script=Latin}\p{M}0-9 \n.,;:'"’“”%$+\-−–()\/&]/gu;
+/** Everything a draft may hold once its names are taken out: unaccented letters, the digits 0 to 9, spaces and this
+ *  punctuation. An accented letter, a combining mark and a number written any other way ("Ⅻ", "½", "９") are not in it. */
+const NOT_PLAIN = /[^A-Za-z0-9 \n.,;:'"’“”%$+\-−–()\/&]/gu;
 const MARKUP = /[<>`*#\[\]{}|\\_]|https?:|www\./i;
 /** Percent in any form but "%" and "pts". */
 const PERCENT_WORD = /\bper[\s-]?cent\w*|\bpct\b|\bpc\b|\bp\.\s?c\b|\bpoints?\b/gi;
@@ -268,7 +276,8 @@ export function summaryProblems(paragraphs: string[], facts: SummaryFacts, money
   const out: string[] = [];
   if (paragraphs.length !== SUMMARY_PARAGRAPHS) out.push(`${paragraphs.length} paragraphs, not ${SUMMARY_PARAGRAPHS}`);
   if (paragraphs.some(p => !p.trim() || p.length > SUMMARY_MAX_CHARS || /[\r\n]/.test(p))) out.push('a paragraph that is empty, too long or broken over lines');
-  const text = paragraphs.join('\n');
+  // One form for the text and the names, so a name written in full is found however its accents are encoded.
+  const text = paragraphs.join('\n').normalize('NFC');
   const ok = allowedFigures(facts);
 
   // On the whole text, names included: nothing a reader could follow.
@@ -281,14 +290,14 @@ export function summaryProblems(paragraphs: string[], facts: SummaryFacts, money
   const whole = quotedWhole(text, namesOf(facts));
   for (const q of whole) if (q.name.lead) {
     const before = /([\p{L}]+)[^\p{L}\p{N}]*$/u.exec(text.slice(0, q.a))?.[1].toLowerCase() ?? '';
-    if (LEAD_IN.has(before)) out.push(`"${before} ${text.slice(q.a, q.b)}" (a row's name used as a quantity)`);
+    if (LEAD_IN.has(before)) out.push(`"${before} ${text.slice(q.a, q.b)}" (a row's name used as a quantity: write it only as the name of its row, "the ${text.slice(q.a, q.b)} group")`);
   }
   const said = whole.reduce((t, q) => t.slice(0, q.a) + ' '.repeat(q.b - q.a) + t.slice(q.b), text);
 
-  for (const c of new Set(said.match(NOT_PLAIN) ?? [])) out.push(`the character "${c}"`);
-  for (const w of said.match(NUMBER_WORD) ?? []) out.push(`"${w.toLowerCase()}" (a number or quantity in words)`);
+  for (const c of new Set(said.match(NOT_PLAIN) ?? [])) out.push(/\p{L}|\p{M}/u.test(c) ? `the character "${c}" (plain unaccented letters only)` : /\p{N}/u.test(c) ? `the character "${c}" (write numbers only with the digits 0 to 9)` : `the character "${c}" (not in the allowed punctuation)`);
+  for (const w of said.match(NUMBER_WORD) ?? []) out.push(`"${w.toLowerCase()}" (a number or quantity in words: use digits copied from a row, or leave the number out)`);
   for (const w of said.match(PERCENT_WORD) ?? []) out.push(`"${w.toLowerCase()}" (write percent only as % or pts, as the row does)`);
-  if (/\p{L}\d|\d\p{L}/u.test(said)) for (const w of said.match(/[^\s]*(?:\p{L}\d|\d\p{L})[^\s]*/gu) ?? []) out.push(`"${w}" (a number run into letters)`);
+  if (/\p{L}\d|\d\p{L}/u.test(said)) for (const w of said.match(/[^\s]*(?:\p{L}\d|\d\p{L})[^\s]*/gu) ?? []) out.push(`"${w}" (a number run into letters: a figure stands on its own, exactly as its row writes it)`);
 
   // Every run of digits: a value a row shows, as the row writes it, standing on its own.
   const tokens: Token[] = [];
@@ -304,21 +313,24 @@ export function summaryProblems(paragraphs: string[], facts: SummaryFacts, money
     const tok: Token = { text: said.slice(start, end), sign: signed ? signOf(m[1]) : '', bare, start, end };
     tokens.push(tok);
     const alone = /[\s("“']/.test(pre) && (/[\s)"”’']/.test(post) || (/[.,;:]/.test(post) && !/\d/.test(post2)));
-    if (!alone) out.push(`"${said.slice(Math.max(0, start - 1), Math.min(said.length, end + 1)).trim()}" (a number run into other characters)`);
-    else if (!(tok.sign ? ok.signed.has(tok.sign + bare) : ok.bare.has(bare))) out.push(tok.sign && ok.bare.has(bare) ? `${tok.text} (not written with that sign on the tab)` : tok.text);
+    if (!alone) out.push(`"${said.slice(Math.max(0, start - 1), Math.min(said.length, end + 1)).trim()}" (a number run into other characters: put a space before it and a space or a full stop after it)`);
+    else if (!(tok.sign ? ok.signed.has(tok.sign + bare) : ok.bare.has(bare))) out.push(tok.sign && ok.bare.has(bare) ? `${tok.text} (not written with that sign on the tab)` : !tok.sign && ok.signed.has(`-${bare}`) ? `${tok.text} (the row shows it below zero: write −${bare})` : tok.text);
     else if (bare === m[2] && (UNIT_WORD.has(next.toLowerCase()) || /^ ?[ap]\.?m\b/i.test(said.slice(end)))) out.push(`"${tok.text} ${next}" (the row does not show it with that unit)`);
     if (/^usd$/i.test(/([A-Za-z]+) $/.exec(said.slice(0, start))?.[1] ?? '')) out.push(`"USD ${tok.text}" (write money only with $, as the row does)`);
   }
   // Two figures side by side: only a row's own pair, in a checked order. Never a ratio or a range. One plain word
-  // may stand between the first figure and the joining word ("21 no-shows against 26", "7 golfers in 8").
+  // may stand between the first figure and the joining word ("21 no-shows against 26", "7 golfers in 8"). Two figures
+  // with a name between them belong to two rows and are not read as a pair ("eased to 44% and Everyone else to 18%").
   for (let i = 0; i + 1 < tokens.length; i++) {
     const a = tokens[i], b = tokens[i + 1], between = said.slice(a.end, b.start).trim().toLowerCase();
-    for (const gap of new Set([between, between.replace(/^[\p{L}'’-]+\s+/u, '')])) {
+    if (whole.some(q => q.a >= a.end && q.b <= b.start)) continue;
+    for (const gap of new Set([between, between.replace(/^[A-Za-z'’-]+\s+/, '')])) {
       const both = `"${a.text} ${between} ${b.text}"`, lead = said.slice(0, a.start);
-      if (gap === 'to' && /\bfrom\s*$/i.test(lead)) { if (!ok.pairs.has(`${b.bare}|${a.bare}`)) out.push(`"from ${a.text} to ${b.text}" (no row went from the first to the second)`); }
-      else if (gap === 'to' && /\bby\s*$/i.test(lead)) { if (!ok.steps.has(`${a.bare}|${b.bare}`)) out.push(`"by ${a.text} to ${b.text}" (no row changed by the first to reach the second)`); }
-      else if (RATIO_GAP.test(gap)) out.push(`${both} (a ratio or a range, not a figure of the tab)`);
-      else if (/^,?\s*against$/.test(gap) || /^,?\s*(?:up |down )?from$/.test(gap)) { if (!ok.pairs.has(`${a.bare}|${b.bare}`)) out.push(`${both} (no row has those as this period and the period before)`); }
+      if (gap === 'to' && /\bfrom\s*$/i.test(lead)) { if (!ok.pairs.has(`${b.bare}|${a.bare}`)) out.push(`"from ${a.text} to ${b.text}" (no row has those as its period before and its this period: write "from" the period before "to" this period of the same row)`); }
+      else if (gap === 'to' && ok.steps.has(`${a.bare}|${b.bare}`)) { /* a row's own change, to its own value: "rose 5 pts to 66%", "by $910 to $15,980" */ }
+      else if (gap === 'to') out.push(`${both} (two figures joined by "to": write "from X to Y" with a row's period before and this period, or "by X to Y" with a row's change and its value)`);
+      else if (RATIO_GAP.test(gap)) out.push(`${both} (a ratio or a range: never set two figures against each other this way)`);
+      else if (/^,?\s*against$/.test(gap) || /^,?\s*(?:up |down )?from$/.test(gap)) { if (!ok.pairs.has(`${a.bare}|${b.bare}`)) out.push(`${both} (no row has those as this period and the period before: write this period first, then the same row's period before)`); }
     }
   }
   if (/\$(?!\d)|(?<!\d)%/.test(said)) out.push('a "$" or "%" standing apart from its figure');
