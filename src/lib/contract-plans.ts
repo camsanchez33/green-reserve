@@ -231,7 +231,7 @@ export function oneYearOn(start: Date): Date {
 }
 
 /**
- * The daily contract-trials cron: every trial whose free month has ended moves to month-to-month, the plan a course
+ * The contract-trials step of the hourly cron: every trial whose free month has ended moves to month-to-month, the plan a course
  * is on when it has not chosen (no bonus, cancel anytime). Its start is the day the trial ended.
  * The update re-checks the plan and the date, so a course converted by hand in the same moment is left alone.
  */

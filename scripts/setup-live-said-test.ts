@@ -11,7 +11,7 @@ check('no launchBonus field: no bonus note', !/bonus/i.test(none.text) && none.f
 const err = liveSaid('Oak Hills', 'Pat', { ...base, launchBonus: null });
 check('a failed step is said and kept on screen', /launch bonus and term step failed/.test(err.text) && err.failed === true);
 const waits = liveSaid('Oak Hills', 'Pat', { ...base, launchBonus: { bonus: { why: 'needs_owner' } } });
-check('a waiting place points to Claim bonus place', /waits for the owner: Claim bonus place/.test(waits.text) && waits.failed === false);
+check('a waiting place points to Claim bonus place', waits.text.startsWith(none.text + ' ') && /waits for the owner: Claim bonus place/.test(waits.text) && waits.failed === false);
 const gone = liveSaid('Oak Hills', 'Pat', { ...base, launchBonus: { bonus: { why: 'none_left' } } });
 check('none left: no claim note', !/Claim bonus place|failed/.test(gone.text) && gone.failed === false);
 const other = liveSaid('Oak Hills', 'Pat', { ...base, launchBonus: { bonus: null } });

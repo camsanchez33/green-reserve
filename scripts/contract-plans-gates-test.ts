@@ -4,6 +4,7 @@
 // marked a test course; a course is never told the platform's slot count before the plans are live; the release box
 // is the standard reason dialog. No database. Run: npx tsx scripts/contract-plans-gates-test.ts
 import { readFileSync } from 'fs';
+import { bonusPlacesLine } from '../src/lib/contract-plan-terms';
 
 let failed = 0;
 const check = (label: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failed++; };
@@ -67,8 +68,9 @@ check('the admin set re-checks the plan its owner gate read', /setContractPlan\(
   check('one bonus-places sentence, from the shared helper', /bonusPlacesLine = \(nextCents: number\) =>\s*`GreenReserve confirms launch bonus places once courses are live, in the order it confirms them/.test(terms)
     && /bonusPlacesLine\(/.test(sign) && (notice.match(/bonusPlacesLine\(/g) ?? []).length >= 2
     && ![sign, notice].some(f => /places (go|are given) in order|order once live/i.test(f)));
+  check('the bonus sentence prints the next place in dollars', bonusPlacesLine(600000).endsWith('(next open: $6,000).') && bonusPlacesLine(1000000).endsWith('(next open: $10,000).'));
   const offers = read('src/components/admin/LaunchOffers.tsx');
-  check('the overview tells only the owner to claim', /placesLeft > 0 && owner \? ' Claim each on its plan card\.'/.test(offers));
+  check('the overview tells only the owner to claim', offers.includes("const owner = useAdminSession().role === 'owner'") && /placesLeft > 0 && owner \? ' Claim each on its plan card\.'/.test(offers));
   const card = read('src/components/admin/ContractPlanCard.tsx');
   check('a manager gets no plan form on a one-year course', /canEdit && \(role === 'owner' \|\| c\.plan !== 'one_year'\)/.test(card));
 }

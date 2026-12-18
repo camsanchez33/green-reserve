@@ -8,7 +8,7 @@
 import { prisma } from '../src/lib/prisma';
 import { deleteTestCourse } from '../src/lib/data-reset';
 import { claimOnGoLive } from '../src/lib/contract-plans';
-import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError } from '../src/lib/contract-plans';
+import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, HoldsBonusError, PlanChangedError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
 const TAG = 'contractdbtest';
@@ -209,6 +209,14 @@ async function main() {
   const cw = await claimLaunchBonus(wait.id, 'Cam');
   check('Cam’s claim then takes the place', cw.claimed === true, cw);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: wait.id } });
+  // Review of #796: a change decided on a stale plan (from) is refused under the lock, so a manager who read
+  // "trial" can't take a course off one year that the owner just put on it.
+  const racer = await course('racer');
+  await prisma.course.update({ where: { id: racer.id }, data: { contractPlan: 'one_year' } });
+  const stale = await setContractPlan(racer.id, { plan: 'month_to_month', from: 'trial' }, 'tester').then(() => 'saved', e => e instanceof PlanChangedError ? 'refused' : String(e));
+  check('a stale plan change is refused and the course stays on one year', stale === 'refused' && (await prisma.course.findUnique({ where: { id: racer.id } }))?.contractPlan === 'one_year', stale);
+  const fresh = await setContractPlan(racer.id, { plan: 'month_to_month', from: 'one_year' }, 'tester');
+  check('the same change with the plan it read goes through', fresh?.plan === 'month_to_month' && (await prisma.course.findUnique({ where: { id: racer.id } }))?.contractPlan === 'month_to_month', fresh);
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 
