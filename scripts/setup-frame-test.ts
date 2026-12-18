@@ -17,7 +17,7 @@ function view(states: Partial<Record<StepKey, 'done' | 'waiting' | 'todo' | 'lat
   const keys: StepKey[] = ['agreements', 'course', 'paid', 'counters', 'pins', 'devices', 'live'];
   const st = { counters: 'later', pins: 'later', devices: 'later', ...states } as Record<StepKey, 'done' | 'waiting' | 'todo' | 'later'>;
   return { live: false, progress: { steps: keys.map(k => ({ key: k, state: st[k] ?? 'todo', pages: [] })), done: 0, total: 7, next: null, goLive: [], canGoLive: false },
-    pages: Object.fromEntries(done.map(p => [p, true])), hasMemberships: null, runsEvents: null, counters: null, pinsJustMe: false, devices: [], fix: {}, canPressGoLive: false, waitingForApproval: false };
+    pages: Object.fromEntries(done.map(p => [p, true])), hasMemberships: null, runsEvents: null, counters: null, pinsJustMe: false, fix: {}, canPressGoLive: false, waitingForApproval: false };
 }
 import { FIX_PAGE } from '../src/lib/setup-owner';
 import { shellPathKey } from '../src/components/dashboard/shell-paths';

@@ -31,7 +31,7 @@ import { computeStripeGoLiveCheck } from './go-live-preflight';
 import { hasAcceptedAgreement } from './agreement-gate';
 import { firstCheckInAfterGoLive } from './course-checkin';
 import { setupV2Progress, READER_ROW_LABEL, type SetupProgress, type GoLiveCheck } from './setup-steps';
-import { ownerPhoneInstalled, readDevices } from './setup-counters';
+import { ownerAppInstalled } from './setup-devices';
 import { policyFrom, describePolicy, isLateFeeTiming, isFeeBasis } from './cancel-policy';
 import { CANCELLATION_HOURS_MAX } from './settings-validation';
 import { sendCourseReadyToGoLiveAlert } from './email';
@@ -123,6 +123,8 @@ export const SETUP_FACTS_SELECT = {
   counters: { where: { archivedAt: null }, select: { id: true, tabs: true, createdAt: true, devices: { where: { revokedAt: null }, select: { revokedAt: true, expiresAt: true, lastUsedAt: true, createdAt: true } } } },
   counterPeople: { where: { active: true, pinHash: { not: null } }, select: { kind: true, counterId: true, staffId: true, operatorId: true, pinSetAt: true } },
   staff: { where: { active: true, disabledAt: null, removedAt: null }, select: { id: true } },
+  // #802: the dashboard devices that ran as the installed app ("Your own phone has the app" reads the owner's).
+  operatorDevices: { where: { revokedAt: null, installedAt: { not: null } }, select: { operatorId: true } },
   schedules: { select: { active: true, daysOfWeek: true, startTime: true, endTime: true, intervalMinutes: true, greenFeeWeekdayCents: true, greenFeeWeekendCents: true, productId: true, product: { select: { active: true } } } },
 } as const;
 type SetupFactsCourse = Prisma.CourseGetPayload<{ select: typeof SETUP_FACTS_SELECT }>;
@@ -200,9 +202,10 @@ export function setupProgressFor(course: SetupFactsCourse & { setup: NonNullable
     agreementsSigned: f.agreementsSigned, stripeActive: f.stripeActive, stripeStarted: !!f.stripeStarted, live: course.active, countersBuilt: countersOn,
     // "Logo added" reads the real logo, not the Logo and photos page's doneAt (that page can be passed without one).
     logoAdded: course.logoUrl.trim() !== '',
-    // "Your own phone has the app": a phone on Set up your devices that the owner's own login marked installed
-    // (SETUP-COUNTERS-FORMS, Cam 2026-12-07). A Can wait row, so it never gates going live.
-    ownerAppInstalled: ownerPhoneInstalled(readDevices(s.devicesList)),
+    // "Your own phone has the app": #802 (Beast 2026-12-18), one of the owner's own dashboard devices was seen running as
+    // the installed app (lib/setup-devices), no longer a button pressed on a typed list. A Can wait row, so it never
+    // gates going live.
+    ownerAppInstalled: ownerAppInstalled(course),
     // READER-1: undefined (no row, no gate) unless READER_REQUIRED is on and this is not a test course.
     reader: readerGate(course),
   });

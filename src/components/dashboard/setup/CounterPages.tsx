@@ -7,7 +7,8 @@
 //   What each counter shows  read from those answers; set for real when counter mode turns on.
 //   Managers and counter PINs  the owner adds people with Team's own role and invite popups (never a copy), or says
 //                            Just me for now. PINs are GreenReserve's to hand out with counter mode (COUNTER-PINS).
-//   Set up your devices      the devices they'll use, today's install steps (PWA-INSTALL), Done on this device.
+//   Set up your devices      #802: "What is this device?" on the device itself (install, then pair and its PIN), and
+//                            the course's real devices, read again while the page is open (./DevicesPage).
 // No row just says it can wait: each says Answered or Not answered, or gives the one-line reason it has to wait.
 import { CountersPage, TabsPage } from './CountersPage';
 import { PinsPage } from './PinsPage';
@@ -24,7 +25,7 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   const body = page === 'counters' ? <CountersPage view={view} act={act} saveRef={saveRef} owner={owner} />
     : page === 'tabs' ? <TabsPage view={view} onGo={onGo} owner={owner} />
     : page === 'pins' ? <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />
-    : <DevicesPage view={view} act={act} saveRef={saveRef} />;
+    : <DevicesPage view={view} owner={owner} accessLoaded={accessLoaded} onChanged={onChanged} />;
   if (!view.progress.countersBuilt) return body;
   // Beast 2026-12-17 (#778): "make it so it asks the counters pins and tablets section but if they dont have access at
   // the moment ... it can set up later", and "that has to be in the onbaording screen and process that should not bring
@@ -36,7 +37,9 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   return (
     <>
       <CounterStatus page={key} view={view} owner={owner} accessLoaded={accessLoaded} />
-      {card && <div className="mb-4 max-w-[720px]"><CountersCard onChange={onChanged} /></div>}
+      {/* #802: on Set up your devices the device is set up from "What is this device?" below, so the card's own
+          "Make this a counter tablet" (the same flow) is left off there. */}
+      {card && <div className="mb-4 max-w-[720px]"><CountersCard onChange={onChanged} pairLinks={key !== 'devices'} /></div>}
       {body}
     </>
   );

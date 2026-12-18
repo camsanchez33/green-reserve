@@ -212,6 +212,41 @@ export async function counterDeviceName(req: NextRequest, courseId: string, now 
   return d ? d.name || d.counter.name || null : null;
 }
 
+/**
+ * #802: this browser runs as the installed GreenReserve app (the page saw display-mode standalone, or the browser's
+ * own install was accepted here). Stamps installedAt once on the device this browser is, for this session's course
+ * only; a device that is unknown, removed or another course's is left alone. Never throws: it is a label.
+ */
+export async function markDeviceInstalled(session: Who, token: string | null | undefined, now = new Date()): Promise<boolean> {
+  try {
+    const d = await currentDevice(session, token, now);
+    if (!d) return false;
+    await prisma.operatorDevice.updateMany({ where: { id: d.id, courseId: session.courseId, revokedAt: null, installedAt: null }, data: { installedAt: now } });
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ ev: 'operator_device.installed_fail', error: e instanceof Error ? e.message : String(e) }));
+    return false;
+  }
+}
+
+/**
+ * #802: pairing turns this browser into a counter tablet, so it is no longer one of the owner's own devices: its
+ * dashboard device (if it is this course's and still on the list) is removed, with the same 'dashboard_device' event
+ * the owner's Remove writes. Nobody is signed out by this (the pair route signs the owner out of this browser itself).
+ * Never throws: a failed removal leaves the pairing as it is.
+ */
+export async function releaseDeviceForCounter(req: Request, session: Who & { actorLabel?: string }, token: string | null | undefined, now = new Date()): Promise<void> {
+  if (!wellFormedToken(token)) return;
+  try {
+    const d = await prisma.operatorDevice.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true, courseId: true, revokedAt: true } });
+    if (!d || d.revokedAt || d.courseId !== session.courseId) return;
+    const r = await prisma.operatorDevice.updateMany({ where: { id: d.id, courseId: session.courseId, revokedAt: null }, data: { revokedAt: now, revokedBy: session.actorLabel ?? session.email } });
+    if (r.count === 1) await securityEvent(req, { kind: 'dashboard_device', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device removed: ${d.id} (paired as a counter tablet)` });
+  } catch (e) {
+    console.error(JSON.stringify({ ev: 'operator_device.release_fail', error: e instanceof Error ? e.message : String(e) }));
+  }
+}
+
 /** The one-time step and the "rename this device" field: name the device this browser is. Owner or staff. */
 export async function nameCurrentDevice(_req: Request, session: Who, token: string | null | undefined, input: { name?: unknown; skip?: unknown }, now = new Date()): Promise<DeviceResult<{ device: CurrentDevice }>> {
   const d = await currentDevice(session, token, now);

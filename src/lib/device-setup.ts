@@ -1,0 +1,69 @@
+// #802 (Beast 2026-12-18): "the install should be explained before they go into the live site and it should be a real
+// download that actually takes place". Setting up a device happens on the device itself, in one flow
+// (components/dashboard/setup/DeviceSetupFlow): What is this device? → install, explained → pair and its PIN.
+// Pure and client-safe: which install this browser gets, and the flow's words (DENSE: the words live here).
+//
+// Which install (installPath):
+//   app        already running as the installed app: no install screen, straight on.
+//   prompt     Chrome or Edge (Windows, Android, ChromeOS) offered its install: the button replays the browser's own
+//              dialog (components/pwa/install-store), and the browser's appinstalled moves the flow on. The installed
+//              app shares the browser's sign-in, so pairing can go on here.
+//   ios        iPhone or iPad Safari: Share, then Add to Home Screen. A Home Screen app keeps its OWN cookies, so the
+//              device is set up inside the app (open it, sign in, pick the counter again), never before.
+//   mac-safari Mac Safari: File, then Add to Dock; the Dock app keeps its own cookies too, so the same.
+//   other      a browser that can't install (Firefox), or Chrome before it offers it: say so; the browser works.
+// On a Windows computer the signed desktop app is offered as a download when the server says one is published
+// (lib/desktop-download; hidden until then). It keeps its own cookies too, so the computer finishes inside it.
+// Every path keeps "Use it in the browser for now", which pairs without installing.
+
+export type InstallPath = 'app' | 'prompt' | 'ios' | 'mac-safari' | 'other';
+
+export const isWindows = (ua: string) => /Windows NT/.test(ua);
+
+/** `safari`: components/pwa/install-store safariKind for this browser. */
+export function installPath(b: { standalone: boolean; canPrompt: boolean; safari: 'ios' | 'mac-safari' | null }): InstallPath {
+  if (b.standalone) return 'app';
+  if (b.canPrompt) return 'prompt';
+  return b.safari ?? 'other';
+}
+
+/** The flow's words. `c` is the counter's name. */
+export const DEVICE_WORDS = {
+  pickTitle: 'What is this device?',
+  pickNote: 'Do this on the device itself. Pick the counter it sits at, or say it is your own.',
+  own: 'My own computer or phone',
+  ownNote: 'Stays signed in as you.',
+  counterNote: (hasPin: boolean) => (hasPin ? 'A counter tablet. Has its PIN.' : 'A counter tablet. Gets its PIN here.'),
+  installTitle: 'Install GreenReserve',
+  installNote: 'It opens in its own window, like any app, and stays signed in.',
+  installButton: 'Install app',
+  promptNote: 'Your browser asks to install it. Press Install.',
+  iosSteps: ['Tap Share, at the foot of Safari (on an iPad, at the top).', 'Tap Add to Home Screen, then Add.', 'Open GreenReserve from your Home Screen and sign in there.'],
+  macSteps: ['In the menu bar choose File, then Add to Dock.', 'Press Add.', 'Open GreenReserve from your Dock and sign in there.'],
+  finishInApp: (c: string | null) => (c ? `Then open Set up your devices in the app and pick ${c} again. The app keeps its own sign-in, so this device is set up there.` : 'Then open Set up your devices in the app. The app keeps its own sign-in, so it is recorded there.'),
+  other: 'This browser isn’t offering to install GreenReserve. To install it, open greenreserve.app/dashboard in Chrome or Edge. Already installed? Carry on here: the app shows as Installed the first time it opens.',
+  windowsTitle: 'Download for Windows',
+  windowsNote: 'The GreenReserve app for Windows. It goes into your Downloads.',
+  windowsAfter: (c: string | null) => `Open the installer from your Downloads, then open GreenReserve from the Start menu and sign in there. ${c ? `Open Set up your devices in the app and pick ${c} again.` : 'Open Set up your devices in the app.'} The app keeps its own sign-in, so this computer is set up there.`,
+  orBrowser: 'Or install it from this browser',
+  inBrowser: 'Use it in the browser for now',
+  pairTitle: (c: string) => `Make this device ${c}`,
+  // #793 (Beast 2026-12-18): he paired his own computer by mistake and was locked out; say which device this is.
+  pairNote: (c: string) => `The device you are using right now becomes ${c}. Do this on that counter’s tablet or computer itself, not your own device. You’ll be signed out here, and it opens to the PIN pad. It works for 90 days, or until it goes 14 days unused.`,
+  nameLabel: 'Device name',
+  keepPin: (c: string) => `${c} already has a PIN. Everyone at it uses that one.`,
+  newPinLink: 'Show a new PIN',
+  newPinChosen: 'A new PIN shows next. The old one stops working.',
+  keepPinLink: 'Keep the PIN it has',
+  firstPin: (c: string) => `${c} gets its PIN next. Everyone at it uses it.`,
+  pairButton: 'Pair this device',
+  pinTitle: (c: string) => `${c}’s PIN`,
+  pinNote: 'Everyone at this counter uses it. It won’t be shown again.',
+  usePin: (c: string) => `Use ${c}’s PIN.`,
+  usePinNote: 'The same PIN as before. Everyone at this counter uses it.',
+  openPad: 'Open the PIN pad',
+  ownDone: 'This device is set up',
+  ownDoneApp: 'It runs as the app. It shows on your list as Installed.',
+  ownDoneBrowser: 'It shows on your list as In browser. Install it any time from this step.',
+  close: 'Close',
+} as const;

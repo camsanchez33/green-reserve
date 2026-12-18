@@ -1,7 +1,8 @@
 'use client';
 // COUNTER-MODE part 3 (Cam 2026-12-07): Team → Counters, the owner's alone. Each counter with what it shows, its
 // shared PIN and its tablets; then the people with their own PIN. PINs are given and reset here and shown once
-// (COUNTER-PINS); tablets are paired from the tablet itself ("Make this a counter tablet") and removed here
+// (COUNTER-PINS); tablets are paired from the tablet itself ("Make this a counter tablet", #802: the same full-screen
+// flow as setup's Set up your devices, install explained first, then the counter's PIN) and removed here
 // (COUNTER-DEVICES-OWNER). The first visit makes the counters from setup's answers when there are none.
 // Data: /api/operator/counters.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,7 +10,8 @@ import { Card } from '@/components/ui/Card';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { toast } from '@/components/dashboard/Toast';
 import { LINK, LINK_BAD, PlusButton, whenShort } from './shared';
-import { AddCounterPopup, AddPersonPopup, PairPopup, PinPopup, counterAction, tabsLine, type Candidate, type CounterRow } from './CounterPopups';
+import { AddCounterPopup, AddPersonPopup, PinPopup, counterAction, tabsLine, type Candidate, type CounterRow } from './CounterPopups';
+import { DeviceSetupFlow } from '@/components/dashboard/setup/DeviceSetupFlow';
 import { useDashboardAccess } from '@/lib/use-dashboard-access';
 
 type Device = { id: string; name: string; pairedAt: string; lastUsedAt: string; current: boolean };
@@ -20,8 +22,9 @@ type Open = null | { kind: 'counter' } | { kind: 'person' } | { kind: 'pair'; co
 
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-1.5 min-h-[44px] border-t border-line text-[13.5px] text-ink';
 
-/** `onChange`: called after each change made here (setup's frame re-reads its own view, #778). */
-export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
+/** `onChange`: called after each change made here (setup's frame re-reads its own view, #778). `pairLinks`: show
+ *  "Make this a counter tablet" (off on setup's Set up your devices, which asks "What is this device?" itself). */
+export function CountersCard({ onChange, pairLinks = true }: { onChange?: () => void; pairLinks?: boolean } = {}) {
   const access = useDashboardAccess();
   const courseCashOff = access.loaded && !access.takesCash; // CASH-OFF-WORDS: every counter reads "Card only" when the course doesn't take cash
   const [data, setData] = useState<Data | null>(null);
@@ -96,7 +99,7 @@ export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
           {c.removedForGuessing.map(d => (
             <p key={d.id} className="px-3.5 py-1.5 border-t border-line text-[12.5px] text-bad">{d.name || 'A tablet'} was removed after too many wrong PINs, {whenShort(d.at)}.</p>
           ))}
-          {data.tabletsOn && !c.devices.some(d => d.current) && (
+          {pairLinks && data.tabletsOn && !c.devices.some(d => d.current) && (
             <div className={ROW}><button type="button" className={LINK} onClick={() => setOpen({ kind: 'pair', counter: c })}>Make this a counter tablet</button></div>
           )}
         </section>
@@ -120,7 +123,11 @@ export function CountersCard({ onChange }: { onChange?: () => void } = {}) {
       )}
       {open?.kind === 'counter' && <AddCounterPopup onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Counter added.', 'ok'); reload(); }} />}
       {open?.kind === 'person' && data && <AddPersonPopup counters={data.counters} candidates={data.candidates} onClose={() => setOpen(null)} onPin={(name, pin) => { setOpen({ kind: 'pin', name, pin }); reload(); }} />}
-      {open?.kind === 'pair' && <PairPopup counter={open.counter} onClose={() => setOpen(null)} />}
+      {open?.kind === 'pair' && data && (
+        <DeviceSetupFlow counters={data.counters.map(c => ({ id: c.id, name: c.name, hasPin: !!c.shared }))} tabletsOn={!!data.tabletsOn}
+          start={{ kind: 'counter', counter: { id: open.counter.id, name: open.counter.name, hasPin: !!data.counters.find(c => c.id === open.counter.id)?.shared } }}
+          onClose={() => setOpen(null)} />
+      )}
       {open?.kind === 'pin' && <PinPopup name={open.name} pin={open.pin} onClose={() => setOpen(null)} />}
     </Card>
   );

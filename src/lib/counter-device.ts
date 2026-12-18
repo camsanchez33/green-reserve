@@ -13,6 +13,9 @@
 //     its counter is not archived, on EVERY call: there is no cache, so a removed device stops at once.
 //   - Using it moves lastUsedAt (at most every LAST_USED_EVERY_MS, so a busy tablet is not a write per request).
 //   - Pairing and removing write securityEvent(); the token never goes in a log or an event.
+//   - #802: installedAt says whether the device has the GreenReserve app (its own page reported running as the installed
+//     app, or the browser's install accepted just before pairing). Self-reported and only a label on the owner's device
+//     list: it never decides who may sign in or what a PIN opens.
 import { randomBytes } from 'crypto';
 import { prisma } from './prisma';
 import { hashToken } from './token-hash';
@@ -49,30 +52,35 @@ export function deviceDeadReason(d: { revokedAt: Date | null; expiresAt: Date; l
 }
 
 /** Pair a device to one of this course's counters. Returns the token to hand the device once. */
-export async function pairCounterDevice(req: Request | null, session: Who, input: { counterId: string; name?: string }, now = new Date()): Promise<DeviceResult<{ deviceId: string; token: string; expiresAt: Date }>> {
+export async function pairCounterDevice(req: Request | null, session: Who, input: { counterId: string; name?: string; installed?: boolean }, now = new Date()): Promise<DeviceResult<{ deviceId: string; token: string; expiresAt: Date; counterName: string }>> {
   if (!canPairDevices(session)) return { ok: false, status: 403, error: 'Only the course owner can set up a counter device.' };
   // Part 4b final review (2026-12-09): no new counter tablet while counter mode is off (lib/counter-mode), so with it off
   // no new counter session can start and the course's email logins work exactly as before counter mode.
   if (!counterModeOn()) return { ok: false, status: 409, error: TABLETS_OFF };
   const name = String(input.name ?? '').replace(/\s+/g, ' ').trim();
   if (name.length > DEVICE_NAME_MAX) return { ok: false, status: 400, error: `Keep the name to ${DEVICE_NAME_MAX} characters.` };
-  const counter = await prisma.counter.findFirst({ where: { id: String(input.counterId ?? ''), courseId: session.courseId, archivedAt: null }, select: { id: true } });
+  const counter = await prisma.counter.findFirst({ where: { id: String(input.counterId ?? ''), courseId: session.courseId, archivedAt: null }, select: { id: true, name: true } });
   if (!counter) return { ok: false, status: 404, error: 'Counter not found' };
   const token = newDeviceToken();
   const expiresAt = new Date(now.getTime() + DEVICE_TTL_DAYS * DAY);
   const d = await prisma.counterDevice.create({ data: {
     courseId: session.courseId, counterId: counter.id, name, tokenHash: hashToken(token),
     registeredById: session.actorId, registeredBy: session.actorLabel, registeredStaff: session.isStaff,
-    createdAt: now, lastUsedAt: now, expiresAt,
+    createdAt: now, lastUsedAt: now, expiresAt, installedAt: input.installed === true ? now : null,
   }, select: { id: true } });
   await securityEvent(req, { kind: 'new_device', surface: 'course', accountId: session.actorId, detail: `counter device paired: ${d.id}, counter ${counter.id}` });
-  return { ok: true, deviceId: d.id, token, expiresAt };
+  return { ok: true, deviceId: d.id, token, expiresAt, counterName: counter.name };
+}
+
+/** #802: the device's own page says it runs as the installed app. Only a working device, only the first time. */
+export async function markCounterDeviceInstalled(deviceId: string, now = new Date()): Promise<void> {
+  await prisma.counterDevice.updateMany({ where: { id: deviceId, revokedAt: null, installedAt: null }, data: { installedAt: now } });
 }
 
 export type ValidDevice = { id: string; courseId: string; counterId: string };
 /** A working device with what the counter session needs (part 3): its name, its counter's name and tabs, and the hash
  *  of its one live session (lib/counter-session). Never the token or its hash. */
-export type LiveDevice = ValidDevice & { name: string; sessionHash: string | null; counter: { name: string; tabs: string[]; takesCash: boolean } };
+export type LiveDevice = ValidDevice & { name: string; sessionHash: string | null; installedAt: Date | null; counter: { name: string; tabs: string[]; takesCash: boolean } };
 
 /**
  * The device this token belongs to, while it still works; else null. With `courseId`, a device of any other course
@@ -95,7 +103,7 @@ export async function readCounterDevice(token: string | null | undefined, now = 
     // Conditional: never revives a device removed in between, never moves lastUsedAt backwards.
     await prisma.counterDevice.updateMany({ where: { id: d.id, revokedAt: null, lastUsedAt: { lt: now } }, data: { lastUsedAt: now } });
   }
-  return { id: d.id, courseId: d.courseId, counterId: d.counterId, name: d.name, sessionHash: d.sessionHash, counter: { name: d.counter.name, tabs: d.counter.tabs, takesCash: d.counter.takesCash } };
+  return { id: d.id, courseId: d.courseId, counterId: d.counterId, name: d.name, sessionHash: d.sessionHash, installedAt: d.installedAt, counter: { name: d.counter.name, tabs: d.counter.tabs, takesCash: d.counter.takesCash } };
 }
 
 /** Remove one of this course's devices; it stops working on its next request. Owner only. */

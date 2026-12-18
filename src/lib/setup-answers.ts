@@ -31,7 +31,8 @@ import { goLiveEmail, FEE_SENTENCES } from './email-staff';
 import { emailSite } from './email-layout';
 import { ADMIN_EMAIL } from './contact';
 import { isStripeFullyActive } from './stripe-return';
-import { readCountersAnswers, readDevices, runsLine, floatLine, closeOutLine, counterTabs, PAYMENTS_LABEL, DEVICE_TYPE_LABEL } from './setup-counters';
+import { readCountersAnswers, runsLine, floatLine, closeOutLine, counterTabs, PAYMENTS_LABEL } from './setup-counters';
+import { deviceLines } from './setup-devices';
 
 export type AnswerTone = 'ok' | 'warn' | 'bad' | 'neutral';
 /** One plain row. `word`: a status word at the row's end, in `tone`. `pre`: keep the line breaks. `href`: a file of
@@ -129,6 +130,10 @@ const ANSWER_SELECT = {
   courseProducts: { orderBy: { sortOrder: 'asc' as const }, select: { label: true, holes: true, active: true } },
   membershipTiers: { where: { active: true }, orderBy: { createdAt: 'asc' as const }, select: { name: true, annualFeeCents: true, initiationFeeCents: true, joinOnline: true } },
   _count: { select: { photos: true } },
+  // #802: the course's real devices (counter tablets, and the owner's own dashboard devices), never a typed list.
+  operatorId: true,
+  counterDevices: { where: { revokedAt: null, counter: { archivedAt: null } }, orderBy: { createdAt: 'asc' as const }, select: { name: true, installedAt: true, createdAt: true, lastUsedAt: true, expiresAt: true, revokedAt: true, counter: { select: { name: true } } } },
+  operatorDevices: { where: { revokedAt: null }, orderBy: { lastSeenAt: 'desc' as const }, take: 20, select: { name: true, browser: true, installedAt: true, operatorId: true } },
 } as const;
 
 const JOIN: Record<string, string> = { off: 'not sold online', instant: 'joins online', request: 'asks to join online' };
@@ -239,7 +244,7 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
   const stamp = (k: string, at: Date | null | undefined): AnswerRow => (at ? { k, v: `Finished ${day(at)}`, tone: 'ok', word: 'Done' } : { k, v: 'Not finished', tone: 'neutral' });
   const people = staff.filter(s => s.active);
   const counters = readCountersAnswers(c.setup?.countersAnswers);
-  const devices = readDevices(c.setup?.devicesList);
+  const devices = deviceLines({ counterDevices: c.counterDevices, ownDevices: c.operatorDevices.filter(d => !!c.operatorId && d.operatorId === c.operatorId) });
 
   return {
     courseId,
@@ -272,7 +277,7 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
       ],
       devices: [
         stamp('Set up your devices', pages.devicesDoneAt),
-        { k: 'Devices', pre: true, v: devices.length ? devices.map(d => `${d.name} · ${DEVICE_TYPE_LABEL[d.type]} · ${d.installedAt ? 'app installed' : 'app not installed yet'}`).join('\n') : 'None named' },
+        { k: 'Devices', pre: true, v: devices.length ? devices.join('\n') : 'None set up yet' },
       ],
       live: [
         { k: 'Asked to go live', v: c.setup?.readyAt ? day(c.setup.readyAt) : c.active ? 'Answered' : 'Not yet' },

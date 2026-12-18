@@ -16,7 +16,7 @@ import { stripe } from './stripe';
 import { counterSetupGaps, isBookableSchedule, isSavedCancelPolicy, nameAddressComplete, setupFacts, SETUP_FACTS_SELECT, type CounterGaps, type SetupFacts } from './course-golive';
 import type { GoLiveRowKey, PageKey } from './setup-steps';
 import { isStripeFullyActive } from './stripe-return';
-import { readCountersAnswers, readDevices, type CountersAnswers, type SetupDevice } from './setup-counters';
+import { readCountersAnswers, type CountersAnswers } from './setup-counters';
 import { readerStepView } from './reader-orders';
 import type { ReaderStepView } from './reader-catalog';
 
@@ -113,7 +113,6 @@ export type OwnerSetupView = {
   /** SETUP-COUNTERS-FORMS: what was answered on steps 4-6 (lib/setup-counters). null / false / [] = not answered. */
   counters: CountersAnswers | null;
   pinsJustMe: boolean;
-  devices: SetupDevice[];
   /** READER-1: the "Your card reader" page (lib/reader-orders readerStepView); null while READER_LEND_ON is off,
    *  and then the frame has no such page. */
   reader: ReaderStepView | null;
@@ -135,7 +134,7 @@ export type OwnerSetupView = {
 export async function ownerSetupView(courseId: string, opts: { isOwner: boolean }): Promise<OwnerSetupView | null> {
   const [course, setup] = await Promise.all([
     prisma.course.findUnique({ where: { id: courseId }, select: { stripeAccountId: true, stripeAccountActive: true, firstWentLiveAt: true, archivedAt: true } }),
-    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true, readyAt: true, countersAnswers: true, pinsJustMe: true, devicesList: true } }),
+    prisma.courseSetup.findUnique({ where: { courseId }, select: { hasMemberships: true, runsEvents: true, readyAt: true, countersAnswers: true, pinsJustMe: true } }),
   ]);
   if (!course || !setup) return null;
   const stripeStarted = await stripeStartedFor(course);
@@ -157,7 +156,6 @@ export async function ownerSetupView(courseId: string, opts: { isOwner: boolean 
     runsEvents: setup.runsEvents,
     counters: readCountersAnswers(setup.countersAnswers),
     pinsJustMe: setup.pinsJustMe === true,
-    devices: readDevices(setup.devicesList),
     reader,
     counterGaps: rows ? counterSetupGaps(rows) : null,
     fix: FIX_PAGE,

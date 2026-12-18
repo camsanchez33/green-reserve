@@ -6,8 +6,7 @@
 import { readFileSync } from 'fs';
 import {
   parseCountersAnswers, readCountersAnswers, countersLine, runsLine, floatLine, closeOutLine, counterTabs, dollarsToCents, centsToDollars,
-  parseNewDevice, readDevices, anyInstalled, ownerPhoneInstalled, devicesLine, INSTALL_STEPS, SAVED_FOR_COUNTER_MODE, PINS_COME_LATER,
-  PAIRING_COMES_LATER, MAX_FLOAT_CENTS, SAY, type SetupDevice,
+  SAVED_FOR_COUNTER_MODE, PINS_COME_LATER, PAIRING_COMES_LATER, MAX_FLOAT_CENTS, SAY,
 } from '../src/lib/setup-counters';
 import { counterSetupGaps, counterSetupPages } from '../src/lib/course-golive';
 import { COUNTERS_ON, COUNTER_STEP_NOTE, COUNTER_STEP_NOTE_FIRST, COUNTER_STEP_NOTE_STAFF, counterGapRows, counterStepDone } from '../src/lib/setup-counters';
@@ -46,21 +45,8 @@ check('what each counter shows follows the approved plan', JSON.stringify(counte
   && counterTabs(val({ runs: 'neither' })!, { hasMemberships: true, runsEvents: true }).length === 0 && counterTabs(val({ ...full, runs: 'pro_shop' })!, { hasMemberships: null, runsEvents: true })[0].tabs.join() === 'Tee sheet,Register,Events');
 
 // ── Devices ──
-const nd = (raw: unknown) => { const p = parseNewDevice(raw); return p.ok ? p.value : null; };
-check('a device needs a name and a kind', JSON.stringify(nd({ name: '  Front   desk ', type: 'computer' })) === JSON.stringify({ name: 'Front desk', type: 'computer' }) && !nd({ name: '', type: 'phone' }) && !nd({ name: 'x', type: 'watch' }) && !nd({ name: 'x'.repeat(41), type: 'phone' }) && !nd(null));
-const dev = (o: Partial<SetupDevice>): SetupDevice => ({ id: 'd1', name: 'Front desk', type: 'computer', installedAt: null, installedByOwner: false, ...o });
-const list = [dev({}), dev({ id: 'd2', name: 'Cart barn', type: 'tablet', installedAt: '2026-12-07T15:00:00.000Z' })];
-check('the stored list reads back; anything that is not a whole device is dropped', JSON.stringify(readDevices(list)) === JSON.stringify(list) && readDevices(null).length === 0 && readDevices([{ id: '', name: 'x', type: 'phone' }, { id: 'a', name: 'x', type: 'fridge' }, 'x', null]).length === 0);
-check('a bad date reads as not installed, and "by the owner" needs an install', (() => { const r = readDevices([{ id: 'a', name: 'x', type: 'phone', installedAt: 'soon', installedByOwner: true }]); return r[0].installedAt === null && r[0].installedByOwner === false; })());
-check('done needs at least one installed device', !anyInstalled([dev({})]) && anyInstalled(list) && !anyInstalled([]));
-check('"Your own phone has the app" is a phone the owner marked installed, nothing else', !ownerPhoneInstalled(list)
-  && !ownerPhoneInstalled([dev({ type: 'phone', installedAt: '2026-12-07T15:00:00.000Z', installedByOwner: false })])
-  && !ownerPhoneInstalled([dev({ type: 'tablet', installedAt: '2026-12-07T15:00:00.000Z', installedByOwner: true })])
-  && ownerPhoneInstalled([dev({ type: 'phone', installedAt: '2026-12-07T15:00:00.000Z', installedByOwner: true })]));
-check('the change log line', devicesLine(list) === 'Front desk (computer) · Cart barn (tablet, installed)');
-const steps = JSON.stringify(INSTALL_STEPS);
-check('install steps are today\'s browser install for each kind, with no installer link', ['computer', 'tablet', 'phone'].every(k => INSTALL_STEPS[k as 'phone'].steps.length >= 2) && steps.includes('greenreserve.app/dashboard') && steps.includes('Add to Home Screen') && steps.includes('Add to Dock') && steps.includes('Install app')
-  && !/\.exe|\.dmg|download|github/i.test(steps));
+// #802: the typed device list is gone (scripts/device-setup-test.ts covers what replaced it).
+check('#802 no typed device list is left in lib/setup-counters', !/parseNewDevice|readDevices|INSTALL_STEPS|Done on this device|devicesList\b.*read/.test(read('src/lib/setup-counters.ts').replace(/^\/\/.*$/gm, '')));
 
 // ── The one step list: answered steps are Done; unanswered ones still never block or become the next step ──
 const blank: SetupFields = { basicsDoneAt: null, ratesDoneAt: null, cancelDoneAt: null, lookDoneAt: null, extrasDoneAt: null, countersDoneAt: null, tabsDoneAt: null, pinsDoneAt: null, devicesDoneAt: null };
@@ -104,16 +90,15 @@ check('PINs: GreenReserve assigns 6 digits with counter mode (COUNTER-PINS); not
 check('pairing is one line, with counter mode', PAIRING_COMES_LATER.includes('comes with counter mode') && pages.includes('{PAIRING_COMES_LATER}'));
 check('people are added with Team\'s own role and invite popups, never a copy', pages.includes("from '@/components/dashboard/team/InvitePopup'") && pages.includes("from '@/components/dashboard/team/RolePopup'") && !pages.includes('/api/operator/staff'));
 check('…the owner only; a manager is told who adds people', pages.includes('if (owner) load()') && pages.includes('{SAY.ownerAdds}') && SAY.ownerAdds === 'The course owner adds people from their own login.');
-check('"Just me for now" and "Done on this device" are there', pages.includes('>Just me for now</button>') && pages.includes('>Done on this device</button>'));
-check('this device offers the real install (PWA-INSTALL), from the shared store', pages.includes('useInstallApp()') && pages.includes('SAFARI_INSTALL_TEXT[install]'));
+check('"Just me for now" is there, and "Done on this device" is gone (#802)', pages.includes('>Just me for now</button>') && !pages.includes('Done on this device'));
+check('#802 Set up your devices asks "What is this device?" and opens the on-device flow', pages.includes('{W.pickTitle}') && pages.includes('<DeviceSetupFlow'));
 check('look: Garamond headings, no placeholder words, no large radii, state as StatusDot words', pages.includes('font-serif') && !/placeholder=/.test(pages) && !/rounded-(xl|2xl|3xl)|font-black|tracking-widest/.test(pages) && pages.includes("import { StateWord } from './OtherPages'"));
-check('Continue saves a started form first (and shows what is missing), so nothing typed is dropped', frame.includes('continuePage(page, { save: pageSave.current ?? undefined,') && pages.includes('saveRef.current = dirty ? submit : null;') && pages.includes('saveRef.current = name.trim() ? addTyped : null;'));
-check('Add device then Continue before the answer never adds it twice: one request at a time, Continue waits for it', pages.includes('while (flight.current) { const e = await flight.current; if (e) return e; }') && pages.includes("if (!e && body.action === 'device_add') typeName('')") && pages.includes('if (flight.current) return false;') && !pages.includes("() => act({ action: 'device_add'"));
+check('Continue saves a started form first (and shows what is missing), so nothing typed is dropped', frame.includes('continuePage(page, { save: pageSave.current ?? undefined,') && pages.includes('saveRef.current = dirty ? submit : null;'));
 check('Your counters: Save then Continue shares one request too', pages.includes('if (flight.current) return flight.current;'));
 check('a never-saved form can be cancelled back to empty once something is picked (an optional page never traps the owner)', pages.includes('{(saved || changed) && <button') && pages.includes('onClick={cancel}>Cancel</button>') && pages.includes('setD(draftOf(saved)); setErr(\'\');') && pages.includes('if (saved) setEditing(false);'));
 check('the owner\'s Go live checklist shows the row\'s note and no Fix on an answered row', other.includes('{r.note && <small') && other.includes("!r.ready && r.line !== 'Answered' && view.fix[r.key]"));
 check('the frame draws steps 4-6 from CounterPages and sends their answers to the setup API', frame.includes('<CounterPage page={page} view={view} act={act}') && frame.includes("dfetch<FrameView>('/api/operator/setup', { method: 'POST', body: JSON.stringify(body) })"));
-check('the route validates with the same lib and logs each change', route.includes('parseCountersAnswers(body.answers)') && route.includes("'setup.counters'") && route.includes("'setup.pinsJustMe'") && route.includes("'setup.devices'"));
+check('the route validates with the same lib and logs each change', route.includes('parseCountersAnswers(body.answers)') && route.includes("'setup.counters'") && route.includes("'setup.pinsJustMe'") && !route.includes("'device_add'"));
 check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcrypt|pinHash|securityEvent/.test((route + read('src/lib/setup-counters.ts')).replace(/\/\/.*$/gm, '')));
 
 // ── #778: with counter mode on, the pages say what is left on Team → Counters, and Continue says it too ──
@@ -130,7 +115,7 @@ check('answers never touch cash, PINs or sessions', !/takesCash|recordMove|bcryp
   check('#778 rows name how many are missing', counterGapRows(g)[2].line === '2 of your 3 counters have no PIN yet.' && counterGapRows({ counters: 1, noTabs: 0, noPin: 0, noTablet: 1 })[3].line === 'Your counter has no tablet yet.' && counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 })[3].line === 'None of your 2 counters has a tablet yet.');
   const tabsNoPins = { counters: 2, noTabs: 0, noPin: 2, noTablet: 2 };
   check('#778 each page\'s status is its own step: step 4 done without PINs, step 5 and 6 not', counterStepDone(tabsNoPins, 'counters') && counterStepDone(tabsNoPins, 'tabs') && !counterStepDone(tabsNoPins, 'pins') && !counterStepDone(tabsNoPins, 'devices') && counterStepDone({ counters: 2, noTabs: 0, noPin: 0, noTablet: 2 }, 'pins'));
-  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && pages.includes('!owner ? (made ? COUNTERS_ON.savedStaffMade : COUNTERS_ON.savedStaff)') && pages.includes('<CountersCard onChange={onChanged} />') && !COUNTERS_ON.savedMade.includes('makes'));
+  check('#778 once counters exist the answers no longer promise to make them', pages.includes('made ? COUNTERS_ON.savedMade') && pages.includes('!owner ? (made ? COUNTERS_ON.savedStaffMade : COUNTERS_ON.savedStaff)') && pages.includes('<CountersCard onChange={onChanged} pairLinks={key !== \'devices\'} />') && !COUNTERS_ON.savedMade.includes('makes'));
   check('#778 a manager is never pointed at the owner-only counters card', !/card/.test(COUNTERS_ON.savedStaff + COUNTERS_ON.savedStaffMade + COUNTERS_ON.setUpStaff + COUNTERS_ON.setUpStaffMade + COUNTERS_ON.tabsStart + COUNTER_STEP_NOTE_STAFF + COUNTER_STEP_NOTE_FIRST) && pages.includes('note={!owner ? COUNTER_STEP_NOTE_STAFF') && pages.includes('<TabsPage view={view} onGo={onGo} owner={owner} />'));
   check('#778 all done reads done', counterGapRows({ counters: 2, noTabs: 0, noPin: 0, noTablet: 0 }).every(r => r.done));
   check('#778 saving the answers makes the counters at once, owner only, with counter mode on', route.includes('if (counterModeOn() && !session.isStaff && session.operatorId) await countersFromSetupOnce(courseId);'));

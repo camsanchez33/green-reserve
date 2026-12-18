@@ -32,7 +32,8 @@ const pad = read('src/app/dashboard/counter/page.tsx');
 const padMain = pad.slice(pad.indexOf("pad.state === 'unpaired'"));
 const padAfterUnpaired = padMain.slice(padMain.indexOf('const keys'));
 ok('the PIN pad itself (not only the unpaired screen) links to email sign-in', padAfterUnpaired.includes('href="/dashboard/login"') && padAfterUnpaired.includes('Owner or manager? Sign in with email'));
-ok('the pair pop-up says the device in use becomes the tablet', read('src/components/dashboard/team/CounterPopups.tsx').includes('The device you are using right now becomes the {counter.name} tablet'));
+// #802: pairing is the on-device flow now (DeviceSetupFlow, its words in lib/device-setup); the #793 warning stays.
+ok('the pair screen says the device in use becomes the counter', read('src/lib/device-setup.ts').includes('`The device you are using right now becomes ${c}.') && read('src/components/dashboard/setup/DeviceSetupFlow.tsx').includes('{W.pairNote(counter.name)}'));
 const counterNotes = read('src/lib/setup-counters.ts');
 ok('setup tablets step says to pair on the device itself and warns about your own computer', counterNotes.includes('on that device itself') && counterNotes.includes('signs you out of it'));
 

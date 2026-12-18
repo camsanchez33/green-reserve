@@ -1,126 +1,144 @@
 'use client';
-// SETUP-COUNTERS-FORMS (Cam 2026-12-07), step 6 of the setup frame: the devices the course will use, today's install
-// steps (PWA-INSTALL: the browser's own install; no installer link), Done on this device. Pairing a device to a
-// counter comes with counter mode, so that part is one line. See ./CounterPages.
-import { useEffect, useRef, useState } from 'react';
-import { FIELD, LINK } from '@/components/dashboard/settings/ui';
-import { isStandalone, SAFARI_INSTALL_TEXT, useInstallApp } from '@/components/pwa/install-store';
-import { DEVICE_NAME_MAX, DEVICE_TYPES, DEVICE_TYPE_LABEL, INSTALL_STEPS, MAX_DEVICES, PAIRING_COMES_LATER, SAY, type DeviceType } from '@/lib/setup-counters';
+// SETUP-COUNTERS-FORMS (Cam 2026-12-07), step 6 of the setup frame: Set up your devices. See ./CounterPages.
+// #802 (Beast 2026-12-18): built from what is real, not a typed list. "What is this device?" opens the full-screen
+// flow on the device itself (./DeviceSetupFlow: install explained, then pair and its PIN). "Your devices" is the
+// course's live counter devices and the owner's own (GET /api/operator/devices/setup), read again every few seconds
+// while the page is open, so a device set up elsewhere shows up by itself. Remove takes a counter device off at once
+// (Team → Counters' own remove_device). The owner's alone: a manager sees one line saying so.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { dfetch } from '@/lib/dashboard-fetch';
+import { toast } from '@/components/dashboard/Toast';
+import { LINK } from '@/components/dashboard/settings/ui';
+import { whenShort } from '@/components/dashboard/team/shared';
+import { counterAction } from '@/components/dashboard/team/CounterPopups';
+import { PAIRING_COMES_LATER } from '@/lib/setup-counters';
+import { DEVICE_WORDS as W } from '@/lib/device-setup';
+import type { SetupCounter, SetupCounterDevice, SetupOwnDevice } from '@/lib/setup-devices';
 import { StateWord } from './OtherPages';
-import { GHOST, LABEL, NOTE, NotAnswered, ROW, Sheet, type SaveRef, type SetupAct } from './CounterParts';
+import { GHOST, LABEL, NOTE, ROW, Sheet } from './CounterParts';
+import { DeviceSetupFlow, type FlowChoice } from './DeviceSetupFlow';
 import type { FrameView } from './setup-pages';
 
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+type List = { counters: SetupCounter[]; counterDevices: SetupCounterDevice[]; ownDevices: SetupOwnDevice[]; tabletsOn: boolean; windowsDownload: string | null };
+/** How often the list is read again while the page is open and in view. */
+const EVERY_MS = 5000;
 
-export function DevicesPage({ view, act, saveRef }: { view: FrameView; act: SetupAct; saveRef: SaveRef }) {
-  const devices = view.devices;
-  const [name, setName] = useState('');
-  const [type, setType] = useState<DeviceType>('computer');
+export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: FrameView; owner: boolean; accessLoaded: boolean; onChanged?: () => void }) {
+  const [list, setList] = useState<List | null>(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<FlowChoice | null>(null);
   const [busy, setBusy] = useState('');
-  const [err, setErr] = useState('');
-  const { state: install, install: runInstall } = useInstallApp();
-  const [standalone, setStandalone] = useState(false);
-  useEffect(() => { setStandalone(isStandalone()); }, [install]);
+  const paused = useRef(false); paused.current = !!open;
+  const onChangedRef = useRef(onChanged); onChangedRef.current = onChanged;
+  const lastPaired = useRef<string | null>(null);
 
-  // One request at a time, for the buttons here AND the frame's Continue: `flight` is the request on its way and
-  // `typed` the name not added yet (cleared the moment its add succeeds, before anyone waiting on it goes on).
-  const flight = useRef<Promise<string | null> | null>(null);
-  const typed = useRef('');
-  const typeName = (v: string) => { typed.current = v; setName(v); };
-  function run(key: string, body: Record<string, unknown>): Promise<string | null> {
-    setBusy(key); setErr('');
-    const p = act(body)
-      .then(e => { if (!e && body.action === 'device_add') typeName(''); return e; })
-      .finally(() => { flight.current = null; setBusy(''); });
-    flight.current = p;
-    return p;
-  }
-  async function send(key: string, body: Record<string, unknown>) {
-    if (flight.current) return false;
-    const e = await run(key, body);
-    if (e) { setErr(e); return false; }
-    return true;
-  }
-  function add() {
-    if (!typed.current.trim()) { setErr(SAY.deviceName); return; }
-    send('add', { action: 'device_add', name: typed.current.trim(), type });
-  }
-  /** Continue adds a device that was typed but not added yet, so pressing it never drops it. Add device pressed and
-   *  then Continue before the answer: Continue waits for that add and finds nothing left to add (never twice). */
-  async function addTyped(): Promise<string | null> {
-    while (flight.current) { const e = await flight.current; if (e) return e; }
-    const n = typed.current.trim();
-    return n ? run('add', { action: 'device_add', name: n, type }) : null;
-  }
+  const load = useCallback(async () => {
+    const r = await dfetch<List>('/api/operator/devices/setup');
+    if (!r.ok || !Array.isArray(r.data?.counterDevices)) { setError(r.ok ? 'The device list came back empty.' : r.error); return; }
+    setList(r.data); setError('');
+    // A device paired or removed (here or on another device): the frame's own view (what is left to go live) follows.
+    const paired = r.data.counterDevices.map(d => d.id).join(',');
+    if (lastPaired.current !== null && lastPaired.current !== paired) onChangedRef.current?.();
+    lastPaired.current = paired;
+  }, []);
+  const mine = accessLoaded && owner;
   useEffect(() => {
-    saveRef.current = name.trim() ? addTyped : null;
-    return () => { saveRef.current = null; };
-  });
-  const installed = devices.filter(d => d.installedAt).length;
-  const kinds = DEVICE_TYPES.filter(t => !devices.length || devices.some(d => d.type === t));
-  const state = !devices.length ? <NotAnswered />
-    : installed ? <StateWord tone="ok">{installed} of {devices.length} installed</StateWord>
-    : <StateWord tone="neutral">None installed yet</StateWord>;
+    if (!mine) return;
+    load();
+    const t = setInterval(() => { if (!paused.current && document.visibilityState === 'visible') load(); }, EVERY_MS);
+    const back = () => { if (!paused.current && document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); };
+  }, [mine, load]);
+
+  async function remove(d: SetupCounterDevice) {
+    if (busy || !confirm(`Remove ${d.name}? It stops at once.`)) return;
+    setBusy(d.id);
+    const r = await counterAction({ action: 'remove_device', deviceId: d.id });
+    setBusy('');
+    if (r.error) { toast(r.error); return; }
+    toast('Device removed.', 'ok');
+    await load();
+  }
+
+  if (!accessLoaded) return null;
+  if (!owner) {
+    return (
+      <Sheet title="Your devices">
+        <p className={NOTE + ' px-4 py-3 border-t border-line'}>The course owner sets up each device from their own login, on the device itself.</p>
+      </Sheet>
+    );
+  }
+
+  const tabletsOn = list?.tabletsOn ?? !!view.progress.countersBuilt;
+  const counters = list?.counters ?? [];
+  const paired = list?.counterDevices ?? [];
+  const own = list?.ownDevices ?? [];
+  const installed = paired.filter(d => d.installed).length + own.filter(d => d.installed).length;
+  const total = paired.length + own.length;
+  const state = !list ? undefined : !total ? <StateWord tone="neutral">None yet</StateWord>
+    : <StateWord tone={installed ? 'ok' : 'neutral'}>{installed} of {total} with the app</StateWord>;
 
   return (
     <>
-      <Sheet title="Your devices" status={state} note={SAY.devicesNote}>
-        {devices.map(d => (
-          <div key={d.id} className={ROW}>
-            <span className="min-w-0">
-              <span className={LABEL + ' [overflow-wrap:anywhere]'}>{d.name}</span>
-              <span className={'block mt-0.5 ' + NOTE}>{DEVICE_TYPE_LABEL[d.type]}{d.installedAt ? ` · Installed ${dayOf(d.installedAt)}` : ''}</span>
-            </span>
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {d.installedAt
-                ? <><StateWord tone="ok">Installed</StateWord><button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={!!busy} onClick={() => send(d.id, { action: 'device_installed', id: d.id, installed: false })}>Undo</button></>
-                : <button type="button" className={GHOST} disabled={!!busy} onClick={() => send(d.id, { action: 'device_installed', id: d.id, installed: true })}>Done on this device</button>}
-              <button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={!!busy} aria-label={`Remove ${d.name}`} onClick={() => send(d.id, { action: 'device_remove', id: d.id })}>Remove</button>
-            </span>
+      <Sheet title={W.pickTitle} note={W.pickNote}>
+        {tabletsOn && counters.map(c => (
+          <div key={c.id} className={ROW}>
+            <span className="min-w-0"><span className={LABEL}>{c.name}</span><span className={'block mt-0.5 ' + NOTE}>{W.counterNote(c.hasPin)}</span></span>
+            <button type="button" className={GHOST} onClick={() => setOpen({ kind: 'counter', counter: c })}>This is {c.name}</button>
           </div>
         ))}
-        {devices.length < MAX_DEVICES && (
-          <form className="px-4 pt-3 pb-2.5 border-t border-line grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_170px_auto] gap-3 items-end" onSubmit={e => { e.preventDefault(); add(); }}>
-            <label className="flex flex-col gap-1.5 text-[12.5px] text-ink-muted">Device name
-              <input value={name} onChange={e => { typeName(e.target.value); setErr(''); }} maxLength={DEVICE_NAME_MAX} autoComplete="off" className={FIELD} />
-            </label>
-            <label className="flex flex-col gap-1.5 text-[12.5px] text-ink-muted">Kind
-              <select value={type} onChange={e => setType(e.target.value as DeviceType)} className={FIELD}>{DEVICE_TYPES.map(t => <option key={t} value={t}>{DEVICE_TYPE_LABEL[t]}</option>)}</select>
-            </label>
-            <button type="submit" className={GHOST} disabled={!!busy}>Add device</button>
-          </form>
-        )}
-        {err && <p role="alert" className="px-4 pb-3 text-[13px] text-bad">{err}</p>}
+        <div className={ROW}>
+          <span className="min-w-0"><span className={LABEL}>{W.own}</span><span className={'block mt-0.5 ' + NOTE}>{W.ownNote}</span></span>
+          <button type="button" className={GHOST} onClick={() => setOpen({ kind: 'own' })}>This is mine</button>
+        </div>
       </Sheet>
 
-      <Sheet title="Install the app" note={SAY.appNote}>
-        <div className={ROW}>
-          <span className={LABEL}>This device</span>
-          <span className="sm:text-right">
-            {standalone ? <StateWord tone="ok">You’re in the app</StateWord>
-              : install === 'prompt' ? <button type="button" className={GHOST} onClick={runInstall}>Install app</button>
-              : install === 'ios' || install === 'mac-safari' ? <span className="text-ink">{SAFARI_INSTALL_TEXT[install]}</span>
-              : <span className={NOTE}>{SAY.followSteps}</span>}
-          </span>
-        </div>
-        {kinds.map(t => (
-          <div key={t} className="px-4 py-3 border-t border-line">
-            <span className={LABEL}>{INSTALL_STEPS[t].title}</span>
-            <ol className={'mt-1.5 pl-5 list-decimal flex flex-col gap-1 ' + NOTE}>{INSTALL_STEPS[t].steps.map(s => <li key={s}>{s}</li>)}</ol>
-          </div>
-        ))}
-      </Sheet>
+      <div className="mt-4">
+        <Sheet title="Your devices" status={state}>
+          {error && <p role="alert" className="px-4 py-3 border-t border-line text-[13px] text-bad">{error}</p>}
+          {!list && !error && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Loading…</p>}
+          {list && !total && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Nothing set up yet. Set up each device on the device itself, above.</p>}
+          {paired.map(d => (
+            <div key={d.id} className={ROW}>
+              <span className="min-w-0">
+                <span className={LABEL + ' [overflow-wrap:anywhere]'}>{d.name}{d.current && <em className="not-italic text-[12px] font-normal text-ink-muted ml-1.5">this one</em>}</span>
+                <span className={'block mt-0.5 ' + NOTE}>{d.counter} · Paired {whenShort(d.pairedAt)} · Last used {whenShort(d.lastUsedAt)}</span>
+              </span>
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <StateWord tone={d.installed ? 'ok' : 'neutral'}>{d.installed ? 'Installed' : 'In browser'}</StateWord>
+                <button type="button" className={LINK + ' min-h-[44px] px-1'} disabled={!!busy} aria-label={`Remove ${d.name}`} onClick={() => remove(d)}>Remove</button>
+              </span>
+            </div>
+          ))}
+          {own.map(d => (
+            <div key={d.id} className={ROW}>
+              <span className="min-w-0">
+                <span className={LABEL + ' [overflow-wrap:anywhere]'}>{d.label}{d.current && <em className="not-italic text-[12px] font-normal text-ink-muted ml-1.5">this one</em>}</span>
+                <span className={'block mt-0.5 ' + NOTE}>Your own · Last used {whenShort(d.lastSeenAt)}</span>
+              </span>
+              <StateWord tone={d.installed ? 'ok' : 'neutral'}>{d.installed ? 'Installed' : 'In browser'}</StateWord>
+            </div>
+          ))}
+        </Sheet>
+      </div>
 
       {/* #778: with counter mode on, the status and counters card above say what is left, not "nothing to do yet". */}
-      {!view.progress.countersBuilt && (
-        <Sheet title="Pairing to counters">
-          <div className={ROW}>
-            <span className="min-w-0"><span className={LABEL}>Which device sits at which counter</span><span className={'block mt-0.5 ' + NOTE}>{PAIRING_COMES_LATER}</span></span>
-            <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
-          </div>
-        </Sheet>
+      {!tabletsOn && (
+        <div className="mt-4">
+          <Sheet title="Pairing to counters">
+            <div className={ROW}>
+              <span className="min-w-0"><span className={LABEL}>Which device sits at which counter</span><span className={'block mt-0.5 ' + NOTE}>{PAIRING_COMES_LATER}</span></span>
+              <span className="text-[13px] text-ink-muted whitespace-nowrap">Nothing to do yet</span>
+            </div>
+          </Sheet>
+        </div>
+      )}
+
+      {open && list && (
+        <DeviceSetupFlow counters={counters} tabletsOn={tabletsOn} start={open} windowsDownload={list.windowsDownload}
+          onClose={() => { setOpen(null); load(); }} onChanged={() => { onChanged?.(); }} />
       )}
     </>
   );
 }
-

@@ -16,6 +16,7 @@ import { recordTabVisit } from '@/lib/dashboard-visits';
 import { Toaster, toast } from '@/components/dashboard/Toast';
 import OperatorSearch from '@/components/dashboard/OperatorSearch';
 import InstallApp from '@/components/pwa/InstallApp';
+import { isStandalone } from '@/components/pwa/install-store';
 import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
 import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
@@ -152,7 +153,9 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
   const [renamingDevice, setRenamingDevice] = useState(false);
   useEffect(() => {
     let live = true;
-    fetch('/api/operator/devices/current', { cache: 'no-store' })
+    // #802: running as the installed app, the read says so (?app=1), so the owner's device list and Go live's "Your own
+    // phone has the app" come from the device itself, never a button.
+    fetch(isStandalone() ? '/api/operator/devices/current?app=1' : '/api/operator/devices/current', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (!live || !d || typeof d.name !== 'string') return;
