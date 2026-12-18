@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, stepUpRequired, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
 import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
-import { bonusSlots, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
+import { bonusSlots, bonusWindowOk, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
 import { REAL_COURSE } from '@/lib/real-courses';
 import { todayIn } from '@/lib/course-time';
@@ -43,11 +43,11 @@ export async function GET(req: NextRequest) {
   if (courseId) {
     const c = await prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, timezone: true },
+      select: { id: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, timezone: true, bonusChoiceUntil: true, oneYearChosenAt: true },
     });
     if (!c) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({
-      course: { id: c.id, isTest: c.isTest, archived: !!c.archivedAt, liveNow: c.active && c.liveStatus === 'live', termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt), today: todayIn(c.timezone) },
+      course: { id: c.id, isTest: c.isTest, archived: !!c.archivedAt, liveNow: c.active && c.liveStatus === 'live', termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt), today: todayIn(c.timezone), bonusChoiceUntil: iso(c.bonusChoiceUntil), bonusWindowOk: bonusWindowOk(c) },
       claim: slots.claims.find(x => x.courseId === c.id) ?? null,
       tiers: slots.tiers,
     });
@@ -63,8 +63,8 @@ export async function GET(req: NextRequest) {
     // one-year term began (go-live day for a course that chose it before launch, the day of the choice otherwise).
     prisma.course.findMany({
       where: { ...REAL_COURSE, archivedAt: null, contractPlan: 'one_year', active: true, liveStatus: 'live', launchBonus: { is: null } },
-      orderBy: [{ contractStartedAt: 'asc' }, { name: 'asc' }], select: { id: true, name: true, contractStartedAt: true },
-    }),
+      orderBy: [{ contractStartedAt: 'asc' }, { name: 'asc' }], select: { id: true, name: true, contractStartedAt: true, contractPlan: true, bonusChoiceUntil: true, oneYearChosenAt: true },
+    }).then(rows => rows.filter(r => bonusWindowOk(r))),
   ]);
   return NextResponse.json({
     ...slots,

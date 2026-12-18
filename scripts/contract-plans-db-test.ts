@@ -8,7 +8,7 @@
 import { prisma } from '../src/lib/prisma';
 import { deleteTestCourse } from '../src/lib/data-reset';
 import { claimOnGoLive } from '../src/lib/contract-plans';
-import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, termDay, HoldsBonusError, PlanChangedError } from '../src/lib/contract-plans';
+import { setContractPlan, bonusSlots, endTrials, releaseLaunchBonus, claimLaunchBonus, oneYearOn, termDay, bonusWindowOk, HoldsBonusError, PlanChangedError } from '../src/lib/contract-plans';
 import { createItems, updateItem } from '../src/lib/shop-catalog';
 
 const TAG = 'contractdbtest';
@@ -223,6 +223,37 @@ async function main() {
   check('a stale plan change is refused and the course stays on one year', stale === 'refused' && (await prisma.course.findUnique({ where: { id: racer.id } }))?.contractPlan === 'one_year', stale);
   const fresh = await setContractPlan(racer.id, { plan: 'month_to_month', from: 'one_year' }, 'tester');
   check('the same change with the plan it read goes through', fresh?.plan === 'month_to_month' && (await prisma.course.findUnique({ where: { id: racer.id } }))?.contractPlan === 'month_to_month', fresh);
+  // Cam 2026-12-18: the bonus choice window. A trial may choose one year up to and including its end day; a course that
+  // started month-to-month has 30 days; later never qualifies. One year first has no window.
+  const w1 = await course('window-trial');
+  await setContractPlan(w1.id, { plan: 'trial', startedAt: new Date('2026-12-01T00:00:00Z') }, 'tester');
+  const w1c = await prisma.course.findUniqueOrThrow({ where: { id: w1.id } });
+  check('a trial’s last day to choose is its end day', w1c.bonusChoiceUntil?.toISOString() === '2026-12-31T00:00:00.000Z', w1c.bonusChoiceUntil);
+  await setContractPlan(w1.id, { plan: 'one_year', startedAt: new Date('2026-12-31T00:00:00Z') }, 'tester');
+  const w1k = await claimLaunchBonus(w1.id, 'Cam');
+  check('one year chosen on the trial’s end day qualifies', w1k.claimed === true, w1k);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: w1.id } });
+  const w2 = await course('window-late');
+  await setContractPlan(w2.id, { plan: 'trial', startedAt: new Date('2026-12-01T00:00:00Z') }, 'tester');
+  await endTrials(new Date('2027-01-01T12:00:00Z'));
+  const w2r = await setContractPlan(w2.id, { plan: 'one_year', startedAt: new Date('2027-01-01T00:00:00Z') }, 'tester');
+  const w2k = await claimLaunchBonus(w2.id, 'Cam');
+  const w2c = await prisma.course.findUniqueOrThrow({ where: { id: w2.id } });
+  check('one year chosen the day after the trial ended never qualifies', w2r?.bonus?.claimed === false && w2r.bonus.why === 'chosen_late' && w2k.claimed === false && w2k.why === 'chosen_late' && w2c.bonusChoiceUntil?.toISOString() === '2026-12-31T00:00:00.000Z', { w2r, w2k });
+  const w3 = await course('window-m2m');
+  await setContractPlan(w3.id, { plan: 'month_to_month', startedAt: new Date('2026-12-05T00:00:00Z') }, 'tester');
+  const w3c = await prisma.course.findUniqueOrThrow({ where: { id: w3.id } });
+  check('month-to-month from the start has 30 days to choose', w3c.bonusChoiceUntil?.toISOString() === '2027-01-04T00:00:00.000Z'
+    && bonusWindowOk(w3c, new Date('2027-01-04T20:00:00Z')) && !bonusWindowOk(w3c, new Date('2027-01-05T15:00:00Z')), w3c.bonusChoiceUntil);
+  await setContractPlan(w3.id, { plan: 'one_year', startedAt: new Date('2027-01-04T00:00:00Z') }, 'tester');
+  check('one year on the 30th day qualifies', (await claimLaunchBonus(w3.id, 'Cam')).claimed === true);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: w3.id } });
+  const w4 = await course('window-none');
+  await setContractPlan(w4.id, { plan: 'one_year' }, 'tester');
+  check('one year first has no window', (await prisma.course.findUniqueOrThrow({ where: { id: w4.id } })).bonusChoiceUntil === null);
+  await setContractPlan(w4.id, { plan: 'month_to_month' }, 'tester');
+  const w4c = await prisma.course.findUniqueOrThrow({ where: { id: w4.id } });
+  check('one year first has no window; moved to month-to-month later, it gets 30 days from then', w4c.bonusChoiceUntil !== null && w4c.contractStartedAt !== null && w4c.bonusChoiceUntil.getTime() === w4c.contractStartedAt.getTime() + 30 * 86_400_000, w4c.bonusChoiceUntil);
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 

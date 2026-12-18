@@ -345,6 +345,12 @@ model Course {
   trialEndsAt                DateTime?
   /// one_year: the last day of the one-year term.
   contractEndsAt             DateTime?
+  /// LAUNCH-BONUS (Cam 2026-12-18): the last day (a term day) a course on a trial or month-to-month may choose one year
+  /// and still qualify for a bonus place: its trial's end day, or 30 days from a month-to-month start. Set once, with
+  /// its first trial or month-to-month plan; null for a course that chose one year first (no deadline).
+  bonusChoiceUntil           DateTime?
+  /// LAUNCH-BONUS: the term day the course last chose one year (not moved by go-live), checked against bonusChoiceUntil.
+  oneYearChosenAt            DateTime?
   /// LAUNCH-BONUS: the signing-bonus slot this course claimed, if any (one per course, ever).
   launchBonus                LaunchBonusClaim?
 

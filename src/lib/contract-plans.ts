@@ -33,8 +33,21 @@ export async function nextBonusCents(): Promise<number | null> {
 }
 
 /** What a course is told it could get: null for a test or archived course or one that ever held a slot (review of #796). */
-export async function bonusQuoteFor(course: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown }): Promise<number | null> {
-  return course.isTest || course.archivedAt || course.launchBonus ? null : nextBonusCents();
+export async function bonusQuoteFor(course: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown } & BonusWindow): Promise<number | null> {
+  return course.isTest || course.archivedAt || course.launchBonus || !bonusWindowOk(course) ? null : nextBonusCents();
+}
+
+/**
+ * The bonus choice window (Cam 2026-12-18): a course on a trial may choose one year up to and including the day its
+ * trial ends (that day it is already month-to-month) and still qualify; one that started month-to-month has 30 days.
+ * Choosing one year later never qualifies. A one-year course qualifies if it chose within its window (or had none);
+ * any other course while its window is still open today (its own day).
+ */
+export type BonusWindow = { contractPlan?: string; bonusChoiceUntil?: Date | null; oneYearChosenAt?: Date | null; timezone?: string | null };
+export function bonusWindowOk(c: BonusWindow, now = new Date()): boolean {
+  if (!c.bonusChoiceUntil) return true;
+  const day = c.contractPlan === 'one_year' ? c.oneYearChosenAt : termDay(c.timezone, now);
+  return !day || day.getTime() <= c.bonusChoiceUntil.getTime();
 }
 
 type Db = Prisma.TransactionClient;
@@ -84,7 +97,7 @@ async function nextFreeSlot(db: Db): Promise<{ tier: BonusTier; slot: number; am
 
 const isUniqueClash = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
-export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'archived' | 'not_live' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' | 'needs_owner' };
+export type BonusOutcome = { claimed: true; tier: BonusTier; slot: number; amountCents: number } | { claimed: false; why: 'test_course' | 'archived' | 'not_live' | 'not_one_year' | 'already_claimed' | 'none_left' | 'not_found' | 'needs_owner' | 'chosen_late' };
 
 /** Inside a transaction: the next free slot for a course, if it may have one. `mayClaim` (required, Cam 2026-12-18):
  *  true only for Cam's claim (claimLaunchBonus); every other caller passes false and learns why it can't, or needs_owner. */
@@ -95,7 +108,7 @@ async function claimIn(tx: Db, courseId: string, by: string, mayClaim: boolean):
   // Security review of #796: the course row is locked too, so an archive or offline change committing at the same
   // moment is either seen here or waits for this claim (and then its admin sees the claim).
   await tx.$queryRaw`SELECT 1 FROM "Course" WHERE "id" = ${courseId} FOR NO KEY UPDATE`;
-  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, active: true, liveStatus: true, contractPlan: true, launchBonus: { select: { id: true } } } });
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, active: true, liveStatus: true, contractPlan: true, bonusChoiceUntil: true, oneYearChosenAt: true, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
   // Security review of #796: an archived course (its owner can still sign in) never takes a slot.
@@ -106,6 +119,8 @@ async function claimIn(tx: Db, courseId: string, by: string, mayClaim: boolean):
   if (!(course.active && course.liveStatus === 'live')) return { claimed: false, why: 'not_live' };
   // Only a course on the one-year contract is owed a slot.
   if (course.contractPlan !== 'one_year') return { claimed: false, why: 'not_one_year' };
+  // Cam 2026-12-18: one year chosen after the course's last day to choose (trial end, or 30 days of month-to-month).
+  if (!bonusWindowOk(course)) return { claimed: false, why: 'chosen_late' };
   // One per course, ever: a released claim stays on the course (the record), so it does not claim again.
   if (course.launchBonus) return { claimed: false, why: 'already_claimed' };
   const free = await nextFreeSlot(tx);
@@ -174,7 +189,7 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
     // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
     if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
-    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, timezone: true } });
+    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, timezone: true, bonusChoiceUntil: true } });
     if (!before) return null;
     if (change.from !== undefined && before.contractPlan !== change.from) throw new PlanChangedError();
     // Cam 2026-12-18 ("The course's own local day"): a term counts from the course's own calendar day.
@@ -184,6 +199,9 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
       contractStartedAt: start,
       trialEndsAt: change.plan === 'trial' ? new Date(start.getTime() + TRIAL_DAYS * DAY) : null,
       contractEndsAt: change.plan === 'one_year' ? oneYearOn(start) : null,
+      // The bonus choice window opens once, with the first trial or month-to-month plan (Cam 2026-12-18).
+      ...(before.bonusChoiceUntil === null && change.plan !== 'one_year' ? { bonusChoiceUntil: new Date(start.getTime() + TRIAL_DAYS * DAY) } : {}),
+      ...(change.plan === 'one_year' && before.contractPlan !== 'one_year' ? { oneYearChosenAt: start } : {}),
     };
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;

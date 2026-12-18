@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveDashboardSession, STAFF_FORBIDDEN } from '@/lib/session';
-import { bonusSlots, contractPlansLive, bonusQuoteFor, setContractPlan, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
+import { bonusSlots, contractPlansLive, bonusQuoteFor, bonusWindowOk, setContractPlan, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
 import { settingActor } from '@/lib/actor';
 import { CONTRACT_PLANS, PLANS_AGREEMENT_VERSION, isContractPlan, ownerMayChoose } from '@/lib/contract-plan-terms';
 import { agreementStatus } from '@/lib/agreement-gate';
@@ -31,7 +31,7 @@ export async function GET() {
   const [c, slots] = await Promise.all([
     prisma.course.findUnique({
       where: { id: session.courseId },
-      select: { contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, launchBonus: { select: { amountCents: true, releasedAt: true } } },
+      select: { contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, timezone: true, bonusChoiceUntil: true, oneYearChosenAt: true, launchBonus: { select: { amountCents: true, releasedAt: true } } },
     }),
     bonusSlots(),
   ]);
@@ -52,6 +52,8 @@ export async function GET() {
     termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt,
     // The next place a one-year course could be given (a test or archived course, or one that already held a slot, gets none).
     nextBonusCents: live ? await bonusQuoteFor(c) : null,
+    // Cam 2026-12-18: the last day a trial or month-to-month course may choose one year for a bonus place, while open.
+    bonusChoiceUntil: live && c.contractPlan !== 'one_year' && c.bonusChoiceUntil && bonusWindowOk(c) ? c.bonusChoiceUntil.toISOString() : null,
     // Plans the owner may move to here, once signed under the plans agreement (a course that signed but has no plan,
     // say the plan write failed, picks any).
     canChoose: mayChoose ? CONTRACT_PLANS.filter(p => ownerMayChoose(c.contractPlan, p)) : [],

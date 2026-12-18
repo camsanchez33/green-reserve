@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan, bonusPlacesLine, type ContractPlan } from '@/lib/contract-plan-terms';
 
-type Data = { live: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
+type Data = { live: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; bonusChoiceUntil?: string | null; canChoose: ContractPlan[] };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 
@@ -39,9 +39,10 @@ export function ContractPlanNotice() {
     <section aria-labelledby="contract-plan" className="mb-6 rounded-lg border border-line p-5">
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>
       <p className="mt-1 text-sm text-ink-soft">
-        {chosen === 'trial' && <>Your free month ends {day(d.trialEndsAt)}. Before then, choose one year or month-to-month with us; if you don&apos;t choose, you move to month-to-month.</>}
+        {chosen === 'trial' && <>Your free month ends {day(d.trialEndsAt)}; that day you move to month-to-month unless you choose another plan.</>}
         {chosen === 'one_year' && <>{d.termAtGoLive ? 'One year, starting the day you go live.' : `One year, ${day(d.startedAt)} to ${day(d.contractEndsAt)}.`}{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents ? ` ${bonusPlacesLine(d.nextBonusCents)}` : ''}</>}
         {chosen === 'month_to_month' && <>Since {day(d.startedAt)}. Cancel anytime by email; it ends at the end of that month.</>}
+        {d.bonusChoiceUntil && <> Choose one year by {day(d.bonusChoiceUntil)} to qualify for a launch bonus place.</>}
       </p>
       {d.canChoose.length > 0 && (
         <div className="mt-3 space-y-2 text-sm">

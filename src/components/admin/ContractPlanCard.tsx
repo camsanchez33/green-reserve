@@ -13,7 +13,7 @@ import { stepUpFetch } from '@/lib/step-up-client';
 
 type Claim = { tier: string; slot: number; amountCents: number; claimedAt: string; releasedAt: string | null };
 type Tier = { tier: string; label: string; remaining: number; slots: number; amountCents: number };
-type Data = { course: { isTest: boolean; archived?: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; today?: string }; claim: Claim | null; tiers: Tier[] };
+type Data = { course: { isTest: boolean; archived?: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; today?: string; bonusChoiceUntil?: string | null; bonusWindowOk?: boolean }; claim: Claim | null; tiers: Tier[] };
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -25,7 +25,8 @@ const whyWords = (why?: string) => why === 'none_left' ? 'No launch bonus slots 
   : why === 'archived' ? 'An archived course never claims a launch bonus.'
   : why === 'not_live' ? 'Claim the launch bonus here once the course is live.'
   : why === 'not_one_year' ? 'Only a one-year course claims a launch bonus.'
-  : why === 'already_claimed' ? 'This course already has its bonus on record.' : '';
+  : why === 'already_claimed' ? 'This course already has its bonus on record.'
+  : why === 'chosen_late' ? 'Chose one year too late for a bonus.' : '';
 
 export function ContractPlanCard({ courseId }: { courseId: string }) {
   const [d, setD] = useState<Data | null>(null);
@@ -97,6 +98,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
         {c.plan === 'trial' && <>Started {day(c.startedAt)}. The free month ends {day(c.trialEndsAt)}; with no choice made it moves to month-to-month.</>}
         {c.plan === 'one_year' && (c.termAtGoLive ? <>Starts the day the course first goes live.</> : <>{day(c.startedAt)} to {day(c.contractEndsAt)}.</>)}
         {c.plan === 'month_to_month' && <>Since {day(c.startedAt)}. Cancel anytime, no bonus.</>}
+        {c.bonusChoiceUntil && (c.bonusWindowOk ? (c.plan !== 'one_year' && <> Bonus if one year by {day(c.bonusChoiceUntil)}.</>) : <> {whyWords('chosen_late')}</>)}
         {!c.plan && <>Nothing recorded yet.</>}
       </p>
       {d.claim && (
