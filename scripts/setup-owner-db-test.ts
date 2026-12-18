@@ -45,6 +45,7 @@ require('resend').Resend = class { emails = { send: async (o: Sent) => { sent.pu
 process.env.NEXT_PUBLIC_URL = 'https://greenreserve.test';
 
 import { goLive } from '../src/lib/course-golive';
+import { termDay } from '../src/lib/contract-plans';
 import { sendSetupReminder } from '../src/lib/setup-remind';
 import { prisma } from '../src/lib/prisma';
 import { setCounterModeForTests } from '../src/lib/counter-mode';
@@ -99,6 +100,7 @@ async function cleanup() {
   await prisma.sentMessage.deleteMany({ where: { OR: [{ courseId: { in: ids } }, { to: { startsWith: TAG } }] } }).catch(() => {});
   await prisma.courseSettingChange.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.agreementAcceptance.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTimeSchedule.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.courseStaff.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
@@ -402,8 +404,31 @@ async function cleanup() {
   const rem2 = await sendSetupReminder(course.id, { sentBy: null });
   ok('…and now a reminder is refused (nothing left for them)', !rem2.ok && rem2.reason === 'nothing_left', rem2);
   ok('go_live is gone (400 Unknown action), and the course is still not live', (await sPost({ action: 'go_live' })).status === 400 && !(await prisma.course.findUniqueOrThrow({ where: { id: course.id } })).active);
-  // Admin approves.
+  // Admin approves. The owner chose one year before launch (LAUNCH-BONUS, Cam 2026-12-18): a manager's Set live
+  // starts the term that day and leaves the bonus place for Cam to claim.
+  await prisma.course.update({ where: { id: course.id }, data: { contractPlan: 'one_year', contractStartedAt: new Date('2026-01-01T00:00:00Z'), contractEndsAt: new Date('2026-12-31T00:00:00Z') } });
   const approved = await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const termed = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true, firstWentLiveAt: true, timezone: true } });
+  const goLiveDay = termed.firstWentLiveAt ? termDay(termed.timezone, termed.firstWentLiveAt) : null;
+  // Set live again (already live): the term that started at launch keeps its dates.
+  await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' }, null, new Date(Date.now() + 5 * 86_400_000));
+  const again = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
+  ok('Set live again leaves the one-year term where it started', again.contractStartedAt?.getTime() === termed.contractStartedAt?.getTime(), { again, termed });
+  // Review of #796: firstWentLiveAt has no backfill. A live course with no stamp, and an offline welcomed one, are not
+  // first launches: their running terms keep their dates.
+  const runStart = new Date('2026-06-01T12:00:00Z');
+  await prisma.course.update({ where: { id: course.id }, data: { firstWentLiveAt: null, active: true, liveStatus: 'live', contractStartedAt: runStart } });
+  await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const k1 = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
+  await prisma.course.update({ where: { id: course.id }, data: { firstWentLiveAt: null, active: false, liveStatus: 'draft', welcomeEmailSentAt: new Date() } });
+  await goLive(course.id, { kind: 'admin', adminId: 'test-admin', name: 'Test Admin' });
+  const k2 = await prisma.course.findUniqueOrThrow({ where: { id: course.id }, select: { contractStartedAt: true } });
+  ok('a live unstamped course, and an offline welcomed one, keep their running term at Set live', k1.contractStartedAt?.getTime() === runStart.getTime() && k2.contractStartedAt?.getTime() === runStart.getTime(), { k1, k2 });
+  await prisma.course.update({ where: { id: course.id }, data: { welcomeEmailSentAt: null } });
+  const held = await prisma.launchBonusClaim.findFirst({ where: { courseId: course.id, releasedAt: null } });
+  const gl = approved.ok ? approved.bonus : null;
+  ok('a manager’s goLive on a one-year course takes no bonus place and starts the term that day',
+    !!gl && !held && !gl.bonus.claimed && (gl.bonus.why === 'needs_owner' || gl.bonus.why === 'none_left') && !!goLiveDay && termed.contractStartedAt?.getTime() === goLiveDay.getTime() && gl.termStartedAt === goLiveDay.toISOString(), { gl, held, termed });
   const live = await (await sGet()).json();
   ok('admin\'s goLive sets it live; the frame then shows live, not waiting', approved.ok && live.live === true && live.waitingForApproval === false && live.canPressGoLive === false, live);
   const gl6 = await sPost({ action: 'ready' });

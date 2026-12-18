@@ -102,7 +102,7 @@
   "src/components/dashboard/RoundRulesCard.tsx": 68,
   "src/components/dashboard/SalesTaxCard.tsx": 140,
   "src/components/dashboard/ShopItemsForGroup.tsx": 58,
-  "src/components/dashboard/SignAgreements.tsx": 188,
+  "src/components/dashboard/SignAgreements.tsx": 205,
   "src/components/dashboard/SlidingTabs.tsx": 0,
   "src/components/dashboard/SmsConsentAsk.tsx": 20,
   "src/components/dashboard/StaffNotice.tsx": 52,

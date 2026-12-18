@@ -77,11 +77,16 @@ export const D = {
 
 /** What Set live answers (PATCH course-detail active:true): the go-live email's real outcome, never assumed. A failed
  *  send is `failed` (the page keeps it on screen, with emailFailedNotice's words); none due says why. */
-export type LiveAnswer = { emailDue?: unknown; emailWhyNot?: unknown; emailSent?: unknown; emailError?: unknown; emailTo?: unknown; bookingOpensText?: unknown };
+export type LiveAnswer = { emailDue?: unknown; emailWhyNot?: unknown; emailSent?: unknown; emailError?: unknown; emailTo?: unknown; bookingOpensText?: unknown; launchBonus?: unknown };
 export function liveSaid(name: string, first: string, b: LiveAnswer): { text: string; failed: boolean } {
-  const r = liveSaidEmail(name, first, b);
+  let r = liveSaidEmail(name, first, b);
   // OPENS-LATER: the dashboard is open, the booking page opens later: say when.
-  return typeof b.bookingOpensText === 'string' && b.bookingOpensText ? { ...r, text: `${r.text} Golfers can book from ${b.bookingOpensText}.` } : r;
+  if (typeof b.bookingOpensText === 'string' && b.bookingOpensText) r = { ...r, text: `${r.text} Golfers can book from ${b.bookingOpensText}.` };
+  // LAUNCH-BONUS (Cam 2026-12-18): a one-year course's place waits for the owner; a failed step is said, never hidden.
+  const lb = b.launchBonus as { bonus?: { why?: string } } | null | undefined;
+  if (lb === null) return { text: `${r.text} Its launch bonus and term step failed; check its plan card.`, failed: true };
+  if (lb?.bonus?.why === 'needs_owner') return { ...r, text: `${r.text} Its launch bonus place waits for the owner: Claim bonus place on its plan card.` };
+  return r;
 }
 function liveSaidEmail(name: string, first: string, b: LiveAnswer): { text: string; failed: boolean } {
   if (b.emailSent === false) return { text: `${name} is live. ${emailFailedNotice({ emailError: b.emailError }, typeof b.emailTo === 'string' ? b.emailTo : '')}`, failed: true };
