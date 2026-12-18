@@ -54,7 +54,9 @@ walkAll('src');
 const uncounted: string[] = [];
 for (const f of allSrc) {
   const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-  const writes = (code.match(/(?<![.\w])passwordHash\s*[,:}]/g) ?? []).length;
+  // #769: `passwordHash: admin.passwordHash` is a where compare (write only while the row still holds the hash that was
+  // read: admin sign-in and change-password), never a write, so it is not counted as one.
+  const writes = (code.match(/(?<![.\w])passwordHash\s*[,:}](?!\s*admin\.passwordHash\b)/g) ?? []).length;
   const dates = (code.match(/(?<![.\w])passwordChangedAt\s*[,:}]/g) ?? []).length - (code.match(/select:\s*\{\s*passwordChangedAt/g) ?? []).length;
   if (writes > dates) uncounted.push(`${f} (${writes} password writes, ${dates} date writes)`);
 }

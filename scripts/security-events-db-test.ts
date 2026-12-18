@@ -171,7 +171,9 @@ async function main() {
   let pwWriters = 0;
   for (const f of srcFiles) {
     const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
-    const writes = (code.match(/(?<![.\w])passwordHash\s*[,:}]/g) ?? []).length;
+    // #769: `passwordHash: admin.passwordHash` is a where compare (write only while the row still holds the hash that was
+    // read: admin sign-in and change-password), never a write, so it is not counted as one.
+    const writes = (code.match(/(?<![.\w])passwordHash\s*[,:}](?!\s*admin\.passwordHash\b)/g) ?? []).length;
     if (!writes) continue;
     pwWriters += writes;
     const logged = (code.match(/await passwordChanged\(/g) ?? []).length;

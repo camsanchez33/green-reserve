@@ -57,6 +57,18 @@ import { POST as adminLogin } from '../src/app/api/admin/login/route';
 import { POST as adminForgot } from '../src/app/api/admin/forgot-password/route';
 import { GET as auditGet } from '../src/app/api/admin/audit/route';
 import { GET as searchGet } from '../src/app/api/admin/search/route';
+import { POST as adminChangePassword } from '../src/app/api/admin/change-password/route';
+
+// Runs once, right after the NEXT password compare resolves (as in scripts/admin-team-db-test.ts): it lands the
+// owner's Remove between a door's read of the row and that door's own write.
+let afterCompare: (() => Promise<unknown>) | null = null;
+const realCompare = bcrypt.compare.bind(bcrypt) as (s: string, hash: string) => Promise<boolean>;
+(bcrypt as unknown as { compare: typeof realCompare }).compare = async (s, hash) => {
+  const r = await realCompare(s, hash);
+  const h = afterCompare; afterCompare = null;
+  if (h) await h();
+  return r;
+};
 
 const TAG = 'adminremovetest';
 const PW = 'A-strong-password-42!';
@@ -67,7 +79,7 @@ const CAP_KEYS = [{ key: { startsWith: 'send:admin-setup:' } }, { key: { startsW
 
 async function cleanup() {
   const admins = (await prisma.adminUser.findMany({ where: { email: { startsWith: TAG } }, select: { id: true } })).map(a => a.id);
-  await prisma.rateLimit.deleteMany({ where: { OR: [...CAP_KEYS, { key: { contains: '198.51.100.' } }, { key: { contains: TAG } }] } });
+  await prisma.rateLimit.deleteMany({ where: { OR: [...CAP_KEYS, { key: { contains: '198.51.100.' } }, { key: { contains: TAG } }, { key: { in: admins.map(id => `change-pw:admin:${id}`) } }] } });
   await prisma.securityEvent.deleteMany({ where: { OR: [{ email: { startsWith: TAG } }, { ip: { startsWith: '198.51.100.' } }, { accountId: { in: admins } }] } }).catch(() => {});
   await prisma.sentMessage.deleteMany({ where: { to: { startsWith: TAG } } }).catch(() => {});
   await prisma.adminAuditLog.deleteMany({ where: { OR: [{ adminId: { in: admins } }, { targetType: 'admin', targetId: { in: admins } }] } });
@@ -342,6 +354,52 @@ const employeeLogins = async () => (await securityChecklist(process.env, (async 
   ok('the address is added again, and removed again, and added a third time', dup2.status === 200 && (await remove({ id: dup2Id, reason: 'still wrong' })).status === 200
     && (await post({ name: 'Dana Dup', email: `${TAG}+dana@t.local`, role: 'support', areas: ['messages'], reason: 'third time' })).status === 200
     && (await prisma.adminUser.count({ where: { email: { startsWith: `${TAG}+dana@t.local` } } })) === 3 && (await roster()).list.filter(a => a.name === 'Dana Dup').length === 1);
+
+  // ── Remove wins against a door that has already read the row (the doors' own writes are conditional, #769) ──
+  // A temporary-password sign-in: past its password check when the owner removes them, before it stores its link.
+  const tempPw = 'Temp-pass-123456';
+  const racer = await prisma.adminUser.create({ data: { name: 'Race Temp', email: `${TAG}+racetemp@t.local`, passwordHash: await bcrypt.hash(tempPw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true, mustChangePassword: true } });
+  let racedRemove = 0;
+  afterCompare = async () => { jar = OWNER; racedRemove = (await remove({ id: racer.id, reason: 'removed while they were signing in' })).status; jar = {}; };
+  jar = {};
+  const racedIn = await login(racer.email, tempPw);
+  const racerRow = await row(racer.id);
+  ok('Remove lands between a temporary-password sign-in’s check and its write', racedRemove === 200 && afterCompare === null && racerRow.email === `${racer.email}#removed:${racer.id}`, racedRemove);
+  ok('…the sign-in answers exactly like an unknown login: no link, no cookie', racedIn.status === 401 && racedIn.text === nobody.text && racedIn.json.setPasswordToken === undefined && cookieOut(racedIn.res, 'admin_session') === null, racedIn.text);
+  ok('…and nothing was written onto the removed row, and no sign-in was recorded', racerRow.setPasswordToken === null && racerRow.setPasswordTokenExpiry === null && racerRow.lastLoginAt === null && !racerRow.active
+    && !(await bcrypt.compare(tempPw, racerRow.passwordHash)) && (await events({ accountId: racer.id, kind: 'signin_ok' })) === 0, { token: racerRow.setPasswordToken, lastLoginAt: racerRow.lastLoginAt });
+  ok('…after which their address and password answer as unknown', (await login(racer.email, tempPw)).text === nobody.text);
+
+  // A change of password: past its current-password check when the owner removes them, before it writes the new one.
+  const chasePw = 'Chase-own-password-9!';
+  const newPw = 'A-new-password-after-all-1!';
+  const chase = await prisma.adminUser.create({ data: { name: 'Race Change', email: `${TAG}+racechange@t.local`, passwordHash: await bcrypt.hash(chasePw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true } });
+  const chaseJar = { admin_session: await signAdminToken({ adminId: chase.id, email: chase.email, name: chase.name, role: 'support', sv: 0 }) };
+  let chaseRemove = 0;
+  afterCompare = async () => { jar = OWNER; chaseRemove = (await remove({ id: chase.id, reason: 'removed while changing their password' })).status; jar = chaseJar; };
+  jar = chaseJar;
+  const cp = await call(adminChangePassword, 'POST', '/api/admin/change-password', { currentPassword: chasePw, newPassword: newPw });
+  const chaseRow = await row(chase.id);
+  ok('Remove lands between change password’s check and its write', chaseRemove === 200 && chaseRow.email === `${chase.email}#removed:${chase.id}`, chaseRemove);
+  ok('…change password writes nothing and gives no new cookie', cp.status === 401 && cookieOut(cp.res, 'admin_session') === null && !(await bcrypt.compare(newPw, chaseRow.passwordHash)) && !(await bcrypt.compare(chasePw, chaseRow.passwordHash))
+    && chaseRow.sessionVersion === 1 && !chaseRow.active && (await events({ accountId: chase.id, kind: 'password_changed', detail: 'changed on My profile' })) === 0, cp.json);
+  ok('…and the removal stands: no session, and neither password signs in', (await resolveAdminSession()) === null && (await (async () => { jar = {}; return (await login(chase.email, newPw)).text === nobody.text && (await login(chase.email, chasePw)).text === nobody.text; })()));
+
+  // A sign-in with their own password, past its check when the owner removes them: whatever it answers, nothing it
+  // hands back is a way in.
+  const ownPw = 'Own-password-race-7!';
+  const late = await prisma.adminUser.create({ data: { name: 'Race Own', email: `${TAG}+raceown@t.local`, passwordHash: await bcrypt.hash(ownPw, 4), passwordChangedAt: new Date(Date.now() - 86_400_000), role: 'support', active: true } });
+  let lateRemove = 0;
+  afterCompare = async () => { jar = OWNER; lateRemove = (await remove({ id: late.id, reason: 'removed while they were signing in' })).status; jar = {}; };
+  jar = {};
+  const lateIn = await login(late.email, ownPw);
+  const lateCookie = cookieOut(lateIn.res, 'admin_session');
+  jar = lateCookie ? { admin_session: lateCookie } : {};
+  const lateRow = await row(late.id);
+  ok('Remove lands between an ordinary sign-in’s check and its answer: no session it hands back works, and the removal stands', lateRemove === 200 && (await resolveAdminSession()) === null
+    && lateRow.email === `${late.email}#removed:${late.id}` && !lateRow.active && !(await bcrypt.compare(ownPw, lateRow.passwordHash)), { status: lateIn.status, cookie: !!lateCookie });
+  jar = OWNER;
+  ok('…and none of the three is on Team', !(await roster()).list.some(a => [racer.id, chase.id, late.id].includes(a.id)));
 
   // ── A role change gives only the three tiles (it used to take owner, and store anything unknown as manager) ──
   const mgrBefore = await row(mgr.id);
