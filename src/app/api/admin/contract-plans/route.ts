@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, stepUpRequired, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
 import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
-import { bonusSlots, releaseLaunchBonus, setContractPlan, HoldsBonusError } from '@/lib/contract-plans';
+import { bonusSlots, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
 import { REAL_COURSE } from '@/lib/real-courses';
 
@@ -15,6 +15,8 @@ import { REAL_COURSE } from '@/lib/real-courses';
 //                  setContractPlan). A one-year contract claims the next bonus slot if one is left once the course is
 //                  live (at go-live otherwise; never for a test course, at most one per course, ever), so 'one_year' is the owner's alone, with step-up (security
 //                  review of #786: a manager's slip would hold a $6,000 to $10,000 slot).
+// POST { action: 'claim', courseId }                   owner only, with step-up: take the next bonus place for a live
+//                  one-year course (Cam 2026-12-18: Set live never claims; he does it here).
 // POST { action: 'release', claimId, reason }          owner only, with step-up and a reason: free a claimed slot (the course
 //                  did not keep its one-year contract). The record stays, marked released.
 // Every write is recorded in the admin audit log. Nothing here moves money: GreenReserve pays a bonus outside the app.
@@ -40,11 +42,11 @@ export async function GET(req: NextRequest) {
   if (courseId) {
     const c = await prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true, isTest: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true },
+      select: { id: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true },
     });
     if (!c) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({
-      course: { id: c.id, isTest: c.isTest, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt) },
+      course: { id: c.id, isTest: c.isTest, archived: !!c.archivedAt, liveNow: c.active && c.liveStatus === 'live', termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt) },
       claim: slots.claims.find(x => x.courseId === c.id) ?? null,
       tiers: slots.tiers,
     });
@@ -103,6 +105,20 @@ export async function POST(req: NextRequest) {
       after: { plan: r.plan, startedAt: iso(r.startedAt), bonus: r.bonus },
     });
     return NextResponse.json({ ok: true, plan: r.plan, bonus: r.bonus });
+  }
+  if (body.action === 'claim') {
+    const session = await resolveAdminSession();
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const noArea = areaGate(session, 'courses');
+    if (noArea) return noArea;
+    if (!requireOwner(session)) return NextResponse.json({ error: ownerGateError(session) }, { status: 403 });
+    const su = stepUpRequired(session);
+    if (su) return su;
+    const courseId = typeof body.courseId === 'string' ? body.courseId : '';
+    const bonus = await claimLaunchBonus(courseId, session.name || 'owner');
+    if (!bonus.claimed && bonus.why === 'not_found') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    await auditAdmin(session, { action: 'launch_bonus_claim', targetType: 'course', targetId: courseId, courseId, after: { bonus } });
+    return NextResponse.json({ ok: true, bonus });
   }
   if (body.action === 'release') {
     const session = await resolveAdminSession();

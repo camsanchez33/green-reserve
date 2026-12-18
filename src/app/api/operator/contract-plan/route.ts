@@ -31,7 +31,7 @@ export async function GET() {
   const [c, slots] = await Promise.all([
     prisma.course.findUnique({
       where: { id: session.courseId },
-      select: { contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, isTest: true, archivedAt: true, active: true, liveStatus: true, launchBonus: { select: { amountCents: true, releasedAt: true } } },
+      select: { contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, launchBonus: { select: { amountCents: true, releasedAt: true } } },
     }),
     bonusSlots(),
   ]);
@@ -48,6 +48,8 @@ export async function GET() {
     slotsLeft: live ? slots.tiers.reduce((n, t) => n + t.remaining, 0) : null,
     // Live now: a one-year choice claims at once (and the owner's figure is checked); otherwise at go-live.
     liveNow: c.active && c.liveStatus === 'live',
+    // Cam 2026-12-18: a one-year term chosen before launch starts the day the course first goes live.
+    termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt,
     // What a one-year course would claim (a test or archived course, or one that already held a slot, gets none).
     nextBonusCents: live ? await bonusQuoteFor(c) : null,
     // Plans the owner may move to here, once signed under the plans agreement (a course that signed but has no plan,
@@ -65,8 +67,8 @@ export async function POST(req: NextRequest) {
   const plan = body?.plan;
   if (!isContractPlan(plan)) return NextResponse.json({ error: 'Choose one year or month-to-month.' }, { status: 400 });
   const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true, archivedAt: true } });
-  // Re-review of #796: the bonus the owner was shown (sent while the course is live, where one year claims at the click).
-  const quotedCents = typeof body?.quotedCents === 'number' || body?.quotedCents === null ? (body.quotedCents as number | null) : undefined;
+  // Review of #796: the bonus the owner was shown for one year (missing counts as none), checked if it claims now.
+  const quotedCents = typeof body?.quotedCents === 'number' ? (body.quotedCents as number) : null;
   if (!course) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (course.archivedAt) return NextResponse.json({ error: 'This course is archived. Email us to change its plan.' }, { status: 409 });
   if (!(await signedPlansAgreement(session.courseId))) return NextResponse.json({ error: 'Sign the current course agreement first.' }, { status: 409 });

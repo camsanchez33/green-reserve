@@ -159,14 +159,14 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
     try {
       const r = await fetch('/api/operator/sign', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, ...(plan === 'one_year' && data.planChoice?.liveNow ? { quotedCents: data.planChoice.nextBonusCents } : {}) } : {}) }),
+        body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, ...(plan === 'one_year' ? { quotedCents: data.planChoice?.nextBonusCents ?? null } : {}) } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
         setError(d.error || `Could not sign (${r.status}) — nothing was recorded, try again.`);
         return;
       }
-      // Signed, but the plan didn't save: stay here and say so (the plan box above lets the owner choose it).
+      // Signed, but the plan didn't save: stay here and say so (the plan box below lets the owner choose it).
       if (d.planSaved === false) { setError(d.planError ? `Signed. ${d.planError}` : 'Signed; plan not saved. Choose it below.'); load(); return; }
       onSigned();
     } catch {

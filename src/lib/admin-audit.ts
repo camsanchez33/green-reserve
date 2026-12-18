@@ -57,7 +57,7 @@ export const ACTION_LABELS: Record<string, string> = {
   support_agent_start: 'Start a support agent conversation', support_agent_delete: 'Delete a support agent conversation',
   data_wipe: 'Clear all test data before launch', course_reset: 'Reset a test course', course_delete: 'Delete a test course', course_test_mark: 'Mark a course as a test course', course_sample_fill: 'Fill a test course with sample data',
   inquiries_clear: 'Clear the test inquiries before outreach',
-  launch_bonus_release: 'Free a launch bonus slot', contract_plan_set: 'Set a course’s contract plan',
+  launch_bonus_release: 'Free a launch bonus slot', launch_bonus_claim: 'Claim a course’s launch bonus place', contract_plan_set: 'Set a course’s contract plan',
   // recorded without a reason
   course_settings: 'Edit course settings', course_go_live: 'Set a course live', course_featured: 'Feature a course',
   course_create: 'Build a course by hand', course_group_add: 'Add a course group', course_group_edit: 'Edit a course group',

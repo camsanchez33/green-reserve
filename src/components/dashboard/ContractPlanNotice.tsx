@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
 
-type Data = { live: boolean; liveNow?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
+type Data = { live: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 
@@ -23,8 +23,8 @@ export function ContractPlanNotice() {
   async function choose(p: ContractPlan) {
     setBusy(true); setMsg('');
     try {
-      // A live course claims at the click: the figure on the button is sent and checked (409 if it changed).
-      const quoted = p === 'one_year' && d?.liveNow ? { quotedCents: d.nextBonusCents } : {};
+      // One year sends the figure on screen; it is checked if the course claims at the click (409 if it changed).
+      const quoted = p === 'one_year' && d ? { quotedCents: d.nextBonusCents } : {};
       const r = await fetch('/api/operator/contract-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: p, ...quoted }) });
       const b = await r.json().catch(() => ({})) as { error?: string; bonus?: { claimed: boolean; amountCents?: number } | null };
       if (!r.ok) { setMsg(b.error || 'That didn’t save. Try again.'); setConfirm(null); setTick(t => t + 1); return; }
@@ -43,7 +43,7 @@ export function ContractPlanNotice() {
       <h3 id="contract-plan" className="text-[15px] font-semibold text-ink">Your plan: {planLabel(d.plan)}</h3>
       <p className="mt-1 text-sm text-ink-soft">
         {chosen === 'trial' && <>Your free month ends {day(d.trialEndsAt)}. Before then, choose one year or month-to-month with us; if you don&apos;t choose, you move to month-to-month.</>}
-        {chosen === 'one_year' && <>One year, {day(d.startedAt)} to {day(d.contractEndsAt)}.{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents && !d.liveNow ? ` A launch bonus (next: ${usd(d.nextBonusCents)}) is claimed when you go live, if a place is still open.` : ''}</>}
+        {chosen === 'one_year' && <>{d.termAtGoLive ? 'One year, starting the day you go live.' : `One year, ${day(d.startedAt)} to ${day(d.contractEndsAt)}.`}{d.bonusCents ? ` Includes a ${usd(d.bonusCents)} launch signing bonus.` : d.nextBonusCents && !d.liveNow ? ` A launch bonus (next: ${usd(d.nextBonusCents)}) is claimed when you go live, if a place is still open.` : ''}</>}
         {chosen === 'month_to_month' && <>Since {day(d.startedAt)}. Cancel anytime by email; it ends at the end of that month.</>}
       </p>
       {d.canChoose.length > 0 && (
@@ -58,7 +58,7 @@ export function ContractPlanNotice() {
                 </>
               ) : (
                 <button type="button" onClick={() => { setConfirm(p); setMsg(''); }} className="rounded-md border border-line px-3 py-1.5 text-ink">
-                  Choose {PLAN_WORDS[p].label.toLowerCase()}{p === 'one_year' && d.nextBonusCents ? ` (${usd(d.nextBonusCents)} bonus)` : ''}
+                  Choose {PLAN_WORDS[p].label.toLowerCase()}{p === 'one_year' && d.nextBonusCents ? ` (${usd(d.nextBonusCents)} bonus${d.liveNow ? '' : ' at go-live'})` : ''}
                 </button>
               )}
             </div>

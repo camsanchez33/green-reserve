@@ -163,11 +163,25 @@ async function main() {
   check('a course not yet live on one year claims nothing yet', rp?.bonus?.claimed === false && rp.bonus.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 0, rp);
   await prisma.course.update({ where: { id: pre.id }, data: { firstWentLiveAt: new Date(), active: true, liveStatus: 'live' } });
   const goLiveAt = new Date(Date.now() + 3 * 86_400_000);
-  const gl = await claimOnGoLive(pre.id, 'tester', true, goLiveAt);
+  await prisma.course.update({ where: { id: pre.id }, data: { firstWentLiveAt: goLiveAt } });
+  const byManager = await claimOnGoLive(pre.id, 'tester', false, true);
   const preAfter = await prisma.course.findUniqueOrThrow({ where: { id: pre.id } });
-  check('going live claims its slot', gl?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id, releasedAt: null } })) === 1, gl);
-  check('a first go-live starts the one-year term that day', preAfter.contractStartedAt?.getTime() === goLiveAt.getTime() && preAfter.contractEndsAt?.getTime() === oneYearOn(goLiveAt).getTime(), preAfter);
-  check('going live again claims nothing more', (await claimOnGoLive(pre.id, 'tester', false))?.claimed === false && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 1);
+  check('a manager’s Set live claims nothing (needs Cam)', byManager?.bonus.claimed === false && byManager.bonus.why === 'needs_owner' && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 0, byManager);
+  check('the one-year term starts the day it first went live', byManager?.termStartedAt === goLiveAt.toISOString() && preAfter.contractStartedAt?.getTime() === goLiveAt.getTime() && preAfter.contractEndsAt?.getTime() === oneYearOn(goLiveAt).getTime(), preAfter);
+  const gl = await claimOnGoLive(pre.id, 'tester', true, false);
+  check('Cam’s Set live claims its slot, and the term is not moved again', gl?.bonus.claimed === true && gl.termStartedAt === null && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id, releasedAt: null } })) === 1, gl);
+  check('going live again claims nothing more', (await claimOnGoLive(pre.id, 'tester', true, false))?.bonus.claimed === false && (await prisma.launchBonusClaim.count({ where: { courseId: pre.id } })) === 1);
+  // Review of #796: a term that is already running never moves (not a first launch, or the course held a place).
+  const runStart = new Date('2026-06-01T12:00:00Z');
+  const run = await course('running', false, false);
+  await prisma.course.update({ where: { id: run.id }, data: { contractPlan: 'one_year', contractStartedAt: runStart, contractEndsAt: oneYearOn(runStart), firstWentLiveAt: new Date(), active: true, liveStatus: 'live' } });
+  const notFirst = await claimOnGoLive(run.id, 'tester', false, false);
+  const runAfter = await prisma.course.findUniqueOrThrow({ where: { id: run.id } });
+  check('not a first launch: the running term keeps its dates', notFirst?.termStartedAt === null && runAfter.contractStartedAt?.getTime() === runStart.getTime(), { notFirst, start: runAfter.contractStartedAt });
+  await claimOnGoLive(run.id, 'tester', true, false);
+  const heldRun = await claimOnGoLive(run.id, 'tester', true, true);
+  check('a course that holds a place never has its term moved', heldRun?.termStartedAt === null && (await prisma.course.findUniqueOrThrow({ where: { id: run.id } })).contractStartedAt?.getTime() === runStart.getTime(), heldRun);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: run.id } });
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: pre.id } });
   // Re-review of #796: live now, not ever live. A course taken offline claims nothing until it is live again.
   const off = await course('offline', false, false);

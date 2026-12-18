@@ -111,10 +111,10 @@ async function main() {
   const yb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('owner route: month-to-month moves to one year; not live yet, so no slot is claimed', yb.status === 200 && (yb.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id } })) === 0, yb);
   await prisma.course.update({ where: { id: b.course.id }, data: { firstWentLiveAt: new Date(), active: true, liveStatus: 'live' } });
-  check('going live on one year claims the slot', (await claimOnGoLive(b.course.id, 'tester', true))?.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
+  check('going live on one year (Cam) claims the slot', (await claimOnGoLive(b.course.id, 'tester', true, false))?.bonus.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
   check('owner route: one year can’t be left by the owner', (await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' }))).status === 409 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'one_year');
 
-  // One year at signing claims a slot.
+  // One year at signing, before go-live: recorded, the place waits.
   const c = await owner('c'); await c.login();
   const sc = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'one_year' }))));
   check('live: signing with one year records it; the slot waits for go-live', sc.status === 200 && (sc.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.course.findUnique({ where: { id: c.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: c.course.id } })) === 0, sc);
@@ -128,6 +128,19 @@ async function main() {
   const st = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
   const yt = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('a test course is quoted no bonus and can choose one year, claiming nothing', (gt.body.planChoice as { nextBonusCents?: unknown } | null)?.nextBonusCents === null && st.status === 200 && yt.status === 200 && (await prisma.launchBonusClaim.count({ where: { courseId: t.course.id } })) === 0, { gt: gt.body.planChoice, st: st.status, yt });
+
+  // A live course choosing one year: the figure it was shown is checked (409 and nothing changes if it differs).
+  const q = await owner('q'); await q.login();
+  await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
+  await prisma.course.update({ where: { id: q.course.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
+  const shown = (await json(await planGET())).body.nextBonusCents as number;
+  const sq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: shown + 100 })));
+  check('a live course shown a different bonus gets 409 and stays on its trial', sq.status === 409 && sq.body.nextBonusCents === shown && (await prisma.course.findUnique({ where: { id: q.course.id } }))?.contractPlan === 'trial' && (await prisma.launchBonusClaim.count({ where: { courseId: q.course.id } })) === 0, sq);
+  const mq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
+  check('a live course sending no figure is checked as none (409)', mq.status === 409, mq);
+  const okq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: shown })));
+  check('the figure it was shown claims at the click', okq.status === 200 && (okq.body.bonus as { amountCents?: number } | null)?.amountCents === shown, okq);
+  await prisma.launchBonusClaim.deleteMany({ where: { courseId: q.course.id } });
 
   // The older one-click accept (no signer name) never counts as signing the plans agreement.
   const k = await owner('k'); await k.login();

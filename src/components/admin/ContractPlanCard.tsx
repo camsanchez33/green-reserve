@@ -13,11 +13,17 @@ import { stepUpFetch } from '@/lib/step-up-client';
 
 type Claim = { tier: string; slot: number; amountCents: number; claimedAt: string; releasedAt: string | null };
 type Tier = { tier: string; label: string; remaining: number; slots: number; amountCents: number };
-type Data = { course: { isTest: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null }; claim: Claim | null; tiers: Tier[] };
+type Data = { course: { isTest: boolean; archived?: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null }; claim: Claim | null; tiers: Tier[] };
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const today = () => new Date().toISOString().slice(0, 10);
+const whyWords = (why?: string) => why === 'none_left' ? 'No launch bonus slots are left.'
+  : why === 'test_course' ? 'A test course never claims a launch bonus.'
+  : why === 'archived' ? 'An archived course never claims a launch bonus.'
+  : why === 'not_live' ? 'Claim the launch bonus here once the course is live.'
+  : why === 'not_one_year' ? 'Only a one-year course claims a launch bonus.'
+  : why === 'already_claimed' ? 'This course already has its bonus on record.' : '';
 
 export function ContractPlanCard({ courseId }: { courseId: string }) {
   const [d, setD] = useState<Data | null>(null);
@@ -43,6 +49,22 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
   }, [courseId]);
   useEffect(() => { load(); }, [load]);
 
+  // Cam 2026-12-18: Set live never takes a bonus place; he claims it here for a live one-year course.
+  async function claim() {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'claim', courseId }) });
+      const b = await r.json().catch(() => ({})) as { error?: string; bonus?: { claimed: boolean; why?: string; amountCents?: number } };
+      if (!r.ok) setMsg({ ok: false, text: b.error || 'That didn’t save. Try again.' });
+      else {
+        setMsg(b.bonus?.claimed ? { ok: true, text: `Claimed the ${usd(b.bonus.amountCents ?? 0)} launch bonus.` } : { ok: false, text: whyWords(b.bonus?.why) || 'Nothing was claimed.' });
+        await load();
+      }
+    } catch { setMsg({ ok: false, text: 'That didn’t save. Try again.' }); }
+    setBusy(false);
+  }
+
   async function save() {
     if (!plan || busy) return;
     setBusy(true); setMsg(null);
@@ -52,12 +74,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
       if (!r.ok) setMsg({ ok: false, text: b.error || 'That didn’t save. Try again.' });
       else {
         const bonus = b.bonus;
-        const note = !bonus ? '' : bonus.claimed ? ` Claimed the ${usd(bonus.amountCents ?? 0)} launch bonus.`
-          : bonus.why === 'none_left' ? ' No launch bonus slots are left.'
-          : bonus.why === 'test_course' ? ' A test course never claims a launch bonus.'
-          : bonus.why === 'archived' ? ' An archived course never claims a launch bonus.'
-          : bonus.why === 'not_live' ? ' The launch bonus is claimed when the course goes live.'
-          : bonus.why === 'already_claimed' ? ' This course already has its bonus on record.' : '';
+        const note = !bonus ? '' : bonus.claimed ? ` Claimed the ${usd(bonus.amountCents ?? 0)} launch bonus.` : whyWords(bonus.why) ? ` ${whyWords(bonus.why)}` : '';
         setMsg({ ok: true, text: `Saved.${note}` });
         await load();
       }
@@ -75,7 +92,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
       <p className="mt-1 text-[15px] text-ink">{planLabel(c.plan)}</p>
       <p className="text-sm text-ink-soft">
         {c.plan === 'trial' && <>Started {day(c.startedAt)}. The free month ends {day(c.trialEndsAt)}; with no choice made it moves to month-to-month.</>}
-        {c.plan === 'one_year' && <>{day(c.startedAt)} to {day(c.contractEndsAt)}.</>}
+        {c.plan === 'one_year' && (c.termAtGoLive ? <>Starts the day the course first goes live.</> : <>{day(c.startedAt)} to {day(c.contractEndsAt)}.</>)}
         {c.plan === 'month_to_month' && <>Since {day(c.startedAt)}. Cancel anytime, no bonus.</>}
         {!c.plan && <>Nothing recorded yet.</>}
       </p>
@@ -84,6 +101,12 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
           <StatusDot status={d.claim.releasedAt ? 'neutral' : 'ok'} />
           {d.claim.releasedAt ? `Launch bonus slot freed ${day(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${day(d.claim.claimedAt)}`}
         </p>
+      )}
+      {role === 'owner' && c.plan === 'one_year' && c.liveNow && !c.isTest && !c.archived && !d.claim && left > 0 && (
+        <div className="mt-3 flex items-center gap-3">
+          <button type="button" onClick={claim} disabled={busy} className="px-4 py-2 border border-line text-sm font-medium text-ink rounded-md disabled:opacity-50">{busy ? 'Claiming…' : 'Claim bonus place'}</button>
+          <span className="text-[13px] text-ink-soft">Live on one year, no place yet.</span>
+        </div>
       )}
       {canEdit && (
         <div className="mt-4 space-y-3">

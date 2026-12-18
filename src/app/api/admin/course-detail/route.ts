@@ -1,9 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { BonusOutcome } from '@/lib/contract-plans';
+import type { GoLiveClaim } from '@/lib/contract-plans';
+
+/** The Set live audit line for a one-year course's term and bonus place; '' when there is nothing to say. */
+function goLiveDetail(g: GoLiveClaim | null | undefined): string {
+  if (g === undefined) return '';
+  if (g === null) return 'launch bonus and term step failed: check the course’s plan card';
+  const parts: string[] = [];
+  if (g.bonus.claimed) parts.push(`launch bonus ${g.bonus.tier} slot ${g.bonus.slot} claimed`);
+  else if (g.bonus.why === 'needs_owner' || g.bonus.why === 'none_left') parts.push(g.bonus.why === 'needs_owner' ? 'launch bonus place waits for the owner to claim it' : 'no launch bonus places left');
+  if (g.termStartedAt) parts.push(`one-year term moved to start ${g.termStartedAt.slice(0, 10)}${g.termWasFrom ? ` (was ${g.termWasFrom.slice(0, 10)})` : ''}`);
+  return parts.join('; ');
+}
 import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
-import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
+import { resolveAdminSession, requireRole, requireOwner, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
 import { isPubliclyBookable, formatOpensAt } from '@/lib/booking-open';
 import { goLivePlanNow, goLiveBuilt, readReviewed, sameReviewed, parseOpensAt, OPENS_GRACE_MS, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, OPENS_REQUIRED_ERROR, OPENS_PAST_ERROR, type GoLiveEmailPlan } from '@/lib/setup-answers';
@@ -249,8 +260,8 @@ export async function PATCH(req: NextRequest) {
   // Onboarding v2: the gate, the flip and the CS-1 / MP-5e hooks are the one shared goLive() (lib/course-golive).
   // `prior` is read first, so the audit entry below still records the course as it was before.
   let prior: { active: boolean; liveStatus: string; featured: boolean; bookingOpensAt: Date | null } | null | undefined;
-  // LAUNCH-BONUS: what Set live did about a one-year course's bonus slot (null: not one year, or the claim failed).
-  let goLiveBonus: BonusOutcome | null | undefined;
+  // LAUNCH-BONUS: what Set live did about a one-year course's term and bonus place (null: the step failed; see logs).
+  let goLiveBonus: GoLiveClaim | null | undefined;
   let mail: GoLiveEmailPlan | null = null;
   if (active === true) {
     // Cam 2026-12-07: Set live is a risky action like the others. The owner must have confirmed it's them in the last
@@ -274,7 +285,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
     }
     prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true, bookingOpensAt: true } });
-    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name }, mail?.opensAt ?? null);
+    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name, mayClaimBonus: requireOwner(session) }, mail?.opensAt ?? null);
     if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
     goLiveBonus = live.bonus;
   }
@@ -382,7 +393,7 @@ export async function PATCH(req: NextRequest) {
     targetType: 'course', targetId: courseId, courseId,
     ...changedFields(prior ?? {}, { active: updated.active, liveStatus: updated.liveStatus, featured: updated.featured, bookingOpensAt: updated.bookingOpensAt }),
     ...(active === false ? { detail: `${closureCancelled} booking(s) cancelled` } : {}),
-    ...(active === true && goLiveBonus ? { detail: goLiveBonus.claimed ? `launch bonus ${goLiveBonus.tier} slot ${goLiveBonus.slot} claimed` : `launch bonus not claimed: ${goLiveBonus.why}` } : {}),
+    ...(active === true && goLiveDetail(goLiveBonus) ? { detail: goLiveDetail(goLiveBonus) } : {}),
     reason: reasonOf(body),
   });
 

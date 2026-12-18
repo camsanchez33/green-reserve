@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
 
   // #795: signing the agreement that offers the plans records the plan the course chose, if it has none yet.
   let plan: ContractPlan | null = null;
-  const quotedCents = typeof body.quotedCents === 'number' || body.quotedCents === null ? (body.quotedCents as number | null) : undefined;
+  const quotedCents = typeof body.quotedCents === 'number' ? (body.quotedCents as number) : null;
   if (contractPlansLive() && pick(body.accept).operator_agreement) {
     const c = await prisma.course.findUnique({ where: { id: session.courseId }, select: { contractPlan: true, archivedAt: true } });
     if (c && !c.archivedAt && !isContractPlan(c.contractPlan)) {
