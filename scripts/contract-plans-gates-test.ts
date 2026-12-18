@@ -58,5 +58,7 @@ check('the course owner’s routes carry no bonus figure', !op.includes('quotedC
 }
 check('claims lock the course row as well as the claim lock', (lib.match(/FOR NO KEY UPDATE`/g) ?? []).length === 2);
 
+check('the admin set re-checks the plan its owner gate read', /setContractPlan\(courseId, \{ plan: body\.plan, startedAt, from: current \?\? '' \}/.test(setBranch) && /instanceof PlanChangedError\) return NextResponse\.json\([^)]*409/.test(setBranch));
+
 console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-gates: all passed');
 process.exitCode = failed ? 1 : 0;

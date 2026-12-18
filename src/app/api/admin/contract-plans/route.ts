@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, requireOwner, ownerGateError, areaGate, stepUpRequired, MANAGER_PLUS, VIEWER_PLUS, type AdminSession } from '@/lib/admin-session';
 import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
-import { bonusSlots, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError } from '@/lib/contract-plans';
+import { bonusSlots, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
 import { REAL_COURSE } from '@/lib/real-courses';
 
@@ -102,9 +102,11 @@ export async function POST(req: NextRequest) {
     if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     let r: Awaited<ReturnType<typeof setContractPlan>>;
     try {
-      r = await setContractPlan(courseId, { plan: body.plan, startedAt }, g.session.name || 'admin');
+      r = await setContractPlan(courseId, { plan: body.plan, startedAt, from: current ?? '' }, g.session.name || 'admin');
     } catch (e) {
       if (e instanceof HoldsBonusError) return NextResponse.json({ error: e.message }, { status: 409 });
+      // The owner gate above decided on `current`; re-checked under the claim lock so a race can't slip past it.
+      if (e instanceof PlanChangedError) return NextResponse.json({ error: 'This course’s plan just changed. Refresh and try again.' }, { status: 409 });
       throw e;
     }
     if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 });
