@@ -113,6 +113,11 @@ async function main() {
   check('live: signing with the trial records it from the course’s own day, ending 30 days on', sb.status === 200 && cb?.contractPlan === 'trial' && !!cb.contractStartedAt && dayAt.includes(cb.contractStartedAt.getTime()) && cb.contractStartedAt.getTime() !== eastern
     && cb.trialEndsAt?.getTime() === cb.contractStartedAt.getTime() + 30 * 86_400_000, { sb, plan: cb?.contractPlan, start: cb?.contractStartedAt, dayAt, zone });
   const pb = await json(await planGET());
+  check('owner route: a trial is told its last day to choose one year for a bonus place', pb.body.bonusChoiceUntil === cb?.trialEndsAt?.toISOString() && typeof pb.body.nextBonusCents === 'number', pb.body);
+  await prisma.course.update({ where: { id: b.course.id }, data: { bonusChoiceUntil: new Date('2026-01-01T00:00:00Z') } });
+  const shut = await json(await planGET());
+  check('owner route: past its last day, no bonus day and no figure', shut.body.bonusChoiceUntil === null && shut.body.nextBonusCents === null, shut.body);
+  await prisma.course.update({ where: { id: b.course.id }, data: { bonusChoiceUntil: cb?.trialEndsAt ?? null } });
   check('owner route: a trial may choose one year or month-to-month', JSON.stringify(pb.body.canChoose) === '["one_year","month_to_month"]', pb.body);
   check('owner route: a trial can’t pick the trial again', (await planPOST(post('/api/operator/contract-plan', { plan: 'trial' }))).status === 409);
   const mb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' })));

@@ -101,8 +101,10 @@ async function main() {
   const ids = ((g1.body.waiting as { id: string }[]) ?? []).map(w => w.id);
   check('overview waiting: lists the live one-year course only', ids.includes(a.id) && ![t.id, arch.id, off.id, mtm.id, b.id].some(x => ids.includes(x)), g1.body.waiting);
   const early = await course('early', { contractPlan: 'one_year', contractStartedAt: new Date('2026-01-02T12:00:00Z') });
+  const late = await course('late', { contractPlan: 'one_year', contractStartedAt: new Date('2026-01-01T00:00:00Z'), bonusChoiceUntil: new Date('2026-01-31T00:00:00Z'), oneYearChosenAt: new Date('2026-02-01T00:00:00Z') });
   const g0 = await json(await GET(get()));
   const w0 = (g0.body.waiting as { id: string; since: string }[]) ?? [];
+  check('overview waiting: leaves out a course that chose one year too late', !w0.some(w => w.id === late.id) && w0.some(w => w.id === early.id), w0);
   check('overview waiting: earliest one-year start first, with its date', w0[0]?.id === early.id && w0[0].since === '2026-01-02T12:00:00.000Z' && w0.findIndex(w => w.id === a.id) > 0, w0);
   await prisma.course.update({ where: { id: early.id }, data: { contractPlan: '' } });
   const m4 = await json(await POST(post({ action: 'set', courseId: a.id, plan: 'month_to_month' })));

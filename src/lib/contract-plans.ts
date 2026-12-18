@@ -43,16 +43,28 @@ export async function bonusQuoteFor(course: { isTest: boolean; archivedAt: Date 
  * Choosing one year later never qualifies. A one-year course qualifies if it chose within its window (or had none);
  * any other course while its window is still open today (its own day).
  */
-export type BonusWindow = { contractPlan?: string; bonusChoiceUntil?: Date | null; oneYearChosenAt?: Date | null; timezone?: string | null };
+const DAY = 86_400_000;
+
+// Every field is required (null where unknown) so a caller that forgets to select one fails to compile, not open.
+export type BonusWindow = { contractPlan: string; bonusChoiceUntil: Date | null; oneYearChosenAt: Date | null; trialEndsAt: Date | null; contractStartedAt: Date | null; timezone: string | null };
+export const BONUS_WINDOW_SELECT = { contractPlan: true, bonusChoiceUntil: true, oneYearChosenAt: true, trialEndsAt: true, contractStartedAt: true, timezone: true } as const;
+/** The course's last day to choose one year and qualify. A plan recorded before bonusChoiceUntil existed (review of
+ *  #796) reads it from the plan: a trial's end day, or 30 days from a month-to-month start. Null: no deadline. */
+export function bonusChoiceEnd(c: BonusWindow): Date | null {
+  if (c.bonusChoiceUntil) return c.bonusChoiceUntil;
+  if (c.contractPlan === 'trial') return c.trialEndsAt;
+  if (c.contractPlan === 'month_to_month' && c.contractStartedAt) return new Date(c.contractStartedAt.getTime() + TRIAL_DAYS * DAY);
+  return null;
+}
 export function bonusWindowOk(c: BonusWindow, now = new Date()): boolean {
-  if (!c.bonusChoiceUntil) return true;
+  const until = bonusChoiceEnd(c);
+  if (!until) return true;
   const day = c.contractPlan === 'one_year' ? c.oneYearChosenAt : termDay(c.timezone, now);
-  return !day || day.getTime() <= c.bonusChoiceUntil.getTime();
+  return !day || day.getTime() <= until.getTime();
 }
 
 type Db = Prisma.TransactionClient;
 
-const DAY = 86_400_000;
 
 export type BonusSlotsView = {
   tiers: { tier: BonusTier; label: string; slots: number; amountCents: number; claimed: number; remaining: number }[];
@@ -108,7 +120,7 @@ async function claimIn(tx: Db, courseId: string, by: string, mayClaim: boolean):
   // Security review of #796: the course row is locked too, so an archive or offline change committing at the same
   // moment is either seen here or waits for this claim (and then its admin sees the claim).
   await tx.$queryRaw`SELECT 1 FROM "Course" WHERE "id" = ${courseId} FOR NO KEY UPDATE`;
-  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, active: true, liveStatus: true, contractPlan: true, bonusChoiceUntil: true, oneYearChosenAt: true, launchBonus: { select: { id: true } } } });
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { isTest: true, archivedAt: true, active: true, liveStatus: true, ...BONUS_WINDOW_SELECT, launchBonus: { select: { id: true } } } });
   if (!course) return { claimed: false, why: 'not_found' };
   if (course.isTest) return { claimed: false, why: 'test_course' };
   // Security review of #796: an archived course (its owner can still sign in) never takes a slot.
@@ -189,7 +201,7 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('launch_bonus_claim'))`;
     // Review of #786: a course that leaves one-year must not keep a live slot ("month-to-month … no bonus").
     if (change.plan !== 'one_year' && await tx.launchBonusClaim.findFirst({ where: { courseId, releasedAt: null }, select: { id: true } })) throw new HoldsBonusError();
-    const before = await tx.course.findUnique({ where: { id: courseId }, select: { contractPlan: true, timezone: true, bonusChoiceUntil: true } });
+    const before = await tx.course.findUnique({ where: { id: courseId }, select: BONUS_WINDOW_SELECT });
     if (!before) return null;
     if (change.from !== undefined && before.contractPlan !== change.from) throw new PlanChangedError();
     // Cam 2026-12-18 ("The course's own local day"): a term counts from the course's own calendar day.
@@ -199,9 +211,9 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
       contractStartedAt: start,
       trialEndsAt: change.plan === 'trial' ? new Date(start.getTime() + TRIAL_DAYS * DAY) : null,
       contractEndsAt: change.plan === 'one_year' ? oneYearOn(start) : null,
-      // The bonus choice window opens once, with the first trial or month-to-month plan (Cam 2026-12-18).
-      ...(before.bonusChoiceUntil === null && change.plan !== 'one_year' ? { bonusChoiceUntil: new Date(start.getTime() + TRIAL_DAYS * DAY) } : {}),
-      ...(change.plan === 'one_year' && before.contractPlan !== 'one_year' ? { oneYearChosenAt: start } : {}),
+      ...windowChange(before, change.plan, start),
+      // The day of the choice, the course's own day today, whatever start date an admin records (review of #796).
+      ...(change.plan === 'one_year' && before.contractPlan !== 'one_year' ? { oneYearChosenAt: termDay(before.timezone, new Date()) } : {}),
     };
     const updated = await tx.course.updateMany({ where: { id: courseId }, data: data as Prisma.CourseUpdateManyMutationInput });
     if (updated.count !== 1) return null;
@@ -212,6 +224,17 @@ export async function setContractPlan(courseId: string, change: PlanChange, by: 
     }
     return { plan: change.plan, startedAt: start, bonus };
   });
+}
+
+/** The bonus choice window (Cam 2026-12-18) on a plan change: it opens once, with the first trial or month-to-month
+ *  plan (that trial's end day, or 30 days from the month-to-month start); a trial re-recorded with a new start moves it
+ *  to the new end day; a plan recorded before the column existed keeps the day its plan gave it. */
+function windowChange(before: BonusWindow, plan: ContractPlan, start: Date): { bonusChoiceUntil?: Date } {
+  const fresh = new Date(start.getTime() + TRIAL_DAYS * DAY);
+  if (plan === 'trial' && before.contractPlan === 'trial') return { bonusChoiceUntil: fresh };
+  const had = bonusChoiceEnd(before);
+  if (had) return before.bonusChoiceUntil ? {} : { bonusChoiceUntil: had };
+  return plan === 'one_year' ? {} : { bonusChoiceUntil: fresh };
 }
 
 /**
@@ -268,13 +291,14 @@ export function oneYearOn(start: Date): Date {
 export async function endTrials(now = new Date()): Promise<{ moved: number }> {
   // trialEndsAt is a term date (termDay): the trial moves once the course's own day reaches it. Look a day ahead of UTC
   // for the zones already on that day, then decide by each course's day.
-  const due = await prisma.course.findMany({ where: { contractPlan: 'trial', trialEndsAt: { lte: new Date(now.getTime() + DAY) } }, select: { id: true, trialEndsAt: true, timezone: true } });
+  const due = await prisma.course.findMany({ where: { contractPlan: 'trial', trialEndsAt: { lte: new Date(now.getTime() + DAY) } }, select: { id: true, trialEndsAt: true, timezone: true, bonusChoiceUntil: true } });
   let moved = 0;
   for (const c of due) {
     if (!c.trialEndsAt || todayIn(c.timezone, now) < c.trialEndsAt.toISOString().slice(0, 10)) continue;
     const r = await prisma.course.updateMany({
       where: { id: c.id, contractPlan: 'trial', trialEndsAt: c.trialEndsAt },
-      data: { contractPlan: 'month_to_month', contractStartedAt: c.trialEndsAt ?? now, trialEndsAt: null, contractEndsAt: null },
+      // A trial recorded before bonusChoiceUntil existed keeps its end day as its last day to choose (review of #796).
+      data: { contractPlan: 'month_to_month', contractStartedAt: c.trialEndsAt ?? now, trialEndsAt: null, contractEndsAt: null, ...(c.bonusChoiceUntil ? {} : { bonusChoiceUntil: c.trialEndsAt }) },
     });
     moved += r.count;
   }

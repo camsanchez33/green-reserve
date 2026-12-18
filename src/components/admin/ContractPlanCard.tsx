@@ -98,7 +98,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
         {c.plan === 'trial' && <>Started {day(c.startedAt)}. The free month ends {day(c.trialEndsAt)}; with no choice made it moves to month-to-month.</>}
         {c.plan === 'one_year' && (c.termAtGoLive ? <>Starts the day the course first goes live.</> : <>{day(c.startedAt)} to {day(c.contractEndsAt)}.</>)}
         {c.plan === 'month_to_month' && <>Since {day(c.startedAt)}. Cancel anytime, no bonus.</>}
-        {c.bonusChoiceUntil && (c.bonusWindowOk ? (c.plan !== 'one_year' && <> Bonus if one year by {day(c.bonusChoiceUntil)}.</>) : <> {whyWords('chosen_late')}</>)}
+        {c.bonusChoiceUntil && (c.bonusWindowOk ? (c.plan !== 'one_year' && <> Bonus if one year by {day(c.bonusChoiceUntil)}.</>) : c.plan === 'one_year' ? <> {whyWords('chosen_late')}</> : <> Too late for a bonus.</>)}
         {!c.plan && <>Nothing recorded yet.</>}
       </p>
       {d.claim && (
@@ -107,7 +107,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
           {d.claim.releasedAt ? `Launch bonus slot freed ${when(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${when(d.claim.claimedAt)}`}
         </p>
       )}
-      {role === 'owner' && c.plan === 'one_year' && c.liveNow && !c.isTest && !c.archived && !d.claim && left > 0 && (
+      {role === 'owner' && c.plan === 'one_year' && c.liveNow && !c.isTest && !c.archived && !d.claim && left > 0 && c.bonusWindowOk !== false && (
         <div className="mt-3 flex items-center gap-3">
           <button type="button" onClick={claim} disabled={busy} className="px-4 py-2 border border-line text-sm font-medium text-ink rounded-md disabled:opacity-50">{busy ? 'Claiming…' : 'Claim bonus place'}</button>
           <span className="text-[13px] text-ink-soft">Live on one year, no place yet.</span>

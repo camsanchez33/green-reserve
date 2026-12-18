@@ -224,28 +224,30 @@ async function main() {
   const fresh = await setContractPlan(racer.id, { plan: 'month_to_month', from: 'one_year' }, 'tester');
   check('the same change with the plan it read goes through', fresh?.plan === 'month_to_month' && (await prisma.course.findUnique({ where: { id: racer.id } }))?.contractPlan === 'month_to_month', fresh);
   // Cam 2026-12-18: the bonus choice window. A trial may choose one year up to and including its end day; a course that
-  // started month-to-month has 30 days; later never qualifies. One year first has no window.
+  // started month-to-month has 30 days; later never qualifies. One year first has no window. The choice day is the
+  // course's own today when it is recorded, whatever start date is given.
+  const todayDay = termDay('America/New_York', new Date());
+  const daysAgo = (n: number) => new Date(todayDay.getTime() - n * 86_400_000);
   const w1 = await course('window-trial');
-  await setContractPlan(w1.id, { plan: 'trial', startedAt: new Date('2026-12-01T00:00:00Z') }, 'tester');
+  await setContractPlan(w1.id, { plan: 'trial', startedAt: daysAgo(30) }, 'tester');
   const w1c = await prisma.course.findUniqueOrThrow({ where: { id: w1.id } });
-  check('a trial’s last day to choose is its end day', w1c.bonusChoiceUntil?.toISOString() === '2026-12-31T00:00:00.000Z', w1c.bonusChoiceUntil);
-  await setContractPlan(w1.id, { plan: 'one_year', startedAt: new Date('2026-12-31T00:00:00Z') }, 'tester');
+  check('a trial’s last day to choose is its end day', w1c.bonusChoiceUntil?.getTime() === todayDay.getTime() && w1c.trialEndsAt?.getTime() === todayDay.getTime(), w1c.bonusChoiceUntil);
+  await setContractPlan(w1.id, { plan: 'one_year', startedAt: new Date(todayDay.getTime() + 40 * 86_400_000) }, 'tester');
   const w1k = await claimLaunchBonus(w1.id, 'Cam');
-  check('one year chosen on the trial’s end day qualifies', w1k.claimed === true, w1k);
+  check('one year chosen on the trial’s end day qualifies, even with a later start recorded', w1k.claimed === true && (await prisma.course.findUniqueOrThrow({ where: { id: w1.id } })).oneYearChosenAt?.getTime() === todayDay.getTime(), w1k);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: w1.id } });
   const w2 = await course('window-late');
-  await setContractPlan(w2.id, { plan: 'trial', startedAt: new Date('2026-12-01T00:00:00Z') }, 'tester');
-  await endTrials(new Date('2027-01-01T12:00:00Z'));
-  const w2r = await setContractPlan(w2.id, { plan: 'one_year', startedAt: new Date('2027-01-01T00:00:00Z') }, 'tester');
+  await setContractPlan(w2.id, { plan: 'trial', startedAt: daysAgo(31) }, 'tester');
+  await endTrials(new Date());
+  const w2r = await setContractPlan(w2.id, { plan: 'one_year', startedAt: daysAgo(40) }, 'tester');
   const w2k = await claimLaunchBonus(w2.id, 'Cam');
-  const w2c = await prisma.course.findUniqueOrThrow({ where: { id: w2.id } });
-  check('one year chosen the day after the trial ended never qualifies', w2r?.bonus?.claimed === false && w2r.bonus.why === 'chosen_late' && w2k.claimed === false && w2k.why === 'chosen_late' && w2c.bonusChoiceUntil?.toISOString() === '2026-12-31T00:00:00.000Z', { w2r, w2k });
+  check('one year chosen the day after the trial ended never qualifies, even back-dated', w2r?.bonus?.claimed === false && w2r.bonus.why === 'chosen_late' && w2k.claimed === false && w2k.why === 'chosen_late', { w2r, w2k });
   const w3 = await course('window-m2m');
-  await setContractPlan(w3.id, { plan: 'month_to_month', startedAt: new Date('2026-12-05T00:00:00Z') }, 'tester');
+  await setContractPlan(w3.id, { plan: 'month_to_month', startedAt: daysAgo(30) }, 'tester');
   const w3c = await prisma.course.findUniqueOrThrow({ where: { id: w3.id } });
-  check('month-to-month from the start has 30 days to choose', w3c.bonusChoiceUntil?.toISOString() === '2027-01-04T00:00:00.000Z'
-    && bonusWindowOk(w3c, new Date('2027-01-04T20:00:00Z')) && !bonusWindowOk(w3c, new Date('2027-01-05T15:00:00Z')), w3c.bonusChoiceUntil);
-  await setContractPlan(w3.id, { plan: 'one_year', startedAt: new Date('2027-01-04T00:00:00Z') }, 'tester');
+  check('month-to-month from the start has 30 days to choose', w3c.bonusChoiceUntil?.getTime() === todayDay.getTime()
+    && bonusWindowOk(w3c, new Date(todayDay.getTime() + 20 * 3600_000)) && !bonusWindowOk(w3c, new Date(todayDay.getTime() + 40 * 3600_000)), w3c.bonusChoiceUntil);
+  await setContractPlan(w3.id, { plan: 'one_year' }, 'tester');
   check('one year on the 30th day qualifies', (await claimLaunchBonus(w3.id, 'Cam')).claimed === true);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: w3.id } });
   const w4 = await course('window-none');
@@ -253,7 +255,28 @@ async function main() {
   check('one year first has no window', (await prisma.course.findUniqueOrThrow({ where: { id: w4.id } })).bonusChoiceUntil === null);
   await setContractPlan(w4.id, { plan: 'month_to_month' }, 'tester');
   const w4c = await prisma.course.findUniqueOrThrow({ where: { id: w4.id } });
-  check('one year first has no window; moved to month-to-month later, it gets 30 days from then', w4c.bonusChoiceUntil !== null && w4c.contractStartedAt !== null && w4c.bonusChoiceUntil.getTime() === w4c.contractStartedAt.getTime() + 30 * 86_400_000, w4c.bonusChoiceUntil);
+  check('one year first, moved to month-to-month later, gets 30 days from then', w4c.bonusChoiceUntil !== null && w4c.contractStartedAt !== null && w4c.bonusChoiceUntil.getTime() === w4c.contractStartedAt.getTime() + 30 * 86_400_000, w4c.bonusChoiceUntil);
+  // A trial re-recorded with a new start moves its last day with it; a move to month-to-month keeps the trial's.
+  const w5 = await course('window-rerecord');
+  await setContractPlan(w5.id, { plan: 'trial', startedAt: new Date('2026-12-01T00:00:00Z') }, 'tester');
+  await setContractPlan(w5.id, { plan: 'trial', startedAt: new Date('2026-12-20T00:00:00Z') }, 'tester');
+  const w5c = await prisma.course.findUniqueOrThrow({ where: { id: w5.id } });
+  check('a re-recorded trial’s last day follows its new end day', w5c.bonusChoiceUntil?.getTime() === w5c.trialEndsAt?.getTime() && w5c.trialEndsAt?.toISOString() === '2027-01-19T00:00:00.000Z', w5c);
+  await setContractPlan(w5.id, { plan: 'month_to_month', startedAt: new Date('2026-12-25T00:00:00Z') }, 'tester');
+  check('a trial moved early to month-to-month keeps the trial’s last day', (await prisma.course.findUniqueOrThrow({ where: { id: w5.id } })).bonusChoiceUntil?.toISOString() === '2027-01-19T00:00:00.000Z');
+  // Review of #796: a plan recorded before bonusChoiceUntil existed reads its window from the plan, and the trials cron
+  // stamps it when the trial ends.
+  const w6 = await course('window-legacy');
+  await prisma.course.update({ where: { id: w6.id }, data: { contractPlan: 'trial', contractStartedAt: daysAgo(31), trialEndsAt: daysAgo(1), bonusChoiceUntil: null } });
+  check('a legacy trial past its end day is shut', !bonusWindowOk(await prisma.course.findUniqueOrThrow({ where: { id: w6.id } })));
+  await endTrials(new Date());
+  const w6c = await prisma.course.findUniqueOrThrow({ where: { id: w6.id } });
+  check('the trials cron stamps a legacy trial’s last day', w6c.contractPlan === 'month_to_month' && w6c.bonusChoiceUntil?.getTime() === daysAgo(1).getTime(), w6c);
+  await setContractPlan(w6.id, { plan: 'one_year' }, 'tester');
+  check('a legacy trial choosing one year after its end day never qualifies', (await claimLaunchBonus(w6.id, 'Cam')).claimed === false);
+  const w7 = await course('window-legacy-m2m');
+  await prisma.course.update({ where: { id: w7.id }, data: { contractPlan: 'month_to_month', contractStartedAt: daysAgo(31), bonusChoiceUntil: null } });
+  check('a legacy month-to-month past 30 days is shut', !bonusWindowOk(await prisma.course.findUniqueOrThrow({ where: { id: w7.id } })));
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);
 

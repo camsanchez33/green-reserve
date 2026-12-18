@@ -7,7 +7,7 @@ import { agreementStatus } from '@/lib/agreement-gate';
 import { recordSigning, deliverAgreementPdfs } from '@/lib/agreement-sign';
 import { agreementReacceptance } from '@/lib/agreement-required';
 import { evidentiaryIp } from '@/lib/rate-limit';
-import { contractPlansLive, bonusQuoteFor, setContractPlan } from '@/lib/contract-plans';
+import { contractPlansLive, bonusQuoteFor, setContractPlan, BONUS_WINDOW_SELECT, type BonusWindow } from '@/lib/contract-plans';
 import { settingActor } from '@/lib/actor';
 import { PLANS_AGREEMENT_VERSION } from '@/lib/contract-plan-terms';
 import { isContractPlan, type ContractPlan } from '@/lib/contract-plan-terms';
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     });
   }
   const [course, status] = await Promise.all([
-    prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, legalName: true, contractPlan: true, isTest: true, archivedAt: true, active: true, liveStatus: true, launchBonus: { select: { id: true } }, operator: { select: { name: true } } } }),
+    prisma.course.findUnique({ where: { id: session.courseId }, select: { name: true, legalName: true, ...BONUS_WINDOW_SELECT, isTest: true, archivedAt: true, active: true, liveStatus: true, launchBonus: { select: { id: true } }, operator: { select: { name: true } } } }),
     agreementStatus(session.courseId),
   ]);
   if (!course) return NextResponse.json({ error: 'Course not found' }, { status: 404 });
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
 
 /** The plan box's facts: the next bonus place a one-year course could be given (null for a test or archived course or one
  *  that held a slot), and whether none is left for a course that could have one. */
-async function planChoiceFor(c: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown }) {
+async function planChoiceFor(c: { isTest: boolean; archivedAt: Date | null; launchBonus: unknown } & BonusWindow) {
   const nextBonusCents = await bonusQuoteFor(c);
   const eligible = !c.isTest && !c.archivedAt && !c.launchBonus;
   return { needed: true, nextBonusCents, noneLeft: eligible && nextBonusCents === null };
