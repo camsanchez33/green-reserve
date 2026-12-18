@@ -65,10 +65,14 @@ async function main() {
   check('manager: set trial is 200, no claim', m3.status === 200 && (await claims(b.id)) === 0, m3);
   // Cam 2026-12-18: term dates are the course's own day. The plan card opens on the course's today, and a picked day
   // is stored as that date at 00:00 UTC.
-  await prisma.course.update({ where: { id: b.id }, data: { timezone: 'Pacific/Honolulu' } });
+  // A zone whose date differs from UTC's right now (one of the two always does), so a UTC "today" can't pass.
   const { todayIn } = await import('../src/lib/course-time');
+  const utcDay = new Date().toISOString().slice(0, 10);
+  const zone = todayIn('Pacific/Honolulu') !== utcDay ? 'Pacific/Honolulu' : 'Pacific/Kiritimati';
+  await prisma.course.update({ where: { id: b.id }, data: { timezone: zone } });
   const gb = await json(await GET(new NextRequest(`http://localhost/api/admin/contract-plans?courseId=${b.id}`)));
-  check('the plan card opens on the course’s own today', (gb.body.course as { today?: string })?.today === todayIn('Pacific/Honolulu'), gb.body.course);
+  const shown = (gb.body.course as { today?: string })?.today;
+  check('the plan card opens on the course’s own today', shown === todayIn(zone) && shown !== utcDay, { zone, shown, utcDay });
   const m3d = await json(await POST(post({ action: 'set', courseId: b.id, plan: 'trial', startedAt: '2026-12-01' })));
   const bd = await prisma.course.findUnique({ where: { id: b.id } });
   check('a picked start is stored as that calendar day', m3d.status === 200 && bd?.contractStartedAt?.toISOString() === '2026-12-01T00:00:00.000Z' && bd.trialEndsAt?.toISOString() === '2026-12-31T00:00:00.000Z', { m3d, start: bd?.contractStartedAt });

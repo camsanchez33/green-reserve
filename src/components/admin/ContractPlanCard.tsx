@@ -102,7 +102,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
       {d.claim && (
         <p className="mt-2 text-sm flex items-center gap-1.5">
           <StatusDot status={d.claim.releasedAt ? 'neutral' : 'ok'} />
-          {d.claim.releasedAt ? `Launch bonus slot freed ${when(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${day(d.claim.claimedAt)}`}
+          {d.claim.releasedAt ? `Launch bonus slot freed ${when(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${when(d.claim.claimedAt)}`}
         </p>
       )}
       {role === 'owner' && c.plan === 'one_year' && c.liveNow && !c.isTest && !c.archived && !d.claim && left > 0 && (
