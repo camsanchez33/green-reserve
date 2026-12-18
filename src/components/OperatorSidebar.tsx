@@ -17,6 +17,7 @@ import { Toaster, toast } from '@/components/dashboard/Toast';
 import OperatorSearch from '@/components/dashboard/OperatorSearch';
 import InstallApp from '@/components/pwa/InstallApp';
 import { isStandalone } from '@/components/pwa/install-store';
+import { padHeld } from '@/components/dashboard/pad-hold';
 import { sharedRead, clearSharedReads } from '@/components/dashboard/shared-reads';
 import { ShellContext, useShellRefresh } from '@/components/dashboard/shell-context';
 import { shellPathKey } from '@/components/dashboard/shell-paths';
@@ -519,12 +520,14 @@ export default function OperatorSidebar({ active: activeProp, onAlertClick }: {
  */
 // Part 4a: 'closed' is "Lock this counter" after Close for the day; the pad then says "Closed for today".
 export async function lockCounter(reason: 'button' | 'idle' | 'closed') {
+  if (padHeld()) return; // #802: a counter's PIN is on screen once (pad-hold); only its own button leaves
   try { await fetch('/api/counter/lock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }); } catch { /* the PIN pad locks again */ }
   leaveForPad(reason === 'closed' ? '/dashboard/counter?closed=1' : '/dashboard/counter');
 }
 
 /** Leave for the PIN pad (or `path`), keeping nothing read for the person who just left. */
 export function leaveForPad(path = '/dashboard/counter') {
+  if (padHeld()) return; // #802: see pad-hold
   saveIdentity(null);
   clearSharedReads();
   window.location.assign(path);

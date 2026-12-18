@@ -329,10 +329,12 @@ async function cleanup() {
     ok('#802 device_add / device_installed / device_remove are gone → 400, nothing written', oldActs.every(r => r.status === 400) && (await row()).devicesList === null && !(await stamp('devices')));
     const dv0 = await (await sGet()).json();
     ok('#802 the view carries no typed device list, and "Your own phone has the app" is Can wait', dv0.devices === undefined && glRow(dv0, 'ownerApp') === 'Can wait');
-    await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-staff`, staffId: manager.id, installedAt: new Date() } });
-    await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-own-browser`, operatorId: owner.id } });
+    await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-staff`, staffId: manager.id, browser: 'Safari on iPhone', installedAt: new Date() } });
+    await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-own-browser`, operatorId: owner.id, browser: 'Safari on iPhone' } });
     ok('#802 a manager\'s installed device, or the owner\'s in the browser, is not "Your own phone has the app"', glRow(await (await sGet()).json(), 'ownerApp') === 'Can wait');
-    const ownApp = await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-own-app`, operatorId: owner.id, installedAt: new Date() } });
+    await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-own-laptop`, operatorId: owner.id, browser: 'Chrome on Windows', installedAt: new Date() } });
+    ok('#802 the owner\'s computer running as the app is not a phone: still Can wait', glRow(await (await sGet()).json(), 'ownerApp') === 'Can wait');
+    const ownApp = await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: `h-${TAG}-own-app`, operatorId: owner.id, browser: 'Safari on iPhone', installedAt: new Date() } });
     ok('#802 the owner\'s own device that ran as the app: Ready, from the device, no button', glRow(await (await sGet()).json(), 'ownerApp') === 'Ready');
     await prisma.operatorDevice.update({ where: { id: ownApp.id }, data: { revokedAt: new Date() } });
     ok('#802 …and not once that device is removed', glRow(await (await sGet()).json(), 'ownerApp') === 'Can wait');

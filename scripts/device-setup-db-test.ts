@@ -10,7 +10,7 @@
 //     the owner's own devices), owner only, this course only; no Windows download while it is switched off;
 //   - the device reports the app itself: the PIN pad's ?app=1, the ribbon's ?app=1 and POST { installed: true }.
 // Run: npx tsx scripts/device-setup-db-test.ts   (needs DATABASE_URL — a local Postgres, never prod)
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 let jar: Record<string, string> = {};
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -33,7 +33,7 @@ import { hashToken } from '../src/lib/token-hash';
 import { pinMatches } from '../src/lib/counter-pin';
 import { ALL_KEYS } from '../src/lib/staff-permissions';
 import { COUNTER_DEVICE_COOKIE } from '../src/lib/counter-session';
-import { DEVICE_COOKIE } from '../src/lib/operator-device';
+import { DEVICE_COOKIE, noteSignInDevice } from '../src/lib/operator-device';
 import { setupFacts } from '../src/lib/course-golive';
 import { POST as countersPost } from '../src/app/api/operator/counters/route';
 import { POST as pairPost } from '../src/app/api/counter/pair/route';
@@ -128,31 +128,36 @@ async function cleanup() {
   const pin3 = String(p3.body.pin ?? '');
   const shared3 = await prisma.counterPerson.findUniqueOrThrow({ where: { id: shared1.id } });
   ok('"Show a new PIN": a new PIN comes back, the old one stops', p3.status === 200 && /^\d{6}$/.test(pin3) && pinMatches(course.id, pin3, shared3.pinHash) && !pinMatches(course.id, pin1, shared3.pinHash), p3.body);
+  const pb = await call(pairPost(as(ownerB, '/api/counter/pair', 'POST', { counterId: bCounter, name: 'B tablet' })));
+  const bTabletTok = setCookie(pb.res, COUNTER_DEVICE_COOKIE)!;
   const p4 = await call(pairPost(as(owner, '/api/counter/pair', 'POST', { counterId: pro, name: 'Pro tablet' })));
   ok('without `pin` nothing about PINs changes (Team → Counters\' old call): no PIN made for the Pro shop', p4.status === 200 && p4.body.pin === undefined && p4.body.pinKept === undefined && (await prisma.counterPerson.count({ where: { courseId: course.id, counterId: pro } })) === 0, p4.body);
   const proTok = setCookie(p4.res, COUNTER_DEVICE_COOKIE)!;
 
   // ── The owner's list, from real rows ──
-  const ownApp = await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: hashToken('b'.repeat(43)), operatorId: op.id, name: 'Jo phone' } });
+  const ownApp = await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: hashToken('b'.repeat(43)), operatorId: op.id, name: 'Jo phone', browser: 'Safari on iPhone' } });
+  const ownLaptop = await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: hashToken('e'.repeat(43)), operatorId: op.id, name: 'Office PC', browser: 'Chrome on Windows', lastSeenAt: new Date(Date.now() - 60_000) } });
   await prisma.operatorDevice.create({ data: { courseId: course.id, tokenHash: hashToken('c'.repeat(43)), staffId: mgr.id, name: 'Mo laptop', installedAt: new Date() } });
   const l1 = await call(setupDevicesGet(as(owner, '/api/operator/devices/setup')));
   type CD = { name: string; counter: string; installed: boolean };
   const cds = (l1.body.counterDevices ?? []) as CD[];
   const owns = (l1.body.ownDevices ?? []) as { label: string; installed: boolean }[];
   ok('the list: each working counter device with its counter and Installed / In browser', l1.status === 200 && cds.length === 4 && cds.filter(d => d.counter === 'Snack bar 1').length === 3 && cds.find(d => d.name === 'Pro tablet')?.installed === false && cds.some(d => d.counter === 'Snack bar 1' && d.installed), cds);
-  ok('…plus the owner\'s own devices only (not a manager\'s, not the one paired as a counter)', owns.length === 1 && owns[0].label === 'Jo phone' && owns[0].installed === false, owns);
+  ok('…plus the owner\'s own devices only (not a manager\'s, not the one paired as a counter)', owns.length === 2 && owns[0].label === 'Jo phone' && owns[1].label === 'Office PC' && owns.every(d => !d.installed), owns);
   ok('…the counters to pick from, with whether each has a PIN', JSON.stringify((l1.body.counters as { name: string; hasPin: boolean }[]).map(c => [c.name, c.hasPin])) === JSON.stringify([['Snack bar 1', true], ['Pro shop 1', false]]));
   ok('…no Windows download while it is switched off', l1.body.windowsDownload === null && l1.res.headers.get('cache-control') === 'no-store');
   const lb = await call(setupDevicesGet(as(ownerB, '/api/operator/devices/setup')));
-  ok('another course\'s owner sees none of it', lb.status === 200 && (lb.body.counterDevices as unknown[]).length === 0 && (lb.body.ownDevices as unknown[]).length === 0 && (lb.body.counters as { name: string }[]).every(c => c.name === 'B bar'));
+  ok('another course\'s owner sees none of it (only its own tablet)', lb.status === 200 && JSON.stringify((lb.body.counterDevices as { name: string }[]).map(d => d.name)) === '["B tablet"]' && (lb.body.ownDevices as unknown[]).length === 0 && (lb.body.counters as { name: string }[]).every(c => c.name === 'B bar'));
 
   // ── The device reports the app itself ──
   await call(padGet(as({ [COUNTER_DEVICE_COOKIE]: proTok }, '/api/counter/pad')));
   ok('the PIN pad in the browser leaves it In browser', !(await prisma.counterDevice.findFirstOrThrow({ where: { tokenHash: hashToken(proTok) } })).installedAt);
   const pad = await call(padGet(as({ [COUNTER_DEVICE_COOKIE]: proTok }, '/api/counter/pad?app=1')));
   ok('the PIN pad running as the app (?app=1): the Pro tablet reads Installed', pad.body.paired === true && !!(await prisma.counterDevice.findFirstOrThrow({ where: { tokenHash: hashToken(proTok) } })).installedAt);
+  await call(currentGet(as({ ...owner, [DEVICE_COOKIE]: 'e'.repeat(43) }, '/api/operator/devices/current?app=1')));
+  ok('the owner\'s computer running as the app reads Installed…', !!(await prisma.operatorDevice.findUniqueOrThrow({ where: { id: ownLaptop.id } })).installedAt);
   const facts0 = (await setupFacts(course.id, { agreementsSigned: true, stripeActive: true }))!.progress!;
-  ok('"Your own phone has the app": Can wait while the owner\'s own devices run in the browser', facts0.goLive.find(r => r.key === 'ownerApp')!.line === 'Can wait');
+  ok('…but "Your own phone has the app" counts phones only: Can wait while the owner\'s phone runs in the browser', facts0.goLive.find(r => r.key === 'ownerApp')!.line === 'Can wait');
   await call(currentGet(as({ ...owner, [DEVICE_COOKIE]: 'b'.repeat(43) }, '/api/operator/devices/current?app=1')));
   ok('the dashboard\'s ribbon read running as the app (?app=1) records the owner\'s phone', !!(await prisma.operatorDevice.findUniqueOrThrow({ where: { id: ownApp.id } })).installedAt);
   const facts1 = (await setupFacts(course.id, { agreementsSigned: true, stripeActive: true }))!.progress!;
@@ -162,6 +167,20 @@ async function cleanup() {
   ok('POST { installed: true } (the browser\'s own install accepted here) records this device only', cp.status === 200 && cp.body.success === true && !!(await prisma.operatorDevice.findUniqueOrThrow({ where: { id: other.id } })).installedAt);
   const cross = await call(currentPost(as({ ...ownerB, [DEVICE_COOKIE]: 'c'.repeat(43) }, '/api/operator/devices/current', 'POST', { installed: true })));
   ok('…another course\'s login can\'t mark this course\'s device', cross.body.success === false);
+
+  // ── An email sign-in on a paired tablet (#794) starts no dashboard device: it never comes back as "your own" ──
+  const signInRes = (cookies: Record<string, string>) => { const req = as(cookies, '/api/auth/login', 'POST', {}); const res = NextResponse.json({ ok: true }); return { req, res }; };
+  const before = await prisma.operatorDevice.count({ where: { courseId: course.id } });
+  const t1 = signInRes({ [COUNTER_DEVICE_COOKIE]: devTok! });
+  await noteSignInDevice(t1.req, t1.res, { operatorId: op.id, courseId: course.id });
+  const t2 = signInRes({ [COUNTER_DEVICE_COOKIE]: devTok!, [DEVICE_COOKIE]: browserTok });
+  await noteSignInDevice(t2.req, t2.res, { staffId: mgr.id, courseId: course.id });
+  ok('a sign-in (owner or staff) on a paired tablet starts and revives no dashboard device, and sets no device cookie', (await prisma.operatorDevice.count({ where: { courseId: course.id } })) === before && !setCookie(t1.res, DEVICE_COOKIE) && !setCookie(t2.res, DEVICE_COOKIE) && !!(await prisma.operatorDevice.findUniqueOrThrow({ where: { id: browserDev.id } })).revokedAt);
+  const l2 = await call(setupDevicesGet(as(owner, '/api/operator/devices/setup')));
+  ok('…so the tablet is still not one of the owner\'s own', l2.status === 200 && !(l2.body.ownDevices as { id: string }[]).some(d => d.id === browserDev.id) && (l2.body.ownDevices as unknown[]).length === 3);
+  const t3 = signInRes({ [COUNTER_DEVICE_COOKIE]: bTabletTok });
+  await noteSignInDevice(t3.req, t3.res, { operatorId: op.id, courseId: course.id });
+  ok('another course\'s tablet cookie doesn\'t count: a normal browser gets its dashboard device', !!setCookie(t3.res, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { courseId: course.id } })) === before + 1);
 
   await cleanup();
   setCounterModeForTests(null);

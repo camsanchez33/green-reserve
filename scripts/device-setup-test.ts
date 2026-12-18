@@ -37,34 +37,46 @@ check('the PIN words: shown once, shared by the counter', W.pinNote === 'Everyon
 const tag = 'desktop-v0.2.0';
 const asset = (name: string, t = tag) => ({ name, browser_download_url: `https://github.com/camsanchez33/green-reserve/releases/download/${t}/${name}` });
 const rel = (o: Record<string, unknown> = {}) => ({ draft: false, prerelease: false, tag_name: tag, assets: [asset('GreenReserve-Admin_0.2.0_x64-setup.exe'), asset('GreenReserve_0.2.0_x64-setup.exe'), asset('latest-dashboard.json')], ...o });
-check('a published desktop release: the dashboard installer\'s own address (never the admin app\'s)', windowsInstallerFrom(rel()) === `https://github.com/camsanchez33/green-reserve/releases/download/${tag}/GreenReserve_0.2.0_x64-setup.exe`);
-check('a draft or a pre-release: nothing', windowsInstallerFrom(rel({ draft: true })) === null && windowsInstallerFrom(rel({ prerelease: true })) === null && windowsInstallerFrom(rel({ draft: undefined })) === null);
-check('a release that is not a desktop one, or has no installer: nothing', windowsInstallerFrom(rel({ tag_name: 'v1.0.0' })) === null && windowsInstallerFrom(rel({ assets: [asset('GreenReserve-Admin_0.2.0_x64-setup.exe')] })) === null && windowsInstallerFrom(null) === null);
-check('an asset address anywhere but this repo\'s release: nothing', windowsInstallerFrom(rel({ assets: [{ name: 'GreenReserve_0.2.0_x64-setup.exe', browser_download_url: 'https://evil.example/GreenReserve_0.2.0_x64-setup.exe' }] })) === null);
-check('an -all release counts', windowsInstallerFrom(rel({ tag_name: 'desktop-v0.2.0-all', assets: [asset('GreenReserve_0.2.0_x64-setup.exe', 'desktop-v0.2.0-all')] })) !== null);
+check('a published desktop release: the dashboard installer\'s own address (never the admin app\'s)', windowsInstallerFrom(rel(), tag) === `https://github.com/camsanchez33/green-reserve/releases/download/${tag}/GreenReserve_0.2.0_x64-setup.exe`);
+check('a draft or a pre-release: nothing', windowsInstallerFrom(rel({ draft: true }), tag) === null && windowsInstallerFrom(rel({ prerelease: true }), tag) === null && windowsInstallerFrom(rel({ draft: undefined }), tag) === null);
+check('a release that is not a desktop one, or has no installer: nothing', windowsInstallerFrom(rel({ tag_name: 'v1.0.0' }), 'v1.0.0') === null && windowsInstallerFrom(rel({ assets: [asset('GreenReserve-Admin_0.2.0_x64-setup.exe')] }), tag) === null && windowsInstallerFrom(null, tag) === null);
+check('an asset address anywhere but this repo\'s release: nothing', windowsInstallerFrom(rel({ assets: [{ name: 'GreenReserve_0.2.0_x64-setup.exe', browser_download_url: 'https://evil.example/GreenReserve_0.2.0_x64-setup.exe' }] }), tag) === null);
+check('an -all release counts when it is the pinned one', windowsInstallerFrom(rel({ tag_name: 'desktop-v0.2.0-all', assets: [asset('GreenReserve_0.2.0_x64-setup.exe', 'desktop-v0.2.0-all')] }), 'desktop-v0.2.0-all') !== null);
+check('pinned: a newer published release nobody checked is never offered, nor an empty pin', windowsInstallerFrom(rel({ tag_name: 'desktop-v0.3.0', assets: [asset('GreenReserve_0.3.0_x64-setup.exe', 'desktop-v0.3.0')] }), tag) === null && windowsInstallerFrom(rel(), '') === null);
 
 (async () => {
   delete process.env.DESKTOP_DOWNLOAD_ON;
+  delete process.env.DESKTOP_DOWNLOAD_TAG;
   forgetDesktopDownload();
   const realFetch = globalThis.fetch;
   let asked = 0;
   globalThis.fetch = (async () => { asked++; return new Response(JSON.stringify(rel()), { status: 200 }); }) as typeof fetch;
   check('switched off (the default): no download offered and GitHub is never asked', (await windowsInstallerUrl()) === null && asked === 0);
   process.env.DESKTOP_DOWNLOAD_ON = '1';
+  check('switched on with no tag pinned: still nothing, GitHub never asked', (await windowsInstallerUrl()) === null && asked === 0);
+  process.env.DESKTOP_DOWNLOAD_TAG = tag;
   const first = await windowsInstallerUrl(1_000);
   const again = await windowsInstallerUrl(1_000 + 30 * 60 * 1000);
   check('switched on: the installer, asked once and kept for the hour', !!first && first === again && asked === 1);
   await windowsInstallerUrl(1_000 + 61 * 60 * 1000);
   check('…asked again after the hour', asked === 2);
+  process.env.DESKTOP_DOWNLOAD_TAG = 'desktop-v0.1.0';
+  check('…a different pinned tag: the kept answer is not reused, and the latest release is not it, so nothing', (await windowsInstallerUrl(1_000 + 62 * 60 * 1000)) === null && asked === 3);
+  process.env.DESKTOP_DOWNLOAD_TAG = tag;
   forgetDesktopDownload();
   globalThis.fetch = (async () => { throw new Error('down'); }) as typeof fetch;
   check('GitHub unreachable: no download (the browser install stays)', (await windowsInstallerUrl(5_000)) === null);
   globalThis.fetch = realFetch;
   delete process.env.DESKTOP_DOWNLOAD_ON;
+  delete process.env.DESKTOP_DOWNLOAD_TAG;
   forgetDesktopDownload();
+  const dl = read('src/app/download/windows/route.ts');
+  check('the page links GreenReserve\'s own /download/windows, which redirects to the pinned installer or 404s', dl.includes('NextResponse.redirect(url') && dl.includes('status: 404') && read('src/app/api/operator/devices/setup/route.ts').includes('windowsDownload ? WINDOWS_DOWNLOAD_PATH : null'));
 
   // ── "Your own phone has the app", the admin's lines ──
-  check('"Your own phone has the app": an owner\'s device that ran as the app, nobody else\'s', ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: 'o1' }] }) && !ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: null }, { operatorId: 'o2' }] }) && !ownerAppInstalled({ operatorId: null, operatorDevices: [{ operatorId: null }] }));
+  check('"Your own phone has the app": an owner\'s PHONE that ran as the app, nobody else\'s', ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: 'o1', browser: 'Safari on iPhone' }] }) && ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: 'o1', browser: 'iPhone' }] }) && ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: 'o1', browser: 'Chrome on Android' }] })
+    && !ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: null, browser: 'Safari on iPhone' }, { operatorId: 'o2', browser: 'Safari on iPhone' }] }) && !ownerAppInstalled({ operatorId: null, operatorDevices: [{ operatorId: null, browser: 'iPhone' }] }));
+  check('…a computer or an iPad that ran as the app is not a phone', !['Chrome on Windows', 'Safari on Mac', 'Safari on iPad', 'Chrome on Chromebook', 'Edge on Windows', ''].some(b => ownerAppInstalled({ operatorId: 'o1', operatorDevices: [{ operatorId: 'o1', browser: b }] })));
   const now = new Date('2026-12-18T12:00:00Z');
   const live = { createdAt: new Date('2026-12-17T12:00:00Z'), lastUsedAt: new Date('2026-12-18T11:00:00Z'), expiresAt: new Date('2027-03-01T00:00:00Z'), revokedAt: null };
   const lines = deviceLines({ counterDevices: [{ ...live, name: 'Snack iPad', counter: { name: 'Snack bar 1' }, installedAt: now }, { ...live, name: '', counter: { name: 'Pro shop' }, installedAt: null }, { ...live, name: 'Old', counter: { name: 'Pro shop' }, installedAt: null, lastUsedAt: new Date('2026-11-01T00:00:00Z') }], ownDevices: [{ name: '', browser: 'Safari on iPhone', installedAt: now }] }, now);
@@ -76,10 +88,17 @@ check('an -all release counts', windowsInstallerFrom(rel({ tag_name: 'desktop-v0
   const pair = read('src/app/api/counter/pair/route.ts');
   check('the PIN is never logged or kept: no console, storage or cookie write in the flow', !/console\.|localStorage|sessionStorage|document\.cookie/.test(flow));
   check('once paired the screen can\'t be closed back to the dashboard (no Close, no Escape), only the PIN pad', flow.includes("const locked = busy || stage.at === 'paired';") && flow.includes('{!locked && (') && flow.includes("window.location.assign('/dashboard/counter')"));
-  check('…and nothing behind it is read again after pairing (every read would be a 401)', flow.includes("onPaired={answer => setStage({ at: 'paired', counter: stage.counter, answer })}") && page.includes('paused.current = !!open'));
+  check('…and nothing behind it is read again after pairing (every read would be a 401)', flow.includes("onPaired={(answer, asked) => setStage({ at: 'paired', counter: stage.counter, answer, asked })}") && page.includes('paused.current = !!open'));
+  const idle = read('src/components/dashboard/TabletIdle.tsx');
+  const side = read('src/components/OperatorSidebar.tsx');
+  check('…and nothing else takes the browser to the PIN pad meanwhile: held from the pair request, let go only if refused', flow.includes('holdPad(true);') && flow.includes('if (!r.ok) { holdPad(false);') && idle.includes('if (gone || padHeld()) return;') && idle.includes("!gone && !padHeld() && Date.now() - last >= idleMs") && idle.includes("document.visibilityState === 'hidden' || padHeld()") && /export function leaveForPad[^}]*if \(padHeld\(\)\) return;/.test(side) && /export async function lockCounter[^}]*if \(padHeld\(\)\) return;/.test(side));
+  check('a full-screen surface: the shared scroll lock, focus in and back out', flow.includes('useScrollLock(box, true, false);') && flow.includes('return () => { before?.focus?.(); };') && flow.includes('role="dialog" aria-modal="true"'));
+  check('a counter with no shared PIN: "Give it a shared PIN" preselected, or none (staff use their own); only the first asks for one', flow.includes('const [shared, setShared] = useState(true);') && flow.includes("counter.hasPin ? (fresh ? 'new' : 'shared') : shared ? 'shared' : null") && flow.includes('...(pin ? { pin } : {})') && W.noShared === 'No shared PIN, staff use their own' && W.giveShared === 'Give it a shared PIN');
+  check('Chrome\'s screen stays Chrome\'s after its dialog was shown (never "open it in Chrome"), with what happened', flow.includes("canPrompt: state === 'prompt' || prompted") && flow.includes('W.promptDeclined') && W.promptDeclined.startsWith('Not installed.'));
+  check('inside the Windows desktop app the site counts as installed (the app marks its pages)', read('src/components/pwa/install-store.ts').includes('__GR_DESKTOP__ === true') && read('desktop/src-tauri/src/lib.rs').includes("Object.defineProperty(window,'__GR_DESKTOP__'"));
   check('the browser\'s own install moves the flow on (appinstalled), and the browser is always an option', flow.includes("window.addEventListener('appinstalled', ok)") && flow.includes('{W.inBrowser}'));
   check('the Windows download is a slot shown only when the server offers one, on Windows', flow.includes('const showDownload = !!download && windows && path !== \'app\';'));
-  check('the pair call asks for the PIN only from this flow, and records the install', flow.includes("installed, pin: fresh ? 'new' : 'shared' })") && pair.includes("body?.pin === 'shared' || body?.pin === 'new'"));
+  check('the pair call asks for the PIN only from this flow, and records the install', flow.includes("installed, ...(pin ? { pin } : {}) })") && pair.includes("body?.pin === 'shared' || body?.pin === 'new'"));
   check('the owner\'s list reads again by itself while open and in view', page.includes("document.visibilityState === 'visible'") && /const EVERY_MS = \d{4};/.test(page));
   check('look: Garamond headings only, no large radii, heavy weights or wide tracking', flow.includes('font-serif') && !/rounded-(xl|2xl|3xl)|font-black|tracking-widest|gradient/.test(flow + page));
   check('no typed device list is left on the page or the route', !/device_add|device_installed|Done on this device|Add device/.test(page + read('src/app/api/operator/setup/route.ts').replace(/^\/\/.*$/gm, '')));

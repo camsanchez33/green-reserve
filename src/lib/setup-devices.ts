@@ -9,7 +9,7 @@
 //   - pairedCounterPin: the counter's shared PIN, for the pair call's answer only (api/counter/pair). A counter with no
 //     shared PIN gets one; `fresh` resets the one it has. Owner only, through lib/counter-pin's own owner-only writers
 //     (which write their access_changed events). The PIN goes back to the caller and nowhere else: never logged.
-//   - ownerAppInstalled: Go live's "Your own phone has the app", from the owner's own devices that ran as the app.
+//   - ownerAppInstalled: Go live's "Your own phone has the app", from the owner's own phones that ran as the app.
 import { prisma } from './prisma';
 import { deviceDeadReason } from './counter-device';
 import { addCounterPerson, resetCounterPin } from './counter-pin';
@@ -77,10 +77,15 @@ export async function pairedCounterPin(req: Request | null, session: Who, counte
   }
 }
 
-/** Go live's "Your own phone has the app": one of the owner's own dashboard devices (not removed) ran as the
- *  installed app. Pure, over the course's rows. */
-export function ownerAppInstalled(c: { operatorId: string | null; operatorDevices: { operatorId: string | null }[] }): boolean {
-  return !!c.operatorId && c.operatorDevices.some(d => d.operatorId === c.operatorId);
+/** A phone, told from the browser label OperatorDevice keeps ("Safari on iPhone", "Chrome on Android"; an iPhone's
+ *  Home Screen app says just "iPhone"): lib/operator-device browserLabel. An Android tablet says "Android" too, so it
+ *  counts; an iPad, a Mac, Windows or a Chromebook never does. */
+export const isPhoneLabel = (browser: string) => /(^| on )(iPhone|Android)$/.test(browser.trim());
+
+/** Go live's "Your own phone has the app": one of the owner's own dashboard devices (not removed) that is a phone ran
+ *  as the installed app. Pure, over the course's rows (already only those with installedAt). */
+export function ownerAppInstalled(c: { operatorId: string | null; operatorDevices: { operatorId: string | null; browser: string }[] }): boolean {
+  return !!c.operatorId && c.operatorDevices.some(d => d.operatorId === c.operatorId && isPhoneLabel(d.browser));
 }
 
 /** The admin's Setup answers: the course's devices in one line each. Pure. */

@@ -4,7 +4,8 @@
 // Pure and client-safe: which install this browser gets, and the flow's words (DENSE: the words live here).
 //
 // Which install (installPath):
-//   app        already running as the installed app: no install screen, straight on.
+//   app        already running as the installed app (the browser's, or the Windows desktop app, which marks its pages
+//              window.__GR_DESKTOP__, docs/DESKTOP.md): no install screen, straight on.
 //   prompt     Chrome or Edge (Windows, Android, ChromeOS) offered its install: the button replays the browser's own
 //              dialog (components/pwa/install-store), and the browser's appinstalled moves the flow on. The installed
 //              app shares the browser's sign-in, so pairing can go on here.
@@ -33,11 +34,14 @@ export const DEVICE_WORDS = {
   pickNote: 'Do this on the device itself. Pick the counter it sits at, or say it is your own.',
   own: 'My own computer or phone',
   ownNote: 'Stays signed in as you.',
-  counterNote: (hasPin: boolean) => (hasPin ? 'A counter tablet. Has its PIN.' : 'A counter tablet. Gets its PIN here.'),
+  counterNote: (hasPin: boolean) => (hasPin ? 'A counter tablet. Has its PIN.' : 'A counter tablet. No shared PIN yet.'),
   installTitle: 'Install GreenReserve',
   installNote: 'It opens in its own window, like any app, and stays signed in.',
   installButton: 'Install app',
   promptNote: 'Your browser asks to install it. Press Install.',
+  promptWaiting: 'Installing. One moment.',
+  promptDeclined: 'Not installed. You can install it later from Install app, at the foot of the left rail, or use it in the browser for now.',
+  promptLater: 'Your browser will offer the install again later, from Install app at the foot of the left rail.',
   iosSteps: ['Tap Share, at the foot of Safari (on an iPad, at the top).', 'Tap Add to Home Screen, then Add.', 'Open GreenReserve from your Home Screen and sign in there.'],
   macSteps: ['In the menu bar choose File, then Add to Dock.', 'Press Add.', 'Open GreenReserve from your Dock and sign in there.'],
   finishInApp: (c: string | null) => (c ? `Then open Set up your devices in the app and pick ${c} again. The app keeps its own sign-in, so this device is set up there.` : 'Then open Set up your devices in the app. The app keeps its own sign-in, so it is recorded there.'),
@@ -55,7 +59,13 @@ export const DEVICE_WORDS = {
   newPinLink: 'Show a new PIN',
   newPinChosen: 'A new PIN shows next. The old one stops working.',
   keepPinLink: 'Keep the PIN it has',
-  firstPin: (c: string) => `${c} gets its PIN next. Everyone at it uses it.`,
+  sharedQuestion: (c: string) => `${c} has no shared PIN yet.`,
+  giveShared: 'Give it a shared PIN',
+  giveSharedNote: (c: string) => `Everyone at ${c} uses one PIN. It shows next, once.`,
+  noShared: 'No shared PIN, staff use their own',
+  noSharedNote: 'Each person opens it with their own PIN, given on Team, Counters.',
+  pairedNoShared: (c: string) => `${c} is set up`,
+  pinNotMade: 'Paired, but the PIN didn’t come through. Give this counter a PIN from Team, Counters on your own device.',
   pairButton: 'Pair this device',
   pinTitle: (c: string) => `${c}’s PIN`,
   pinNote: 'Everyone at this counter uses it. It won’t be shown again.',

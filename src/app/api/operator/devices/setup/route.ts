@@ -5,13 +5,14 @@ import { COUNTER_DEVICE_COOKIE } from '@/lib/counter-session';
 import { counterModeOn } from '@/lib/counter-mode';
 import { DEVICE_COOKIE, currentDevice } from '@/lib/operator-device';
 import { setupDevices } from '@/lib/setup-devices';
-import { windowsInstallerUrl } from '@/lib/desktop-download';
+import { windowsInstallerUrl, WINDOWS_DOWNLOAD_PATH } from '@/lib/desktop-download';
 
 // #802: setup's Set up your devices. GET → { counters, counterDevices, ownDevices, tabletsOn, windowsDownload }
 // (lib/setup-devices): the course's real counter devices and the owner's own, which the page polls while it is open
 // so a device paired elsewhere shows up by itself. The course owner's alone, like Team → Counters (COUNTER-MODE
 // point 5): `settings.edit`, then owner only, so a staff login and a counter session get 403. Only this session's
-// course; never a token or a PIN. windowsDownload: the signed Windows installer when one is offered (lib/desktop-download).
+// course; never a token or a PIN. windowsDownload: GreenReserve's own /download/windows while the signed, pinned Windows
+// installer is offered (lib/desktop-download), else null; never a github.com address.
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
@@ -28,5 +29,5 @@ export async function GET(req: NextRequest) {
     windowsInstallerUrl(),
   ]);
   if (!list) return NextResponse.json({ error: STAFF_FORBIDDEN }, { status: 403 });
-  return NextResponse.json({ ...list, tabletsOn: counterModeOn(), windowsDownload }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ ...list, tabletsOn: counterModeOn(), windowsDownload: windowsDownload ? WINDOWS_DOWNLOAD_PATH : null }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -96,7 +96,12 @@ export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: Fr
 
       <div className="mt-4">
         <Sheet title="Your devices" status={state}>
-          {error && <p role="alert" className="px-4 py-3 border-t border-line text-[13px] text-bad">{error}</p>}
+          {error && (
+            <div className="flex flex-wrap items-center gap-x-4 px-4 py-2 border-t border-line">
+              <p role="alert" className="flex-1 text-[13px] text-bad">{error}</p>
+              <button type="button" className={LINK + ' min-h-[44px] px-1'} onClick={load}>Try again</button>
+            </div>
+          )}
           {!list && !error && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Loading…</p>}
           {list && !total && <p className={NOTE + ' px-4 py-3 border-t border-line'}>Nothing set up yet. Set up each device on the device itself, above.</p>}
           {paired.map(d => (
@@ -135,8 +140,10 @@ export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: Fr
         </div>
       )}
 
-      {open && list && (
-        <DeviceSetupFlow counters={counters} tabletsOn={tabletsOn} start={open} windowsDownload={list.windowsDownload}
+      {/* Opens whether or not the list has loaded (a failed read never traps "This is mine"): without the list the flow
+          asks for the Windows download itself. */}
+      {open && (
+        <DeviceSetupFlow choice={open} windowsDownload={list ? list.windowsDownload : undefined}
           onClose={() => { setOpen(null); load(); }} onChanged={() => { onChanged?.(); }} />
       )}
     </>

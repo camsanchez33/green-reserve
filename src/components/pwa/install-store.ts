@@ -34,9 +34,13 @@ export const SAFARI_INSTALL_TEXT = {
   'mac-safari': 'To install, choose File, then Add to Dock.',
 } as const;
 
+/** Running as an installed app: the browser's own (display-mode standalone, or iOS's navigator.standalone), or #802 the
+ *  GreenReserve desktop app, whose window marks the site's pages with window.__GR_DESKTOP__ (desktop/src-tauri lib.rs,
+ *  from the desktop release after desktop-v0.1.0). Self-reported: it only labels a device as Installed. */
 export function isStandalone(): boolean {
   return window.matchMedia('(display-mode: standalone)').matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true
+    || (window as Window & { __GR_DESKTOP__?: unknown }).__GR_DESKTOP__ === true;
 }
 
 /** Which Safari instruction fits this browser, if any. Exported for the unit test. */

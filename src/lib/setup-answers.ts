@@ -133,7 +133,6 @@ const ANSWER_SELECT = {
   // #802: the course's real devices (counter tablets, and the owner's own dashboard devices), never a typed list.
   operatorId: true,
   counterDevices: { where: { revokedAt: null, counter: { archivedAt: null } }, orderBy: { createdAt: 'asc' as const }, select: { name: true, installedAt: true, createdAt: true, lastUsedAt: true, expiresAt: true, revokedAt: true, counter: { select: { name: true } } } },
-  operatorDevices: { where: { revokedAt: null }, orderBy: { lastSeenAt: 'desc' as const }, take: 20, select: { name: true, browser: true, installedAt: true, operatorId: true } },
 } as const;
 
 const JOIN: Record<string, string> = { off: 'not sold online', instant: 'joins online', request: 'asks to join online' };
@@ -244,7 +243,9 @@ export async function setupAnswers(courseId: string, opts: { stripeAccount?: (ac
   const stamp = (k: string, at: Date | null | undefined): AnswerRow => (at ? { k, v: `Finished ${day(at)}`, tone: 'ok', word: 'Done' } : { k, v: 'Not finished', tone: 'neutral' });
   const people = staff.filter(s => s.active);
   const counters = readCountersAnswers(c.setup?.countersAnswers);
-  const devices = deviceLines({ counterDevices: c.counterDevices, ownDevices: c.operatorDevices.filter(d => !!c.operatorId && d.operatorId === c.operatorId) });
+  // The owner's own devices only, filtered before the 20 are taken (a staff device never crowds one out).
+  const ownDevices = c.operatorId ? await prisma.operatorDevice.findMany({ where: { courseId, revokedAt: null, operatorId: c.operatorId }, orderBy: { lastSeenAt: 'desc' }, take: 20, select: { name: true, browser: true, installedAt: true } }) : [];
+  const devices = deviceLines({ counterDevices: c.counterDevices, ownDevices });
 
   return {
     courseId,

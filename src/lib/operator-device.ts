@@ -5,7 +5,7 @@
 //   - A device is a long-lived random httpOnly cookie (DEVICE_COOKIE, 32 random bytes, base64url). Only its SHA-256
 //     is stored (OperatorDevice.tokenHash, lib/token-hash), as setup links and owner devices do. The token is never
 //     logged, never in a security event, never sent to the page.
-//   - It is set by a successful dashboard sign-in (noteSignInDevice). A browser whose cookie is missing, unknown,
+//   - It is set by a successful dashboard sign-in (noteSignInDevice), except on a paired counter tablet (#802). A browser whose cookie is missing, unknown,
 //     removed, or another course's gets a new unnamed device. A known one is kept. The one other place: a browser
 //     already signed in with NO device cookie at all (signed in before this shipped; the session slides, so it may
 //     never sign in again) gets its device on the ribbon's read (adoptSignedInBrowser).
@@ -127,6 +127,10 @@ export async function noteSignInDevice(req: NextRequest, res: NextResponse, logi
       const wanted = [login.courseId, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value].find(id => id && courseIds.includes(id));
       courseId = wanted ?? courseIds[0];
     }
+    // #802: a paired counter tablet is the counter's device, never a dashboard one: an email sign-in on it (#794) starts
+    // and keeps no OperatorDevice, so the tablet never comes back as one of the owner's own devices.
+    const tablet = await readCounterDevice(req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, now);
+    if (tablet && courseIds.includes(tablet.courseId)) return;
     const who = 'staffId' in login ? { staffId: login.staffId, operatorId: null } : { operatorId: login.operatorId, staffId: null };
 
     const token = req.cookies.get(DEVICE_COOKIE)?.value;

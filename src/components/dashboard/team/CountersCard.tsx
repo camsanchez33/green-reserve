@@ -124,8 +124,7 @@ export function CountersCard({ onChange, pairLinks = true }: { onChange?: () => 
       {open?.kind === 'counter' && <AddCounterPopup onClose={() => setOpen(null)} onSaved={() => { setOpen(null); toast('Counter added.', 'ok'); reload(); }} />}
       {open?.kind === 'person' && data && <AddPersonPopup counters={data.counters} candidates={data.candidates} onClose={() => setOpen(null)} onPin={(name, pin) => { setOpen({ kind: 'pin', name, pin }); reload(); }} />}
       {open?.kind === 'pair' && data && (
-        <DeviceSetupFlow counters={data.counters.map(c => ({ id: c.id, name: c.name, hasPin: !!c.shared }))} tabletsOn={!!data.tabletsOn}
-          start={{ kind: 'counter', counter: { id: open.counter.id, name: open.counter.name, hasPin: !!data.counters.find(c => c.id === open.counter.id)?.shared } }}
+        <DeviceSetupFlow choice={{ kind: 'counter', counter: { id: open.counter.id, name: open.counter.name, hasPin: !!data.counters.find(c => c.id === open.counter.id)?.shared } }}
           onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'pin' && <PinPopup name={open.name} pin={open.pin} onClose={() => setOpen(null)} />}
