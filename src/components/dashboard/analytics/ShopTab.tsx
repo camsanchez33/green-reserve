@@ -1,17 +1,22 @@
 'use client';
 // ANALYTICS-5 (Cam 2026-11-17, approved mockup): Analytics → Pro shop. Transactions and items kept apart; shop revenue
 // is the ledger's (the report's ledgerSalesCents, Build; money.payments only); what sold by category and item
-// comes from the shop report (SHOP-4, lib/shop-report.ts), with cost and margin for the owner only. Transactions, the
-// month before and stock value are Build's: each part stays hidden until the report sends it.
+// comes from the shop report (SHOP-4, lib/shop-report.ts), with cost and margin for the owner only.
+// ANALYTICS-6 part 2 (Cam 2026-12-17, issue #781): the key numbers with their change on the period before, then
+// Details. The route sends the key numbers and the tables already cut to this login (lib/analytics-tabs: money rows
+// only with money.payments, margin the owner's). Stock is what is on the shelf today, so it has no period before.
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
-import { Block, Figures, Note, Pair, Table } from './parts';
-import { type Range, type Shop, change, dayShort, num, pct, usd } from './data';
+import { shopPerRoundRow, type TabDetail, type Two } from '@/lib/analytics-tabs';
+import { Block, Figures, Note, Table } from './parts';
+import { CompareTable, Details, KeyNumbers, type SectionSpec } from './details';
+import { type Range, type Shop, dayShort, num, usd } from './data';
 
-const marginPct = (m: number | null | undefined, sales: number) => (m == null || !sales ? null : (m / sales) * 100);
+const section = (T: TabDetail, key: string, title: string): SectionSpec | null => (T.tables[key] ? { key, title, answer: T.tables[key].answer, body: <CompareTable t={T.tables[key]} label={title} /> } : null);
 
-export function ShopTab({ range, money, onLoad }: { range: Range; money: boolean; onLoad?: (r: Shop | null) => void }) {
+/** `rounds`: the page's rounds played for the period before and these dates, for "Shop sales per round". */
+export function ShopTab({ range, money, rounds, onLoad }: { range: Range; money: boolean; rounds: Two; onLoad?: (r: Shop | null) => void }) {
   const [r, setR] = useState<Shop | null>(null);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
@@ -23,41 +28,31 @@ export function ShopTab({ range, money, onLoad }: { range: Range; money: boolean
   if (error) return <LoadError message={`Couldn’t load the pro shop — ${error}`} onRetry={load} />;
   if (!r) return <Note>Loading…</Note>;
 
-  const t = r.totals;
-  const shopCents = money && r.ledgerSalesCents != null ? r.ledgerSalesCents : null;
-  const all = r.categories.reduce((s, c) => s + c.salesCents, 0);
-  const hasBefore = r.categories.some(c => c.beforeSalesCents != null);
+  const T: TabDetail = { keys: r.keys ?? [], tables: r.tables ?? {} };
+  // Shop sales per round: the ledger's shop revenue, which the route sends only with money.payments (and for the
+  // period before only when that period counts), over the page's rounds played. No shop money sent, no row.
+  const perRound = money ? shopPerRoundRow([r.ledgerBeforeCents ?? null, r.ledgerSalesCents ?? null], rounds) : null;
   const S = r.stock;
   return (<>
-    <Figures items={[
-      t.transactions != null && { label: 'Transactions', value: num(t.transactions) },
-      { label: 'Items sold', value: num(t.qty) },
-      shopCents != null && { label: 'Shop revenue', value: usd(shopCents) },
-      r.cost && t.costedSalesCents ? { label: 'Margin', value: pct(marginPct(t.marginCents, t.costedSalesCents)) } : null,
-      shopCents != null && t.transactions ? { label: 'Average transaction', value: `$${(shopCents / t.transactions / 100).toFixed(2)}` } : null,
-    ]} />
-    <Block title="By category">
-      <Table label="Pro shop sales by category" empty="Nothing sold in these dates."
-        head={['Category', 'Items sold', 'Sales', 'Share of sales', ...(r.cost ? ['Margin'] : []), ...(hasBefore ? ['On the period before'] : [])]}
-        rows={r.categories.map(c => {
-          const ch = c.beforeSalesCents != null ? change(c.salesCents, c.beforeSalesCents, 'pct') : null;
-          return [c.category, `${num(c.qty)} item${c.qty === 1 ? '' : 's'}`, usd(c.salesCents), pct(all ? (c.salesCents / all) * 100 : null),
-            ...(r.cost ? [pct(marginPct(c.marginCents, c.salesCents))] : []), ...(hasBefore ? [ch ? ch.text : '—'] : [])];
-        })} />
-    </Block>
-    <Pair>
-      <Block title="Best sellers">
-        <Table label="Best-selling items" empty="Nothing sold in these dates." head={['Item', 'Sold', 'Sales', ...(r.cost ? ['Margin'] : [])]}
-          rows={r.items.slice(0, 5).map(i => [i.name, num(i.qty), usd(i.salesCents), ...(r.cost ? [pct(marginPct(i.marginCents, i.salesCents))] : [])])} />
-      </Block>
-      {S && (
+    <KeyNumbers rows={[...T.keys, perRound]} />
+    <Details sections={[
+      section(T, 'category', 'By category'),
+      section(T, 'rounds', 'Shop sales against rounds'),
+      section(T, 'best', 'Best sellers'),
+      S && { key: 'stock', title: 'Stock on hand', answer: money && S.retailValueCents != null ? `${usd(S.retailValueCents)} in stock. ${usd(S.notSellingRetailCents)} has not sold in ${S.staleDays} days.` : `${num(S.units)} in stock.`, body: <>
+        <Figures items={[
+          { label: 'Units in stock', value: num(S.units) },
+          money && S.retailValueCents != null && { label: 'Stock value, at shelf price', value: usd(S.retailValueCents) },
+          money && !!S.costValueCents && { label: 'Stock value, at cost', value: usd(S.costValueCents) },
+          money && S.notSellingRetailCents != null && { label: `Not sold in ${S.staleDays} days`, value: usd(S.notSellingRetailCents) },
+        ]} />
         <Block title="Not selling">
           <Table label={`Items that haven't sold in over ${S.staleDays} days`} empty={`Everything in stock sold in the last ${S.staleDays} days.`} head={['Item', 'In stock', ...(money ? ['Stock value'] : []), 'Last sold']}
             rows={S.notSelling.map(x => [x.name, num(x.inStock), ...(money ? [usd(x.retailValueCents)] : []), x.lastSoldAt ? dayShort(x.lastSoldAt) : 'Never'])} />
           {money && S.notSellingRetailCents > 0 && <Note>{usd(S.notSellingRetailCents)} of stock, at shelf price, has not sold in over {S.staleDays} days.</Note>}
         </Block>
-      )}
-    </Pair>
+      </> },
+    ]} />
   </>);
 }
 

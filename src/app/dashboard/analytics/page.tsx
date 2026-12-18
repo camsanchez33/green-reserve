@@ -11,6 +11,8 @@
 // ANALYTICS-6 (Cam 2026-12-17, issue #780): the page opens on a new first tab, Overview (OverviewTab.tsx): six blocks of
 // numbers with the period before, the change and a trend. A number may now be on Overview and on its own tab; "each
 // number in one place" holds across the six detail tabs. Its data loads only while that tab is shown.
+// ANALYTICS-6 part 2 (issue #781): Tee sheet, Bookings, Golfers, No-shows and Pro shop each read as key numbers with
+// their change on the period before, then Details (components/dashboard/analytics/details.tsx).
 import { useCallback, useEffect, useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { SlidingTabs } from '@/components/dashboard/SlidingTabs';
@@ -187,11 +189,11 @@ function AnalyticsInner() {
               <div ref={tabsBox} className="scroll-mt-3"><SlidingTabs value={tab} onChange={pickTab} label="Analytics" className="w-full mt-2 [&>button]:min-h-[44px] [&>button]:text-[14px]" tabs={TABS} /></div>
               <div className={'flex flex-col gap-7 pt-1' + (held ? ' max-md:min-h-[100svh]' : '')}>
                 {tab === 'overview' && <OverviewTab range={d.range} onOpen={openTab} onLoad={onOverview} />}
-                {tab === 'sheet' && <TeeSheetTab d={d} money={seesMoney} />}
+                {tab === 'sheet' && <TeeSheetTab d={d} />}
                 {tab === 'book' && <BookingsTab d={d} ledger={ledger} />}
                 {tab === 'golfers' && <GolfersTab d={d} />}
-                {tab === 'noshow' && <NoShowsTab d={d} money={seesMoney} range={d.range} />}
-                {tab === 'shop' && <ShopTab range={d.range} money={seesMoney} onLoad={onShop} />}
+                {tab === 'noshow' && <NoShowsTab d={d} range={d.range} />}
+                {tab === 'shop' && <ShopTab range={d.range} money={seesMoney} rounds={[d.compare?.headline.roundsPlayed ?? null, d.headline.roundsPlayed ?? null]} onLoad={onShop} />}
                 {tab === 'review' && <ReviewsTab />}
               </div>
             </div>

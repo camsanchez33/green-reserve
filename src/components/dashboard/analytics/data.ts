@@ -4,6 +4,7 @@
 // ledger's dashed "before" line). Until a route sends one, the part that needs it stays hidden: never filled in.
 import type { Analytics } from '@/lib/analytics';
 import type { ShopReport } from '@/lib/shop-report';
+import type { DetailRow, DetailTable, TabDetails } from '@/lib/analytics-tabs';
 
 export type Range = { from: string; to: string };
 
@@ -21,6 +22,8 @@ export type Projections = {
   next: { from: string; to: string; players: number; fillPct: number | null; revenueCents?: number | null };
   change: { playersPct: number | null; fillPts: number | null; revenuePct?: number | null };
   week: { date: string; offered: number; booked: number; usualByNow: number | null; expected: number; status: 'on_pace' | 'behind' | 'short_day' | 'closed' | 'no_history' }[];
+  /** #781: the next 30 days against the last 30 as a table (the Overview block's rows), cut to this login. */
+  table?: DetailTable | null;
 };
 
 /** Build: GET /api/operator/analytics/no-shows. lostValueCents is value lost at posted prices, not revenue. */
@@ -31,6 +34,8 @@ export type NoShowReport = {
   byHow: { key: string; bookings: number; noShows: number; ratePct: number | null; lostValueCents: number; recoveredCents: number; netCents: number }[];
   refill: { buckets: { key: RefillKey; cancelledSpots: number; refilledSpots: number; pct: number | null }[]; under48hPct: number | null };
   lateCancels: { spots: number; lostValueCents: number; refilledSpots: number; refilledCents: number; feesCents: number; netCents: number };
+  /** #781: the tab's key numbers and detail tables against the period before (lib/analytics-tabs), cut to this login. */
+  keys?: DetailRow[]; tables?: Record<string, DetailTable>;
 };
 
 export type Data = Omit<Analytics, 'revenue' | 'customers' | 'behavior'> & {
@@ -51,6 +56,8 @@ export type Data = Omit<Analytics, 'revenue' | 'customers' | 'behavior'> & {
     /** Asked of Build: how the money in was paid, as the Revenue page's. */
     paid?: { onlineCents: number; readerCents: number; cashCents: number; otherCents: number };
   };
+  /** #781: the key numbers and detail tables of the Tee sheet, Bookings, Golfers and No-shows tabs, cut to this login. */
+  tabs?: TabDetails;
   headline: Headline;
   compare: { range: Range; headline: Headline; series?: SeriesRow[] } | null;
 };
@@ -75,6 +82,10 @@ export type Shop = Omit<ShopReport, 'totals' | 'categories'> & {
   categories: (ShopReport['categories'][number] & { beforeSalesCents?: number })[];
   /** Build: the ledger's shop money for these dates — the "Shop revenue" figure. */
   ledgerSalesCents?: number;
+  /** #781: the ledger's shop money for the period before (money.payments only, and only when that period counts). */
+  ledgerBeforeCents?: number;
+  /** #781: the tab's key numbers and detail tables against the period before (lib/analytics-tabs), cut to this login. */
+  keys?: DetailRow[]; tables?: Record<string, DetailTable>;
   /** Build: stock on hand, and what hasn't sold in `staleDays`. */
   stock?: { units: number; retailValueCents: number; costValueCents?: number; uncountedItems: number; staleDays: number; notSellingRetailCents: number; notSellingCostCents?: number;
     notSelling: { id: string; name: string; inStock: number; retailValueCents: number; costValueCents?: number; lastSoldAt: string | null }[] };

@@ -35,7 +35,11 @@
 //   customer         matched on real email, else phone, else account id. A
 //                    walk-in with none of those is "unidentified".
 //   earned per spot  (W2-8) collected course share of an hour's past tee times
-//                    ÷ every spot offered in them, sold or not.
+//                    ÷ every spot offered in them, sold or not. (#781, Cam 2026-12-17)
+//                    "Earned per spot offered" for the whole period, a day of the
+//                    week or a part of the day is this same sum over those tee
+//                    times: course share collected on past tee times ÷ the spots
+//                    offered in them (earnedPerSpotCents, earnedBy).
 //   short-show       checked in with fewer players than booked.
 //   called off       (W2-8) a booking the course cancelled for weather or a
 //                    closure (cancel event metadata.courseCalledOff) — not a
@@ -53,10 +57,19 @@
 //                    tee time's posted price × the players who paid. Split by
 //                    rate: standard, residents, each member tier. "Below
 //                    posted" is the difference — an exact figure, not an estimate.
+//                    (#781, Cam 2026-12-17) "Rounds paid below posted" counts the
+//                    players in that same comparison whose green fees came to less
+//                    than the posted price: each paid booking's players at one rate
+//                    (its residents and its other players apart) count when what
+//                    they paid is under posted × those players (belowPostedRounds).
 //   pace             (W2-8) for each of the next 14 days, players booked so far
 //                    vs the same weekday the same number of days out, averaged
 //                    over the last four weeks (bookings made by then and not yet
 //                    cancelled by then; a group counts at its size today).
+//   spend tiers      (#781) identified golfers ranked by what they paid for rounds in
+//                    the range, cut into the top 10%, the next 40% and everyone else,
+//                    each with its share of that money (lib/analytics-tabs spendTiersOf,
+//                    where the rule is written out). Money: money.payments only.
 import type { BookingEventType } from '@prisma/client';
 import { livePlayers, timeSpots } from './day-fill';
 import { prisma } from './prisma';
@@ -68,6 +81,7 @@ import { golferSegments } from './golfer-segments';
 import { feeOnNoShow, keptHoldCents } from './cancel-policy';
 import { isNoShow } from './no-show-def';
 import { noShowPlan } from './no-show-plan';
+import { spendTiersOf } from './analytics-tabs';
 
 /** EV-1's event log went live on this day; metrics that need it start here. */
 export const EVENT_LOG_START = '2026-10-01';
@@ -342,6 +356,10 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   // W2-8 (1): what each hour EARNED per spot offered (revenue per available
   // spot). Past tee times only — upcoming ones haven't had the chance to earn.
   const heatEarned = new Map<string, { spots: number; cents: number }>();
+  // #781: the same sum for the whole period, by day of the week and by hour.
+  const earnedAll = { spots: 0, cents: 0 };
+  const earnedDow = Array.from({ length: 7 }, () => ({ spots: 0, cents: 0 }));
+  const earnedHour = new Map<number, { spots: number; cents: number }>();
   const collectedByTeeTime = new Map<string, number>();
   for (const b of collectedB) collectedByTeeTime.set(b.teeTimeId, (collectedByTeeTime.get(b.teeTimeId) ?? 0) + kept(b));
   let sale = 0, bookedSpots = 0;
@@ -369,6 +387,9 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       const e = heatEarned.get(`${w}-${h}`) ?? { spots: 0, cents: 0 };
       e.spots += spots; e.cents += collectedByTeeTime.get(t.id) ?? 0;
       heatEarned.set(`${w}-${h}`, e);
+      const got = collectedByTeeTime.get(t.id) ?? 0, eh = earnedHour.get(h) ?? { spots: 0, cents: 0 };
+      eh.spots += spots; eh.cents += got; earnedHour.set(h, eh);
+      for (const g of [earnedAll, earnedDow[w]]) { g.spots += spots; g.cents += got; }
     }
   }
   const hours = [...byHour.keys()].sort((a, b) => a - b);
@@ -455,8 +476,10 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   // ── W2-8 (2): the rate golfers actually paid vs the price posted for that tee time ──
   const postedOf = new Map(L.teeTimes.map(t => [t.id, t.greenFeeCents]));
   const rateRows = new Map<string, { players: number; paidCents: number; postedCents: number }>();
+  let belowPostedRounds = 0;
   const addRate = (k: string, players: number, paid: number, posted: number) => {
     if (players <= 0) return;
+    if (paid < posted) belowPostedRounds += players;
     const r = rateRows.get(k) ?? { players: 0, paidCents: 0, postedCents: 0 };
     r.players += players; r.paidCents += paid; r.postedCents += posted; rateRows.set(k, r);
   };
@@ -602,7 +625,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
         eventPayments: eventMoney.payments, eventCents: eventMoney.cents,
       },
       // W2-8 (2): rate paid vs posted, by rate.
-      rates: { rows: rateList, paidCents: ratePaid, postedCents: ratePosted, belowPostedCents: ratePosted - ratePaid, ofPostedPct: pct(ratePaid, ratePosted) },
+      rates: { rows: rateList, paidCents: ratePaid, postedCents: ratePosted, belowPostedCents: ratePosted - ratePaid, ofPostedPct: pct(ratePaid, ratePosted), belowPostedRounds },
       byDow: collectedByDow.map((cents, i) => ({ dow: DOW[i], collectedCents: cents })),
       byHour: [...collectedByHour.entries()].sort((x, y) => x[0] - y[0]).map(([hour, cents]) => ({ hour, collectedCents: cents })),
       greenCents: greenCollected, cartCents: cartCollected, roundRefundsCents: collectedB.reduce((s, b) => s + (share(b) - kept(b)), 0), lateFeesKeptCents: lateFeesKept, holdsHeldCents: holdsHeld, greenReserveFeesCents: grFees,
@@ -626,6 +649,9 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       heatmap: { hours, rows: DOW.map((d, w) => ({ dow: d, cells: hours.map(h => { const r = heat.get(`${w}-${h}`); return r ? pct(r.booked, r.sale) : null; }) })) },
       // W2-8 (1): cents earned per spot offered, past tee times only (null = none played yet).
       earnedPerSpot: { hours, rows: DOW.map((d, w) => ({ dow: d, cells: hours.map(h => { const e = heatEarned.get(`${w}-${h}`); return e && e.spots ? Math.round(e.cents / e.spots) : null; }) })) },
+      // #781: the whole period's figure, and the sums behind a day of the week or a part of the day.
+      earnedPerSpotCents: earnedAll.spots ? Math.round(earnedAll.cents / earnedAll.spots) : null,
+      earnedBy: { dow: earnedDow.map((e, i) => ({ dow: DOW[i], ...e })), hour: [...earnedHour.entries()].sort((a, b) => a[0] - b[0]).map(([hour, e]) => ({ hour, ...e })) },
       // W2-8 (6): demand turned away.
       soldOutTimes: soldOut.length,
       // Accuracy pass (Cam 2026-11-02): which dates and times, for the download.
@@ -641,6 +667,8 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
     unfilled: {
       slots: unfilled.length, openSpots: unfilled.reduce((s, u) => s + u.open, 0), lostCents: unfilled.reduce((s, u) => s + u.lostCents, 0),
       rows: unfilled,
+      // #781: every hour, in order, for the Tee sheet tab's "By time of day" (worstHours is the five worst).
+      byHour: [...lostByHour.entries()].sort((a, b) => a[0] - b[0]).map(([hour, r]) => ({ hour, ...r })),
       worstHours: [...lostByHour.entries()].sort((a, b) => b[1].lostCents - a[1].lostCents).slice(0, 5).map(([hour, r]) => ({ hour, ...r })),
       worstDays: [...lostByDow.entries()].sort((a, b) => b[1].lostCents - a[1].lostCents).slice(0, 7).map(([w, r]) => ({ dow: DOW[w], ...r })),
     },
@@ -674,6 +702,8 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
       byMembership,
       topByRounds: [...top].sort((a, b) => b.rounds - a.rounds || b.spendCents - a.spendCents).slice(0, 10),
       topBySpend: [...top].sort((a, b) => b.spendCents - a.spendCents || b.rounds - a.rounds).slice(0, 10),
+      // #781: where the round money comes from, by golfer tier (money.payments only; never a golfer's name).
+      spendTiers: spendTiersOf(top.map(r => r.spendCents)),
     },
     behavior: {
       bookings: made.length, players: playersLive,

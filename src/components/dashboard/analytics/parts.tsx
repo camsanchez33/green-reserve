@@ -2,7 +2,7 @@
 // ANALYTICS-5 (Cam 2026-11-17, approved mockup lanes/dashboard/analytics-mockup.html): the pieces every Analytics tab
 // shares. Tokens only, so Charcoal and Light both follow. Figure rows keep one-line labels with every number on the
 // same line (Cam: "every figure row on one plane"); colour only on money lost (red, minus) and recovered (green, plus).
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 
 export type Tone = 'lost' | 'gained' | 'up' | 'dn' | undefined;
@@ -28,14 +28,21 @@ export function Figures({ items, three }: { items: (Figure | null | false | unde
   );
 }
 
-/** One block of a tab: a plain heading, then the detail. */
-export function Block({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+/** Set inside an open Details section (details.tsx): a Block there is a part of the section, under the section's own name. */
+export const InSection = createContext(false);
+
+/** One block of a tab: a plain heading, then the detail. Inside a Details section its heading is one step smaller;
+ *  `bare` leaves the heading out when the section's name already says it. */
+export function Block({ title, children, action, bare }: { title: string; children: ReactNode; action?: ReactNode; bare?: boolean }) {
+  const inSection = useContext(InSection);
   return (
-    <section className="flex flex-col gap-2.5 min-w-0">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="m-0 text-[15px] font-semibold text-ink">{title}</h3>
-        {action}
-      </div>
+    <section className="flex flex-col gap-2.5 min-w-0" aria-label={bare ? title : undefined}>
+      {(!bare || action) && (
+        <div className={'flex items-baseline gap-3 ' + (bare ? 'justify-end' : 'justify-between')}>
+          {!bare && (inSection ? <h5 className="m-0 text-[13.5px] font-semibold text-ink-soft">{title}</h5> : <h3 className="m-0 text-[15px] font-semibold text-ink">{title}</h3>)}
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );

@@ -14,9 +14,9 @@ import { Note } from './parts';
 import { type Range } from './data';
 
 type Open = Exclude<BlockKey, 'next'> | 'review';
-const TONE: Record<Tone, string> = { better: 'text-ok', little: 'text-warn', worse: 'text-bad', plain: 'text-ink' };
+export const TONE: Record<Tone, string> = { better: 'text-ok', little: 'text-warn', worse: 'text-bad', plain: 'text-ink' };
 /** The verdict in words beside the change, for a reader who can't tell it by colour (never shown). */
-const SAID: Record<Tone, string> = { better: ', better', little: ', a little worse', worse: ', worse', plain: '' };
+export const SAID: Record<Tone, string> = { better: ', better', little: ', a little worse', worse: ', worse', plain: '' };
 const LINK = 'min-h-[32px] min-w-[44px] text-right text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
 // A real table: the number columns size to what is in them (a seven-figure dollar value never runs into its
 // neighbour on a phone), the name takes what is left with a floor from sm up, and the strip scrolls if it must.

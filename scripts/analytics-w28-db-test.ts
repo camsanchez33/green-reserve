@@ -4,6 +4,7 @@
 // residents vs everyone else. Needs a database. Run: npx tsx scripts/analytics-w28-db-test.ts
 import { PrismaClient } from '@prisma/client';
 import { computeAnalytics } from '../src/lib/analytics';
+import { earnedPerSpot } from '../src/lib/analytics-tabs';
 
 const prisma = new PrismaClient();
 const TAG = 'w28analyticstest';
@@ -77,6 +78,11 @@ async function main() {
   const hourIdx = (h: number) => a.utilization.earnedPerSpot.hours.indexOf(h);
   check('earned per spot at 8: ($160 green + $40 cart) ÷ 4 spots = $50', wedRow.cells[hourIdx(8)] === 5000, JSON.stringify(wedRow));
   check('earned per spot at 10 (a no-show, nothing collected): $0', wedRow.cells[hourIdx(10)] === 0);
+  // #781 (Cam 2026-12-17): "Earned per spot offered" for the whole period is the same sum over every past tee time.
+  { const by = a.utilization.earnedBy, at8 = by.hour.find(h => h.hour === 8), all = by.hour.reduce((t, h) => ({ spots: t.spots + h.spots, cents: t.cents + h.cents }), { spots: 0, cents: 0 });
+    check('earned per spot, the sums behind it: 8 AM is $200 over 4 spots', at8?.spots === 4 && at8?.cents === 20000, JSON.stringify(by.hour));
+    check('earned per spot offered for the period: everything collected on past tee times ÷ every spot offered in them', all.spots > 0 && a.utilization.earnedPerSpotCents === Math.round(all.cents / all.spots) && a.utilization.earnedPerSpotCents === earnedPerSpot(by.dow), JSON.stringify({ all, got: a.utilization.earnedPerSpotCents }));
+    check('…and the hourly unsold list covers every hour with an unsold spot', a.unfilled.byHour.reduce((n, h) => n + h.open, 0) === a.unfilled.openSpots && a.unfilled.byHour.reduce((n, h) => n + h.lostCents, 0) === a.unfilled.lostCents, JSON.stringify(a.unfilled.byHour)); }
   check('sold out: the four full times', a.utilization.soldOutTimes === 4, String(a.utilization.soldOutTimes));
   const so = a.utilization.soldOutRows;
   check('sold out: each full time listed by date and time, in order', so.length === 4 && so.every((r, i) => !i || (so[i - 1].date + so[i - 1].time) <= (r.date + r.time)), JSON.stringify(so));
@@ -121,6 +127,8 @@ async function main() {
   check('…residents paid $60 against $100 posted (60%)', rate('Residents')?.players === 2 && rate('Residents')?.paidCents === 6000 && rate('Residents')?.ofPostedPct === 60);
   check('…a member tier is its own row', rate('Gold')?.kind === 'member' && rate('Gold')?.paidCents === 6000 && rate('Gold')?.postedCents === 10000);
   check('…$80 below posted in all', c.revenue.rates.belowPostedCents === 8000, String(c.revenue.rates.belowPostedCents));
+  // #781 (Cam 2026-12-17): rounds paid below posted = the players in that comparison who paid under the posted price.
+  check('rounds paid below posted: the residents and the member tier, never the standard players', c.revenue.rates.belowPostedRounds === (rate('Residents')?.players ?? 0) + (rate('Gold')?.players ?? 0) && c.revenue.rates.belowPostedRounds > 0, String(c.revenue.rates.belowPostedRounds));
   const tue = c.utilization.pace.find(p => p.date === '2030-11-12');
   check('pace covers 14 days from today', c.utilization.pace.length === 14 && c.utilization.pace[0].date === '2030-11-10');
   check('pace: 2 booked for Tue Nov 12, usually 6 by now (from the one Tuesday with times)', tue?.booked === 2 && tue?.usual === 6 && tue?.weeks === 1 && tue?.offered === 4, JSON.stringify(tue));

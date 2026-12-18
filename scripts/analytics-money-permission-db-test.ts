@@ -91,7 +91,20 @@ async function cleanup() {
     && o.body.noShows.impactCents > 0 && o.body.cancellations.lostCents > 0 && o.body.customers.topByRounds.some((r: { spendCents: number }) => r.spendCents > 0), o.body.revenue);
   ok('with money.payments: the same reply as the owner, byte for byte', JSON.stringify(m.body) === JSON.stringify(o.body));
   ok('without money.payments: no money field at any depth', moneyPaths(n.body).length === 0, moneyPaths(n.body).slice(0, 20));
-  ok('…and exactly the money login\'s reply with the money taken out (nothing else changed)', JSON.stringify(n.body) === JSON.stringify(analyticsWithoutMoney(m.body)));
+  // The tabs' key numbers and tables (#781) are built for the login on the server, so they are held apart below.
+  const { tabs: nTabs, ...nRest } = n.body; const { tabs: mTabs, ...mRest } = m.body;
+  ok('…and exactly the money login\'s reply with the money taken out (nothing else changed)', JSON.stringify(nRest) === JSON.stringify(analyticsWithoutMoney(mRest)));
+  type TabRow = { key: string; unit: string; dollars: string | null };
+  type Tab = { keys: TabRow[]; tables: Record<string, { rows: TabRow[]; dollarsHead: string | null } | null> };
+  const tabRows = (t: Record<string, Tab>) => Object.values(t).flatMap(x => [...x.keys, ...Object.values(x.tables).flatMap(y => y?.rows ?? [])]);
+  const moneyUnit = (r: TabRow) => r.unit === 'cents' || r.unit === 'cents2';
+  ok('tabs: the money login gets money key numbers, the money tables and dollars',
+    tabRows(mTabs).some(moneyUnit) && !!mTabs.book.tables.posted && JSON.stringify(mTabs).includes('$'), Object.keys(mTabs.book.tables));
+  ok('tabs without money.payments: no money row, no money table, no dollar figure anywhere',
+    tabRows(nTabs).length > 0 && !tabRows(nTabs).some(r => moneyUnit(r) || r.dollars != null) && !nTabs.book.tables.posted && !nTabs.golfers.tables.tiers
+    && Object.values(nTabs as Record<string, Tab>).every(x => Object.values(x.tables).every(y => !y || y.dollarsHead == null))
+    && !JSON.stringify(nTabs).includes('$') && !/earned|below|posted price|revenue/i.test(JSON.stringify(nTabs)), JSON.stringify(nTabs).match(/.{0,60}(\$|earned|below|posted price|revenue).{0,40}/i)?.[0]);
+  ok('tabs: no golfer name in any login\'s rows', !/Pat Golfer|\b(Lee|Sam|Kim)\b|@/.test(JSON.stringify([o.body.tabs, mTabs, nTabs])), JSON.stringify([o.body.tabs, mTabs, nTabs]).match(/.{0,40}(Pat Golfer|\b(Lee|Sam|Kim)\b|@).{0,40}/)?.[0]);
   ok('…the counts the page shows stay (bookings, rounds played, fill, no-shows, cancellations, golfers)',
     n.body.headline.bookings === o.body.headline.bookings && n.body.revenue.roundsPlayed === o.body.revenue.roundsPlayed && n.body.utilization.fillPct === o.body.utilization.fillPct
     && n.body.noShows.count === 1 && n.body.cancellations.count === 1 && n.body.customers.topByRounds.length === o.body.customers.topByRounds.length && n.body.unfilled.openSpots === o.body.unfilled.openSpots, n.body.headline);
@@ -102,9 +115,11 @@ async function cleanup() {
   const [sm, sn] = [await call(withMoney, shopGet, shopQ), await call(noMoney, shopGet, shopQ)];
   ok('shop: the money login sees stock value and ledger shop money', sm.status === 200 && sm.body.stock.retailValueCents === 24000 && sm.body.stock.notSelling[0]?.retailValueCents === 24000 && 'ledgerSalesCents' in sm.body, sm.body.stock);
   ok('shop without money: no stock value, no ledger shop money', sn.status === 200 && moneyPaths(sn.body.stock).length === 0 && !('ledgerSalesCents' in sn.body) && sn.body.stock.units === 3 && sn.body.stock.notSelling[0]?.name === 'Rain jacket', sn.body.stock);
-  const { stock: _a, ledgerSalesCents: _b, ...smRest } = sm.body; const { stock: _c, ...snRest } = sn.body;
+  const { stock: _a, ledgerSalesCents: _b, ledgerBeforeCents: _b2, keys: smKeys, tables: smTables, ...smRest } = sm.body; const { stock: _c, keys: snKeys, tables: snTables, ...snRest } = sn.body;
   ok('…everything else in the shop reply is the same', JSON.stringify(snRest) === JSON.stringify(smRest) && JSON.stringify(sn.body.stock) === JSON.stringify(stockWithoutMoney(sm.body.stock)));
 
+  ok('shop without money: no ledger money for the period before, no money key number, no sales-against-rounds table, no dollars',
+    !('ledgerBeforeCents' in sn.body) && !snKeys.some((k: TabRow) => moneyUnit(k)) && !snTables.rounds && !JSON.stringify([snKeys, snTables]).includes('$') && Array.isArray(smKeys), [snKeys, Object.keys(snTables)]);
   // No-shows and projections: already redacted; held here so they stay that way.
   const nsQ = `/api/operator/analytics/no-shows?from=${d(10)}&to=${today}`;
   const [nm, nn] = [await call(withMoney, noShowsGet, nsQ), await call(noMoney, noShowsGet, nsQ)];
@@ -119,13 +134,18 @@ async function cleanup() {
   const ovQ = `/api/operator/analytics/overview?from=${d(10)}&to=${today}`;
   const [oo, om, on] = [await call(owner, overviewGet, ovQ), await call(withMoney, overviewGet, ovQ), await call(noMoney, overviewGet, ovQ)];
   const rowsOf = (b: Ov) => b.blocks.flatMap(x => x.rows.map(r => ({ ...r, id: `${x.key}.${r.key}` })));
-  const isMoney = (r: Row) => r.unit === 'cents' || r.unit === 'cents2';
+  // Rounds paid below the posted price is a count, and still a money row (Cam 2026-12-17).
+  const isMoney = (r: Row & { id?: string }) => r.unit === 'cents' || r.unit === 'cents2' || r.id === 'book.below';
   const row = (b: Ov, id: string) => rowsOf(b).find(r => r.id === id);
   ok('overview: all three are allowed', oo.status === 200 && om.status === 200 && on.status === 200, [oo.status, om.status, on.status]);
   ok('overview: the money login gets money rows (unsold value, lost to no-shows, lost to late cancels, stock not selling)',
     ['sheet.unsold_value', 'noshow.lost', 'noshow.late', 'shop.stale'].every(id => !!row(om.body, id)) && row(om.body, 'shop.stale')?.now === 24000, rowsOf(om.body).map(r => r.id));
   ok('overview without money.payments: no money row in the reply', rowsOf(on.body).length > 0 && !rowsOf(on.body).some(isMoney) && !/value|lost to|revenue|fees|stock|margin|average transaction/i.test(JSON.stringify(on.body.blocks)), rowsOf(on.body).filter(isMoney));
   ok('…and every other row is the money login\'s, unchanged', JSON.stringify(rowsOf(on.body)) === JSON.stringify(rowsOf(om.body).filter(r => !isMoney(r))));
+  ok('overview: the three rows Cam defined go to the money login and not to a login without money.payments',
+    !!row(om.body, 'sheet.earned') && !!row(om.body, 'book.below') && !['sheet.earned', 'book.below', 'shop.per_round'].some(id => row(on.body, id)), rowsOf(om.body).map(r => r.id));
+  ok('overview: earned per spot and rounds below posted are the Tee sheet and Bookings figures',
+    row(oo.body, 'sheet.earned')?.now === o.body.utilization.earnedPerSpotCents && row(oo.body, 'book.below')?.now === o.body.revenue.rates.belowPostedRounds, [row(oo.body, 'sheet.earned'), row(oo.body, 'book.below')]);
   ok('overview: margin only for the owner', !row(om.body, 'shop.margin') && !row(on.body, 'shop.margin'));
   ok('overview: each number is its own tab\'s for the same dates',
     row(oo.body, 'sheet.fill')?.now === o.body.utilization.fillPct && row(oo.body, 'sheet.unsold')?.now === o.body.unfilled.openSpots && row(oo.body, 'sheet.unsold_value')?.now === o.body.unfilled.lostCents

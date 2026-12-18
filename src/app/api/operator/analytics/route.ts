@@ -4,6 +4,8 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { computeAnalytics, headline, previousRange, type Range } from '@/lib/analytics';
 import { ledgerHeadline, analyticsWithoutMoney } from '@/lib/analytics-page';
+import { periodHasData } from '@/lib/analytics-overview';
+import { tabDetails } from '@/lib/analytics-tabs';
 
 // AN-1: the operator Analytics tab. GET ?from=YYYY-MM-DD&to=YYYY-MM-DD
 // (course-local, inclusive; default the last 30 days) &compare=1 for the
@@ -33,10 +35,12 @@ export async function GET(req: NextRequest) {
   // (lib/revenue-extras allSegments), so the two pages can't disagree. revenue.* (tee-date) stays for older readers.
   // DENSE-1: the previous period's series too, for the dashed line under the chart. Read-only and independent of the
   // current period, so all three go out together (perf: it waited for the current period before).
-  const [current, ledger, before] = await Promise.all([
+  const [current, ledger, before, first] = await Promise.all([
     computeAnalytics(session.courseId, range),
     ledgerHeadline(session.courseId, range),
     sp.get('compare') === '1' ? computeAnalytics(session.courseId, previousRange(range)) : Promise.resolve(null),
+    // #781: the first tee date, for part 1's rule on which periods count. This course only.
+    prisma.teeTime.findFirst({ where: { courseId: session.courseId }, orderBy: { date: 'asc' }, select: { date: true } }),
   ]);
   const compare = before ? { range: before.range, headline: headline(before), series: before.revenue.series } : null;
   // SEG-1 review: golfers' email and phone (and the record link, whose key IS one) only with
@@ -54,5 +58,14 @@ export async function GET(req: NextRequest) {
   const head = headline(current);
   const body = { ...current, customers, headline: head, compare, ledger };
   const out = money ? body : analyticsWithoutMoney(body);
-  return NextResponse.json(out, { headers: { 'Cache-Control': 'no-store' } });
+  // #781 (ANALYTICS-6 part 2): the key numbers and detail tables of the Tee sheet, Bookings, Golfers and No-shows
+  // tabs, from the two reports already run above (no further report). lib/analytics-tabs leaves money rows out
+  // without money.payments and reads no golfer's name or contact; a period counts by part 1's first-tee rule.
+  const prev = previousRange(range), firstTee = first?.date ?? null;
+  const tabs = tabDetails(current, before, {
+    counts: [periodHasData(prev, firstTee, false), periodHasData(range, firstTee, true)],
+    beforeBefore: periodHasData(previousRange(prev), firstTee, false),
+    who: { money, cost: !session.isStaff },
+  });
+  return NextResponse.json({ ...out, tabs }, { headers: { 'Cache-Control': 'no-store' } });
 }

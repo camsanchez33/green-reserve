@@ -10,8 +10,9 @@
 // by 10% or more is red; unchanged, nothing to compare with, or a number with no good direction is plain. So is a
 // move of under 1% of the period-before value, either way: the key calls it "No real change".
 //
-// The change is the difference of the two values as counted, rounded to the row's precision — the way the headline
-// tiles above the tabs work it out, so a row and its tile agree.
+// The change (Cam 2026-12-17): the difference of the two numbers as shown — this period rounded to the row's precision
+// less the period before rounded the same way — so 52% against 55% reads −3 pts and every row adds up. (The headline
+// tiles above the tabs keep their own maths.)
 
 export type Range = { from: string; to: string };
 /** How a value is written: a count, a whole %, a % to one decimal, a number to one decimal, dollars, dollars and cents. */
@@ -75,9 +76,9 @@ const DECIMALS: Record<Unit, number> = { count: 0, pct: 0, pct1: 1, dec1: 1, cen
 /** A value in whole display units: tenths for a one-decimal number, dollars for dollars, cents for dollars and cents. */
 const units = (unit: Unit, v: number) => (DECIMALS[unit] < 0 ? v / 10 ** -DECIMALS[unit] : v * 10 ** DECIMALS[unit]);
 const fromUnits = (unit: Unit, u: number) => (DECIMALS[unit] < 0 ? u * 10 ** -DECIMALS[unit] : u / 10 ** DECIMALS[unit]);
-/** The change in whole display units (3.0% to 3.3% is 3), so the colour rule compares whole numbers. */
+/** The change in whole display units (3.0% to 3.3% is 3), so the colour rule compares whole numbers: each side rounded as it is shown, then subtracted. */
 function changeUnits(unit: Unit, now: number, before: number): number {
-  const d = Math.round(units(unit, now) - units(unit, before));
+  const d = Math.round(units(unit, now)) - Math.round(units(unit, before));
   return d === 0 ? 0 : d; // never −0
 }
 
@@ -88,7 +89,7 @@ export function shown(unit: Unit, v: number): number {
   return r === 0 ? 0 : r; // never −0
 }
 
-/** The change against the period before: the difference of the two values as counted, rounded to the row's precision; null when either side is missing. */
+/** The change against the period before: the difference of the two numbers as shown; null when either side is missing. */
 export function changeOf(unit: Unit, now: number | null, before: number | null): number | null {
   if (now == null || before == null) return null;
   return fromUnits(unit, changeUnits(unit, now, before));
@@ -126,15 +127,35 @@ export function trendOf(values: (number | null)[], counts: boolean[]): (number |
  * A row with no number for this period and none for the period before is left out; a block with no rows is left out.
  */
 export function shapeOverview(raw: RawBlock[], counts: boolean[], who: { money: boolean; cost: boolean }): OverviewBlock[] {
+  return raw.map(b => ({ key: b.key, title: b.title, open: b.open, rows: shapeRows(b.rows, counts, who) })).filter(b => b.rows.length > 0);
+}
+
+/** One block's rows by the rules above. The five tabs' key numbers and detail tables (lib/analytics-tabs, #781) are cut by this same function. */
+export function shapeRows(rows: RawRow[], counts: boolean[], who: { money: boolean; cost: boolean }): OverviewRow[] {
   const last = counts.length - 1;
-  return raw.map(b => ({
-    key: b.key, title: b.title, open: b.open,
-    rows: b.rows.filter(r => (who.money || !r.money) && (who.cost || !r.owner)).map(r => {
-      const now = counts[last] ? r.values[last] ?? null : null;
-      const before = last > 0 && counts[last - 1] ? r.values[last - 1] ?? null : null;
-      return { key: r.key, label: r.label, unit: r.unit, good: r.good, now, before, trend: r.noTrend ? null : trendOf(r.values, counts) };
-    }).filter(r => r.now != null || r.before != null),
-  })).filter(b => b.rows.length > 0);
+  return rows.filter(r => (who.money || !r.money) && (who.cost || !r.owner)).map(r => {
+    const now = counts[last] ? r.values[last] ?? null : null;
+    const before = last > 0 && counts[last - 1] ? r.values[last - 1] ?? null : null;
+    return { key: r.key, label: r.label, unit: r.unit, good: r.good, now, before, trend: r.noTrend ? null : trendOf(r.values, counts) };
+  }).filter(r => r.now != null || r.before != null);
+}
+
+// ── Figures the Overview and the tabs both show, worked out once ─────────────
+/** Booked online, as a share of bookings made online, at the counter (walked in) and by phone: the Bookings tab's own split. */
+export function onlineSharePct(channel: Record<string, number>): number | null {
+  const online = channel.online ?? 0, all = online + (channel.walk_in ?? 0) + (channel.phone ?? 0);
+  return all > 0 ? (online / all) * 100 : null;
+}
+/** The ledger's money, or no value when none moved: a period with no ledger money is never $0. */
+export const ledgerValue = (cents: number | null | undefined): number | null => (cents ? cents : null);
+/** Average transaction: shop revenue over transactions, rounded the way the Pro shop tab writes it (dollars to two places). */
+export function avgTransactionCents(shopCents: number | null | undefined, transactions: number | null | undefined): number | null {
+  const c = ledgerValue(shopCents);
+  return c != null && transactions ? Math.round(Number((c / transactions / 100).toFixed(2)) * 100) : null;
+}
+/** Margin as a share of the sales that have a cost entered. */
+export function marginPctOf(t: { costedSalesCents?: number; marginCents?: number } | null | undefined): number | null {
+  return t?.costedSalesCents && t.marginCents != null ? (t.marginCents / t.costedSalesCents) * 100 : null;
 }
 
 // ── Words ─────────────────────────────────────────────────────────────────────

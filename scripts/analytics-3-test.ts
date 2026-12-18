@@ -29,7 +29,8 @@ check('opens on the last 30 whole days', page.includes('lastMonth(new Date()') &
 // ANALYTICS-5 (Cam 2026-11-17): Revenue, Bookings, Rounds played, Tee sheet filled.
 check('the four headline numbers', ["label: 'Revenue'", "label: 'Bookings'", "label: 'Rounds played'", "label: 'Tee sheet filled'"].every(s => head.includes(s)) && !head.includes('Money collected') && !head.includes("'Empty spots'"));
 // ANALYTICS-5 reverses AN-3 here: the approved mockup shows "Value of unsold spots" on the Tee sheet tab (Build asked, see the PR).
-check('the value of unsold spots is on the Tee sheet tab only', tabs.includes("{ label: 'Value of unsold spots', value: usd(d.unfilled.lostCents) }") && !page.includes('lostCents') && !head.includes('lostCents'));
+// #781: the Tee sheet tab's key numbers are rows from the server (lib/analytics-tabs), the value a money row.
+check('the value of unsold spots is on the Tee sheet tab only', readFileSync('src/lib/analytics-tabs.ts', 'utf8').includes("{ key: 'unsold_value', label: 'Value of unsold spots', unit: 'cents', good: 'down', money: true, values: t(a => a.unfilled.lostCents) }") && tabs.includes('<KeyNumbers rows={T.keys} />') && !tabs.includes('lostCents') && !page.includes('lostCents') && !head.includes('lostCents'));
 check('Ask Birdie offered, only when Birdie is on', tabs.includes('const birdie = useBirdieReady();') && tabs.includes('{birdie && (') && tabs.includes('askBirdie(q.trim())'));
 check('Overview (ANALYTICS-6) then the six tabs, money left to Revenue', page.includes("[['overview', 'Overview'], ['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']]") && !page.includes("['revenue', 'Revenue']"));
 check('golfers tab says where the data comes from', tabs.includes('From bookings at your course') && tabs.includes('href="/privacy"'));
