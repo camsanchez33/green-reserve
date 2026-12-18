@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { CONTRACT_PLANS, PLAN_WORDS, planLabel, isContractPlan, bonusPlacesLine, type ContractPlan } from '@/lib/contract-plan-terms';
 
-type Data = { live: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
+type Data = { live: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; bonusCents: number | null; slotsLeft: number | null; nextBonusCents: number | null; canChoose: ContractPlan[] };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 

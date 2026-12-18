@@ -13,7 +13,8 @@ import { REAL_COURSE } from '@/lib/real-courses';
 // GET ?courseId=   viewer or above: that course's plan, dates and bonus claim, plus the slots left.
 // POST { action: 'set', courseId, plan, startedAt? }   manager or above: put the course on a plan (lib/contract-plans
 //                  setContractPlan). Recording a plan never takes a bonus place (the claim action does); 'one_year'
-//                  is a twelve-month commitment for the course, so it stays the owner's alone, with step-up.
+//                  is a twelve-month commitment for the course, so putting a course on it or taking one off it stays
+//                  the owner's alone, with step-up; the plan the gate read is re-checked under the claim lock (409 if it moved).
 // POST { action: 'claim', courseId }                   owner only, with step-up: take the next bonus place for a live
 //                  one-year course (Cam 2026-12-18: the only way a place is taken).
 // POST { action: 'release', claimId, reason }          owner only, with step-up and a reason: free a claimed slot (the course

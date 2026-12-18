@@ -108,7 +108,8 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
           <span className="text-[13px] text-ink-soft">Live on one year, no place yet.</span>
         </div>
       )}
-      {canEdit && (
+      {/* A manager can't move a course off one year (owner-only on the server), so it gets no form that can only fail. */}
+      {canEdit && (role === 'owner' || c.plan !== 'one_year') && (
         <div className="mt-4 space-y-3">
           <fieldset className="space-y-2">
             <legend className="text-[13px] text-ink-soft mb-1">{c.plan === 'trial' ? 'Convert the trial, or change the plan' : 'Record a plan'}</legend>

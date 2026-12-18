@@ -60,5 +60,18 @@ check('claims lock the course row as well as the claim lock', (lib.match(/FOR NO
 
 check('the admin set re-checks the plan its owner gate read', /setContractPlan\(courseId, \{ plan: body\.plan, startedAt, from: current \?\? '' \}/.test(setBranch) && /instanceof PlanChangedError\) return NextResponse\.json\([^)]*409/.test(setBranch));
 
+{
+  const terms = read('src/lib/contract-plan-terms.ts');
+  const sign = read('src/components/dashboard/SignAgreements.tsx');
+  const notice = read('src/components/dashboard/ContractPlanNotice.tsx');
+  check('one bonus-places sentence, from the shared helper', /bonusPlacesLine = \(nextCents: number\) =>\s*`GreenReserve confirms launch bonus places once courses are live, in the order it confirms them/.test(terms)
+    && /bonusPlacesLine\(/.test(sign) && (notice.match(/bonusPlacesLine\(/g) ?? []).length >= 2
+    && ![sign, notice].some(f => /places (go|are given) in order|order once live/i.test(f)));
+  const offers = read('src/components/admin/LaunchOffers.tsx');
+  check('the overview tells only the owner to claim', /placesLeft > 0 && owner \? ' Claim each on its plan card\.'/.test(offers));
+  const card = read('src/components/admin/ContractPlanCard.tsx');
+  check('a manager gets no plan form on a one-year course', /canEdit && \(role === 'owner' \|\| c\.plan !== 'one_year'\)/.test(card));
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-gates: all passed');
 process.exitCode = failed ? 1 : 0;
