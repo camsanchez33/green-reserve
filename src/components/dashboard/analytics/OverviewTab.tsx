@@ -20,8 +20,8 @@ export const SAID: Record<Tone, string> = { better: ', better', little: ', a lit
 const LINK = 'min-h-[32px] min-w-[44px] text-right text-[13px] font-semibold text-ink underline underline-offset-[3px] decoration-ink-muted hover:decoration-ink';
 // A real table: the number columns size to what is in them (a seven-figure dollar value never runs into its
 // neighbour on a phone), the name takes what is left with a floor from sm up, and the strip scrolls if it must.
-const NUM = 'pl-2.5 sm:pl-3 py-[7px] text-left align-middle whitespace-nowrap';
-const HEAD = 'pl-2.5 sm:pl-3 py-2.5 text-left align-bottom font-normal text-[12px] leading-[1.3] text-ink-muted';
+export const NUM = 'pl-2.5 sm:pl-3 py-[7px] text-left align-middle whitespace-nowrap';
+export const HEAD = 'pl-2.5 sm:pl-3 py-2.5 text-left align-bottom font-normal text-[12px] leading-[1.3] text-ink-muted';
 
 export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (tab: Open) => void; onLoad?: (r: Overview | null) => void }) {
   const [r, setR] = useState<Overview | null>(null);
@@ -46,14 +46,7 @@ export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (
           {r.blocks.map(b => <BlockTable key={b.key} b={b} onOpen={onOpen} />)}
         </div>
       )}
-    {r.blocks.length > 0 && (
-      <div role="group" className="flex flex-wrap items-center gap-x-5 gap-y-1.5" aria-label="What the colours mean">
-        <StatusDot status="ok" label="Better than the period before" />
-        <StatusDot status="warn" label="A little worse" />
-        <StatusDot status="bad" label="Worse" plain />
-        <StatusDot status="neutral" label="No real change" />
-      </div>
-    )}
+    {r.blocks.length > 0 && <ColourKey />}
     {r.review && (
       <section className="flex flex-col gap-2.5 min-w-0" aria-label="Monthly review">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -67,6 +60,18 @@ export function OverviewTab({ range, onOpen, onLoad }: { range: Range; onOpen: (
       </section>
     )}
   </>);
+}
+
+/** What the colours mean: one line, the same words on Overview and under each tab's Details. */
+export function ColourKey() {
+  return (
+    <div role="group" className="flex flex-wrap items-center gap-x-5 gap-y-1.5" aria-label="What the colours mean">
+      <StatusDot status="ok" label="Better than the period before" />
+      <StatusDot status="warn" label="A little worse" />
+      <StatusDot status="bad" label="Worse" plain />
+      <StatusDot status="neutral" label="No real change" />
+    </div>
+  );
 }
 
 function BlockTable({ b, onOpen }: { b: OverviewBlock; onOpen: (tab: Open) => void }) {

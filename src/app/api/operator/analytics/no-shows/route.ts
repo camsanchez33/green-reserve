@@ -6,17 +6,22 @@ import { noShowReport, noShowWithoutMoney } from '@/lib/analytics-page';
 import { previousRange } from '@/lib/analytics';
 import { periodHasData } from '@/lib/analytics-overview';
 import { noShowDetail } from '@/lib/analytics-tabs';
+import { rateLimit } from '@/lib/rate-limit';
 
 // Analytics → No-shows (Cam 2026-11-17, lanes/dashboard.md item 5): no-shows by how they booked, spots filled
 // again by how far ahead the golfer cancelled, and late cancels (lib/analytics-page). ?from&to course-local,
 // inclusive, default the last 30 days. Gated like the rest of Analytics; the session's course only.
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 400;
+const ANALYTICS_CALLS_PER_HOUR = 600;
 
 export async function GET(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   { const denied = requirePermission(session, 'analytics.view'); if (denied) return denied; }
+  // #781 (security review): the same per-login cap as the Overview route, set where normal use cannot reach it. The
+  // page calls this once or twice per load and once per change of dates; 600 an hour is one call every six seconds.
+  if (!(await rateLimit(`analytics-no-shows:${session.courseId}:${session.actorId}`, ANALYTICS_CALLS_PER_HOUR, 3600))) return NextResponse.json({ error: 'Too many refreshes this hour — try again in a few minutes.' }, { status: 429 });
   const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } });
   const today = todayIn(course?.timezone);
   const sp = req.nextUrl.searchParams;

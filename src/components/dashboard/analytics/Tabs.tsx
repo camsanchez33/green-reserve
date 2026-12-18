@@ -20,7 +20,7 @@ import { Icon, IconButton } from '@/components/dashboard/money/revenue/ui';
 import { valueText } from '@/lib/analytics-overview';
 import type { TabDetail } from '@/lib/analytics-tabs';
 import { Block, Heatmap, Note, Pair, PaceBar, Split, Table, useOptional } from './parts';
-import { CompareTable, Details, KeyNumbers, type SectionSpec } from './details';
+import { CompareTable, TabView, type SectionSpec } from './details';
 import { type Data, type Ledger, type NoShowReport, type Projections, type Range, type Review, dayShort, dayWeek, downloadCsv, hourLong, num, pct } from './data';
 
 const MON_FIRST = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -35,12 +35,14 @@ export function TeeSheetTab({ d }: { d: Data }) {
   const P = useOptional<Projections>(`/api/operator/analytics/projections?from=${d.range.from}&to=${d.range.to}`);
   const rows = MON_FIRST.map(w => { const r = h.rows.find(y => y.dow === w); return { dow: w, cells: r?.cells ?? h.hours.map(() => null), all: u.byDow.find(y => y.dow === w)?.fillPct ?? null }; });
   const hours = T.tables.hours;
-  return (<>
-    <KeyNumbers rows={T.keys} />
-    <Details sections={[
-      hours && { key: 'hours', title: 'Busiest and quietest hours', answer: hours.answer, body: <>
-        <div className="max-md:hidden"><Heatmap hours={h.hours} rows={rows} label="How full each hour was, Monday to Sunday, in this period" /></div>
-        <CompareTable t={hours} label="Busiest and quietest hours" />
+  // The heatmap is there whenever the dates have tee times, with or without a busiest and a quietest hour to name.
+  // Beside the table it needs the room of a wide screen; on its own it is the section, at any width.
+  const nothing = 'No tee times in these dates.', none = <Note>{nothing}</Note>;
+  return (
+    <TabView keys={T.keys} empty={nothing} lead={h.hours.length ? null : none} sections={[
+      h.hours.length > 0 && { key: 'hours', title: 'Busiest and quietest hours', answer: hours?.answer, body: <>
+        <div className={hours ? 'max-md:hidden' : undefined}><Heatmap hours={h.hours} rows={rows} label="How full each hour was, Monday to Sunday, in this period" /></div>
+        {hours && <CompareTable t={hours} label="Busiest and quietest hours" />}
       </> },
       tableSection(T, 'days', 'By day of the week'),
       tableSection(T, 'times', 'By time of day'),
@@ -48,7 +50,7 @@ export function TeeSheetTab({ d }: { d: Data }) {
       tableSection(T, 'closed', 'Days the course closed'),
       ahead(P, d),
     ]} />
-  </>);
+  );
 }
 
 /** Build's projections when the route is there; until then the next 7 days against where they usually stand by now. */
@@ -74,18 +76,18 @@ function PaceTable({ days, expected }: { days: PaceRow[]; expected?: boolean }) 
   const status = (r: PaceRow) => r.status === 'on_pace' ? <StatusDot status="ok" label="On pace" /> : r.status === 'behind' ? <StatusDot status="warn" label="Behind" />
     : r.status === 'short_day' ? <StatusDot status="neutral" label="Short day" />
     : r.status === 'closed' ? <StatusDot status="neutral" label="Closed" /> : null; // a blackout day (Build)
-  const grid = 'grid grid-cols-[84px_44px_minmax(40px,1fr)_58px] sm:grid-cols-[110px_150px_minmax(80px,1fr)_100px_130px] gap-2 sm:gap-3 items-center';
+  const grid = 'grid grid-cols-[84px_44px_minmax(40px,1fr)_58px] lg:grid-cols-[110px_150px_minmax(80px,1fr)_100px_130px] gap-2 lg:gap-3 items-center';
   return (
     <div className="flex flex-col" role="table" aria-label="The next 7 days">
       <div role="row" className={grid + ' pb-1 text-[12px] text-ink-muted'}>
-        <span role="columnheader">{expected ? 'Next 7 days' : 'Day'}</span><span role="columnheader"><span className="sm:hidden">Booked</span><span className="max-sm:hidden">Players booked so far</span></span>
-        <span role="columnheader" /><span role="columnheader">{expected ? 'Expected' : <><span className="sm:hidden">Offered</span><span className="max-sm:hidden">Spots offered</span></>}</span><span role="columnheader" className="max-sm:hidden" />
+        <span role="columnheader">{expected ? 'Next 7 days' : 'Day'}</span><span role="columnheader"><span className="lg:hidden">Booked</span><span className="max-lg:hidden">Players booked so far</span></span>
+        <span role="columnheader" /><span role="columnheader">{expected ? 'Expected' : <><span className="lg:hidden">Offered</span><span className="max-lg:hidden">Spots offered</span></>}</span><span role="columnheader" className="max-lg:hidden" />
       </div>
       {days.map(r => (
         <div key={r.date} role="row" className={grid + ' py-[9px] border-t border-line text-[13px] tabular-nums text-ink'}>
-          <span role="cell" className="flex flex-col gap-0.5">{dayWeek(r.date)}{status(r) && <span className="sm:hidden">{status(r)}</span>}</span><span role="cell">{num(r.booked)}</span>
+          <span role="cell" className="flex flex-col gap-0.5">{dayWeek(r.date)}{status(r) && <span className="lg:hidden">{status(r)}</span>}</span><span role="cell">{num(r.booked)}</span>
           <span role="cell"><PaceBar value={r.booked} of={r.of} usual={r.usual} /></span>
-          <span role="cell">{num(r.of)}</span><span role="cell" className="max-sm:hidden">{status(r)}</span>
+          <span role="cell">{num(r.of)}</span><span role="cell" className="max-lg:hidden">{status(r)}</span>
         </div>
       ))}
       <div className="flex gap-4 pt-2 text-[12px] text-ink-muted">
@@ -109,9 +111,8 @@ export function BookingsTab({ d, ledger }: { d: Data; ledger: Ledger | null }) {
   const cart = d.revenue.beyond;
   const online = T.keys.find(k => k.key === 'online');
   const said = [online?.now != null && `${valueText('pct', online.now)} online`, cart.rounds > 0 && `${pct((cart.cartRounds / cart.rounds) * 100)} with a cart`].filter(Boolean).join(', ');
-  return (<>
-    <KeyNumbers rows={T.keys} />
-    <Details sections={[
+  return (
+    <TabView keys={T.keys} empty="No bookings in these dates." sections={[
       { key: 'how', title: 'How golfers booked and paid', answer: said ? `${said}.` : undefined, body: (
         <Pair>
           <Block title="How golfers booked"><Split label="How golfers booked" parts={[['Online', c.online ?? 0], ['Walked in', c.walk_in ?? 0], ['By phone', c.phone ?? 0]]} /></Block>
@@ -127,7 +128,7 @@ export function BookingsTab({ d, ledger }: { d: Data; ledger: Ledger | null }) {
       tableSection(T, 'posted', 'Paid against the posted price'),
       tableSection(T, 'beyond', 'Beyond the green fee'),
     ]} />
-  </>);
+  );
 }
 
 export function bookingsCsv(d: Data): (string | number | null)[][] {
@@ -145,8 +146,7 @@ export function GolfersTab({ d }: { d: Data }) {
   const hasMember = top.some(r => r.membership), hasLast = top.some(r => r.lastPlayed);
   const memberRounds = M ? M.filter(r => r.kind !== 'public').reduce((n, r) => n + r.rounds, 0) : 0, allRounds = M ? M.reduce((n, r) => n + r.rounds, 0) : 0;
   return (<>
-    <KeyNumbers rows={T.keys} />
-    <Details sections={[
+    <TabView keys={T.keys} empty="No golfers in these dates." sections={[
       { key: 'groups', title: SEG_UI.title, answer: `${num(s.regular)} regulars, ${num(s.new)} new, ${num(s.at_risk)} at risk, ${num(s.inactive)} inactive.`, body: <Groups d={d} /> },
       { key: 'coming', title: 'First-timers and returning', answer: T.tables.coming?.answer, body: <>
         <Split label="First-timers and returning golfers" parts={[['Returning', g.returning], ['First-timers', g.newCustomers]]} />
@@ -179,8 +179,10 @@ function Groups({ d }: { d: Data }) {
   const rows = s.rows.filter(r => r.segment === pick);
   const csv = () => downloadCsv(`golfers-${SEGMENT_LABEL[pick].toLowerCase().replace(/\s+/g, '-')}-${s.asOf}`, [contact ? [...SEG_UI.csv] : SEG_UI.csv.filter((_, i) => i !== 1 && i !== 2), ...rows.map(r => contact ? [r.name, r.email, r.phone, r.rounds, r.recentRounds, r.firstPlayed, r.lastPlayed] : [r.name, r.rounds, r.recentRounds, r.firstPlayed, r.lastPlayed])]);
   return (
-    <Block bare title={SEG_UI.title} action={rows.length > 0 ? <IconButton label={`Download ${SEGMENT_LABEL[pick]} as a CSV`} onClick={csv}>{Icon.download}</IconButton> : undefined}>
-      <div role="group" aria-label="Golfer group" className="grid grid-cols-2 sm:grid-cols-5 gap-0.5 p-[3px] rounded-[11px] bg-ink/5 border border-line">
+    <Block bare title={SEG_UI.title}>
+      {/* The download sits on the picker's own row. */}
+      <div className="flex items-start gap-2">
+      <div role="group" aria-label="Golfer group" className="flex-1 min-w-0 grid grid-cols-2 sm:grid-cols-5 gap-0.5 p-[3px] rounded-[11px] bg-ink/5 border border-line">
         {SEGMENTS.map(k => (
           <button key={k} type="button" aria-pressed={pick === k} onClick={() => setPick(k)}
             className={'min-h-[44px] px-3 py-1.5 rounded-[8px] text-left ' + (pick === k ? 'bg-white shadow-card' : 'hover:bg-ink/5')}>
@@ -188,6 +190,8 @@ function Groups({ d }: { d: Data }) {
             <span className="block text-[18px] font-semibold tabular-nums text-ink">{num(s.counts[k])}</span>
           </button>
         ))}
+      </div>
+      {rows.length > 0 && <IconButton label={`Download ${SEGMENT_LABEL[pick]} as a CSV`} onClick={csv}>{Icon.download}</IconButton>}
       </div>
       <Table label={`${SEGMENT_LABEL[pick]} golfers`} head={[...SEG_UI.head]} empty={SEG_UI.empty}
         rows={rows.slice(0, 25).map(r => [r.key ? <Link key={r.key} href={`/dashboard/golfers/${encodeURIComponent(r.key)}`} className="text-ink underline underline-offset-[3px] decoration-line hover:decoration-ink">{r.name}</Link> : r.name, num(r.rounds), num(r.recentRounds), dayShort(r.lastPlayed)])} />
@@ -204,8 +208,11 @@ function Residents({ d, table }: { d: Data; table: ReactNode }) {
   const money = useDashboardAccess().can('money.payments');
   const csv = () => downloadCsv(`residents-${d.range.from}-${d.range.to}`, [['Date', 'Resident players', 'Other players', ...(money ? ['Resident green fees', 'Other green fees'] : [])], ...rows.map(r => [r.date, r.resPlayers, r.otherPlayers, ...(money ? [r.resCents / 100, r.otherCents / 100] : [])])]);
   return (
-    <Block bare title="Residents and everyone else" action={<IconButton label="Download the residents report as a CSV" onClick={csv}>{Icon.download}</IconButton>}>
-      {table}
+    <Block bare title="Residents and everyone else">
+      <div className="flex items-start gap-2">
+        <div className="flex-1 min-w-0">{table}</div>
+        <IconButton label="Download the residents report as a CSV" onClick={csv}>{Icon.download}</IconButton>
+      </div>
     </Block>
   );
 }
@@ -231,8 +238,7 @@ export function NoShowsTab({ d, range }: { d: Data; range: Range }) {
   const { refill, late } = N.tables, who = T.tables.who;
   return (<>
     {R.error && <LoadError message={`Couldn’t load the no-shows — ${R.error}`} onRetry={R.reload} />}
-    <KeyNumbers rows={keys} />
-    <Details sections={[
+    <TabView keys={keys} loading={R.loading} empty={R.error ? '' : 'No bookings in these dates.'} sections={[
       tableSection(N, 'how', 'By how they booked'),
       tableSection(N, 'when', 'By day and time'),
       tableSection(T, 'short', 'Groups arriving short'),

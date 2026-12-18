@@ -37,10 +37,11 @@ async function cleanup() {
   const ids = (await prisma.course.findMany({ where: { slug: { startsWith: TAG } }, select: { id: true } })).map(c => c.id);
   await prisma.moneyMove.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.bookingEvent.deleteMany({ where: { courseId: { in: ids } } });
+  await prisma.shopSale.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.shopItem.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
-  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'analytics-overview:' }, OR: ids.map(id => ({ key: { contains: id } })) } });
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'analytics' }, OR: ids.map(id => ({ key: { contains: id } })) } });
   await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -67,6 +68,8 @@ async function cleanup() {
   await bk(t3.id, { paymentStatus: 'pending', noShowAt: teeTimeInstant(tz, d(3), '09:00')!, golferEmail: `${TAG}+sam@t.local`, golferName: 'Sam' });
   await bk(t4.id, { status: 'cancelled', paymentStatus: 'pending', cancelledAt: teeTimeInstant(tz, d(2), '06:00')!, golferEmail: `${TAG}+kim@t.local`, golferName: 'Kim' });
   await prisma.shopItem.create({ data: { courseId: course.id, name: 'Rain jacket', category: 'Apparel', priceCents: 8000, costCents: 4000, stockCount: 3, createdAt: new Date(Date.now() - 200 * 86400000) } });
+  // A walk-up shop sale in the dates (Cam 2026-12-18: its dollars are for money.payments only): two sleeves at $15, $1 off.
+  await prisma.shopSale.create({ data: { courseId: course.id, status: 'paid_cash', totalCents: 2900, discountCents: 100, paidAt: teeTimeInstant(tz, d(2), '10:00')!, lines: { create: [{ name: 'Sleeve of balls', unitPriceCents: 1500, quantity: 2 }] } } });
 
   const staff = async (n: string, permissions: string[]) => {
     const s = await prisma.courseStaff.create({ data: { courseId: course.id, name: n, email: `${TAG}+${n}@t.local`, password: 'x', active: true, permissions, permissionsSetAt: new Date() } });
@@ -104,6 +107,7 @@ async function cleanup() {
     tabRows(nTabs).length > 0 && !tabRows(nTabs).some(r => moneyUnit(r) || r.dollars != null) && !nTabs.book.tables.posted && !nTabs.golfers.tables.tiers
     && Object.values(nTabs as Record<string, Tab>).every(x => Object.values(x.tables).every(y => !y || y.dollarsHead == null))
     && !JSON.stringify(nTabs).includes('$') && !/earned|below|posted price|revenue/i.test(JSON.stringify(nTabs)), JSON.stringify(nTabs).match(/.{0,60}(\$|earned|below|posted price|revenue).{0,40}/i)?.[0]);
+  ok('repeat no-shows leave the route as counts only, for every login', [o, m, n].every(x => Array.isArray(x.body.noShows.repeat) && x.body.noShows.repeat.every((r: object) => Object.keys(r).join() === 'count')));
   ok('tabs: no golfer name in any login\'s rows', !/Pat Golfer|\b(Lee|Sam|Kim)\b|@/.test(JSON.stringify([o.body.tabs, mTabs, nTabs])), JSON.stringify([o.body.tabs, mTabs, nTabs]).match(/.{0,40}(Pat Golfer|\b(Lee|Sam|Kim)\b|@).{0,40}/)?.[0]);
   ok('…the counts the page shows stay (bookings, rounds played, fill, no-shows, cancellations, golfers)',
     n.body.headline.bookings === o.body.headline.bookings && n.body.revenue.roundsPlayed === o.body.revenue.roundsPlayed && n.body.utilization.fillPct === o.body.utilization.fillPct
@@ -116,7 +120,14 @@ async function cleanup() {
   ok('shop: the money login sees stock value and ledger shop money', sm.status === 200 && sm.body.stock.retailValueCents === 24000 && sm.body.stock.notSelling[0]?.retailValueCents === 24000 && 'ledgerSalesCents' in sm.body, sm.body.stock);
   ok('shop without money: no stock value, no ledger shop money', sn.status === 200 && moneyPaths(sn.body.stock).length === 0 && !('ledgerSalesCents' in sn.body) && sn.body.stock.units === 3 && sn.body.stock.notSelling[0]?.name === 'Rain jacket', sn.body.stock);
   const { stock: _a, ledgerSalesCents: _b, ledgerBeforeCents: _b2, keys: smKeys, tables: smTables, ...smRest } = sm.body; const { stock: _c, keys: snKeys, tables: snTables, ...snRest } = sn.body;
-  ok('…everything else in the shop reply is the same', JSON.stringify(snRest) === JSON.stringify(smRest) && JSON.stringify(sn.body.stock) === JSON.stringify(stockWithoutMoney(sm.body.stock)));
+  // Cam 2026-12-18 (replaces the SHOP-4 exception): a login with analytics.view only gets no dollar figure from the shop route.
+  ok('shop: the money login sees dollar sales by item, by category and in the totals', sm.body.items[0]?.salesCents === 3000 && sm.body.categories[0]?.salesCents === 3000 && sm.body.totals.salesCents === 3000 && sm.body.totals.walkUpCents === 3000 && sm.body.totals.discountsCents === 100 && smTables.category.measure === 'Sales' && smTables.best.extras.includes('Sales'), sm.body.totals);
+  ok('shop without money.payments: no dollar field at any depth of the reply, and no dollar figure in its key numbers or tables',
+    moneyPaths(sn.body).length === 0 && !JSON.stringify(sn.body).includes('$') && !/3000|2900/.test(JSON.stringify(sn.body)) && !/"(sales|revenue|margin)/i.test(JSON.stringify(sn.body)), [moneyPaths(sn.body), JSON.stringify(sn.body).match(/.{0,50}(\$|3000|2900).{0,30}/)?.[0]]);
+  ok('…what sold and how many stay: the item, its category, the counts, By category as items sold, Best sellers with no Sales column',
+    sn.body.items[0]?.name === 'Sleeve of balls' && sn.body.items[0].qty === 2 && sn.body.categories[0]?.qty === 2 && sn.body.totals.qty === 2 && sn.body.totals.transactions === 1
+    && snTables.category.measure === 'Items sold' && snTables.category.rows[0].now === 2 && snTables.best.rows[0].now === 2 && !snTables.best.extras.includes('Sales'), [sn.body.totals, snTables]);
+  ok('…and it is exactly the money login\'s report with the dollars taken out', JSON.stringify({ ...snRest }) === JSON.stringify(analyticsWithoutMoney(smRest)) && JSON.stringify(sn.body.stock) === JSON.stringify(stockWithoutMoney(sm.body.stock)));
 
   ok('shop without money: no ledger money for the period before, no money key number, no sales-against-rounds table, no dollars',
     !('ledgerBeforeCents' in sn.body) && !snKeys.some((k: TabRow) => moneyUnit(k)) && !snTables.rounds && !JSON.stringify([snKeys, snTables]).includes('$') && Array.isArray(smKeys), [snKeys, Object.keys(snTables)]);
@@ -145,7 +156,7 @@ async function cleanup() {
   ok('overview: the three rows Cam defined go to the money login and not to a login without money.payments',
     !!row(om.body, 'sheet.earned') && !!row(om.body, 'book.below') && !['sheet.earned', 'book.below', 'shop.per_round'].some(id => row(on.body, id)), rowsOf(om.body).map(r => r.id));
   ok('overview: earned per spot and rounds below posted are the Tee sheet and Bookings figures',
-    row(oo.body, 'sheet.earned')?.now === o.body.utilization.earnedPerSpotCents && row(oo.body, 'book.below')?.now === o.body.revenue.rates.belowPostedRounds, [row(oo.body, 'sheet.earned'), row(oo.body, 'book.below')]);
+    row(oo.body, 'sheet.earned')?.now === o.body.utilization.earnedPerSpotCents && row(oo.body, 'book.below')?.now === o.body.revenue.rates.belowPostedPct, [row(oo.body, 'sheet.earned'), row(oo.body, 'book.below')]);
   ok('overview: margin only for the owner', !row(om.body, 'shop.margin') && !row(on.body, 'shop.margin'));
   ok('overview: each number is its own tab\'s for the same dates',
     row(oo.body, 'sheet.fill')?.now === o.body.utilization.fillPct && row(oo.body, 'sheet.unsold')?.now === o.body.unfilled.openSpots && row(oo.body, 'sheet.unsold_value')?.now === o.body.unfilled.lostCents

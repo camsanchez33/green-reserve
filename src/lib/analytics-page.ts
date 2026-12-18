@@ -119,7 +119,7 @@ export function unfilledWithoutMoney<U extends { rows: { lostCents: number }[]; 
  * share of round money by golfer tier, earnedBy the sums behind earned per spot, belowPostedRounds the rounds paid under
  * the posted price (#781); ledger is the Revenue page's own block.
  */
-export const ANALYTICS_MONEY_KEYS = ['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend', 'spendTiers', 'earnedBy', 'belowPostedRounds'] as const;
+export const ANALYTICS_MONEY_KEYS = ['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend', 'spendTiers', 'earnedBy', 'belowPostedRounds', 'belowPostedPct'] as const;
 type MoneyKey = `${string}Cents` | (typeof ANALYTICS_MONEY_KEYS)[number];
 const MONEY_KEY_SET = new Set<string>(ANALYTICS_MONEY_KEYS);
 export const isAnalyticsMoneyKey = (k: string) => k.endsWith('Cents') || MONEY_KEY_SET.has(k);
@@ -142,6 +142,11 @@ function stripMoney(v: unknown): unknown {
  */
 export function analyticsWithoutMoney<B extends object>(body: B): WithoutMoney<B> {
   return stripMoney(body) as WithoutMoney<B>;
+}
+
+/** Pure: the Pro shop report for a login without money.payments (Cam 2026-12-18): items and counts, no dollar field at any depth. */
+export function shopWithoutMoney<S extends object>(s: S): WithoutMoney<S> {
+  return stripMoney(s) as WithoutMoney<S>;
 }
 
 /** Pure: the Pro shop's stock for a login without money.payments — units and items, never their value. */

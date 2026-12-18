@@ -61,13 +61,15 @@
 //                    players in that same comparison whose green fees came to less
 //                    than the posted price: each paid booking's players at one rate
 //                    (its residents and its other players apart) count when what
-//                    they paid is under posted × those players (belowPostedRounds).
+//                    they paid is under posted × those players (belowPostedRounds, also
+//                    kept per rate), and belowPostedPct is that count as a share of
+//                    every player in the comparison.
 //   pace             (W2-8) for each of the next 14 days, players booked so far
 //                    vs the same weekday the same number of days out, averaged
 //                    over the last four weeks (bookings made by then and not yet
 //                    cancelled by then; a group counts at its size today).
-//   spend tiers      (#781) identified golfers ranked by what they paid for rounds in
-//                    the range, cut into the top 10%, the next 40% and everyone else,
+//   spend tiers      (#781) identified golfers who paid something for rounds in the
+//                    range, ranked by it and cut into the top 10%, the next 40% and everyone else,
 //                    each with its share of that money (lib/analytics-tabs spendTiersOf,
 //                    where the rule is written out). Money: money.payments only.
 import type { BookingEventType } from '@prisma/client';
@@ -475,12 +477,12 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
 
   // ── W2-8 (2): the rate golfers actually paid vs the price posted for that tee time ──
   const postedOf = new Map(L.teeTimes.map(t => [t.id, t.greenFeeCents]));
-  const rateRows = new Map<string, { players: number; paidCents: number; postedCents: number }>();
+  const rateRows = new Map<string, { players: number; paidCents: number; postedCents: number; belowPostedRounds: number }>();
   let belowPostedRounds = 0;
   const addRate = (k: string, players: number, paid: number, posted: number) => {
     if (players <= 0) return;
-    if (paid < posted) belowPostedRounds += players;
-    const r = rateRows.get(k) ?? { players: 0, paidCents: 0, postedCents: 0 };
+    const r = rateRows.get(k) ?? { players: 0, paidCents: 0, postedCents: 0, belowPostedRounds: 0 };
+    if (paid < posted) { belowPostedRounds += players; r.belowPostedRounds += players; }
     r.players += players; r.paidCents += paid; r.postedCents += posted; rateRows.set(k, r);
   };
   for (const b of collectedB) {
@@ -625,7 +627,7 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
         eventPayments: eventMoney.payments, eventCents: eventMoney.cents,
       },
       // W2-8 (2): rate paid vs posted, by rate.
-      rates: { rows: rateList, paidCents: ratePaid, postedCents: ratePosted, belowPostedCents: ratePosted - ratePaid, ofPostedPct: pct(ratePaid, ratePosted), belowPostedRounds },
+      rates: { rows: rateList, paidCents: ratePaid, postedCents: ratePosted, belowPostedCents: ratePosted - ratePaid, ofPostedPct: pct(ratePaid, ratePosted), belowPostedRounds, belowPostedPct: pct(belowPostedRounds, rateList.reduce((s, r) => s + r.players, 0)) },
       byDow: collectedByDow.map((cents, i) => ({ dow: DOW[i], collectedCents: cents })),
       byHour: [...collectedByHour.entries()].sort((x, y) => x[0] - y[0]).map(([hour, cents]) => ({ hour, collectedCents: cents })),
       greenCents: greenCollected, cartCents: cartCollected, roundRefundsCents: collectedB.reduce((s, b) => s + (share(b) - kept(b)), 0), lateFeesKeptCents: lateFeesKept, holdsHeldCents: holdsHeld, greenReserveFeesCents: grFees,

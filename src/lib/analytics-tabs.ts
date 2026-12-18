@@ -27,7 +27,8 @@
 //                      week or a part of the day it is that same sum over those tee times. Money.
 //   below posted       (Cam 2026-12-17) Rounds paid below the posted price: in lib/analytics' existing rate-against-
 //                      posted comparison (paid rounds on tee times with a posted price), the players whose green fees
-//                      came to less than the posted price × those players. Money.
+//                      came to less than the posted price × those players, as a share of every player in that
+//                      comparison (a percent; its change is in points). The count sits beside each rate. Money.
 //   shop per round     (Cam 2026-12-17) Shop sales per round: the ledger's shop revenue for the dates (the Pro shop
 //                      tab's "Shop revenue") ÷ rounds played in them (the page's "Rounds played": checked-in players
 //                      on paid rounds, by tee date). Not lib/analytics' shopPerRoundCents, which is only the shop
@@ -35,11 +36,11 @@
 //   rounds per golfer  Member use. For each membership rate: the players booked at that rate ÷ the golfers who booked
 //                      at it, to one decimal. It is the rate used on the booking, not membership held, and a member's
 //                      guests on their booking count as its players (the "Members and public" table's own two numbers).
-//   spend tiers        Where the round money comes from. Every identified golfer with a booking in the dates, ranked
-//                      by what they paid for rounds in them (green fee, cart and range balls on paid rounds, less
-//                      refunds: the figure behind the old "by spend" list), cut into the top 10% (rounded up), the
-//                      next 40% and everyone else; each tier's share of all that those golfers paid. No figure with
-//                      fewer than 10 golfers or nothing paid. It is round money by tee date from lib/analytics, shown
+//   spend tiers        Where the round money comes from. Every identified golfer who paid something for a round in
+//                      the dates (green fee, cart and range balls on paid rounds, less refunds: the figure behind
+//                      the old "by spend" list), ranked by it and cut into the top 10% (rounded up), the next 40%
+//                      and everyone else; each tier's share of all that those golfers paid. A golfer who only
+//                      booked ahead and has paid nothing is in no tier. No figure with fewer than 10 paying golfers. It is round money by tee date from lib/analytics, shown
 //                      as a share only, never as dollars beside the ledger's revenue. Money.
 //   groups short       Groups checked in with fewer players than booked ÷ all groups checked in.
 //   repeat no-shows    Golfers marked a no-show twice or more in the dates, the no-shows they made, and those as a
@@ -47,7 +48,15 @@
 //   who cancelled      Cancelled bookings by who cancelled (the golfer, staff, not recorded), and bookings the course
 //                      called off for weather or a closure, which are not cancellations.
 //   closures           Days with a closure (different dates with a blackout) and the bookings called off.
-//   best sellers       The five items that sold most by sales this period, each with how many sold in the period before.
+//   best sellers       The five items that sold most this period (by sales; by how many sold for a login without
+//                      money.payments), each with how many sold in the period before.
+//   losses and         On the No-shows tab a loss is written with a minus and a recovery with a plus, as ANALYTICS-5
+//   recoveries         always wrote them ("Lost to no-shows −$4,180", "Fees recovered +$1,120"). A loss is held as a
+//                      negative number, so its change is still the difference of the two numbers as shown (a loss
+//                      that grew by $390 reads −$390) and the colour rule is unchanged: a smaller loss is better.
+//   shop dollars       (Cam 2026-12-18) A login without money.payments sees no dollar sales on the Pro shop tab: By
+//                      category counts items sold, and Best sellers has no Sales column. This replaces the SHOP-4
+//                      exception that showed line sales to every login with analytics.view.
 //
 // Not built, each waiting on Cam's definition (ANALYTICS-6): golfers not placed, members not played in 30 days.
 import type { Analytics } from './analytics';
@@ -71,6 +80,8 @@ export type RawDetailRow = {
   suffix?: string;
   /** One line under a key number. */
   note?: string;
+  /** A recovery: a value above 0 is written with a plus ("+$1,120"). */
+  plus?: boolean;
   /** A second, money measure of the same row; the table shows its change. Money: money.payments only. */
   dollars?: { good: Good; values: Two };
   /** This period's other columns, already written; one per `extras` of the table. */
@@ -93,7 +104,7 @@ export type RawTable = {
 
 export type DetailRow = {
   key: string; label: string; unit: Unit; good: Good; now: number | null; before: number | null;
-  suffix?: string; note?: string;
+  suffix?: string; note?: string; plus?: boolean;
   dollars?: { good: Good; now: number | null; before: number | null };
   extra?: string[];
 };
@@ -109,6 +120,7 @@ export function shapeDetailRows(rows: RawDetailRow[], counts: Counts, who: Who, 
     const out: DetailRow = { key: x.key, label: x.label, unit: x.unit, good: x.good, now: x.now, before: x.before };
     if (r.suffix) out.suffix = r.suffix;
     if (r.note) out.note = r.note;
+    if (r.plus) out.plus = true;
     if (r.dollars && who.money) out.dollars = { good: r.dollars.good, now: counts[1] ? r.dollars.values[1] : null, before: counts[0] ? r.dollars.values[0] : null };
     if (extraKeep) out.extra = extraKeep.map((keep, i) => (keep ? r.extra?.[i] ?? '—' : null)).filter((v): v is string => v != null);
     return out;
@@ -273,7 +285,7 @@ function book(cur: Analytics, bef: Analytics | null): RawTab {
       { key: 'group', label: 'Avg. group size', unit: 'dec1', good: 'up', suffix: ' players', values: t(a => a.behavior.avgGroupSize) },
       { key: 'standard', label: 'Standard spots sold', unit: 'pct', good: 'up', values: t(a => a.behavior.spotsSold.standardPct) },
       { key: 'twilight', label: 'Twilight spots sold', unit: 'pct', good: 'up', values: t(a => a.behavior.spotsSold.twilightPct) },
-      { key: 'below', label: 'Rounds paid below posted', unit: 'count', good: 'down', money: true, values: t(a => a.revenue.rates.belowPostedRounds) },
+      { key: 'below', label: 'Rounds paid below posted', unit: 'pct', good: 'down', money: true, values: t(a => a.revenue.rates.belowPostedPct) },
     ],
     tables: [
       { key: 'lead', first: 'How far ahead', measure: 'Share of bookings', extras: [{ head: 'Bookings' }],
@@ -281,15 +293,15 @@ function book(cur: Analytics, bef: Analytics | null): RawTab {
       { key: 'channel', first: 'How they booked', measure: 'Bookings', zeroIsNone: true, extras: [{ head: 'Share' }],
         rows: how.map(([key, label, good]) => ({ key, label, unit: 'count' as const, good, values: t(a => a.behavior.channel[key] ?? 0), extra: [valueText('pct', sharePct(cur.behavior.channel[key] ?? 0, made(cur)))] })),
         answer: rows => { const all = sum(rows, r => r.now ?? 0), on = rows.find(r => r.key === 'online')?.now ?? 0; return all > 0 ? `${valueText('pct', (on / all) * 100)} of bookings were made online.` : ''; } },
-      { key: 'posted', first: 'Rate', measure: 'Below posted', money: true, extras: [{ head: 'Players' }, { head: 'Paid, of posted' }],
+      { key: 'posted', first: 'Rate', measure: 'Below posted', money: true, extras: [{ head: 'Players' }, { head: 'Paid below posted' }, { head: 'Paid, of posted' }],
         rows: rates.length ? [
           ...rates.map(name => ({ key: `rate:${name}`, label: name, unit: 'cents' as const, good: 'none' as const, values: [below(bef, name), below(cur, name)] as Two,
-            extra: [rate(cur, name) ? n(rate(cur, name)!.players) : null, valueText('pct', rate(cur, name)?.ofPostedPct ?? null)] })),
+            extra: [rate(cur, name) ? n(rate(cur, name)!.players) : null, rate(cur, name) ? n(rate(cur, name)!.belowPostedRounds) : null, valueText('pct', rate(cur, name)?.ofPostedPct ?? null)] })),
           { key: 'all', label: 'All rates', unit: 'cents' as const, good: 'none' as const, values: t(a => a.revenue.rates.belowPostedCents),
-            extra: [n(sum(cur.revenue.rates.rows, r => r.players)), valueText('pct', cur.revenue.rates.ofPostedPct)] },
+            extra: [n(sum(cur.revenue.rates.rows, r => r.players)), n(cur.revenue.rates.belowPostedRounds), valueText('pct', cur.revenue.rates.ofPostedPct)] },
         ] : [],
         answer: rows => { const all = rows.find(r => r.key === 'all'); return all?.now != null ? `${valueText('cents', all.now)} below posted prices${cur.revenue.rates.ofPostedPct != null ? `, ${valueText('pct', cur.revenue.rates.ofPostedPct)} of posted paid` : ''}.` : ''; } },
-      { key: 'beyond', first: 'Beyond the green fee', measure: 'This period', zeroIsNone: true,
+      { key: 'beyond', first: 'Extras', measure: 'This period', zeroIsNone: true,
         rows: [
           { key: 'cart_rounds', label: 'Paid rounds with a cart', unit: 'count', good: 'up', values: t(a => a.revenue.beyond.cartRounds) },
           { key: 'cart_share', label: 'Share of paid rounds with a cart', unit: 'pct', good: 'up', values: t(a => a.revenue.beyond.cartPct) },
@@ -306,17 +318,18 @@ export type SpendTier = { key: 'top10' | 'next40' | 'rest'; golfers: number; sha
 export const SPEND_TIER_MIN = 10;
 /**
  * Pure: the spend tiers (the rule is at the top of this file). `spends` is what each identified golfer with a booking
- * in the dates paid for rounds in them, in cents, any order. Null with fewer than SPEND_TIER_MIN golfers or nothing paid.
+ * in the dates paid for rounds in them, in cents, any order; a golfer who paid nothing is in no tier. Null with fewer
+ * than SPEND_TIER_MIN paying golfers.
  */
 export function spendTiersOf(spends: number[]): SpendTier[] | null {
-  const s = spends.map(c => Math.max(0, c)).sort((a, b) => b - a);
+  const s = spends.filter(c => c > 0).sort((a, b) => b - a);
   const total = sum(s, c => c);
   if (s.length < SPEND_TIER_MIN || total <= 0) return null;
   const a = Math.ceil(s.length * 0.1), b = Math.ceil(s.length * 0.5);
   const tier = (key: SpendTier['key'], part: number[]): SpendTier => ({ key, golfers: part.length, sharePct: sharePct(sum(part, c => c), total) });
   return [tier('top10', s.slice(0, a)), tier('next40', s.slice(a, b)), tier('rest', s.slice(b))];
 }
-const TIER_LABEL: Record<SpendTier['key'], string> = { top10: 'Top 10% of golfers', next40: 'Next 40%', rest: 'Everyone else' };
+const TIER_LABEL: Record<SpendTier['key'], string> = { top10: 'Top 10% by what they paid', next40: 'Next 40%', rest: 'Everyone else' };
 
 function golfers(cur: Analytics, bef: Analytics | null, beforeCounts: boolean, beforeBefore: boolean): RawTab {
   const t = (f: (a: Analytics) => number | null): Two => [bef ? f(bef) : null, f(cur)];
@@ -346,12 +359,12 @@ function golfers(cur: Analytics, bef: Analytics | null, beforeCounts: boolean, b
           { key: 'first', label: 'First-timers', unit: 'count' as const, good: 'up' as const, values: t(a => a.customers.newCustomers), extra: [valueText('pct', sharePct(g.newCustomers, g.identified))] },
         ] : [],
         answer: () => (g.identified ? `${valueText('pct', sharePct(g.returning, g.identified))} returning.` : '') },
-      { key: 'use', first: 'Membership', measure: 'Rounds per golfer', extras: [{ head: 'Golfers' }, { head: 'Rounds' }],
-        rows: members.map(name => { const m = g.byMembership.find(x => x.name === name && x.kind !== 'public');
-          return { key: `m:${name}`, label: name, unit: 'dec1' as const, good: 'none' as const, values: [use(bef, name), use(cur, name)] as Two, extra: [m ? n(m.golfers) : null, m ? n(m.rounds) : null] }; }) },
-      { key: 'tiers', first: 'Golfers by what they paid', measure: 'Share of round revenue', money: true, extras: [{ head: 'Golfers' }],
+      // Golfers and rounds by membership are the table above it on the tab; this one is only what is new.
+      { key: 'use', first: 'Membership', measure: 'Rounds per golfer',
+        rows: members.map(name => ({ key: `m:${name}`, label: name, unit: 'dec1' as const, good: 'none' as const, values: [use(bef, name), use(cur, name)] as Two })) },
+      { key: 'tiers', first: 'Paying golfers', measure: 'Share of round revenue', money: true, extras: [{ head: 'Golfers' }],
         rows: g.spendTiers ? g.spendTiers.map(x => ({ key: x.key, label: TIER_LABEL[x.key], unit: 'pct' as const, good: 'none' as const, values: [tier(bef, x.key)?.sharePct ?? null, x.sharePct] as Two, extra: [n(x.golfers)] })) : [],
-        answer: rows => { const top = rows.find(r => r.key === 'top10'); return top?.now != null ? `The top 10% of golfers paid ${valueText('pct', top.now)} of round revenue.` : ''; } },
+        answer: rows => { const top = rows.find(r => r.key === 'top10'); return top?.now != null ? `The top 10% of paying golfers paid ${valueText('pct', top.now)} of round revenue.` : ''; } },
       { key: 'residents', first: 'Players', measure: 'This period',
         rows: resNow > 0 ? [
           { key: 'res', label: 'Resident players', unit: 'count' as const, good: 'none' as const, values: [res(bef, r => r.resPlayers), resNow] as Two },
@@ -373,21 +386,21 @@ function noShowMain(cur: Analytics, bef: Analytics | null): RawTab {
       { key: 'short', label: 'Groups arriving short', unit: 'count', good: 'down', values: t(a => a.noShows.shortShows.groups) },
     ],
     tables: [
-      { key: 'short', first: 'Groups arriving short', measure: 'This period', zeroIsNone: true,
+      { key: 'short', first: 'Groups', measure: 'This period', zeroIsNone: true,
         rows: [
           { key: 'groups', label: 'Groups that arrived short', unit: 'count', good: 'down', values: t(a => a.noShows.shortShows.groups) },
           { key: 'missing', label: 'Players missing', unit: 'count', good: 'down', values: t(a => a.noShows.shortShows.missingPlayers) },
           { key: 'share', label: 'Of all groups checked in', unit: 'pct1', good: 'down', values: t(a => sharePct(a.noShows.shortShows.groups, a.noShows.shortShows.ofCheckedIn)) },
         ],
         answer: rows => `${many(rows.find(r => r.key === 'groups')?.now ?? 0, 'group', 'groups')}, ${many(rows.find(r => r.key === 'missing')?.now ?? 0, 'player', 'players')} missing.` },
-      { key: 'repeat', first: 'Repeat no-shows', measure: 'This period', zeroIsNone: true,
+      { key: 'repeat', first: 'Golfers', measure: 'This period', zeroIsNone: true,
         rows: [
           { key: 'golfers', label: 'Golfers with 2 or more no-shows', unit: 'count', good: 'down', values: t(a => a.noShows.repeat.length) },
           { key: 'from', label: 'No-shows from them', unit: 'count', good: 'down', values: t(from) },
           { key: 'share', label: 'Share of all no-shows', unit: 'pct', good: 'down', values: t(a => sharePct(from(a), a.noShows.count)) },
         ],
         answer: rows => { const g = rows.find(r => r.key === 'golfers')?.now ?? 0, s = rows.find(r => r.key === 'share')?.now; return `${many(g, 'golfer', 'golfers')} made ${s == null ? 'none' : valueText('pct', s)} of all no-shows.`; } },
-      { key: 'who', first: 'Who cancelled', measure: 'Bookings', zeroIsNone: true,
+      { key: 'who', first: 'Cancelled by', measure: 'Bookings', zeroIsNone: true,
         rows: [
           { key: 'golfer', label: 'The golfer', unit: 'count' as const, good: 'none' as const, values: t(a => a.cancellations.byCustomer) },
           { key: 'staff', label: 'Your staff', unit: 'count' as const, good: 'none' as const, values: t(a => a.cancellations.byStaff) },
@@ -432,26 +445,29 @@ export function noShowDetail(cur: NS, bef: NS | null, counts: Counts, who: Who):
   const hows = Object.keys(HOW_LABEL).filter(k => how(cur, k) || how(bef, k));
   const whens = Object.keys(WHEN_LABEL).filter(k => when(cur, k) || when(bef, k));
   const buckets = Object.keys(REFILL_LABEL).filter(k => (bucket(cur, k)?.cancelledSpots ?? 0) > 0 || (bucket(bef, k)?.cancelledSpots ?? 0) > 0);
-  const cents = (v: number | null | undefined) => (v == null ? null : valueText('cents', v));
+  // A loss is held as a negative number and written with a minus; a recovery above 0 is written with a plus.
+  const neg = (v: number | null | undefined) => (v == null ? null : v === 0 ? 0 : -v);
+  const lostText = (v: number | null | undefined) => (v == null ? null : valueText('cents', neg(v)));
+  const gotText = (v: number | null | undefined) => (v == null ? null : (v > 0 ? '+' : '') + valueText('cents', v));
   const L = cur.lateCancels;
   return shapeTab({
     keys: [
       { key: 'rate', label: 'No-show rate', unit: 'pct1', good: 'down', values: t(r => r.totals.ratePct) },
       // Value: what the missed rounds were priced at. Never revenue.
-      { key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'down', money: true, values: t(r => r.totals.lostValueCents) },
-      { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, values: t(r => ledgerValue(r.totals.recoveredCents)) },
-      { key: 'late', label: 'Lost to late cancels', unit: 'cents', good: 'down', money: true, values: t(r => r.totals.lateCancelLostValueCents) },
-      { key: 'net', label: 'Net', unit: 'cents', good: 'up', money: true, note: 'After fees and rebooking.', values: t(r => r.totals.netCents) },
+      { key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'up', money: true, values: t(r => neg(r.totals.lostValueCents)) },
+      { key: 'fees', label: 'Fees recovered', unit: 'cents', good: 'up', money: true, plus: true, values: t(r => ledgerValue(r.totals.recoveredCents)) },
+      { key: 'late', label: 'Lost to late cancels', unit: 'cents', good: 'up', money: true, values: t(r => neg(r.totals.lateCancelLostValueCents)) },
+      { key: 'net', label: 'Net', unit: 'cents', good: 'up', money: true, plus: true, note: 'After fees and rebooking.', values: t(r => r.totals.netCents) },
     ],
     tables: [
       { key: 'how', first: 'How they booked', measure: 'No-show rate', dollarsHead: 'Change in value lost',
         extras: [{ head: 'Bookings' }, { head: 'No-shows' }, { head: 'Value lost', money: true }, { head: 'Recovered', money: true }, { head: 'Net', money: true }],
         rows: hows.length ? [
           ...hows.map(k => { const x = how(cur, k); return { key: k, label: HOW_LABEL[k], unit: 'pct1' as const, good: 'down' as const, values: [how(bef, k)?.ratePct ?? null, x?.ratePct ?? null] as Two,
-            dollars: { good: 'down' as const, values: [bef ? how(bef, k)?.lostValueCents ?? 0 : null, x?.lostValueCents ?? 0] as Two },
-            extra: [x ? n(x.bookings) : null, x ? n(x.noShows) : null, cents(x?.lostValueCents), cents(x?.recoveredCents), cents(x?.netCents)] }; }),
-          { key: 'all', label: 'All bookings', unit: 'pct1' as const, good: 'down' as const, values: t(r => r.totals.ratePct), dollars: { good: 'down' as const, values: t(r => r.totals.lostValueCents) },
-            extra: [n(cur.totals.bookings), n(cur.totals.noShows), cents(cur.totals.lostValueCents), cents(cur.totals.recoveredCents), cents(cur.totals.recoveredCents - cur.totals.lostValueCents)] },
+            dollars: { good: 'up' as const, values: [bef ? neg(how(bef, k)?.lostValueCents ?? 0) : null, neg(x?.lostValueCents ?? 0)] as Two },
+            extra: [x ? n(x.bookings) : null, x ? n(x.noShows) : null, lostText(x?.lostValueCents), gotText(x?.recoveredCents), gotText(x?.netCents)] }; }),
+          { key: 'all', label: 'All bookings', unit: 'pct1' as const, good: 'down' as const, values: t(r => r.totals.ratePct), dollars: { good: 'up' as const, values: t(r => neg(r.totals.lostValueCents)) },
+            extra: [n(cur.totals.bookings), n(cur.totals.noShows), lostText(cur.totals.lostValueCents), gotText(cur.totals.recoveredCents), gotText(cur.totals.recoveredCents - cur.totals.lostValueCents)] },
         ] : [],
         answer: rows => { const have = rows.filter(r => r.key !== 'all' && r.now != null).sort((a, b) => b.now! - a.now!);
           return have.length > 1 && have[0].now! > have[have.length - 1].now! ? `Highest: ${have[0].label.toLowerCase()}, ${valueText('pct1', have[0].now)}. Lowest: ${have[have.length - 1].label.toLowerCase()}, ${valueText('pct1', have[have.length - 1].now)}.` : ''; } },
@@ -461,12 +477,12 @@ export function noShowDetail(cur: NS, bef: NS | null, counts: Counts, who: Who):
       { key: 'refill', first: 'How far ahead', measure: 'Spots filled again', extras: [{ head: 'Spots cancelled' }, { head: 'Filled again' }],
         rows: buckets.map(k => { const x = bucket(cur, k); return { key: k, label: REFILL_LABEL[k], unit: 'pct' as const, good: 'up' as const, values: [bucket(bef, k)?.pct ?? null, x?.pct ?? null] as Two, extra: [x ? n(x.cancelledSpots) : null, x ? n(x.refilledSpots) : null] }; }),
         answer: () => { const c = sum(cur.refill.buckets, b => b.cancelledSpots), f = sum(cur.refill.buckets, b => b.refilledSpots); return c ? `${many(c, 'spot', 'spots')} cancelled, ${n(f)} filled again.` : ''; } },
-      { key: 'late', first: 'Late cancels', measure: 'This period', money: true, extras: [{ head: 'Player spots' }],
+      { key: 'late', first: 'Money', measure: 'This period', money: true, extras: [{ head: 'Player spots' }],
         rows: L.spots > 0 || (bef?.lateCancels.spots ?? 0) > 0 ? [
-          { key: 'lost', label: 'Cancelled late, value lost', unit: 'cents' as const, good: 'down' as const, values: t(r => r.lateCancels.lostValueCents), extra: [n(L.spots)] },
-          { key: 'refilled', label: 'Filled again by another golfer', unit: 'cents' as const, good: 'up' as const, values: t(r => r.lateCancels.refilledCents), extra: [n(L.refilledSpots)] },
-          { key: 'fees', label: 'Late-cancel fees', unit: 'cents' as const, good: 'up' as const, values: t(r => r.lateCancels.feesCents), extra: [null] },
-          { key: 'net', label: 'Net', unit: 'cents' as const, good: 'up' as const, values: t(r => r.lateCancels.netCents), extra: [null] },
+          { key: 'lost', label: 'Cancelled late, value lost', unit: 'cents' as const, good: 'up' as const, values: t(r => neg(r.lateCancels.lostValueCents)), extra: [n(L.spots)] },
+          { key: 'refilled', label: 'Filled again by another golfer', unit: 'cents' as const, good: 'up' as const, plus: true, values: t(r => r.lateCancels.refilledCents), extra: [n(L.refilledSpots)] },
+          { key: 'fees', label: 'Late-cancel fees', unit: 'cents' as const, good: 'up' as const, plus: true, values: t(r => r.lateCancels.feesCents), extra: [null] },
+          { key: 'net', label: 'Net', unit: 'cents' as const, good: 'up' as const, plus: true, values: t(r => r.lateCancels.netCents), extra: [null] },
         ] : [] },
     ],
   }, counts, who);
@@ -494,7 +510,10 @@ export function shopDetail(cur: SR, bef: SR | null, ledgerCents: Two, counts: Co
   const gone = (bef?.categories ?? []).filter(c => c.salesCents > 0 && !cur.categories.some(x => x.category === c.category));
   const qtyBefore = new Map((bef?.items ?? []).map(i => [i.key, i.qty]));
   const margin = (m: number | null | undefined, sales: number) => (cur.cost && m != null && sales ? valueText('pct', (m / sales) * 100) : null);
-  const best = cur.items.slice(0, BEST_SELLERS);
+  // Without money.payments nothing here is ordered by dollars either: by how many sold.
+  const byQty = [...cur.categories].sort((a, b) => b.qty - a.qty), allQty = sum(cur.categories, c => c.qty);
+  const qtyWas = new Map((bef?.categories ?? []).map(c => [c.category, c.qty]));
+  const best = (who.money ? cur.items : [...cur.items].sort((a, b) => b.qty - a.qty)).slice(0, BEST_SELLERS);
   return shapeTab({
     keys: [
       { key: 'transactions', label: 'Transactions', unit: 'count', good: 'up', values: t(r => r.totals.transactions) },
@@ -504,23 +523,29 @@ export function shopDetail(cur: SR, bef: SR | null, ledgerCents: Two, counts: Co
       { key: 'avg', label: 'Average transaction', unit: 'cents2', good: 'up', money: true, values: [bef ? avgTransactionCents(ledgerCents[0], bef.totals.transactions) : null, avgTransactionCents(ledgerCents[1], cur.totals.transactions)] },
     ],
     tables: [
-      // Sales by category and by item are the shop report's own lines (SHOP-4), which every login with analytics.view
-      // already reads on this tab: not the ledger's money, so not held back here. Cost and margin stay the owner's.
-      { key: 'category', first: 'Category', measure: 'Sales', extras: [{ head: 'Items sold' }, { head: 'Share of sales' }, { head: 'Margin', owner: true }],
+      // Cam 2026-12-18: dollar sales only with money.payments (this replaces SHOP-4's exception for line sales). With
+      // it, By category is sales; without it, items sold. Cost and margin stay the owner's.
+      who.money ? { key: 'category', first: 'Category', measure: 'Sales', extras: [{ head: 'Items sold' }, { head: 'Share of sales' }, { head: 'Margin', owner: true }],
         rows: [
           ...cur.categories.map(c => ({ key: `c:${c.category}`, label: c.category, unit: 'cents' as const, good: 'up' as const, values: [bef ? was.get(c.category) ?? 0 : null, c.salesCents] as Two,
             extra: [n(c.qty), valueText('pct', sharePct(c.salesCents, all)), margin(c.marginCents, c.salesCents)] })),
           ...gone.map(c => ({ key: `c:${c.category}`, label: c.category, unit: 'cents' as const, good: 'up' as const, values: [c.salesCents, 0] as Two, extra: ['0', valueText('pct', all ? 0 : null), null] })),
         ],
-        answer: () => (cur.categories.length && all > 0 ? `${cur.categories[0].category}, ${valueText('pct', sharePct(cur.categories[0].salesCents, all))} of sales.` : '') },
-      { key: 'rounds', first: 'Shop sales against rounds', measure: 'This period', money: true, zeroIsNone: true,
+        answer: () => (cur.categories.length && all > 0 ? `${cur.categories[0].category}, ${valueText('pct', sharePct(cur.categories[0].salesCents, all))} of sales.` : '') }
+      : { key: 'category', first: 'Category', measure: 'Items sold', extras: [{ head: 'Share of items' }],
+        rows: [
+          ...byQty.map(c => ({ key: `c:${c.category}`, label: c.category, unit: 'count' as const, good: 'up' as const, values: [bef ? qtyWas.get(c.category) ?? 0 : null, c.qty] as Two, extra: [valueText('pct', sharePct(c.qty, allQty))] })),
+          ...(bef?.categories ?? []).filter(c => c.qty > 0 && !cur.categories.some(x => x.category === c.category)).map(c => ({ key: `c:${c.category}`, label: c.category, unit: 'count' as const, good: 'up' as const, values: [c.qty, 0] as Two, extra: [valueText('pct', allQty ? 0 : null)] })),
+        ],
+        answer: () => (byQty.length && allQty > 0 ? `${byQty[0].category}, ${valueText('pct', sharePct(byQty[0].qty, allQty))} of items sold.` : '') },
+      { key: 'rounds', first: 'Shop sales', measure: 'This period', money: true, zeroIsNone: true,
         rows: [
           { key: 'walk_up', label: 'Sold at the counter, no round', unit: 'cents', good: 'up', values: t(r => r.totals.walkUpCents) },
           { key: 'on_rounds', label: 'Added to rounds', unit: 'cents', good: 'up', values: t(r => r.totals.onRoundsCents) },
           { key: 'discounts', label: 'Discounts given', unit: 'cents', good: 'none', values: t(r => r.totals.discountsCents) },
         ],
         answer: rows => { const w = rows.find(r => r.key === 'walk_up')?.now, o = rows.find(r => r.key === 'on_rounds')?.now; return w != null && o != null ? `${valueText('cents', w)} at the counter, ${valueText('cents', o)} added to rounds.` : ''; } },
-      { key: 'best', first: 'Item', measure: 'Sold', extras: [{ head: 'Sales' }, { head: 'Margin', owner: true }],
+      { key: 'best', first: 'Item', measure: 'Sold', extras: [{ head: 'Sales', money: true }, { head: 'Margin', owner: true }],
         rows: best.map(i => ({ key: `i:${i.key}`, label: i.name, unit: 'count' as const, good: 'up' as const, values: [bef ? qtyBefore.get(i.key) ?? 0 : null, i.qty] as Two, extra: [valueText('cents', i.salesCents), margin(i.marginCents, i.salesCents)] })),
         answer: () => (best.length ? `${best.slice(0, 3).map(i => i.name).join(', ')}.` : '') },
     ],

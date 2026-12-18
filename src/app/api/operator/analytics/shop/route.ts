@@ -4,19 +4,25 @@ import { resolveDashboardSession, requirePermission, can } from '@/lib/session';
 import { todayIn, addDaysStr } from '@/lib/course-time';
 import { shopReport } from '@/lib/shop-report';
 import { previousRange } from '@/lib/analytics';
-import { stockValue, shopLedgerCents, stockWithoutMoney } from '@/lib/analytics-page';
+import { stockValue, shopLedgerCents, stockWithoutMoney, shopWithoutMoney } from '@/lib/analytics-page';
 import { periodHasData } from '@/lib/analytics-overview';
 import { shopDetail } from '@/lib/analytics-tabs';
+import { rateLimit } from '@/lib/rate-limit';
 
 // SHOP-4 (Cam 2026-10-30): Analytics → Pro shop. What sold, by item and category,
 // gated like the rest of Analytics; cost and margin for the owner only. This course only.
+// Cam 2026-12-18: dollar sales only with money.payments (this replaces SHOP-4's line sales for every analytics.view login).
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 400;
+const ANALYTICS_CALLS_PER_HOUR = 600;
 
 export async function GET(req: NextRequest) {
   const session = await resolveDashboardSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   { const denied = requirePermission(session, 'analytics.view'); if (denied) return denied; }
+  // #781 (security review): the same per-login cap as the Overview route, set where normal use cannot reach it. The
+  // page calls this once or twice per load and once per change of dates; 600 an hour is one call every six seconds.
+  if (!(await rateLimit(`analytics-shop:${session.courseId}:${session.actorId}`, ANALYTICS_CALLS_PER_HOUR, 3600))) return NextResponse.json({ error: 'Too many refreshes this hour — try again in a few minutes.' }, { status: 429 });
   const course = await prisma.course.findUnique({ where: { id: session.courseId }, select: { timezone: true } });
   const today = todayIn(course?.timezone);
   const sp = req.nextUrl.searchParams;
@@ -33,7 +39,9 @@ export async function GET(req: NextRequest) {
   const money = can(session, 'money.payments');
   const first = await prisma.teeTime.findFirst({ where: { courseId: session.courseId }, orderBy: { date: 'asc' }, select: { date: true } });
   const prev = previousRange(range), firstTee = first?.date ?? null;
-  const counts: [boolean, boolean] = [periodHasData(prev, firstTee, false), periodHasData(range, firstTee, true)];
+  // The dates picked always show here: the shop sells with or without a tee sheet, so dates before the first tee
+  // time (or a course with none yet) still show what sold, as this tab always has.
+  const counts: [boolean, boolean] = [periodHasData(prev, firstTee, false), true];
   const [r, before, stock, ledgerSalesCents, ledgerBeforeCents] = await Promise.all([
     shopReport(session.courseId, range, { cost: !session.isStaff }),
     shopReport(session.courseId, prev, { cost: !session.isStaff }),
@@ -46,9 +54,12 @@ export async function GET(req: NextRequest) {
   const was = new Map((before?.categories ?? []).map(c => [c.category, c.salesCents]));
   const categories = r.categories.map(c => ({ ...c, beforeSalesCents: was.get(c.category) ?? 0 }));
   // The ledger's shop money and the value of the stock (at shelf price, and at cost) only with money.payments (the
-  // Revenue page's gate; the tab hides both too); the line-based report stays as it was.
+  // Revenue page's gate; the tab hides both too); the line-based report keeps its counts and loses its dollars the same way (below).
   // The key numbers and detail tables (lib/analytics-tabs): money rows only with money.payments, margin the owner's.
   // ledgerBeforeCents (money only) is for "Shop sales per round", which the page sets against its rounds played.
   const detail = shopDetail(r, counts[0] ? before : null, [ledgerBeforeCents, money ? ledgerSalesCents : null], counts, { money, cost: !session.isStaff });
-  return NextResponse.json({ ...r, categories, stock: money ? stock : stockWithoutMoney(stock), ...(money ? { ledgerSalesCents } : {}), ...(money && ledgerBeforeCents != null ? { ledgerBeforeCents } : {}), ...detail }, { headers: { 'Cache-Control': 'no-store' } });
+  // Cam 2026-12-18: no dollar sales without money.payments. The report's own lines (items, categories, totals) lose
+  // every cents field on the way out, here on the server; what sold and how many stay.
+  const report = { ...r, categories };
+  return NextResponse.json({ ...(money ? report : shopWithoutMoney(report)), stock: money ? stock : stockWithoutMoney(stock), ...(money ? { ledgerSalesCents } : {}), ...(money && ledgerBeforeCents != null ? { ledgerBeforeCents } : {}), ...detail }, { headers: { 'Cache-Control': 'no-store' } });
 }

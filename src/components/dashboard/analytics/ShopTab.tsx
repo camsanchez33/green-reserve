@@ -5,12 +5,14 @@
 // ANALYTICS-6 part 2 (Cam 2026-12-17, issue #781): the key numbers with their change on the period before, then
 // Details. The route sends the key numbers and the tables already cut to this login (lib/analytics-tabs: money rows
 // only with money.payments, margin the owner's). Stock is what is on the shelf today, so it has no period before.
+// Cam 2026-12-18: no dollar sales without money.payments (By category counts items, Best sellers has no Sales column,
+// the route sends no cents field), which replaces SHOP-4's rule that line sales went to every login with analytics.view.
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError } from '@/components/dashboard/LoadError';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { shopPerRoundRow, type TabDetail, type Two } from '@/lib/analytics-tabs';
 import { Block, Figures, Note, Table } from './parts';
-import { CompareTable, Details, KeyNumbers, type SectionSpec } from './details';
+import { CompareTable, TabView, type SectionSpec } from './details';
 import { type Range, type Shop, dayShort, num, usd } from './data';
 
 const section = (T: TabDetail, key: string, title: string): SectionSpec | null => (T.tables[key] ? { key, title, answer: T.tables[key].answer, body: <CompareTable t={T.tables[key]} label={title} /> } : null);
@@ -33,9 +35,9 @@ export function ShopTab({ range, money, rounds, onLoad }: { range: Range; money:
   // period before only when that period counts), over the page's rounds played. No shop money sent, no row.
   const perRound = money ? shopPerRoundRow([r.ledgerBeforeCents ?? null, r.ledgerSalesCents ?? null], rounds) : null;
   const S = r.stock;
-  return (<>
-    <KeyNumbers rows={[...T.keys, perRound]} />
-    <Details sections={[
+  const nothing = 'Nothing sold in these dates.', none = <Note>{nothing}</Note>;
+  return (
+    <TabView keys={[...T.keys, perRound]} empty={nothing} lead={T.tables.category || T.tables.best ? null : none} sections={[
       section(T, 'category', 'By category'),
       section(T, 'rounds', 'Shop sales against rounds'),
       section(T, 'best', 'Best sellers'),
@@ -53,10 +55,12 @@ export function ShopTab({ range, money, rounds, onLoad }: { range: Range; money:
         </Block>
       </> },
     ]} />
-  </>);
+  );
 }
 
-export function shopCsv(r: Shop): (string | number | null)[][] {
-  return [['Item', 'Category', 'Sold', 'Sales', ...(r.cost ? ['Cost', 'Margin'] : [])],
-    ...r.items.map(i => [i.name, i.category, i.qty, i.salesCents / 100, ...(r.cost ? [i.costCents == null ? null : i.costCents / 100, i.marginCents == null ? null : i.marginCents / 100] : [])])];
+/** `money`: the login sees money.payments. Without it the route sends no dollar sales (Cam 2026-12-18), so the download has no Sales, Cost or Margin column. */
+export function shopCsv(r: Shop, money: boolean): (string | number | null)[][] {
+  const cost = money && r.cost;
+  return [['Item', 'Category', 'Sold', ...(money ? ['Sales'] : []), ...(cost ? ['Cost', 'Margin'] : [])],
+    ...r.items.map(i => [i.name, i.category, i.qty, ...(money ? [i.salesCents == null ? null : i.salesCents / 100] : []), ...(cost ? [i.costCents == null ? null : i.costCents / 100, i.marginCents == null ? null : i.marginCents / 100] : [])])];
 }

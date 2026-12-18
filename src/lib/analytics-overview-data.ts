@@ -39,7 +39,7 @@ const BOOK: Spec[] = [
   { key: 'lead', label: 'Days booked ahead', unit: 'dec1', good: 'none', of: p => p.a.behavior.avgLeadDays },
   { key: 'twilight', label: 'Twilight spots sold', unit: 'pct', good: 'up', of: p => p.a.behavior.spotsSold.twilightPct },
   // Cam 2026-12-17: players on paid rounds whose green fees came to less than the posted price (lib/analytics, rate vs posted).
-  { key: 'below', label: 'Rounds paid below posted', unit: 'count', good: 'down', money: true, of: p => p.a.revenue.rates.belowPostedRounds },
+  { key: 'below', label: 'Rounds paid below posted', unit: 'pct', good: 'down', money: true, of: p => p.a.revenue.rates.belowPostedPct },
 ];
 const GOLFERS: Spec[] = [
   { key: 'golfers', label: 'Golfers who played', unit: 'count', good: 'up', of: p => p.a.customers.identified },

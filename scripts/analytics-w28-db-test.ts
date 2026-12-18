@@ -129,6 +129,7 @@ async function main() {
   check('…$80 below posted in all', c.revenue.rates.belowPostedCents === 8000, String(c.revenue.rates.belowPostedCents));
   // #781 (Cam 2026-12-17): rounds paid below posted = the players in that comparison who paid under the posted price.
   check('rounds paid below posted: the residents and the member tier, never the standard players', c.revenue.rates.belowPostedRounds === (rate('Residents')?.players ?? 0) + (rate('Gold')?.players ?? 0) && c.revenue.rates.belowPostedRounds > 0, String(c.revenue.rates.belowPostedRounds));
+  check('…as a share of every player in the comparison, and the count is kept per rate', c.revenue.rates.belowPostedPct === Math.round((c.revenue.rates.belowPostedRounds / c.revenue.rates.rows.reduce((n, r) => n + r.players, 0)) * 1000) / 10 && rate('Standard')?.belowPostedRounds === 0 && rate('Gold')?.belowPostedRounds === rate('Gold')?.players, JSON.stringify([c.revenue.rates.belowPostedPct, c.revenue.rates.rows]));
   const tue = c.utilization.pace.find(p => p.date === '2030-11-12');
   check('pace covers 14 days from today', c.utilization.pace.length === 14 && c.utilization.pace[0].date === '2030-11-10');
   check('pace: 2 booked for Tue Nov 12, usually 6 by now (from the one Tuesday with times)', tue?.booked === 2 && tue?.usual === 6 && tue?.weeks === 1 && tue?.offered === 4, JSON.stringify(tue));

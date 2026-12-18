@@ -101,7 +101,7 @@ ok('computeAnalytics: found the money-sounding keys it returns', keys.length > 2
 // split by whether the booking carried a fee. A new money-sounding key fails here until it is dropped or listed.
 const NOT_MONEY = ['revenue', 'byFeePolicy', 'withFee', 'withoutFee'];
 ok('…each one is a money key the redactor drops, or a known non-money key', keys.every(k => isAnalyticsMoneyKey(k) || NOT_MONEY.includes(k)), keys.filter(k => !isAnalyticsMoneyKey(k) && !NOT_MONEY.includes(k)));
-ok('the key list is the one documented', JSON.stringify([...ANALYTICS_MONEY_KEYS]) === JSON.stringify(['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend', 'spendTiers', 'earnedBy', 'belowPostedRounds']));
+ok('the key list is the one documented', JSON.stringify([...ANALYTICS_MONEY_KEYS]) === JSON.stringify(['cents', 'ledger', 'gapPct', 'ofPostedPct', 'earnedPerSpot', 'topBySpend', 'spendTiers', 'earnedBy', 'belowPostedRounds', 'belowPostedPct']));
 
 // ── The gate: the same key as the Revenue route and the page ──
 const staff = { isStaff: true, permissions: ['analytics.view'] as never[] }, owner = { isStaff: false, permissions: [] as never[] };
@@ -112,7 +112,7 @@ ok('the Analytics page shows money with money.payments', read('src/app/dashboard
 // ── Routes ──
 const main = read('src/app/api/operator/analytics/route.ts');
 ok('/analytics: analytics.view, then money.payments decides', main.includes("requirePermission(session, 'analytics.view')") && main.includes("const money = can(session, 'money.payments');"));
-ok('/analytics: with money the body as before, without it analyticsWithoutMoney', main.includes('const body = { ...current, customers, headline: head, compare, ledger };') && main.includes('const out = money ? body : analyticsWithoutMoney(body);') && main.includes('return NextResponse.json({ ...out, tabs }, '));
+ok('/analytics: with money the body as before, without it analyticsWithoutMoney', main.includes('const body = { ...current, customers, noShows, headline: head, compare, ledger };') && main.includes('const out = money ? body : analyticsWithoutMoney(body);') && main.includes('return NextResponse.json({ ...out, tabs }, '));
 // #781: the tabs' key numbers and detail tables ride beside the body, built from the unredacted reports and cut by
 // lib/analytics-tabs with the same gate (pinned in scripts/analytics-tabs-test.ts).
 ok('/analytics: the tabs block is cut by money.payments and the owner', main.includes('const tabs = tabDetails(current, before, {') && main.includes('who: { money, cost: !session.isStaff },'));
@@ -134,7 +134,7 @@ ok('every Analytics route is one audited here', JSON.stringify(routes) === JSON.
 const tabs = read('src/components/dashboard/analytics/Tabs.tsx');
 ok('residents CSV: green fees only with money.payments', /function Residents[\s\S]*?const money = useDashboardAccess\(\)\.can\('money\.payments'\);[\s\S]*?\.\.\.\(money \? \['Resident green fees', 'Other green fees'\] : \[\]\)[\s\S]*?\.\.\.\(money \? \[r\.resCents \/ 100, r\.otherCents \/ 100\] : \[\]\)/.test(tabs));
 { const L = read('src/lib/analytics-tabs.ts');
-  ok('the value of unsold spots and no-show money are money rows, left out on the server', L.includes("{ key: 'unsold_value', label: 'Value of unsold spots', unit: 'cents', good: 'down', money: true,") && L.includes("{ key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'down', money: true,") && !/lostCents|lostValueCents|recoveredCents/.test(tabs)); }
+  ok('the value of unsold spots and no-show money are money rows, left out on the server', L.includes("{ key: 'unsold_value', label: 'Value of unsold spots', unit: 'cents', good: 'down', money: true,") && L.includes("{ key: 'lost', label: 'Lost to no-shows', unit: 'cents', good: 'up', money: true, values: t(r => neg(r.totals.lostValueCents)) }") && !/lostCents|lostValueCents|recoveredCents/.test(tabs)); }
 
 console.log(failed ? `\n${failed} failed` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

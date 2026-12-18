@@ -143,7 +143,7 @@ function AnalyticsInner() {
     if (!data) return;
     const name = `analytics-${TABS.find(t => t[0] === tab)![1].toLowerCase().replace(/[^a-z]+/g, '-')}-${data.range.from}-${data.range.to}`;
     const rows = tab === 'overview' ? (overview.current ? overviewCsv(overview.current.blocks) : []) : tab === 'sheet' ? teeSheetCsv(data) : tab === 'book' ? bookingsCsv(data) : tab === 'golfers' ? golfersCsv(data)
-      : tab === 'noshow' ? noShowsCsv(data) : tab === 'shop' && shop.current ? shopCsv(shop.current) : [];
+      : tab === 'noshow' ? noShowsCsv(data) : tab === 'shop' && shop.current ? shopCsv(shop.current, seesMoney) : [];
     if (tab === 'review') toast('Reports download one at a time, from their own row.', 'warn');
     else if (downloadCsv(name, rows)) toast(`Downloaded ${name}.csv.`, 'ok');
     else toast('Nothing to download for these dates.', 'warn');
