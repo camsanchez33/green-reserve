@@ -19,7 +19,7 @@ import { GHOST, LABEL, NOTE, ROW, Sheet } from './CounterParts';
 import { DeviceSetupFlow, type FlowChoice } from './DeviceSetupFlow';
 import type { FrameView } from './setup-pages';
 
-type List = { counters: SetupCounter[]; counterDevices: SetupCounterDevice[]; ownDevices: SetupOwnDevice[]; tabletsOn: boolean; windowsDownload: string | null };
+type List = { counters: SetupCounter[]; counterDevices: SetupCounterDevice[]; ownDevices: SetupOwnDevice[]; tabletsOn: boolean; windowsDownload: string | null; madeFromSetup?: number };
 /** How often the list is read again while the page is open and in view. */
 const EVERY_MS = 5000;
 
@@ -32,10 +32,15 @@ export function DevicesPage({ view, owner, accessLoaded, onChanged }: { view: Fr
   const onChangedRef = useRef(onChanged); onChangedRef.current = onChanged;
   const lastPaired = useRef<string | null>(null);
 
+  const read = useRef(false);
   const load = useCallback(async () => {
-    const r = await dfetch<List>('/api/operator/devices/setup');
+    // Until one read succeeds it is the first: that one makes the counters from setup's answers if there are none yet
+    // (as Team → Counters' first read does), and the frame reads its own view again when it did.
+    const r = await dfetch<List>('/api/operator/devices/setup' + (read.current ? '' : '?first=1'));
     if (!r.ok || !Array.isArray(r.data?.counterDevices)) { setError(r.ok ? 'The device list came back empty.' : r.error); return; }
+    read.current = true;
     setList(r.data); setError('');
+    if ((r.data.madeFromSetup ?? 0) > 0) { toast('Counters made from your setup answers.', 'ok'); onChangedRef.current?.(); }
     // A device paired or removed (here or on another device): the frame's own view (what is left to go live) follows.
     const paired = r.data.counterDevices.map(d => d.id).join(',');
     if (lastPaired.current !== null && lastPaired.current !== paired) onChangedRef.current?.();

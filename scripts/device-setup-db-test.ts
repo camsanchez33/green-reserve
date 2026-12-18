@@ -182,6 +182,23 @@ async function cleanup() {
   await noteSignInDevice(t3.req, t3.res, { operatorId: op.id, courseId: course.id });
   ok('another course\'s tablet cookie doesn\'t count: a normal browser gets its dashboard device', !!setCookie(t3.res, DEVICE_COOKIE) && (await prisma.operatorDevice.count({ where: { courseId: course.id } })) === before + 1);
 
+  // ── Straight to Set up your devices: the first read makes the counters from setup's answers (as Team → Counters does) ──
+  const opC = await prisma.courseOperator.create({ data: { name: 'Owner C', email: `${TAG}-c@t.local`, password: 'x', emailVerified: true, onboardingStep: 3 } });
+  const courseC = await prisma.course.create({ data: { name: 'Answers GC', slug: `${TAG}-c`, operatorId: opC.id, timezone: 'UTC', setup: { create: { hasMemberships: false, runsEvents: false, countersAnswers: { runs: 'both', proShopRegisters: 2, snackBarRegisters: 1, payments: 'cash_card', floatCents: 15000, closeOut: 'bank', closeOutOther: '' } } } } });
+  const mgrC = await prisma.courseStaff.create({ data: { courseId: courseC.id, email: `${TAG}-mgrc@t.local`, password: 'x', name: 'Cy', preset: 'manager', permissions: ALL_KEYS, permissionsSetAt: new Date() } });
+  const ownerC = { gr_operator: await signToken({ operatorId: opC.id, email: opC.email, sv: 0 }) };
+  const managerC = { gr_operator: await signStaffToken({ staffId: mgrC.id, courseId: courseC.id, email: mgrC.email, sv: 0 }) };
+  const cCount = () => prisma.counter.count({ where: { courseId: courseC.id } });
+  const mc = await call(setupDevicesGet(as(managerC, '/api/operator/devices/setup?first=1')));
+  ok('a manager\'s first read is refused and makes no counters (owner only)', mc.status === 403 && (await cCount()) === 0, mc.body);
+  const poll = await call(setupDevicesGet(as(ownerC, '/api/operator/devices/setup')));
+  ok('a poll (not the first read) makes none', poll.status === 200 && (await cCount()) === 0 && poll.body.madeFromSetup === 0 && (poll.body.counters as unknown[]).length === 0, poll.body);
+  const f1 = await call(setupDevicesGet(as(ownerC, '/api/operator/devices/setup?first=1')));
+  ok('the owner\'s first read makes them from the answers, says how many, and lists them', f1.status === 200 && f1.body.madeFromSetup === 3 && (await cCount()) === 3 && (f1.body.counters as unknown[]).length === 3, f1.body);
+  const f2 = await call(setupDevicesGet(as(ownerC, '/api/operator/devices/setup?first=1')));
+  ok('…once: a second first read makes none', f2.status === 200 && f2.body.madeFromSetup === 0 && (await cCount()) === 3, f2.body);
+  ok('…and only on that course', (await prisma.counter.count({ where: { courseId: course.id } })) === 2);
+
   await cleanup();
   setCounterModeForTests(null);
   console.log(failed ? `device-setup-db: ${failed} FAILED` : 'device-setup-db: all passed');

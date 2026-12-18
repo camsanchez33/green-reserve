@@ -14,7 +14,7 @@
 //   - On iPhone, iPad and Mac Safari, and with the Windows download, the installed app keeps its own sign-in, so the
 //     screen says to finish inside the app; "Use it in the browser for now" pairs here without installing.
 //   - A full-screen surface like the till's (CheckoutScreen, `h-full`: opaque, not the floating glass dialog): portalled
-//     to the body with everything else on the page `inert` while it is open, so Tab and Enter never reach the page
+//     into the look wrapper (.op-look, dark) with everything else on the page `inert` while it is open, so Tab and Enter never reach the page
 //     behind (the once-only PIN can't be lost to the setup frame's Back); the shared scroll lock (FOCUS-1); focus on the
 //     screen's heading and back where it was when it closes; Escape closes until pairing starts.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -26,7 +26,7 @@ import { LINK, Field } from '@/components/dashboard/team/shared';
 import { useScrollLock } from '@/components/ui/Scrim';
 import { isStandalone, safariKind, useInstallApp } from '@/components/pwa/install-store';
 import { holdPad } from '@/components/dashboard/pad-hold';
-import { DEVICE_WORDS as W, installPath, isWindows, type InstallPath } from '@/lib/device-setup';
+import { DEVICE_WORDS as W, flowHost, inertAround, installPath, isWindows, type InstallPath } from '@/lib/device-setup';
 
 export type FlowCounter = { id: string; name: string; hasPin: boolean };
 export type FlowChoice = { kind: 'counter'; counter: FlowCounter } | { kind: 'own' };
@@ -69,23 +69,27 @@ export function DeviceSetupFlow({ choice, windowsDownload, from = 'setup', onClo
   const box = useRef<HTMLDivElement>(null);
   const headId = useId();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHost(document.body); }, []);
+  // Inside .op-look (the charcoal look's tokens), like CheckoutScreen; lib/device-setup flowHost.
+  useEffect(() => { setHost(flowHost<HTMLElement>(document)); }, []);
   useScrollLock(box, !!host, false);
-  // Everything else on the page is inert while this is open: no Tab, click or Enter reaches it.
+  // Everything else on the page is inert while this is open, the look wrapper's other children and the body's alike:
+  // no Tab, click or Enter reaches it (lib/device-setup inertAround).
   useEffect(() => {
-    if (!host) return;
-    const others = Array.from(host.children).filter((el): el is HTMLElement => el instanceof HTMLElement && el !== box.current && !el.hasAttribute('inert'));
-    others.forEach(el => el.setAttribute('inert', ''));
+    if (!host || !box.current) return;
     const before = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    return () => { others.forEach(el => el.removeAttribute('inert')); before?.focus?.(); };
+    const undo = inertAround(box.current, document.body);
+    box.current.focus();
+    return () => { undo(); before?.focus?.(); };
   }, [host]);
-  // Each step starts at its own heading (or the step's own autoFocus button, which runs first).
+  // Each step starts at its own heading, unless one of the step's own controls already has the focus (an autoFocus
+  // button): a button that moved the flow on is gone, so the focus would otherwise sit on the body or the bare screen.
   useEffect(() => {
     if (!host) return;
     const t = setTimeout(() => {
-      if (box.current && !box.current.contains(document.activeElement)) box.current.focus();
-      else if (document.activeElement === box.current) (box.current?.querySelector('h1') as HTMLElement | null)?.focus();
+      const b = box.current; if (!b) return;
+      const at = document.activeElement;
+      if (at && at !== b && b.contains(at)) return;
+      ((b.querySelector('h1') as HTMLElement | null) ?? b).focus();
     }, 0);
     return () => clearTimeout(t);
   }, [stage.at, host]);

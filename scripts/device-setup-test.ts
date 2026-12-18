@@ -4,7 +4,7 @@
 // shown once and never kept; once paired the screen only goes to the PIN pad). The routes: device-setup-db-test.ts.
 // Run: npx tsx scripts/device-setup-test.ts
 import { readFileSync } from 'fs';
-import { installPath, isWindows, DEVICE_WORDS as W } from '../src/lib/device-setup';
+import { installPath, isWindows, DEVICE_WORDS as W, flowHost, inertAround, type InertNode } from '../src/lib/device-setup';
 import { windowsInstallerFrom, windowsInstallerUrl, forgetDesktopDownload } from '../src/lib/desktop-download';
 import { ownerAppInstalled, deviceLines } from '../src/lib/setup-devices';
 import { safariKind } from '../src/components/pwa/install-store';
@@ -35,6 +35,33 @@ check('Install app is named where it is: the left rail, or under More on a phone
 check('the Windows card is not titled like its button', (W.windowsCard as string) !== W.windowsTitle);
 check('the Windows app says to finish inside it too', W.windowsAfter('Snack bar 1').includes('Start menu') && W.windowsAfter('Snack bar 1').includes('own sign-in'));
 check('the PIN words: shown once, shared by the counter', W.pinNote === 'Everyone at this counter uses it. It won’t be shown again.' && W.usePin('Snack bar 1') === 'Use Snack bar 1’s PIN' && W.newPinLink === 'Show a new PIN' && W.openPad === 'Open the PIN pad' && W.inBrowser === 'Use it in the browser for now');
+
+// ── Where the full screen sits, and what it makes inert (stand-in nodes for the page) ──
+{
+  type N = InertNode & { name: string; attrs: Set<string>; kids: N[] };
+  const node = (name: string, kids: N[] = [], inert = false): N => {
+    const n: N = {
+      name, attrs: new Set(inert ? ['inert'] : []), kids, parentElement: null, children: kids,
+      hasAttribute: a => n.attrs.has(a), setAttribute: a => { n.attrs.add(a); }, removeAttribute: a => { n.attrs.delete(a); },
+    };
+    kids.forEach(k => { k.parentElement = n; });
+    return n;
+  };
+  // body > [splash, staffLook > [opLook > [shell, flow]], pwa], toastAlreadyInert
+  const shell = node('shell'), flowEl = node('flow'), opLook = node('opLook', [shell, flowEl]);
+  const splash = node('splash'), pwa = node('pwa'), staffLook = node('staffLook', [splash, opLook, pwa]);
+  const nextRoot = node('nextPortal'), already = node('alreadyInert', [], true);
+  const body = node('body', [staffLook, nextRoot, already]);
+  const doc = (withLook: boolean) => ({ querySelector: (sel: string) => (withLook && sel === '.op-look' ? opLook : null), body });
+  check('the flow sits inside the look wrapper (.op-look, the charcoal tokens), never straight on the body when there is one', flowHost(doc(true)) === opLook);
+  check('…and on the body only on a page with no look wrapper', flowHost(doc(false)) === body);
+  const undo = inertAround(flowEl, body);
+  const inert = (n: N) => n.attrs.has('inert');
+  check('open: the look wrapper\'s other children are inert (the setup frame and its Back)', inert(shell) && !inert(flowEl) && !inert(opLook));
+  check('open: the body\'s other children are inert too, and everything in between (Tab never escapes)', inert(nextRoot) && inert(splash) && inert(pwa) && !inert(staffLook));
+  undo();
+  check('closed: all of it is given back, and what was inert before stays inert', !inert(shell) && !inert(nextRoot) && !inert(splash) && !inert(pwa) && inert(already));
+}
 
 // ── The Windows download ──
 const tag = 'desktop-v0.2.0';
@@ -97,7 +124,9 @@ check('pinned: a newer published release nobody checked is never offered, nor an
   check('…and nothing else takes the browser to the PIN pad meanwhile: held from the pair request, let go only if refused', flow.includes('holdPad(true);') && flow.includes('if (!r.ok) { holdPad(false);') && idle.includes('if (gone || padHeld()) return;') && idle.includes("!gone && !padHeld() && Date.now() - last >= idleMs") && idle.includes("document.visibilityState === 'hidden' || padHeld()") && /export function leaveForPad[^}]*if \(padHeld\(\)\) return;/.test(side) && /export async function lockCounter[^}]*if \(padHeld\(\)\) return;/.test(side));
   check('a full-screen surface: the shared scroll lock, focus in and back out', flow.includes('useScrollLock(box, !!host, false);') && flow.includes('before?.focus?.(); };') && flow.includes('role="dialog" aria-modal="true" aria-labelledby={headId}'));
   check('…opaque, not the floating glass dialog (h-full, like the till)', flow.includes('className="h-full fixed inset-0 z-50 bg-page'));
-  check('…and the page behind is inert while it is open (Tab and Enter never leave it; the once-only PIN is never lost)', flow.includes('createPortal(') && flow.includes("others.forEach(el => el.setAttribute('inert', ''));") && flow.includes("others.forEach(el => el.removeAttribute('inert'))"));
+  check('…and the page behind is inert while it is open (Tab and Enter never leave it; the once-only PIN is never lost)', flow.includes('createPortal(') && flow.includes('setHost(flowHost<HTMLElement>(document))') && flow.includes('const undo = inertAround(box.current, document.body);') && flow.includes('return () => { undo(); before?.focus?.(); };') && !flow.includes('setHost(document.body)'));
+  check('each step starts at its heading unless one of its own controls has the focus (never the bare screen)', flow.includes('if (at && at !== b && b.contains(at)) return;') && flow.includes("((b.querySelector('h1') as HTMLElement | null) ?? b).focus();"));
+  check('the first read of the device list makes the counters from setup\'s answers, and the frame reads again', page.includes("'/api/operator/devices/setup' + (read.current ? '' : '?first=1')") && page.includes('if ((r.data.madeFromSetup ?? 0) > 0)') && read('src/app/api/operator/devices/setup/route.ts').includes("searchParams.get('first') === '1' ? await countersFromSetupOnce(session.courseId) : 0"));
   check('the PIN is read out digit by digit once, and "Open the PIN pad" takes the focus', flow.includes('<span aria-hidden="true">{answer.pin}</span><span className="sr-only">') && flow.includes('pad.current?.focus()'));
   check('a PIN that didn\'t come through still says the counter is set up, above the alert', /head\(W\.pairedNoShared\(name\)\)\}\s*<p role="alert"/.test(flow));
   check('the Windows download opens in a new tab, so a 404 never replaces the flow', flow.includes('target="_blank" rel="noopener"'));

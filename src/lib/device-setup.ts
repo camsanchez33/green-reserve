@@ -82,3 +82,36 @@ export const DEVICE_WORDS = {
   ownDoneBrowser: 'It shows on your list as In browser. Install it any time from this step.',
   close: 'Close',
 } as const;
+
+// ── The full screen's place on the page (pure, so the test can drive it with stand-in nodes) ──
+
+/** Where the flow is portalled: inside the dashboard's look wrapper (`.op-look`, which carries data-theme="dark"; outside
+ *  it the screen would draw in the retired light palette), as CheckoutScreen and schedule's dialogs are; the body only
+ *  when a page has no look wrapper. */
+export function flowHost<E>(doc: { querySelector(selector: string): E | null; body: E }): E {
+  return doc.querySelector('.op-look') ?? doc.body;
+}
+
+/** The parts of an element `inertAround` uses. */
+export type InertNode = {
+  parentElement: InertNode | null;
+  children: ArrayLike<InertNode>;
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+};
+
+/** Makes everything on the page except `keep` inert: its siblings, its parent's siblings, and so on up to and including
+ *  the body's other children, so Tab, a click or Enter can never leave it. Leaves alone anything already inert, and
+ *  returns the undo, which takes off only what it put on. */
+export function inertAround(keep: InertNode, body: InertNode): () => void {
+  const made: InertNode[] = [];
+  for (let el: InertNode = keep; el !== body && el.parentElement; el = el.parentElement) {
+    for (const sib of Array.from(el.parentElement.children)) {
+      if (sib === el || sib.hasAttribute('inert')) continue;
+      sib.setAttribute('inert', '');
+      made.push(sib);
+    }
+  }
+  return () => { made.forEach(n => n.removeAttribute('inert')); };
+}
