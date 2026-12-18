@@ -13,10 +13,12 @@ import { stepUpFetch } from '@/lib/step-up-client';
 
 type Claim = { tier: string; slot: number; amountCents: number; claimedAt: string; releasedAt: string | null };
 type Tier = { tier: string; label: string; remaining: number; slots: number; amountCents: number };
-type Data = { course: { isTest: boolean; archived?: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null }; claim: Claim | null; tiers: Tier[] };
+type Data = { course: { isTest: boolean; archived?: boolean; liveNow?: boolean; termAtGoLive?: boolean; plan: string; startedAt: string | null; trialEndsAt: string | null; contractEndsAt: string | null; today?: string }; claim: Claim | null; tiers: Tier[] };
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
+// Claimed and freed are moments, shown on this browser's day; term dates are calendar days stored at 00:00 UTC.
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const today = () => new Date().toISOString().slice(0, 10);
 const whyWords = (why?: string) => why === 'none_left' ? 'No launch bonus slots are left.'
   : why === 'test_course' ? 'A test course never claims a launch bonus.'
@@ -44,7 +46,8 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
       if (r.status === 403) { setD(null); return; }
       if (!r.ok) { setFailed('The contract plan didn’t load.'); return; }
       const b = await r.json() as Data;
-      setD(b); setPlan('');
+      // The Starts field opens on the course's own today (Cam 2026-12-18: term dates are the course's own day).
+      setD(b); setPlan(''); if (b.course?.today) setStart(b.course.today);
     } catch { setFailed('The contract plan didn’t load.'); }
   }, [courseId]);
   useEffect(() => { load(); }, [load]);
@@ -99,7 +102,7 @@ export function ContractPlanCard({ courseId }: { courseId: string }) {
       {d.claim && (
         <p className="mt-2 text-sm flex items-center gap-1.5">
           <StatusDot status={d.claim.releasedAt ? 'neutral' : 'ok'} />
-          {d.claim.releasedAt ? `Launch bonus slot freed ${day(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${day(d.claim.claimedAt)}`}
+          {d.claim.releasedAt ? `Launch bonus slot freed ${when(d.claim.releasedAt)}` : `Launch bonus ${usd(d.claim.amountCents)} (${d.claim.tier === 'first' ? 'first course' : `slot ${d.claim.slot} of 9`}), claimed ${day(d.claim.claimedAt)}`}
         </p>
       )}
       {role === 'owner' && c.plan === 'one_year' && c.liveNow && !c.isTest && !c.archived && !d.claim && left > 0 && (

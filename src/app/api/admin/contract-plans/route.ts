@@ -5,6 +5,7 @@ import { auditAdmin, needReason, reasonOf } from '@/lib/admin-audit';
 import { bonusSlots, releaseLaunchBonus, setContractPlan, claimLaunchBonus, HoldsBonusError, PlanChangedError } from '@/lib/contract-plans';
 import { isContractPlan } from '@/lib/contract-plan-terms';
 import { REAL_COURSE } from '@/lib/real-courses';
+import { todayIn } from '@/lib/course-time';
 
 // CONTRACT-PLANS and LAUNCH-BONUS (Cam 2026-12-17). Admin's contract plans and launch signing-bonus slots.
 // Gate: the Courses area, then the role for what is asked.
@@ -42,11 +43,11 @@ export async function GET(req: NextRequest) {
   if (courseId) {
     const c = await prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true },
+      select: { id: true, isTest: true, archivedAt: true, active: true, liveStatus: true, firstWentLiveAt: true, welcomeEmailSentAt: true, contractPlan: true, contractStartedAt: true, trialEndsAt: true, contractEndsAt: true, timezone: true },
     });
     if (!c) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({
-      course: { id: c.id, isTest: c.isTest, archived: !!c.archivedAt, liveNow: c.active && c.liveStatus === 'live', termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt) },
+      course: { id: c.id, isTest: c.isTest, archived: !!c.archivedAt, liveNow: c.active && c.liveStatus === 'live', termAtGoLive: c.contractPlan === 'one_year' && !c.firstWentLiveAt && !c.active && !c.welcomeEmailSentAt, plan: c.contractPlan, startedAt: iso(c.contractStartedAt), trialEndsAt: iso(c.trialEndsAt), contractEndsAt: iso(c.contractEndsAt), today: todayIn(c.timezone) },
       claim: slots.claims.find(x => x.courseId === c.id) ?? null,
       tiers: slots.tiers,
     });
@@ -91,7 +92,8 @@ export async function POST(req: NextRequest) {
     let startedAt: Date | undefined;
     if (body.startedAt !== undefined && body.startedAt !== null && body.startedAt !== '') {
       const raw = typeof body.startedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startedAt) ? body.startedAt : '';
-      const d = raw ? new Date(`${raw}T12:00:00Z`) : null;
+      // A term date: the picked calendar day at 00:00 UTC (termDay, Cam 2026-12-18).
+      const d = raw ? new Date(`${raw}T00:00:00Z`) : null;
       // A real calendar day (no Feb 31) from 2026 to a year from today.
       const latest = new Date(Date.now() + 366 * 86_400_000);
       if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw || raw < '2026-01-01' || d > latest) {

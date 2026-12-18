@@ -63,6 +63,15 @@ async function main() {
   const b = await course('b');
   const m3 = await json(await POST(post({ action: 'set', courseId: b.id, plan: 'trial' })));
   check('manager: set trial is 200, no claim', m3.status === 200 && (await claims(b.id)) === 0, m3);
+  // Cam 2026-12-18: term dates are the course's own day. The plan card opens on the course's today, and a picked day
+  // is stored as that date at 00:00 UTC.
+  await prisma.course.update({ where: { id: b.id }, data: { timezone: 'Pacific/Honolulu' } });
+  const { todayIn } = await import('../src/lib/course-time');
+  const gb = await json(await GET(new NextRequest(`http://localhost/api/admin/contract-plans?courseId=${b.id}`)));
+  check('the plan card opens on the course’s own today', (gb.body.course as { today?: string })?.today === todayIn('Pacific/Honolulu'), gb.body.course);
+  const m3d = await json(await POST(post({ action: 'set', courseId: b.id, plan: 'trial', startedAt: '2026-12-01' })));
+  const bd = await prisma.course.findUnique({ where: { id: b.id } });
+  check('a picked start is stored as that calendar day', m3d.status === 200 && bd?.contractStartedAt?.toISOString() === '2026-12-01T00:00:00.000Z' && bd.trialEndsAt?.toISOString() === '2026-12-31T00:00:00.000Z', { m3d, start: bd?.contractStartedAt });
   await asFakeOwner();
   const f1 = await json(await POST(post({ action: 'claim', courseId: a.id })));
   check('employee cookie claiming owner role: claim 403', f1.status === 403 && (await claims(a.id)) === 0, f1);

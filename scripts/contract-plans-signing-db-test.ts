@@ -96,13 +96,19 @@ async function main() {
   setContractPlansLiveForTests(null);
   // ── Live: a plan is required when signing ──
   const b = await owner('b'); await b.login();
+  // Cam 2026-12-18: a plan with no picked date starts on the course's own day (a non-Eastern course, to tell them apart).
+  await prisma.course.update({ where: { id: b.course.id }, data: { timezone: 'Pacific/Honolulu' } });
+  const { termDay } = await import('../src/lib/contract-plans');
+  const signedFrom = new Date();
   const gb = await json(await signGET(new NextRequest('http://localhost/api/operator/sign')));
   check('live: the signing step asks for a plan', (gb.body.planChoice as { needed?: boolean } | null)?.needed === true, gb.body.planChoice);
   const nb = await json(await signPOST(post('/api/operator/sign', signBody())));
   check('live: signing without a plan is refused and nothing is signed', nb.status === 400 && (await prisma.agreementAcceptance.count({ where: { courseId: b.course.id } })) === 0, nb);
   const sb = await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
   const cb = await prisma.course.findUnique({ where: { id: b.course.id } });
-  check('live: signing with the trial records it, ending 30 days on', sb.status === 200 && cb?.contractPlan === 'trial' && !!cb.trialEndsAt, { sb, plan: cb?.contractPlan });
+  const dayAt = [termDay('Pacific/Honolulu', signedFrom).getTime(), termDay('Pacific/Honolulu', new Date()).getTime()];
+  check('live: signing with the trial records it from the course’s own day, ending 30 days on', sb.status === 200 && cb?.contractPlan === 'trial' && !!cb.contractStartedAt && dayAt.includes(cb.contractStartedAt.getTime())
+    && cb.trialEndsAt?.getTime() === cb.contractStartedAt.getTime() + 30 * 86_400_000, { sb, plan: cb?.contractPlan, start: cb?.contractStartedAt, dayAt });
   const pb = await json(await planGET());
   check('owner route: a trial may choose one year or month-to-month', JSON.stringify(pb.body.canChoose) === '["one_year","month_to_month"]', pb.body);
   check('owner route: a trial can’t pick the trial again', (await planPOST(post('/api/operator/contract-plan', { plan: 'trial' }))).status === 409);

@@ -16,6 +16,8 @@ type Data = { tiers: Tier[]; claims: Claim[]; plans: Record<string, number>; tri
 
 const usd = (c: number) => `$${(c / 100).toLocaleString('en-US')}`;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }) : '');
+// Claimed and freed are moments, shown on this browser's day; term dates (above) are calendar days stored at 00:00 UTC.
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
 export function LaunchOffers() {
   const [d, setD] = useState<Data | null>(null);
@@ -86,7 +88,7 @@ export function LaunchOffers() {
                   <tr key={c.id} style={c.releasedAt ? { opacity: 0.6 } : undefined}>
                     <td><Link href={`/admin/courses/${c.courseId}`}>{c.courseName}</Link></td>
                     <td>{usd(c.amountCents)} · {c.tier === 'first' ? 'first course' : `slot ${c.slot} of 9`}</td>
-                    <td>{day(c.claimedAt)}{c.claimedBy ? `, by ${c.claimedBy}` : ''}{c.releasedAt ? ` · freed ${day(c.releasedAt)} (${c.releaseNote})` : ''}</td>
+                    <td>{when(c.claimedAt)}{c.claimedBy ? `, by ${c.claimedBy}` : ''}{c.releasedAt ? ` · freed ${when(c.releasedAt)} (${c.releaseNote})` : ''}</td>
                     <td style={{ textAlign: 'right' }}>{owner && !c.releasedAt && <button type="button" onClick={() => release(c)} disabled={busy === c.id}>{busy === c.id ? 'Freeing…' : 'Free slot'}</button>}</td>
                   </tr>
                 ))}
