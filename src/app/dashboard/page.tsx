@@ -1449,7 +1449,9 @@ function DashboardPageInner() {
     <div className="flex flex-col flex-1 min-h-0 md:overflow-hidden">
       {/* Tee audit 16: on a wide screen the time's card sits beside the sheet — the sheet narrows instead of being covered. */}
       <main className={`flex-1 md:overflow-y-auto pb-24 md:pb-0 ${panelSlot ? 'xl:pr-[536px]' : ''}`}>
-        {courseDraft && !courseArchived && (
+        {/* #791 (Cam 2026-12-18): approving the page is the owner's alone, the person who opened the setup link; never a
+            counter tablet (any PIN) or a staff login. isStaff reads true until access loads, so it never flashes. */}
+        {courseDraft && !courseArchived && access.loaded && !access.isStaff && (
           <div className="bg-pine/5 border-b border-pine/20 px-6 py-3">
             <div className="flex items-center gap-2 text-sm text-ink-soft flex-wrap">
                             <span>{pageApprovalStatus === 'approved'
@@ -1552,7 +1554,8 @@ function DashboardPageInner() {
               while a step that blocks taking bookings or money is unfinished —
               verify email, approve the page, connect Stripe, sign the agreement.
               A fully set-up course never sees it. */}
-          {tab === 'teesheet' && !courseArchived && (!emailVerified || courseDraft || !stripeAccountActive || (agreementChecked && !agreementAccepted)) && (
+          {/* #791: every step here is the owner's (approve, Stripe, sign); a counter tablet or staff login never sees it. */}
+          {tab === 'teesheet' && !courseArchived && access.loaded && !access.isStaff && (!emailVerified || courseDraft || !stripeAccountActive || (agreementChecked && !agreementAccepted)) && (
             <GettingStartedChecklist
               startCollapsed
               emailVerified={emailVerified}

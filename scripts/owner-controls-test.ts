@@ -23,6 +23,19 @@ const sheet = read('src/app/dashboard/page.tsx');
 const rail = read('src/components/OperatorSidebar.tsx');
 ok('the sheet and the rail only offer it to logins that have it', sheet.includes('maxLength={280}') && /access\.can\('sheet\.course_alert'\) && <button/.test(sheet) && /access\.can\('sheet\.course_alert'\) && <button/.test(rail));
 
+// #791 (Cam 2026-12-18): approving the page and the setup checklist are the owner's; never a counter tablet or staff
+ok('the not-live approve bar shows only to the owner, once access loaded', sheet.includes('{courseDraft && !courseArchived && access.loaded && !access.isStaff && ('));
+ok('the Getting started checklist shows only to the owner, once access loaded', sheet.includes("tab === 'teesheet' && !courseArchived && access.loaded && !access.isStaff && (!emailVerified"));
+
+// #793 (Beast 2026-12-18): a paired tablet's PIN pad leads back to email sign-in; pairing says which device it is
+const pad = read('src/app/dashboard/counter/page.tsx');
+const padMain = pad.slice(pad.indexOf("pad.state === 'unpaired'"));
+const padAfterUnpaired = padMain.slice(padMain.indexOf('const keys'));
+ok('the PIN pad itself (not only the unpaired screen) links to email sign-in', padAfterUnpaired.includes('href="/dashboard/login"') && padAfterUnpaired.includes('Owner or manager? Sign in with email'));
+ok('the pair pop-up says the device in use becomes the tablet', read('src/components/dashboard/team/CounterPopups.tsx').includes('The device you are using right now becomes the {counter.name} tablet'));
+const counterNotes = read('src/lib/setup-counters.ts');
+ok('setup tablets step says to pair on the device itself and warns about your own computer', counterNotes.includes('on that device itself') && counterNotes.includes('signs you out of it'));
+
 // Time zone and course type
 const settings = read('src/app/api/operator/settings/route.ts');
 ok('staff are refused the time zone and the course type', /session\.isStaff && \('timezone' in body \|\| 'type' in body\)\)/.test(settings) && settings.indexOf("'timezone' in body") < settings.indexOf('validateSettingsPatch(body'));

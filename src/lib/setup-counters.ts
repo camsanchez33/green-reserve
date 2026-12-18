@@ -215,7 +215,7 @@ export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
   counters: 'Your counters are made from your answers below. Change them in the counters card any time.',
   tabs: 'Your counters are made from your answers below. Change them in the counters card any time.',
   pins: 'Give each counter a PIN below. No time now? Press Continue and come back to this step later. Every counter needs one before you go live.',
-  devices: 'To pair a tablet, sign in on the tablet itself, open this setup step there and press Make this a counter tablet. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Every counter needs one before you go live.',
+  devices: 'Pair each tablet or laptop on that device itself: sign in there as the owner, open this setup step and press Make this a counter tablet. Pressing it on your own computer turns your computer into that counter and signs you out of it. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Every counter needs one before you go live.',
 };
 /** Before any counter exists (the card shows once they do), and for a manager, who never gets the card. */
 export const COUNTER_STEP_NOTE_FIRST = 'Save your answers below and your counters are made from them.';
