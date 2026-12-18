@@ -137,6 +137,12 @@ const bk = (o: Partial<NsBooking> & { id: string }): NsBooking => ({
   ok('revenue next = expected players × ledger tee money per player (an estimate)', p.next.revenueCents === Math.round(p.next.players * 2000), { next: p.next });
   ok('Jun 24, Jul 1 and Jul 8 (no tee times yet) come from the usual final count, 20 each', p.next.players === 4 + 18 + 20 * 3, p.next);
   ok('the change line', p.change.playersPct === Math.round(((p.next.players - 80) / 80) * 1000) / 10, p.change);
+  // ANALYTICS-6 (#780): players booked so far against where the last 30 days stood 30 days ago, and closed days.
+  ok('players booked so far for the next 30 days: 6 on Jun 17 and 4 on Jun 12', p.next.booked === 10, p.next);
+  ok('…against the last 30 days as booked 30 days ago: only May 20\'s 8, made by May 12', p.last.bookedByThen === 8, p.last);
+  ok('days closed: the blackout ahead, none behind', p.next.closedDays === 1 && p.last.closedDays === 0, { next: p.next.closedDays, last: p.last.closedDays });
+  { const c = projectionsOf(slots, new Set(['2031-06-13', '2031-06-05', '2031-04-01']), today, nowMs, 160000);
+    ok('…a blackout in the last 30 days is counted there, one before them is not, and the week ahead is unchanged', c.last.closedDays === 1 && c.next.closedDays === 1 && JSON.stringify(c.week) === JSON.stringify(p.week), c.last); }
   // A perfectly steady course: 20 of 40 played every day for 58 days, tee times 14 days out. Next 30 = last 30
   // (days 28 and 29 out need weeks 5–8 back to find four finished same weekdays).
   { const steady = [] as ReturnType<typeof slot>[];

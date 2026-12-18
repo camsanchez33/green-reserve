@@ -31,7 +31,7 @@ check('the four headline numbers', ["label: 'Revenue'", "label: 'Bookings'", "la
 // ANALYTICS-5 reverses AN-3 here: the approved mockup shows "Value of unsold spots" on the Tee sheet tab (Build asked, see the PR).
 check('the value of unsold spots is on the Tee sheet tab only', tabs.includes("{ label: 'Value of unsold spots', value: usd(d.unfilled.lostCents) }") && !page.includes('lostCents') && !head.includes('lostCents'));
 check('Ask Birdie offered, only when Birdie is on', tabs.includes('const birdie = useBirdieReady();') && tabs.includes('{birdie && (') && tabs.includes('askBirdie(q.trim())'));
-check('six tabs, money left to Revenue', page.includes("[['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']]") && !page.includes("['revenue', 'Revenue']"));
+check('Overview (ANALYTICS-6) then the six tabs, money left to Revenue', page.includes("[['overview', 'Overview'], ['sheet', 'Tee sheet'], ['book', 'Bookings'], ['golfers', 'Golfers'], ['noshow', 'No-shows'], ['shop', 'Pro shop'], ['review', 'Reviews']]") && !page.includes("['revenue', 'Revenue']"));
 check('golfers tab says where the data comes from', tabs.includes('From bookings at your course') && tabs.includes('href="/privacy"'));
 const route = readFileSync('src/app/api/operator/analytics/route.ts', 'utf8');
 check('the route takes days=N', route.includes("sp.get('days')"));

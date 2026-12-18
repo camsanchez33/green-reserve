@@ -1,4 +1,5 @@
-<title>Analytics</title>
+<title>Analytics buildout</title>
+<meta name="claude:search" content="A mockup of the GreenReserve course dashboard Analytics page with more detailed statistics. A Summary tab lists what is helping and what is hurting a golf course, and each tab adds detailed tables where every row is marked helping, hurting or steady with its dollar effect. Dark charcoal glass dashboard with example data.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&family=Libre+Franklin:wght@400;500;600;700&display=swap">
@@ -1015,13 +1016,41 @@ small.up{color:var(--ok);font-size:12px}small.dn{color:var(--bad);font-size:12px
 .anote3{font-style:normal;font-size:12px;color:var(--muted);line-height:1.35}
 @media (max-width:900px){.aper{flex-basis:100%;order:3;margin:0}.aptr{grid-template-columns:84px 44px minmax(40px,1fr) 58px;gap:8px}.aptr>span:last-child{display:none}.aptr.ah span:nth-child(2){font-size:0}.aptr.ah span:nth-child(2)::after{content:"Booked";font-size:12px}}
 </style>
+<style>
+/* Analytics buildout (proposal 2, 2026-12-17): helping / hurting rows and effect cells. Same tokens, nothing new in the look. */
+.vlist{border-top:1px solid var(--line)}
+.vrow{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.vrow .vw b{display:block;font-weight:600}.vrow .vw small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+.vrow .ve{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vrow .ve small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.eff{display:inline-flex;gap:7px;align-items:center;white-space:nowrap}
+.atbl.wide .atr{grid-template-columns:minmax(150px,1.5fr) repeat(calc(var(--n) - 2),minmax(84px,1fr)) minmax(190px,1.3fr)}
+.a2 .atbl.wide .atr{grid-template-columns:minmax(120px,1.4fr) repeat(calc(var(--n) - 2),minmax(64px,.8fr)) minmax(130px,1.4fr);min-width:0}.a2 .eff{white-space:normal;align-items:flex-start}.a2 .eff .sd{margin-top:5px}
+</style>
+<style>
+/* Proposal 3: one skeleton on every tab. Flat charcoal like the live dashboard (no ribbons). */
+.waves{display:none!important}
+.dhd{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.dhd h3{margin:0;font-size:15px;font-weight:600}
+.secs{border-bottom:1px solid var(--line)}
+.sech{font:inherit;color:var(--ink);width:100%;text-align:left;display:grid;grid-template-columns:minmax(170px,250px) minmax(0,1fr) auto 46px;gap:16px;align-items:center;min-height:52px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;cursor:pointer}
+.sech:hover{background:var(--hover)}
+.sech b{font-size:14.5px;font-weight:600}.sech .ss{font-size:13px;color:var(--muted)}
+.sech .sv{display:inline-flex;gap:14px;font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}.sech .sv span{display:inline-flex;gap:6px;align-items:center}
+.sech .so{font-size:13px;font-weight:600;text-align:right;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.sech[aria-expanded="true"] b{font-size:15px}
+.secb{padding:6px 0 22px;display:flex;flex-direction:column;gap:22px}
+.secb .ablk h3{font-size:13.5px;color:var(--ink-soft)}
+.apanel{gap:24px}
+@media (max-width:900px){.sech{grid-template-columns:minmax(0,1fr) 46px;gap:2px 10px}.sech .ss,.sech .sv{grid-column:1}.sech .so{grid-row:1;grid-column:2}}
+</style>
+<style>.astat small{font-size:12.5px;color:var(--muted)}.astat small.up{color:var(--ok)}.astat small.dn{color:var(--bad)}.arevb{max-width:78ch}</style>
+<style>.ovg{gap:34px 44px}.ovg .dhd{border-bottom:1px solid var(--line);padding-bottom:8px}.ovg .dhd h3{font-size:16px}.atbl.tight.ovt .atr{grid-template-columns:minmax(120px,1.7fr) minmax(64px,.8fr) minmax(64px,.9fr) minmax(64px,.8fr) 70px;min-width:0;align-items:center}.ovt .atr b{font-weight:600;font-size:14px}.ovt .atr span:nth-child(3){color:var(--muted)}.spk{width:66px;height:20px}.spk polyline{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}.spk circle{fill:var(--ink)}.spk.up polyline{stroke:var(--ok)}.spk.up circle{fill:var(--ok)}.spk.wn polyline{stroke:var(--warn)}.spk.wn circle{fill:var(--warn)}.spk.dn polyline{stroke:var(--bad)}.spk.dn circle{fill:var(--bad)}.och{font-weight:600}.okey{display:flex;gap:20px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:-6px}.okey span{display:inline-flex;gap:7px;align-items:center}@media (max-width:900px){.atbl.tight.ovt .atr{grid-template-columns:minmax(110px,1.6fr) 1fr 1fr 1fr}.ovt .atr span:nth-child(5){display:none}}</style>
 <div class="wrap">
   <div class="picker">
-    <h1>Course dashboard · Analytics</h1>
-    <div class="pick"><span>Look</span><div class="seg" role="group" aria-label="Look">
-      <button type="button" data-m="dark" aria-pressed="true">Charcoal</button><button type="button" data-m="light" aria-pressed="false">Light</button></div></div>
+    <h1>Course dashboard · Analytics buildout</h1>
+    
   </div>
-  <p class="note">Analytics, version 4 (Nov 17), to Cam’s comments. The page is a snapshot of the last month, worded in the past tense, with the period beside the title. Tee sheet: unsold spots and their value, busiest and quietest times, the hour heatmap, and projections for the next 30 days against the last 30. Bookings: averages labelled as averages, no 18-or-9 split. Golfers: new and returning, members by membership. No-shows: no overlap, broken down by how they booked. Pro shop: transactions and items kept apart. Reviews: full monthly reports with a PDF download. Example data only.</p>
+  <p class="note">Proposal 4, Dec 17. Numbers first. Every tab is a row of key numbers with their change, then labelled tables where each row has this period, the period before and the change, then a written summary at the bottom. Overview is one block per area, six numbers each with the change and the trend, the next 30 days, and the monthly review under it. Example data only.</p>
 
   <div class="app" id="app" data-mode="dark">
     <svg class="waves" viewBox="0 0 1400 1100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -1046,7 +1075,7 @@ small.up{color:var(--ok);font-size:12px}small.dn{color:var(--bad);font-size:12px
         <div class="nav">Revenue</div><div class="nav">Memberships</div><div class="nav">Events</div><div class="nav">Schedule</div><div class="nav on"><span>Analytics</span></div></div>
       <div class="grp"><div class="nav">Settings</div><div class="nav">Support</div></div>
       <div class="foot"><span>Course alert</span><span>Your booking page ↗</span><span>Sign out</span>
-        <div class="seg3"><button type="button" data-m="light">Light</button><button type="button" data-m="dark" class="on">Dark</button></div>
+        
         <div class="pw">Powered by <b class="grw">GreenReserve</b></div></div>
     </aside>
 
@@ -1061,7 +1090,7 @@ small.up{color:var(--ok);font-size:12px}small.dn{color:var(--bad);font-size:12px
 const $=id=>document.getElementById(id);
 document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{$("app").dataset.mode=b.dataset.m;document.querySelectorAll('.seg [data-m]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.m===b.dataset.m)));document.querySelectorAll('.seg3 [data-m]').forEach(x=>x.classList.toggle('on',x.dataset.m===b.dataset.m));}));
 let tt;function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3000);}
-let metric='rev',tab='sheet',rev=-1,hasMembers=true;
+let metric='rev',tab='sum',rev=-1,hasMembers=true;
 const svg=p=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';
 const I={dl:svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),cal:svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),filt:svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),send:svg('<path d="M5 12h14M13 6l6 6-6 6"/>')};
 const ib=(k,l,a)=>'<button class="ibtn" type="button" data-a="'+a+'" title="'+l+'" aria-label="'+l+'">'+I[k]+'</button>';
@@ -1132,7 +1161,187 @@ const TABS={
   blk('By category',tbl(['Category','Items sold','Revenue','Share of revenue','Margin','On the month before'],[['Food and beverage','824 items','$7,420','46%','61%','<span class="up">+14%</span>'],['Balls','231 items','$3,110','19%','28%','<span class="up">+3%</span>'],['Apparel','96 items','$2,860','18%','48%','<span class="dn">−9%</span>'],['Gloves','118 items','$1,290','8%','44%','0%'],['Other','143 items','$1,300','8%','35%','<span class="up">+2%</span>']]))+
   '<div class="a2">'+blk('Best sellers',tbl(['Item','Sold','Revenue','Margin'],[['Hot dog','412','$1,854','64%'],['Pro V1 sleeve','188','$1,880','27%'],['Bottled water','301','$903','78%'],['Logo cap','44','$1,056','52%']]))+
   blk('Not selling',tbl(['Item','In stock','Stock value','Last sold'],[['Rain jacket','14','$1,120','Aug 30'],['Logo umbrella','9','$360','Sep 12'],['Junior glove','22','$460','Never']])+'<p class="anote2">$1,940 of stock has not sold in over 60 days.</p>')+'</div>';}};
-function render(){const T=[['sheet','Tee sheet'],['book','Bookings'],['golfers','Golfers'],['noshow','No-shows'],['shop','Pro shop'],['review','Reviews']];
+
+const OLD=Object.assign({},TABS);
+const sdot=t=>'<i class="sd '+t+'"></i>';
+const E=(t,w)=>'<e t="'+t+'" d="'+(w||'')+'"></e>';
+const V=(t,a,s,e,el)=>'<div class="vrow">'+sdot(t==='h'?'ok':'bad')+'<div class="vw"><b>'+a+'</b><small>'+s+'</small></div><div class="ve"><span class="'+(t==='h'?'up':'dn')+'">'+e+'</span><small>'+el+'</small></div></div>';
+const HH=(h,x)=>'<div class="a2">'+blk('Helping','<div class="vlist">'+h.map(r=>V('h',...r)).join('')+'</div>')+blk('Hurting','<div class="vlist">'+x.map(r=>V('x',...r)).join('')+'</div>')+'</div>';
+const num=s=>{const m=String(s).replace(/<[^>]+>/g,'').match(/[\d,]*\.?\d+/);return m?parseFloat(m[0].replace(/,/g,'')):null;};
+const tcls=t=>t==='h'?'up':t==='x'?'dn':'';
+const W=(h,r)=>{const pb=h.indexOf('Period before'),last=h.length-1;const P=r.map(x=>{const m=/t="(.?)" d="(.*?)"/.exec(x[last])||[0,'',''];return {t:m[1],d:m[2].replace(/^(Helping|Hurting),? ?/,'')};});
+ const any$=P.some(p=>p.d.includes('$')),anyD=P.some(p=>p.d);const H=h.slice(0,last),R=r.map(x=>x.slice(0,last));
+ if(pb>0){H.push('Change');R.forEach((x,i)=>{const a=String(x[pb-1]),b=String(x[pb]),na=num(a),nb=num(b);let c='—';if(na!=null&&nb!=null){const d=na-nb,dec=/\.\d\d/.test(a+b)?2:/\.\d/.test(a+b)?1:0;c=d===0?'0':(d>0?'+':'−')+(a.includes('$')?'$':'')+Math.abs(d).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+(a.includes('%')?' pts':'');}x.push('<span class="'+tcls(P[i].t)+'">'+c+'</span>');});}
+ if(anyD){H.push(any$?'In dollars':'Note');R.forEach((x,i)=>x.push(P[i].d?'<span class="'+tcls(P[i].t)+'">'+P[i].d.replace(/^./,c=>c.toUpperCase())+'</span>':'—'));}
+ return tbl(H,R,'wide');};
+TABS.sum=()=>stat([['Helping','6 things'],['Their effect','+$17,480','up'],['Hurting','8 things'],['Their effect','−$80,750','dn']])+
+ HH([
+  ['Spots filled again after a cancel','Tee sheet · 127 spots, 71% of those cancelled 2+ days out','+$5,970','kept'],
+  ['Weekend mornings 94% full','Tee sheet · up 6 points, Sat and Sun 6 to 10 AM','+$4,120','on the period before'],
+  ['212 first-time golfers','Golfers · 38 more than the period before','+$3,640','they paid'],
+  ['Card and fee on online bookings','No-shows · 1.1% no-shows, was 3.9%','+$1,460','not lost'],
+  ['Golfers coming back sooner','Golfers · 16 days between rounds, was 18','+$1,380','on the period before'],
+  ['Food and beverage up 14%','Pro shop · 824 items at a 61% margin','+$910','on the period before']],
+ [
+  ['Weekday afternoons 37% full','Tee sheet · Tue to Thu after 1 PM, 957 spots unsold','−$45,400','unsold at posted prices'],
+  ['Twilight sold 38% of its spots','Bookings · standard sold 71%','−$11,200','unsold at posted prices'],
+  ['38 regulars have gone quiet','Golfers · none has a booking ahead','−$7,290','they paid in their last 90 days'],
+  ['Rounds paid below the posted price','Bookings · 31% of rounds, members and residents','−$6,430','below posted'],
+  ['No card on phone and counter bookings','No-shows · 6.2% no-shows, 19 missed','−$2,940','lost'],
+  ['Late cancels rarely refill','No-shows · 15% refilled under 24 hours','−$1,710','after fees'],
+  ['Groups arriving short','No-shows · 64 groups, 81 players missing','−$3,840','not played'],
+  ['Shop stock not selling','Pro shop · 3 items, none sold in 60 days','−$1,940','sitting in stock']])+
+ '<p class="anote2">An effect is the change from the 30 days before, in dollars, unless it says otherwise. Unsold spots are valued at posted prices.</p>';
+TABS.sheet=()=>HH([
+  ['Weekend mornings 94% full','Up 6 points. Sold out a week ahead on 7 of 9 days.','+$4,120','on the period before'],
+  ['Spots filled again after a cancel','127 of 210 cancelled spots were rebooked.','+$5,970','kept'],
+  ['Friday filled 71%','Up 5 points on the period before.','+$1,890','on the period before']],
+ [['Tue to Thu after 1 PM, 37% full','957 spots unsold. 71% of all unsold value.','−$45,400','unsold at posted prices'],
+  ['Tuesday filled 41%','Down 3 points. The weakest day four periods running.','−$1,310','on the period before'],
+  ['92 golfers could not be placed','They asked for an opening on a sold-out weekend morning.','92','turned away']])+
+ OLD.sheet()+
+ blk('By day of the week',W(['Day','Filled','Period before','Earned per spot offered','Unsold value','Effect on the course'],[
+  ['Monday','52%','50%','$19.40','$8,900',E('','')],['Tuesday','41%','44%','$14.10','$12,700',E('x','Hurting −$1,310')],['Wednesday','46%','46%','$16.30','$11,600',E('','')],
+  ['Thursday','55%','53%','$20.80','$9,800',E('','')],['Friday','71%','66%','$29.60','$7,400',E('h','Helping +$1,890')],['Saturday','93%','89%','$44.20','$1,900',E('h','Helping +$2,480')],['Sunday','88%','85%','$40.70','$3,100',E('h','Helping +$1,640')]]))+
+ blk('By time of day',W(['Time','Filled','Period before','Earned per spot offered','Unsold value','Effect on the course'],[
+  ['Early, 6 to 9 AM','84%','80%','$38.10','$6,200',E('h','Helping +$2,950')],['Morning, 9 AM to noon','76%','75%','$33.40','$9,300',E('','')],
+  ['Midday, noon to 3 PM','51%','54%','$21.20','$22,100',E('x','Hurting −$1,870')],['Late, 3 PM to close','39%','43%','$12.60','$26,300',E('x','Hurting −$2,240')]]))+
+ '<div class="a2">'+blk('Golfers you could not place',W(['','This period','Period before','Effect on the course'],[
+  ['Tee times sold out','96','81',E('h','Helping')],['Golfers who asked for an opening','138','117',E('','')],['Of those, booked after an alert','46','31',E('h','Helping +$2,160')],['Never placed','92','86',E('x','Hurting')]]))+
+ blk('Days the course closed',W(['','This period','Period before','Effect on the course'],[
+  ['Days closed for weather','1','3',E('h','Helping')],['Rounds called off','38','121',E('h','Helping +$3,930')],['Value called off','$1,790','$5,720',E('','Not counted as cancellations')]]))+'</div>';
+TABS.book=()=>HH([
+  ['Booked online, 72% of bookings','Up from 66%. 31% of bookings were made after the shop closed.','337','bookings after hours'],
+  ['Groups are bigger','2.9 players a booking, was 2.7.','+$2,270','on the period before'],
+  ['Carts on 68% of rounds','Up 3 points.','+$1,150','on the period before']],
+ [['Twilight sold 38% of its spots','Weekday twilight was weakest at 31%.','−$11,200','unsold at posted prices'],
+  ['31% of rounds paid below posted','Members, residents and codes.','−$6,430','below posted'],
+  ['Bookings made late','20% were booked the same day, which leaves little time to refill a cancel.','214','same-day bookings']])+
+ OLD.book()+
+ blk('By how they booked',W(['How','Bookings','Players each','Paid per round','No-show rate','Effect on the course'],[
+  ['Online','782','3.0','$48.90','2.1%',E('h','Helping +$3,410')],['By phone','109','2.8','$46.20','8.3%',E('x','Hurting −$1,240')],['Walked in','195','2.4','$44.10','—',E('','')]]))+
+ blk('What golfers paid against the posted price',W(['Rate','Rounds','Paid per round','Posted','Below posted','Effect on the course'],[
+  ['Standard','1,664','$52.40','$52.40','$0',E('','')],['Resident','284','$44.10','$52.10','−$2,270',E('x','Hurting −$2,270')],['Gold member','286','$38.00','$51.80','−$3,950',E('','Covered by dues')],
+  ['Weekday member','244','$41.50','$47.20','−$1,390',E('','Covered by dues')],['Code TUE20','118','$37.60','$47.00','−$1,110',E('h','Helping +$2,180 net')]]))+
+ blk('Beyond the green fee',W(['','This period','Period before','Per round','Effect on the course'],[
+  ['Rounds with a cart','1,640','1,438','68% of rounds',E('h','Helping +$1,150')],['Shop items added to a round','531','502','$1.12',E('','')],['Range balls on a round','212','240','$0.61',E('x','Hurting −$190')]]));
+TABS.golfers=()=>HH([
+  ['212 first-time golfers','38 more than the period before.','+$3,640','they paid'],
+  ['58% of last period\u2019s golfers played again','Was 54%.','+$2,100','on the period before'],
+  ['Regulars play more often','16 days between rounds, was 18.','+$1,380','on the period before']],
+ [['38 regulars have gone quiet','They played 162 rounds in their last 90 days. None has a booking ahead.','−$7,290','they paid in those 90 days'],
+  ['96 golfers inactive','No round in 180 days and nothing booked.','96','golfers'],
+  ['14 members have not played in 30 days','Their renewals come due within 60 days.','14','members']])+
+ OLD.golfers()+
+ blk('Golfer groups',W(['Group','Golfers','Rounds','Paid','Paid per golfer','Effect on the course'],[
+  ['Regular, 3+ days in 90','148','1,021','$46,300','$313',E('h','Helping +$2,900')],['Occasional','336','742','$36,900','$110',E('','')],['New, first round in 30 days','212','311','$15,600','$74',E('h','Helping +$3,640')],
+  ['At risk, gone quiet','38','0','$0','—',E('x','Hurting −$7,290')],['Inactive, 180+ days','96','0','$0','—',E('','')]]))+
+ '<div class="a2">'+blk('Coming back',W(['','This period','Period before','Effect on the course'],[
+  ['Played again from the period before','58%','54%',E('h','Helping')],['First-timers who came back in 30 days','41%','36%',E('h','Helping')],['Days between rounds','16','18',E('h','Helping +$1,380')],['Golfers with no name or contact','83 players','117',E('h','Helping')]]))+
+ blk('Where the revenue comes from',W(['','Golfers','Share of revenue','Effect on the course'],[
+  ['Top 10% of golfers','73','34%',E('','')],['Next 40%','294','47%',E('','')],['Everyone else','367','19%',E('','')]]))+'</div>'+
+ blk('Member use',W(['Membership','Members','Rounds each','Dues per round','Not played in 30 days','Effect on the course'],[
+  ['Gold','41','7.0','$35.70','3',E('','')],['Weekday','37','6.6','$22.70','6',E('x','Hurting, 6 may not renew')],['Season pass','29','8.3','$18.10','5',E('x','Hurting, 5 may not renew')]]));
+TABS.noshow=()=>HH([
+  ['Card and fee on online bookings','1.1% no-shows, was 3.9% before a card was needed.','+$1,460','not lost'],
+  ['Early cancels refill','92% of spots cancelled 7+ days out were booked again.','+$2,770','kept'],
+  ['Fees collected','No-show and late-cancel fees.','+$1,180','recovered']],
+ [['No card on phone and counter bookings','6.2% no-shows, 19 missed rounds.','−$2,940','lost'],
+  ['Groups arriving short','64 groups came with 81 fewer players than booked.','−$3,840','not played'],
+  ['Late cancels rarely refill','15% of spots cancelled under 24 hours were booked again.','−$1,710','after fees']])+
+ OLD.noshow()+
+ blk('No-shows by day and time',W(['When','Bookings','No-shows','Rate','Period before','Effect on the course'],[
+  ['Weekend mornings','214','2','0.9%','1.4%',E('h','Helping')],['Weekend afternoons','168','5','3.0%','2.9%',E('','')],['Weekday mornings','362','8','2.2%','2.6%',E('','')],['Weekday afternoons','342','15','4.4%','3.1%',E('x','Hurting −$620')]]))+
+ '<div class="a2">'+blk('Groups arriving short',W(['','This period','Period before','Effect on the course'],[
+  ['Groups that arrived short','64','52',E('x','Hurting')],['Players missing','81','63',E('x','Hurting −$3,840')],['Of all groups checked in','6.1%','5.2%',E('x','Hurting')]]))+
+ blk('Golfers who missed more than one round',W(['','This period','Period before','Effect on the course'],[
+  ['Golfers with 2 or more no-shows','9','11',E('','')],['No-shows from them','23','27',E('','')],['Share of all no-shows','32%','34%',E('','')]]))+'</div>'+
+ blk('Who cancelled',W(['','Bookings','Share','Spots filled again','Effect on the course'],[
+  ['The golfer','168','80%','62%',E('','')],['Your staff','42','20%','71%',E('','')],['Called off by the course','38','Not a cancellation','—',E('','Weather, 1 day')]]));
+TABS.shop=()=>HH([
+  ['Food and beverage up 14%','824 items at a 61% margin. Now 46% of shop sales.','+$910','on the period before'],
+  ['Shop sales per round up','$6.63 a round played, was $6.21.','+$1,010','on the period before'],
+  ['Average transaction up','$25.61, was $24.30.','+$820','on the period before']],
+ [['$1,940 of stock has not sold in 60 days','Rain jacket, logo umbrella, junior glove.','−$1,940','sitting in stock'],
+  ['Apparel down 9%','96 items, the second month falling.','−$280','on the period before'],
+  ['Best sellers ran out','Hot dogs and bottled water were out for 5 days between them.','−$410','usual sales missed']])+
+ OLD.shop()+
+ blk('Shop sales against rounds',W(['','This period','Period before','Effect on the course'],[
+  ['Shop sales per round played','$6.63','$6.21',E('h','Helping +$1,010')],['Rounds with a shop item added','22%','21%',E('','')],['Sales to walk-ups, no round','$4,870','$4,910',E('','')],['Discounts given','$312','$188',E('x','Hurting −$124')]]))+
+ blk('Out of stock',W(['Item','Days out','Usually sells a day','Sales missed','Effect on the course'],[
+  ['Hot dog','3','14','$189',E('x','Hurting −$189')],['Bottled water','2','10','$60',E('x','Hurting −$60')],['Pro V1 sleeve','4','6','$161',E('x','Hurting −$161')]]))+
+ blk('Stock on hand by category',W(['Category','Stock value','Weeks of stock at this pace','Not sold in 60 days','Effect on the course'],[
+  ['Food and beverage','$1,280','1.4','$0',E('','')],['Balls','$4,640','6.0','$0',E('','')],['Apparel','$9,870','13.8','$1,480',E('x','Hurting, slow')],['Gloves','$1,910','5.9','$460',E('','')]]));
+
+const FLAT=Object.assign({},TABS);
+const openS=new Set(['sheet0','book0','golfers0','noshow0','shop0']);
+const PLAN={
+ sheet:[['Busiest and quietest hours','Busiest Sat 6–10 AM, 98% full. Quietest Tue 1–5 PM, 29%.',['Busiest and quietest hours']],
+  ['By day of the week','Best Saturday, 93% full. Weakest Tuesday, 41%.',['By day of the week']],
+  ['By time of day','Early 84% full. Late 39%.',['By time of day']],
+  ['Golfers you could not place','92 never placed. 46 booked after an alert.',['Golfers you could not place']],
+  ['Days the course closed','1 day for weather, 38 rounds called off.',['Days the course closed']],
+  ['Next 30 days','1,980 rounds expected, 18% under the last 30.',['Projections · next 30 days']]],
+ book:[['How golfers booked and paid','72% online, 88% by card, 68% with a cart.',['How golfers booked','Where they paid','Card or cash','Cart or walking','How far ahead they booked'],1],
+  ['By how they booked','No-shows: online 2.1%, by phone 8.3%.',['By how they booked']],
+  ['Paid against the posted price','31% of rounds paid below posted.',['What golfers paid against the posted price']],
+  ['Beyond the green fee','Carts on 68% of rounds, $1.12 of shop items a round.',['Beyond the green fee']]],
+ golfers:[['Golfer groups','148 regulars, 212 new, 38 at risk, 96 inactive.',['Golfer groups']],
+  ['First-timers and returning','71% returning. 58% of last period’s golfers played again.',['First-timers and returning golfers','Coming back']],
+  ['Members and public','Members played 22% of rounds. 14 have not played in 30 days.',['Members and public','Member use']],
+  ['Where the revenue comes from','The top 10% of golfers brought 34% of revenue.',['Where the revenue comes from']],
+  ['Most rounds','M. Chen, 14 rounds.',['Most rounds last month']]],
+ noshow:[['By how they booked','With a card and a fee 1.1%. With no card 6.2%.',['No-shows by how they booked']],
+  ['By day and time','Worst on weekday afternoons, 4.4%.',['No-shows by day and time']],
+  ['Groups arriving short','64 groups, 81 players missing.',['Groups arriving short']],
+  ['Repeat no-shows','9 golfers made 32% of all no-shows.',['Golfers who missed more than one round']],
+  ['Cancellations','210 cancelled. Under 24 hours, 15% of spots refilled.',['When they cancelled','Late cancels, under 24 hours','Who cancelled']]],
+ shop:[['By category','Food and beverage 46% of sales, up 14%. Apparel down 9%.',['By category']],
+  ['Shop sales against rounds','$6.63 a round played, was $6.21.',['Shop sales against rounds']],
+  ['Best sellers','Hot dog, Pro V1 sleeve, bottled water.',['Best sellers']],
+  ['Out of stock','3 items ran out, $410 of usual sales missed.',['Out of stock']],
+  ['Stock on hand','$17,700 in stock. $1,940 has not sold in 60 days.',['Stock on hand by category','Not selling']]]};
+const KEY={
+ sheet:[['Unsold player spots','1,348','−112','up'],['Value of unsold spots','$63,900','−$5,300','up'],['Earned per spot offered','$26.40','+$1.90','up'],['Tee times sold out','96','+15','up'],['Golfers not placed','92','+6','dn']],
+ book:[['Booked online','72%','+6 pts','up'],['Avg. days booked ahead','3.4 days','+0.3',''],['Avg. group size','2.9 players','+0.2','up'],['Standard spots sold','71%','+2 pts','up'],['Twilight spots sold','38%','−4 pts','dn'],['Rounds paid below posted','31%','+2 pts','dn']],
+ golfers:[['Golfers who played','734','+52','up'],['First-timers','212','+38','up'],['Returning golfers','522','+14','up'],['Played again from the period before','58%','+4 pts','up'],['Days between rounds','16','−2','up'],['Regulars gone quiet','38','+9','dn']],
+ noshow:[['No-show rate','2.8%','+0.3 pts','dn'],['Lost to no-shows','−$4,180','−$390','dn'],['Fees recovered','+$1,120','+$260','up'],['Lost to late cancels','−$1,710','−$140','dn'],['Groups arriving short','64','+12','dn'],['Net','−$4,770','−$460','dn']],
+ shop:[['Transactions','624','+31','up'],['Items sold','1,412','+88','up'],['Shop revenue','$15,980','+6%','up'],['Margin','42%','+1 pt','up'],['Average transaction','$25.61','+$1.31','up'],['Shop sales per round','$6.63','+$0.42','up']]};
+const keys=k=>'<div class="astat">'+KEY[k].map(f=>'<div><span>'+f[0]+'</span><b>'+f[1]+'</b><small class="'+f[3]+'">'+f[2]+' on the period before</small></div>').join('')+'</div>';
+const WRITE={
+ sheet:['The tee sheet was 64% full, up 4 points. Weekend mornings carried the month: Saturday and Sunday from 6 to 10 AM were 94% full and sold out a week ahead on 7 of 9 days, and 96 tee times sold out in all.','The gap is weekday afternoons. Tuesday to Thursday after 1 PM were 37% full, and those hours hold 71% of the $63,900 in unsold spots. Tuesday was the weakest day for the fourth period running. 92 golfers asked for an opening and were never placed, all on weekend mornings.'],
+ book:['72% of bookings came in online, up from 66%, and groups were a little larger at 2.9 players. Golfers booked 3.4 days ahead on average; one in five booked the same day.','Twilight sold 38% of its spots against 71% for standard times. 31% of rounds were paid below the posted price, $6,430 in all, mostly member and resident rates. Phone bookings no-showed at 8.3% against 2.1% online.'],
+ golfers:['734 golfers played, 52 more than the period before. 212 were here for the first time, and 58% of the period before\u2019s golfers played again, up 4 points. Regulars are coming back sooner, every 16 days instead of 18.','38 regulars have gone quiet and none has a booking ahead; they paid $7,290 in their last 90 days. 14 members have not played in 30 days. The top 10% of golfers brought in 34% of revenue.'],
+ noshow:['The no-show rate was 2.8%, up 0.3 points. Bookings with a card and a no-show fee missed 1.1% of the time; phone and counter bookings with no card missed 6.2% and made up $2,940 of the $4,180 lost.','64 groups arrived with 81 fewer players than they booked, 12 more groups than the period before. Spots cancelled a week or more ahead were filled again 92% of the time; under 24 hours, 15%.'],
+ shop:['Shop revenue was $15,980 from 624 transactions, up 6%, at a 42% margin. Food and beverage grew 14% and is now 46% of sales. Sales per round played rose to $6.63.','Apparel fell 9% and holds almost 14 weeks of stock. $1,940 of stock has not sold in 60 days. Hot dogs, bottled water and Pro V1 sleeves each ran out, about $410 of usual sales missed.']};
+function build(k){const d=document.createElement('div');d.innerHTML=FLAT[k]();const st=d.querySelector(':scope > .astat'),hh=d.querySelector(':scope > .a2');const B={};
+ d.querySelectorAll('.ablk').forEach(b=>{if(hh.contains(b))return;B[b.querySelector('h3').textContent]=b;});
+ const ids=PLAN[k].map((s,i)=>k+i),all=ids.every(i=>openS.has(i));
+ return keys(k)+'<div class="ablk"><div class="dhd"><h3>Details</h3><button type="button" class="lnk2" data-all="'+k+'">'+(all?'Close all':'Open all')+'</button></div><div class="secs">'+
+  PLAN[k].map((s,i)=>{const id=k+i,bl=s[2].map(t=>B[t]).filter(Boolean);
+   const body=bl.length===1?bl[0].innerHTML.replace(/<h3>.*?<\/h3>/,''):s[3]?'<div class="a2">'+bl.map(b=>b.outerHTML).join('')+'</div>':bl.map(b=>b.outerHTML).join('');
+   const h=(body.match(/class="eff"><i class="sd ok"/g)||[]).length,x=(body.match(/class="eff"><i class="sd bad"/g)||[]).length,o=openS.has(id);
+   return '<button type="button" class="sech" data-sec="'+id+'" aria-expanded="'+o+'"><b>'+s[0]+'</b><span class="ss">'+s[1]+'</span><span class="sv">'+(h?'<span><i class="sd ok"></i>'+h+' helping</span>':'')+(x?'<span><i class="sd bad"></i>'+x+' hurting</span>':'')+'</span><span class="so">'+(o?'Close':'Open')+'</span></button>'+(o?'<div class="secb">'+body+'</div>':'');}).join('')+'</div></div>'+blk('Summary','<article class="arevb">'+WRITE[k].map(p=>'<p>'+p+'</p>').join('')+'</article>');}
+Object.keys(PLAN).forEach(k=>PLAN[k].forEach((s,i)=>openS.add(k+i)));
+Object.keys(PLAN).forEach(k=>{TABS[k]=()=>build(k);});
+const tl=(k,n)=>'<button type="button" class="lnk2" data-t="'+k+'">'+n+'</button>';
+const chg=(a,b)=>{const na=num(a),nb=num(b);if(na==null||nb==null)return '—';const d=na-nb,dec=/\.\d\d/.test(a+b)?2:/\.\d/.test(a+b)?1:0;return d===0?'0':(d>0?'+':'−')+(a.includes('$')?'$':'')+Math.abs(d).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+(a.includes('%')?(Math.abs(d)===1?' pt':' pts'):'');};
+const tone=x=>{if(x[3]==='h')return 'up';if(x[3]!=='x')return '';const na=num(x[1]),nb=num(x[2]);return nb&&Math.abs(na-nb)/nb<.1?'wn':'dn';};
+const spark=(a,b,seed,tc)=>{const na=num(a),nb=num(b),lo=Math.min(na,nb),hi=Math.max(na,nb),sp=(hi-lo)||1;const v=[0,1,2,3].map(i=>nb+((seed*(i+3)*7)%11-5)/5*sp*.6).concat([nb,na]);const mn=Math.min(...v),mx=Math.max(...v),r=(mx-mn)||1;
+ return '<svg class="spk '+(tc||'')+'" viewBox="0 0 66 20" aria-hidden="true"><polyline points="'+v.map((x,i)=>(3+i*12)+','+(17-(x-mn)/r*14).toFixed(1)).join(' ')+'"/><circle cx="63" cy="'+(17-(na-mn)/r*14).toFixed(1)+'" r="2"/></svg>';};
+const AREA=(k,name,cols,rows,trend)=>'<div class="ablk"><div class="dhd"><h3>'+name+'</h3>'+(k?'<button type="button" class="lnk2" data-t="'+k+'">Open</button>':'')+'</div>'+
+ tbl(cols,rows.map((x,i)=>{const tc=tone(x);return [x[0],'<b class="'+tc+'">'+x[1]+'</b>',x[2],'<span class="och '+tc+'">'+chg(x[1],x[2])+'</span>',trend?spark(x[1],x[2],i+name.length,tc):''];}),'tight ovt')+'</div>';
+const C1=['','This period','Period before','Change','Last 6 periods'];
+TABS.sum=()=>'<div class="a2 ovg">'+
+ AREA('sheet','Tee sheet',C1,[['Tee sheet filled','64%','60%','h'],['Unsold player spots','1,348','1,460','h'],['Value of unsold spots','$63,900','$69,200','h'],['Earned per spot offered','$26.40','$24.50','h'],['Tee times sold out','96','81','h'],['Golfers not placed','92','86','x']],1)+
+ AREA('book','Bookings',C1,[['Bookings','1,086','1,006','h'],['Booked online','72%','66%','h'],['Average group size','2.9','2.7','h'],['Days booked ahead','3.4','3.1',''],['Twilight spots sold','38%','42%','x'],['Rounds paid below posted','31%','29%','x']],1)+
+ AREA('golfers','Golfers',C1,[['Golfers who played','734','682','h'],['First-timers','212','174','h'],['Played again from the period before','58%','54%','h'],['Days between rounds','16','18','h'],['Regulars gone quiet','38','29','x'],['Members not played in 30 days','14','11','x']],1)+
+ AREA('noshow','No-shows',C1,[['No-show rate','2.8%','2.5%','x'],['Lost to no-shows','$4,180','$3,790','x'],['Fees recovered','$1,120','$860','h'],['Lost to late cancels','$1,710','$1,570','x'],['Groups arriving short','64','52','x'],['Spots filled again','127','109','h']],1)+
+ AREA('shop','Pro shop',C1,[['Shop revenue','$15,980','$15,070','h'],['Transactions','624','593','h'],['Average transaction','$25.61','$24.30','h'],['Margin','42%','41%','h'],['Shop sales per round','$6.63','$6.21','h'],['Stock not sold in 60 days','$1,940','$1,420','x']],1)+
+ AREA('sheet','Next 30 days',['','Expected','Last 30 days','Change',''],[['Rounds','1,980','2,412','x'],['Revenue','$92,500','$114,280','x'],['Tee sheet filled','55%','64%','x'],['Players booked so far','583','641','x'],['Days behind usual, next 7','2','1','x'],['Days closed','1','1','']],0)+
+ '</div>'+'<div class="okey"><span><i class="sd ok"></i>Better than the period before</span><span><i class="sd warn"></i>A little worse</span><span><i class="sd bad"></i>Worse</span><span><i class="sd"></i>No real change</span></div>'+
+ blk('Monthly review','<article class="arevb"><p>October was the strongest month of the year. 2,412 rounds were played, 9% more than September, and green-fee and cart revenue reached $114,280, up 12%. The tee sheet was 64% full across the month, up 4 points.</p><p>Weekend mornings and new golfers did the most for the month. Weekday afternoons and twilight held it back: together they hold most of the $63,900 in unsold spots. No-shows rose slightly to 2.8% of bookings, mostly on phone bookings with no card.</p><p>The next 30 days are booked 18% under the last 30, which is usual for late November.</p><p><button type="button" class="lnk2" data-t="review">All monthly reviews</button></p></article>');
+function render(){const T=[['sum','Overview'],['sheet','Tee sheet'],['book','Bookings'],['golfers','Golfers'],['noshow','No-shows'],['shop','Pro shop'],['review','Reviews']];
   $("sc").innerHTML='<div class="ytop atop"><h2 class="ttl">Analytics</h2><span class="aper">Oct 17 – Nov 16</span><span class="acts">'+ib('cal','Choose the month','range')+ib('filt','Filter','filt')+ib('dl','Export','dl')+'</span></div>'+head()+
   '<div class="utabs" role="tablist">'+T.map(t=>'<button type="button" role="tab" aria-selected="'+(tab===t[0])+'" class="'+(tab===t[0]?'on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('')+'<i class="uind"></i></div><div class="apanel">'+TABS[tab]()+'</div>';
   const on=$("sc").querySelector('.utabs .on'),ind=$("sc").querySelector('.uind');if(on&&ind){ind.style.left=on.offsetLeft+'px';ind.style.width=on.offsetWidth+'px';}
@@ -1141,7 +1350,7 @@ function render(){const T=[['sheet','Tee sheet'],['book','Bookings'],['golfers',
 $("sc").addEventListener('click',e=>{const g=x=>e.target.closest(x);let b;
   if(b=g('[data-mt]')){metric=b.dataset.mt;render();return;}if(b=g('[data-t]')){tab=b.dataset.t;render();return;}
   if(b=g('[data-rv]')){rev=rev===+b.dataset.rv?-1:+b.dataset.rv;render();return;}
-  if(b=g('[data-a]')){const k=b.dataset.a;toast(k==='pdf'?'Downloads the report as a PDF.':k==='dl'?'Exports this tab as a CSV.':k==='ask'?'Answers here, with the numbers it used.':k==='filt'?'Filter: round type, booking channel, members or public.':'Pick the month to look back on: the last 30 days, a past month, or your own dates.');}});
+  if(b=g('[data-sec]')){const i=b.dataset.sec;openS.has(i)?openS.delete(i):openS.add(i);render();return;}if(b=g('[data-all]')){const k=b.dataset.all,ids=PLAN[k].map((s,i)=>k+i),all=ids.every(i=>openS.has(i));ids.forEach(i=>all?openS.delete(i):openS.add(i));render();return;}if(b=g('[data-a]')){const k=b.dataset.a;toast(k==='pdf'?'Downloads the report as a PDF.':k==='dl'?'Exports this tab as a CSV.':k==='ask'?'Answers here, with the numbers it used.':k==='filt'?'Filter: round type, booking channel, members or public.':'Pick the month to look back on: the last 30 days, a past month, or your own dates.');}});
 window.addEventListener('resize',render);render();
 })();
 </script>
