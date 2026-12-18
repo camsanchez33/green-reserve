@@ -30,7 +30,7 @@ export const tabHasContent = (keys: (DetailRow | null | undefined | false)[], se
 export function TabView({ keys, sections, empty, lead, loading, changes, foot, summary }: { keys: (DetailRow | null | undefined | false)[]; sections: (SectionSpec | null | undefined | false)[]; empty: string; lead?: ReactNode; loading?: boolean;
   /** A table on the tab has a Change column, so the colours need their key. */ changes: boolean;
   /** Lines that belong under Details. */ foot?: ReactNode;
-  /** The tab's written Summary: last, and only once the tab has its key numbers (with none there is nothing to write from, and the tab has said so). */ summary?: ReactNode }) {
+  /** The tab's written Summary: last, and only once the tab has its key numbers and has not said its one empty line (`lead`): with nothing in the dates there is nothing to write from, and the tab has said so. */ summary?: ReactNode }) {
   const nothing = !keysOf(keys).length && !sectionsOf(sections).length;
   return (<>
     {loading && <Note>Loading…</Note>}
@@ -38,7 +38,7 @@ export function TabView({ keys, sections, empty, lead, loading, changes, foot, s
     <KeyNumbers rows={keys} />
     <Details sections={sections} colourKey={changes} />
     {foot}
-    {!loading && keysOf(keys).length > 0 && summary}
+    {!loading && !lead && keysOf(keys).length > 0 && summary}
   </>);
 }
 

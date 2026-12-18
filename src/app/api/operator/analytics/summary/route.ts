@@ -10,9 +10,16 @@ import { tabSummary } from '@/lib/analytics-summary-data';
 // (lib/analytics-summary-data tabRows: money rows only with money.payments, cost and margin only for the owner), so a
 // summary can only be written from, and can only quote, what this login's tab shows. Gated like the rest of
 // Analytics, before any read. A POST because it can make a paid model call and store its text. The reply is the two
-// paragraphs or one plain line to show instead; a model failure is never an error here. Everything is awaited.
+// paragraphs, or one plain line to show instead, or { wait: true } when another request is writing this same summary
+// right now (the page asks once more shortly); a model failure is never an error here. Everything is awaited.
 export const maxDuration = 60;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A date that is on the calendar: "2026-02-30" and "0000-00-00" are not. */
+const realDate = (d: unknown): d is string => {
+  if (typeof d !== 'string' || !DATE.test(d)) return false;
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+};
 const MAX_DAYS = 400;
 const ANALYTICS_CALLS_PER_HOUR = 600;
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -28,7 +35,7 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as { tab?: unknown; from?: unknown; to?: unknown } | null;
   const tab = body?.tab, from = body?.from, to = body?.to;
   if (!isSummaryTab(tab)) return NextResponse.json({ error: 'That tab has no summary.' }, { status: 400, headers: NO_STORE });
-  if (typeof from !== 'string' || typeof to !== 'string' || !DATE.test(from) || !DATE.test(to)) return NextResponse.json({ error: 'Pick the dates first.' }, { status: 400, headers: NO_STORE });
+  if (!realDate(from) || !realDate(to)) return NextResponse.json({ error: 'Pick the dates first.' }, { status: 400, headers: NO_STORE });
   if (from > to) return NextResponse.json({ error: 'The start date is after the end date.' }, { status: 400, headers: NO_STORE });
   const span = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
   if (!Number.isFinite(span) || span > MAX_DAYS) return NextResponse.json({ error: `Pick a range of ${MAX_DAYS} days or fewer.` }, { status: 400, headers: NO_STORE });

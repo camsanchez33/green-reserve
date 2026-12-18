@@ -15,7 +15,12 @@ export function assistantKeyPresent(): boolean {
 
 /** The per-persona kill switch: ASSISTANT_OFF="golfer,homepage" turns those off everywhere without touching the key. */
 export function personaOff(persona: AssistantPersona): boolean {
-  return (process.env.ASSISTANT_OFF ?? '').split(',').map(x => x.trim().toLowerCase()).includes(persona);
+  return assistantOff(persona);
+}
+
+/** The same switch for a model feature that is not a persona: ASSISTANT_OFF="tabsum" turns the Analytics tab summaries off (lib/analytics-summary-data). */
+export function assistantOff(name: string): boolean {
+  return (process.env.ASSISTANT_OFF ?? '').split(',').map(x => x.trim().toLowerCase()).includes(name);
 }
 
 /**

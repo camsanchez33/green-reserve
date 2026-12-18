@@ -5,8 +5,12 @@
 //   - the rows it rebuilds are the rows the tab's own routes send, for every tab and login;
 //   - a login without money.payments sends no dollar figure to the model and is shown none back;
 //   - a draft with an invented figure is retried once and never shown or stored;
-//   - a stored summary is shown again without calling the model; changed rows are written again, inside the caps;
-//   - the caps (per login, per dates, per course and day), and what is shown when one is reached;
+//   - a stored summary is shown again without calling the model, and only while the tab's rows are the ones it was
+//     written from; changed rows are written again, inside the caps;
+//   - the caps (per login, per dates, per course and day, every real course per day), the off switch, and the plain
+//     line shown when one is reached;
+//   - two requests for the same summary at once make one paid call; a failed call waits five minutes, a failed check an hour;
+//   - a custom amount's typed name is never sent; impossible dates are refused;
 //   - the one plain line: too little in the dates, no key, a failed call, a failed check.
 // Run: npx tsx scripts/analytics-summary-db-test.ts   (needs DATABASE_URL: a local Postgres, never prod)
 import { createServer } from 'node:http';
@@ -29,8 +33,8 @@ import { teeTimeInstant } from '../src/lib/booking-events';
 import { shopPerRoundRow, type DetailRow, type DetailTable, type TabDetail, type Who } from '../src/lib/analytics-tabs';
 import { NOT_ENOUGH, NOT_NOW, SUMMARY_TABS, type SummaryFacts, type SummaryTab } from '../src/lib/analytics-summary';
 import {
-  tabRows, tabSummary, shapeOf, loginCapKey, datesCapKey, courseCapKey, SUMMARY_MODEL,
-  SUMMARIES_PER_LOGIN_PER_HOUR, SUMMARIES_PER_DATES_PER_DAY, SUMMARIES_PER_COURSE_PER_DAY, FAILED_WAIT_MS,
+  tabRows, tabSummary, shapeOf, loginCapKey, datesCapKey, courseCapKey, platformCapKey, SUMMARY_MODEL,
+  SUMMARIES_PER_LOGIN_PER_HOUR, SUMMARIES_PER_DATES_PER_DAY, SUMMARIES_PER_COURSE_PER_DAY, SUMMARIES_PER_DAY_PLATFORM, FAILED_CHECK_WAIT_MS, FAILED_CALL_WAIT_MS,
 } from '../src/lib/analytics-summary-data';
 import { GET as analyticsGet } from '../src/app/api/operator/analytics/route';
 import { GET as shopGet } from '../src/app/api/operator/analytics/shop/route';
@@ -54,6 +58,7 @@ async function cleanup() {
   await prisma.booking.deleteMany({ where: { courseId: { in: ids } } });
   await prisma.teeTime.deleteMany({ where: { courseId: { in: ids } } });
   if (ids.length) await prisma.rateLimit.deleteMany({ where: { OR: ids.map(id => ({ key: { contains: id } })) } });
+  await prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'birdie:tabsum:platform:' } } }); // a local database only (see the guard below)
   await prisma.courseStaff.deleteMany({ where: { email: { startsWith: TAG } } });
   await prisma.course.deleteMany({ where: { id: { in: ids } } });
   await prisma.courseOperator.deleteMany({ where: { email: { startsWith: TAG } } });
@@ -63,6 +68,7 @@ async function cleanup() {
   if (/neon\.tech|greenreserve\.app/.test(process.env.DATABASE_URL ?? '')) { console.error('Refusing: DATABASE_URL looks like prod.'); process.exit(1); }
   process.env.RESEND_API_KEY = '';
   const saved = { key: process.env.ANTHROPIC_API_KEY, base: process.env.ANTHROPIC_BASE_URL };
+  delete process.env.ASSISTANT_OFF;
   await cleanup();
   const today = todayIn(tz);
   const d = (n: number) => addDaysStr(today, -n);
@@ -119,8 +125,10 @@ async function cleanup() {
   const honest = (f: SummaryFacts) => [`${first(f).label} came to ${first(f).thisPeriod} in these dates, against ${first(f).periodBefore} in the period before.`, 'It is worth keeping an eye on over the next few weeks.'];
   const invented = () => ['Rounds rose to 98,765 this period.', 'Keep it up.'];
   let write: (f: SummaryFacts, retry: boolean) => string[] | { status: number } = honest;
+  let slowMs = 0;
   const stub = createServer((rq, rs) => {
-    let b = ''; rq.on('data', x => { b += x; }); rq.on('end', () => {
+    let b = ''; rq.on('data', x => { b += x; }); rq.on('end', async () => {
+      if (slowMs) await new Promise(r => setTimeout(r, slowMs));
       const body = JSON.parse(b || '{}') as Sent, content = body.messages?.[0]?.content ?? '';
       const facts = JSON.parse(content.slice(content.indexOf('<tab_numbers>') + 13, content.indexOf('</tab_numbers>'))) as SummaryFacts;
       const retry = /was not accepted/.test(content);
@@ -128,7 +136,7 @@ async function cleanup() {
       const out = write(facts, retry);
       if (!Array.isArray(out)) { rs.writeHead(out.status, { 'content-type': 'application/json' }); rs.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'stub failure' } })); return; }
       rs.writeHead(200, { 'content-type': 'application/json' });
-      rs.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify({ paragraphs: out }) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 900, output_tokens: 120 } }));
+      rs.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: out.join('\n\n') }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 900, output_tokens: 120 } }));
     });
   });
   await new Promise<void>(r => stub.listen(0, '127.0.0.1', () => r()));
@@ -138,10 +146,12 @@ async function cleanup() {
   const post = async (token: string | null, body: unknown) => {
     jar = token ? { gr_operator: token } : {};
     const r = await summaryPost(new NextRequest('http://localhost/api/operator/analytics/summary', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));
-    return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() as { summary?: string[] | null; line?: string | null; error?: string } };
+    return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() as { summary?: string[] | null; line?: string | null; wait?: boolean; error?: string } };
   };
   const ask = (token: string, tab: SummaryTab, range = RANGE) => post(token, { tab, ...range });
   const rowOf = (courseId: string, tab: string, shape: string, range = RANGE) => prisma.analyticsTabSummary.findUnique({ where: { courseId_tab_fromDate_toDate_shape: { courseId, tab, fromDate: range.from, toDate: range.to, shape } } });
+  /** Lets go of every one-minute claim on writing a summary, as a minute passing would. */
+  const unclaim = () => prisma.rateLimit.deleteMany({ where: { key: { startsWith: 'birdie:tabsum:writing:' } } });
   const setCount = (key: string, count: number) => prisma.rateLimit.upsert({ where: { key }, create: { key, count, windowStart: new Date() }, update: { count, windowStart: new Date() } });
   const OWNER: Who = { money: true, cost: true }, MONEY: Who = { money: true, cost: false }, PLAIN: Who = { money: false, cost: false };
 
@@ -151,8 +161,10 @@ async function cleanup() {
   const refused = await ask(none.token, 'sheet');
   ok('a login without analytics.view: 403, no model call, nothing stored', refused.status === 403 && seen.length === 0 && (await prisma.analyticsTabSummary.count({ where: { courseId: A.course.id } })) === 0, refused);
   const bad = [await post(A.owner, { tab: 'review', ...RANGE }), await post(A.owner, { tab: 'overview', ...RANGE }), await post(A.owner, { tab: 'sheet' }), await post(A.owner, { tab: 'sheet', from: RANGE.to, to: RANGE.from }),
-    await post(A.owner, { tab: 'sheet', from: d(500), to: d(1) }), await post(A.owner, { tab: 'sheet', from: '2026-1-1', to: 'x' }), await post(A.owner, 'nonsense')];
-  ok('a tab with no summary, missing or backward dates, too long a range, junk: 400 with a sentence, no model call', bad.every(r => r.status === 400 && !!r.body.error) && seen.length === 0, bad.map(r => [r.status, r.body]));
+    await post(A.owner, { tab: 'sheet', from: d(500), to: d(1) }), await post(A.owner, { tab: 'sheet', from: '2026-1-1', to: 'x' }), await post(A.owner, 'nonsense'),
+    await post(A.owner, { tab: 'sheet', from: '2026-02-30', to: '2026-03-10' }), await post(A.owner, { tab: 'sheet', from: '2026-02-01', to: '2026-02-31' }), await post(A.owner, { tab: 'sheet', from: '0000-00-00', to: '0000-00-01' }),
+    await post(A.owner, { tab: 'sheet', from: '2026-13-01', to: '2026-13-05' }), await post(A.owner, { tab: 'sheet', from: '9999-99-99', to: '9999-99-99' })];
+  ok('a tab with no summary, missing or backward dates, too long a range, junk, a date not on the calendar: 400 with a sentence, no model call', bad.every(r => r.status === 400 && !!r.body.error) && seen.length === 0, bad.map(r => [r.status, r.body]));
 
   // ── 2. The rows rebuilt here are the rows the tab's own routes send ──
   const getJson = async (token: string, h: (r: NextRequest) => Promise<Response>, path: string) => { jar = { gr_operator: token }; return (await h(new NextRequest(`http://localhost${path}`))).json(); };
@@ -181,7 +193,7 @@ async function cleanup() {
   const sent1 = seen[0];
   ok('the owner\'s Tee sheet summary is written and shown: two paragraphs, no line', o1.status === 200 && seen.length === 1 && Array.isArray(o1.body.summary) && o1.body.summary.length === 2 && o1.body.line === null && canon(o1.body.summary) === canon(honest(sent1.facts)), o1);
   ok('the reply is never cached', o1.cache === 'no-store' && anon.cache !== 'public');
-  ok('the model is the monthly review\'s, asked for a structured reply, with no tools', sent1.body.model === SUMMARY_MODEL && !sent1.body.tools && JSON.stringify(sent1.body.output_config).includes('json_schema') && /Never calculate/.test(sent1.body.system));
+  ok('the model is the cheap one for small drafts, asked for plain text, with no tools', sent1.body.model === SUMMARY_MODEL && sent1.body.model === 'claude-haiku-4-5' && !sent1.body.tools && sent1.body.output_config === undefined && /Never calculate/.test(sent1.body.system));
   ok('what it was sent: this course, this tab, these dates, the tab\'s rows', sent1.facts.course === 'Pine Hollow GC' && sent1.facts.tab === 'Tee sheet' && sent1.facts.keyNumbers.length > 0 && sent1.facts.tables.length > 0 && JSON.stringify(sent1.facts).includes('$'), sent1.facts);
   ok('…and no golfer: no name, email or phone anywhere in the request', !/Golfer Name|@t\.local|2025550101|\+1202/.test(JSON.stringify(seen.map(s => s.body))));
   const stored1 = await rowOf(A.course.id, 'sheet', 'money:owner');
@@ -189,7 +201,7 @@ async function cleanup() {
   const o2 = await ask(A.owner, 'sheet');
   ok('asked again: the stored summary, and the model is not called a second time', seen.length === 1 && canon(o2.body) === canon(o1.body), [seen.length, o2.body]);
   const used = async (key: string) => (await prisma.rateLimit.findUnique({ where: { key } }))?.count ?? 0;
-  ok('…and only the written one counted against the caps', (await used(loginCapKey(A.course.id, A.op.id))) === 1 && (await used(courseCapKey(A.course.id, tz))) === 1 && (await used(datesCapKey(A.course.id, 'sheet', RANGE, 'money:owner'))) === 1);
+  ok('…and only the written one counted against the caps, the platform\'s included', (await used(loginCapKey(A.course.id, A.op.id))) === 1 && (await used(courseCapKey(A.course.id, tz))) === 1 && (await used(datesCapKey(A.course.id, 'sheet', RANGE, 'money:owner'))) === 1 && (await used(platformCapKey())) === 1);
 
   // ── 4. The session's course only ──
   const cross = await post(A.owner, { tab: 'shop', ...RANGE, courseId: B.course.id, course: B.course.id, who: { money: true, cost: true } });
@@ -224,7 +236,10 @@ async function cleanup() {
   ok('…the draft is never stored as text; the rows are marked as tried', failedRow?.body === null && failedRow.inputHash === null && !!failedRow.failedHash && /98,765/.test(failedRow.error ?? ''), failedRow);
   const i2 = await ask(A.owner, 'golfers');
   ok('asked again straight away: the plain line, and the model is not called for rows it just failed on', seen.length === at + 2 && i2.body.line === NOT_NOW);
-  await prisma.analyticsTabSummary.update({ where: { id: failedRow!.id }, data: { failedAt: new Date(Date.now() - FAILED_WAIT_MS - 1000) } });
+  await unclaim();
+  await prisma.analyticsTabSummary.update({ where: { id: failedRow!.id }, data: { failedAt: new Date(Date.now() - FAILED_CALL_WAIT_MS - 1000) } });
+  ok('a failed check waits the hour, not the five minutes of a failed call', /^the draft failed the check: /.test(failedRow!.error ?? '') && (await ask(A.owner, 'golfers')).body.line === NOT_NOW && seen.length === at + 2);
+  await prisma.analyticsTabSummary.update({ where: { id: failedRow!.id }, data: { failedAt: new Date(Date.now() - FAILED_CHECK_WAIT_MS - 1000) } });
   write = (f, retry) => (retry ? honest(f) : invented());
   const i3 = await ask(A.owner, 'golfers');
   ok('after the wait it is tried again, and a retry that passes the check is shown and stored', seen.length === at + 4 && Array.isArray(i3.body.summary) && !JSON.stringify(i3.body).includes('98,765') && (await rowOf(A.course.id, 'golfers', 'money:owner'))?.failedHash === null, i3);
@@ -245,25 +260,26 @@ async function cleanup() {
   const lateBooking = await prisma.booking.create({ data: { teeTimeId: extra2.id, courseId: A.course.id, golferName: 'Second Addition', golferEmail: `${TAG}+late2@t.local`, players: 1, greenFeeTotal: 5000, cartFeeTotal: 0, accessFeeTotal: 150, totalAmount: 5150, status: 'completed', paymentStatus: 'paid', checkedInAt: teeTimeInstant(tz, d(2), '16:00')!, createdAt: teeTimeInstant(tz, d(2), '15:00')! } });
   at = seen.length;
   const capped = await ask(A.owner, 'book');
-  const bookNow = (await tabRows(A.course.id, tz, 'book', RANGE, OWNER))!.detail.keys;
-  const quoted = after.body.summary![0], stillThere = bookNow.some(k => quoted.includes(`${k.label} came to`) && seen[at - 1].facts.keyNumbers.find(r => r.label === k.label)?.thisPeriod === first(seen[at - 1].facts).thisPeriod);
   ok('at the per-dates cap the model is not called', seen.length === at && capped.status === 200, capped);
-  ok('…and the stored summary is shown only if every figure in it is still on the tab; otherwise the plain line', capped.body.summary ? canon(capped.body.summary) === canon(after.body.summary) && stillThere : capped.body.line === NOT_NOW, [capped.body, quoted]);
-  // Both ways, made certain: a stored text whose figures are all still on the tab is kept; one with a figure that has gone is not.
+  ok('…and the summary stored from the rows as they were is not shown for rows that have changed: the plain line', capped.body.summary === null && capped.body.line === NOT_NOW, capped.body);
+  // Even one whose every figure is still on the tab: it was written from other rows.
   const bookRow = (await rowOf(A.course.id, 'book', 'money:owner'))!;
-  const live = bookNow.find(k => k.now != null && k.before != null)!;
-  const factsNow = (await import('../src/lib/analytics-summary')).summaryFacts({ course: 'Pine Hollow GC', tab: 'book', range: RANGE, before: { from: d(60), to: d(31) }, detail: (await tabRows(A.course.id, tz, 'book', RANGE, OWNER))!.detail });
-  const liveFact = factsNow.keyNumbers.find(r => r.label === live.label)!;
-  await prisma.analyticsTabSummary.update({ where: { id: bookRow.id }, data: { inputHash: 'older-rows', body: JSON.stringify([`${liveFact.label} came to ${liveFact.thisPeriod}.`, 'Worth watching.']) } });
-  const kept = await ask(A.owner, 'book');
-  ok('capped, with a stored summary whose figures are all still on the tab: that summary is shown', seen.length === at && kept.body.summary?.[0] === `${liveFact.label} came to ${liveFact.thisPeriod}.`, kept.body);
+  const liveFacts = (await import('../src/lib/analytics-summary')).summaryFacts({ course: 'Pine Hollow GC', tab: 'book', range: RANGE, before: { from: d(60), to: d(31) }, detail: (await tabRows(A.course.id, tz, 'book', RANGE, OWNER))!.detail });
+  await prisma.analyticsTabSummary.update({ where: { id: bookRow.id }, data: { body: JSON.stringify(honest(liveFacts)) } });
+  const other = await ask(A.owner, 'book');
+  ok('…nor is a stored text whose figures all happen to be on the tab still, when its rows are not these rows', seen.length === at && other.body.summary === null && other.body.line === NOT_NOW, other.body);
+  await prisma.analyticsTabSummary.update({ where: { id: bookRow.id }, data: { body: bookRow.body } });
+  // The rows go back to the ones it was written from: it is shown again, capped or not, with no call.
+  await prisma.booking.delete({ where: { id: lateBooking.id } }); await prisma.teeTime.delete({ where: { id: extra2.id } });
+  const back = await ask(A.owner, 'book');
+  ok('capped, with the rows back to the ones the stored summary was written from: that summary is shown', seen.length === at && canon(back.body.summary) === canon(after.body.summary), back.body);
   await prisma.analyticsTabSummary.update({ where: { id: bookRow.id }, data: { body: JSON.stringify(['Bookings came to 98,765.', 'Worth watching.']) } });
   const gone = await ask(A.owner, 'book');
-  ok('capped, with a stored summary holding a figure the tab no longer shows: the plain line, never the old text', seen.length === at && gone.body.summary === null && gone.body.line === NOT_NOW, gone.body);
+  ok('capped, with a stored text that fails the check against its own rows: the plain line, never that text', seen.length === at && gone.body.summary === null && gone.body.line === NOT_NOW, gone.body);
   await prisma.rateLimit.deleteMany({ where: { key: datesCapKey(A.course.id, 'book', RANGE, 'money:owner') } });
+  await unclaim();
   const again = await ask(A.owner, 'book');
   ok('with the cap lifted it is written again', seen.length === at + 1 && Array.isArray(again.body.summary) && !JSON.stringify(again.body).includes('98,765'));
-  await prisma.booking.delete({ where: { id: lateBooking.id } }); await prisma.teeTime.delete({ where: { id: extra2.id } });
 
   // The per-login cap: this login has had its summaries for the hour; another login at the course has not.
   await setCount(loginCapKey(A.course.id, noMoney.id), SUMMARIES_PER_LOGIN_PER_HOUR);
@@ -302,27 +318,85 @@ async function cleanup() {
   write = () => ({ status: 500 });
   const down = await ask(A.owner, 'noshow');
   ok('the model fails: still a 200 with the plain line, one call, no error for the page to show', seen.length === at + 1 && down.status === 200 && down.body.summary === null && down.body.line === NOT_NOW && down.body.error === undefined, down);
+  const downRow = (await rowOf(A.course.id, 'noshow', 'money:owner'))!;
+  ok('…recorded as a failed call, not as a failed check', /^the call failed: /.test(downRow.error ?? '') && !!downRow.failedHash && downRow.body === null, downRow);
+  await unclaim();
+  ok('…asked again inside five minutes: no call', (await ask(A.owner, 'noshow')).body.line === NOT_NOW && seen.length === at + 1);
+  await prisma.analyticsTabSummary.update({ where: { id: downRow.id }, data: { failedAt: new Date(Date.now() - FAILED_CALL_WAIT_MS - 1000) } });
   write = () => ['One <b>bold</b> claim.', 'See https://example.test.'];
-  await prisma.analyticsTabSummary.updateMany({ where: { courseId: A.course.id, tab: 'noshow' }, data: { failedAt: new Date(0) } });
   const html = await ask(A.owner, 'noshow');
+  ok('…after five minutes it is tried again (an hour is only for a failed check)', seen.length === at + 3);
   ok('markup or a link in the draft: not shown', html.body.summary === null && html.body.line === NOT_NOW && !JSON.stringify(html.body).includes('<b>'), html);
   write = honest;
   delete process.env.ANTHROPIC_API_KEY;
   at = seen.length;
   const noKey = await ask(A.owner, 'noshow', { from: d(31), to: d(2) });
   ok('no key on the server: the plain line, no call', seen.length === at && noKey.status === 200 && noKey.body.line === NOT_NOW, noKey);
-  ok('…and a summary stored earlier is still shown without a key', canon((await ask(A.owner, 'sheet')).body) === canon(o1.body) && seen.length === at);
+  ok('…and a summary stored earlier, from the rows the tab still has, is still shown without a key', canon((await ask(A.owner, 'book')).body) === canon(again.body) && seen.length === at);
+  ok('…but not one written from rows the tab no longer has (the Tee sheet has had a booking since)', (await ask(A.owner, 'sheet')).body.line === NOT_NOW && seen.length === at);
   process.env.ANTHROPIC_API_KEY = '   ';
   ok('a blank key is no key', (await ask(A.owner, 'noshow', { from: d(31), to: d(2) })).body.line === NOT_NOW && seen.length === at);
   process.env.ANTHROPIC_API_KEY = 'test-key-never-sent';
   // The library, with a writer that throws: the same plain line, never an exception.
   const threw = await tabSummary({ courseId: A.course.id, actorId: A.op.id, tab: 'noshow', range: { from: d(32), to: d(3) }, who: OWNER, writer: async () => { throw new Error('boom'); } });
   ok('a writer that throws: the plain line', threw.state === 'failed' && threw.reply.line === NOT_NOW, threw);
+  // A first draft that fails the check after most of the route's minute has gone: no second paid call.
+  const realNow = Date.now; let calls = 0;
+  const late = await tabSummary({ courseId: A.course.id, actorId: 'late-test', tab: 'sheet', range: { from: d(34), to: d(5) }, who: OWNER, writer: async () => { calls++; Date.now = () => realNow() + 31_000; return { paragraphs: invented() }; } }).finally(() => { Date.now = realNow; });
+  ok('a draft that fails the check more than 30 s into the request is not retried', calls === 1 && late.state === 'failed' && late.reply.line === NOT_NOW, [calls, late]);
+
+  // ── 8b. Off, the platform's cap, two at once, and a custom amount ──
+  await prisma.rateLimit.deleteMany({ where: { key: { in: [loginCapKey(A.course.id, A.op.id), courseCapKey(A.course.id, tz)] } } });
+  await unclaim();
+  write = honest; at = seen.length;
+  process.env.ASSISTANT_OFF = 'homepage, tabsum';
+  const off = await ask(A.owner, 'golfers', { from: d(31), to: d(2) });
+  ok('ASSISTANT_OFF="tabsum": no call, the plain line; a stored summary is still shown', seen.length === at && off.status === 200 && off.body.line === NOT_NOW && canon((await ask(A.owner, 'book')).body) === canon(again.body) && seen.length === at, off);
+  delete process.env.ASSISTANT_OFF;
+
+  const platformBefore = await used(platformCapKey());
+  await setCount(platformCapKey(), SUMMARIES_PER_DAY_PLATFORM);
+  const full = await ask(A.owner, 'golfers', { from: d(31), to: d(2) });
+  ok('at the platform\'s cap for the day: no call for a real course, the plain line, and no other cap is used up', platformBefore > 0 && seen.length === at && full.body.line === NOT_NOW && (await used(loginCapKey(A.course.id, A.op.id))) === 0, [platformBefore, full]);
+  await prisma.course.update({ where: { id: B.course.id }, data: { isTest: true } });
+  const testCourse = await ask(B.owner, 'golfers');
+  ok('…a test course is not held by it and does not count in it', seen.length === at + 1 && Array.isArray(testCourse.body.summary) && (await used(platformCapKey())) === SUMMARIES_PER_DAY_PLATFORM, testCourse);
+  await setCount(platformCapKey(), SUMMARIES_PER_DAY_PLATFORM - 1);
+  ok('…the last one inside the platform\'s cap is written and counted', Array.isArray((await ask(A.owner, 'golfers', { from: d(31), to: d(2) })).body.summary) && seen.length === at + 2 && (await used(platformCapKey())) === SUMMARIES_PER_DAY_PLATFORM);
+  await setCount(platformCapKey(), 0);
+
+  // Two requests for the same summary at the same moment (the Summary scrolled near in two tabs, or two logins of one shape).
+  at = seen.length; slowMs = 400;
+  const TWO = { from: d(33), to: d(4) };
+  const pair = await Promise.all([ask(A.owner, 'sheet', TWO), ask(A.owner, 'sheet', TWO)]);
+  slowMs = 0;
+  const wrote = pair.find(r => Array.isArray(r.body.summary)), waited = pair.find(r => r.body.wait === true);
+  ok('two at once: one paid call; one gets the summary, the other is told to ask again', seen.length === at + 1 && !!wrote && !!waited && waited.status === 200 && waited.body.summary === null && waited.body.line === null, pair.map(r => r.body));
+  ok('…the caps counted one summary, not two', (await used(loginCapKey(A.course.id, A.op.id))) === 2 && (await used(datesCapKey(A.course.id, 'sheet', TWO, 'money:owner'))) === 1 && (await used(platformCapKey())) === 1);
+  const asked = await ask(A.owner, 'sheet', TWO);
+  ok('…asked again, the one that waited gets the stored summary with no call', seen.length === at + 1 && canon(asked.body.summary) === canon(wrote?.body.summary), asked.body);
+
+  // A custom amount rung up with a person's name and number typed in as its name.
+  const customSale = async (name: string, date: string, qty: number) => {
+    const sale = await prisma.shopSale.create({ data: { courseId: A.course.id, status: 'paid_card', totalCents: 4000 * qty, paidAt: teeTimeInstant(tz, date, '12:00')!, lines: { create: [{ name, unitPriceCents: 4000, quantity: qty }] } } });
+    await recordMove({ courseId: A.course.id, what: 'shop', direction: 'in', method: 'card_present', account: 'course', amountCents: 4000 * qty, platformFeeCents: 0, stripeId: `pi_${TAG}_c${sale.id}`, at: teeTimeInstant(tz, date, '12:00')! });
+  };
+  await customSale('Dana Whitfield 202-555-0142 lesson', d(5), 3);
+  at = seen.length;
+  const custom1 = await ask(A.owner, 'shop');
+  const tabShop = (await tabRows(A.course.id, tz, 'shop', RANGE, OWNER))!.detail.tables.best.rows;
+  ok('the Pro shop tab still names the custom amount as typed (the tab is unchanged)', tabShop.some(r => r.key === 'i:custom:Dana Whitfield 202-555-0142 lesson' && r.label === 'Dana Whitfield 202-555-0142 lesson'), tabShop.map(r => [r.key, r.label]));
+  ok('…the model is sent "Custom amount" and never the typed name', seen.length === at + 1 && Array.isArray(custom1.body.summary) && !/Dana|Whitfield|555-0142|lesson/.test(JSON.stringify(seen[at].body)) && JSON.stringify(seen[at].facts).includes('"Custom amount"'), seen[at]?.facts.tables);
+  await customSale('Call Sam Ortega re refund', d(4), 2);
+  at = seen.length;
+  const custom2 = await ask(A.owner, 'shop');
+  ok('…with several custom amounts none of them is sent at all', seen.length === at + 1 && Array.isArray(custom2.body.summary) && !/Dana|Whitfield|555-0142|lesson|Sam|Ortega|refund/.test(JSON.stringify(seen[at].body)) && !seen[at].facts.tables.some(t => t.rows.some(r => r.label === 'Custom amount')) && seen[at].facts.tables.find(t => t.name === 'Best sellers')?.rows.length === 1, seen[at]?.facts.tables);
+  ok('…and no stored summary holds a typed name', !/Dana|Whitfield|Ortega/.test(JSON.stringify(await prisma.analyticsTabSummary.findMany({ where: { courseId: A.course.id, tab: 'shop' } }))));
+
   ok('shapes are kept apart: one row per course, tab, dates and login shape', new Set((await prisma.analyticsTabSummary.findMany({ where: { courseId: A.course.id, tab: 'shop' }, select: { shape: true } })).map(r => r.shape)).size === 3 && shapeOf(PLAIN) === 'nomoney:staff');
 
   // ── 9. A test course's summaries go with a reset of its activity ──
   const { resetTestCourse } = await import('../src/lib/data-reset');
-  await prisma.course.update({ where: { id: B.course.id }, data: { isTest: true } });
   ok('resetting a test course clears its stored summaries', (await prisma.analyticsTabSummary.count({ where: { courseId: B.course.id } })) > 0 && (await resetTestCourse(B.course.id)).ok && (await prisma.analyticsTabSummary.count({ where: { courseId: B.course.id } })) === 0);
 
   stub.close();
