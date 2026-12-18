@@ -43,6 +43,7 @@ Course dashboard: charcoal glass only (CHARCOAL-ONLY, Cam 2026-12-11; the Light 
 | Admin employees (viewer/support/manager) | `admin_session` | 12h absolute | None — re-authenticate after 12h |
 | Admin owner | `gr_owner` → an `OwnerSession` row | 4h absolute | None — signs in only at `/admin/cam` (inside the admin app; `/cam` redirects there) (password → approved device → second factor); `/admin/login` refuses the owner |
 | Operator/staff dashboard | `gr_operator` | 7 days sliding | Reissued when >50% elapsed |
+| Operator/staff dashboard on a paired counter tablet (#794) | `gr_operator` bound to the tablet's `gr_counter_device` | 7 min 30 s from the last touch, 12h cap | Only the page's activity ping while someone touches the screen; idle → PIN pad (`src/lib/paired-login.ts`) |
 | Golfer | none (retired Cam 2026-11-18) | — | No GreenReserve golfer sign-in; guests manage a booking by its emailed link |
 | Member (per-course) | `gr_member` | 7 days absolute (R-AUTH-009, Cam 2026-10-26) | None |
 
