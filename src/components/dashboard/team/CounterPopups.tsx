@@ -138,7 +138,7 @@ export function PairPopup({ counter, onClose }: { counter: CounterRow; onClose: 
       <form className="contents" onSubmit={e => { e.preventDefault(); if (!busy) pair(); }}>
         <h3 className="text-[18px] font-semibold text-ink">Make this a counter tablet for {counter.name}?</h3>
         {/* #793 (Beast 2026-12-18): he paired his own computer by mistake in setup and was locked out; say which device this is. */}
-        <p className="-mt-2 text-[13px] text-ink-soft">The device you are using right now becomes the {counter.name} tablet. Do this on the tablet itself, not your own computer. You’ll be signed out here, and it opens to the PIN pad. It works for 90 days, or until it goes 14 days unused.</p>
+        <p className="-mt-2 text-[13px] text-ink-soft">The device you are using right now becomes the {counter.name} tablet. Do this on that counter’s tablet or laptop itself, not your own device. You’ll be signed out here, and it opens to the PIN pad. It works for 90 days, or until it goes 14 days unused.</p>
         <Field label="Tablet name"><input value={name} onChange={e => setName(e.target.value)} maxLength={40} autoComplete="off" className={FIELD} /></Field>
         {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
         <Foot busy={busy} can label="Make it a counter tablet" onClose={onClose} />
