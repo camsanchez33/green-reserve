@@ -8,6 +8,7 @@ import { passwordChanged } from '@/lib/admin-password';
 import { tokenMatches, hashToken } from '@/lib/token-hash';
 import { linkRefusalEvent } from '@/lib/security-events';
 import { revokeAllOwnerSessions } from '@/lib/owner-session';
+import { isRemovedAdmin } from '@/lib/admin-removed';
 
 export async function POST(req: NextRequest) {
   const { token, password } = ((await req.json().catch(() => null)) ?? {}) as { token?: unknown; password?: unknown };
@@ -25,7 +26,9 @@ export async function POST(req: NextRequest) {
   const admin = await prisma.adminUser.findUnique({ where: { id: payload.adminId } });
   // A genuinely signed link whose account is gone (deleted since it was sent). The link itself
   // carried the email, so recording it reveals nothing the caller did not already send.
-  if (!admin) {
+  // #779: a removed login (its row is kept for the audit log) answers exactly as one that is gone, never as
+  // "deactivated": a link from before the removal says nothing about who was on the team.
+  if (!admin || isRemovedAdmin(admin)) {
     await linkRefusalEvent(req, { surface: 'admin', email: payload.email, accountId: payload.adminId, detail: 'set password, account no longer exists' });
     return NextResponse.json({ error: 'Account not found' }, { status: 404 });
   }

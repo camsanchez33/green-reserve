@@ -24,6 +24,8 @@ export const REASON_ACTIONS = new Set([
   'refund', 'retry_charge', 'cancel_booking', 'waive_fee',
   // access
   'employee_create', 'employee_role', 'employee_areas', 'employee_deactivate', 'employee_reactivate', 'employee_reset_password',
+  // #779: removing someone from the admin Team (the row is kept; api/admin/employees DELETE)
+  'employee_remove',
   'verify_operator',
   // Cam 2026-12-05: the email a course owner who already signs in uses (owner only, step-up, both addresses told).
   'owner_sign_in_email',
@@ -43,6 +45,7 @@ export const ACTION_LABELS: Record<string, string> = {
   refund: 'Refund', retry_charge: 'Retry a charge', cancel_booking: 'Cancel a booking', waive_fee: 'Waive a fee',
   employee_create: 'Add an employee', employee_role: 'Change an employee’s role', employee_areas: 'Change what an employee can open', employee_deactivate: 'Turn off an employee’s access',
   employee_reactivate: 'Turn an employee’s access back on', employee_reset_password: 'Reset an employee’s password',
+  employee_remove: 'Remove an employee',
   // #769: recorded without asking for a reason (a fixed one is stored when none is sent)
   employee_setup_email: 'Send an employee their setup email again',
   verify_operator: 'Verify an operator’s email', course_archive: 'Archive a course', course_unarchive: 'Restore a course',

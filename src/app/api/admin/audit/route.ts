@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireOwner, ownerGateError } from '@/lib/admin-session';
 import { auditLabel } from '@/lib/admin-audit';
 import { auditBound, auditPageIds, auditQuery } from '@/lib/admin-audit-search';
+import { isRemovedAdmin } from '@/lib/admin-removed';
 
 // BRAIN-1a (Cam 2026-10-22): the owner reads every admin action — filter by
 // person, action or course; newest first, 50 a page. Owner only: it names
@@ -31,7 +32,9 @@ export async function GET(req: NextRequest) {
 
   const [ids, admins] = await Promise.all([
     auditPageIds({ q, adminId, action, courseId, from, until, before: beforeAt }, PAGE + 1),
-    prisma.adminUser.findMany({ select: { id: true, name: true, role: true, active: true }, orderBy: { name: 'asc' } }),
+    // #779: someone removed from Team stays in this filter, marked removed, so what they did can still be read.
+    // The address is read only to tell that; it never leaves here.
+    prisma.adminUser.findMany({ select: { id: true, name: true, role: true, active: true, email: true }, orderBy: { name: 'asc' } }),
   ]);
   const found = ids.length ? await prisma.adminAuditLog.findMany({
     where: { id: { in: ids } },
@@ -55,6 +58,6 @@ export async function GET(req: NextRequest) {
       reason: r.reason, detail: r.action === 'golfer_view' ? '' : r.detail, before: r.before, after: r.after,
     })),
     next: rows.length > PAGE ? page[page.length - 1].createdAt.toISOString() : null,
-    admins,
+    admins: admins.map(({ email, ...a }) => ({ ...a, removed: isRemovedAdmin({ email }) })),
   });
 }

@@ -15,6 +15,9 @@
 // awaited and recorded: a SecurityEvent ('access_changed') here, an AdminAuditLog row in the route. No schema:
 // "when the setup email went" and "was reset, no password set since" are read back from those audit rows
 // (setupEmailStates, resetStates).
+//
+// Remove (#779, Cam 2026-12-17: "need to be able to delete the employees on admin"): removeLogin below. The row
+// is kept and its address freed (lib/admin-removed.ts); nothing is deleted.
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
@@ -27,6 +30,7 @@ import { adminSetupEmailPreview, isPlaceholderEmail, sendAdminResetLinkEmail, se
 import { emailSite } from './email-layout';
 import { EMAIL_RE } from './golfer-otp';
 import { ALL_AREAS, isAdminArea, type AdminArea } from './admin-areas';
+import { ADMIN_REMOVED_MARK, isRemovedAdmin, removedAdminEmail } from './admin-removed';
 import { ADMIN_TEAM_ROLES, PERSON_EMAIL_MAX, PERSON_NAME_MAX, RESET_LINK_HOURS, RESET_LINK_TTL, SETUP_LINK_HOURS, SETUP_LINK_TTL, type AdminSetupInput } from './admin-team-words';
 
 const HOUR_MS = 3_600_000;
@@ -41,13 +45,18 @@ export const mayEmail = (kind: 'setup' | 'reset', personId: string) => rateLimit
 /** May this owner add one more person this hour? Counts the ask. */
 export const mayAdd = (ownerId: string) => rateLimit(`send:admin-add:${ownerId}`, ADDS_PER_OWNER_PER_HOUR, 3600);
 
-const VALID_ROLES = ['owner', 'manager', 'support', 'viewer'];
-/** The roles Add someone gives: the three tiles, nothing else. */
+/** The roles Team gives: the three tiles, nothing else. */
 const GIVEN_ROLES: readonly string[] = ADMIN_TEAM_ROLES.map(r => r.value);
 
-/** A role change (PATCH), as before: an unknown role is stored as manager. Add someone never uses this. */
-export function safeRole(r: unknown): string {
-  return VALID_ROLES.includes(String(r)) ? String(r) : 'manager';
+/** What Add someone and a role change both say to anything that isn't one of the three tiles. */
+export const PICK_A_ROLE = 'Pick a role: Manager, Support or Viewer.';
+
+/**
+ * Is this one of the three roles Team gives? Add someone and a role change (PATCH) both ask it, so neither can
+ * make an owner, and nothing unknown is ever stored as some default role (#779).
+ */
+export function isGivenRole(r: unknown): r is string {
+  return typeof r === 'string' && GIVEN_ROLES.includes(r);
 }
 
 /** AW-11: an area list from the request, known areas only, each once, in catalog order. null when not sent. */
@@ -69,10 +78,11 @@ export function readNewPerson(body: unknown): { ok: true; person: NewPerson } | 
   const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, PERSON_NAME_MAX) : '';
   const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
   if (!name || !email) return { ok: false, error: 'Add their name and email.' };
-  if (email.length > PERSON_EMAIL_MAX || !EMAIL_RE.test(email)) return { ok: false, error: 'That email doesn’t look right.' };
+  // #779: `#removed:` is how a removed login's row is marked (lib/admin-removed), so it is never part of a real address.
+  if (email.length > PERSON_EMAIL_MAX || !EMAIL_RE.test(email) || email.includes(ADMIN_REMOVED_MARK)) return { ok: false, error: 'That email doesn’t look right.' };
   // An @noemail address has no inbox: the one sender skips it and answers as if it went. Never add a login on one.
   if (isPlaceholderEmail(email)) return { ok: false, error: NO_INBOX };
-  if (typeof b.role !== 'string' || !GIVEN_ROLES.includes(b.role)) return { ok: false, error: 'Pick a role: Manager, Support or Viewer.' };
+  if (!isGivenRole(b.role)) return { ok: false, error: PICK_A_ROLE };
   const areas = areasOf(b.areas);
   if (areas && areas.length === 0) return { ok: false, error: 'Tick at least one area they can open.' };
   return { ok: true, person: { name, email, role: b.role, areas } };
@@ -113,18 +123,41 @@ const errName = (err: unknown) => (err instanceof Error ? err.name : 'unknown');
  * change is recorded (passwordChanged). `when` is what the route just read (on or off, set a password or not): if
  * the person changed since, nothing is written and null comes back. Otherwise the date written, which the route
  * puts in its audit row so Team can tell "reset, and no password set since" (resetStates).
+ * `also` (#779, Remove only): the same write turns the login off and swaps its address for the removed mark, so
+ * there is never a moment when a removed login still holds a password, a link, a session or its address.
  */
-export async function killPassword(req: Request | null, p: Account, when: { active: boolean; mustChangePassword?: boolean }, link: MintedLink | null, how: string): Promise<Date | null> {
+export async function killPassword(
+  req: Request | null, p: Account, when: { active: boolean; mustChangePassword?: boolean; email?: string; role?: string },
+  link: MintedLink | null, how: string, also: { email?: string; active?: false } = {},
+): Promise<Date | null> {
   const passwordHash = await unusablePasswordHash();
   const passwordChangedAt = new Date();
   const { count } = await prisma.adminUser.updateMany({
     where: { id: p.id, ...when },
     // MP-2b: the lockout clears with the reset. Audit 2026-11-24 M5: and every session they have open ends now.
-    data: { passwordHash, passwordChangedAt, failedLoginAttempts: 0, lockoutUntil: null, sessionVersion: { increment: 1 }, setPasswordToken: link?.tokenHash ?? null, setPasswordTokenExpiry: link?.expiry ?? null },
+    data: { passwordHash, passwordChangedAt, failedLoginAttempts: 0, lockoutUntil: null, sessionVersion: { increment: 1 }, setPasswordToken: link?.tokenHash ?? null, setPasswordTokenExpiry: link?.expiry ?? null, ...also },
   });
   if (count === 0) return null;
   await passwordChanged(req, p, how);
   return passwordChangedAt;
+}
+
+/**
+ * Remove (#779): the person leaves Team for good and their address is free to be added afresh. ONE write
+ * (killPassword): the login is turned off, its address becomes `<email>#removed:<id>`, the password becomes one
+ * nobody knows (with its date), any set-password link and the lockout clear, and every open session ends. The row
+ * stays, so the audit log and everything that points at the person still shows their name; nothing is deleted or
+ * reassigned. It lands only if the row is still as the route read it (same address, so not already removed; same
+ * role, so never an owner; still on or off as read): otherwise nothing is written and null comes back. Then the
+ * password change and the removal are recorded as security events, under the address they signed in with.
+ * The caller (DELETE /api/admin/employees) has already refused the owner role and the owner's own row.
+ */
+export async function removeLogin(req: Request | null, p: Account & { active: boolean }): Promise<Date | null> {
+  if (p.role === 'owner' || isRemovedAdmin(p)) return null;
+  const at = await killPassword(req, p, { active: p.active, email: p.email, role: p.role }, null, 'made unusable, login removed by the owner', { email: removedAdminEmail(p.email, p.id), active: false });
+  if (!at) return null;
+  await securityEvent(req, { kind: 'access_changed', surface: 'admin', email: p.email, accountId: p.id, detail: 'admin login removed by the owner' });
+  return at;
 }
 
 const setupInput = (session: Pick<AdminSession, 'name'>, p: Omit<Person, 'id'>): AdminSetupInput =>

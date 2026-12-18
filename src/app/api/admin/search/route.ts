@@ -4,6 +4,7 @@ import { resolveAdminSession, requireRole, SUPPORT_PLUS, MANAGER_PLUS, OWNER_ONL
 import { hasArea, type AdminArea } from '@/lib/admin-areas';
 import { bookingRefLabel, courseRefLabel, parseRef } from '@/lib/booking-ref';
 import { ciContains } from '@/lib/like-exact';
+import { NOT_REMOVED } from '@/lib/admin-removed';
 import { PALETTE_PAGES, pageMatches } from '@/lib/admin-palette-pages';
 
 export async function GET(req: NextRequest) {
@@ -90,8 +91,10 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([]),
     isManagerPlus
       ? prisma.adminUser.findMany({
+          // #779: someone removed from Team is never found here (they are off for good; named so it stays so).
           where: {
             active: true,
+            ...NOT_REMOVED,
             OR: [
               { name: ciContains(lq) },
               { email: ciContains(lq) },

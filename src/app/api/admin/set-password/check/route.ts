@@ -4,6 +4,7 @@ import { readAdminSetPasswordToken } from '@/lib/admin-session';
 import { tokenMatches } from '@/lib/token-hash';
 import { linkRefusalEvent } from '@/lib/security-events';
 import { adminSignInPath } from '@/lib/admin-team-words';
+import { isRemovedAdmin } from '@/lib/admin-removed';
 
 // Admin Team (#769): POST { token } → what /admin/set-password should show for this link, before any password
 // is typed. A working link answers { ok: true, kind, firstName, email, signInPath } so a new person is greeted by
@@ -35,7 +36,8 @@ export async function POST(req: NextRequest) {
     where: { id: claims.adminId },
     select: { name: true, email: true, role: true, active: true, setPasswordToken: true, setPasswordTokenExpiry: true },
   });
-  if (!admin) return dead('bad', 'set password page opened, account no longer exists');
+  // #779: a removed login answers exactly as one that is gone (never "turned off").
+  if (!admin || isRemovedAdmin(admin)) return dead('bad', 'set password page opened, account no longer exists');
   const surface = admin.role === 'owner' ? 'owner' as const : 'admin' as const;
   if (!admin.active) return dead('off', 'set password page opened, account deactivated', surface);
   if (!tokenMatches(token, admin.setPasswordToken)) return dead('used', 'set password page opened, link already used or replaced', surface);

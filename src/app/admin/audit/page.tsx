@@ -16,7 +16,7 @@ interface Entry {
   targetType: string; targetId: string; courseId: string | null; courseName: string | null;
   reason: string; detail: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null;
 }
-interface Data { entries: Entry[]; next: string | null; admins: { id: string; name: string; role: string; active: boolean }[] }
+interface Data { entries: Entry[]; next: string | null; admins: { id: string; name: string; role: string; active: boolean; removed?: boolean }[] }
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -88,7 +88,7 @@ function AuditInner() {
             <label className="grid gap-1 text-[13px] text-ink-soft">Person
               <select value={admin} onChange={e => setAdmin(e.target.value)} className={INPUT_COMPACT}>
                 <option value="">Everyone</option>
-                {data?.admins.map(a => <option key={a.id} value={a.id}>{a.name}{a.active ? '' : ' (off)'}</option>)}
+                {data?.admins.map(a => <option key={a.id} value={a.id}>{a.name}{a.removed ? ' (removed)' : a.active ? '' : ' (off)'}</option>)}
               </select>
             </label>
             {course && <Link href="/admin/audit" className="text-[13px] text-pine font-medium hover:underline pb-2">Show all courses</Link>}

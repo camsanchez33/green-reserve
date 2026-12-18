@@ -5,6 +5,7 @@ import { signAdminSetPasswordToken } from '@/lib/admin-session';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { sendAdminPasswordResetEmail } from '@/lib/email';
 import { securityEvent } from '@/lib/security-events';
+import { isRemovedAdmin } from '@/lib/admin-removed';
 
 // Audit 2026-11-24 M7: an unknown email answered at once while a real one waited on the email send
 // (and could answer 500), so the timing and the answer said which emails are admin logins; and the
@@ -33,7 +34,9 @@ export async function POST(req: NextRequest) {
 
   after(async () => {
     try {
-      const admin = await prisma.adminUser.findUnique({ where: { email } });
+      const found = await prisma.adminUser.findUnique({ where: { email } });
+      // #779: a removed login is no login (its row holds `<email>#removed:<id>`): recorded as unknown, nothing sent.
+      const admin = found && !isRemovedAdmin(found) ? found : null;
       const usable = !!admin && admin.active;
       const surface = admin?.role === 'owner' ? 'owner' as const : 'admin' as const;
       const record = (detail: string) => securityEvent(req, { kind: emailAllowed ? 'reset_requested' : 'rate_limited', surface, email, accountId: admin?.id, detail });

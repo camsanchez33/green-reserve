@@ -2,20 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { resolveAdminSession, requireRole, OWNER_ONLY, MANAGER_PLUS, ownerGateError, stepUpRequired, areaGate } from '@/lib/admin-session';
-import { needReason, reasonOf, auditAdmin, changedFields } from '@/lib/admin-audit';
+import { needReason, reasonOf, auditAdmin, changedFields, bodyWithReason } from '@/lib/admin-audit';
 import { passwordChanged } from '@/lib/admin-password';
 import { securityEvent } from '@/lib/security-events';
 import {
-  ADDS_PER_OWNER_PER_HOUR, areasOf, emailTaken, killPassword, mayAdd, mayEmail, mintSetPasswordLink, readNewPerson, resetStates, safeRole,
+  ADDS_PER_OWNER_PER_HOUR, areasOf, emailTaken, isGivenRole, killPassword, mayAdd, mayEmail, mintSetPasswordLink, PICK_A_ROLE, readNewPerson, removeLogin, resetStates,
   sendResetLink, sendSetupEmail, setupEmailStates, unusablePasswordHash, type ResetState,
 } from '@/lib/admin-team';
 import { RESET_LINK_HOURS } from '@/lib/admin-team-words';
+import { isRemovedAdmin, NOT_REMOVED } from '@/lib/admin-removed';
 
 // Admin Team (#769, Cam 2026-12-17): adding someone sends them a setup email with a one-use link to set their own
 // password (lib/admin-team.ts). No password is ever made up here to be shown, returned or passed on by hand.
 // The owner can always end a password: Reset password and Send setup email again replace it with one nobody knows
 // in the same write that stores the new link. The hourly caps hold back the email only, never that. Turning someone
 // off ends their sessions for good (sessionVersion), so a cookie from before never works again once they are back on.
+// Remove (#779, Cam 2026-12-17): DELETE below. The person leaves the list and their address is freed; the row is
+// kept for the audit log. A removed login is gone for every action here: it is never listed, turned back on, reset
+// or sent a link, and the same address added again is a new person.
 
 export async function GET() {
   const session = await resolveAdminSession();
@@ -27,6 +31,8 @@ export async function GET() {
   if (noArea) return noArea;
 
   const admins = await prisma.adminUser.findMany({
+    // #779: someone removed is not on Team (their row is kept only for the audit log).
+    where: NOT_REMOVED,
     orderBy: { createdAt: 'asc' },
     select: {
       id: true, email: true, name: true, role: true,
@@ -127,6 +133,9 @@ export async function PATCH(req: NextRequest) {
   const { id, action, role, active } = body;
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
   if (id === session.adminId) return NextResponse.json({ error: 'Cannot modify your own account here' }, { status: 400 });
+  // #779: a role change gives one of the three tiles, exactly as Add someone does. Never owner, and nothing unknown
+  // is stored as a default (it used to become manager). Refused before the reason box opens.
+  if (role !== undefined && !isGivenRole(role)) return NextResponse.json({ error: PICK_A_ROLE }, { status: 400 });
   // BRAIN-1a: every change to someone's access is said with a reason.
   const auditAction = action === 'reset_password' ? 'employee_reset_password'
     : action === 'setup_email' ? 'employee_setup_email'
@@ -140,7 +149,7 @@ export async function PATCH(req: NextRequest) {
   // with the owner's reason when one is sent, else a fixed one.
   if (action === 'setup_email') {
     const target = await prisma.adminUser.findUnique({ where: { id }, select: PERSON });
-    if (!target) return NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
+    if (!target || isRemovedAdmin(target)) return gone();
     if (target.role === 'owner') return NextResponse.json({ error: 'The owner signs in at their own door and is not set up from here.' }, { status: 403 });
     return setupEmailAgain(req, session, target, auditAction, reasonOf(body) || 'Sent the setup email again', false);
   }
@@ -148,7 +157,7 @@ export async function PATCH(req: NextRequest) {
   // Owner resets someone else's password — cannot reset another owner's password
   if (action === 'reset_password') {
     const target = await prisma.adminUser.findUnique({ where: { id }, select: PERSON });
-    if (!target) return NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
+    if (!target || isRemovedAdmin(target)) return gone();
     if (target.role === 'owner') {
       return NextResponse.json({ error: 'Owner passwords cannot be reset by other owners. The owner must change their own password via the Change password form or use Forgot password.' }, { status: 403 });
     }
@@ -193,32 +202,82 @@ export async function PATCH(req: NextRequest) {
   if (action === 'areas') {
     const areas = areasOf(body.areas);
     if (!areas) return NextResponse.json({ error: 'Send the areas as a list.' }, { status: 400 });
-    const target = await prisma.adminUser.findUnique({ where: { id }, select: { role: true, areas: true, areasSetAt: true } });
-    if (!target) return NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
+    const target = await prisma.adminUser.findUnique({ where: { id }, select: { email: true, role: true, areas: true, areasSetAt: true } });
+    if (!target || isRemovedAdmin(target)) return gone();
     if (target.role === 'owner') return NextResponse.json({ error: 'The owner always has everything.' }, { status: 400 });
-    await prisma.adminUser.update({ where: { id }, data: { areas, areasSetAt: new Date() } });
+    // #779: lands only while the row still holds the address just read, so it can never land on a removed row
+    // (a Remove that got in between this read and this write).
+    const { count } = await prisma.adminUser.updateMany({ where: { id, email: target.email }, data: { areas, areasSetAt: new Date() } });
+    if (count === 0) return gone();
     await auditAdmin(session, { action: auditAction, targetType: 'admin', targetId: id, before: { areas: target.areasSetAt ? target.areas : 'all' }, after: { areas }, reason: reasonOf(body) });
     return NextResponse.json({ success: true, id, areas });
   }
 
   const data: Record<string, unknown> = {};
-  if (role !== undefined) data.role = safeRole(role);
+  if (role !== undefined) data.role = role;
   if (active !== undefined) data.active = Boolean(active);
   // #769: turning someone off ends any setup or reset link they were sent, for good (turned back on, they need a new
   // one), and every session they have: the confirm says "signed out everywhere", so a cookie from before must not
   // work again after Turn back on.
   if (active !== undefined && !Boolean(active)) { data.setPasswordToken = null; data.setPasswordTokenExpiry = null; data.sessionVersion = { increment: 1 }; }
 
-  const prior = await prisma.adminUser.findUnique({ where: { id }, select: { role: true, active: true } });
-  if (!prior) return NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
-  const updated = await prisma.adminUser.update({ where: { id }, data });
-  const diff = changedFields(prior, { role: updated.role, active: updated.active });
+  const prior = await prisma.adminUser.findUnique({ where: { id }, select: { email: true, role: true, active: true } });
+  if (!prior || isRemovedAdmin(prior)) return gone();
+  // #779: lands only while the row still holds the address just read, so a Remove that got in between this read
+  // and this write is never undone by it (a removed login is never turned back on or given a role).
+  // (Nothing to write when neither a role nor on/off was sent: answered and recorded as before.)
+  if (Object.keys(data).length) {
+    const { count } = await prisma.adminUser.updateMany({ where: { id, email: prior.email }, data });
+    if (count === 0) return gone();
+  }
+  const updated = await prisma.adminUser.findUnique({ where: { id }, select: { id: true, role: true, active: true } });
+  if (!updated) return gone();
+  const diff = changedFields({ role: prior.role, active: prior.active }, { role: updated.role, active: updated.active });
   await auditAdmin(session, { action: auditAction, targetType: 'admin', targetId: id, ...diff, reason: reasonOf(body) });
   return NextResponse.json({ success: true, id: updated.id, role: updated.role, active: updated.active });
 }
 
+// DELETE { id, reason } — Remove (#779, Cam 2026-12-17: "need to be able to delete the employees on admin"). Owner
+// only, step-up, with a reason. The person leaves Team and can't sign in again; their address is free to be added
+// afresh as a new person. Nothing is deleted: the row stays (its address stored as `<email>#removed:<id>`,
+// lib/admin-removed), so the audit log and everything that points at them still shows their name, and nothing they
+// held is reassigned. Never the owner role, never your own login.
+export async function DELETE(req: NextRequest) {
+  const session = await resolveAdminSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!requireRole(session, OWNER_ONLY)) return NextResponse.json({ error: ownerGateError(session) }, { status: 403 });
+  const su = stepUpRequired(session); if (su) return su;
+
+  const body = await bodyWithReason(req);
+  const id = typeof body.id === 'string' ? body.id : '';
+  if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+  // Refused before the reason box opens: yourself, the owner, and someone already gone.
+  if (id === session.adminId) return NextResponse.json({ error: 'You can’t remove your own login.' }, { status: 400 });
+  const target = await prisma.adminUser.findUnique({ where: { id }, select: PERSON });
+  if (!target || isRemovedAdmin(target)) return gone();
+  if (target.role === 'owner') return NextResponse.json({ error: 'The owner can’t be removed.' }, { status: 403 });
+  const nr = needReason('employee_remove', body); if (nr) return nr;
+
+  // One write (lib/admin-team removeLogin): off, address freed, password unusable, link and lockout cleared, every
+  // session ended; then the security events. Null = the row changed since it was read, and nothing was written.
+  const removedAt = await removeLogin(req, target);
+  if (!removedAt) return justChanged(target.name);
+  // The audit row names them as they were, so the record reads on its own once they are off the list.
+  await auditAdmin(session, {
+    action: 'employee_remove', targetType: 'admin', targetId: id,
+    before: { name: target.name, email: target.email, role: target.role, active: target.active, areas: target.areasSetAt ? target.areas : 'all' },
+    after: { removed: true, active: false, changedAt: removedAt.toISOString() },
+    detail: `${target.name} (${target.email})`,
+    reason: reasonOf(body),
+  });
+  return NextResponse.json({ success: true, id, removed: true, name: target.name });
+}
+
 const PERSON = { id: true, email: true, name: true, role: true, active: true, mustChangePassword: true, areas: true, areasSetAt: true } as const;
 type SetupTarget = { id: string; email: string; name: string; role: string; active: boolean; mustChangePassword: boolean; areas: string[]; areasSetAt: Date | null };
+
+/** No such login, or one that was removed (#779): the two answer alike. */
+const gone = () => NextResponse.json({ error: 'That employee no longer exists — refresh the page.' }, { status: 404 });
 
 /** The person was turned off, turned on or set a password between the read and the write: nothing was changed. */
 const justChanged = (name: string) => NextResponse.json({ error: `${name} was just changed by someone else. Refresh the page.` }, { status: 409 });

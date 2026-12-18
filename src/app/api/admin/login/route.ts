@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import { securityEvent } from '@/lib/security-events';
 import { addressBlocked } from '@/lib/security-checker';
 import { failUnknownLogin, unknownLoginLockedUntil, claimPasswordAttempt, clearPasswordAttempts, dummyPasswordCheck, lockoutMinutes, LOGIN_MAX_ATTEMPTS } from '@/lib/login-guard';
+import { isRemovedAdmin } from '@/lib/admin-removed';
 
 function lockoutResponse(lockoutUntil: Date) {
   const minutes = lockoutMinutes(lockoutUntil);
@@ -32,7 +33,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
   const email = String(rawEmail).trim().toLowerCase();
 
-  const admin = await prisma.adminUser.findUnique({ where: { email } });
+  const found = await prisma.adminUser.findUnique({ where: { email } });
+  // #779: a removed login is no login. Its row (kept for the audit log) holds `<email>#removed:<id>`, which the
+  // address they signed in with never matches; typed out in full it is still answered and recorded as unknown.
+  const admin = found && !isRemovedAdmin(found) ? found : null;
   // SEC-3 audit: no usable employee account here — none, turned off, never
   // activated, or the owner's (who signs in at /admin/cam only, AW-1) — answers and
   // locks exactly like a real one (lib/login-guard), so nothing here says

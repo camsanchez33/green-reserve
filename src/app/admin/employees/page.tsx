@@ -5,6 +5,8 @@
 // Only the skin changed: the same GET, POST and PATCH to /api/admin/employees through stepUpFetch (step-up and the
 // reason box as before), the same checks and messages. The owner adds people, changes role and areas, resets passwords
 // and turns access off; a manager reads the list and a person read-only. The owner can't change themselves.
+// #779 (Cam 2026-12-17): the owner can also Remove someone (DELETE, same step-up and reason box): they leave the
+// list for good and their address can be added again; what they did stays in the audit log.
 // #769 (Cam 2026-12-17): no password is ever shown here. Adding someone emails them a setup link (they read Invited
 // until they set their password; the owner can send it again), and Reset password emails a one-use link.
 import Link from 'next/link';
@@ -114,6 +116,24 @@ export default function TeamPage() {
     load();
   }
 
+  // #779: Remove (DELETE, through stepUpFetch like every change here: step-up, then the reason box). A refusal or a
+  // network error is said on the person; on success they are gone from the list, so their panel closes and the toast
+  // says so. The list is read again either way, so it is the true one.
+  async function removePerson(admin: Admin) {
+    const q = TEAM_WORDS.removeAsk(admin.name);
+    if (!(await ask(q.title, q.body, q.ok))) return;
+    setBusy(admin.id + '_remove'); setRowError(r => ({ ...r, [admin.id]: '' }));
+    try {
+      const res = await stepUpFetch('/api/admin/employees', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: admin.id }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setRowError(r => ({ ...r, [admin.id]: data.error || 'That didn’t work. Nobody was removed. Try again.' })); return; }
+      say(TEAM_WORDS.removed(admin.name));
+      setSel(cur => (cur === admin.id ? null : cur)); setEditing(e => (e?.id === admin.id ? null : e));
+    } catch {
+      setRowError(r => ({ ...r, [admin.id]: 'Network error. Check the list before trying again.' }));
+    } finally { setBusy(null); load(); }
+  }
+
   const open = admins.find(a => a.id === sel) ?? null;
   // On a phone the person opens under the list: bring it into view.
   const detRef = useRef<HTMLElement>(null);
@@ -133,6 +153,8 @@ export default function TeamPage() {
     // turned off included (a reset then ends the password and sends nothing). Never an owner.
     const canSetup = canAreas && a.active && a.mustChangePassword;
     const canReset = canAreas && !canSetup;
+    // #779: Remove is never offered for the owner role or for yourself (the server refuses both).
+    const canRemove = canAreas;
     const st = statusOf(a);
     const locked = !!busy;
     detail = (
@@ -180,6 +202,7 @@ export default function TeamPage() {
             {canReset && <button type="button" className={s.lnk} onClick={() => resetPassword(a)} disabled={locked}>{busy === a.id + '_reset' ? 'Resetting…' : 'Reset password'}</button>}
             {canEdit && <span className={s.spring} />}
             {canEdit && <button type="button" className={`${s.lnk} ${a.active ? s.lnkBad : ''}`} onClick={() => toggleActive(a)} disabled={locked}>{busy === a.id + '_active' ? 'Saving…' : a.active ? 'Turn off' : 'Turn back on'}</button>}
+            {canRemove && <button type="button" className={`${s.lnk} ${s.lnkBad}`} onClick={() => removePerson(a)} disabled={locked}>{busy === a.id + '_remove' ? 'Removing…' : 'Remove'}</button>}
           </div>
         )}
       </section>
