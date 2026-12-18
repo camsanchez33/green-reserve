@@ -13,7 +13,7 @@ const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US');
 /** The one-year line's bonus words: GreenReserve confirms a place once the course is live, if one is still open. */
 function bonusLine(pc: { nextBonusCents: number | null; noneLeft?: boolean; liveNow?: boolean } | null | undefined): string {
   if (!pc) return '';
-  if (pc.nextBonusCents) return ` Next bonus ${usd(pc.nextBonusCents)}, if open once you're live.`;
+  if (pc.nextBonusCents) return ` Bonus places go in order once live (next: ${usd(pc.nextBonusCents)}).`;
   return pc.noneLeft ? ' No bonus places left.' : '';
 }
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -167,7 +167,7 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
         return;
       }
       // Signed, but the plan didn't save: stay here and say so (the plan box below lets the owner choose it).
-      if (d.planSaved === false) { setError('Signed; plan not saved. Choose it below.'); load(); return; }
+      if (d.planSaved === false) { setError('Signed; plan not saved. Choose below.'); load(); return; }
       onSigned();
     } catch {
       setError('Network error — nothing was recorded. Check your connection and try again.');

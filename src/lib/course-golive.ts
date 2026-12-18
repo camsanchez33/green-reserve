@@ -216,8 +216,7 @@ export function nameAddressComplete(c: { name: string; address: string; city: st
 
 /** Who sets a course live: admin only (Cam 2026-12-03: "it should be admin approved first"). The owner asks
  *  with askToGoLive() below; admin's Set live (course-detail PATCH) is the approval. */
-/** mayClaimBonus: Cam himself (owner, second factor). Cam 2026-12-18: only he takes a launch bonus place. */
-export type GoLiveActor = { kind: 'admin'; adminId: string; name: string; mayClaimBonus?: boolean };
+export type GoLiveActor = { kind: 'admin'; adminId: string; name: string };
 
 export type GoLiveRefusal = { ok: false; status: number; error: string; missing: 'stripe' | 'agreement' | 'setup' | 'live' | 'owner'; blocking?: string[] };
 export type GoLiveResult = { ok: true; bonus?: GoLiveClaim | null } | GoLiveRefusal;
@@ -275,10 +274,10 @@ export async function goLive(courseId: string, actor: GoLiveActor, opensAt: Date
   await prisma.course.update({ where: { id: courseId }, data: { active: true, liveStatus: 'live', ...(keepOpen ? {} : { bookingOpensAt: opensAt }) } });
   await prisma.course.updateMany({ where: { id: courseId, nextCheckInAt: null }, data: { nextCheckInAt: firstCheckInAfterGoLive(now) } });
   const first = await prisma.course.updateMany({ where: { id: courseId, firstWentLiveAt: null }, data: { firstWentLiveAt: now } });
-  // LAUNCH-BONUS (Cam 2026-12-18): a one-year course's term starts at its first launch; its bonus place is taken only
-  // when Cam sets it live (otherwise he claims it from the plan card). The outcome goes to the admin route's audit.
+  // LAUNCH-BONUS (Cam 2026-12-18): a one-year course's term starts at its first launch; Set live never takes its bonus
+  // place (Cam claims it from the plan card). The outcome goes to the admin route's response and audit.
   const firstLaunch = first.count === 1 && !was?.active && !was?.welcomeEmailSentAt;
-  const bonus = await claimOnGoLive(courseId, `Set live by ${actor.name}`, actor.mayClaimBonus === true, firstLaunch);
+  const bonus = await claimOnGoLive(courseId, `Set live by ${actor.name}`, firstLaunch);
   // The owner's request is answered: a course taken offline later never reads as "ready to go live" again
   // (the request stays in the settings audit row).
   await prisma.courseSetup.updateMany({ where: { courseId, readyAt: { not: null } }, data: { readyAt: null } });

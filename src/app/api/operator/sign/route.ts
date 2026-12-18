@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
   let bonus: unknown = null;
   if (plan && result.signed.some(r => r.document === 'operator_agreement')) {
     try {
-      const r = await setContractPlan(session.courseId, { plan, from: '', audit: settingActor(session), mayClaim: false }, session.actorLabel);
+      const r = await setContractPlan(session.courseId, { plan, from: '', audit: settingActor(session) }, session.actorLabel);
       planSaved = !!r; bonus = r?.bonus ?? null;
     } catch (e) {
       planSaved = false;

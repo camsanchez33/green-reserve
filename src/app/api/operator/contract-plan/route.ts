@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   if (!(await signedPlansAgreement(session.courseId))) return NextResponse.json({ error: 'Sign the current course agreement first.' }, { status: 409 });
   if (!ownerMayChoose(course.contractPlan, plan)) return NextResponse.json({ error: 'That change isn’t available for your plan. Email us and we’ll sort it out.' }, { status: 409 });
   try {
-    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: settingActor(session), mayClaim: false }, session.actorLabel);
+    const r = await setContractPlan(session.courseId, { plan, from: course.contractPlan, audit: settingActor(session) }, session.actorLabel);
     if (!r) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ success: true, plan: r.plan, bonus: r.bonus });
   } catch (e) {

@@ -1,6 +1,6 @@
 // #795 (Cam 2026-12-17): courses pick their own contract plan. Against a real database, through the real routes:
 //   - while the plans agreement is not current, signing works as before and no plan is asked or recorded;
-//   - once live, signing the operator agreement needs a plan; trial, one-year (claims a slot) and month-to-month;
+//   - once live, signing the operator agreement needs a plan; trial, one-year (its bonus place waits for Cam) and month-to-month;
 //   - the owner route: a trial moves to one-year or month-to-month, month-to-month to one-year, never off one-year;
 //     staff refused; a course with no plan is sent to the signing step.
 //   npx tsx scripts/contract-plans-signing-db-test.ts
@@ -26,7 +26,7 @@ import path from 'node:path';
 import { prisma } from '../src/lib/prisma';
 import { signToken } from '../src/lib/auth';
 import { ownerMayChoose } from '../src/lib/contract-plan-terms';
-let claimOnGoLive: Lib['claimOnGoLive'];
+let claimLaunchBonus: Lib['claimLaunchBonus'];
 
 // The agreements are read from <cwd>/legal/documents. This test runs from a scratch copy in which v2027-01-01 is
 // published (no draft marker), as it will be after Cam's approval, so the plans are live the real way.
@@ -76,7 +76,7 @@ const post = (url: string, body: unknown) => new NextRequest(`http://localhost${
 const json = async (r: Response) => ({ status: r.status, body: await r.json().catch(() => ({})) as Record<string, unknown> });
 
 async function main() {
-  ({ contractPlansLive, setContractPlansLiveForTests, claimOnGoLive } = await import('../src/lib/contract-plans'));
+  ({ contractPlansLive, setContractPlansLiveForTests, claimLaunchBonus } = await import('../src/lib/contract-plans'));
   ({ signableDocuments } = await import('../src/lib/agreements'));
   ({ GET: signGET, POST: signPOST } = await import('../src/app/api/operator/sign/route') as unknown as { GET: Route; POST: Route });
   ({ GET: planGET, POST: planPOST } = await import('../src/app/api/operator/contract-plan/route') as unknown as { GET: Route; POST: Route });
@@ -111,7 +111,7 @@ async function main() {
   const yb = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('owner route: month-to-month moves to one year; not live yet, so no slot is claimed', yb.status === 200 && (yb.body.bonus as { why?: string } | null)?.why === 'not_live' && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id } })) === 0, yb);
   await prisma.course.update({ where: { id: b.course.id }, data: { firstWentLiveAt: new Date(), active: true, liveStatus: 'live' } });
-  check('going live on one year (Cam) claims the slot', (await claimOnGoLive(b.course.id, 'tester', true, false))?.bonus.claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
+  check('Cam claims the slot once it is live on one year', (await claimLaunchBonus(b.course.id, 'Cam')).claimed === true && (await prisma.launchBonusClaim.count({ where: { courseId: b.course.id, releasedAt: null } })) === 1);
   check('owner route: one year can’t be left by the owner', (await planPOST(post('/api/operator/contract-plan', { plan: 'month_to_month' }))).status === 409 && (await prisma.course.findUnique({ where: { id: b.course.id } }))?.contractPlan === 'one_year');
 
   // One year at signing, before go-live: recorded, the place waits.
@@ -133,7 +133,7 @@ async function main() {
   const q = await owner('q'); await q.login();
   await json(await signPOST(post('/api/operator/sign', signBody({ plan: 'trial' }))));
   await prisma.course.update({ where: { id: q.course.id }, data: { active: true, liveStatus: 'live', firstWentLiveAt: new Date() } });
-  const yq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year', quotedCents: 1 })));
+  const yq = await json(await planPOST(post('/api/operator/contract-plan', { plan: 'one_year' })));
   check('a live course choosing one year is saved, and its place waits for Cam', yq.status === 200 && (yq.body.bonus as { why?: string } | null)?.why === 'needs_owner' && (await prisma.course.findUnique({ where: { id: q.course.id } }))?.contractPlan === 'one_year' && (await prisma.launchBonusClaim.count({ where: { courseId: q.course.id } })) === 0, yq);
   // Signing with one year while live: saved, nothing claimed.
   const lv = await owner('lv'); await lv.login();

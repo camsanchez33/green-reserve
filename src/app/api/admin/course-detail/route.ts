@@ -3,7 +3,7 @@ import type { GoLiveClaim } from '@/lib/contract-plans';
 import { goLive } from '@/lib/course-golive';
 import { prisma } from '@/lib/prisma';
 import { resolveMemberPermissions } from '@/lib/team-access';
-import { resolveAdminSession, requireRole, requireOwner, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
+import { resolveAdminSession, requireRole, MANAGER_PLUS, SUPPORT_PLUS, areaGate, stepUpRequired } from '@/lib/admin-session';
 import { sendCourseLiveOrientationEmail } from '@/lib/email';
 import { isPubliclyBookable, formatOpensAt } from '@/lib/booking-open';
 import { goLivePlanNow, goLiveBuilt, readReviewed, sameReviewed, parseOpensAt, OPENS_GRACE_MS, REVIEW_CHANGED_ERROR, REVIEW_REQUIRED_ERROR, OPENS_REQUIRED_ERROR, OPENS_PAST_ERROR, type GoLiveEmailPlan } from '@/lib/setup-answers';
@@ -285,7 +285,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: REVIEW_CHANGED_ERROR, code: 'review_changed' }, { status: 409 });
     }
     prior = await prisma.course.findUnique({ where: { id: courseId }, select: { active: true, liveStatus: true, featured: true, bookingOpensAt: true } });
-    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name, mayClaimBonus: requireOwner(session) }, mail?.opensAt ?? null);
+    const live = await goLive(courseId, { kind: 'admin', adminId: session.adminId, name: session.name }, mail?.opensAt ?? null);
     if (!live.ok) return NextResponse.json({ error: live.error, missing: live.missing, ...(live.blocking ? { blocking: live.blocking } : {}) }, { status: live.status });
     goLiveBonus = live.bonus;
   }

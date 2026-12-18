@@ -45,13 +45,17 @@ check('the admin card offers one-year to the owner only and posts through stepUp
 // Cam 2026-12-18 ("Only you", "Yes, every place waits"): only the owner takes a bonus place.
 const claimBranch = route.slice(route.indexOf("body.action === 'claim'"), route.indexOf("body.action === 'release'"));
 check('claim: session, Courses area, owner (second factor), step-up, all before the claim; then audited', /resolveAdminSession\(\)[\s\S]*areaGate\(session, 'courses'\)[\s\S]*requireOwner\(session\)[\s\S]*stepUpRequired\(session\)[\s\S]*claimLaunchBonus\(/.test(claimBranch) && /claimLaunchBonus\([\s\S]*auditAdmin\(session, \{ action: 'launch_bonus_claim'/.test(claimBranch));
-check('an admin one-year record claims only for the owner', setBranch.includes('mayClaim: requireOwner(g.session)'));
-const detail = read('src/app/api/admin/course-detail/route.ts');
-check('Set live claims only for the owner', detail.includes('mayClaimBonus: requireOwner(session)'));
+check('a plan change, Set live and the go-live step never claim; only claimLaunchBonus passes true', (lib.match(/claimIn\(tx, courseId, by, true\)/g) ?? []).length === 1 && /export function claimLaunchBonus[\s\S]{0,200}claimIn\(tx, courseId, by, true\)/.test(lib) && (lib.match(/claimIn\(tx, courseId, by, false\)/g) ?? []).length === 2 && (lib.match(/claimIn\(/g) ?? []).length === 4);
+check('claimIn has no default: every caller says whether it may claim', /async function claimIn\(tx: Db, courseId: string, by: string, mayClaim: boolean\)/.test(lib));
 const golive = read('src/lib/course-golive.ts');
-check('goLive passes the owner flag, and the term moves only on a first launch', golive.includes('actor.mayClaimBonus === true') && /const firstLaunch = first\.count === 1 && !was\?\.active && !was\?\.welcomeEmailSentAt;/.test(golive));
-check('setContractPlan never claims unless told (mayClaim defaults to false)', lib.includes('change.mayClaim ?? false'));
-check('the course owner’s routes never claim', op.includes('mayClaim: false') && sign.includes('mayClaim: false') && !op.includes('quotedCents') && !sign.includes('quotedCents'));
+check('the term moves only on a first launch', /const firstLaunch = first\.count === 1 && !was\?\.active && !was\?\.welcomeEmailSentAt;/.test(golive));
+check('the course owner’s routes carry no bonus figure', !op.includes('quotedCents') && !sign.includes('quotedCents'));
+{
+  const { readdirSync, statSync } = require('fs') as typeof import('fs');
+  const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = `${d}/${f}`; return statSync(p).isDirectory() ? walk(p) : [p]; });
+  const users = walk('src').filter(f => /\.(ts|tsx)$/.test(f) && f !== 'src/lib/contract-plans.ts' && read(f).includes('claimLaunchBonus'));
+  check('only the admin plans route uses claimLaunchBonus', JSON.stringify(users) === JSON.stringify(['src/app/api/admin/contract-plans/route.ts']));
+}
 check('claims lock the course row as well as the claim lock', (lib.match(/FOR NO KEY UPDATE`/g) ?? []).length === 2);
 
 console.log(failed ? `\n${failed} FAILED` : '\ncontract-plans-gates: all passed');
