@@ -153,7 +153,12 @@ export default function SignAgreements({ onSigned, continueLabel = 'Sign and con
         body: JSON.stringify({ legalName, signerName, signerTitle, accept, scrolledToEnd: scrolled, authorityAttested: authority, marketingOptOut: !marketing, ...(askPlan ? { plan, quotedCents: data.planChoice?.nextBonusCents ?? 0 } : {}) }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setError(d.error || `Could not sign (${r.status}) — nothing was recorded, try again.`); return; }
+      if (!r.ok) {
+        setError(d.error || `Could not sign (${r.status}) — nothing was recorded, try again.`);
+        // The bonus moved on since the page loaded: show the figure now, so signing again commits to what it says.
+        if (r.status === 409 && 'nextBonusCents' in d) setData(x => (x && x.planChoice ? { ...x, planChoice: { ...x.planChoice, nextBonusCents: d.nextBonusCents ?? null } } : x));
+        return;
+      }
       onSigned();
     } catch {
       setError('Network error — nothing was recorded. Check your connection and try again.');
