@@ -3,7 +3,7 @@
 //
 // Plans: a free one-month trial; a one-year contract, which qualifies for a launch bonus while slots remain; or
 // month-to-month, cancel anytime, with no bonus. A trial that ends with no choice made moves to month-to-month
-// (assumption, built 2026-12-17, waiting on Cam's confirmation).
+// (Cam 2026-12-17).
 
 export type ContractPlan = 'trial' | 'one_year' | 'month_to_month';
 export const CONTRACT_PLANS: ContractPlan[] = ['trial', 'one_year', 'month_to_month'];

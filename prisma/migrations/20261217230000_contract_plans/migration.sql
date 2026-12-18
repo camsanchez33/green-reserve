@@ -24,6 +24,9 @@ CREATE INDEX "LaunchBonusClaim_tier_idx" ON "LaunchBonusClaim"("tier");
 -- The cap: one unreleased claim per (tier, slot). lib/contract-plans only ever picks slots 1..cap, so with this a
 -- tier can never hold more than its cap even when two courses sign in the same instant.
 CREATE UNIQUE INDEX "LaunchBonusClaim_tier_slot_live_key" ON "LaunchBonusClaim"("tier", "slot") WHERE "releasedAt" IS NULL;
+
+-- Cam 2026-12-17: the $10,000 slot is one-time; only one 'first' row can ever exist, released or not.
+CREATE UNIQUE INDEX "LaunchBonusClaim_first_once_key" ON "LaunchBonusClaim"("tier") WHERE "tier" = 'first';
 -- Slots stay in range whatever writes the row.
 ALTER TABLE "LaunchBonusClaim" ADD CONSTRAINT "LaunchBonusClaim_slot_range" CHECK (("tier" = 'first' AND "slot" = 1) OR ("tier" = 'next' AND "slot" BETWEEN 1 AND 9));
 

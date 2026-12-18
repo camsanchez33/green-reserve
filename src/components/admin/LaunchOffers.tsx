@@ -42,7 +42,7 @@ export function LaunchOffers() {
     try {
       const r = await stepUpFetch('/api/admin/contract-plans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'release', claimId: c.id }) });
       const b = await r.json().catch(() => ({})) as { error?: string };
-      setMsg(r.ok ? 'Slot freed.' : b.error || 'That didn’t save. Try again.');
+      setMsg(r.ok ? (c.tier === 'first' ? 'Freed. The $10,000 slot is one-time, so it is not offered again.' : 'Slot freed.') : b.error || 'That didn’t save. Try again.');
       if (r.ok) await load();
     } catch { setMsg('That didn’t save. Try again.'); }
     setBusy('');

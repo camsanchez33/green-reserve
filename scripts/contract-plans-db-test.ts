@@ -1,7 +1,7 @@
 // CONTRACT-PLANS and LAUNCH-BONUS (2026-12-17), against a database: the first one-year course claims the $10,000
 // slot, the next nine the $6,000 slots, the eleventh none; a test course never claims; a course claims at most once;
 // twelve courses signing at the same instant still fill exactly 1 + 9 distinct slots; the database itself refuses a
-// second live claim on a slot or a slot out of range; a released slot goes to the next one-year course; a trial ends
+// second live claim on a slot or a slot out of range; a released $6,000 slot goes to the next one-year course, a released $10,000 one never; a trial ends
 // after 30 days and the cron moves it to month-to-month; a trial converted by hand is left alone; FOOD-1 items keep
 // their section through an edit.
 // Needs a database. Run: npx tsx scripts/contract-plans-db-test.ts
@@ -152,6 +152,9 @@ async function main() {
   const rf2 = await setContractPlan(f2.id, { plan: 'one_year' }, 'tester');
   const vf = await bonusSlots();
   check('a freed $10,000 slot is never offered again: the next course gets $6,000', rf1?.bonus?.claimed === true && rf1.bonus.tier === 'first' && rf2?.bonus?.claimed === true && rf2.bonus.tier === 'next' && vf.tiers.find(x => x.tier === 'first')?.remaining === 0, { rf1: rf1?.bonus, rf2: rf2?.bonus, tiers: vf.tiers });
+  let once = false;
+  try { await prisma.launchBonusClaim.create({ data: { courseId: (await course('first3')).id, tier: 'first', slot: 1, amountCents: 1_000_000 } }); } catch { once = true; }
+  check('the database refuses a second $10,000 row even after the first was freed', once);
   await prisma.launchBonusClaim.deleteMany({ where: { courseId: { in: [f1.id, f2.id] } } });
   const lone = await course('lone');
   check('claimLaunchBonus refuses a course that is not on one-year', (await claimLaunchBonus(lone.id, 'tester')).claimed === false);

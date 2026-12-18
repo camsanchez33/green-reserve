@@ -357,8 +357,8 @@ model Course {
 /// a partial unique index (migration 20261217230000_contract_plans) keeps (tier, slot) unique among unreleased rows,
 /// and a CHECK keeps slots in range, so two courses signing at once can never share a slot or go past the cap.
 /// GreenReserve pays a bonus outside the app: this only records who claimed which. A test course never claims one.
-/// Rows are never deleted: a slot freed by Cam is released (releasedAt), which keeps the record and lets the next
-/// one-year course take it.
+/// Rows are never deleted: a slot freed by Cam is released (releasedAt), which keeps the record. A freed $6,000 slot
+/// goes to the next one-year course; the $10,000 slot is one-time and never offered again (Cam 2026-12-17).
 model LaunchBonusClaim {
   id          String    @id @default(cuid())
   courseId    String    @unique
