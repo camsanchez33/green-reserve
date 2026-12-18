@@ -1554,14 +1554,15 @@ function DashboardPageInner() {
               while a step that blocks taking bookings or money is unfinished —
               verify email, approve the page, connect Stripe, sign the agreement.
               A fully set-up course never sees it. */}
-          {tab === 'teesheet' && !courseArchived && (!emailVerified || courseDraft || !stripeAccountActive || (agreementChecked && !agreementAccepted)) && (
+          {/* #791: every step here is the owner's (approve, Stripe, sign); a counter tablet or staff login never sees it. */}
+          {tab === 'teesheet' && !courseArchived && access.loaded && !access.isStaff && (!emailVerified || courseDraft || !stripeAccountActive || (agreementChecked && !agreementAccepted)) && (
             <GettingStartedChecklist
               startCollapsed
               emailVerified={emailVerified}
               onboardingStep={onboardingStepNum}
               courseDraft={courseDraft}
               pageApprovalStatus={pageApprovalStatus}
-              onApprovePage={access.loaded && !access.isStaff ? approvePage : undefined}
+              onApprovePage={approvePage}
               approvingPage={approvingPage}
               approveError={approveError}
               onRequestChanges={() => setShowChangesModal(true)}

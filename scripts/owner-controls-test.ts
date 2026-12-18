@@ -23,6 +23,10 @@ const sheet = read('src/app/dashboard/page.tsx');
 const rail = read('src/components/OperatorSidebar.tsx');
 ok('the sheet and the rail only offer it to logins that have it', sheet.includes('maxLength={280}') && /access\.can\('sheet\.course_alert'\) && <button/.test(sheet) && /access\.can\('sheet\.course_alert'\) && <button/.test(rail));
 
+// #791 (Cam 2026-12-18): approving the page and the setup checklist are the owner's; never a counter tablet or staff
+ok('the not-live approve bar shows only to the owner, once access loaded', sheet.includes('{courseDraft && !courseArchived && access.loaded && !access.isStaff && ('));
+ok('the Getting started checklist shows only to the owner, once access loaded', sheet.includes("tab === 'teesheet' && !courseArchived && access.loaded && !access.isStaff && (!emailVerified"));
+
 // Time zone and course type
 const settings = read('src/app/api/operator/settings/route.ts');
 ok('staff are refused the time zone and the course type', /session\.isStaff && \('timezone' in body \|\| 'type' in body\)\)/.test(settings) && settings.indexOf("'timezone' in body") < settings.indexOf('validateSettingsPatch(body'));

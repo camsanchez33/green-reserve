@@ -17,8 +17,7 @@ interface Props {
   onboardingStep: number;
   courseDraft: boolean;
   pageApprovalStatus: 'none' | 'approved' | 'changes_requested';
-  /** #791: undefined for a counter tablet or staff login: approving the page is the owner's alone. */
-  onApprovePage?: () => void;
+  onApprovePage: () => void;
   approvingPage: boolean;
   approveError: string;
   onRequestChanges: () => void;
@@ -74,7 +73,7 @@ export default function GettingStartedChecklist({
       key: 'review-page', title: 'Review your booking page',
       blurb: 'Take a look at the page golfers will see, then approve it or tell us what to change.',
       done: pageReviewed,
-      action: pageReviewed || !onApprovePage ? undefined : {
+      action: pageReviewed ? undefined : {
         label: 'Looks good — approve', onClick: onApprovePage, loading: approvingPage,
       },
     },
@@ -160,7 +159,7 @@ export default function GettingStartedChecklist({
                   </button>
                   {pageApprovalStatus === 'changes_requested' ? (
                     <span className="text-[13px] text-warn font-medium">Changes requested — we’ll follow up</span>
-                  ) : onApprovePage && (
+                  ) : (
                     <button onClick={onRequestChanges} className="text-xs text-ink-muted hover:text-ink transition-colors">Request changes</button>
                   )}
                 </div>
