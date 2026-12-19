@@ -17,6 +17,10 @@ Decision history: `docs/DECISIONS.md` WORKFLOW-2. Current open work: `lanes/buil
   says "no questions", take the conservative choice, write the question down, and ask the batch when he is back.
 - Work runs in cloud sessions (the Claude app / claude.ai/code), which keep going when his laptop is closed. A laptop
   terminal is only for things that need his machine (real tablets, card readers, local runs, his own logins).
+- Project threads are fine for build work (Cam 2026-12-17: "an easy way to keep track of everything"). A claude.ai
+  project where each task gets its own thread is not the retired lead-session tree: each thread does one task and still
+  follows the per-fix flow above (issue, builder, reviewer, preview link, merge only on Cam's yes). Threads don't see
+  each other's work, so the reviewer's batch check of a walkthrough's PRs before merge still applies.
 - Answers in plain words, no bullet lists in conversation, challenge ideas instead of agreeing.
 
 ## The agents (Phase 1, done: #748)
