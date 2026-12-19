@@ -3257,6 +3257,10 @@ model CounterDevice {
   /// 'removed' | 'pin_guessing' | 'counter_archived'.
   revokedReason   String    @default("")
   pinWrongTotal   Int       @default(0)
+  /// #802: when this device was first seen with the GreenReserve app installed (the page running as the installed app,
+  /// or the browser's install accepted just before pairing). null = used in the browser. Self-reported by the device's
+  /// own page; it only labels the owner's device list, it never decides who may sign in.
+  installedAt     DateTime?
   /// COUNTER-MODE part 3: SHA-256 of the nonce of the one live counter session on this device (lib/counter-session);
   /// null when it is locked. Cleared by Lock and the idle lock, replaced by the next right PIN.
   sessionHash     String?
@@ -3342,6 +3346,9 @@ model OperatorDevice {
   /// Removed by the owner: the cookie is no longer recognised and the next sign-in on it asks for a name again.
   revokedAt  DateTime?
   revokedBy  String    @default("")
+  /// #802: when this browser was first seen running as the installed GreenReserve app (null: in the browser). It is
+  /// "Your own phone has the app" on Go live when the login is the course owner's. A label only, never a sign-in rule.
+  installedAt DateTime?
 
   @@index([courseId, revokedAt])
 }

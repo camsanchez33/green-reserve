@@ -7,7 +7,8 @@
 //   What each counter shows  read from those answers; set for real when counter mode turns on.
 //   Managers and counter PINs  the owner adds people with Team's own role and invite popups (never a copy), or says
 //                            Just me for now. PINs are GreenReserve's to hand out with counter mode (COUNTER-PINS).
-//   Set up your devices      the devices they'll use, today's install steps (PWA-INSTALL), Done on this device.
+//   Set up your devices      #802: "What is this device?" on the device itself (install, then pair and its PIN), and
+//                            the course's real devices, read again while the page is open (./DevicesPage).
 // No row just says it can wait: each says Answered or Not answered, or gives the one-line reason it has to wait.
 import { CountersPage, TabsPage } from './CountersPage';
 import { PinsPage } from './PinsPage';
@@ -24,7 +25,7 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   const body = page === 'counters' ? <CountersPage view={view} act={act} saveRef={saveRef} owner={owner} />
     : page === 'tabs' ? <TabsPage view={view} onGo={onGo} owner={owner} />
     : page === 'pins' ? <PinsPage view={view} act={act} owner={owner} accessLoaded={accessLoaded} />
-    : <DevicesPage view={view} act={act} saveRef={saveRef} />;
+    : <DevicesPage view={view} owner={owner} accessLoaded={accessLoaded} onChanged={onChanged} />;
   if (!view.progress.countersBuilt) return body;
   // Beast 2026-12-17 (#778): "make it so it asks the counters pins and tablets section but if they dont have access at
   // the moment ... it can set up later", and "that has to be in the onbaording screen and process that should not bring
@@ -32,7 +33,9 @@ export function CounterPage({ page, view, act, owner, accessLoaded, onGo, saveRe
   // (never a copy, and no link out of setup); Continue always moves on, so anything left waits for later.
   const key = page as CounterPageKey;
   const made = (view.counterGaps?.counters ?? 0) > 0;
-  const card = accessLoaded && owner && (key === 'pins' || key === 'devices' || made);
+  // #802: not on Set up your devices, which lists this course's tablets itself (What is this device? and Your devices):
+  // one list per fact, so a tablet is never shown, or removable, in two places on one page.
+  const card = accessLoaded && owner && key !== 'devices' && (key === 'pins' || made);
   return (
     <>
       <CounterStatus page={key} view={view} owner={owner} accessLoaded={accessLoaded} />

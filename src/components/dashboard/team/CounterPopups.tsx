@@ -1,6 +1,7 @@
 'use client';
-// COUNTER-MODE part 3: Team → Counters' popups. Every write goes to POST /api/operator/counters (owner only) or, for
-// pairing, POST /api/counter/pair; a PIN comes back once and is shown once (PinPopup), never stored in the page.
+// COUNTER-MODE part 3: Team → Counters' popups. Every write goes to POST /api/operator/counters (owner only); a PIN
+// comes back once and is shown once (PinPopup), never stored in the page. Pairing (#802) is the full-screen flow in
+// components/dashboard/setup/DeviceSetupFlow (POST /api/counter/pair).
 import { useState } from 'react';
 import { dfetch } from '@/lib/dashboard-fetch';
 import { Popup, FIELD } from '@/components/dashboard/settings/ui';
@@ -118,31 +119,6 @@ export function PinPopup({ name, pin, onClose }: { name: string; pin: string; on
       <p className="text-[36px] font-semibold leading-none tabular-nums text-ink">{pin}</p>
       <p className="text-[13px] text-ink-soft">Give it to them now. It won’t be shown again.</p>
       <div className="flex border-t border-line pt-3"><span className="flex-1" /><button type="button" className={PRIMARY} onClick={onClose} autoFocus>Done</button></div>
-    </Popup>
-  );
-}
-
-/** "Make this a counter tablet": pairs THIS browser, signs the owner out of it, and opens the PIN pad. */
-export function PairPopup({ counter, onClose }: { counter: CounterRow; onClose: () => void }) {
-  const [name, setName] = useState(counter.name);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  async function pair() {
-    setBusy(true); setErr('');
-    const r = await dfetch<{ redirect?: string }>('/api/counter/pair', { method: 'POST', body: JSON.stringify({ counterId: counter.id, name: name.trim() }) });
-    if (!r.ok) { setBusy(false); setErr(r.error); return; }
-    window.location.assign('/dashboard/counter');
-  }
-  return (
-    <Popup label="Make this a counter tablet" onClose={onClose} busy={busy}>
-      <form className="contents" onSubmit={e => { e.preventDefault(); if (!busy) pair(); }}>
-        <h3 className="text-[18px] font-semibold text-ink">Make this a counter tablet for {counter.name}?</h3>
-        {/* #793 (Beast 2026-12-18): he paired his own computer by mistake in setup and was locked out; say which device this is. */}
-        <p className="-mt-2 text-[13px] text-ink-soft">The device you are using right now becomes the {counter.name} tablet. Do this on that counter’s tablet or laptop itself, not your own device. You’ll be signed out here, and it opens to the PIN pad. It works for 90 days, or until it goes 14 days unused.</p>
-        <Field label="Tablet name"><input value={name} onChange={e => setName(e.target.value)} maxLength={40} autoComplete="off" className={FIELD} /></Field>
-        {err && <p role="alert" className="text-[13px] text-bad">{err}</p>}
-        <Foot busy={busy} can label="Make it a counter tablet" onClose={onClose} />
-      </form>
     </Popup>
   );
 }

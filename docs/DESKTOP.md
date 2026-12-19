@@ -11,7 +11,22 @@ apps, built with Tauri 2 from one codebase in `desktop/`:
 The window shows the live site, so every website change reaches the apps at once; only the app itself (window
 rules, icon, updater) needs a release. `desktop/` has its own `package.json`; the website's `npm ci`, `tsc`, ESLint
 and the Vercel build ignore it (`tsconfig.json` and `eslint.config.mjs` exclude it, `.vercelignore` lists it).
-Installing stays a step in onboarding's Devices step; there is no download page.
+Installing stays a step in onboarding's Devices step; there is no download page. DEVICE-SETUP-802 (Beast 2026-12-18):
+that step's install screen offers the dashboard app as "Download for Windows" on a Windows computer, through
+GreenReserve's own `/download/windows` (it redirects to the release asset), only when all of these hold (server env,
+both off by default; `src/lib/desktop-download.ts`):
+
+| Env | Value |
+|-----|-------|
+| `DESKTOP_DOWNLOAD_ON` | `1` |
+| `DESKTOP_DOWNLOAD_TAG` | the release whose installer you checked is signed, e.g. `desktop-v0.2.0` |
+
+and the repo's latest **published** release has exactly that tag and `GreenReserve_<v>_x64-setup.exe`. Publishing a
+newer release hides the download until `DESKTOP_DOWNLOAD_TAG` is moved to it. The app keeps its own cookies, so a
+computer that installs it is set up (paired, or recorded as the owner's own) inside the app: the screen says so.
+From the next desktop release the dashboard app marks the site's pages `window.__GR_DESKTOP__` (`init_script` in
+`src-tauri/src/lib.rs`), so the site counts it as the installed app: setup skips the install screen and the device reads
+Installed. Apps from `desktop-v0.1.0` don't set it, so a device set up inside one reads "In browser" until updated.
 
 **Windows first** (Build 2026-12-05). Releases build the Windows installers only; the Mac app is held until it has
 been checked on a real Mac (the list under "Not yet checked on a real device" below). The Mac build stays wired:

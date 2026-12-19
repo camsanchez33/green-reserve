@@ -1,6 +1,6 @@
 // SETUP-COUNTERS-FORMS (Cam 2026-12-07: "why does it just say can wait what if they want to fill it out"): what the
 // owner can answer on setup steps 4-6 today, before counter mode is built. Pure and client-safe: the one place that
-// knows the shape of CourseSetup.countersAnswers and CourseSetup.devicesList, read by the setup route (which
+// knows the shape of CourseSetup.countersAnswers, read by the setup route (which
 // validates with it), the owner's frame (which draws with it) and the tests.
 //
 // These are ANSWERS, kept for the day counter mode turns on. Nothing here opens a register, changes Course.takesCash,
@@ -111,79 +111,9 @@ export function counterTabs(a: CountersAnswers, extras: { hasMemberships: boolea
 }
 
 // ── Devices ──
-export const DEVICE_TYPES = ['computer', 'tablet', 'phone'] as const;
-export type DeviceType = typeof DEVICE_TYPES[number];
-export const DEVICE_TYPE_LABEL: Record<DeviceType, string> = { computer: 'Computer', tablet: 'Tablet', phone: 'Phone' };
-export const DEVICE_NAME_MAX = 40;
-export const MAX_DEVICES = 20;
-
-export type SetupDevice = {
-  id: string;
-  name: string;
-  type: DeviceType;
-  /** When someone pressed Done on this device (ISO), or null: not installed yet. */
-  installedAt: string | null;
-  /** The course owner's own login pressed it (a phone the owner did themselves is "Your own phone has the app"). */
-  installedByOwner: boolean;
-};
-
-/** A new device's name and type, as typed. */
-export function parseNewDevice(raw: unknown): Parsed<{ name: string; type: DeviceType }> {
-  const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim() : '';
-  if (!name) return bad(SAY.deviceName);
-  if (name.length > DEVICE_NAME_MAX) return bad(`Keep the name to ${DEVICE_NAME_MAX} characters.`);
-  if (!isOneOf(DEVICE_TYPES, b.type)) return bad('Pick what kind of device it is.');
-  return { ok: true, value: { name, type: b.type } };
-}
-
-/** The stored column as a list: anything that is not a whole device is dropped, never guessed at. */
-export function readDevices(stored: unknown): SetupDevice[] {
-  if (!Array.isArray(stored)) return [];
-  const out: SetupDevice[] = [];
-  for (const d of stored) {
-    if (!d || typeof d !== 'object') continue;
-    const r = d as Record<string, unknown>;
-    if (typeof r.id !== 'string' || !r.id || typeof r.name !== 'string' || !r.name.trim() || !isOneOf(DEVICE_TYPES, r.type)) continue;
-    const installedAt = typeof r.installedAt === 'string' && !Number.isNaN(Date.parse(r.installedAt)) ? r.installedAt : null;
-    out.push({ id: r.id, name: r.name.slice(0, DEVICE_NAME_MAX), type: r.type, installedAt, installedByOwner: !!installedAt && r.installedByOwner === true });
-  }
-  return out.slice(0, MAX_DEVICES);
-}
-
-export const anyInstalled = (list: readonly SetupDevice[]) => list.some(d => !!d.installedAt);
-/** "Your own phone has the app" (Go live's checklist): a phone the owner's own login marked installed. */
-export const ownerPhoneInstalled = (list: readonly SetupDevice[]) => list.some(d => d.type === 'phone' && !!d.installedAt && d.installedByOwner);
-export const devicesLine = (list: readonly SetupDevice[]) => list.map(d => `${d.name} (${DEVICE_TYPE_LABEL[d.type].toLowerCase()}${d.installedAt ? ', installed' : ''})`).join(' · ');
-
-/** The install steps that exist today (PWA-INSTALL): the browser's own install, per kind of device. No download
- *  link: the Windows desktop app is not offered to courses until its installer is signed (docs/DESKTOP.md). */
-export const INSTALL_STEPS: Record<DeviceType, { title: string; steps: string[] }> = {
-  computer: {
-    title: 'On a computer',
-    steps: [
-      'Open greenreserve.app/dashboard in Chrome or Edge and sign in.',
-      'Press Install app at the foot of the left rail, then Install.',
-      'On a Mac in Safari, choose File, then Add to Dock.',
-    ],
-  },
-  tablet: {
-    title: 'On a tablet',
-    steps: [
-      'Open greenreserve.app/dashboard on the tablet and sign in.',
-      'iPad: tap Share, then Add to Home Screen.',
-      'Android: press Install app, at the foot of the left rail or under More.',
-    ],
-  },
-  phone: {
-    title: 'On a phone',
-    steps: [
-      'Open greenreserve.app/dashboard on the phone and sign in.',
-      'iPhone: tap Share, then Add to Home Screen.',
-      'Android: tap More at the foot of the dashboard, then Install app.',
-    ],
-  },
-};
+// #802 (Beast 2026-12-18): the typed device list (CourseSetup.devicesList) and its "Done on this device" are gone; Set
+// up your devices is built from real pairings and installs (lib/setup-devices, lib/device-setup). The column stays in
+// the schema (additive only) and nothing reads or writes it.
 
 // ── The words the three pages share ──
 export const SAVED_FOR_COUNTER_MODE = 'Saved. We’ll set these up for you when counter mode turns on.';
@@ -215,7 +145,7 @@ export const COUNTER_STEP_NOTE: Record<CounterPageKey, string> = {
   counters: 'Your counters are made from your answers below. Change them in the counters card any time.',
   tabs: 'Your counters are made from your answers below. Change them in the counters card any time.',
   pins: 'Give each counter a PIN below. No time now? Press Continue and come back to this step later. Every counter needs one before you go live.',
-  devices: 'Pair each tablet or laptop on that device itself: sign in there as the owner, open this setup step and press Make this a counter tablet. Pressing it on your own computer turns your computer into that counter and signs you out of it. Tablets not here yet? Press Continue: you can pair them later, or with us in person. Every counter needs one before you go live.',
+  devices: 'Set up each tablet or computer on that device itself: sign in there as the owner, open this step and say what the device is. Picking a counter on your own computer turns your computer into that counter and signs you out of it. Tablets not here yet? Press Continue: you can set them up later, or with us in person. Every counter needs one before you go live.',
 };
 /** Before any counter exists (the card shows once they do), and for a manager, who never gets the card. */
 export const COUNTER_STEP_NOTE_FIRST = 'Save your answers below and your counters are made from them.';
@@ -254,8 +184,4 @@ export const SAY = {
   addAnyTime: 'You can add people any time, here or on your Team page.',
   workingAlone: 'Working alone? Choose Just me for now.',
   roleFirst: 'Everyone you add gets a role. You’ll see what it can do before it’s added.',
-  deviceName: 'Give the device a name, like Front desk.',
-  devicesNote: 'List each computer, tablet and phone you’ll use GreenReserve on. Install the app on each, then press Done on this device.',
-  appNote: 'The app is GreenReserve installed from your browser. It opens in its own window and stays signed in.',
-  followSteps: 'Follow the steps for this kind of device.',
 } as const;

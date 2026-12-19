@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { counterModeOn } from '@/lib/counter-mode';
@@ -9,7 +8,7 @@ import { settingActor } from '@/lib/actor';
 import { setupV2Switch } from '@/lib/onboarding-switch';
 import { askToGoLive, type GoLiveRefusal } from '@/lib/course-golive';
 import { ownerSetupView, pageDataMissing, isPageNow, isPageLater, PAGE_COURSE_SELECT, COMES_WITH_COUNTER_MODE, type SetupPageNow } from '@/lib/setup-owner';
-import { anyInstalled, countersLine, devicesLine, parseCountersAnswers, parseNewDevice, readCountersAnswers, readDevices, MAX_DEVICES, type SetupDevice } from '@/lib/setup-counters';
+import { countersLine, parseCountersAnswers, readCountersAnswers } from '@/lib/setup-counters';
 
 // Onboarding v2 (Build 2026-12-03, lanes/build.md "Onboarding v2 — build plan"), PR 3: the owner's setup API, read
 // by the setup frame (/dashboard/setup, PR 4). Answers 404 to everything while SETUP_V2_ON is off
@@ -39,10 +38,8 @@ import { anyInstalled, countersLine, devicesLine, parseCountersAnswers, parseNew
 //   pins_just_me                    the owner only: "Just me for now". Stamps pinsDoneAt.
 //   pins_team                       the owner only: stamps pinsDoneAt once the course has someone on its team (people
 //                                   are added through Team's own invite, /api/operator/staff/invite); 409 with nobody.
-//   device_add { name, type }       names a device they'll use.
-//   device_remove { id }
-//   device_installed { id, installed }  "Done on this device". devicesDoneAt is set while at least one listed
-//                                   device is installed, and cleared when none is.
+//   (#802, Beast 2026-12-18: the typed device list and its "Done on this device" are gone. Set up your devices is
+//   built from real pairings and installs: GET /api/operator/devices/setup, POST /api/counter/pair.)
 //   extras { hasMemberships, runsEvents }  saves both answers (booleans) and stamps extrasDoneAt.
 //   ready               the owner only (a manager gets 403): askToGoLive(). The owner never sets the course live
 //                       (Cam 2026-12-03: admin approves first); it stamps CourseSetup.readyAt once and tells admin@,
@@ -197,39 +194,6 @@ export async function POST(req: NextRequest) {
       await tx.courseSetup.update({ where: { courseId }, data: { pinsJustMe: justMe, ...(before.pinsDoneAt ? {} : { pinsDoneAt: now }) } });
       await logChange(tx, courseId, actor, 'setup.pinsJustMe', before.pinsJustMe == null ? '' : String(before.pinsJustMe), String(justMe));
     });
-    return view(session);
-  }
-
-  if (action === 'device_add' || action === 'device_remove' || action === 'device_installed') {
-    const added = action === 'device_add' ? parseNewDevice(body) : null;
-    if (added && !added.ok) return NextResponse.json({ error: added.error }, { status: 400 });
-    if (action !== 'device_add' && (typeof body.id !== 'string' || !body.id)) return NextResponse.json({ error: 'Unknown device' }, { status: 400 });
-    if (action === 'device_installed' && typeof body.installed !== 'boolean') return NextResponse.json({ error: 'Unknown device' }, { status: 400 });
-    const now = new Date();
-    const actor = await actorOf(session);
-    const refused = await prisma.$transaction(async tx => {
-      await lockSetup(tx, courseId);
-      const before = await tx.courseSetup.findUniqueOrThrow({ where: { courseId }, select: { devicesList: true, devicesDoneAt: true } });
-      const was = readDevices(before.devicesList);
-      let list: SetupDevice[];
-      if (added?.ok) {
-        if (was.length >= MAX_DEVICES) return `You can list up to ${MAX_DEVICES} devices.`;
-        list = [...was, { id: randomUUID(), name: added.value.name, type: added.value.type, installedAt: null, installedByOwner: false }];
-      } else {
-        if (!was.some(d => d.id === body.id)) return 'That device isn’t on your list any more.';
-        list = action === 'device_remove'
-          ? was.filter(d => d.id !== body.id)
-          : was.map(d => (d.id !== body.id ? d : body.installed
-            ? (d.installedAt ? d : { ...d, installedAt: now.toISOString(), installedByOwner: !session.isStaff })
-            : { ...d, installedAt: null, installedByOwner: false }));
-      }
-      // Done while at least one listed device has the app; not done again when none has.
-      const doneAt = anyInstalled(list) ? (before.devicesDoneAt ?? now) : null;
-      await tx.courseSetup.update({ where: { courseId }, data: { devicesList: list as Prisma.InputJsonValue, devicesDoneAt: doneAt } });
-      await logChange(tx, courseId, actor, 'setup.devices', devicesLine(was), devicesLine(list));
-      return null;
-    });
-    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
     return view(session);
   }
 

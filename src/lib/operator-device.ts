@@ -5,7 +5,7 @@
 //   - A device is a long-lived random httpOnly cookie (DEVICE_COOKIE, 32 random bytes, base64url). Only its SHA-256
 //     is stored (OperatorDevice.tokenHash, lib/token-hash), as setup links and owner devices do. The token is never
 //     logged, never in a security event, never sent to the page.
-//   - It is set by a successful dashboard sign-in (noteSignInDevice). A browser whose cookie is missing, unknown,
+//   - It is set by a successful dashboard sign-in (noteSignInDevice), except on a paired counter tablet (#802). A browser whose cookie is missing, unknown,
 //     removed, or another course's gets a new unnamed device. A known one is kept. The one other place: a browser
 //     already signed in with NO device cookie at all (signed in before this shipped; the session slides, so it may
 //     never sign in again) gets its device on the ribbon's read (adoptSignedInBrowser).
@@ -127,6 +127,10 @@ export async function noteSignInDevice(req: NextRequest, res: NextResponse, logi
       const wanted = [login.courseId, req.cookies.get(ACTIVE_COURSE_COOKIE)?.value].find(id => id && courseIds.includes(id));
       courseId = wanted ?? courseIds[0];
     }
+    // #802: a paired counter tablet is the counter's device, never a dashboard one: an email sign-in on it (#794) starts
+    // and keeps no OperatorDevice, so the tablet never comes back as one of the owner's own devices.
+    const tablet = await readCounterDevice(req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, now);
+    if (tablet && courseIds.includes(tablet.courseId)) return;
     const who = 'staffId' in login ? { staffId: login.staffId, operatorId: null } : { operatorId: login.operatorId, staffId: null };
 
     const token = req.cookies.get(DEVICE_COOKIE)?.value;
@@ -210,6 +214,41 @@ export async function currentDevice(session: Who, token: string | null | undefin
 export async function counterDeviceName(req: NextRequest, courseId: string, now = new Date()): Promise<string | null> {
   const d = await readCounterDevice(req.cookies.get(COUNTER_DEVICE_COOKIE)?.value, now, { courseId });
   return d ? d.name || d.counter.name || null : null;
+}
+
+/**
+ * #802: this browser runs as the installed GreenReserve app (the page saw display-mode standalone, or the browser's
+ * own install was accepted here). Stamps installedAt once on the device this browser is, for this session's course
+ * only; a device that is unknown, removed or another course's is left alone. Never throws: it is a label.
+ */
+export async function markDeviceInstalled(session: Who, token: string | null | undefined, now = new Date()): Promise<boolean> {
+  try {
+    const d = await currentDevice(session, token, now);
+    if (!d) return false;
+    await prisma.operatorDevice.updateMany({ where: { id: d.id, courseId: session.courseId, revokedAt: null, installedAt: null }, data: { installedAt: now } });
+    return true;
+  } catch (e) {
+    console.error(JSON.stringify({ ev: 'operator_device.installed_fail', error: e instanceof Error ? e.message : String(e) }));
+    return false;
+  }
+}
+
+/**
+ * #802: pairing turns this browser into a counter tablet, so it is no longer one of the owner's own devices: its
+ * dashboard device (if it is this course's and still on the list) is removed, with the same 'dashboard_device' event
+ * the owner's Remove writes. Nobody is signed out by this (the pair route signs the owner out of this browser itself).
+ * Never throws: a failed removal leaves the pairing as it is.
+ */
+export async function releaseDeviceForCounter(req: Request, session: Who & { actorLabel?: string }, token: string | null | undefined, now = new Date()): Promise<void> {
+  if (!wellFormedToken(token)) return;
+  try {
+    const d = await prisma.operatorDevice.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true, courseId: true, revokedAt: true } });
+    if (!d || d.revokedAt || d.courseId !== session.courseId) return;
+    const r = await prisma.operatorDevice.updateMany({ where: { id: d.id, courseId: session.courseId, revokedAt: null }, data: { revokedAt: now, revokedBy: session.actorLabel ?? session.email } });
+    if (r.count === 1) await securityEvent(req, { kind: 'dashboard_device', surface: 'course', email: session.email, accountId: session.actorId, detail: `dashboard device removed: ${d.id} (paired as a counter tablet)` });
+  } catch (e) {
+    console.error(JSON.stringify({ ev: 'operator_device.release_fail', error: e instanceof Error ? e.message : String(e) }));
+  }
 }
 
 /** The one-time step and the "rename this device" field: name the device this browser is. Owner or staff. */

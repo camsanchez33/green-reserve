@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { resolveCounterSession, liveOperatorSession } from '@/lib/session';
 import { counterMustOpen, counterClosedToday } from '@/lib/counter-register';
-import { readCounterDevice } from '@/lib/counter-device';
+import { markCounterDeviceInstalled, readCounterDevice } from '@/lib/counter-device';
 import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLanding } from '@/lib/counter-session';
 
 // COUNTER-MODE part 3: what the PIN pad page (/dashboard/counter) shows. No session needed: the device cookie alone
@@ -17,6 +17,8 @@ import { COUNTER_DEVICE_COOKIE, COUNTER_SESSION_COOKIE, CLEAR_COOKIE, counterLan
 // never renews the session (only /api/counter/activity does).
 // #794: `signedIn` = this browser's email login is live and is this tablet's (lib/paired-login). The dashboard polls it
 // as it polls `unlocked`; the PIN pad ends such a login on arrival (the pad means locked), as it locks a PIN session.
+// #802: `?app=1` (the pad runs as the installed app) records that this device has the app, once (lib/counter-device);
+// only the device whose cookie this is, and only a label on the owner's device list.
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
@@ -27,6 +29,7 @@ export async function GET(req: NextRequest) {
     if (token) { res.cookies.set(COUNTER_DEVICE_COOKIE, '', CLEAR_COOKIE); res.cookies.set(COUNTER_SESSION_COOKIE, '', CLEAR_COOKIE); }
     return res;
   }
+  if (!device.installedAt && req.nextUrl.searchParams.get('app') === '1') await markCounterDeviceInstalled(device.id);
   const [course, live, login] = await Promise.all([
     prisma.course.findUnique({ where: { id: device.courseId }, select: { name: true } }),
     resolveCounterSession(),

@@ -13,6 +13,7 @@
 import { useEffect } from 'react';
 import { useDashboardAccess, type IdleLimits } from '@/lib/use-dashboard-access';
 import { lockCounter, leaveForPad } from '@/components/OperatorSidebar';
+import { padHeld } from '@/components/dashboard/pad-hold';
 
 export default function TabletIdle() {
   const access = useDashboardAccess();
@@ -29,7 +30,8 @@ function useCounterIdle(limits: IdleLimits | null, live: 'unlocked' | 'signedIn'
     let last = Date.now();
     let lastPing = 0;
     let gone = false;
-    const toPad = () => { if (gone) return; gone = true; leaveForPad(); };
+    // #802: never while the device setup flow shows a counter's PIN once (pad-hold); only its own button leaves.
+    const toPad = () => { if (gone || padHeld()) return; gone = true; leaveForPad(); };
     const ping = () => {
       lastPing = Date.now();
       fetch('/api/counter/activity', { method: 'POST' }).then(r => { if (r.status === 401) toPad(); }).catch(() => {});
@@ -41,9 +43,9 @@ function useCounterIdle(limits: IdleLimits | null, live: 'unlocked' | 'signedIn'
     // first touch (its ping gets 401), takes it to the PIN pad. Programmatic scrolling fires no wheel or touch event.
     const kinds = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
     for (const k of kinds) window.addEventListener(k, used, { passive: true, capture: true });
-    const idle = setInterval(() => { if (!gone && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);
+    const idle = setInterval(() => { if (!gone && !padHeld() && Date.now() - last >= idleMs) { gone = true; lockCounter('idle'); } }, 5_000);
     const check = setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || padHeld()) return;
       fetch('/api/counter/pad', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d[live] !== true) toPad(); }).catch(() => {});
     }, 30_000);
     return () => { for (const k of kinds) window.removeEventListener(k, used, { capture: true }); clearInterval(idle); clearInterval(check); };

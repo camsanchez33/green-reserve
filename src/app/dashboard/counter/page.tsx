@@ -9,6 +9,7 @@
 // "Online bookings keep running." (`?closed=1` from the lock, or the pad's closedToday while today's register stays
 // closed out); the keys still work for the next PIN.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isStandalone } from '@/components/pwa/install-store';
 
 const LEN = 6;
 type Pad = { state: 'loading' } | { state: 'unpaired'; gone: boolean } | { state: 'pad'; course: string; counter: string; closed: boolean };
@@ -27,7 +28,8 @@ export default function CounterPadPage() {
 
   useEffect(() => {
     let live = true;
-    fetch('/api/counter/pad', { cache: 'no-store' })
+    // #802: running as the installed app, the pad says so once (the owner's device list shows it as Installed).
+    fetch(isStandalone() ? '/api/counter/pad?app=1' : '/api/counter/pad', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(async d => {
         if (!live) return;

@@ -77,7 +77,15 @@ fn init_script(area: Area, app_name: &str) -> String {
         }
         Area::Dashboard => "",
     };
-    format!("{launch}{owner}")
+    // #802: the site tells it is running inside the desktop app (not a browser tab), so setting up a device skips
+    // the install screen and the device reads Installed. A flag on GreenReserve's own pages only; it grants nothing.
+    let desktop = match area {
+        Area::Dashboard => {
+            r#"(function(){if(location.hostname!=='greenreserve.app')return;try{Object.defineProperty(window,'__GR_DESKTOP__',{value:true});}catch(e){}})();"#
+        }
+        Area::Admin => "",
+    };
+    format!("{launch}{owner}{desktop}")
 }
 
 /// The webview's navigation hook sees iframes too everywhere except Windows (see rules::navigation_hook).
@@ -428,5 +436,7 @@ mod tests {
         let dash = init_script(Area::Dashboard, "GreenReserve");
         assert!(dash.contains("\"https://greenreserve.app/dashboard\""));
         assert!(!dash.contains("/admin/cam"));
+        assert!(dash.contains("__GR_DESKTOP__"));
+        assert!(!admin.contains("__GR_DESKTOP__"));
     }
 }
