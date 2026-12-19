@@ -21,6 +21,7 @@ import { valueText } from '@/lib/analytics-overview';
 import type { TabDetail } from '@/lib/analytics-tabs';
 import { Block, Heatmap, Note, Pair, PaceBar, Split, Table, useOptional } from './parts';
 import { CompareTable, TabView, tabHasContent, type SectionSpec } from './details';
+import { TabSummary } from './TabSummary';
 import { type Data, type Ledger, type NoShowReport, type Projections, type Range, type Review, dayShort, dayWeek, downloadCsv, hourLong, num, pct } from './data';
 
 const MON_FIRST = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -40,7 +41,7 @@ export function TeeSheetTab({ d }: { d: Data }) {
   // quietest hour to name.
   const nothing = 'No tee times in these dates.', none = <Note>{nothing}</Note>;
   return (
-    <TabView keys={T.keys} empty={nothing} lead={h.hours.length ? null : none} changes={Object.keys(T.tables).length > 0 || !!P.data?.table} sections={[
+    <TabView keys={T.keys} empty={nothing} lead={h.hours.length ? null : none} changes={Object.keys(T.tables).length > 0 || !!P.data?.table} summary={<TabSummary tab="sheet" range={d.range} />} sections={[
       h.hours.length > 0 && { key: 'hours', title: 'Busiest and quietest hours', answer: hours?.answer, body: <>
         <Heatmap hours={h.hours} rows={rows} label="How full each hour was, Monday to Sunday, in this period" />
         {hours && <CompareTable t={hours} label="Busiest and quietest hours" />}
@@ -116,7 +117,7 @@ export function BookingsTab({ d, ledger }: { d: Data; ledger: Ledger | null }) {
   const online = T.keys.find(k => k.key === 'online');
   const said = [online?.now != null && `${valueText('pct', online.now)} online`, cart.rounds > 0 && `${pct((cart.cartRounds / cart.rounds) * 100)} with a cart`].filter(Boolean).join(', ');
   return (
-    <TabView keys={T.keys} empty={NO_BOOKINGS} lead={d.behavior.bookings > 0 ? null : <Note>{NO_BOOKINGS}</Note>} changes={Object.keys(T.tables).length > 0} sections={[
+    <TabView keys={T.keys} empty={NO_BOOKINGS} lead={d.behavior.bookings > 0 ? null : <Note>{NO_BOOKINGS}</Note>} changes={Object.keys(T.tables).length > 0} summary={<TabSummary tab="book" range={d.range} />} sections={[
       // With no booking in the dates there is nothing to split: the tab says so once instead.
       d.behavior.bookings > 0 && { key: 'how', title: 'How golfers booked and paid', answer: said ? `${said}.` : undefined, body: (
         <Pair>
@@ -171,13 +172,16 @@ export function GolfersTab({ d }: { d: Data }) {
       </> },
       T.tables.residents && { key: 'residents', title: 'Residents and everyone else', answer: T.tables.residents.answer, body: <Residents d={d} table={<CompareTable t={T.tables.residents} label="Residents and everyone else" />} /> },
   ];
-  return (<>
-    <TabView keys={T.keys} empty={NO_GOLFERS} lead={sections.some(Boolean) ? null : <Note>{NO_GOLFERS}</Note>} changes={Object.keys(T.tables).length > 0} sections={sections} />
-    {/* Every booking an anonymous walk-in: no golfer to list, and the reason still has to be said. */}
-    {!top.length && walkIns}
-    {/* AN-3 (kept): where these names come from, and what they're for. */}
-    {tabHasContent(T.keys, sections) && <Note>From bookings at your course, for looking after your regulars, not for marketing they didn’t ask for (<Link href="/privacy" target="_blank" className="underline underline-offset-[3px]">Privacy Policy</Link>).</Note>}
-  </>);
+  return (
+    <TabView keys={T.keys} empty={NO_GOLFERS} lead={sections.some(Boolean) ? null : <Note>{NO_GOLFERS}</Note>} changes={Object.keys(T.tables).length > 0} sections={sections}
+      summary={<TabSummary tab="golfers" range={d.range} />}
+      foot={<>
+        {/* Every booking an anonymous walk-in: no golfer to list, and the reason still has to be said. */}
+        {!top.length && walkIns}
+        {/* AN-3 (kept): where these names come from, and what they're for. */}
+        {tabHasContent(T.keys, sections) && <Note>From bookings at your course, for looking after your regulars, not for marketing they didn’t ask for (<Link href="/privacy" target="_blank" className="underline underline-offset-[3px]">Privacy Policy</Link>).</Note>}
+      </>} />
+  );
 }
 
 /** SEG-1 (kept, Cam can cut it): every golfer in one group as of the last day picked; pick a group to see who's in it. */
@@ -248,7 +252,9 @@ export function NoShowsTab({ d, range }: { d: Data; range: Range }) {
   const { refill, late } = N.tables, who = T.tables.who;
   return (<>
     {R.error && <LoadError message={`Couldn’t load the no-shows — ${R.error}`} onRetry={R.reload} />}
-    <TabView keys={keys} loading={R.loading} empty={R.error ? '' : NO_BOOKINGS} changes={Object.keys(N.tables).length + Object.keys(T.tables).length > 0} sections={[
+    <TabView keys={keys} loading={R.loading} empty={R.error ? '' : NO_BOOKINGS} changes={Object.keys(N.tables).length + Object.keys(T.tables).length > 0}
+      // Only once the no-shows report is on the tab: the summary is written from both replies' rows.
+      summary={R.error ? null : <TabSummary tab="noshow" range={range} />} sections={[
       tableSection(N, 'how', 'By how they booked'),
       tableSection(N, 'when', 'By day and time'),
       tableSection(T, 'short', 'Groups arriving short'),

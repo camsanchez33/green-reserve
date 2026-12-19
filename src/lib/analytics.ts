@@ -221,7 +221,9 @@ function revenueBasis(L: Loaded, now: Date) {
   // A marked no-show is never in it: no-shows are their own line, owed only when there's a card and a no-show fee
   // still to charge (charged at the course's midnight, so only today's).
   const notPaidB = live.filter(b => b.date <= today && !collectedSet.has(b) && !refunded(b) && !b.noShowAt);
-  return { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB };
+  // Played needs a check-in (a round paid ahead by "Collect payment" hasn't been played).
+  const roundsPlayed = collectedB.filter(b => b.status === 'completed').reduce((s, b) => s + (b.checkedInPlayers ?? b.players), 0);
+  return { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB, roundsPlayed };
 }
 
 /**
@@ -232,11 +234,12 @@ function revenueBasis(L: Loaded, now: Date) {
  */
 export async function computeDayMoney(courseId: string, range: Range, now: Date = new Date()) {
   const L = await load(courseId, range);
-  const { live, collectedB, refunded, collected, outstandingB, notPaidB } = revenueBasis(L, now);
+  const { live, collectedB, refunded, collected, outstandingB, notPaidB, roundsPlayed } = revenueBasis(L, now);
   return {
     range,
     revenue: {
       collectedCents: collected,
+      roundsPlayed,
       outstandingBookings: outstandingB.length,
       notPaidCents: notPaidB.reduce((s, b) => s + share(b), 0), notPaidBookings: notPaidB.length,
       refundedBookings: live.filter(refunded).length,
@@ -250,7 +253,7 @@ export async function computeDayMoney(courseId: string, range: Range, now: Date 
  *  periods and never reads pace (ANALYTICS-6, the Overview). Every other figure is unchanged; the default reads it. */
 export async function computeAnalytics(courseId: string, range: Range, now: Date = new Date(), opts: { pace?: boolean } = {}) {
   const L = await load(courseId, range);
-  const { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB } = revenueBasis(L, now);
+  const { tz, nowMs, today, teeMs, bookings, live, made, cancelled, collectedB, refunded, pastLive, pastMoney, collectedSet, refundSplit, kept, collected, outstandingB, notPaidB, roundsPlayed } = revenueBasis(L, now);
 
   // Perf: every other read this needs depends only on the range, the course's today and the cancelled
   // bookings — never on another read — so they go out together: one wait instead of ten in a row.
@@ -323,8 +326,6 @@ export async function computeAnalytics(courseId: string, range: Range, now: Date
   const grFees = collectedB.filter(b => b.paymentStatus === 'paid').reduce((s, b) => s + b.accessFeeTotal, 0);
   const greenCollected = collectedB.reduce((s, b) => s + b.greenFeeTotal, 0);
   const cartCollected = collectedB.reduce((s, b) => s + b.cartFeeTotal, 0);
-  // Played needs a check-in (a round paid ahead by "Collect payment" hasn't been played).
-  const roundsPlayed = collectedB.filter(b => b.status === 'completed').reduce((s, b) => s + (b.checkedInPlayers ?? b.players), 0);
   const pastSlotsForSale = L.teeTimes.filter(t => t.status !== 'blocked' && teeMs(t.date, t.time) < nowMs).length;
 
   const byWeek = daysBetween(range.from, range.to) > 45;

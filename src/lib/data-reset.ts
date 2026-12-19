@@ -64,6 +64,8 @@ export const WIPED_TABLES = [
   'GolferAccount', 'CourseResident', 'CourseMembership', 'MemberLoginCode', 'MemberTermsAgreement', 'TeeTime', 'Booking', 'TeeTimeAlert', 'PaymentEvent',
   'BookingEvent', 'BookingShopItem', 'SentMessage', 'SmsConsent', 'ShortLink', 'ShopSale', 'ShopSaleCounter', 'ShopSaleLine', 'ShopSaleRefund', 'RegisterClose', 'RegisterOpen', 'MoneyMove', 'ShopStockReceipt', 'PromoCode', 'RoundPack', 'DemandPrice', 'MemberCharge', 'MemberStatement', 'MonthlyReview',
   'GolferNote', 'GolferBlock', 'ShiftNote', 'CourseMonthGoal', 'CourseGoal',
+  // ANALYTICS-6 part 3 (#782): the stored Analytics tab summaries are written from a course's activity and go with it.
+  'AnalyticsTabSummary',
   'CourseEvent', 'CourseEventTask', 'CourseEventPlayer', 'CourseEventPayment', 'CourseEventRefund', 'CourseEventListItem',
   // #750: the codes typed on an event's players' pay link (they cascade with the event).
   'EventPayCode',
@@ -286,6 +288,8 @@ export async function resetTestCourse(courseId: string): Promise<{ ok: true; cle
     // An event's tasks, players, payments, refunds and pay codes cascade; its held times were opened above.
     prisma.courseEvent.deleteMany({ where: { courseId } }),
     prisma.monthlyReview.deleteMany({ where: { courseId } }),
+    // #782: the stored tab summaries were written from the activity cleared here.
+    prisma.analyticsTabSummary.deleteMany({ where: { courseId } }),
     prisma.messageThread.deleteMany({ where: { courseId } }),
     prisma.courseMessage.deleteMany({ where: { courseId } }),
     prisma.adminAlert.deleteMany({ where: { courseId } }),
